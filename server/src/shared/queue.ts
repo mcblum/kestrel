@@ -43,6 +43,8 @@ export interface QueuedMessage {
   from?: MessageFrom;
   /** Why the user's message is held rather than gone to the agent (shared/mid-turn.ts). Absent on older stored queues. */
   why?: HoldWhy;
+  /** The pull request workflow card waiting when the user sent it, which these words may start (shared/typed-start.ts). */
+  startable?: string;
 }
 
 export interface SessionQueue {
@@ -77,6 +79,8 @@ export interface OutgoingPart {
   byAgent?: true;
   /** Kestrel's own words in the user's place (an Autopilot round, a review card's fix): drawn as before, never carried as the user's words (`ChatMessage.composed`). */
   composed?: true;
+  /** The pull request workflow card waiting when the user sent it (`QueuedMessage.startable`). */
+  startable?: string;
 }
 
 /** Settings for the next turn, in message order. A later choice wins for each field. */
@@ -158,13 +162,13 @@ export function shouldFlush(queue: SessionQueue, end: TurnEnd): boolean {
  */
 export function takeAll(
   queue: SessionQueue,
-  now?: { text: string; change?: QueuedChange; attachments?: readonly Attachment[]; fromAgent?: boolean; from?: MessageFrom; byKestrel?: boolean },
+  now?: { text: string; change?: QueuedChange; attachments?: readonly Attachment[]; fromAgent?: boolean; from?: MessageFrom; byKestrel?: boolean; startable?: string | undefined },
 ): { text: string; parts: OutgoingPart[]; attachments: Attachment[]; change: QueuedChange; queue: SessionQueue; byUser: boolean } {
   // `byKestrel`: Kestrel's own words in the user's place (an Autopilot round, a review card's fix): drawn as the user's message always was, but not typed by them (`composed`, read by shared/user-said.ts alone).
-  const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim() ? now.text : '', change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel }] : [];
+  const current = now && (now.text.trim() || hasFiles(now)) ? [{ text: now.text.trim() ? now.text : '', change: now.change, attachments: now.attachments, fromAgent: now.fromAgent, from: now.from, byKestrel: now.byKestrel, startable: now.startable }] : [];
   const all: (QueuedMessage | (typeof current)[number])[] = [...queue.items, ...current];
   const change = queuedChanges(all);
-  const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...(m.byKestrel && !m.fromAgent ? { composed: true as const } : {}) }));
+  const parts = all.map((m): OutgoingPart => ({ text: m.text, ...(hasFiles(m) ? { attachments: m.attachments } : {}), ...(m.from ? { from: m.from } : {}), ...(m.fromAgent ? { byAgent: true as const } : {}), ...(m.byKestrel && !m.fromAgent ? { composed: true as const } : {}), ...(m.startable && !m.fromAgent && !m.byKestrel ? { startable: m.startable } : {}) }));
   const text = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   return { text, parts, attachments: parts.flatMap((p) => p.attachments ?? []), change, queue: EMPTY_QUEUE, byUser: all.some((m) => !m.fromAgent) };
 }

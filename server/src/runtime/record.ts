@@ -151,6 +151,16 @@ export interface Live {
    * (`parentHears`, shared/turn-reports.ts). Live only: after a restart a turn counts as not the user's.
    */
   turnByUser: boolean;
+  /**
+   * What the user typed that reached the agent in the turn now running (its own message and any taken mid-turn); cleared
+   * when the turn ends and when a start by words used it. Live only. Read by `startOfferedByWords` (shared/typed-start.ts).
+   */
+  userWords: { text: string; startable?: string | undefined }[];
+  /**
+   * The waiting workflow an agent offered in this session, which words typed after the offer may start; cleared when it
+   * starts. Live only: after a restart only the card's Start starts it.
+   */
+  startableByWords?: string;
 }
 
 export function newRecord(stored: Partial<Live> | null, base: string | null): Live {
@@ -218,6 +228,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     endedForUser: false,
     turnByUser: false,
     ...stored,
+    userWords: [],
   };
 }
 

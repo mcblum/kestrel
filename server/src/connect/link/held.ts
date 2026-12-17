@@ -147,7 +147,8 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
     context: (session) => runtime.contextKnown(session),
     async reply(sessionId, text, files, draftId) {
       const ids = files.map((f) => runtime.attachments.saveDraft(draftId, { name: f.name, mediaType: f.mediaType }, f.data).id);
-      await runtime.reply(sessionId, text, {}, ids.length > 0 ? { draft: { draftId, ids } } : {});
+      // Sent before now: it may answer the session, never start a workflow card offered since (`held`).
+      await runtime.reply(sessionId, text, {}, { held: true, ...(ids.length > 0 ? { draft: { draftId, ids } } : {}) });
     },
   };
 }

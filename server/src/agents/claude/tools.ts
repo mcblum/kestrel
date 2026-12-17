@@ -302,8 +302,13 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'offer_pr_workflow',
-        'When asked to create a PR or MR, prepare its title, description and target branch and show the workflow card before publishing. The user chooses review-first, draft-first or no review. End the turn after offering it.',
-        { title: z.string(), body: z.string(), base: z.string() },
+        'When asked to create a PR or MR, prepare its title, description and target branch and show the workflow card before publishing. The user chooses review-first, draft-first or no review. End the turn after offering it. When the card is already waiting and the user, in a message of their own since it was offered, asks to start it, call it with start: true (title, body and base may be left out): it starts with the choices the card offered, as Start on the card does.',
+        {
+          title: z.string().optional(),
+          body: z.string().optional(),
+          base: z.string().optional(),
+          start: z.boolean().optional().describe('Only when the user asked, in a message they typed since the card was offered, to start the waiting workflow.'),
+        },
         (args) => guarded(() => host.offerPRWorkflow(args)),
       ),
       tool(

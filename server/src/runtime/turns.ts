@@ -52,6 +52,11 @@ export interface ReplyOptions {
    * the session's parent hears when it ends, as for any delegated turn.
    */
   relay?: boolean;
+  /**
+   * Held by Kestrel Connect for this computer and delivered later (connect/link/held.ts): the user sent it before now,
+   * with no word of which pull request workflow card they saw, so it never starts one by words (shared/typed-start.ts).
+   */
+  held?: boolean;
   /** The agent chosen in the box of an imported claude.ai chat, which its first message starts a new session with (runtime/continue-chat.ts). Ignored otherwise. */
   agent?: Agent;
 }
@@ -142,6 +147,8 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
   if (!host.records.has(sessionId) && (await chatReply(host, sessionId, message, asked, opts, typedByUser))) return 'sent';
   const { session, rec, carried } = await liveSession(host, sessionId, typedByUser);
   const change = carried ? carriedChange(asked, session) : asked;
+  // The card these words may start is the one waiting when the user sent them, whenever they reach the agent.
+  const startable = typedByUser && !opts.composed && !opts.autopilot && !opts.held ? rec.startableByWords : undefined;
   // A model, effort or fast mode the user changes here is theirs: Kestrel does not move the session off it.
   if (typedByUser && !sameSettings({ ...rec.settings, ...definedChange({ model: change.model, effort: change.effort, fast: change.fast }) }, rec.settings)) rec.modelChosen = true;
   // Continuing the conversation resumes the effort: a message the user typed brings an archived
@@ -179,7 +186,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
       const requested = definedChange(change);
       const changesSettings = !sameSettings({ ...rec.settings, ...requested }, rec.settings)
         || !sameSettings({ ...nextSettings, ...requested }, nextSettings);
-      const outcome = await sendDuringTurn(host.midTurn, sessionId, rec, { text: message, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed });
+      const outcome = await sendDuringTurn(host.midTurn, sessionId, rec, { text: message, change, changesSettings, attachments, byKestrel: opts.autopilot || opts.composed, startable });
       if (outcome === 'delivered' && !opts.autopilot) rec.autopilotTurn = undefined;
       return outcome;
     }
@@ -200,7 +207,7 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     host.emitLive(sessionId, { settings: rec.settings });
     host.upkeep.schedulePersist(sessionId, rec);
   }
-  const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed });
+  const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed, startable });
   const owner = rec.queue.items.every(item => item.autopilotRun === opts.autopilotRun) ? opts.autopilotRun : undefined;
   await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay, undefined, owner);
   host.setQueue(sessionId, rec, all.queue);
@@ -277,6 +284,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   rec.reviewTarget = reviewTarget;
   rec.autopilotTurn = undefined;
   rec.turnByUser = !notice && byUser;
+  rec.userWords = rec.turnByUser ? parts.filter((p) => !p.from && !p.byAgent && !p.composed && p.text.trim()).map((p) => ({ text: p.text, startable: p.startable })) : [];
   const outgoing = parts.map((p) => p.text).filter(Boolean).join('\n\n');
   applySettings(host, session, rec, change);
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.

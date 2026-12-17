@@ -84,20 +84,25 @@
       await click('button:has([data-color="yellow"])');
       await click('.review-minimized');
       check(Math.abs(height() - form) <= 1, 'Restore missed the unselected setup form');
-      // Keep all three IDs as their setup forms turn into progress cards.
+      // Keep all three IDs as their setup forms turn into progress cards. Start lets the card shrink to the
+      // tallest content left (Matt, 2026-12-17): it holds the form's height while another plan waits, and
+      // fits the tallest running workflow once the last one starts.
       const running = [short, second, tall];
       const plans = running.map(flow => ({ ...flow, awaitingStart: true, choices: tall.choices }));
       await batch(...plans);
       for (let i = 0; i < running.length; i++) {
         await pick(i + 1);
         await batch(...running.slice(0, i + 1), ...plans.slice(i + 1));
-        check(Math.abs(height() - form) <= 1, 'Height changed on start ' + (i + 1));
+        if (i < running.length - 1) check(Math.abs(height() - form) <= 1, 'Height changed on start ' + (i + 1) + ' while a plan still waits');
+        else check(height() < form - 1, 'Card kept the form height after the last start: ' + height());
       }
+      const started = height();
       await pick(1);
       await click('button:has([data-color="yellow"])');
       await click('.review-minimized');
       const progress = height();
       check(progress > restored && progress < form, 'Restore should fit the tallest running workflow: ' + progress);
+      check(Math.abs(started - progress) <= 1, 'Start should fit the tallest running workflow as restore does: ' + started + ' vs ' + progress);
       await pick(3);
       await click('button:has([data-color="yellow"])');
       await click('.review-minimized');
@@ -111,6 +116,12 @@
       await batch();
       await batch(short);
       check(height() === single, 'Height leaked into a new batch');
+      // One card: Start shrinks it from the plan to its steps (Matt, 2026-12-17).
+      await batch({ ...short, awaitingStart: true, choices: tall.choices });
+      const plan = height();
+      check(plan > single + 20, 'A plan should be taller than its steps: ' + plan + ' vs ' + single);
+      await batch(short);
+      check(Math.abs(height() - single) <= 1, 'Single card kept the plan height after Start: ' + height() + ' vs ' + single);
       // A delegate's review snapshot arrives only after selecting its workflow.
       const child = { ...session, id: crypto.randomUUID(), title: 'Delegate' };
       const showDelegate = flow => show([{ ...session, prWorkflows: [short] }, { ...child, prWorkflows: [flow] }],

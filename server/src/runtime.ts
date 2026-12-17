@@ -152,7 +152,8 @@ import { COMPLETE_KEPT_OFF } from './shared/connect-ops.ts';
 import { findWorkflow, workflowLive } from './pull-requests/workflow-records.ts';
 import { reviewEndId } from './shared/round-findings.ts';
 import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
-import { readWorkflowRemember, savedFromStart, workflowPlan, type WorkflowRemember } from './shared/pr-workflow-parts.ts';
+import { startAskedIn } from './shared/typed-start.ts';
+import { draftedWorkflow, NO_WORKFLOW_DRAFT, readWorkflowRemember, savedFromStart, workflowPlan, type WorkflowRemember } from './shared/pr-workflow-parts.ts';
 import type { ReviewRequest } from './shared/review-requests.ts';
 import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
@@ -2879,11 +2880,12 @@ export class SessionRuntime implements McpSessions {
     return candidate;
   }
 
-  private async offerPRWorkflow(id: string, args: { title: string; body: string; base: string }) {
+  private async offerPRWorkflow(id: string, args: { title?: string | undefined; body?: string | undefined; base?: string | undefined; start?: boolean | undefined }) {
     const session = (await this.workspace.state()).sessions.find(s => s.id === id);
     if (!this.prWorkflow || !session?.branch || session.hostId || session.review || await this.permissionOf(id) === 'readonly') throw new Refused('A pull request workflow is unavailable for this session.');
-    const form = validatePRForm({ ...args, draft: false });
     const current = this.workflowOfBranch(id, (await this.workspace.prWorkflowLists())[id], session.branch);
+    if (args.start) return this.startOfferedByWords(id, current);
+    const form = validatePRForm({ title: args.title ?? '', body: args.body ?? '', base: args.base ?? '', draft: false });
     if (current?.cancelled) throw new Refused('The previous workflow is still being cancelled.');
     if (current) {
       if (current.awaitingStart) return { text: 'The workflow card is already waiting for your choice. End your turn.' };
@@ -2899,7 +2901,36 @@ export class SessionRuntime implements McpSessions {
     }, null);
     if (!saved) throw new Refused('The pull request workflow changed. Try again.');
     if (auto) return { text: 'Workflow started with the user’s saved choices. End your turn.' };
+    // Only words that reach the agent after this card is offered may start it: what was said before is dropped here.
+    const offered = this.workflowOfBranch(id, (await this.workspace.prWorkflowLists())[id], session.branch);
+    const rec = this.records.get(id);
+    if (rec && offered?.id) {
+      rec.userWords = [];
+      rec.startableByWords = offered.id;
+    }
     return { text: 'Workflow card shown. The user chooses when review and publication happen. End your turn.' };
+  }
+
+  /**
+   * `offer_pr_workflow` with `start`: the user asked in words to start the waiting card. Only what the user typed that
+   * reached the agent in this turn counts, once, and only words that ask to start and hold nothing back
+   * (shared/typed-start.ts); never the agent's own reading of an earlier message, a queued one or a refused one. It
+   * starts by the one function Start on the card calls, with the choices the card offered, so every computer's copy of
+   * the card changes the same way; and it completes as a start from another device would (`viaConnect`), since the
+   * words may have come from one, so it never reaches further than the card's Start could from there.
+   */
+  private async startOfferedByWords(id: string, current: PRWorkflowRecord | undefined) {
+    if (!current?.awaitingStart || !current.id) throw new Refused('No pull request workflow card is waiting for a choice. Offer one first.');
+    const rec = this.records.get(id);
+    if (!rec || rec.startableByWords !== current.id || !startAskedIn(rec.userWords, current.id)) {
+      throw new Refused('Only the user starts the workflow: their latest message since the card was offered must ask to start the PR workflow, plainly. Otherwise ask them to press Start workflow on the card. End your turn.');
+    }
+    const { reviewer } = await this.workflowReviewer(id);
+    const choices = draftedWorkflow(current.choices, NO_WORKFLOW_DRAFT, { canReview: !!reviewer, ...(current.route ? { route: current.route } : {}) });
+    await this.startLinkedPRWorkflow(id, current.number, choices, {}, current.id, true);
+    rec.userWords = [];
+    rec.startableByWords = undefined;
+    return { text: 'Workflow started with the choices the card offered, as Start on the card does. End your turn.' };
   }
 
   async startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: WorkflowRemember): Promise<void> {

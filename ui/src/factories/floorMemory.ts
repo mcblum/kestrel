@@ -56,3 +56,19 @@ export function saveScroll(level: string, top: number): void {
     storage()?.setItem(scrollKey(level), String(Math.max(0, Math.round(top))));
   } catch { /* Not remembered; the list opens at its top. */ }
 }
+
+/** The left list's width: the drawing's 182 px until the person drags it, then theirs, kept between these bounds. */
+export const RAIL_WIDTH = 182;
+export const RAIL_MIN = 140;
+export const RAIL_MAX = 360;
+
+/** The width a remembered value draws: the default when nothing (or nothing readable) was chosen. */
+export function railWidth(saved: string): number {
+  const n = Number(saved);
+  if (!saved || !Number.isFinite(n)) return RAIL_WIDTH;
+  return Math.round(Math.max(RAIL_MIN, Math.min(n, RAIL_MAX)));
+}
+
+/** The remembered keys (remembered.ts) for whether the list is shown and how wide it is, one for both levels. */
+export const RAIL_SHOWN_KEY = 'list.shown';
+export const RAIL_WIDTH_KEY = 'list.width';

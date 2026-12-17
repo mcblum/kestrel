@@ -188,6 +188,7 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   host.upkeep.cancelRefresh(rec);
   host.upkeep.cancelNote(rec);
   keepOwnCards(rec);
+  rec.userWords = [];
   const end = reason === 'stopped' || rec.stopped ? 'stopped' : 'complete';
   const flush = shouldFlush(rec.queue, end);
   host.setQueue(id, rec, afterTurn(rec.queue, end));

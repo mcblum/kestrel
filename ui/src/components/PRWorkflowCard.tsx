@@ -227,6 +227,9 @@ function Mark({ state }: { state: PRStepState }) {
   return <span aria-hidden className={`pr-wf-mark ${marks[state]}`}>{state === 'done' ? '✓' : <i className={state === 'working' ? 'working-pulse' : undefined} />}</span>;
 }
 
+/** How long an answered plan waits for its workflow's record to change before it is offered again. */
+const ANSWER_HOLD_MS = 20_000;
+
 /** The choices being made on a card that asks how its workflow should run, before Start, and each part's Next time. */
 interface PlanDraft { edits: WorkflowDraft; remember: WorkflowRemember }
 
@@ -248,9 +251,18 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
   const setChoices = (next: PRWorkflowChoices) => change({ edits: draftAfterChange(edits, choices, next), remember });
   const setRemember = (next: WorkflowRemember) => change({ edits, remember: next });
   const [busy, setBusy] = useState(false);
+  // Answered: held until the workflow's record changes (this card then gives way), which for a session on another
+  // computer arrives when that computer shares it, so the plan is not shown open again meanwhile (Matt, 2026-12-17).
+  const [answeredAt, setAnsweredAt] = useState(0);
+  useEffect(() => {
+    if (!answeredAt) return;
+    const timer = setTimeout(() => { setBusy(false); setAnsweredAt(0); }, ANSWER_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [answeredAt]);
   const submit = async (skip: boolean) => {
     setBusy(true);
     if (!skip) showWorkflowCard(session.id);
+    let answered = false;
     try {
       const path = `/api/sessions/${encodeURIComponent(session.id)}/pr-workflow`;
       await act(async () => {
@@ -263,9 +275,11 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
           const sent = Object.fromEntries(shown.map(part => [part, !!remember[part]]));
           await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, remember: sent }) });
         }
+        answered = true;
       });
     } finally {
-      setBusy(false);
+      if (answered) setAnsweredAt(Date.now());
+      else setBusy(false);
     }
   };
   return <WorkflowCard {...shell} footer={<PlanActions progress={progress} busy={busy} loading={loading} submit={submit} />}>
@@ -389,7 +403,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   }, [workspace, pickedAt, attention, attentionKey]);
   const [minimized, saveMinimized] = useCardMinimized(workflowMinimizedKey(sessionId), false);
   const several = entries.length > 1;
-  const { cardRef, sizesRef } = useWorkflowHeight(sessionId, minimized, selected, several);
+  const { cardRef, sizesRef } = useWorkflowHeight(sessionId, minimized, selected, several, entries);
   // Resized by hand: the choice stands when the findings beside it are submitted (workflowFindings.ts).
   const setMinimized = (small: boolean) => {
     // Restore with the selected detail visible so it participates in batch sizing.

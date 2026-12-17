@@ -31,6 +31,8 @@ export interface DuringTurn {
   changesSettings: boolean;
   byKestrel?: boolean;
   attachments: readonly Attachment[];
+  /** The pull request workflow card waiting when the user sent it (`QueuedMessage.startable`). */
+  startable?: string | undefined;
 }
 
 /** Whether the agent can be handed a message now: it takes them mid-turn and is in a turn. */
@@ -42,7 +44,7 @@ const canTake = (rec: Live): boolean => rec.launching === null && typeof rec.han
  */
 export async function sendDuringTurn(host: MidTurnHost, sessionId: string, rec: Live, msg: DuringTurn): Promise<'delivered' | 'queued'> {
   const why = holdWhy({ cardPending: rec.pendingInput.size > 0, changesSettings: msg.changesSettings, slashCommand: isSlashCommand(msg.text), heldBefore: hasUserMessages(rec.queue), canTake: canTake(rec) });
-  const item: QueuedMessage = { id: `user-${randomUUID()}`, text: msg.text, ...(msg.byKestrel ? { byKestrel: true } : {}), ...(msg.changesSettings ? { change: msg.change } : {}), ...(msg.attachments.length ? { attachments: msg.attachments } : {}) };
+  const item: QueuedMessage = { id: `user-${randomUUID()}`, text: msg.text, ...(msg.byKestrel ? { byKestrel: true } : {}), ...(msg.changesSettings ? { change: msg.change } : {}), ...(msg.attachments.length ? { attachments: msg.attachments } : {}), ...(msg.startable && !msg.byKestrel ? { startable: msg.startable } : {}) };
   if (!why && (await deliver(host, sessionId, rec, item))) return 'delivered';
   host.setQueue(sessionId, rec, enqueue(rec.queue, { ...item, why: why ?? 'busy' }));
   return 'queued';
@@ -56,6 +58,8 @@ async function deliver(host: MidTurnHost, sessionId: string, rec: Live, item: Qu
   const taken = await handle.sendNow(message).catch(() => false);
   if (!taken) return false;
   rec.midTurn = [...rec.midTurn, item];
+  // Taken into the turn: the user's own words are this turn's too (never Kestrel's, another session's or a note).
+  if (!item.fromAgent && !item.from && !item.byKestrel && item.text.trim()) rec.userWords = [...rec.userWords, { text: item.text, startable: item.startable }];
   if (item.from?.kind === 'note') host.apply(sessionId, rec, { type: 'note', id: item.id, from: item.from, midTurn: true });
   else host.apply(sessionId, rec, { type: 'user', id: item.id, text: item.text, ...(item.byKestrel ? { composed: true } : {}), ...(item.attachments?.length ? { attachments: item.attachments } : {}), midTurn: true });
   return true;

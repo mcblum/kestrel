@@ -24,14 +24,22 @@ export function revealDockWorkflow(sessionId: string, ref: string): void {
 /** Keep the largest rendered workflow until the dock closes. The card itself covers
  * live changes to the selected request. Its peers share a single invisible grid cell
  * so the browser measures the tallest complete request, including wrapping. */
-export function useWorkflowHeight(sessionId: string, minimized: boolean, selected: DockWorkflow | undefined, several: boolean) {
+export function useWorkflowHeight(sessionId: string, minimized: boolean, selected: DockWorkflow | undefined, several: boolean, entries: readonly DockWorkflow[] = selected ? [selected] : []) {
   const cardRef = useRef<HTMLDivElement>(null);
   const sizesRef = useRef<HTMLDivElement>(null);
   const peak = useRef(0);
   const active = !!selected && !minimized;
+  const awaiting = awaitingRefs(entries);
+  const awaitingBefore = useRef(awaiting);
   useLayoutEffect(() => {
     peak.current = 0;
   }, [sessionId, active]);
+  // A workflow started (Start on its plan): the plan's height is no longer needed, so the card
+  // shrinks to the tallest content left (Matt, 2026-12-17). Runs before the measuring effect.
+  useLayoutEffect(() => {
+    if (startedSince(awaitingBefore.current, awaiting)) peak.current = 0;
+    awaitingBefore.current = awaiting;
+  }, [awaiting]);
   useLayoutEffect(() => {
     const card = cardRef.current;
     if (!card || !active) return;
@@ -61,6 +69,18 @@ export function useWorkflowHeight(sessionId: string, minimized: boolean, selecte
       observer.disconnect();
       card.style.removeProperty('--workflow-height');
     };
-  }, [sessionId, active, several, selected?.ref, selected?.progress.awaitingStart]);
+  }, [sessionId, active, several, selected?.ref, awaiting]);
   return { cardRef, sizesRef };
+}
+
+/** The workflows still waiting for Start, as one stable key. */
+export function awaitingRefs(entries: readonly DockWorkflow[]): string {
+  return entries.filter(entry => entry.progress.awaitingStart).map(entry => entry.ref).join('\n');
+}
+
+/** Whether a workflow waiting for Start before is no longer waiting (it started, or went away). */
+export function startedSince(before: string, now: string): boolean {
+  if (!before) return false;
+  const still = new Set(now ? now.split('\n') : []);
+  return before.split('\n').some(ref => !still.has(ref));
 }

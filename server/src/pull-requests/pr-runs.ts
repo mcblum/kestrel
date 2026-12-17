@@ -31,6 +31,8 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
 export const isPRRun = (run: Pick<Run, 'workflow'>): boolean => run.workflow.id === PR_WORKFLOW_ID;
 /** One of this computer's sessions' workflows: another computer's, read for its Factories page, are its own sessions'. */
 export const isLocalPRRun = (run: Pick<Run, 'workflow' | 'machine'>): boolean => isPRRun(run) && run.machine === LOCAL_RUN_MACHINE;
+/** Another computer's session's workflow, as that computer sent it: drawn here, carried out there (`pr.*Workflow`). */
+export const isElsewherePRRun = (run: Pick<Run, 'workflow' | 'machine'>): boolean => isPRRun(run) && run.machine !== LOCAL_RUN_MACHINE;
 
 /** What the record says that the row holds as its own state, not as data. */
 const DERIVED = ['id', 'index', 'status', 'line', 'terminal'] as const;

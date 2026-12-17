@@ -7,7 +7,7 @@ import { WorkflowsBook } from './workflows/book.ts';
 import { FactoriesBook, FactoryDraftsBook } from './factories/book.ts';
 import { Runs } from './workflows/runs.ts';
 import { Arrivals } from './workflows/arrivals.ts';
-import { isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
+import { isElsewherePRRun, isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
 import type { Run } from './shared/workflow-run.ts';
 import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
 import { CleanupBook } from './cleanup/book.ts';
@@ -114,6 +114,43 @@ function prListsOf(runs: readonly Run[]): WorkflowLists {
   const ours = runs.filter(isLocalPRRun).sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
   for (const run of ours) if (run.lead) (lists[run.lead] ??= []).push(prRecordOf(run));
   return lists;
+}
+
+/** Where another computer's session's workflows are listed: by that computer's id and the session's. */
+const elsewhereKey = (machine: string, session: string): string => `${machine}\u0000${session}`;
+
+/**
+ * Other computers' sessions' pull request workflows, oldest first, from the runs each sent (shared/account-runs.ts).
+ * Only for drawing their card here; every action on one is carried out by the computer that runs it.
+ */
+function elsewherePRListsOf(runs: readonly Run[]): ReadonlyMap<string, PRWorkflowRecord[]> {
+  const lists = new Map<string, PRWorkflowRecord[]>();
+  const theirs = runs.filter(isElsewherePRRun).sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
+  for (const run of theirs) {
+    if (!run.lead) continue;
+    const key = elsewhereKey(run.machine, run.lead);
+    lists.set(key, [...(lists.get(key) ?? []), prRecordOf(run)]);
+  }
+  return lists;
+}
+
+/**
+ * The view with each session of another computer carrying its pull request workflows, as one of this computer's does
+ * (Matt, 2026-12-17: a card offered on one computer shows on every desktop of the account). A session keeps its identity
+ * when it has none.
+ */
+export function withElsewhereWorkflows(view: WorkspaceState, runs: readonly Run[]): WorkspaceState {
+  const lists = elsewherePRListsOf(runs);
+  if (lists.size === 0) return view;
+  let changed = false;
+  const sessions = view.sessions.map((session) => {
+    if (!session.runsOn || session.prWorkflows) return session;
+    const shown = visibleWorkflows(lists.get(elsewhereKey(session.runsOn, session.id)) ?? []).map(progressOf);
+    if (!shown.length) return session;
+    changed = true;
+    return { ...session, prWorkflow: shown.at(-1), prWorkflows: shown };
+  });
+  return changed ? { ...view, sessions } : view;
 }
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
@@ -314,7 +351,7 @@ export class Workspace {
     if (this.viewCache) return Promise.resolve(this.viewCache);
     if (this.viewLoading) return this.viewLoading;
     const version = this.version;
-    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book(), this.elsewhere()]).then(async ([state, heads, records, arranged, elsewhere]) => {
+    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book(), this.elsewhere(), this.runs.list()]).then(async ([state, heads, records, arranged, elsewhere, runs]) => {
       const projects = heldProjects(records).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
       // An archive the account asked for and a session's computer set back carries why, on every device (issue 123).
@@ -332,7 +369,7 @@ export class Workspace {
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
         return head;
       });
-      const baseView = withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged);
+      const baseView = withElsewhereWorkflows(withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged), runs);
       const view = arranged?.['review|autoApprove']?.[1] === true ? { ...baseView, reviewAutoApprove: true } : baseView;
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;

@@ -4,13 +4,15 @@
 // the factories; inside a factory, its sections under "All factories". Every link is a real address that opens here,
 // or in a new tab the app's way.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { ChevronRight, Factory, Files, Folders, Inbox, LayoutGrid, Plus, Rows3, Workflow } from 'lucide-react';
+import { ChevronRight, Factory, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
 import type { View } from '../route.ts';
 import { openView } from '../route.ts';
 import { linkTo } from './links.ts';
 import { useFactories, usePushedArrivals } from './factoryData.ts';
 import { waitingByFactory } from './floorModel.ts';
-import { lastTopPage, levelOf, saveScroll, savedScroll, type TopPage } from './floorMemory.ts';
+import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_SHOWN_KEY, RAIL_WIDTH_KEY, railWidth, saveScroll, savedScroll, type TopPage } from './floorMemory.ts';
+import { useRemembered } from './remembered.ts';
+import { DragDivider } from '../components/DragDivider.tsx';
 import { PageHeader } from '../pages/PageHeader.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { NestMark } from './Marks.tsx';
@@ -41,6 +43,8 @@ export const topView = (page: TopPage = lastTopPage()): FactoriesView => (page =
 
 /** How long the list waits after scrolling stops before it remembers where it is. */
 const SCROLL_SAVE_MS = 150;
+/** How far one arrow key moves the list's edge. */
+const RAIL_NUDGE_PX = 16;
 
 /** One factory in the top level's list: its mark, its name, and one dot only while something in it waits on the user. */
 const FactoryItem = memo(function FactoryItem({ id, name, builtIn, waiting }: { id: string; name: string; builtIn: boolean; waiting: number }) {
@@ -114,18 +118,32 @@ export interface FloorProps {
 export function Floor({ factory, page, section, crumb, parent, title, line, actions, views, children, className, header }: FloorProps) {
   // Change <factory> belongs to no one section, so none is marked (design/factories-studio 05 to 07).
   const selected = section === 'change' ? null : section && section in SECTION_OF ? SECTION_OF[section] : section;
+  // The list can be hidden and dragged wider or narrower; both are remembered per account, for both levels.
+  const [shownValue, setShown] = useRemembered(RAIL_SHOWN_KEY, '1', (v) => v === '1' || v === '0');
+  const [savedWidth, setWidth] = useRemembered(RAIL_WIDTH_KEY, '');
+  const shown = shownValue === '1';
+  const width = railWidth(savedWidth);
+  const resize = (px: number) => setWidth(String(railWidth(String(px))));
+  const toggleLabel = shown ? 'Hide the list' : 'Show the list';
   return <div className={className ? `floor ${className}` : 'floor'}>
     <header className="top">
+      <button type="button" className="icon-button rail-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={shown} onClick={() => setShown(shown ? '0' : '1')}>
+        {shown ? <PanelLeftClose aria-hidden /> : <PanelLeftOpen aria-hidden />}
+      </button>
       <Factory size={16} aria-hidden />
       <To view={{ kind: 'factories' }}>Factories</To>
       {factory && <><ChevronRight aria-hidden /><To view={{ kind: 'factories', factory: factory.id }}>{factory.name}</To></>}
       {parent && <><ChevronRight aria-hidden /><To view={parent.view}>{parent.label}</To></>}
       {crumb && <><ChevronRight aria-hidden /><span>{crumb}</span></>}
     </header>
-    <div className="layout">
-      <Rail level={levelOf(factory?.id ?? null)} label={factory ? `${factory.name} sections` : 'Factories'}>
-        {factory ? <FactoryList factory={factory} selected={selected} /> : <TopList page={page ?? null} />}
-      </Rail>
+    <div className={shown ? 'layout' : 'layout rail-hidden'} style={shown ? { gridTemplateColumns: `${width}px auto minmax(0, 1fr)` } : undefined}>
+      {shown && <>
+        <Rail level={levelOf(factory?.id ?? null)} label={factory ? `${factory.name} sections` : 'Factories'}>
+          {factory ? <FactoryList factory={factory} selected={selected} /> : <TopList page={page ?? null} />}
+        </Rail>
+        <DragDivider orientation="vertical" label="Resize the list" value={width} min={RAIL_MIN} max={RAIL_MAX} nudge={RAIL_NUDGE_PX}
+          onDragStart={() => (moved) => resize(width + moved)} onNudge={(by) => resize(width + by)} onReset={() => setWidth('')} />
+      </>}
       <main className="page">
         <div className="paper column">
           {header ?? <PageHeader title={title} line={line} actions={actions} views={views} />}

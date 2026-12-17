@@ -48,12 +48,21 @@
   padding: 0 20px;
   font-size: 12px;
 }
-.floor .top > svg:not(:first-child) {
+.floor .top > svg:not(:first-of-type) {
   width: 11px;
   color: var(--s-muted);
 }
 .floor .top button{
   background: transparent;
+}
+.floor .top .rail-toggle {
+  flex: none;
+  margin-left: -8px;
+  color: var(--s-muted);
+}
+.floor .top .rail-toggle svg {
+  width: 15px;
+  height: 15px;
 }
 .floor .end {
   margin-left: auto;
@@ -563,9 +572,15 @@
   min-height: 0;
   flex: 1;
   /* One list, the same width at both levels (Matt, 2026-12-11), whatever the window's width. */
-  grid-template-columns: 182px minmax(0, 1fr);
+  grid-template-columns: 182px auto minmax(0, 1fr);
 }
+/* Hidden by the button on the path's line: the page takes the whole width (Matt, 2026-12-17). */
+.floor .layout.rail-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* The shared dividing line stands in for the list's own edge, and drags it (Matt, 2026-12-17). */
 .floor .rail {
+  border-right: 0;
   padding: 23px 10px;
   background: var(--s-bg);
 }

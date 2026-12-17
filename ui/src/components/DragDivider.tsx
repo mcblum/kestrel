@@ -30,6 +30,9 @@ interface DividerProps {
   orientation: 'horizontal' | 'vertical';
   label: string;
   value?: number | undefined;
+  /** The bounds `value` moves between, for assistive technology; without them it is read against 0 to 100. */
+  min?: number | undefined;
+  max?: number | undefined;
   /** The drag begins: return what moving the pointer by `movedPx` should do, or null when there is nothing to size. */
   onDragStart: () => ((movedPx: number) => void) | null;
   /** The arrow keys: up/left is negative. */
@@ -40,7 +43,7 @@ interface DividerProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-export function DragDivider({ orientation, label, value, onDragStart, onNudge, onReset, nudge, className, ref }: DividerProps) {
+export function DragDivider({ orientation, label, value, min, max, onDragStart, onNudge, onReset, nudge, className, ref }: DividerProps) {
   const back = orientation === 'horizontal' ? 'ArrowUp' : 'ArrowLeft';
   const on = orientation === 'horizontal' ? 'ArrowDown' : 'ArrowRight';
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -55,6 +58,8 @@ export function DragDivider({ orientation, label, value, onDragStart, onNudge, o
       aria-orientation={orientation}
       aria-label={label}
       aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={max}
       tabIndex={0}
       onPointerDown={(event) => {
         const move = onDragStart();

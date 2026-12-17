@@ -10,7 +10,7 @@ import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/server/arrivals';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
 import { ago, arrivalShown, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
-import { lastTopPage, levelOf, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
+import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
 const source = (file: string) => readFileSync(new URL(file, dir), 'utf8');
@@ -144,6 +144,8 @@ function withStorage(seed: Record<string, string> = {}): Map<string, string> {
 test('the list is one column at both levels: Overview, All runs and the factories at the top, a factory\'s sections a level down', () => {
   const floor = source('Floor.tsx');
   assert.match(floor, /<Rail level=\{levelOf\(factory\?\.id \?\? null\)\}/);
+  assert.match(floor, /\{shown && <>[\s\S]*<Rail[\s\S]*<DragDivider orientation="vertical" label="Resize the list" value=\{width\} min=\{RAIL_MIN\} max=\{RAIL_MAX\}/, 'the list hides and its edge drags, its bounds said to assistive technology');
+  assert.match(floor, /useRemembered\(RAIL_SHOWN_KEY, '1'/, 'shown until the person hides it, and remembered');
   assert.match(floor, /factory \? <FactoryList factory=\{factory\} selected=\{selected\} \/> : <TopList page=\{page \?\? null\} \/>/);
   assert.match(floor, />Overview<\/To>[\s\S]*>All runs<\/To>[\s\S]*<span>Factories<\/span>[\s\S]*title="New factory"/);
   assert.match(floor, /\.\.\.factories\.filter\(\(f\) => !f\.builtIn\), \.\.\.factories\.filter\(\(f\) => f\.builtIn\)/, 'own factories first, The Nest last');
@@ -153,7 +155,7 @@ test('the list is one column at both levels: Overview, All runs and the factorie
   const css = source('floor.css');
   assert.doesNotMatch(css, /\.wide\b/);
   const layouts = [...css.matchAll(/\.floor \.layout[^{]*\{([^}]*)\}/g)].map((m) => m[1]!).filter((body) => body.includes('grid-template-columns'));
-  assert.deepEqual(layouts.map((body) => body.match(/grid-template-columns: ([^;]+);/)![1]), ['182px minmax(0, 1fr)'], 'one width for the list, at every window width');
+  assert.deepEqual(layouts.map((body) => body.match(/grid-template-columns: ([^;]+);/)![1]), ['182px auto minmax(0, 1fr)', 'minmax(0, 1fr)'], 'one default width for the list, at every window width, or none when hidden');
   for (const file of ['WorkflowPage.tsx', 'AgentPage.tsx']) assert.match(source(file), /<Floor factory=\{owner\} section=/, file);
 });
 
@@ -206,4 +208,13 @@ test('run project IDs belong to the computer running the workflow', () => {
   assert.equal(runProject([project], { ...remote, machine: 'another' }), undefined);
   assert.equal(runProject([project], { ...remote, project: null }), undefined);
   assert.equal(runProject([project], { machine: 'local', project: 'here' }), project);
+});
+
+test('the list\'s width is the default until dragged, then the person\'s, within its bounds', () => {
+  assert.equal(railWidth(''), RAIL_WIDTH);
+  assert.equal(railWidth('nonsense'), RAIL_WIDTH);
+  assert.equal(railWidth('240'), 240);
+  assert.equal(railWidth('20'), RAIL_MIN);
+  assert.equal(railWidth('9000'), RAIL_MAX);
+  assert.equal(railWidth('200.6'), 201);
 });
