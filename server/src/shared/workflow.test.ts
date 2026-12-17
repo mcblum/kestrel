@@ -104,6 +104,12 @@ describe('workflowProblem names the place it is about', () => {
     ['limits out of range', (d: any) => (d.limits.stages = 0), 'limits.stages: a whole number'],
     ['no name', (d: any) => delete d.name, 'name: it is missing'],
     ['a computer named twice', (d: any) => (d.on = ['A', 'A']), 'on: a computer is named twice'],
+    ['secrets on a session stage', (d: any) => (d.stages.build.secrets = { API_KEY: 'Groq' }), 'stages.build.secrets: only a command stage'],
+    ['a secret into a variable the shell uses', (d: any) => (d.stages.tests.secrets = { PATH: 'Groq' }), 'stages.tests.secrets.PATH: "PATH" is used by'],
+    ['a secret into one of Kestrel\'s variables', (d: any) => (d.stages.tests.secrets = { KESTREL_RUN_ID: 'Groq' }), 'is used by the command\'s shell or by Kestrel'],
+    ['a secret into a name that is no variable', (d: any) => (d.stages.tests.secrets = { 'api-key': 'Groq' }), 'is not an environment variable name'],
+    ['a secret\'s value where its key goes', (d: any) => (d.stages.tests.secrets = { API_KEY: TOKEN }), 'looks like a key or token itself'],
+    ['a secret key that is no text', (d: any) => (d.stages.tests.secrets = { API_KEY: 3 }), 'name the Vault secret key as text'],
   ])('refuses %s', (_what, mutate, words) => {
     expect(problem(mutate)).toContain(words);
   });
@@ -115,6 +121,26 @@ describe('workflowProblem names the place it is about', () => {
   it(`refuses more than ${WORKFLOW_STAGES_MAX} stages`, () => {
     const stages = Object.fromEntries(Array.from({ length: WORKFLOW_STAGES_MAX + 1 }, (_, i) => [`s${i}`, { does: { role: 'build' }, prompt: 'x', to: [{ stage: i === WORKFLOW_STAGES_MAX ? 'end' : `s${i + 1}` }] }]));
     expect(workflowProblem({ name: 'Long', stages }, known)).toContain(`stages: at most ${WORKFLOW_STAGES_MAX} stages`);
+  });
+});
+
+describe('Vault secrets on a command stage', () => {
+  it('keeps the names it is given, in the canonical text, and never a value', () => {
+    const d = doc();
+    d.stages.tests.secrets = { PROVIDER_GROQ_KEY: 'Groq API key', SECOND: 'Other' };
+    const parsed = parseWorkflow(d, known);
+    expect(parsed.ok && parsed.workflow.stages.tests!.secrets).toEqual({ PROVIDER_GROQ_KEY: 'Groq API key', SECOND: 'Other' });
+    const text = parsed.ok ? workflowText(parsed.workflow) : '';
+    expect(text).toContain('"PROVIDER_GROQ_KEY": "Groq API key"');
+    const again = parseWorkflow(text, known);
+    expect(again.ok && workflowText(again.workflow)).toBe(text);
+  });
+
+  it('leaves an empty set out', () => {
+    const d = doc();
+    d.stages.tests.secrets = {};
+    const parsed = parseWorkflow(d, known);
+    expect(parsed.ok && 'secrets' in parsed.workflow.stages.tests!).toBe(false);
   });
 });
 

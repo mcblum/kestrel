@@ -337,7 +337,8 @@ export class SessionRuntime implements McpSessions {
   /** What needs a window and is refused here, with the reason: nothing in the app, every one on a worker node (shared/no-window.ts). */
   readonly noWindow: WindowRefusals;
   /** This computer's name, as its refusals say it. */
-  private readonly computerName: string;
+  /** This computer's name as the account shows it ('' when not known). */
+  readonly computerName: string;
   /** Generated session titles, in the background (runtime/titling.ts). */
   readonly titler: Titler;
   /** Who may write a pull request's text (agents/title-providers.ts), as Create pull request asks them. */

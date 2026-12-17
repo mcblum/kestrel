@@ -25,6 +25,7 @@ import { WorkflowRuns } from './WorkflowRuns.tsx';
 import { runReference } from './runWords.ts';
 import { linkTo } from './links.ts';
 import { focusWorkflowProblem, useWorkflowDraft } from './useWorkflowDraft.ts';
+import { SECRETS_CHECK } from './stageSecrets.ts';
 import './workflow-editor.css';
 import './factories.css';
 import './factory-flow.css';
@@ -111,7 +112,8 @@ function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary
         : <FlowTab workflow={workflow} def={draft.editable} set={draft.set} opened={opened} toggle={toggle}
           problem={draft.error?.problem} field={draft.error?.path} locked={draft.locked} />}</div>
     </>}
-    {!workflow.builtIn && <SaveBar watch={tab} sticky status={`Draft for version ${workflow.version + 1}. Runs under way stay on their versions.`} />}
+    {!workflow.builtIn && <SaveBar watch={tab} sticky status={/^stages\.[\w-]+\.secrets(\.|$)/.test(draft.error?.path ?? '') ? SECRETS_CHECK
+      : `Draft for version ${workflow.version + 1}. Runs under way stay on their versions.`} />}
   </Floor>;
 }
 

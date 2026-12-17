@@ -4,8 +4,12 @@ import { FIELD_KINDS, type AnswerValue, type Field } from '@kestrel/server/workf
 
 export type Choice = readonly [string, string];
 
-export function Pick({ label, value, choices, set, path }: { label: string; value: string; choices: readonly Choice[]; set: (value: string) => void; path?: string }) {
-  return <label>{label}<select data-workflow-field={path} value={value} onChange={e => set(e.target.value)}>
+export function Pick({ label, value, choices, set, path, invalid, describedBy, disabled }: {
+  label: string; value: string; choices: readonly Choice[]; set: (value: string) => void; path?: string;
+  invalid?: boolean; describedBy?: string; disabled?: boolean;
+}) {
+  return <label>{label}<select data-workflow-field={path} value={value} onChange={e => set(e.target.value)}
+    aria-invalid={invalid || undefined} aria-describedby={describedBy} disabled={disabled}>
     {!choices.some(([key]) => key === value) && <option value={value}>{value || 'Choose…'}</option>}
     {choices.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
   </select></label>;

@@ -8,10 +8,31 @@ import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { AnswerEditor, Check, ConditionEditor, Fields, Input, Pick, type Choice } from './WorkflowFields.tsx';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
+import { useVaultInventory } from '../data/vault.ts';
+import { StageSecrets } from './StageSecrets.tsx';
+import { isSecretsPath, secretRowsOf, withSecretRows } from './stageSecrets.ts';
 
-export function WorkflowStageEditor({ workflow, def, id, update, remove }: {
+type Way = WorkflowStage['to'][number];
+
+/** What a way out's condition says, in the words of its outcome and destination (design/workflow-editor, "Route condition revision"). */
+export function routeHelp(way: Way, destination: string, gate: boolean, conditional: boolean): string {
+  const lead = gate ? 'When someone makes this choice' : way.on === 'pass' ? 'When the stage passes' : 'When the stage reports this way';
+  return conditional
+    ? `${lead}, the workflow can go to ${destination} only if this condition is met.`
+    : `${lead}, it goes to ${destination}. Add a condition to offer this way only for certain earlier answers.`;
+}
+
+/** A command stage's Vault secrets, with the account's Vault keys (never a value) from the one inventory in the store. */
+function CommandSecrets({ stage, update, refusal }: { stage: WorkflowStage; update: (stage: WorkflowStage) => void; refusal?: { problem: string; path: string } }) {
+  const inventory = useVaultInventory().value;
+  return <StageSecrets rows={secretRowsOf(stage)} set={rows => update(withSecretRows(stage, rows))} inventory={inventory} refusal={refusal} />;
+}
+
+export function WorkflowStageEditor({ workflow, def, id, update, remove, problem, field }: {
   workflow: WorkflowSummary; def: Workflow; id: string; update: (stage: WorkflowStage) => void;
   remove: () => void;
+  /** A refused save about this stage: its reason and the path from the stage (`secrets.PATH`). */
+  problem?: string; field?: string;
 }) {
   const stage = def.stages[id]!;
   const roles = useRoles();
@@ -39,6 +60,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove }: {
     </div>}
     {'command' in does && <div><Input label="Shell command" path="does.command" multiline value={does.command} set={command => patch({ does: { command } })} />
       <p className="settings-help">{COMMAND_INPUT_HELP}</p></div>}
+    {'command' in does && <CommandSecrets stage={stage} update={update} refusal={problem && isSecretsPath(field) ? { problem, path: field! } : undefined} />}
     {'action' in does && <Pick label="Request action" path="does.action" value={does.action} choices={WORKFLOW_ACTIONS.map(action => [action, actionLabel(action)])}
       set={action => patch({ does: { action: action as typeof does.action } })} />}
     {('workflow' in does || 'factory' in does) && <div className="wf-fields">
@@ -60,12 +82,17 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove }: {
       <button type="button" className="secondary-button small" onClick={() => patch({ to: [...stage.to, { when: 'Continue', stage: END }] })}>Add way</button></div>
     {stage.to.map((way, index) => {
       const change = (next: typeof way) => patch({ to: stage.to.map((current, i) => i === index ? next : current) });
-      return <div className="wf-fields" key={index}>
-        {!('gate' in does) && <Pick label="Outcome" path={`to[${index}].on`} value={way.on ?? ''} choices={[[ '', 'Default' ], ...WAY_OUTCOMES.map(outcome => [outcome, outcome === 'pass' ? 'Pass' : 'Fail'] as const)]} set={on => change({ ...way, on: (on || undefined) as typeof way.on, if: on === 'fail' ? undefined : way.if })} />}
+      const gate = 'gate' in does;
+      const destination = way.stage === END ? 'Finish' : def.stages[way.stage]?.name ?? way.stage;
+      return <div className={`wf-fields wf-way-row${gate ? ' gate' : ''}`} key={index}>
+        {!gate && <Pick label="Outcome" path={`to[${index}].on`} value={way.on ?? ''} choices={[[ '', 'Default' ], ...WAY_OUTCOMES.map(outcome => [outcome, outcome === 'pass' ? 'Pass' : 'Fail'] as const)]} set={on => change({ ...way, on: (on || undefined) as typeof way.on, if: on === 'fail' ? undefined : way.if })} />}
         <Input label="When" path={`to[${index}].when`} value={way.when} set={when => change({ ...way, when })} />
         <Pick label="Go to" path={`to[${index}].stage`} value={way.stage} choices={[...targets, [END, 'Finish']]} set={stage => change({ ...way, stage })} />
         <button type="button" className="secondary-button small" onClick={() => patch({ to: stage.to.filter((_, i) => index !== i) })}>Remove way</button>
-        {way.on !== 'fail' && <ConditionEditor label="Way condition" path={`to[${index}].if`} value={way.if} scope={isSessionStage(stage) ? earlier : scope} set={condition => change({ ...way, if: condition })} />}
+        {way.on !== 'fail' && <div className="wf-way-rule">
+          <ConditionEditor label={way.if ? 'Route condition' : 'Route condition (optional)'} path={`to[${index}].if`} value={way.if} scope={isSessionStage(stage) ? earlier : scope} set={condition => change({ ...way, if: condition })} />
+          <p className="settings-help">{routeHelp(way, destination, gate, !!way.if)}</p>
+        </div>}
       </div>;
     })}
     {'gate' in does && <details><summary data-workflow-field="form">Gate form</summary><Fields fields={stage.form ?? []} set={form => patch({ form: form.length ? form : undefined })} /></details>}

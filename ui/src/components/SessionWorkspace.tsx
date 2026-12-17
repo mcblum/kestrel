@@ -397,7 +397,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<BlockingCards><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></BlockingCards>}
+            above={<div className="composer-above"><BlockingCards><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></BlockingCards></div>}
             controls={
               <>
                 {machine && !settings ? (

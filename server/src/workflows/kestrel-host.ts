@@ -2,6 +2,7 @@ import { noteText } from '../shared/notes.ts';
 import { resolve } from 'node:path';
 import { hostPlatform, stageScript } from '../host.ts';
 import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
+import { resolveSecrets } from '../shared/command-secrets.ts';
 // What the workflow runner asks of the rest of Kestrel (workflows/runner.ts `WorkflowHost`), carried out by the functions
 // the rest already uses: a stage's session is the delegation's `startStage`, a turn is the runtime's `reply`, a command is
 // a project script's run, a gate is a card raised on the top of the lead's tree as a design or verify card is.
@@ -114,7 +115,16 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       const arrival = run.input.arrival && run.input.sourceName === undefined ? await ws.arrivals.get(run.input.arrival) : null;
       return { project, source: arrival ? { name: arrival.source.name, at: arrival.at } : null };
     },
-    runCommand: async (cwd, command, timeoutMs, vars, signal) => {
+    commandSecrets: async (run, named) => {
+      // Resolved as an MCP binding is: this computer's granted copy, for the run's own project (Vault design).
+      const vault = rt.vault;
+      if (!vault) throw new Refused('Kestrel Vault is unavailable on this computer, so the stage\'s secrets cannot be read.');
+      const credentials = await vault.credentials(run.project ?? null);
+      const project = (await ws.state()).projects.find((p) => p.id === run.project)?.name ?? 'of this run';
+      const computer = rt.computerName || 'this computer';
+      return resolveSecrets(named, credentials, computer, project);
+    },
+    runCommand: async (cwd, command, timeoutMs, vars, signal, secrets) => {
       const bin = rt.factoryStoreBin;
       const platform = hostPlatform();
       const pathVariable = COMMAND_INPUT_ENV.executableDir;
@@ -125,7 +135,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         KESTREL_DATA_DIR: dataDir,
         [COMMAND_INPUT_ENV.storeHost]: rt.factoryStoreHost,
       } : vars;
-      const outcome = await runScript({ kind: 'setup', script: bin ? stageScript(command, process.env.SHELL, pathVariable, platform) : command, cwd, vars: commandVars, timeoutMs, signal });
+      const outcome = await runScript({ kind: 'setup', script: bin ? stageScript(command, process.env.SHELL, pathVariable, platform) : command, cwd, vars: commandVars, timeoutMs, signal, ...(secrets && Object.keys(secrets).length ? { secrets } : {}) });
       if (outcome.status === 'ok') return { code: 0, output: outcome.tail };
       if (outcome.status === 'failed') return { code: outcome.code ?? 1, output: outcome.tail };
       if (outcome.status === 'timed-out') return { code: 124, output: `It passed its time limit. ${outcome.tail}` };

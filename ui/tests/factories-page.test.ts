@@ -113,7 +113,7 @@ test('workflow Stage flow maps every stage in one list with per-stage editing an
 
 test('the workflow inline editor exposes the definition fields and identifies inbound ways before removal', () => {
   const editor = source('WorkflowStageEditor.tsx');
-  for (const label of ['Run as', 'Role', 'Named agent', 'Shell command', 'Request action', 'Workflow', 'Factory', 'Gate form', 'Outcome', 'When', 'Go to', 'Way condition', 'Stage condition', 'Retries', 'Time limit (minutes)']) {
+  for (const label of ['Run as', 'Role', 'Named agent', 'Shell command', 'Request action', 'Workflow', 'Factory', 'Gate form', 'Outcome', 'When', 'Go to', 'Route condition', 'Vault secrets', 'Stage condition', 'Retries', 'Time limit (minutes)']) {
     assert.ok(editor.includes(label), label);
   }
   assert.match(editor, /inboundWays\(def, id\)/);

@@ -156,3 +156,30 @@
 .floor.workflow-page .paper { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .wf-versions > aside { margin-bottom: 8px; }
 .kestrel .floor.workflow-page .page { display: block; min-width: 0; }
+
+/* A command stage's Vault secrets (design/workflow-editor/secrets.*): variable, key and Remove on one line, the reason under them. */
+.wf-secrets { display: grid; gap: 10px; min-width: 0; }
+.wf-secrets .settings-help { margin: 0; overflow-wrap: anywhere; }
+.wf-secrets .wf-fields { margin-top: 0; }
+.wf-fields.wf-secret { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.wf-secret :is(input, select) { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.floor .wf-row .wf-secrets .wf-error { grid-column: 1 / -1; margin: 0; }
+.floor .wf-form :is(input, select)[aria-invalid='true'] { border-color: light-dark(#9b2929, #ffa69e); }
+
+/* A way out: Outcome, When, Go to and Remove way on the first line, its route condition across the width below. */
+.wf-fields.wf-way-row { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.wf-fields.wf-way-row.gate { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+.wf-way-row :is(input, select) { width: 100%; min-width: 0; }
+.wf-way-rule { grid-column: 1 / -1; border-top: 1px solid var(--s-line); padding-top: 10px; min-width: 0; }
+.wf-way-rule summary { cursor: pointer; width: fit-content; }
+.wf-way-rule .settings-help { margin: 4px 0 0; }
+.wf-way-rule details > .wf-tools { margin-block: 10px; }
+
+@container factory-page (width < 700px) {
+  .wf-fields.wf-way-row, .wf-fields.wf-way-row.gate { grid-template-columns: minmax(0, 1fr); }
+  .wf-way-row > button { justify-self: start; }
+}
+@container factory-page (width < 620px) {
+  .wf-fields.wf-secret { grid-template-columns: minmax(0, 1fr); }
+  .wf-secret > button { justify-self: start; }
+}

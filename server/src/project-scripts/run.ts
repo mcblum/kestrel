@@ -3,6 +3,8 @@
 // own so that stopping it or its time running out ends everything it started. It never throws: how it ended is the answer.
 import { spawn } from 'node:child_process';
 import { endTree, scriptShell } from '../host.ts';
+import { StringDecoder } from 'node:string_decoder';
+import { streamBlanker, withheldOutput, type StreamBlanker } from '../shared/command-secrets.ts';
 import { SCRIPT_TIMEOUT_MS, tailOf, type ScriptKind, type ScriptOutcome } from '../shared/project-scripts.ts';
 import { terminalEnv } from '../terminals.ts';
 
@@ -22,6 +24,8 @@ export interface ScriptRun {
   onOutput?: (delta: string) => void;
   /** Tests pass a short one. */
   timeoutMs?: number;
+  /** Values blanked from the kept output, environment variable → value: before it is cut to its tail or trimmed. */
+  secrets?: Record<string, string>;
   /** Kestrel's own environment; tests pass one. */
   env?: Record<string, string | undefined>;
 }
@@ -47,13 +51,33 @@ export const runScript: RunScript = (run) =>
     } catch (error) {
       return resolve({ status: 'not-run', reason: error instanceof Error ? error.message : String(error), tail: '' });
     }
-    const take = (chunk: Buffer): void => {
-      const delta = chunk.toString('utf8');
+    const take = (delta: string): void => {
+      if (!delta) return;
       output = (output + delta).slice(-KEEP_CHARS);
       run.onOutput?.(delta);
     };
-    child.stdout?.on('data', take);
-    child.stderr?.on('data', take);
+    // Each stream is decoded and blanked on its own, before the two are merged into what is kept: a character split
+    // between two chunks is decoded whole, and a value is matched where it is contiguous, whatever the other stream
+    // printed meanwhile. Nothing of a value ever reaches `output` or `onOutput`.
+    const streams = [child.stdout, child.stderr].map((stream) => {
+      const decoder = new StringDecoder('utf8');
+      const blanker: StreamBlanker | null = run.secrets ? streamBlanker(run.secrets) : null;
+      stream?.on('data', (chunk: Buffer) => {
+        const text = decoder.write(chunk);
+        take(blanker ? blanker.write(text) : text);
+      });
+      return { decoder, blanker };
+    });
+    const flush = (): void => {
+      for (const { decoder, blanker } of streams) {
+        const text = decoder.end();
+        take(blanker ? blanker.write(text) + blanker.end() : text);
+      }
+    };
+    const withheldBy = (): string | null => {
+      const env = streams.map((stream) => stream.blanker?.withheldBy).find(Boolean);
+      return env ? withheldOutput(env) : null;
+    };
 
     const signalGroup = (signal: NodeJS.Signals): void => {
       if (child.pid !== undefined) endTree(child.pid, signal === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM'); // the whole group: what the script started goes with it
@@ -80,7 +104,8 @@ export const runScript: RunScript = (run) =>
     };
     child.on('error', (error) => settle({ status: 'not-run', reason: error.message, tail: '' }));
     child.on('close', (code) => {
-      const tail = tailOf(output);
+      flush();
+      const tail = withheldBy() ?? tailOf(output);
       if (ending) return settle({ status: ending, tail });
       settle(code === 0 ? { status: 'ok', tail } : { status: 'failed', code, tail });
     });

@@ -11,6 +11,15 @@ export function killAgentProcess(child: ChildProcess, force = false): void {
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ESRCH') return;
+    // macOS answers EPERM for a group whose processes have all exited but are not reaped yet (the agent ended just
+    // as it was stopped). Signal the launcher itself, which is then gone or ours to end; never throw from a stop.
+    if (code !== 'EPERM') throw error;
+    try {
+      child.kill(signal);
+    } catch {
+      // Already gone.
+    }
   }
 }

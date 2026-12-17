@@ -6,6 +6,7 @@
   "exports": {
     "./cli-updates": "./src/shared/cli-updates.ts",
     "./vault": "./src/shared/vault.ts",
+    "./command-secrets": "./src/shared/command-secrets.ts",
     "./onboarding": "./src/shared/onboarding.ts",
     "./factories-switch": "./src/shared/factories-switch.ts",
     "./request-actions": "./src/shared/request-actions.ts",

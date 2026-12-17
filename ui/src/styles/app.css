@@ -17,7 +17,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .studio-new { margin-bottom: 14px; }
 .kestrel .side-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
 /* The tab strip stays put; what is below it scrolls (a page with panes scrolls its own main column). */
-.kestrel .studio-main { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.kestrel .studio-main { min-width: 0; min-height: 0; overflow: clip; display: flex; flex-direction: column; }
 .kestrel .studio-content { max-width: 1080px; width: 100%; }
 .kestrel .switch-link { margin-top: 8px; color: var(--s-muted); }
 /* Sidebar foot: one status line ruled above and below, then Settings. */
@@ -102,7 +102,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .filter-tabs button, .kestrel .pulse-item, .kestrel .attention-card { cursor: pointer; }
 
 /* ---- session workspace: fixed header, panes scroll ---- */
-.kestrel .session-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.kestrel .session-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: clip; }
 .kestrel .conversation, .kestrel .inspection { min-height: 0; }
 .kestrel .conversation-body { overflow-y: auto; min-height: 0; }
 .kestrel .inspector-content { flex: 1; min-height: 0; overflow-y: auto; }
@@ -245,6 +245,10 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .tab-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 /* A page that scrolls here keeps the scrollbar's space when its list is short, so a filter that empties it does not shift the page. */
 .kestrel .tab-body:has(> .page) { scrollbar-gutter: stable; }
+/* A session lays out its own scrolling (the transcript, the panes): its tab body never scrolls, not even when
+   something inside overflows or a focus or scrollIntoView asks it to. `clip`, not `hidden`: a hidden box can
+   still be scrolled by script, which once left the conversation pushed up with a blank window below it. */
+.kestrel .tab-body:has(> .session-workspace) { overflow: clip; }
 /* One fixed-height row that never shows a scroll bar: too many tabs scroll sideways without one.
    The bottom rule is an inset shadow, not a border, so the active tab covers it from inside the
    strip; a negative margin reaching into a border would overflow the strip and show a bar. */
@@ -759,7 +763,20 @@ body { background: light-dark(#fafbf9, #171a19); }
    region this size is never outlined; the controls inside it keep their own. */
 .kestrel .conversation:focus, .kestrel .conversation:focus-visible { outline: 0; }
 .kestrel .conversation-body { flex: 1; min-height: 0; }
-.kestrel .composer-dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 15; pointer-events: none; }
+.kestrel .composer-dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 15; pointer-events: none; max-height: calc(100% - var(--transcript-reserve)); display: flex; flex-direction: column; justify-content: flex-end; }
+/* Some of the transcript always shows above the dock, so a message jumped to is never hidden behind it. */
+.kestrel .conversation { --transcript-reserve: min(160px, 30%); }
+/* The session never scrolls as a whole, so the dock is never taller than the conversation (less the transcript's reserve): everything above the message
+   box (workflow and review cards, background tasks, suggestions, held messages, Needs you) shares one box that gives way
+   and scrolls on its own, and the message box and its controls stay in sight. The box reaches out by a card shadow's
+   width so its clipping does not cut the shadows, and lets clicks through its own edges. */
+.kestrel .composer-dock > .composer-wrap { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.kestrel .composer-dock > .composer-wrap > * { flex: none; }
+.kestrel .composer-dock > .composer-wrap > .composer-above {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 24px 24px 0; margin: -24px -24px 0; pointer-events: none;
+}
+.kestrel .composer-above > * { pointer-events: auto; }
 .kestrel .composer-dock .composer-wrap { pointer-events: auto; position: relative; padding-top: 0; background: var(--s-paper); }
 .kestrel .composer-dock .composer-wrap::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; background: linear-gradient(to bottom, transparent, var(--s-paper)); pointer-events: none; }
 .kestrel .to-bottom-anchor { position: absolute; left: 0; right: 0; height: 0; }
@@ -1079,7 +1096,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 @media (prefers-reduced-motion: reduce) { .kestrel .toast.note { animation: none; } }
 
 .kestrel .workspace-panes { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.kestrel .workspace-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+.kestrel .workspace-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: clip; }
 .kestrel .workspace-pane + .workspace-pane { border-left: 1px solid var(--s-line); }
 .kestrel .workspace-pane[data-workspace-side="right"] .tab-strip { padding-left: 8px; }
 /* Keep the destination for sidebar actions visible even while focus is in the sidebar. */

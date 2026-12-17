@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearCommandScratch, writeCommandFiles } from './command-files.ts';
 import { commandInputOf } from '../shared/workflow-command-input.ts';
+import { redactSecrets } from '../shared/command-secrets.ts';
 import { unsupportedAction } from '../shared/request-actions.ts';
 import { FACTORIES_OFF } from '../shared/factories-switch.ts';
 import { Refused } from '../refused.ts';
@@ -107,7 +108,13 @@ export interface WorkflowHost {
   folderOf(leadId: string): Promise<string | null>;
   commandScratch?: string;
   commandContext?(run: Run): Promise<{ project: string; source: { name: string; at: number } | null }>;
-  runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal): Promise<{ code: number; output: string }>;
+  /** `secrets` (environment variable → value, also in `vars`) are blanked from the output as printed, before it is cut. */
+  runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal, secrets?: Record<string, string>): Promise<{ code: number; output: string }>;
+  /**
+   * The values of a command stage's Vault secrets (environment variable → value), read on this computer for the run's
+   * project; refused with the reason when one cannot be read. Absent where there is no Vault: such a stage is refused.
+   */
+  commandSecrets?(run: Run, secrets: Record<string, string>): Promise<Record<string, string>>;
   /** Raise a gate's card (its open ways and form, from the run); take down a run's open gate cards with a line. */
   raiseGate(run: Run, stage: string): Promise<void>;
   /** Raise the card asking the person for the options a run waits for before its first stage. */
@@ -762,6 +769,19 @@ export class WorkflowRunner {
     const cwd = run.lead ? await this.host.folderOf(run.lead) : null;
     if (!cwd) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 127, output: 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.' } });
     await this.removeCommandInput(run.id);
+    // Read before anything is written: a secret this computer cannot read stops the stage with the reason, and the
+    // command never runs without it.
+    let secrets: Record<string, string> = {};
+    const named = run.def.stages[stage]?.secrets;
+    if (named && Object.keys(named).length > 0) {
+      try {
+        if (!this.host.commandSecrets) throw new Refused('Kestrel Vault is unavailable on this computer, so the stage\'s secrets cannot be read.');
+        secrets = await this.host.commandSecrets(run, named);
+      } catch (error) {
+        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+        return;
+      }
+    }
     let files: Awaited<ReturnType<typeof writeCommandFiles>>;
     try {
       await this.prepareCommandScratch();
@@ -779,9 +799,12 @@ export class WorkflowRunner {
     const abort = new AbortController();
     this.commandInputs.set(run.id, { remove: files.remove, abort });
     const work = this.host
-      .runCommand(cwd, command, minutes * MINUTE, files.vars, abort.signal)
+      .runCommand(cwd, command, minutes * MINUTE, { ...files.vars, ...secrets }, abort.signal, secrets)
       .catch((error: unknown) => ({ code: 126, output: messageOf(error) }))
-      .then(async ({ code, output }) => {
+      .then(async ({ code, output: printed }) => {
+        // Nothing the command printed carries a secret's value into the run, its history or a notification: the host
+        // blanks the output as printed; this pass covers what it added and a host that did not.
+        const output = redactSecrets(printed, secrets);
         if (abort.signal.aborted) return;
         await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
         if (abort.signal.aborted) return;

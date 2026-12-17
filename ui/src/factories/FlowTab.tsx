@@ -17,6 +17,7 @@ import { useRunTitle } from './runTitles.ts';
 import { flowStatus, openRunsLabel } from '@kestrel/server/run-live';
 import { To } from './Floor.tsx';
 import { insertStage, removeStage } from './workflowEdits.ts';
+import { isSecretsPath, SECRETS_CHECK, secretRowsOf } from './stageSecrets.ts';
 
 export const runsOn = (on: readonly string[]): string => on.length ? on.join(', ') : 'Any computer';
 const routeLabel = (way: WorkflowStage['to'][number]) =>
@@ -81,6 +82,8 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
               : <span>{target}</span>}
           </div>;
         })}</div>}
+        {'command' in stage.does && secretRowsOf(stage).length > 0 && <div className="wf-routes"><strong>Vault secrets</strong>
+          {secretRowsOf(stage).map(([env, key], i) => <div className="wf-route" key={i}><code>{env}</code><span>from {key || 'no key chosen'}</span></div>)}</div>}
       </>}
       {here.length > 0 && <div className="wf-tools">
         {here.map(run => <To key={run.id} className={`wf-run ${flowStatus(run)}`} view={{ kind: 'factories', workflow, run: run.id }}>{runTitle(run)} · v{run.workflow.version}</To>)}
@@ -129,6 +132,9 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
     if ('factory' in does) return factories.find(target => target.id === does.factory)?.id;
   };
   const stageProblem = field?.match(/^stages\.([\w-]+)/)?.[1];
+  // The path from the stage (`secrets.PATH`): the stage editor shows a refusal about its Vault secrets beside the field.
+  const stageField = field?.match(/^stages\.[\w-]+\.(.*)$/)?.[1];
+  const secretsProblem = isSecretsPath(stageField);
   const display = useMemo(() => new Map(Object.entries(workflow.def.stages).map(([id, stage]) => [id, JSON.stringify(stage)])), [workflow.def.stages]);
   const add = (after: string, kind: StageKind) => {
     const id = `stage-${crypto.randomUUID().slice(0, 8)}`;
@@ -210,10 +216,11 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
         <StageCard id={id} stage={stage} index={index} start={id === def.start} open={!locked && id === opened} expanded={expanded.has(id)} expand={expand} follow={follow} locked={locked}
           mark={!display.has(id) ? 'Added' : display.get(id) !== JSON.stringify(stage) ? 'Modified' : ''}
           name={doesLabel(stage, roles, agents, workflows, factories)} routes={JSON.stringify(stage.to.map(way => [name(way.stage), ids.indexOf(way.stage) + 1]))}
-          target={targetOf(stage)} problem={stageProblem === id ? problem : undefined} here={work.byStage[id] ?? NONE} workflow={workflow.id} toggle={toggle}>
+          target={targetOf(stage)} problem={stageProblem !== id ? undefined : !secretsProblem ? problem : id === opened ? undefined : SECRETS_CHECK} here={work.byStage[id] ?? NONE} workflow={workflow.id} toggle={toggle}>
           {!locked && id === opened && <WorkflowStageEditor workflow={workflow} def={def} id={id}
             update={next => set({ ...def, stages: { ...def.stages, [id]: next } })}
-            remove={() => { set(removeStage(def, id)); toggle(id); }} />}
+            remove={() => { set(removeStage(def, id)); toggle(id); }}
+            problem={stageProblem === id ? problem : undefined} field={stageProblem === id ? stageField : undefined} />}
         </StageCard>
         {!locked && chooser(id, stage)}
       </Fragment>)}

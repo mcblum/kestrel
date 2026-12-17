@@ -65,7 +65,7 @@
 
 
 /* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
-.kestrel .composer-wrap > .pr-wf { margin: 0 0 10px; --workflow-cap: min(62vh, 560px); max-height: var(--workflow-cap); overflow: auto; }
+.kestrel .composer-wrap > .pr-wf, .kestrel .composer-above > .pr-wf { margin: 0 0 10px; --workflow-cap: min(62vh, 560px); max-height: var(--workflow-cap); overflow: auto; }
 /* The footer controls from design/pr-workflow-switcher. */
 .kestrel .pr-wf-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .kestrel .pr-wf-switcher > :not(:first-child).roles-pick-host { margin-inline-start: auto; }
@@ -139,7 +139,8 @@
    the user has not seen of a workflow as it stands now. */
 .kestrel .pr-wf .interaction-card-body { container-type: inline-size; }
 /* The band and actions stay in view while the form or workflow steps scroll. */
-.kestrel .composer-wrap > .pr-wfd-card:not(.interaction-card-minimized) {
+.kestrel .composer-wrap > .pr-wfd-card:not(.interaction-card-minimized),
+.kestrel .composer-above > .pr-wfd-card:not(.interaction-card-minimized) {
   min-height: min(var(--workflow-cap), var(--workflow-height, 0px));
   display: flex;
   flex-direction: column;

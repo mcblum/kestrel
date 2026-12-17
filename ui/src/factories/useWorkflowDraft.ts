@@ -100,10 +100,12 @@ export function focusWorkflowProblem(path?: string) {
     const card = id ? document.getElementById(`workflow-stage-${id}`) : null;
     if (id) jumpToStage(id);
     const relative = stage?.[2];
-    const field = relative && [...(card?.querySelectorAll<HTMLElement>('[data-workflow-field]') ?? [])].find(control => {
+    // The exact path first (`secrets.PATH` before the section's `secrets`), then the nearest field it is under.
+    const controls = [...(card?.querySelectorAll<HTMLElement>('[data-workflow-field]') ?? [])];
+    const field = relative && (controls.find(control => control.dataset.workflowField === relative) ?? controls.find(control => {
       const key = control.dataset.workflowField!;
-      return relative === key || relative.startsWith(`${key}.`) || relative.startsWith(`${key}[`);
-    });
+      return relative.startsWith(`${key}.`) || relative.startsWith(`${key}[`);
+    }));
     if (field) {
       const details = field.closest('details');
       if (details) details.open = true;

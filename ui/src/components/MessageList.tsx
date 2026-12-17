@@ -15,6 +15,7 @@ import { Message } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
 import { TranscriptCards } from './InlineCard.tsx';
 import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
+import { jumpToRow, rowSelector } from '../scrollWithin.ts';
 
 /** Rows drawn beyond each edge of the screen, so a short scroll never shows an empty gap. */
 const OVERSCAN_ROWS = 8;
@@ -83,23 +84,6 @@ function useListOffset(scrollRef: RefObject<HTMLDivElement | null>, list: RefObj
   return offset;
 }
 
-/** Frames for the list to draw and measure the rows around a jump before the card in it is centred. */
-const CARD_SETTLE_FRAMES = 3;
-
-/** Frames to wait, at most, for an element of a row jumped to to be drawn: the list measures the rows on the way. */
-const FOCUS_WAIT_FRAMES = 30;
-
-/** Runs `fn` after `frames` animation frames. */
-function afterFrames(frames: number, fn: () => void): void {
-  requestAnimationFrame(() => (frames <= 1 ? fn() : afterFrames(frames - 1, fn)));
-}
-
-/** Bring `selector`'s element in the scroll area to the middle once it is drawn, trying each frame for `frames` more. */
-function centreWhenDrawn(scroller: HTMLElement | null, selector: string, frames: number): void {
-  const el = scroller?.querySelector(selector);
-  if (el) return void el.scrollIntoView({ block: 'center' });
-  if (frames > 0) afterFrames(1, () => centreWhenDrawn(scroller, selector, frames - 1));
-}
 
 const isPendingCard = (row: ConversationRow) => row.kind === 'message' && Boolean(row.message.input && !row.message.input.resolved);
 /** The row a message is drawn in: its own, or the folded stretch that reads it. */
@@ -148,27 +132,22 @@ type RowVirtualizer = ReturnType<typeof useRowVirtualizer>;
 
 /** What the conversation asks of the list: a jump to the card waiting for an answer. */
 function useListHandle(ref: ForwardedRef<MessageListHandle>, rows: readonly ConversationRow[], virtualizer: RowVirtualizer, scrollRef: RefObject<HTMLDivElement | null>) {
+  const near = (index: number) => virtualizer.scrollToIndex(index, { align: 'center' });
   useImperativeHandle(
     ref,
     () => ({
       scrollToPendingCard: () => {
         const at = rows.findLastIndex(isPendingCard);
         if (at < 0) return false;
-        // After the list has taken its starting place (the frame it is first drawn in). The row
-        // may be taller than the screen, so once it is drawn the card itself is centred.
-        afterFrames(1, () => {
-          virtualizer.scrollToIndex(at + 1, { align: 'center' });
-          afterFrames(CARD_SETTLE_FRAMES, () => void scrollRef.current?.querySelector('[data-pending-card]')?.scrollIntoView({ block: 'center' }));
-        });
+        // The row may be taller than the screen, so once it is drawn the card itself is centred.
+        void jumpToRow(() => scrollRef.current, near, at + 1, '[data-pending-card]');
         return true;
       },
       scrollToMessage: (id, focus) => {
         const at = rows.findIndex(drawsMessage(id));
         if (at < 0) return false;
-        afterFrames(1, () => {
-          virtualizer.scrollToIndex(at + 1, { align: 'center' });
-          if (focus) afterFrames(CARD_SETTLE_FRAMES, () => centreWhenDrawn(scrollRef.current, focus, FOCUS_WAIT_FRAMES));
-        });
+        // Centred above the message box (scrollWithin.ts), whether a part of the row was named or not.
+        void jumpToRow(() => scrollRef.current, near, at + 1, focus ?? rowSelector(at + 1));
         return true;
       },
     }),
