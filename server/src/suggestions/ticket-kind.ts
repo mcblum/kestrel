@@ -42,6 +42,53 @@ export interface TicketKindDeps {
    * the moment of an Allow, before anything is changed on the tracker.
    */
   stepStand?(step: { run: string; stage: string; attempt: string }): Promise<'live' | 'paused' | 'gone'>;
+  /** Where an Allow on a step's card is tracked while it changes the tracker, and what it did (`StepPresses`). */
+  presses?: StepPresses;
+}
+
+/** One visit of a stage, from a try of it (`attemptOf`'s `stage:runs:tries`): every try of the visit shares it. */
+export const visitOfAttempt = (attempt: string): string => attempt.slice(0, Math.max(0, attempt.lastIndexOf(':')));
+
+/**
+ * The Allows on a workflow step's ticket cards while they change the tracker, and what each did, by the visit of its
+ * stage. A Try again pressed while an Allow is under way starts a new try of the same visit: that try waits for the Allow
+ * (`settled`) and takes what it did (`landed`), so the ticket is created or the comment posted once, never again.
+ */
+export class StepPresses {
+  private readonly inFlight = new Map<string, Set<Promise<unknown>>>();
+  private readonly done = new Map<string, { line: string; key?: string }>();
+
+  private static at(run: string, stage: string): string {
+    return `${run}|${stage}`;
+  }
+
+  /** An Allow on a card of this run's stage, tracked until it settles. */
+  track<T>(run: string, stage: string, work: Promise<T>): Promise<T> {
+    const at = StepPresses.at(run, stage);
+    const set = this.inFlight.get(at) ?? new Set();
+    // Untracked before whoever awaits it goes on, so the run woken after it (`stepAnswered`) finds it settled.
+    const tracked = work.finally(() => {
+      set.delete(tracked);
+      if (set.size === 0 && this.inFlight.get(at) === set) this.inFlight.delete(at);
+    });
+    set.add(tracked);
+    this.inFlight.set(at, set);
+    return tracked;
+  }
+
+  /** Whether an Allow on a card of this run's stage is under way now. */
+  busy(run: string, stage: string): boolean {
+    return (this.inFlight.get(StepPresses.at(run, stage))?.size ?? 0) > 0;
+  }
+
+  /** What an Allow changed on the tracker for this visit (`visitOfAttempt`). */
+  land(run: string, visit: string, line: string, key?: string): void {
+    this.done.set(`${run}|${visit}`, { line, ...(key ? { key } : {}) });
+  }
+
+  landed(run: string, visit: string): { line: string; key?: string } | undefined {
+    return this.done.get(`${run}|${visit}`);
+  }
 }
 
 const BUTTONS = [
@@ -90,6 +137,19 @@ function createDraft(tracker: string, where: string, title: string, body: string
   };
 }
 
+/**
+ * Keep an Allow always after the tracker already changed. Its failure never undoes the answer: what changed stays recorded
+ * on the card (and for a workflow step, against its visit), so nothing is changed again; the line says it was not kept.
+ */
+async function keepAlways(save: () => Promise<unknown>): Promise<string> {
+  try {
+    await save();
+    return '';
+  } catch (error) {
+    return `Allow always was not kept (${error instanceof Error ? error.message : String(error)}), so it will ask next time`;
+  }
+}
+
 /** What a step's card carries to find its run again. */
 function stepOfPayload(payload: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -111,8 +171,19 @@ export function ticketKind(deps: TicketKindDeps): SuggestionKind {
         if (stand === 'gone') throw new Error(STEP_CARD_GONE);
         if (stand === 'paused') throw new Refused(STEP_CARD_PAUSED);
       }
+      const stage = str(suggestion.payload.stage);
+      const attempt = str(suggestion.payload.attempt);
+      const work = (async () => {
+        const pressed = await kind.press(ctx, suggestion, button, ...rest);
+        // Changed on the tracker: kept for this visit, so a try of it started meanwhile does not change it again.
+        if (run && pressed.state === 'answered' && attempt) {
+          const created = pressed.payload?.created;
+          deps.presses?.land(run, visitOfAttempt(attempt), pressed.line ?? 'Done', typeof created === 'string' ? created : undefined);
+        }
+        return pressed;
+      })();
       try {
-        return await kind.press(ctx, suggestion, button, ...rest);
+        return await (run && stage && deps.presses ? deps.presses.track(run, stage, work) : work);
       } finally {
         if (run) deps.stepAnswered?.(run);
       }
@@ -198,10 +269,11 @@ function baseTicketKind(deps: TicketKindDeps): SuggestionKind {
             failed.push(`${item.ref}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
-        if (button === 'always' && failed.length === 0) await ctx.prefs.setTicketAnswer(change, answerSourceOf(source), 'always');
+        const kept = button === 'always' && failed.length === 0 ? await keepAlways(() => ctx.prefs.setTicketAnswer(change, answerSourceOf(source), 'always')) : '';
         const lines = [
           applied.length ? `${change === 'comment' ? 'Commented on' : 'Moved'} ${applied.join(', ')}` : '',
           failed.length ? `Could not apply: ${failed.join(' · ')}` : '',
+          kept,
         ];
         return { state: 'answered', line: lines.filter(Boolean).join('. '), ...(moved.length ? { undo: { moves: moved } } : {}) };
       }
@@ -215,8 +287,8 @@ function baseTicketKind(deps: TicketKindDeps): SuggestionKind {
         if (button !== 'allow' && button !== 'always') throw new Error(`A ticket suggestion has no button "${button}".`);
         if (!deps.create) throw new Error('Tickets cannot be created here.');
         const made = await deps.create(p.source, { in: p.in, title: p.title, body: p.body ?? '' });
-        if (button === 'always') await ctx.prefs.setTicketAnswer('create', answerSourceOf(p.source), 'always');
-        return { state: 'answered', line: `Created ${made.ref}`, payload: { created: made.key, createdRef: made.ref }, ...(made.url ? { link: made.url } : {}) };
+        const kept = button === 'always' ? await keepAlways(() => ctx.prefs.setTicketAnswer('create', answerSourceOf(p.source), 'always')) : '';
+        return { state: 'answered', line: `Created ${made.ref}${kept ? `. ${kept}` : ''}`, payload: { created: made.key, createdRef: made.ref }, ...(made.url ? { link: made.url } : {}) };
       }
       const { change, key, ref, source, body } = suggestion.payload as { change: Exclude<TicketChange, 'create'>; key: string; ref: string; source: string; body?: string };
       if (button === 'deny') return { state: 'dismissed', line: `Left ${ref} as it is` };
@@ -234,8 +306,8 @@ function baseTicketKind(deps: TicketKindDeps): SuggestionKind {
         const moved = await deps.moveTo(key, change);
         pressed = { state: 'answered', line: `Moved ${ref} to ${moved.to.name}`, undo: { from: moved.from.name } };
       }
-      if (button === 'always') await ctx.prefs.setTicketAnswer(change, answerSourceOf(source), 'always');
-      return pressed;
+      const kept = button === 'always' ? await keepAlways(() => ctx.prefs.setTicketAnswer(change, answerSourceOf(source), 'always')) : '';
+      return kept ? { ...pressed, line: `${pressed.line}. ${kept}` } : pressed;
     },
     async undo(_ctx, suggestion): Promise<string> {
       if (Array.isArray(suggestion.undo?.moves)) {

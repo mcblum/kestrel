@@ -61,6 +61,7 @@ import { reviewStarter } from './review-requests/auto.ts';
 import { asDismissedKeys, asReviewOrder, reviewSessionTitle } from './shared/review-requests.ts';
 import { ready } from './shared/sourced.ts';
 import { asClosedTickets, asStoredTickets, asTicketLinks, asTicketSettings } from './shared/tickets.ts';
+import { madeTicketsKept } from './tickets/made.ts';
 import { TicketStore } from './tickets/store.ts';
 import { syncTickets } from './tickets/sync.ts';
 import { sessionTickets } from './tickets/session.ts';
@@ -337,6 +338,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     saveHeld: keepSetting('ticket-held', 'the tickets last listed'),
     closed: await db.getSetting('ticket-closed').then((raw) => (raw ? asClosedTickets(JSON.parse(raw)) : [])).catch(() => []),
     saveClosed: keepSetting('ticket-closed', 'the closed tickets'),
+    // The tickets a workflow's create-ticket step made, so a later step of its run still finds one after a restart.
+    ...(await madeTicketsKept(db)),
   });
   // Jira Cloud's site, email and token are kept sealed under the app's key, as Connect's sign-in is.
   const credentials = vaultKey ? sealedCredentials(join(dataDir, PROTECTED_FILES.trackersSealed), vaultKey) : plainCredentials(join(dataDir, PROTECTED_FILES.trackersPlain));

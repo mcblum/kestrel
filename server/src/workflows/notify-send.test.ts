@@ -1,6 +1,10 @@
 // A notify step's channels (notify-send.ts, shared/notify-channels.ts): the address comes from Vault and goes only to the
 // transport; nothing here reaches a network.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { parseWorkflow } from '../shared/workflow.ts';
+import { newRun, workflowStep, type Run, type RunEvent } from '../shared/workflow-run.ts';
+import { StepActions } from './step-actions.ts';
 import { bookWithChannel, channelProblem, channelSecretOf, channelsOf, keepsChannel, type NotifyChannel } from '../shared/notify-channels.ts';
 import { messageFor, PostFailure, sendNotify, type NotifyTransport } from './notify-send.ts';
 import type { MailTransport } from '../notify-channels/mail.ts';
@@ -83,5 +87,80 @@ describe('which Vault secret a channel sends with (channelSecretOf)', () => {
     expect(channelSecretOf(credentials, { secret: 'notify-channel-ops', secretId: 'v1' })).toBe('https://hooks.example/own');
     expect(channelSecretOf(credentials, { secret: 'notify-channel-ops', secretId: 'gone' })).toBeUndefined();
     expect(channelSecretOf(credentials, { secret: 'notify-channel-ops' })).toBe('https://hooks.example/other');
+  });
+});
+
+describe('a notify step to each kind of channel keeps its secret out of the run, its history, logs and failures', () => {
+  // Each channel's secret is the Vault secret it owns, read by its id (d64916eb); the name it was saved under holds a decoy.
+  const SECRETS: Record<string, string> = {
+    'id-slack': 'https://hooks.slack.example/services/T000/B000/slack-secret-path',
+    'id-teams': 'https://teams.example/webhookb2/teams-secret-path',
+    'id-hook': 'https://ops.example.com/in/hook-secret-path',
+    'id-mail': 'mail-app-password-secret',
+    'id-legacy': 'smtps://kestrel%40example.com:legacy-password-secret@smtp.example.com:465',
+  };
+  const DECOY = 'https://decoy.example/by-name-secret';
+  const channels: NotifyChannel[] = [
+    { name: 'Slack', kind: 'slack', secret: 'notify-channel-slack', secretId: 'id-slack' },
+    { name: 'Teams', kind: 'teams', secret: 'notify-channel-teams', secretId: 'id-teams' },
+    { name: 'Hook', kind: 'webhook', secret: 'notify-channel-hook', secretId: 'id-hook' },
+    { name: 'Mail', kind: 'email', secret: 'notify-channel-mail', secretId: 'id-mail', to: ['team@example.com'], from: 'kestrel@example.com', host: 'smtp.example.com', security: 'starttls', port: 587 },
+    { name: 'Old mail', kind: 'email', secret: 'notify-channel-legacy', secretId: 'id-legacy', to: ['team@example.com'], from: 'kestrel@example.com' },
+  ];
+  const credentials = { byId: (id: string) => SECRETS[id], byName: () => DECOY };
+  const secretWords = [...Object.values(SECRETS), 'slack-secret-path', 'teams-secret-path', 'hook-secret-path', 'legacy-password-secret', DECOY];
+
+  function runFor(channel: string): Run {
+    const parsed = parseWorkflow({ name: 'Tell', start: 'tell', stages: { tell: { does: { action: 'notify', channel }, prompt: 'Build done.', retries: 0, to: [{ stage: 'end' }] } }, limits: { stages: 10, minutes: 60 } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Tell' }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' } }, 0);
+    return workflowStep(run, { type: 'started' }, 0).run;
+  }
+
+  /** One notify step carried out through `sendNotify` and the one `deliver`, with what was logged meanwhile. */
+  async function carry(channel: string, fail: boolean) {
+    const logged: string[] = [];
+    const log = (...args: unknown[]) => void logged.push(args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    vi.spyOn(console, 'error').mockImplementation(log);
+    vi.spyOn(console, 'warn').mockImplementation(log);
+    vi.spyOn(console, 'log').mockImplementation(log);
+    const post = vi.fn(async (url: string) => {
+      if (fail) throw Object.assign(new Error(`fetch failed for ${url}`), { cause: new Error(url) });
+    });
+    const send = vi.fn(async (server: { password: string }) => {
+      if (fail) throw Object.assign(new Error(`535 auth failed for ${server.password}`), { code: 'EAUTH', response: `535 ${server.password}` });
+    });
+    const secret = vi.fn(async (ch: { secret: string; secretId?: string }, project: string | null) => {
+      expect(project).toBe('p1');
+      return channelSecretOf(credentials, ch);
+    });
+    const deps = { channels: () => channels, secret, transport: { post }, mail: { send } };
+    let run = runFor(channel);
+    const module = new StepActions({ now: () => 1, notify: (r, name, text) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project), tickets: null, requests: null, store: null });
+    const events: RunEvent[] = [];
+    await module.pass([run], async (_id, event) => {
+      events.push(event);
+      run = workflowStep(run, event, 2).run;
+      return run;
+    });
+    return { run, events, logged, post, send };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['Slack', 'Teams', 'Hook', 'Mail', 'Old mail'])('%s: sent with its own secret by id, and a failure words it for a person', async (name) => {
+    const sent = await carry(name, false);
+    expect(sent.run.state).toBe('ended');
+    if (name === 'Slack' || name === 'Teams') expect(sent.post).toHaveBeenCalledWith(SECRETS[`id-${name.toLowerCase()}`], { text: 'Build done.' });
+    if (name === 'Hook') expect(sent.post).toHaveBeenCalledWith(SECRETS['id-hook'], { workflow: 'Tell', run: 'r1', stage: 'tell', text: 'Build done.' });
+    if (name === 'Mail') expect(sent.send).toHaveBeenCalledWith(expect.objectContaining({ host: 'smtp.example.com', port: 587, password: 'mail-app-password-secret' }), expect.objectContaining({ text: 'Build done.' }));
+    if (name === 'Old mail') expect(sent.send).toHaveBeenCalledWith(expect.objectContaining({ host: 'smtp.example.com', port: 465, security: 'tls', user: 'kestrel@example.com', password: 'legacy-password-secret' }), expect.anything());
+    const failed = await carry(name, true);
+    expect(failed.run.state).toBe('stopped');
+    expect(failed.run.reason).toMatch(name.includes('ail') ? /rejected the sign-in/ : /could not reach/);
+    for (const outcome of [sent, failed]) {
+      const kept = JSON.stringify({ run: outcome.run, events: outcome.events, logged: outcome.logged });
+      for (const word of secretWords) expect(kept).not.toContain(word);
+    }
   });
 });

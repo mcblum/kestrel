@@ -35,7 +35,13 @@ export interface TicketStoreOptions {
   saveHeld?: (tickets: readonly Ticket[]) => void;
   closed?: readonly ClosedTicket[];
   saveClosed?: (closed: readonly ClosedTicket[]) => void;
+  /** The tickets Kestrel made (a workflow's create-ticket step), newest last, as saved: known after a restart too. */
+  made?: readonly Ticket[];
+  saveMade?: (tickets: readonly Ticket[]) => void;
 }
+
+/** How many tickets Kestrel made it keeps known across restarts: the newest, so a run's later step still finds its own. */
+export const MADE_TICKETS_MAX = 200;
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -55,6 +61,7 @@ export class TicketStore {
   /** Tickets that left their source's list and whose tracker has not yet said whether they closed. */
   private leaving: ReadonlyMap<string, Ticket> = new Map();
   private closedTickets: readonly ClosedTicket[];
+  private madeTickets: readonly Ticket[];
   private heldJson = '';
   private current: TicketsView;
   private json = '';
@@ -69,7 +76,9 @@ export class TicketStore {
     const bySource = new Map<string, Ticket[]>();
     for (const t of options.held ?? []) bySource.set(t.source, [...(bySource.get(t.source) ?? []), t]);
     this.listedBy = bySource;
-    this.known = new Map([...(options.held ?? []), ...this.closedTickets].map((t) => [t.key, t]));
+    this.madeTickets = (options.made ?? []).slice(-MADE_TICKETS_MAX);
+    // What a tracker listed wins over the copy Kestrel kept when it made the ticket.
+    this.known = new Map([...this.madeTickets, ...(options.held ?? []), ...this.closedTickets].map((t) => [t.key, t]));
     this.heldJson = JSON.stringify(this.heldList());
     this.current = this.build();
     this.json = JSON.stringify(this.current);
@@ -208,6 +217,13 @@ export class TicketStore {
    */
   hold(ticket: Ticket): void {
     this.known = new Map(this.known).set(ticket.key, ticket);
+    this.keepMade(ticket);
+  }
+
+  /** A ticket Kestrel made, kept (replacing an older copy, the newest `MADE_TICKETS_MAX`) and saved. */
+  private keepMade(ticket: Ticket): void {
+    this.madeTickets = [...this.madeTickets.filter((t) => t.key !== ticket.key), ticket].slice(-MADE_TICKETS_MAX);
+    this.options.saveMade?.(this.madeTickets);
   }
 
   /** Attach a ticket to a session or workstream. Each has at most one ticket: a new one replaces the old. */
@@ -237,6 +253,7 @@ export class TicketStore {
     const swap = <T extends Ticket>(t: T): T => (t.key === key ? { ...t, status } : t);
     this.listedBy = new Map([...this.listedBy].map(([kind, list]) => [kind, list.map(swap)]));
     if (this.leaving.has(key)) this.leaving = new Map(this.leaving).set(key, moved);
+    if (this.madeTickets.some((t) => t.key === key)) this.keepMade(moved);
     // Closed here: in Done at once when the work was completed, in Closed at once when not (closedHereMark).
     // Moved out of done: it is no longer one the user closed here.
     const was = this.closedTickets.find((t) => t.key === key);

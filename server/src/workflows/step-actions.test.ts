@@ -4,9 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { Refused } from '../refused.ts';
 import { BUILT_IN_ROLES } from '../shared/roles.ts';
 import { parseWorkflow } from '../shared/workflow.ts';
-import { newRun, runTold, workflowStep, type Run, type RunEvent } from '../shared/workflow-run.ts';
+import { endedFailed, newRun, runTold, visitOf, workflowStep, type Run, type RunEvent } from '../shared/workflow-run.ts';
+import { endingOf } from '../shared/factory-results.ts';
+import { phoneWaitOf } from '../shared/phone-workflows.ts';
+import { unseenFailures } from '../shared/run-failures.ts';
 import { REQUEST_NOTES_PER_RUN } from '../shared/workflow-steps.ts';
-import { attemptOf, hasStepCards, StepActions, StepDenied, ticketCardStand, type StepDeps, type TicketCardState } from './step-actions.ts';
+import { attemptOf, hasStepCards, NOT_AGAIN, StepActions, StepDenied, ticketCardStand, type StepDeps, type TicketCardState } from './step-actions.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
 type Stages = Record<string, Record<string, unknown>>;
@@ -297,5 +300,256 @@ describe('ticket steps', () => {
     const none = harness({ tickets: cards() }, begin({ c: { does: { action: 'ticket-comment' }, prompt: 'Done.', retries: 0, to: toEnd } }, 'c'));
     await none.pass();
     expect(none.run().reason).toMatch(/no ticket to act on/);
+  });
+});
+
+describe('Try again never repeats what a step did outside the run', () => {
+  it('does not send a channel\'s message again when Try again was pressed while it was being sent', async () => {
+    let h!: ReturnType<typeof harness>;
+    const notify = vi.fn(async (): Promise<{ kestrel: boolean; line: string }> => ({ kestrel: false, line: 'Sent to Team' }));
+    notify.mockImplementationOnce(async () => {
+      h.apply({ type: 'retry' });
+      return { kestrel: false, line: 'Sent to Team' };
+    });
+    h = harness({ notify }, begin({ tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Hello.', retries: 2, to: toEnd } }, 'tell'));
+    await h.pass();
+    // The late answer moves nothing (its try was replaced), but what it sent is kept for this visit of the stage.
+    expect(h.run()).toMatchObject({ state: 'running', at: 'tell', data: { landed: { [visitOf(h.run(), 'tell')]: 'Sent to Team: Hello.' } } });
+    await h.pass();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(h.run().state).toBe('ended');
+    expect(h.run().history.at(-1)).toMatchObject({ stage: 'tell', outcome: 'passed', summary: `Sent to Team: Hello. ${NOT_AGAIN}` });
+  });
+
+  it('sends Kestrel\'s own notification once: only the try the run acts on keeps it', async () => {
+    let h!: ReturnType<typeof harness>;
+    const notify = vi.fn(async (): Promise<{ kestrel: boolean; line: string }> => ({ kestrel: true, line: 'Told you in Kestrel' }));
+    notify.mockImplementationOnce(async () => {
+      h.apply({ type: 'retry' });
+      return { kestrel: true, line: 'Told you in Kestrel' };
+    });
+    h = harness({ notify }, begin({ tell: { does: { action: 'notify', channel: 'Kestrel' }, prompt: 'Hello.', retries: 2, to: toEnd } }, 'tell'));
+    await h.pass();
+    await h.pass();
+    expect(h.run().state).toBe('ended');
+    expect(runTold(h.run()).map((t) => t.body)).toEqual(['Hello.']);
+  });
+
+  it('sends again when the stage is visited again, once per visit', async () => {
+    const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent to Team' }));
+    const h = harness({ notify }, begin({
+      tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Hello.', to: [{ stage: 'check' }] },
+      check: { does: { gate: true }, prompt: 'Again?', to: [{ stage: 'tell', when: 'Again' }, { stage: 'end', when: 'Done' }] },
+    }, 'tell'));
+    await h.pass();
+    await h.pass();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(h.run()).toMatchObject({ at: 'check', state: 'waiting' });
+    h.apply({ type: 'answer', stage: 'check', to: 'tell' });
+    expect(h.run()).toMatchObject({ at: 'tell', state: 'running' });
+    expect(visitOf(h.run(), 'tell')).toBe('tell:2');
+    await h.pass();
+    await h.pass();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(h.run().history.filter((l) => l.stage === 'tell' && l.outcome === 'passed').map((l) => l.summary)).toEqual(['Sent to Team: Hello.', 'Sent to Team: Hello.']);
+  });
+
+  it('does not write a store record again, whether Try again came during the write or after a read that failed', async () => {
+    let h!: ReturnType<typeof harness>;
+    const write = vi.fn(async () => undefined);
+    write.mockImplementationOnce(async () => void h.apply({ type: 'retry' }));
+    const read = vi.fn(async () => ({ n: '1' }));
+    const stages = { s: { does: { action: 'store', collection: 'c', id: 'i', write: { n: '1' }, read: ['n'] }, retries: 2, to: toEnd } };
+    h = harness({ store: { write, read } }, begin(stages, 's'));
+    await h.pass();
+    expect(h.run().state).toBe('running');
+    await h.pass();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(h.run()).toMatchObject({ state: 'ended', answers: { s: { n: '1' } } });
+
+    // The write lands, the read fails: the retry reads again and writes nothing.
+    const write2 = vi.fn(async () => undefined);
+    const read2 = vi.fn(async (): Promise<Record<string, string> | null> => ({ n: '2' }));
+    read2.mockRejectedValueOnce(new Refused('The store could not be read.'));
+    const f = harness({ store: { write: write2, read: read2 } }, begin(stages, 's'));
+    await f.pass();
+    expect(f.run()).toMatchObject({ state: 'running', at: 's' });
+    expect(f.run().history.at(-1)).toMatchObject({ outcome: 'failed', summary: 'The store could not be read.' });
+    await f.pass();
+    expect(write2).toHaveBeenCalledTimes(1);
+    expect(read2).toHaveBeenCalledTimes(2);
+    expect(f.run()).toMatchObject({ state: 'ended', answers: { s: { n: '2' } } });
+  });
+
+  it('does not create a ticket again under a standing Allow always when Try again was pressed while it was being made', async () => {
+    let h!: ReturnType<typeof harness>;
+    const propose = vi.fn(async (): Promise<{ card: string } | { done: string; key?: string }> => ({ done: 'Created PLAT-10', key: 'jira:PLAT-10' }));
+    propose.mockImplementationOnce(async () => {
+      h.apply({ type: 'retry' });
+      return { done: 'Created PLAT-9', key: 'jira:PLAT-9' };
+    });
+    h = harness({ tickets: { propose, card: vi.fn() } }, begin({ make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', retries: 2, to: toEnd } }, 'make'));
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'running', at: 'make' });
+    await h.pass();
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(h.run()).toMatchObject({ state: 'ended', answers: { make: { key: 'jira:PLAT-9' } } });
+  });
+
+  it('keeps the first wait time when Try again overtakes the answer that decided it', async () => {
+    const h = harness({}, begin({ nap: { does: { action: 'wait', minutes: 30 }, to: toEnd } }, 'nap'));
+    const first = h.run();
+    // The answer that decided the time arrives after the user already pressed Try again: superseded, its time still stands.
+    h.apply({ type: 'retry' });
+    h.apply({ type: 'action', stage: 'nap', attempt: attemptOf(first, 'nap'), result: { outcome: 'waiting', wait: { line: 'Waits.', tone: 'working', until: NOW + 30 * 60_000 } } });
+    expect(h.run().state).toBe('running');
+    h.tick(10 * 60_000);
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'waiting', wait: { until: NOW + 30 * 60_000 } });
+  });
+
+  it('keeps the time of a wait under way from before 0.3.1, which has only the run\'s wait', async () => {
+    const h = harness({}, begin({ nap: { does: { action: 'wait', minutes: 30 }, to: toEnd } }, 'nap'));
+    await h.pass();
+    // As a run waiting under 0.3.0 was kept: its wait, and no time decided per visit.
+    const { waits: _waits, ...data } = h.run().data;
+    const old: Run = { ...h.run(), data };
+    const g = harness({}, old);
+    g.tick(20 * 60_000);
+    g.apply({ type: 'retry' });
+    await g.pass();
+    expect(g.run()).toMatchObject({ state: 'waiting', wait: { until: NOW + 30 * 60_000 } });
+  });
+
+  it('keeps a wait\'s time when Try again is pressed: it does not start the wait over', async () => {
+    const h = harness({}, begin({ nap: { does: { action: 'wait', minutes: 30 }, to: toEnd } }, 'nap'));
+    await h.pass();
+    expect(h.run().wait?.until).toBe(NOW + 30 * 60_000);
+    h.tick(20 * 60_000);
+    h.apply({ type: 'retry' });
+    expect(h.run().state).toBe('running');
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'waiting', wait: { until: NOW + 30 * 60_000 } });
+    h.tick(11 * 60_000);
+    h.apply({ type: 'retry' });
+    await h.pass();
+    expect(h.run().state).toBe('ended');
+  });
+});
+
+describe('a ticket step whose earlier Allow is still changing the tracker', () => {
+  it('steps aside without waiting on it, records nothing, and takes the Allow\'s result when woken', async () => {
+    let busy = true;
+    const propose = vi.fn(async (): Promise<{ card: string } | { done: string; key?: string } | { pending: true }> => (busy ? { pending: true } : { done: 'Created PLAT-9 (Done on an earlier try of this stage, so not done again.)', key: 'jira:PLAT-9' }));
+    const h = harness({ tickets: { propose, card: vi.fn() } }, begin({ make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', retries: 2, to: toEnd } }, 'make'));
+    await h.pass();
+    expect(h.events).toEqual([]);
+    expect(h.run()).toMatchObject({ state: 'running', at: 'make' });
+    busy = false;
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'ended', answers: { make: { key: 'jira:PLAT-9' } } });
+  });
+});
+
+describe('a ticket the run made', () => {
+  it('is kept on the run, and held again for a later step when Kestrel no longer holds it', async () => {
+    const ticket = { key: 'jira:PLAT-9', source: 'jira', tracker: 'Jira', ref: 'PLAT-9', title: 'Follow up', status: { name: 'To Do', category: 'todo' as const }, project: 'Platform', url: '', openedAt: NOW, updatedAt: NOW, sprint: null };
+    let holding = true;
+    const remember = vi.fn();
+    const propose = vi.fn(async (_run: Run, stage: string): Promise<{ card: string } | { done: string; key?: string }> => (stage === 'make' ? { done: 'Created PLAT-9', key: 'jira:PLAT-9' } : { done: 'Commented on PLAT-9' }));
+    const h = harness({ tickets: { propose, card: vi.fn(), held: (key) => (holding && key === ticket.key ? ticket : undefined), remember } }, begin({
+      make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', to: [{ stage: 'check' }] },
+      check: { does: { gate: true }, prompt: 'Go on?', to: [{ stage: 'note', when: 'Yes' }] },
+      note: { does: { action: 'ticket-comment' }, prompt: 'Noted.', to: toEnd },
+    }, 'make'));
+    await h.pass();
+    expect(h.run().data.made).toEqual({ 'jira:PLAT-9': ticket });
+    // Kestrel restarted and many tickets were made since: it no longer holds this one. The run brings it back.
+    holding = false;
+    h.apply({ type: 'answer', stage: 'check', to: 'note' });
+    await h.pass();
+    expect(remember).toHaveBeenCalledWith(ticket);
+    expect(propose).toHaveBeenLastCalledWith(expect.anything(), 'note', expect.any(String), { change: 'comment', ticket: 'jira:PLAT-9', body: 'Noted.' });
+    expect(h.run().state).toBe('ended');
+  });
+});
+
+describe('how a step ends its run', () => {
+  const failWay = (as?: 'failed') => [{ stage: 'end', when: 'Gave up', on: 'fail', ...(as ? { as } : {}) }, { stage: 'next', when: 'Done', on: 'pass' }];
+  const next = { does: { action: 'notify', channel: 'Kestrel' }, prompt: 'Next.', to: toEnd };
+
+  it('takes its fail way only when its tries are used up, and a way to the end "as failed" ends the run as failed', async () => {
+    const notify = vi.fn(async () => { throw new Refused('Ops did not answer in time.'); });
+    const h = harness({ notify }, begin({ tell: { does: { action: 'notify', channel: 'Ops' }, prompt: 'Hello.', retries: 1, to: failWay('failed') }, next }, 'tell'));
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'running', at: 'tell' });
+    await h.pass();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(h.run()).toMatchObject({ state: 'ended', endedAs: 'failed' });
+    expect(endedFailed(h.run())).toBe(true);
+    expect(endingOf(h.run())).toBe('failed');
+  });
+
+  it('never leaves by its fail way when it is done, even when that way is listed first', async () => {
+    const h = harness({}, begin({ tell: { does: { action: 'notify', channel: 'Kestrel' }, prompt: 'Hello.', to: failWay('failed') }, next }, 'tell'));
+    await h.pass();
+    expect(h.run().at).toBe('next');
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'ended' });
+    expect(endingOf(h.run())).toBe('done');
+  });
+
+  it('fails for good when the user said no on its card: the fail way at once, ending as failed, or the run stops', async () => {
+    const t = { propose: vi.fn(async () => ({ card: 'home|c1' })), card: vi.fn(async (): Promise<TicketCardState> => ({ state: 'denied', line: 'Left PLAT-1 as it is' })) };
+    const ticket = { input: { kind: 'ticket' as never, text: 'x', data: { ticket: 'jira:PLAT-1' } } as never };
+    const h = harness({ tickets: t }, begin({ move: { does: { action: 'propose-ticket-move', to: 'in-review' }, retries: 3, to: failWay('failed') }, next }, 'move', ticket));
+    await h.pass();
+    await h.pass();
+    expect(t.propose).toHaveBeenCalledTimes(1);
+    expect(h.run()).toMatchObject({ state: 'ended', endedAs: 'failed' });
+    expect(endingOf(h.run())).toBe('failed');
+
+    const t2 = { propose: vi.fn(async () => ({ card: 'home|c1' })), card: vi.fn(async (): Promise<TicketCardState> => ({ state: 'denied', line: 'Left PLAT-1 as it is' })) };
+    const s = harness({ tickets: t2 }, begin({ move: { does: { action: 'propose-ticket-move', to: 'in-review' }, retries: 3, to: [{ stage: 'end', when: 'Moved', on: 'pass' }] } }, 'move', ticket));
+    await s.pass();
+    await s.pass();
+    expect(t2.propose).toHaveBeenCalledTimes(1);
+    expect(s.run()).toMatchObject({ state: 'stopped', reason: expect.stringContaining('has no way for a failure') });
+    expect(endingOf(s.run())).toBe('failed');
+  });
+
+  it('waits without counting its time, and a skipped wait takes its pass way, never its fail way', async () => {
+    const h = harness({}, begin({ nap: { does: { action: 'wait', minutes: 60 }, to: failWay('failed') }, next }, 'nap'));
+    await h.pass();
+    expect(h.run().state).toBe('waiting');
+    const before = h.run().activeMs;
+    h.tick(45 * 60_000);
+    h.apply({ type: 'pause' });
+    h.apply({ type: 'resume' });
+    expect(h.run().activeMs).toBe(before);
+    expect(h.run().stages.nap?.tally?.waitMs ?? 45 * 60_000).toBeGreaterThanOrEqual(45 * 60_000);
+    h.apply({ type: 'skip' });
+    expect(h.run()).toMatchObject({ state: 'running', at: 'next' });
+    expect(h.run().history.find((l) => l.stage === 'nap' && l.outcome === 'skipped')).toMatchObject({ to: 'next' });
+    // The wait that was skipped does not answer for the stage the run is at now.
+    h.tick(30 * 60_000);
+    await h.pass();
+    expect(h.run()).toMatchObject({ state: 'ended' });
+    expect(endingOf(h.run())).toBe('done');
+  });
+});
+
+describe('what the rest of 0.3.0 makes of a step', () => {
+  it('a phone reads a wait as a timer and a ticket card as one, and a step that ended the run as failed is counted red until seen', async () => {
+    const h = harness({}, begin({ nap: { does: { action: 'wait', minutes: 30 }, to: toEnd } }, 'nap'));
+    await h.pass();
+    expect(phoneWaitOf(h.run())).toEqual({ kind: 'timer', needsYou: false, until: NOW + 30 * 60_000 });
+    const t = { propose: vi.fn(async () => ({ card: 'home|c1' })), card: vi.fn(async (): Promise<TicketCardState> => ({ state: 'denied', line: 'No ticket was created' })) };
+    const c = harness({ tickets: t }, begin({ make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', to: [{ stage: 'end', when: 'Not made', on: 'fail', as: 'failed' }, { stage: 'end', when: 'Made', on: 'pass' }] } }, 'make'));
+    await c.pass();
+    expect(phoneWaitOf(c.run())).toEqual({ kind: 'ticket-card', needsYou: true });
+    await c.pass();
+    expect(endingOf(c.run())).toBe('failed');
+    expect(unseenFailures([c.run()], {})).toHaveLength(1);
   });
 });

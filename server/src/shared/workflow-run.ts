@@ -205,13 +205,18 @@ export type ActionResult =
    * fields read from the store; shared/workflow-steps.ts `stepFields`). `told`: what a notify stage told the user through
    * Kestrel's own notification, kept on the run for the one news rule (shared/notifications.ts). `added`: counters of
    * writes made outside the run (a comment or label on its request), added to its data whatever try carried them out,
-   * so a write that landed is counted against its limit even when the user tried the stage again meanwhile.
+   * so a write that landed is counted against its limit even when the user tried the stage again meanwhile. `landed`:
+   * what a step did outside the run in this visit of its stage (a message sent, a store record written), by `visitOf`,
+   * kept under `data.landed` whatever try carried it out, so a later try of the same visit does not do it again.
    */
-  | { outcome: 'done'; data?: RunData; summary?: string; answers?: Answers; told?: string; added?: Readonly<Record<string, number>> }
+  | { outcome: 'done'; data?: RunData; summary?: string; answers?: Answers; told?: string; added?: Readonly<Record<string, number>>; landed?: Landed }
   | { outcome: 'waiting'; wait: ActionWait; data?: RunData }
   | { outcome: 'stop'; reason: string; data?: RunData }
   /** `final`: no try again (the user said no on a card): the fail way at once, or the run stops. */
-  | { outcome: 'failed'; reason: string; data?: RunData; final?: boolean };
+  | { outcome: 'failed'; reason: string; data?: RunData; final?: boolean; landed?: Landed };
+
+/** What a step did outside the run, by the visit of its stage (`visitOf`): the line that says what it did. */
+export type Landed = Readonly<Record<string, string>>;
 
 export interface Run {
   id: string;
@@ -466,6 +471,44 @@ function withAdded(run: Run, result: ActionResult): Run {
   for (const [key, n] of Object.entries(added)) data[key] = (typeof data[key] === 'number' ? (data[key] as number) : 0) + n;
   return { ...run, data };
 }
+
+/** A result's `landed` effects, laid into `data.landed` key by key (never a snapshot that a later result would undo). */
+function withLanded(run: Run, result: ActionResult): Run {
+  const landed = result.outcome === 'done' || result.outcome === 'failed' ? result.landed : undefined;
+  if (!landed || Object.keys(landed).length === 0) return run;
+  return { ...run, data: { ...run.data, landed: { ...landedOf(run), ...landed } } };
+}
+
+/**
+ * The time a stage waits for is decided once per visit (`data.waits`, by `visitOf`): kept from a waiting result whatever
+ * try carried it out, so Try again pressed before or after it waits for the same time, never a fresh wait from now.
+ * The visit is the try's own (`attempt` is `stage:runs:tries`), so a result from an earlier visit never sets this one's.
+ */
+function withWaitDecided(run: Run, stage: string, result: ActionResult, attempt?: string): Run {
+  if (result.outcome !== 'waiting' || result.wait.until === undefined) return run;
+  const visit = attempt !== undefined ? attempt.slice(0, Math.max(0, attempt.lastIndexOf(':'))) : visitOf(run, stage);
+  return seedWait(run, visit, result.wait.until);
+}
+
+/** A visit's decided wait, set only when it has none yet: the first time decided stands. */
+function seedWait(run: Run, visit: string, until: number): Run {
+  const held = run.data.waits;
+  const waits = typeof held === 'object' && held !== null && !Array.isArray(held) ? (held as Record<string, unknown>) : {};
+  if (typeof waits[visit] === 'number') return run;
+  return { ...run, data: { ...run.data, waits: { ...waits, [visit]: until } } };
+}
+
+/** What the run's steps did outside it, by visit (`visitOf`). */
+export function landedOf(run: Pick<Run, 'data'>): Landed {
+  const held = run.data.landed;
+  return typeof held === 'object' && held !== null && !Array.isArray(held) ? (held as Landed) : {};
+}
+
+/**
+ * One visit of a stage: the stage and how many times the run entered it. Every try of a visit, the user's Try again
+ * included, shares it; coming round to the stage again is another visit.
+ */
+export const visitOf = (run: Pick<Run, 'stages'>, stage: string): string => `${stage}:${run.stages[stage]?.runs ?? 1}`;
 
 /** Whether two states of a run are the same but for the clock. */
 const sameRun = (a: Run, b: Run): boolean => {
@@ -829,7 +872,9 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       if (!run.at || over) return tell('The run has ended, so there is no stage to try again.');
       if (run.state === 'paused') return tell('Resume the run first.');
       const id = run.at;
-      return attempt(tallied(withRecord(withData({ ...run, state: 'running', reason: null, wait: null, ask: null }, event.data), id, { tries: 1 }), id, { retries: 1 }), id, now, null);
+      // A wait under way keeps its time across Try again (a run from before `data.waits` included): seeded before it is cleared.
+      const kept = run.state === 'waiting' && run.wait?.until !== undefined ? seedWait(run, visitOf(run, id), run.wait.until) : run;
+      return attempt(tallied(withRecord(withData({ ...kept, state: 'running', reason: null, wait: null, ask: null }, event.data), id, { tries: 1 }), id, { retries: 1 }), id, now, null);
     }
     case 'skip': {
       if (run.startWait) return tell('It waits for its options before its first stage: answer them first.');
@@ -876,7 +921,7 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
   const def = given.def.stages[stage];
   if (!def || !isCarriedOut(stageKind(def.does))) return { run: given, act: NONE };
   // What it wrote outside the run is counted first, whatever comes of the result: the write happened.
-  const run = withAdded(given, result);
+  const run = withWaitDecided(withLanded(withAdded(given, result), result), stage, result, attempt);
   // A try the run has left (the user tried again while it was still carrying out): its outcome, a card it raised
   // included, is not this try's. Dropped but for its counted writes; the runner takes its card down (`closeStaleStepCards`).
   if (isSuperseded(run, { type: 'action', stage, result, attempt })) return { run, act: NONE };
@@ -890,7 +935,7 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
     }
     // Held while paused, a result that says the step now waits included (a ticket card raised just as the run was
     // paused): dropped, the run would come back `running` with its card already raised, and nothing would move it.
-    if (run.state === 'paused' && run.at === stage) return { run: { ...noted, held: { type: 'action', stage, result: result.outcome === 'done' ? { ...result, data: undefined, added: undefined } : { ...result, data: undefined }, ...(attempt !== undefined ? { attempt } : {}) } }, act: NONE };
+    if (run.state === 'paused' && run.at === stage) return { run: { ...noted, held: { type: 'action', stage, result: result.outcome === 'done' ? { ...result, data: undefined, added: undefined, landed: undefined } : result.outcome === 'failed' ? { ...result, data: undefined, landed: undefined } : { ...result, data: undefined }, ...(attempt !== undefined ? { attempt } : {}) } }, act: NONE };
     return { run: noted, act: NONE };
   }
   switch (result.outcome) {

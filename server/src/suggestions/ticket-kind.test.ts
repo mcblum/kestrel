@@ -5,7 +5,7 @@ import { turnFactoriesOn } from '../test-factories.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ToolResult } from '../agents/types.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
@@ -23,6 +23,8 @@ import { newRun, workflowStep, type Run } from '../shared/workflow-run.ts';
 import { STEP_CARD_GONE, STEP_CARD_PAUSED } from '../shared/workflow-steps.ts';
 import { SHOWN_TEXT } from './service.ts';
 import { TICKET_WORK_KIND } from './ticket-work-kind.ts';
+import { stepDeps } from '../workflows/step-host.ts';
+import type { StepPresses } from './ticket-kind.ts';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
 const KEY = 'fake:BELL-139';
@@ -443,5 +445,142 @@ describe('a workflow step\'s ticket card', () => {
     expect(w.suggestions().find((c) => c.id === raised.card.id)).toMatchObject({ state: "open" });
     await w.workspace.runs.put(workflowStep(paused, { type: 'resume' }, NOW).run);
     expect(await w.runtime.suggestions.answer(w.id, raised.card.id, 'allow')).toMatchObject({ state: 'answered', line: 'Created PLAT-900' });
+  });
+});
+
+describe('every ticket step\'s card follows ticketCardStand', () => {
+  /** A world whose tracker counts every change made on it, and a run at the step under test. */
+  async function at(stage: 'make' | 'move' | 'note') {
+    const w = await world({ attach: false });
+    const fake = fakeTicketSource(() => NOW);
+    const jira = { ...fakeTicketSource(() => NOW), kind: 'jira', name: 'Jira' };
+    const changes = { create: vi.spyOn(jira, 'create'), move: vi.spyOn(fake, 'move'), comment: vi.spyOn(fake, 'comment') };
+    const sync = syncTickets(async () => [fake, jira], w.store, () => true, () => NOW, false);
+    await sync.check();
+    w.runtime.useTickets(sessionTickets({ store: w.store, sync: { read: sync.read, sourceOf: sync.sourceOf, sourcesOn: sync.sourcesOn }, workstreams: async () => [], liveSessions: async () => new Set([w.id]), tag: async () => undefined, untag: async () => undefined }));
+    const all: Record<string, Record<string, unknown>> = {
+      make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'What was found.', retries: 2, to: [{ stage: 'after' }] },
+      move: { does: { action: 'propose-ticket-move', to: 'in-review', ticket: KEY }, retries: 2, to: [{ stage: 'after' }] },
+      note: { does: { action: 'ticket-comment', ticket: KEY }, prompt: 'Noted.', retries: 2, to: [{ stage: 'after' }] },
+    };
+    const after = { does: { gate: true }, prompt: 'Go on?', to: [{ stage: 'end', when: 'Yes' }] };
+    const parsed = parseWorkflow({ name: 'Steps', start: stage, stages: { [stage]: all[stage]!, after }, limits: { stages: 30, minutes: 600 } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Steps' }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' }, inFactory: { id: 'f1', name: 'Mine' } }, NOW), { type: 'started' }, NOW).run;
+    await w.workspace.runs.put(run);
+    const args = stage === 'make'
+      ? { kind: 'ticket', change: 'create', source: 'jira', in: 'PLAT', title: 'Follow up', body: 'What was found.' }
+      : stage === 'move' ? { kind: 'ticket', change: 'in-review', key: KEY } : { kind: 'ticket', change: 'comment', key: KEY, body: 'Noted.' };
+    const raise = async (attempt: string) => {
+      const raised = await w.runtime.suggestions.raiseForStep(w.id, w.id, { ...args, run: 'r1', stage, attempt });
+      if (!('card' in raised)) throw new Error(`no card: ${JSON.stringify(raised)}`);
+      return raised.card;
+    };
+    const made = () => changes.create.mock.calls.length + changes.move.mock.calls.length + changes.comment.mock.calls.length;
+    return { w, run, raise, made, stage };
+  }
+
+  it.each(['make', 'move', 'note'] as const)('%s: a card of an earlier try changes nothing once the run was tried again or skipped past it, and the live one does', async (stage) => {
+    const t = await at(stage);
+    const first = await t.raise(`${stage}:1:1`);
+    // Tried again: the run is at a new try of the stage, so the first card is left behind.
+    const again = workflowStep(t.run, { type: 'retry' }, NOW).run;
+    await t.w.workspace.runs.put(again);
+    await expect(t.w.runtime.suggestions.answer(t.w.id, first.id, 'always')).rejects.toThrow(STEP_CARD_GONE);
+    // Taken down with the reason, so a second press changes nothing either.
+    await expect(t.w.runtime.suggestions.answer(t.w.id, first.id, 'allow')).rejects.toThrow();
+    expect(t.made()).toBe(0);
+    expect(t.w.suggestions().find((c) => c.id === first.id)).toMatchObject({ state: 'expired' });
+    // The new try's own card is the run's: its Allow changes the tracker once.
+    const second = await t.raise(`${stage}:1:1+1`);
+    // Skipped past it before the answer: changes nothing either.
+    await t.w.workspace.runs.put(workflowStep(again, { type: 'skip' }, NOW).run);
+    await expect(t.w.runtime.suggestions.answer(t.w.id, second.id, 'allow')).rejects.toThrow(STEP_CARD_GONE);
+    expect(t.made()).toBe(0);
+    // Back at that try (a control): the same Allow is carried out.
+    await t.w.workspace.runs.put(again);
+    const third = await t.raise(`${stage}:1:1+1`);
+    expect(await t.w.runtime.suggestions.answer(t.w.id, third.id, 'allow')).toMatchObject({ state: 'answered' });
+    expect(t.made()).toBe(1);
+  });
+});
+
+describe('Try again while an Allow on a step\'s card is changing the tracker', () => {
+  it('waits for that Allow and takes what it did: one ticket, no second card, and a later step names it from the run', async () => {
+    const w = await world({ attach: false });
+    const jira = { ...fakeTicketSource(() => NOW), kind: 'jira', name: 'Jira' };
+    const realCreate = jira.create.bind(jira);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const create = vi.spyOn(jira, 'create').mockImplementationOnce(async (t) => {
+      await gate;
+      const made = await realCreate(t);
+      return { ...made, key: `jira:${made.ref}`, source: 'jira', tracker: 'Jira' };
+    });
+    const sync = syncTickets(async () => [jira], w.store, () => true, () => NOW, false);
+    await sync.check();
+    const tickets = sessionTickets({ store: w.store, sync: { read: sync.read, sourceOf: sync.sourceOf, sourcesOn: sync.sourcesOn }, workstreams: async () => [], liveSessions: async () => new Set([w.id]), tag: async () => undefined, untag: async () => undefined });
+    w.runtime.useTickets(tickets);
+    const parsed = parseWorkflow({ name: 'Steps', start: 'make', stages: { make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', retries: 2, to: [{ stage: 'after' }] }, after: { does: { gate: true }, prompt: 'Go on?', to: [{ stage: 'end', when: 'Yes' }] } }, limits: { stages: 30, minutes: 600 } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Steps' }, def: parsed.workflow, machine: 'm1', lead: w.id, project: 'p1', input: { kind: 'session', text: 'Go.', session: w.id }, inFactory: { id: 'f1', name: 'Mine' } }, NOW), { type: 'started' }, NOW).run;
+    await w.workspace.runs.put(run);
+    const proposal = { change: 'create' as const, source: 'jira' as const, in: 'PLAT', title: 'Follow up', body: 'x' };
+    const deps = stepDeps({
+      ws: { state: async () => ({ links: [], workstreams: [], sessions: [{ id: w.id }] }) } as never,
+      channels: async () => [], secret: async () => undefined, openRequest: async () => null,
+      raiseForStep: (home, about, args) => w.runtime.suggestions.raiseForStep(home, about, args),
+      cardsIn: (home) => w.runtime.suggestions.cardsIn(home),
+      presses: (w.runtime as unknown as { stepPresses: StepPresses }).stepPresses,
+    });
+    const first = await deps.tickets!.propose(run, 'make', 'make:1:1', proposal);
+    if (!('card' in first)) throw new Error('no card');
+    // The user allows; the tracker is slow. Meanwhile they press Try again.
+    const answering = w.runtime.suggestions.answer(w.id, first.card.split('|')[1]!, 'allow');
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const again = workflowStep(run, { type: 'retry' }, NOW).run;
+    await w.workspace.runs.put(again);
+    // The new try steps aside while that Allow runs (no card raised, nothing waited on), and is woken when it ends.
+    expect(await deps.tickets!.propose(again, 'make', 'make:1:1+1', proposal)).toEqual({ pending: true });
+    expect(w.suggestions()).toHaveLength(1);
+    release();
+    await answering;
+    const done = await deps.tickets!.propose(again, 'make', 'make:1:1+1', proposal);
+    expect(done).toMatchObject({ done: expect.stringContaining('Created PLAT-'), key: 'jira:PLAT-900' });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(w.suggestions().filter((c) => c.state === 'open')).toEqual([]);
+    // Not yet listed by the tracker: named by its key all the same.
+    const key = (done as { key: string }).key;
+    expect((await tickets.named(key)).key).toBe(key);
+  });
+
+  it('keeps what Allow always changed when its standing answer could not be saved: a Try again changes nothing again', async () => {
+    const w = await world({ attach: false });
+    const jira = { ...fakeTicketSource(() => NOW), kind: 'jira', name: 'Jira' };
+    const create = vi.spyOn(jira, 'create');
+    const sync = syncTickets(async () => [jira], w.store, () => true, () => NOW, false);
+    await sync.check();
+    w.runtime.useTickets(sessionTickets({ store: w.store, sync: { read: sync.read, sourceOf: sync.sourceOf, sourcesOn: sync.sourcesOn }, workstreams: async () => [], liveSessions: async () => new Set([w.id]), tag: async () => undefined, untag: async () => undefined }));
+    vi.spyOn(w.runtime.suggestions.prefs, 'setTicketAnswer').mockRejectedValueOnce(new Error('the disk is full'));
+    const parsed = parseWorkflow({ name: 'Steps', start: 'make', stages: { make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'x', retries: 2, to: [{ stage: 'end' }] } }, limits: { stages: 30, minutes: 600 } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Steps' }, def: parsed.workflow, machine: 'm1', lead: w.id, project: 'p1', input: { kind: 'session', text: 'Go.', session: w.id }, inFactory: { id: 'f1', name: 'Mine' } }, NOW), { type: 'started' }, NOW).run;
+    await w.workspace.runs.put(run);
+    const proposal = { change: 'create' as const, source: 'jira' as const, in: 'PLAT', title: 'Follow up', body: 'x' };
+    const deps = stepDeps({
+      ws: { state: async () => ({ links: [], workstreams: [], sessions: [{ id: w.id }] }) } as never,
+      channels: async () => [], secret: async () => undefined, openRequest: async () => null,
+      raiseForStep: (home, about, args) => w.runtime.suggestions.raiseForStep(home, about, args),
+      cardsIn: (home) => w.runtime.suggestions.cardsIn(home),
+      presses: (w.runtime as unknown as { stepPresses: StepPresses }).stepPresses,
+    });
+    const first = await deps.tickets!.propose(run, 'make', 'make:1:1', proposal);
+    if (!('card' in first)) throw new Error('no card');
+    const answered = await w.runtime.suggestions.answer(w.id, first.card.split('|')[1]!, 'always');
+    expect(answered).toMatchObject({ state: 'answered', line: expect.stringMatching(/^Created PLAT-900\. Allow always was not kept \(the disk is full\)/), payload: { created: 'fake:PLAT-900' } });
+    const again = workflowStep(run, { type: 'retry' }, NOW).run;
+    await w.workspace.runs.put(again);
+    expect(await deps.tickets!.propose(again, 'make', 'make:1:1+1', proposal)).toMatchObject({ key: 'fake:PLAT-900' });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

@@ -173,7 +173,7 @@ import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { importedFileKind, importedProjectKind, type ImportedKindDeps } from './suggestions/imported-kinds.ts';
 import { importedSortTools, type ImportedSortTools } from './import/sort-tools.ts';
 import { createProject } from './project-store.ts';
-import { TICKET_KIND, ticketKind } from './suggestions/ticket-kind.ts';
+import { StepPresses, TICKET_KIND, ticketKind } from './suggestions/ticket-kind.ts';
 import { TICKET_WORK_KIND, ticketWorkKind } from './suggestions/ticket-work-kind.ts';
 import { REQUEST_KIND, requestKind } from './suggestions/request-kind.ts';
 import { AttentionWatch } from './pull-requests/attention-watch.ts';
@@ -355,6 +355,8 @@ export class SessionRuntime implements McpSessions {
   /** Who may write a pull request's text (agents/title-providers.ts), as Create pull request asks them. */
   private readonly prWriters: readonly TitleProvider[];
   readonly suggestions: Suggestions;
+  /** The Allows on workflow steps' ticket cards under way, shared by the ticket kind and the steps (no second change). */
+  private readonly stepPresses = new StepPresses();
   private readonly stopReviewOffer: () => void;
   /** The PR store, once handed over (`watchRequestAttention`): what the failed-checks card reads. */
   private prWorkflow?: PRWorkflow;
@@ -677,6 +679,7 @@ export class SessionRuntime implements McpSessions {
           create: (tracker, ticket) => this.tickets.create(tracker, ticket),
           stepAnswered: () => this.workflowRunner?.nudgeActions(),
           stepStand: async ({ run, stage, attempt }) => ticketCardStand(await workspace.runs.get(run), stage, attempt),
+          presses: this.stepPresses,
         }),
         knowledgeKind({
           check: async (id, draft) => {
@@ -912,6 +915,9 @@ export class SessionRuntime implements McpSessions {
       raiseForStep: (home, about, args) => this.suggestions.raiseForStep(home, about, args),
       cardsIn: (home) => this.suggestions.cardsIn(home),
       openRequest: (sessionId) => this.openRequestOf(sessionId),
+      presses: this.stepPresses,
+      held: (key) => this.tickets.held(key),
+      remember: (ticket) => this.tickets.remember(ticket),
     })));
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));

@@ -7,11 +7,12 @@
 // secret is read from Vault, a ticket change is the ticket card, a request note goes through the pull request host,
 // the store through `FactoryStore`. Tests give fakes for all of them; nothing here opens a socket.
 import { Refused } from '../refused.ts';
-import { attemptOf, flatAnswers, type ActionResult, type Run, type RunData, type RunEvent } from '../shared/workflow-run.ts';
+import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '../shared/workflow-run.ts';
 import { stageKind } from '../shared/workflow.ts';
 import { filledText, filledTextProblem, NOTIFY_TEXT_MAX, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '../shared/workflow-steps.ts';
 import { localMinute, zonedMinute } from '../shared/job-schedule.ts';
 import type { StoreValue } from '../shared/factory-store.ts';
+import { asStoredTickets, type Ticket } from '../shared/tickets.ts';
 import type { WorkflowActions } from './runner.ts';
 
 /** A ticket change a step asks for on the ticket card. */
@@ -29,8 +30,13 @@ export interface StepDeps {
   notify(run: Run, channel: string, text: string): Promise<{ kestrel: boolean; line: string }>;
   /** The ticket card: raised for the run (or carried out at once under a standing "Allow always"), then looked at. */
   tickets: {
-    propose(run: Run, stage: string, attempt: string, proposal: TicketProposal): Promise<{ card: string } | { done: string; key?: string }>;
+    /** `pending`: an Allow of an earlier try of this visit is still changing the tracker; asked again once it ends. */
+    propose(run: Run, stage: string, attempt: string, proposal: TicketProposal): Promise<{ card: string } | { done: string; key?: string } | { pending: true }>;
     card(run: Run, card: string): Promise<TicketCardState>;
+    /** A ticket Kestrel holds by its full key (one a create-ticket step made), to keep on the run. */
+    held?(key: string): Ticket | undefined;
+    /** Hold again a ticket the run made, so a later step finds it after a restart or after it left the held list. */
+    remember?(ticket: Ticket): Promise<void>;
   } | null;
   /** A comment or a label on the run's own open pull request (its lead's branch). Throws a Refused with the reason. */
   requests: {
@@ -42,6 +48,16 @@ export interface StepDeps {
     write(factory: string, collection: string, id: string, fields: Record<string, StoreValue>, writer: string): Promise<void>;
     read(factory: string, collection: string, id: string): Promise<Readonly<Record<string, StoreValue>> | null>;
   } | null;
+}
+
+/**
+ * The tickets a run's create-ticket steps made, by key, as Kestrel held them then (`data.made`): kept on the run itself, so
+ * a later step of it still names its ticket after a restart, however many tickets other runs made meanwhile.
+ */
+function madeOf(run: Run): Record<string, Ticket> {
+  const held = run.data.made;
+  if (typeof held !== 'object' || held === null || Array.isArray(held)) return {};
+  return Object.fromEntries(asStoredTickets(Object.values(held)).map((t) => [t.key, t]));
 }
 
 /** What a run keeps of each step's try, under `data.steps`. */
@@ -97,6 +113,23 @@ export function ticketOfRun(run: Run, given: string | undefined): string | null 
   return null;
 }
 
+/** A step that failed after it did something outside the run (a store write before its read failed): `landed` stands. */
+class StepFailed extends Refused {
+  constructor(message: string, readonly landed: Record<string, string> | undefined) {
+    super(message);
+  }
+}
+
+/** What a step says when a try of the same visit already did its outside effect. */
+export const NOT_AGAIN = '(Done on an earlier try of this stage, so not done again.)';
+
+/** When each visit of a wait stage resumes (`visitOf`), as decided when it was entered. */
+function waitsOf(run: Run): Record<string, number> {
+  const held = run.data.waits;
+  if (typeof held !== 'object' || held === null || Array.isArray(held)) return {};
+  return Object.fromEntries(Object.entries(held as Record<string, unknown>).filter((e): e is [string, number] => typeof e[1] === 'number'));
+}
+
 /** The user's standing "Don't ask again" for a ticket change: the step takes its fail way at once, without retrying. */
 export class StepDenied extends Refused {}
 
@@ -123,7 +156,7 @@ export class StepActions implements WorkflowActions {
     const kept = steps[attempt] ?? {};
     const answer = (result: ActionResult) => send(run.id, { type: 'action', stage: at.stage, result, attempt }).catch(() => null);
     const keep = (change: StepRecord): RunData => ({ steps: { ...steps, [attempt]: { ...kept, ...change } } as unknown as RunData[string] });
-    if (at.step.action === 'wait') return this.wait(run, at.stage, at.step, answer);
+    if (at.step.action === 'wait') return this.wait(run, at.stage, at.step, answer, keep);
     if (at.step.action === 'propose-ticket-move' || at.step.action === 'ticket-comment' || at.step.action === 'create-ticket') return this.ticket(run, at, attempt, kept, keep, answer);
     // Once per try: a step done and not yet moved on (the event is in the queue) is not done twice.
     if (run.state !== 'running' || kept.done) return;
@@ -131,14 +164,20 @@ export class StepActions implements WorkflowActions {
     try {
       result = await this.once(run, at);
     } catch (error) {
-      result = { outcome: 'failed', reason: reasonOf(error) };
+      result = { outcome: 'failed', reason: reasonOf(error), ...(error instanceof StepFailed ? { landed: error.landed } : {}) };
     }
     await answer(result.outcome === 'done' ? { ...result, data: { ...result.data, ...keep({ done: true }) } } : result);
   }
 
-  /** A step that is carried out at once: notify, a request note, store. */
+  /**
+   * A step that is carried out at once: notify, a request note, store. What a notify or store step did outside the run is
+   * `landed` for this visit of its stage, so a Try again pressed while it was under way (or after a try that did it and
+   * then failed) does not send the message again or write the record again.
+   */
   private async once(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Promise<ActionResult> {
     const source = textSourceOf(run);
+    const visit = visitOf(run, at.stage);
+    const already = landedOf(run)[visit];
     const fill = (text: string, max: number, what: string): string => {
       const filled = filledText(text, source).trim();
       if (!filled) throw new Refused(`"${at.name}" has nothing to send: its ${what} came out empty.`);
@@ -149,9 +188,12 @@ export class StepActions implements WorkflowActions {
     const { step } = at;
     switch (step.action) {
       case 'notify': {
+        if (already !== undefined) return { outcome: 'done', summary: `${already} ${NOT_AGAIN}` };
         const text = fill(at.prompt, NOTIFY_TEXT_MAX, 'text');
         const sent = await this.deps.notify(run, step.channel!, text);
-        return { outcome: 'done', summary: `${sent.line}: ${firstWords(text)}`, ...(sent.kestrel ? { told: text } : {}) };
+        const summary = `${sent.line}: ${firstWords(text)}`;
+        // Kestrel's own notification is the run's `told`, which only the try the run acts on keeps: nothing landed outside.
+        return { outcome: 'done', summary, ...(sent.kestrel ? { told: text } : { landed: { [visit]: summary } }) };
       }
       case 'request-comment':
       case 'request-label': {
@@ -165,30 +207,40 @@ export class StepActions implements WorkflowActions {
         return { outcome: 'done', summary: line, added: { requestNotes: 1 } };
       }
       case 'store':
-        return this.store(run, at.name, step, source);
+        return this.store(run, at.name, step, source, visit, already);
       default:
         throw new Refused(`"${STEP_LABEL[step.action]}" is not carried out this way.`);
     }
   }
 
   /** Writes, then reads: what is read is recorded once, under the stage, and named in its history line. */
-  private async store(run: Run, name: string, step: StepParams, source: TextSource): Promise<ActionResult> {
+  private async store(run: Run, name: string, step: StepParams, source: TextSource, visit: string, already: string | undefined): Promise<ActionResult> {
     if (!this.deps.store) throw new Refused('The factory store is not wired on this computer.');
     if (!run.inFactory) throw new Refused(`"${name}" uses the factory's store, and this run is in no factory.`);
     const id = filledText(step.id!, source).trim();
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Refused(`"${name}" would use the record "${id.slice(0, 80)}", which is not a record id (letters, digits, - or _).`);
     const lines: string[] = [];
-    if (step.write) {
+    let landed: Record<string, string> | undefined;
+    if (step.write && already !== undefined) lines.push(`${already} ${NOT_AGAIN}`);
+    else if (step.write) {
       const fields: Record<string, StoreValue> = {};
       for (const [field, text] of Object.entries(step.write)) fields[field] = filledText(text, source).trim();
       const problem = filledTextProblem(JSON.stringify(fields));
       if (problem) throw new Refused(problem);
       await this.deps.store.write(run.inFactory.id, step.collection!, id, fields, `Run ${run.id} stage ${run.at}`);
-      lines.push(`Wrote ${Object.keys(fields).join(', ')} to ${step.collection}/${id}.`);
+      const wrote = `Wrote ${Object.keys(fields).join(', ')} to ${step.collection}/${id}.`;
+      lines.push(wrote);
+      landed = { [visit]: wrote };
     }
     const answers: Record<string, string> = {};
     if (step.read) {
-      const record = await this.deps.store.read(run.inFactory.id, step.collection!, id);
+      let record: Readonly<Record<string, StoreValue>> | null;
+      try {
+        record = await this.deps.store.read(run.inFactory.id, step.collection!, id);
+      } catch (error) {
+        // The write stands: a try of this visit after a failed read does not write it again.
+        throw new StepFailed(reasonOf(error), landed);
+      }
       for (const field of step.read) {
         const v = record?.[field];
         if (v === undefined) continue;
@@ -197,19 +249,32 @@ export class StepActions implements WorkflowActions {
       const read = step.read.map((f) => `${f} = ${f in answers ? JSON.stringify(answers[f]!.slice(0, 80)) : '(not set)'}`).join('; ');
       lines.push(record ? `Read ${step.collection}/${id}: ${read}.` : `Read ${step.collection}/${id}: there is no such record, so nothing was set.`);
     }
-    return { outcome: 'done', summary: lines.join(' '), answers };
+    return { outcome: 'done', summary: lines.join(' '), answers, ...(landed ? { landed } : {}) };
   }
 
-  /** A wait: entered, it says when it resumes and waits, its time not counted; once that time has come, it passes. */
-  private async wait(run: Run, stage: string, step: StepParams, answer: (r: ActionResult) => Promise<unknown>): Promise<void> {
+  /**
+   * A wait: entered, it says when it resumes and waits, its time not counted; once that time has come, it passes. The time
+   * is decided once per visit of its stage (`data.waits`, kept by the run from the waiting answer and from a wait under
+   * way when Try again is pressed): Try again waits for the same time, never a fresh wait from now.
+   */
+  private async wait(run: Run, stage: string, step: StepParams, answer: (r: ActionResult) => Promise<unknown>, keep: (c: StepRecord) => RunData): Promise<void> {
     const now = this.deps.now();
+    const done = (until: number) => answer({ outcome: 'done', summary: `Waited until ${new Date(until).toISOString()}.`, data: keep({ done: true }) });
     if (run.state === 'waiting' && run.wait?.until !== undefined) {
-      if (now >= run.wait.until) await answer({ outcome: 'done', summary: `Waited until ${new Date(run.wait.until).toISOString()}.` });
+      if (now >= run.wait.until) await done(run.wait.until);
       return;
     }
     if (run.state !== 'running') return;
+    const visit = visitOf(run, stage);
+    const waits = waitsOf(run);
+    const decided = waits[visit];
+    if (decided !== undefined) {
+      if (now >= decided) return void (await done(decided));
+      return void (await answer({ outcome: 'waiting', wait: { line: waitLine(decided, step.zone), tone: 'working', until: decided } }));
+    }
     const until = waitUntil(step, now, zonedMinute, localMinute);
     if ('problem' in until) return void (await answer({ outcome: 'failed', reason: until.problem }));
+    // The run keeps this time for the visit (`data.waits`, shared/workflow-run.ts), even when a Try again overtakes this answer.
     await answer({ outcome: 'waiting', wait: { line: waitLine(until.at, step.zone), tone: 'working', until: until.at } });
   }
 
@@ -220,14 +285,38 @@ export class StepActions implements WorkflowActions {
       if (run.state === 'running') await answer({ outcome: 'failed', reason: 'Tickets are not wired on this computer.' });
       return;
     }
+    // The ticket the run made, held on the run (`data.made`): kept with the key a created ticket is answered with.
+    const madeData = (key: string | undefined): RunData => {
+      const ticket = key ? tickets.held?.(key) : undefined;
+      return ticket ? { made: { ...madeOf(run), [ticket.key]: ticket } as unknown as RunData[string] } : {};
+    };
     if (kept.card) {
       if (run.state !== 'waiting') return;
       const card = await tickets.card(run, kept.card);
-      if (card.state === 'answered') await answer({ outcome: 'done', summary: card.line, ...(card.key ? { answers: { key: card.key } } : {}) });
+      if (card.state === 'answered') await answer({ outcome: 'done', summary: card.line, ...(card.key ? { answers: { key: card.key } } : {}), data: madeData(card.key) });
       else if (card.state === 'denied') await answer({ outcome: 'failed', reason: card.line, final: true });
       return;
     }
     if (run.state !== 'running' || kept.done) return;
+    // Made at once on an earlier try of this visit (a standing Allow always) while the user pressed Try again: not again.
+    const visit = visitOf(run, at.stage);
+    const landed = landedOf(run);
+    if (landed[visit] !== undefined) {
+      const key = landed[`${visit}:key`];
+      return void (await answer({ outcome: 'done', summary: `${landed[visit]} ${NOT_AGAIN}`, ...(key ? { answers: { key } } : {}), data: { ...madeData(key), ...keep({ done: true }) } }));
+    }
+    // A ticket this run made that Kestrel no longer holds (a restart, or many made since): held again from the run.
+    if (at.step.action !== 'create-ticket' && tickets.remember) {
+      const key = ticketOfRun(run, at.step.ticket);
+      const made = key ? madeOf(run)[key] : undefined;
+      if (made && !tickets.held?.(made.key)) {
+        try {
+          await tickets.remember(made);
+        } catch (error) {
+          return void (await answer({ outcome: 'failed', reason: reasonOf(error) }));
+        }
+      }
+    }
     let proposed: Awaited<ReturnType<typeof tickets.propose>>;
     try {
       proposed = await tickets.propose(run, at.stage, attempt, this.proposalOf(run, at));
@@ -235,7 +324,13 @@ export class StepActions implements WorkflowActions {
       // A refusal the user already gave ("Don't ask again") is a no, not a try to repeat.
       return void (await answer({ outcome: 'failed', reason: reasonOf(error), ...(error instanceof StepDenied ? { final: true } : {}) }));
     }
-    if ('done' in proposed) return void (await answer({ outcome: 'done', summary: proposed.done, ...(proposed.key ? { answers: { key: proposed.key } } : {}), data: keep({ done: true }) }));
+    // Left as it is (running, nothing recorded): the Allow under way wakes the actions when it ends.
+    if ('pending' in proposed) return;
+    if ('done' in proposed) {
+      // Changed on the tracker at once: kept for this visit whatever try the run is at when the answer lands.
+      const made = { [visit]: proposed.done, ...(proposed.key ? { [`${visit}:key`]: proposed.key } : {}) };
+      return void (await answer({ outcome: 'done', summary: proposed.done, ...(proposed.key ? { answers: { key: proposed.key } } : {}), data: { ...madeData(proposed.key), ...keep({ done: true }) }, landed: made }));
+    }
     await answer({ outcome: 'waiting', wait: { line: `"${at.name}" waits for your answer on the ticket card.`, tone: 'needs-you' }, data: keep({ card: proposed.card }) });
   }
 

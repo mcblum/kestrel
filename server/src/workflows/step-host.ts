@@ -7,14 +7,15 @@ import { requestCardHome } from '../shared/request-cards.ts';
 import type { Run } from '../shared/workflow-run.ts';
 import type { Workspace } from '../workspace.ts';
 import type { Suggestion } from '../shared/suggestions.ts';
+import type { Ticket } from '../shared/tickets.ts';
 import type { ChannelSecretRef, NotifyChannel } from '../shared/notify-channels.ts';
 type HostKind = 'github' | 'gitlab';
 import { commentOnPR, labelPR } from '../pull-requests/create.ts';
 import { githubCommands } from '../pull-requests/github.ts';
 import { gitlabCommands } from '../pull-requests/gitlab.ts';
-import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
+import { TICKET_KIND, visitOfAttempt, type StepPresses } from '../suggestions/ticket-kind.ts';
 import { fetchTransport, sendNotify, type NotifyTransport } from './notify-send.ts';
-import { StepDenied, type StepDeps, type TicketCardState } from './step-actions.ts';
+import { NOT_AGAIN, StepDenied, type StepDeps, type TicketCardState } from './step-actions.ts';
 
 export interface StepHostDeps {
   ws: Workspace;
@@ -26,6 +27,11 @@ export interface StepHostDeps {
   /** The lead session's open request and its checkout, or null when none is open. */
   openRequest(sessionId: string): Promise<{ cwd: string; number: number; host: HostKind } | null>;
   transport?: NotifyTransport;
+  /** The tickets Kestrel holds by key, and holding one again (tickets/session.ts `held`, `remember`). */
+  held?(key: string): Ticket | undefined;
+  remember?(ticket: Ticket): Promise<void>;
+  /** The Allows on step cards under way and what they did, shared with the ticket kind (suggestions/ticket-kind.ts). */
+  presses?: StepPresses;
 }
 
 const noRequest = (name: string): string => `No pull request is open for this run's branch, so "${name}" has nothing to act on. Put an "open-draft" or "open-request" stage before it.`;
@@ -42,6 +48,14 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     if (!open) throw new Refused(noRequest(name));
     return open;
   };
+  /** A card of an earlier try of this visit that was answered (so the tracker changed), as kept in the conversation. */
+  const answeredInVisit = async (home: string, run: string, stage: string, visit: string): Promise<{ line: string; key?: string } | undefined> => {
+    const card = (await deps.cardsIn(home)).find((c) => c.kind === TICKET_KIND && c.state === 'answered' && c.payload.run === run && c.payload.stage === stage &&
+      typeof c.payload.attempt === 'string' && visitOfAttempt(c.payload.attempt) === visit);
+    if (!card) return undefined;
+    const key = typeof card.payload.created === 'string' ? card.payload.created : undefined;
+    return { line: card.line ?? 'Done', ...(key ? { key } : {}) };
+  };
   return {
     now: () => Date.now(),
     notify: async (run, channel, text) => {
@@ -51,6 +65,13 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     tickets: {
       async propose(run, stage, attempt, proposal) {
         const home = await homeOf(run);
+        // An Allow on an earlier try's card of this visit may still be changing the tracker (Try again was pressed
+        // meanwhile): this run steps aside, never holding up the other runs' steps, and the Allow's end wakes it
+        // (`stepAnswered`). Once it changed the tracker, what it did is taken rather than asked or changed again.
+        if (deps.presses?.busy(run.id, stage)) return { pending: true };
+        const visit = visitOfAttempt(attempt);
+        const earlier = deps.presses?.landed(run.id, visit) ?? (await answeredInVisit(home, run.id, stage, visit));
+        if (earlier) return { done: `${earlier.line} ${NOT_AGAIN}`, ...(earlier.key ? { key: earlier.key } : {}) };
         const args = { kind: TICKET_KIND, ...proposal, ...(proposal.change === 'create' ? {} : { key: proposal.ticket }), run: run.id, stage, attempt };
         const raised = await deps.raiseForStep(home, run.lead!, args);
         if ('skipped' in raised) {
@@ -65,6 +86,8 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
         }
         return { card: `${home}|${raised.card.id}` };
       },
+      ...(deps.held ? { held: deps.held } : {}),
+      ...(deps.remember ? { remember: deps.remember } : {}),
       async card(_run, ref): Promise<TicketCardState> {
         const cut = ref.indexOf('|');
         const card = (await deps.cardsIn(ref.slice(0, cut))).find((c) => c.id === ref.slice(cut + 1));

@@ -3,7 +3,7 @@
 // link, else its workstream's); a change is made through `moveTicket` or the ticket's source, never
 // another way. Built by index.ts once the store and the sync exist, and handed to the runtime.
 import { Refused } from '../refused.ts';
-import { reasonOf } from '../shared/sourced.ts';
+import { reasonOf, unavailable } from '../shared/sourced.ts';
 import type { TicketMoveTo } from '../shared/ticket-changes.ts';
 import type { NewTicket } from './source.ts';
 import { sourceIdOf, ticketOf, ticketsOn, ticketSourceOn, TICKET_LIST_PAGE_MAX, TICKETS_OFF_REASON, type Ticket, type TicketListQuery } from '../shared/tickets.ts';
@@ -31,6 +31,13 @@ export interface SessionTickets {
    * name it. Throws a `Refused` with the reason.
    */
   create(tracker: string, ticket: NewTicket): Promise<Ticket>;
+  /** A ticket Kestrel holds by its full key (one it made included), listed or not. */
+  held(key: string): Ticket | undefined;
+  /**
+   * Hold a ticket Kestrel made again (from the run that made it), so a later step of that run can name it: at the status
+   * its tracker reports now, never the copy's, which may be stale. Throws a `Refused` when that status cannot be read.
+   */
+  remember(ticket: Ticket): Promise<void>;
   /** What a user's message is matched against (shared/ticket-mention.ts); null while tickets are off. */
   situation(sessionId: string | null): Promise<MentionSituation | null>;
   /** The ticket's first message for an agent: the ticket as the tracker has it, then the standing brief. */
@@ -59,6 +66,10 @@ export const NO_SESSION_TICKETS: SessionTickets = {
     throw new Refused('Tickets are not available here.');
   },
   create: async () => {
+    throw new Refused('Tickets are not available here.');
+  },
+  held: () => undefined,
+  remember: async () => {
     throw new Refused('Tickets are not available here.');
   },
   situation: async () => null,
@@ -105,6 +116,11 @@ export function sessionTickets(deps: SessionTicketsDeps): SessionTickets {
     const listed = [...new Map([...view.tickets, ...view.dismissed, ...view.attached, ...view.closed].map((ticket) => [ticket.key, ticket])).values()];
     const found = listed.filter((t) => t.key.toLowerCase() === want || t.ref.toLowerCase() === want);
     if (found.length === 1) return found[0]!;
+    // Not listed, but held by its full key: a ticket a workflow's create-ticket step made, before its tracker lists it.
+    if (found.length === 0) {
+      const held = store.ticket(key.trim());
+      if (held) return held;
+    }
     if (found.length > 1) throw new Refused(`${key} names more than one listed ticket (${found.map((t) => `${t.tracker} ${t.ref}`).join(', ')}); give the full key: ${found.map((t) => t.key).join(' or ')}.`);
     throw new Refused(`Kestrel does not list ${key}. Check the lists from the trackers switched on in Settings → Tickets.`);
   };
@@ -181,6 +197,18 @@ export function sessionTickets(deps: SessionTicketsDeps): SessionTickets {
       }
       store.hold(made);
       return made;
+    },
+    held: (key) => store.ticket(key),
+    async remember(ticket) {
+      if (store.ticket(ticket.key)) return;
+      // The copy only says which issue it is: whether a move is due, and what Undo moves it back to, come from its
+      // status now, so a ticket moved since it was made is never moved back by a step.
+      const source = await sync.sourceOf(ticket);
+      if (!source) throw new Refused(`${ticket.ref}’s tracker is not connected or is switched off in Settings → Tickets.`);
+      const now = await source.status(ticket).catch((error: unknown) => unavailable(reasonOf(error)));
+      if (now.state !== 'ready') throw new Refused(`Kestrel could not read ${ticket.ref}’s status from ${ticket.tracker}${now.state === 'unavailable' ? ` (${now.reason})` : ''}, so it changes nothing from an older copy. Try the stage again.`);
+      if (store.ticket(ticket.key)) return;
+      store.hold({ ...ticket, status: { name: now.value.name, category: now.value.category } });
     },
     async situation(sessionId) {
       const view = store.view();
