@@ -2,18 +2,19 @@
 // and an arrival's answer share. (Change <factory> is ChangeFactory.tsx.) The choices are the factory's own projects and workflows, a workflow for one project only there, as the
 // server's `routeChoice` allows them.
 import { useMemo } from 'react';
-import { ArrowRight } from 'lucide-react';
 import { checkAnswers, unanswered, type AnswerValue } from '@kestrel/server/workflow-fields';
-import { firstMissing, missingWords, nextStageOf, stageNameOf } from '@kestrel/server/workflow-gates';
-import { AskField, NextLine } from '../components/WorkflowAskCard.tsx';
+import { firstMissing, missingWords, nextStageOf } from '@kestrel/server/workflow-gates';
+import { AskField } from '../components/WorkflowAskCard.tsx';
 import { answersOf, firstDraft } from '../components/gateDraft.ts';
 import { clearAskDraft, useAskDraft } from '../components/askDrafts.ts';
 import '../styles/workflow-ask.css';
 import type { FactorySummary, FactoryWhole } from '@kestrel/server/factories';
 import { useApp } from '../store.ts';
 import { openView } from '../route.ts';
-import { useScopes } from './agentsData.ts';
-import { moveRun, startByHand, useFactoryWhole } from './factoryData.ts';
+import { useAgents, useRoles, useScopes } from './agentsData.ts';
+import { moveRun, startByHand, useFactories, useFactoryWhole } from './factoryData.ts';
+import { firstStageOf } from './firstStage.ts';
+import { FirstStageStrip, InitialPrompt } from './RunStartParts.tsx';
 import { useRunTitle } from './runTitles.ts';
 import { useRemembered } from './remembered.ts';
 import { useWorkflows } from './workflowsData.ts';
@@ -56,6 +57,11 @@ export function RouteForm({ f, mode, runId, workflowId }: { f: FactorySummary; m
   const def = workflows.find((x) => x.id === w)?.def;
   const optionsId = `workflow-start:${f.id}:${w}`;
   const optionDraft = useAskDraft(optionsId, useMemo(() => firstDraft(def?.options ?? [], undefined), [def]));
+  const roles = useRoles();
+  const agents = useAgents();
+  const factories = useFactories();
+  const computers = useApp((s) => s.jobComputers);
+  const here = useApp((s) => s.jobComputerHere);
   if (mode === 'move' && !run) return <p className="note">This run is not on this computer, or it is over.</p>;
   const request = mode === 'move' && run ? titleOf(run) : text;
   const fields = def?.options ?? [];
@@ -81,15 +87,16 @@ export function RouteForm({ f, mode, runId, workflowId }: { f: FactorySummary; m
     <p>Resume at the first stage of the selected workflow.</p>
     <button type="button" className="primary-button small" disabled={!request.trim() || !p || !w} onClick={() => void apply()}>Move run</button>
   </section>;
-  // Starting by hand, as Design drew it (design/workflow-inputs, "Start"): the workflow, the work, its declared options
-  // between the work and Start run, and where the run goes first.
+  // Starting by hand, as Design drew it (design/workflow-start; Matt, "Looks right", 2026-12-17): the project and
+  // workflow, the folded Initial prompt, the workflow's declared options, and one strip naming the first stage with Start
+  // run. The prompt is optional (Matt, 2026-12-17): a workflow whose first stage is a command needs none, and the server
+  // starts a run with no text.
+  const first = def && next ? firstStageOf(def, next, { roles, agents, workflows, factories, computers, here }) : null;
   return <section className="reading form run-start">
     <Choices choices={choices} project={p} setProject={setProject} workflow={w} setWorkflow={setWorkflow} />
-    {def && <h2>{def.name}</h2>}
-    <label className="run-start-work"><b>Work to run</b><textarea value={text} rows={4} onChange={(e) => setText(e.target.value)} /></label>
+    <InitialPrompt formKey={key} text={text} setText={setText} />
     {fields.length > 0 && <h3>Run options</h3>}
     {fields.map((field) => <AskField key={field.id} field={field} value={optionDraft.values[field.id]} busy={false} onChange={(value) => optionDraft.set({ ...optionDraft.values, [field.id]: value })} />)}
-    {def && (missing && missing.kind === 'choice' ? <div className="wa-next"><ArrowRight aria-hidden /> {missingWords(missing)}</div> : next && <NextLine to={stageNameOf(def, next)} />)}
-    <div className="run-start-actions"><button type="button" className="primary-button" disabled={!text.trim() || !p || !w || blocked} onClick={() => void apply()}>Start run</button></div>
+    {def && <FirstStageStrip stage={first} missing={missing && missing.kind === 'choice' ? missingWords(missing) : null} disabled={!p || !w || blocked} onStart={() => void apply()} />}
   </section>;
 }

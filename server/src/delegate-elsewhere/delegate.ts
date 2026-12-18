@@ -30,6 +30,8 @@ import { depthOf, rootOf } from '../tree.ts';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
 import { carryOut, childBranch, planFor } from './carry.ts';
+import { isBranchName, ownWorktreeRefusal, type PartElsewhere } from '../shared/own-worktree.ts';
+import { kindWrites, partKind } from '../shared/roles.ts';
 import { startThere, type StartThere } from './start.ts';
 import type { UserSaid } from '../shared/user-said.ts';
 
@@ -42,6 +44,8 @@ export interface ElsewhereBrief {
   role?: string;
   title?: string;
   machine?: string;
+  /** `own` or `guest`: a part on another computer always works in a worktree of its own there (shared/own-worktree.ts). */
+  worktree?: string;
   completion?: import('../shared/turn-reports.ts').CompletionMode;
 }
 
@@ -59,6 +63,8 @@ export interface RemoteTask {
   plan: CallerPlan & { kind: 'base' | 'push' };
   /** A role task for the caller's own project: here it would have been a guest in the caller's worktree. */
   wasGuest: boolean;
+  /** A Design or Build part from the caller's pushed commit: it comes back by `merge_part` (shared/own-worktree.ts). */
+  part: boolean;
 }
 
 /** What the tool answer says of one task sent to another computer. */
@@ -156,7 +162,13 @@ export class ElsewhereDelegation {
         problems.push(plan.reason);
         continue;
       }
-      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, completion: t.completion, wasGuest: role !== null && sameProject });
+      const part = role !== null && sameProject && kindWrites(partKind(role)) && plan.kind === 'push';
+      // `worktree: "own"` with a machine is accepted as redundant for such a part, and refused with the reason for any other.
+      if (t.worktree === 'own' && !part) {
+        problems.push(ownWorktreeRefusal({ role: role !== null, writes: role !== null && kindWrites(partKind(role)), sameProject, project: found.project.name, plainFolder: false, worktree: true }) ?? 'worktree "own" is for a design or build part in your own project: leave worktree out.');
+        continue;
+      }
+      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, completion: t.completion, wasGuest: role !== null && sameProject, part });
     }
     if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
     return out;
@@ -212,7 +224,9 @@ export class ElsewhereDelegation {
       }
       const startId = assignment?.id ?? randomUUID();
       const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(inheritsCommands ? { inheritsCommands } : {}), ...(t.completion === 'record' ? { completion: t.completion } : {}) };
-      const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now() }], named);
+      // A part (shared/own-worktree.ts): where it branched from, kept on this side of the link; it merges back into the caller's worktree.
+      const part: PartElsewhere | null = t.part && from ? { intoId: callerId, from } : null;
+      const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
         { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
@@ -502,7 +516,7 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
+  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('../shared/own-worktree.ts').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
     let refusal: string | null = null;
     let already = false;
     // What must be kept before the report counts as delivered (a design's cards): done first, behind a check that would
@@ -565,7 +579,9 @@ export class ElsewhereDelegation {
   async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
     const branch = to.as !== 'parent' || to.folded ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
     const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks);
+    // The branch and head go with it as data too: a part's parent fetches exactly that commit with merge_part (shared/own-worktree.ts).
+    const reported = branch && isBranchName(branch.branch) ? { name: branch.branch, sha: branch.sha, pushed: !branch.failed } : undefined;
+    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks, reported);
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */

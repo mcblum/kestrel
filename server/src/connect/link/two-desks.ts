@@ -24,6 +24,7 @@ import { heldSource } from './held.ts';
 import { seenSource } from './seen-sync.ts';
 import { arrangementSource } from './arrangement-sync.ts';
 import { followupsSource } from './followups-sync.ts';
+import { scopesSource } from './scopes-sync.ts';
 import { cleanupSource } from './cleanup-sync.ts';
 import { settingsSource } from './settings-sync.ts';
 import { bearingsAcrossSource } from './bearings-sync.ts';
@@ -89,6 +90,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     seen: seenSource(workspace),
     arrangement: arrangementSource(workspace),
     followups: followupsSource(workspace),
+    scopes: scopesSource(workspace),
     ...(opts.jobs ? { jobs: workspace } : {}),
     ...(opts.agents ? { agents: workspace } : {}),
     ...(opts.cleanup ? { cleanup: cleanupSource(workspace, runtime.cleanupPrefs) } : {}),

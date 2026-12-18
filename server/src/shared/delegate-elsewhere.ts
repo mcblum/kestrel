@@ -12,6 +12,7 @@ import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from './design-review.ts';
 import type { Link, SessionState } from '../model.ts';
 import type { Machine } from './machines.ts';
+import { partViewElsewhere, sanitizePartElsewhere, sanitizeReportedBranch, withReportedBranch, type PartElsewhere, type PartView, type ReportedBranch } from './own-worktree.ts';
 
 // ---- naming a computer ---------------------------------------------------------------------
 
@@ -71,24 +72,41 @@ export interface CallerFacts {
 }
 
 export type CallerPlan = { kind: 'base' } | { kind: 'push'; branch: string; commit: boolean } | { kind: 'refused'; reason: string };
+/** The same rule's answer for a part in a worktree of its own on this computer (`ownBranchPlan`). */
+export type OwnPlan = { kind: 'branch'; branch: string; commit: boolean } | { kind: 'refused'; reason: string };
 
 /**
  * What Kestrel does before a task starts on another computer. Another project: nothing; it starts from that project's
  * base there, as the New session box would. The caller's own project: the caller's branch goes to `origin` (committed
  * first when files are changed), never forced and never a base branch, and the child starts at that commit. Each case
  * that cannot be carried out is refused with what to do.
+ *
  */
 export function callerPlan(f: CallerFacts): CallerPlan {
   if (!f.sameProject) return { kind: 'base' };
-  const refused = (reason: string): CallerPlan => ({ kind: 'refused', reason });
-  if (f.keptOff) return refused(`${f.project} is kept off Kestrel Connect, so its work does not go to other computers. Do this part here, or tell the user it can only run on ${f.machine} once that is changed on the project's Settings tab.`);
-  if (f.plainFolder) return refused(`${f.project} is a plain folder here, not a git repository, so there is no branch to send to ${f.machine}. Do this part here.`);
-  if (!f.worktree) return refused(`This session has no worktree of its own, so there is no branch of its work to send to ${f.machine}. Do this part here.`);
-  if (!f.origin) return refused(`${f.project} has no \`origin\` here, so ${f.machine} cannot get this session's work. Do this part here, or tell the user to add an \`origin\` and push.`);
+  const plan = branchRule(f, false);
+  return plan.kind === 'refused' ? plan : { kind: 'push', branch: plan.branch, commit: plan.commit };
+}
+
+/**
+ * The same rule for a part in a worktree of its own on this computer (shared/own-worktree.ts): nothing is pushed, so
+ * being kept off Kestrel Connect and having no `origin` do not matter; the rest holds as it is (commit first when files
+ * are changed, then the part starts at that commit).
+ */
+export const ownBranchPlan = (f: Omit<CallerFacts, 'sameProject' | 'machine' | 'keptOff' | 'origin'>): OwnPlan => branchRule({ ...f, sameProject: true, machine: '', keptOff: false, origin: true }, true);
+
+/** The one rule both answer from: the caller's branch, or why it cannot be used. */
+function branchRule(f: CallerFacts, own: boolean): OwnPlan {
+  const refused = (reason: string): OwnPlan => ({ kind: 'refused', reason });
+  const there = own ? 'a worktree of its own' : f.machine;
+  if (!own && f.keptOff) return refused(`${f.project} is kept off Kestrel Connect, so its work does not go to other computers. Do this part here, or tell the user it can only run on ${f.machine} once that is changed on the project's Settings tab.`);
+  if (f.plainFolder) return refused(`${f.project} is a plain folder here, not a git repository, so there is no branch to send to ${there}. Do this part here.`);
+  if (!f.worktree) return refused(`This session has no worktree of its own, so there is no branch of its work to send to ${there}. Do this part here.`);
+  if (!own && !f.origin) return refused(`${f.project} has no \`origin\` here, so ${f.machine} cannot get this session's work. Do this part here, or tell the user to add an \`origin\` and push.`);
   if (f.underWay) return refused(`A ${f.underWay} is under way in this worktree. Finish it or abort it, then delegate again.`);
-  if (!f.branch) return refused(`This worktree is on no branch, so there is nothing Kestrel can push for ${f.machine}. Check out a branch of your own, then delegate again.`);
-  if (f.bases.includes(f.branch)) return refused(`This session is on \`${f.branch}\`, a base branch of ${f.project}, and Kestrel never pushes a base branch for another computer. Work on a branch of your own, or do this part here.`);
-  return { kind: 'push', branch: f.branch, commit: f.dirty };
+  if (!f.branch) return refused(own ? 'This worktree is on no branch, so there is no branch for the part to come back to. Check out a branch of your own, then delegate again.' : `This worktree is on no branch, so there is nothing Kestrel can push for ${f.machine}. Check out a branch of your own, then delegate again.`);
+  if (f.bases.includes(f.branch)) return refused(own ? `This session is on \`${f.branch}\`, a base branch of ${f.project}, and Kestrel never commits your work onto a base branch to branch a part from it. Work on a branch of your own, or do this part here.` : `This session is on \`${f.branch}\`, a base branch of ${f.project}, and Kestrel never pushes a base branch for another computer. Work on a branch of your own, or do this part here.`);
+  return { kind: 'branch', branch: f.branch, commit: f.dirty };
 }
 
 /** The commit Kestrel makes of the caller's changed files before pushing: a plain conventional message naming the task. */
@@ -213,6 +231,11 @@ export interface ChildElsewhere {
   workstreamId?: string;
   /** The last report's text, for `session_status`. */
   lastReport?: string;
+  /**
+   * A Design or Build part for the caller's own project (shared/own-worktree.ts): where it branched from, its branch
+   * and head from its last report, how the last `merge_part` went. Absent on every other child.
+   */
+  part?: PartElsewhere;
 }
 
 /** On the child's computer: the session on another computer that started it. */
@@ -272,6 +295,8 @@ export interface HeldReport {
   at: number;
   /** What Design parts drew, riding up with it (design-reviews.ts); their screenshots are files on this computer, sent ahead. */
   design?: DesignResult[];
+  /** To a parent: the child's branch and commit when its turn ended, and whether they are on `origin`. */
+  branch?: ReportedBranch;
 }
 
 export interface FoldRelease {
@@ -314,6 +339,8 @@ const relation = (v: unknown): 'asker' | 'waiter' | null => (v === 'asker' || v 
 const expected = (v: unknown): ExpectElsewhere['as'] | null => (v === 'fold' || v === 'review' || v === 'factory' ? v : relation(v));
 const optional = <K extends string>(key: K, v: unknown, max = 500): { [k in K]?: string } => (str(v, max) ? ({ [key]: v } as { [k in K]: string }) : {});
 
+const partOf = (v: unknown): { part?: PartElsewhere } => { const part = sanitizePartElsewhere(v); return part ? { part } : {}; };
+
 /** The stored record as read back; anything that cannot be read is left out. */
 export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
   const r = obj(raw);
@@ -323,7 +350,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const parentId = str(o.parentId, 200);
     const machine = machineOf(o.machine);
     if (!childId || !parentId || !machine) return [];
-    return [{ childId, parentId, machine, ...optional('foldId', o.foldId, 200), title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...(validTimeoutMinutes(o.timeoutMinutes) ? { timeoutMinutes: o.timeoutMinutes } : {}), ...(num(o.timedOutActivityAt) ? { timedOutActivityAt: num(o.timedOutActivityAt) } : {}), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}) }];
+    return [{ childId, parentId, machine, ...optional('foldId', o.foldId, 200), title: str(o.title) ?? 'Session', project: str(o.project) ?? '', startedAt: num(o.startedAt), ...(validTimeoutMinutes(o.timeoutMinutes) ? { timeoutMinutes: o.timeoutMinutes } : {}), ...(num(o.timedOutActivityAt) ? { timedOutActivityAt: num(o.timedOutActivityAt) } : {}), ...optional('workstreamId', o.workstreamId, 200), ...(typeof o.lastReport === 'string' ? { lastReport: o.lastReport.slice(0, REPORT_TEXT_MAX) } : {}), ...partOf(o.part) }];
   });
   const parents = list(r.parents).flatMap((o): ParentElsewhere[] => {
     const childId = str(o.childId, 200);
@@ -360,7 +387,8 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const text = o.text.slice(0, REPORT_TEXT_MAX);
     const body = readReportBody(o.reportBody, o.text);
     const reportBody = body && o.text.length > text.length ? { ...body, truncated: true } : body;
-    return [{ id, fromId, toId, machine, as, text, ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
+    const branch = sanitizeReportedBranch(o.branch);
+    return [{ id, fromId, toId, machine, as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   const releases = list(r.releases).flatMap((v): FoldRelease[] => {
@@ -368,6 +396,25 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     return machine && childId && foldId && (v.side === 'parent' || v.side === 'child') ? [{ machine, childId, foldId, side: v.side }] : [];
   });
   return { ...(releases.length ? { releases } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+}
+
+/** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
+export const withPartElsewhere = (record: ElsewhereRecord, childId: string, part: PartElsewhere): ElsewhereRecord | null =>
+  record.children.some((c) => c.childId === childId && c.part) ? { ...record, children: record.children.map((c) => (c.childId === childId ? { ...c, part } : c)) } : null;
+
+/**
+ * The sessions as a window draws them, each part on another computer with where it stands (`part`, by `partState`
+ * through `partViewElsewhere`): its state from its head, its branch from its last report, that computer's name. The
+ * same array when there is no such part in sight.
+ */
+export function withPartsElsewhere<S extends { id: string; state: SessionState; part?: PartView }>(sessions: readonly S[], record: ElsewhereRecord): readonly S[] {
+  const parts = new Map(record.children.flatMap((c) => (c.part ? [[c.childId, c] as const] : [])));
+  if (parts.size === 0 || !sessions.some((s) => parts.has(s.id))) return sessions;
+  return sessions.map((s) => {
+    const c = parts.get(s.id);
+    const part = c?.part ? partViewElsewhere(s.state, c.part, c.machine.name) : undefined;
+    return part ? { ...s, part } : s;
+  });
 }
 
 /** `record` with a child added (replacing one of the same id), the oldest dropped past `ELSEWHERE_MAX`. */
@@ -427,7 +474,7 @@ export const NOBODY_TO_TELL = 'No session here started, asked or waits on that s
  * (`review`). Each report id is
  * delivered once; an ask or a wait is answered once, so its expectation goes with it. The record after, when it goes.
  */
-export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[] }): ReportVerdict {
+export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: ReportedBranch }): ReportVerdict {
   if (record.delivered.includes(a.reportId)) return { deliver: false, already: true };
   const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
   if (a.as === 'parent') {
@@ -437,7 +484,8 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
       const approved = record.expects.some((e) => e.as === 'fold' && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
       return approved ? done(record) : { deliver: false, refusal: NOBODY_TO_TELL };
     }
-    return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text } : c)) });
+    // A part's report names its branch and head: kept, so `merge_part` fetches exactly that commit (shared/own-worktree.ts).
+    return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text, ...(c.part && a.branch ? { part: withReportedBranch(c.part, a.branch) } : {}) } : c)) });
   }
   const as = a.as === 'factory-note' ? 'factory' : a.as;
   const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);

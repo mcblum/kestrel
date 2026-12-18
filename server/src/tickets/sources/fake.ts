@@ -166,6 +166,7 @@ export const SAMPLE_STATUSES: readonly TicketMove[] = [
 export function fakeTicketSource(now: () => number = Date.now, count: number = SAMPLE_TICKET_COUNT): TicketSource {
   const moved = new Map<string, TicketMove>();
   const comments = new Map<string, TicketComment[]>();
+  const created: Ticket[] = [];
   const current = (t: Ticket): Ticket => {
     const status = moved.get(t.key);
     return status ? { ...t, status } : t;
@@ -192,6 +193,12 @@ export function fakeTicketSource(now: () => number = Date.now, count: number = S
     },
     comment: async (ticket, body) => {
       comments.set(ticket.key, [...(comments.get(ticket.key) ?? []), { author: 'You', at: now(), body }]);
+    },
+    create: async (ticket) => {
+      const ref = `${ticket.in.toUpperCase()}-${900 + created.length}`;
+      const made: Ticket = { key: `fake:${ref}`, source: 'fake', tracker: 'Sample tracker', ref, title: ticket.title, status: SAMPLE_STATUSES[1]!, project: ticket.in, url: '', openedAt: now(), updatedAt: now(), sprint: null };
+      created.push(made);
+      return made;
     },
   };
 }

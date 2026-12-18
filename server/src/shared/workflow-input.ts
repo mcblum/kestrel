@@ -218,7 +218,9 @@ export function whatCameInText(input: { text: string; from?: string | null; data
 // ---- outside work, and its default gate (step 7) -----------------------------------------------------------------------
 
 /** The actions that leave the computer: they push, open or change a request, or propose a ticket move. */
-const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete']);
+// The pre-made steps that reach a tracker, a pull request or a channel leave too (a notify step counts whatever channel it
+// names, since a channel is set up apart from the workflow); wait and store stay on the computer.
+const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label']);
 
 /**
  * Whether a stage leaves the computer: an action that pushes, opens or changes a request, or proposes a ticket move. A
@@ -234,7 +236,7 @@ export const OUTSIDE_GATE = 'check-before-it-leaves';
 export const OUTSIDE_GATE_NAME = 'Check before it leaves this computer';
 /** What the workflow's page says of the default gate, once. */
 export const OUTSIDE_GATE_WORDS =
-  'Work started from an incoming address waits here before anything leaves this computer (a push, a pull request, a ticket proposal). Kestrel adds this gate when such a run starts, in whatever workflow it goes to.';
+  'Work started from an incoming address waits here before anything leaves this computer (a push, a pull request or a note on one, a ticket change, a message to a channel). Kestrel adds this gate when such a run starts, in whatever workflow it goes to.';
 
 /** Whether a stage is reached only through a gate: every way into it comes from a gate. */
 function gated(f: Workflow, id: string): boolean {

@@ -5,6 +5,7 @@
 // page's own Notification fails there without a word. In a browser it is the browser's own.
 // It watches the one copy of the workspace in the app store and holds nothing of its own but the
 // previous list to compare with. A click on a banner brings the window forward and opens the session.
+import { scopeProblemNotices } from '@kestrel/server/scope-of-work';
 import { platform } from './platform.ts';
 import { useSyncExternalStore } from 'react';
 import { bannerProblem, DEFAULT_NOTIFY, deskOnlyEvent, NOTHING_SEEN, sanitizeNotify, notifies, notificationsOf, parseTarget, targetOf, type NotifyEvent, type NotifyPrefs, type NotifySeen } from '@kestrel/server/notifications';
@@ -12,9 +13,11 @@ import { ready, type Sourced } from '@kestrel/server/sourced';
 import { openSession, openView } from './route.ts';
 import { playSound } from './sounds.ts';
 import { heldAttentionPrefs } from './attentionPrefs.ts';
-import { appStore, call, putResource } from './store.ts';
+import { appStore, call, putResource, setApp } from './store.ts';
+import { withScopeColumnOpen } from './scope/column.ts';
 import { activeTab, tabsView } from './tabsStore.ts';
 import { foremanNotices } from '@kestrel/server/foreman';
+import type { ChannelsView } from '@kestrel/server/notify-channels';
 import type { FactoriesView } from '@kestrel/server/factories';
 import { isBuiltInWorkflow } from '@kestrel/server/pr-workflow-definition';
 import { joinOverlay } from './joinOverlay.ts';
@@ -79,6 +82,10 @@ function openTarget(target: string): void {
   else if ('setupRequestId' in named) openView({ kind: 'settings', section: 'connections/setup' });
   else if ('requestKey' in named) openView({ kind: 'review-request', id: named.requestKey });
   else if ('ticketKey' in named) openView({ kind: 'ticket', id: named.ticketKey });
+  else if ('scopeOf' in named) {
+    openSession(named.scopeOf);
+    setApp({ scopeColumn: withScopeColumnOpen(appStore.get().scopeColumn, named.scopeOf, true) });
+  } else if ('runId' in named) openView({ kind: 'factories', run: named.runId, ...(named.workflowId ? { workflow: named.workflowId } : {}) });
   else openSession(named.sessionId);
 }
 
@@ -99,7 +106,11 @@ function show(event: NotifyEvent, prefs: NotifyPrefs): void {
 }
 
 /** What the last look saw (shared/notifications.ts); nothing until the server's first push, so what was already there is never news. */
-let seen: { rule: NotifySeen; workflows: unknown; factories: unknown; jobs: unknown; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown; disk: unknown } = { rule: NOTHING_SEEN, workflows: null, factories: null, jobs: null, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null, disk: null };
+let seen: { rule: NotifySeen; workflows: unknown; factories: unknown; jobs: unknown; sessions: unknown; reviewRequests: unknown; tickets: unknown; pullRequests: unknown; setupRequests: unknown; joinRequests: unknown; disk: unknown; scopes: unknown; channels: unknown } = { rule: NOTHING_SEEN, workflows: null, factories: null, jobs: null, sessions: null, reviewRequests: null, tickets: null, pullRequests: null, setupRequests: null, joinRequests: null, disk: null, scopes: null, channels: null };
+/** The account channels' route (components/AccountChannels.tsx), whose answer carries this computer's Kestrel test notices. */
+const CHANNELS_ROUTE = '/api/notify-channels';
+/** A Kestrel test older than this, held from before this window looked, is not told again. */
+const CHANNEL_TEST_FRESH_MS = 60_000;
 let asked = false;
 
 /** The foremen's questions and declines in the factories' view, each with its factory's foreman session to open. */
@@ -116,19 +127,21 @@ function check(): void {
   if (!ws) return;
   // Devices asking to join, as Settings → Connections lists them (the `connect` slice the server pushes); a desktop only.
   const joinRequests = state.connect?.requests;
+  // Send tests of Kestrel's own channel (Settings → Notifications), as the channels' route last answered.
+  const channels = state.resources.get(CHANNELS_ROUTE) as Sourced<ChannelsView> | undefined;
   // The settings are asked for once, when the server is first there; the page that edits them writes the same entry.
   if (!asked) {
     asked = true;
     void call<NotifyAnswer>(NOTIFICATIONS_PATH).then((answer) => putResource(NOTIFICATIONS_PATH, asNotifyPrefs(answer)), () => void (asked = false));
   }
-  if (seen.workflows === state.workflows && seen.factories === state.factories && seen.jobs === state.jobs && seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests && seen.disk === ws.disk) return;
+  if (seen.workflows === state.workflows && seen.factories === state.factories && seen.jobs === state.jobs && seen.sessions === ws.sessions && seen.reviewRequests === state.reviewRequests && seen.tickets === state.tickets && seen.pullRequests === state.pullRequests && seen.setupRequests === state.setupValueRequests && seen.joinRequests === joinRequests && seen.disk === ws.disk && seen.scopes === state.scopes && seen.channels === channels) return;
   const prefs = heldPrefs();
   // Nothing of Factories is news while it is switched off (shared/factories-switch.ts); the pull request workflow's runs still go in.
   const factoriesOn = state.agents?.factories ?? false;
   const tab = tabsView().loaded ? activeTab(tabsView()) : undefined;
   // The one rule, which the desk's push sender also runs (server/src/connect/link/push.ts).
-  const next = notificationsOf(seen.rule, { jobs: state.jobs, sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [], ...(ws.disk ? { disk: [ws.disk] } : {}), ...(state.workflows ? { runs: factoriesOn ? state.workflows.runs : state.workflows.runs.filter((r) => isBuiltInWorkflow(r.workflow.id)), ...(factoriesOn ? { missedArrivals: state.workflows.missed } : {}) } : {}), ...(state.factories && factoriesOn ? { foremen: foremenOf(state.factories, ws.sessions) } : {}) }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
-  seen = { rule: next.seen, workflows: state.workflows, factories: state.factories, jobs: state.jobs, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests, disk: ws.disk };
+  const next = notificationsOf(seen.rule, { jobs: state.jobs, sessions: ws.sessions, links: ws.links, pullRequests: state.pullRequests, attention: heldAttentionPrefs(), reviewRequests: state.reviewRequests, tickets: state.tickets, setupRequests: state.setupValueRequests, joinRequests: joinRequests ?? [], ...(ws.disk ? { disk: [ws.disk] } : {}), ...(state.workflows ? { runs: factoriesOn ? state.workflows.runs : state.workflows.runs.filter((r) => isBuiltInWorkflow(r.workflow.id)), ...(factoriesOn ? { missedArrivals: state.workflows.missed } : {}) } : {}), ...(state.factories && factoriesOn ? { foremen: foremenOf(state.factories, ws.sessions) } : {}), ...(state.scopes ? { scopeProblems: scopeProblemNotices(state.scopes, (id) => ws.sessions.find((s) => s.id === id)?.title ?? null) } : {}), ...(channels?.state === 'ready' ? { channelTests: channels.value.tests.filter((t) => t.at > Date.now() - CHANNEL_TEST_FRESH_MS) } : {}) }, prefs, { focused: document.hasFocus(), openSessionId: tab?.kind === 'session' ? tab.sessionId : null });
+  seen = { rule: next.seen, workflows: state.workflows, factories: state.factories, jobs: state.jobs, sessions: ws.sessions, reviewRequests: state.reviewRequests, tickets: state.tickets, pullRequests: state.pullRequests, setupRequests: state.setupValueRequests, joinRequests, disk: ws.disk, scopes: state.scopes, channels };
   const told = notifies(prefs) ? next.events : next.events.filter(deskOnlyEvent);
   if (told.length === 0) return;
   told.forEach((event) => show(event, prefs));

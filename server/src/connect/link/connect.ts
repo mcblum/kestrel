@@ -51,6 +51,7 @@ import { ProjectSync, ProjectUploader } from './project-sync.ts';
 import { HeldProjectFiles } from './project-files-held.ts';
 import { SeenSync, type SeenSource } from './seen-sync.ts';
 import { FollowupsSync, type FollowupsSource } from './followups-sync.ts';
+import { ScopesSync, type ScopesSource } from './scopes-sync.ts';
 import { BearingsAcross, type BearingsAcrossSource } from './bearings-sync.ts';
 import { HeldFeed, NOTICE_FEEDS, type NoticeFeed, type NoticePlan } from './held-feed.ts';
 import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
@@ -137,6 +138,8 @@ export interface ConnectDeps {
   arrangement?: ArrangementSource;
   /** The followups (followups/book.ts); with them, this computer's followups are one record of the account's (followups-sync.ts). */
   followups?: FollowupsSource;
+  /** The Scopes of Work (scope-of-work/book.ts); with them, this computer's scopes are one record of the account's (scopes-sync.ts). */
+  scopes?: ScopesSource;
   jobs?: import('../../workspace.ts').Workspace;
   /** The agents' book (agent-book/book.ts); with it, this computer's agents are one record of the account's (agents-sync.ts). */
   agents?: import('../../workspace.ts').Workspace;
@@ -248,7 +251,7 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 /** The readers of the held lists' change feeds, by the name each asks the feed under (held-feed.ts). */
-type HeldReader = 'seen' | 'arrangement' | 'followups' | 'jobs' | 'agents' | 'factoryStores' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
+type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
 
 export class KestrelConnect {
   /** What the `changed` notices on this connection carried, served to the readers in place of their feed reads. */
@@ -337,6 +340,8 @@ export class KestrelConnect {
   readonly arrangement: ArrangementSync | null;
   /** Shares the followups with the account's other computers (followups-sync.ts). */
   readonly followups: FollowupsSync | null;
+  /** Shares the Scopes of Work with the account's other computers (scopes-sync.ts). */
+  readonly scopes: ScopesSync | null;
   readonly jobs: JobsSync | null;
   /** Shares the agents and the roles the user added with the account's other computers (agents-sync.ts). */
   readonly agents: AgentsSync | null;
@@ -503,6 +508,20 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.scopes = deps.scopes
+      ? new ScopesSync({
+          registry: this.background,
+          source: deps.scopes,
+          api: () => (this.link.link.state === 'connected' ? this.api('scopes') : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     this.jobs = deps.jobs
       ? new JobsSync({
           registry: this.background,
@@ -591,6 +610,7 @@ export class KestrelConnect {
     // A project kept off, or put back on: what travels changes, and a group of it is cleared on the account or comes back.
     if (this.arrangement) this.onKeptOff(() => this.arrangement?.kick());
     if (this.followups) this.onKeptOff(() => this.followups?.kick());
+    if (this.scopes) this.onKeptOff(() => this.scopes?.kick());
     if (this.jobs) this.onKeptOff(() => this.jobs?.kick());
     if (this.agents) this.onKeptOff(() => this.agents?.kick());
     if (this.cleanup) this.onKeptOff(() => this.cleanup?.kick());
@@ -784,6 +804,7 @@ export class KestrelConnect {
       seen: this.seen,
       arrangement: this.arrangement,
       followups: this.followups,
+      scopes: this.scopes,
       jobs: this.jobs,
       agents: this.agents,
       factoryStores: this.factoryStores,
@@ -926,6 +947,7 @@ export class KestrelConnect {
     this.seen?.kick();
     this.arrangement?.kick();
     this.followups?.kick();
+    this.scopes?.kick();
     this.jobs?.kick();
     this.agents?.kick();
     this.factoryStores?.kick();
@@ -969,6 +991,7 @@ export class KestrelConnect {
         this.seen?.kick();
         this.arrangement?.kick();
         this.followups?.kick();
+        this.scopes?.kick();
         this.jobs?.kick();
         this.agents?.kick();
         this.cleanup?.kick();
@@ -1730,6 +1753,7 @@ export class KestrelConnect {
     await this.seen?.forget();
     await this.arrangement?.forget();
     await this.followups?.forget();
+    await this.scopes?.forget();
     await this.jobs?.forget();
     await this.agents?.forget();
     await this.cleanup?.forget();
@@ -1827,6 +1851,7 @@ export class KestrelConnect {
           await this.seen?.forget();
           await this.arrangement?.forget();
           await this.followups?.forget();
+          await this.scopes?.forget();
           await this.jobs?.forget();
           await this.agents?.forget();
           await this.cleanup?.forget();
@@ -2008,6 +2033,7 @@ export class KestrelConnect {
       this.seen?.kick();
       this.arrangement?.kick();
       this.followups?.kick();
+      this.scopes?.kick();
       this.jobs?.kick();
       this.agents?.kick();
       this.cleanup?.kick();
@@ -2041,6 +2067,7 @@ export class KestrelConnect {
     await this.seen?.close();
     await this.arrangement?.close();
     await this.followups?.close();
+    await this.scopes?.close();
     await this.jobs?.close();
     await this.agents?.close();
     this.stopFactoryStoresWatch?.();

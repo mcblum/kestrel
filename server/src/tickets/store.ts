@@ -202,6 +202,14 @@ export class TicketStore {
     return true;
   }
 
+  /**
+   * A ticket Kestrel made (a workflow's create-ticket step): known from now on, so a later step of the run can comment on
+   * it or move it, though it is in no list until its tracker lists it.
+   */
+  hold(ticket: Ticket): void {
+    this.known = new Map(this.known).set(ticket.key, ticket);
+  }
+
   /** Attach a ticket to a session or workstream. Each has at most one ticket: a new one replaces the old. */
   attach(link: TicketLink): void {
     this.links = [...this.links.filter((l) => !(l.attachedTo === link.attachedTo && l.id === link.id)), link];

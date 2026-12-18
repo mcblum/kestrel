@@ -18,6 +18,7 @@ import { checkAnswers, parseForm, STAGE_OUTCOME_FIELDS, type Answers, type Field
 import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStage, type Condition } from './workflow-conditions.ts';
 
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
+import { isStepAction, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
 import { COMMAND_SECRETS_MAX, COMMAND_SECRETS_WORDS, envNameProblem, vaultKeyProblem } from './command-secrets.ts';
 import { CARD_EXPIRES_MINUTES_MAX, isCardId, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from './factory-cards.ts';
 import { parseCompose, parseRequire, type CardRequire, type ComposeRule } from './factory-card-compose.ts';
@@ -58,7 +59,7 @@ export const WORKFLOW_TEXT_MAX = 200_000;
  * shared/request-actions.ts says which step carries each out.
  */
 export const REQUEST_ACTION_WORDS =
-  'An action stage, {"action": "<name>"}, is a step Kestrel itself carries out on the run\'s branch (its lead session\'s, which every role stage of the run works in), exactly as the built-in pull request workflow does: open-draft or open-request (pushes the branch, never forced and never a base branch, and opens the request with text written from its commits; an open one is taken instead), mark-ready, review (an adversarial review, in rounds), watch-ci (Autopilot fixes failing checks), merge-when-green (Autopilot merges once the host says the request is ready; nothing merges without this stage), wait-for-merge (waits for a person to merge it), watch-base-pipeline (watches the target branch after the merge), mark-complete. A step done passes by the stage\'s pass way; a closed request or a failure stops the run with the reason, and a stopped Autopilot holds it, saying why. propose-ticket-move is not carried out in a workflow yet: a session stage proposes the move instead.';
+  'An action stage, {"action": "<name>"}, is a step Kestrel itself carries out on the run\'s branch (its lead session\'s, which every role stage of the run works in), exactly as the built-in pull request workflow does: open-draft or open-request (pushes the branch, never forced and never a base branch, and opens the request with text written from its commits; an open one is taken instead), mark-ready, review (an adversarial review, in rounds), watch-ci (Autopilot fixes failing checks), merge-when-green (Autopilot merges once the host says the request is ready; nothing merges without this stage), wait-for-merge (waits for a person to merge it), watch-base-pipeline (watches the target branch after the merge), mark-complete. A step done passes by the stage\'s pass way; a closed request or a failure stops the run with the reason, and a stopped Autopilot holds it, saying why.';
 
 /** A workflow stage as an agent is told it, worded once, as part of the format (shared/workflow-chain.ts has its bounds). */
 export const WORKFLOW_STAGE_WORDS = `A workflow stage, {"workflow": "<id or name of another workflow of the same factory>", "project": "<a repository key; this run's project when left out>", "options": {answers to its options}, "waits": true or false}, starts a run of that workflow led by the same session, with what came into this run and where it got to (the stage's prompt, when it has one, goes in front): with waits true (the default) this run waits and passes when that run ends, or fails when it stops; with waits false it hands over and goes on at once. A workflow never starts itself or one that comes back to it, runs started this way go at most ${CHAIN_DEPTH_MAX} deep, and the pull request workflow is never started this way.`;
@@ -73,19 +74,26 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result; retries, minutes, same), limits (stages, minutes), and optionally project, on and quiet. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same), limits (stages, minutes), and optionally project, on and quiet. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
 
+/** A way sent somewhere else: only a way to the end says how the run ends, so `as` goes when it leaves the end. */
+export function retargetWay<T extends Pick<StageTo, 'stage' | 'as'>>(way: T, stage: string): T {
+  if (stage === END || way.as === undefined) return { ...way, stage };
+  const { as: _as, ...rest } = way;
+  return { ...rest, stage } as T;
+}
+
 /**
- * What Kestrel itself may carry out at a stage: the pull request workflow's steps, by name (design section 6). They are
- * carried out by a module the runner is given (`WorkflowActions` in workflows/runner.ts); today that is the pull request
- * run's (pull-requests/pr-actions.ts), which carries them out for the runs of the built-in pull request
- * workflow, where the request's form and choices are. In any other run, and for `propose-ticket-move`, a stage
- * naming one stops the run at run time with the reason.
+ * What Kestrel itself may carry out at a stage, by name (design section 6): the pull request workflow's steps, carried
+ * out by the request modules (pull-requests/pr-actions.ts, pull-requests/request-actions.ts), and the pre-made steps,
+ * which take parameters beside `action` (shared/workflow-steps.ts; carried out by workflows/step-actions.ts). Each is
+ * carried out by a module the runner is given (`WorkflowActions` in workflows/runner.ts); a run no module handles
+ * stops at the stage with the reason.
  */
-export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move'] as const;
+export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store'] as const;
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
 export const isWorkflowAction = (value: unknown): value is WorkflowAction => (WORKFLOW_ACTIONS as readonly unknown[]).includes(value);
 
@@ -121,7 +129,9 @@ export interface FactoryCall {
   project?: string;
   waits: boolean;
 }
-export type StageDoes = { role: string } | { agent: string } | { action: WorkflowAction } | { command: string } | { gate: true } | WorkflowCall | FactoryCall;
+/** An action stage: the action, and a pre-made step's parameters beside it (shared/workflow-steps.ts). */
+export type ActionDoes = { action: WorkflowAction } & StepParams;
+export type StageDoes = { role: string } | { agent: string } | ActionDoes | { command: string } | { gate: true } | WorkflowCall | FactoryCall;
 export const STAGE_KINDS = ['role', 'agent', 'action', 'command', 'gate', 'workflow', 'request'] as const;
 export type StageKind = (typeof STAGE_KINDS)[number];
 
@@ -133,10 +143,20 @@ export type StageKind = (typeof STAGE_KINDS)[number];
 export const WAY_OUTCOMES = ['pass', 'fail'] as const;
 export type WayOutcome = (typeof WAY_OUTCOMES)[number];
 
+/**
+ * How a way to the end ends the run. Left out, reaching the end is a success; `failed` ends it as a failure (Matt,
+ * 2026-12-17): a failure the workflow handled (a fail way to an investigation, then the end) still ends failed, is drawn
+ * so and is told even when the workflow is quiet.
+ */
+export const END_AS = ['failed'] as const;
+export type EndAs = (typeof END_AS)[number];
+
 export interface StageTo {
   stage: string;
   when: string;
   on?: WayOutcome;
+  /** On a way to the end: the run ends failed. */
+  as?: EndAs;
   /**
    * Offered only while this holds for the run's answers (shared/workflow-conditions.ts): to a session's
    * `stage_report`, on a gate's card, and to the engine's own pick for an action or command.
@@ -333,7 +353,13 @@ function readDoes(value: unknown, where: string, known: WorkflowKnown): StageDoe
   }
   if (key === 'action') {
     if (!isWorkflowAction(value.action)) return fail(`${where}.action`, `there is no action "${String(value.action)}". The actions are: ${WORKFLOW_ACTIONS.join(', ')}.`);
-    return { action: value.action };
+    if (!isStepAction(value.action)) return { action: value.action };
+    try {
+      return { action: value.action, ...readStepParams(value.action, value, where, known.home?.id === NEST_ID) };
+    } catch (error) {
+      if (error instanceof StepProblem) throw new Problem(error.message, error.where);
+      throw error;
+    }
   }
   if (key === 'command') return { command: boundedText(value.command, `${where}.command`, STAGE_COMMAND_MAX, true) };
   if (key === 'workflow') return readCall(value, where, known);
@@ -394,6 +420,10 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
     if (raw.on !== undefined && !(WAY_OUTCOMES as readonly unknown[]).includes(raw.on)) fail(`${at}.on`, 'write "pass" or "fail".');
     if (raw.on !== undefined && kind === 'gate') fail(`${at}.on`, 'a gate is answered, so it has no pass or failure: leave "on" out.');
     if (raw.if !== undefined && raw.if !== null && raw.on === 'fail') fail(`${at}.if`, 'a failure goes where it goes: only a way it passes by is offered by a condition.');
+    if (raw.as !== undefined && raw.as !== null) {
+      if (!(END_AS as readonly unknown[]).includes(raw.as)) fail(`${at}.as`, 'write "failed" (the run ends as a failure), or leave "as" out.');
+      if (stage !== END) fail(`${at}.as`, 'only a way to "end" says how the run ends.');
+    }
     const id = `${stage}|${raw.on ?? ''}`;
     if (seen.has(id)) fail(`${at}.stage`, `"${stage}" is named twice here.`);
     seen.add(id);
@@ -415,7 +445,7 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
         decision = { ...decision, require: req.value };
       }
     }
-    return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}), ...(decision ? { decision } : {}) };
+    return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}), ...(raw.as === 'failed' ? { as: 'failed' as const } : {}), ...(decision ? { decision } : {}) };
   });
 }
 
@@ -431,7 +461,7 @@ function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowSt
   return {
     name: boundedText(value.name ?? id, `${where}.name`, STAGE_NAME_MAX, true),
     does,
-    prompt: boundedText(value.prompt, `${where}.prompt`, STAGE_PROMPT_MAX, session || kind === 'gate' || kind === 'request'),
+    prompt: boundedText(value.prompt, `${where}.prompt`, STAGE_PROMPT_MAX, session || kind === 'gate' || kind === 'request' || ('action' in does && stepSendsPrompt(does.action))),
     same,
     retries: wholeIn(value.retries, `${where}.retries`, 0, RETRIES_MAX, kind === 'gate' ? 0 : DEFAULT_RETRIES),
     timeoutMinutes: wholeIn(value.timeoutMinutes, `${where}.timeoutMinutes`, 1, STAGE_MINUTES_MAX, kind === 'command' || kind === 'action' ? DEFAULT_COMMAND_MINUTES : kind === 'workflow' || kind === 'request' ? STAGE_MINUTES_MAX : DEFAULT_SESSION_MINUTES),
@@ -720,6 +750,7 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
   const cards = readCards(value.cards, stages, known);
   const options = value.options === undefined || value.options === null ? undefined : formRead(value.options, 'options');
   readConditions(value.stages as Record<string, unknown>, stages, options ?? [], start);
+  readStepTexts(stages, options ?? []);
   // Read-only is the mode of the session an input starts the run with; the stages after it are its children, in Auto.
   for (const [id, stage] of Object.entries(stages)) if (stage.readOnly && id !== start) fail(`stages.${id}.readOnly`, 'only the first stage runs read-only: the stages after it are sessions under it, in Auto.');
   const limits = obj(value.limits) ? value.limits : {};
@@ -757,12 +788,13 @@ export function fieldScopeOf(def: Pick<Workflow, 'options' | 'stages'>): Map<str
   for (const [id, stage] of Object.entries(def.stages)) {
     for (const f of stage.form ?? []) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
     if (isSessionStage(stage)) for (const f of STAGE_OUTCOME_FIELDS) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
+    for (const f of stepFields(stage.does)) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
   }
   return scope;
 }
 
 /** The references a stage itself answers (its form, or its outcome): a condition of its own on them is no condition. */
-const ownRefs = (id: string, stage: WorkflowStage): string[] => [...(stage.form ?? []).map((f) => `${id}.${f.id}`), ...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS.map((f) => `${id}.${f.id}`) : [])];
+const ownRefs = (id: string, stage: WorkflowStage): string[] => [...(stage.form ?? []).map((f) => `${id}.${f.id}`), ...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS.map((f) => `${id}.${f.id}`) : []), ...stepFields(stage.does).map((f) => `${id}.${f.id}`)];
 
 /** The stages' `only` and their ways' `if`, read against the fields, then every combination of answers checked. */
 function readConditions(raw: Record<string, unknown>, stages: Record<string, WorkflowStage>, options: readonly Field[], start: string): void {
@@ -803,6 +835,18 @@ function readConditions(raw: Record<string, unknown>, stages: Record<string, Wor
   const always = new Set([...scope.entries()].filter(([, f]) => f.required || f.default !== undefined).map(([ref]) => ref));
   const problem = strandedDetail(start, checked, scope, always);
   if (problem) throw new Problem(problem.message, problem.path);
+}
+
+/** Every reference a pre-made step's texts use names something the run will have (shared/workflow-steps.ts). */
+function readStepTexts(stages: Record<string, WorkflowStage>, options: readonly Field[]): void {
+  const scope = fieldScopeOf({ options: [...options], stages });
+  const ids = new Set(Object.keys(stages));
+  for (const [id, stage] of Object.entries(stages)) {
+    for (const { where, text } of stepTexts(stage.does, stage.prompt, `stages.${id}`)) {
+      const problem = textRefsProblem(text, ids, scope);
+      if (problem) fail(where, problem);
+    }
+  }
 }
 
 /** A gate that shows a decision card. */
@@ -846,7 +890,7 @@ const stageOut = (s: WorkflowStage): Record<string, unknown> => ({
   same: s.same,
   retries: s.retries,
   timeoutMinutes: s.timeoutMinutes,
-  to: s.to.map((t) => ({ stage: t.stage, when: t.when, ...(t.on ? { on: t.on } : {}), ...(t.if ? { if: conditionJson(t.if) } : {}), ...(t.decision ? { decision: t.decision } : {}) })),
+  to: s.to.map((t) => ({ stage: t.stage, when: t.when, ...(t.on ? { on: t.on } : {}), ...(t.as ? { as: t.as } : {}), ...(t.if ? { if: conditionJson(t.if) } : {}), ...(t.decision ? { decision: t.decision } : {}) })),
   ...(s.readOnly ? { readOnly: true } : {}),
   ...(s.partOf ? { partOf: s.partOf } : {}),
   ...(s.only ? { only: conditionJson(s.only) } : {}),

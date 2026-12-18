@@ -2,6 +2,7 @@ import type { JobsView } from '../jobs/service.ts';
 // What a phone reads of the Code reviews and Tickets pages (kestrel-connect.md, "The Code reviews and
 // Tickets pages on a phone"): the views the window's pushes carry, or off in the desk's words. One
 // definition for the dispatcher's reads, its pushes and the held records. Pure.
+import type { PhoneScope } from './scope-of-work.ts';
 import type { SidebarOrders } from './account-arrangement.ts';
 import type { ColourSettings } from './colours.ts';
 import type { AccountArchiveView } from './archive-refusal.ts';
@@ -39,6 +40,8 @@ export type StateAnswer = WorkspaceState & {
   accountArchive?: AccountArchiveView;
   /** The workflows and their runs as a phone reads them (`phoneWorkflowsOf`), bounded. Absent from a desk older than them. */
   workflows?: PhoneWorkflows;
+  /** The Scopes of Work as a phone draws them (`phoneScopesOf`): bounded, each brief only its first part. Absent from a desk older than them. */
+  scopes?: PhoneScope[];
 };
 
 export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): ReviewsAnswer {

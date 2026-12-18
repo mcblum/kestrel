@@ -15,6 +15,9 @@ import { runScript } from '../project-scripts/run.ts';
 import { Refused } from '../refused.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import { requestCardHome } from '../shared/request-cards.ts';
+import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
+import { ticketCardStand } from './step-actions.ts';
+import { STEP_CARD_GONE } from '../shared/workflow-steps.ts';
 import { kindOf } from '../shared/roles.ts';
 import type { Run } from '../shared/workflow-run.ts';
 import type { Workspace } from '../workspace.ts';
@@ -40,6 +43,8 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     if (!home) return;
     for (const card of await rt.suggestions.cardsIn(home)) {
       if (card.kind === GATE_KIND && card.state === 'open' && asGatePayload(card.payload)?.runId === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
+      // A ticket step's card (workflows/step-actions.ts): nothing is changed on the tracker for a run that has stopped.
+      if (card.kind === TICKET_KIND && card.state === 'open' && card.payload.run === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
       // A decision card of the run's goes too (a report card stays: it says what happened).
       const factoryCard = card.kind === CARD_KIND && card.state === 'open' ? asCardPayload(card.payload) : null;
       if (factoryCard?.runId === run.id && factoryCard.mode === 'decision') rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
@@ -161,6 +166,14 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       await rt.suggestions.raise(home, run.lead, { kind: GATE_KIND, ...optionsPayloadOf(run) });
     },
     closeGates: (run, line) => closeOpen(run, line),
+    closeStaleStepCards: async (run) => {
+      const home = await homeOf(run);
+      if (!home) return;
+      for (const card of await rt.suggestions.cardsIn(home)) {
+        if (card.kind !== TICKET_KIND || card.state !== 'open' || card.payload.run !== run.id) continue;
+        if (ticketCardStand(run, String(card.payload.stage ?? ''), String(card.payload.attempt ?? '')) === 'gone') rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line: STEP_CARD_GONE });
+      }
+    },
     raiseReportCard: async (run, stageId) => {
       const card = reportPayloadOf(run, stageId);
       const home = await homeOf(run);

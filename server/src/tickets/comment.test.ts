@@ -28,6 +28,7 @@ function setup(fail?: string) {
       if (fail) throw new Error(fail);
       sent.push(body);
     },
+    create: async () => Promise.reject(new Error('no')),
   };
   const deps = { store, sourceOf: async () => source as TicketSource | null, read: async (key: string) => void read.push(key) };
   return { store, deps, sent, read };

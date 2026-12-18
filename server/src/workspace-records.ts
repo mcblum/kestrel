@@ -12,6 +12,8 @@ export interface NewSession {
   jobRun?: Session['jobRun'];
   /** The agent of the book that runs it (Session.ranBy). */
   ranBy?: Session['ranBy'];
+  /** Set only at creation, by `delegate` (Session.ownWorktree). */
+  ownWorktree?: Session['ownWorktree'];
   id?: string;
   title: string;
   agent: Agent;
@@ -47,6 +49,8 @@ export interface DelegateTask {
   title?: string;
   /** The child is a guest in this session's worktree (Session.hostId). */
   hostId?: string;
+  /** The child works in a worktree of its own, branched from here (Session.ownWorktree; shared/own-worktree.ts). */
+  ownWorktree?: Session['ownWorktree'];
   /** The agent of the book that runs it (Session.ranBy). */
   ranBy?: Session['ranBy'];
 }
@@ -75,6 +79,7 @@ export async function insertSession(tx: Persistence, s: NewSession, now: number)
     ...(s.review ? { review: s.review } : {}),
     ...(s.aside ? { aside: s.aside } : {}),
     ...(s.hostId ? { hostId: s.hostId } : {}),
+    ...(s.ownWorktree ? { ownWorktree: s.ownWorktree } : {}),
     ...(s.jobRun ? { jobRun: s.jobRun } : {}),
     ...(s.ranBy ? { ranBy: s.ranBy } : {}),
     ...(s.purpose ? { purpose: s.purpose } : {}),

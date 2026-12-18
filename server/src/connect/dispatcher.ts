@@ -1,3 +1,7 @@
+import { scopeAction } from '../scope-of-work/routes.ts';
+import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
+import { phoneScopesOf, scopeReceiptsTravelling, type PhoneScope, type ScopesView } from '../shared/scope-of-work.ts';
+import { holdsKey } from '../shared/project-material-record.ts';
 import { localJobCard } from '../shared/suggestions.ts';
 import { ASSIGNMENT_GUIDANCE } from '../shared/turn-reports.ts';
 // Kestrel Connect's dispatcher: carries out a phone's request, already decrypted, in this process, by
@@ -203,7 +207,10 @@ export class ConnectDispatcher {
     const offJobs = deps.workspace.jobs.onChange(() => this.listChanged('state'));
     // A workflow or a run changed (a gate reached, a stage moved): a phone's workflows follow.
     const offWorkflows = deps.runtime.workflows.onChange(() => this.listChanged('state'));
+    // A part queued, moved, removed or started in a Scope of Work: a phone's scopes follow.
+    const offScopes = deps.workspace.scopes.onChange(() => this.listChanged('state'));
     this.unsubscribe = () => {
+      offScopes();
       offWorkflows();
       offLive();
       offLists();
@@ -406,6 +413,14 @@ export class ConnectDispatcher {
         return this.seen(request.args.sessionId);
       case 'pins.set':
         return this.pin(request.args);
+      case 'scope.move':
+        return this.scope(request.args.sessionId, 'move', request.args);
+      case 'scope.remove':
+        return this.scope(request.args.sessionId, 'remove', request.args);
+      case 'scope.restore':
+        return this.scope(request.args.sessionId, 'restore', request.args);
+      case 'scope.outOfScope':
+        return this.scope(request.args.sessionId, 'out-of-scope', request.args);
       case 'session.complete':
         // The window's Mark complete, by the route's own function: its sessions under it, its refusals, its unpinning.
         // Every session it would touch, a retry's receipt too, is checked as the top one is: a sidebar is never acted on,
@@ -599,9 +614,18 @@ export class ConnectDispatcher {
    * A Factory Card about a run in a project kept off Kestrel Connect, shown in a conversation that is not, goes to
    * another device with nothing of its content and no decision (docs/designs/factory-cards.md, section 4).
    */
-  private async withheldCards(messages: readonly ChatMessage[]): Promise<ChatMessage[]> {
-    if (!this.deps.projectKeptOff) return [...messages];
-    return withheldCardMessages(messages, (runId) => this.runKeptOff(runId));
+  private async withheldCards(messages: readonly ChatMessage[], shared?: ReadonlySet<string>): Promise<ChatMessage[]> {
+    // A Scope of Work card's rows leave only as the scope itself would show them: nothing withheld from a phone, with a key
+    // shape, or naming a session that is not shared (`scopeReceiptTravelling`).
+    const ids = messages.some((m) => m.scope) ? shared ?? this.sharedIds(await this.deps.workspace.state()) : new Set<string>();
+    const travelling = scopeReceiptsTravelling(messages, (id) => ids.has(id));
+    if (!this.deps.projectKeptOff) return travelling;
+    return withheldCardMessages(travelling, (runId) => this.runKeptOff(runId));
+  }
+
+  /** The sessions this computer shares over Kestrel Connect (`shownOverConnect`), archived ones included. */
+  private sharedIds(state: WorkspaceState): Set<string> {
+    return new Set([...state.sessions, ...state.archived.sessions].filter((s) => shownOverConnect(s, this.deps.projectKeptOff)).map((s) => s.id));
   }
 
   /** Whether a run's cards stay at the desk: its project is kept off Kestrel Connect, or this computer does not hold it (what it is about cannot be known here). */
@@ -749,6 +773,32 @@ export class ConnectDispatcher {
     return {};
   }
 
+  /**
+   * The Scope of Work's column, by the route's own function: an orchestrator the phone is shown, the same refusals. The
+   * answer is never the raw book: the ids or lines the change itself names (`removed`, `restored`, `lines`) and the
+   * scopes exactly as the phone's state carries them (`phoneScopes`), so nothing `phoneScopesOf` leaves out comes back.
+   */
+  private async scope(sessionId: string, action: 'move' | 'remove' | 'restore' | 'out-of-scope', args: object) {
+    await this.session(sessionId);
+    // An out-of-scope edit from a phone changes only the lines it was shown (`phoneOutOfScopeEdit`); the window replaces the list.
+    const book = this.deps.workspace.scopes;
+    const answer = await this.deps.runtime.scopeReceipt(sessionId, async () => action === 'out-of-scope'
+      ? { lines: await book.phoneOutOfScope(sessionId, (args as { lines?: unknown }).lines, (args as { rev?: unknown }).rev) }
+      : await scopeAction(book, sessionId, action, args as Record<string, unknown>));
+    const [state, view] = await Promise.all([this.deps.workspace.state(), this.deps.workspace.scopes.view()]);
+    const own = action === 'move' ? {} : (answer as Record<string, unknown>);
+    const named = Object.fromEntries(Object.entries(own)
+      .filter(([k, v]) => ['removed', 'restored', 'lines'].includes(k) && Array.isArray(v))
+      .map(([k, v]) => [k, (v as unknown[]).filter((x) => typeof x === 'string' && !holdsKey(x))]));
+    return { ...named, scopes: this.phoneScopes(state, view) };
+  }
+
+  /** The Scopes of Work a phone draws (`phoneScopesOf`): bounded, a brief only its first part, none of a session kept off. */
+  private phoneScopes(state: WorkspaceState, view: ScopesView): PhoneScope[] {
+    const shownIds = new Set([...state.sessions, ...state.archived.sessions].filter((s) => this.shownToPhone(s)).map((s) => s.id));
+    return phoneScopesOf(view, { sessions: state.sessions.filter((s) => shownIds.has(s.id)), links: state.links.filter((l) => shownIds.has(l.parentId) && shownIds.has(l.childId)) }, (id) => shownIds.has(id), outOfScopeRev);
+  }
+
   /** As the sidebar's Move to group (POST /api/sessions/:id/move): the same call, the same refusals; the sessions moved with it come back. */
   private async group({ sessionId, groupId }: ConnectOpArgs['session.group']) {
     await this.session(sessionId);
@@ -858,7 +908,7 @@ export class ConnectDispatcher {
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
     const ws = this.deps.workspace;
-    const [state, seen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view()]);
+    const [state, seen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView, scopesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view(), ws.scopes.view()]);
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
@@ -868,8 +918,9 @@ export class ConnectDispatcher {
     const foremanCards = (await this.deps.runtime.foreman?.openCards().catch(() => undefined)) ?? [];
     // While Factories is switched off (shared/factories-switch.ts) a phone gets no workflows or arrivals at all.
     const workflows = this.deps.runtime.agentBook.switch.on ? phoneWorkflowsOf({ ...workflowsView, factories: factoriesView.factories, arrivals: factoriesView.arrivals, foremanCards }, keptOff) : undefined;
+    const scopes = this.phoneScopes(state, scopesView);
     const hasPrivateRuns = [...state.sessions, ...state.archived.sessions].some((session) => session.jobRun?.private);
-    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}) };
+    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}) };
     const keep = (session: Session) => this.shownToPhone(session);
     const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
     const show = (id: string) => !hidden.has(id);
@@ -888,7 +939,7 @@ export class ConnectDispatcher {
     const workstreams = state.workstreams.filter((w) => w.sessionIds.every(show));
     const archivedWorkstreams = state.archivedWorkstreams.filter((w) => w.sessionIds.every(show));
     return {
-      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}),
+      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}),
       trees: Object.fromEntries(Object.entries(state.trees).filter(([id]) => id === 'ungrouped' || visibleGroups.has(id)).map(([id, rows]) => [id, tree(rows)])),
       waits: state.waits?.filter((w) => show(w.waiterId) && show(w.targetId) && workstreams.some((s) => s.id === w.workstreamId)),
       archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !keptOff(p.id)), groups: archivedGroups },
@@ -1175,6 +1226,9 @@ export class ConnectDispatcher {
     return this.liveChain;
   }
 
+  /** The live batches in the chain not yet sent (`flush`). */
+  private liveFiltering = 0;
+
   /** Sends what was gathered now. Called by the timer; tests call it so they need not wait. */
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
@@ -1183,17 +1237,23 @@ export class ConnectDispatcher {
     const pending = [...this.pending];
     this.pending.clear();
     if (!pending.length) return;
-    // With no kept-off check there is no Kestrel Connect sharing to keep anything from (a dispatcher on its own): sent at once.
-    if (!this.deps.projectKeptOff) return this.sendLive(pending);
-    // Batches are filtered one after another and sent in the order they were gathered: a batch whose filtering waits (a run
-    // looked up for its cards) never lands after a later one, which a device would apply over it.
+    // With no kept-off check there is no Kestrel Connect sharing to keep anything from (a dispatcher on its own), so a batch
+    // needs no filtering unless a Scope of Work card goes with it, whose rows are checked against the sessions they name.
+    const filtered = !!this.deps.projectKeptOff || pending.some(([, patch]) => patch.messages?.some((m) => m.scope));
+    // Batches are sent in the order they were gathered: one that needs no filtering goes at once only while no earlier batch
+    // is still being filtered (a lookup waiting), else behind it in the same chain, so it never overtakes one a device would
+    // then apply over it.
+    if (!filtered && this.liveFiltering === 0) return this.sendLive(pending);
+    this.liveFiltering++;
     this.liveChain = this.liveChain.then(async () => {
+      if (!filtered) return this.sendLive(pending);
       const state = await this.deps.workspace.state();
-      const allowed = new Set(state.sessions.filter((s) => !s.jobRun?.private && !this.deps.projectKeptOff?.(projectOfSession(s))).map((s) => s.id));
+      const shared = this.sharedIds(state);
+      const allowed = this.deps.projectKeptOff ? new Set(state.sessions.filter((s) => shared.has(s.id)).map((s) => s.id)) : null;
       // A shared conversation may show a card about a run kept off: it goes withheld, as a read of the transcript shows it.
-      const shown = await Promise.all(pending.filter(([id]) => allowed.has(id)).map(async ([id, patch]): Promise<[string, LivePatch]> => [id, patch.messages ? { ...patch, messages: await this.withheldCards(patch.messages) } : patch]));
+      const shown = await Promise.all(pending.filter(([id]) => !allowed || allowed.has(id)).map(async ([id, patch]): Promise<[string, LivePatch]> => [id, patch.messages ? { ...patch, messages: await this.withheldCards(patch.messages, shared) } : patch]));
       this.sendLive(shown);
-    }).catch((error) => console.error('[kestrel] connect live push failed', error));
+    }).catch((error) => console.error('[kestrel] connect live push failed', error)).finally(() => { this.liveFiltering--; });
   }
 
   private sendLive(pending: [string, LivePatch][]): void {

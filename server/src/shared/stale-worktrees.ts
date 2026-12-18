@@ -210,6 +210,11 @@ export interface AutoFacts extends WorktreeFacts {
   guestWriting: boolean;
   /** A review of its work is open. */
   reviewOpen: boolean;
+  /**
+   * A part in a worktree of its own (shared/own-worktree.ts): its commits not yet in the branch it merges back into; NaN
+   * when git could not say. Absent on every other session. Unmerged work is kept even when its branch was pushed.
+   */
+  unmerged?: number;
 }
 
 export interface AutoRemovalOptions {
@@ -233,6 +238,7 @@ function keptWhy(f: AutoFacts): string | null {
   if (!Number.isFinite(f.uncommitted)) return 'Kept: Kestrel could not tell whether everything in it is committed.';
   if (f.uncommitted > 0) return `Kept: ${filesText(f.uncommitted)} not committed.`;
   if (f.unpushed > 0) return `Kept: ${commitsText(f.unpushed)} never pushed.`;
+  if (f.unmerged !== undefined && !(f.unmerged === 0)) return Number.isFinite(f.unmerged) ? `Kept: ${commitsText(f.unmerged)} never merged back.` : 'Kept: Kestrel could not tell whether its work was merged back.';
   return null;
 }
 

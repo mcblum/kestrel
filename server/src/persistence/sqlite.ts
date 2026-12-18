@@ -2,6 +2,7 @@ import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
 import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreUsage } from '../shared/factory-store.ts';
 import { indexedFollowups } from '../followups/indexed.ts';
 import { sanitizePartAgent } from '../shared/roles.ts';
+import { sanitizeOwnWorktree } from '../shared/own-worktree.ts';
 import type { FollowupEntry } from '../shared/followups.ts';
 // SQLite provider, on Node's built-in driver (no native module to build).
 // Statements are prepared once and reused; WAL keeps readers from blocking the writer.
@@ -89,7 +90,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS agent_parts (
     session_id TEXT PRIMARY KEY, machine TEXT NOT NULL, agent_id TEXT NOT NULL, version INTEGER NOT NULL, project_id TEXT,
     at INTEGER NOT NULL, done INTEGER NOT NULL, sent_back INTEGER NOT NULL, findings INTEGER NOT NULL, rounds INTEGER NOT NULL,
-    fallback INTEGER NOT NULL, tokens INTEGER NOT NULL, claims_tried INTEGER NOT NULL DEFAULT 0, claims_failed INTEGER NOT NULL DEFAULT 0);
+    fallback INTEGER NOT NULL, tokens INTEGER NOT NULL, claims_tried INTEGER NOT NULL DEFAULT 0, claims_failed INTEGER NOT NULL DEFAULT 0, done_at INTEGER);
   CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, machine TEXT NOT NULL, workflow_id TEXT NOT NULL, state TEXT NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated_at);
   CREATE TABLE IF NOT EXISTS arrivals (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, machine TEXT NOT NULL, decision TEXT NOT NULL, at INTEGER NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL);
@@ -158,6 +159,8 @@ function addVerifyClaimColumns(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(agent_parts)').all() as { name: string }[];
   if (!columns.some((column) => column.name === 'claims_tried')) db.exec('ALTER TABLE agent_parts ADD COLUMN claims_tried INTEGER NOT NULL DEFAULT 0');
   if (!columns.some((column) => column.name === 'claims_failed')) db.exec('ALTER TABLE agent_parts ADD COLUMN claims_failed INTEGER NOT NULL DEFAULT 0');
+  // When a part was first done (Results, from 2026-12-17): null for one done before.
+  if (!columns.some((column) => column.name === 'done_at')) db.exec('ALTER TABLE agent_parts ADD COLUMN done_at INTEGER');
 }
 
 /** Index eligible history once on upgrade. Subsequent moment writes maintain membership. */
@@ -295,6 +298,7 @@ function addRunMetadataColumns(db: DatabaseSync): void {
   if (!columns.some((c) => c.name === 'job_run')) db.exec('ALTER TABLE sessions ADD COLUMN job_run TEXT');
   if (!columns.some((c) => c.name === 'purpose')) db.exec('ALTER TABLE sessions ADD COLUMN purpose TEXT');
   if (!columns.some((c) => c.name === 'worktree_removed')) db.exec('ALTER TABLE sessions ADD COLUMN worktree_removed TEXT');
+  if (!columns.some((c) => c.name === 'own_worktree')) db.exec('ALTER TABLE sessions ADD COLUMN own_worktree TEXT');
 }
 
 /**
@@ -316,6 +320,17 @@ function ranByOf(raw: unknown): Pick<Session, 'ranBy'> {
   try {
     const ranBy = sanitizePartAgent(JSON.parse(raw));
     return ranBy ? { ranBy } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A part's own-worktree record, from its column; nothing where it cannot be read. */
+function ownWorktreeOf(raw: unknown): Pick<Session, 'ownWorktree'> {
+  if (typeof raw !== 'string') return {};
+  try {
+    const own = sanitizeOwnWorktree(JSON.parse(raw));
+    return own ? { ownWorktree: own } : {};
   } catch {
     return {};
   }
@@ -384,6 +399,7 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
   jobRun: 'job_run',
   ranBy: 'ran_by',
   worktreeRemoved: 'worktree_removed',
+  ownWorktree: 'own_worktree',
   importContinuedAt: 'import_continued_at',
   importFiledAt: 'import_filed_at',
   importCompactionChecked: 'import_compaction_checked',
@@ -557,13 +573,13 @@ class SqliteDriver implements LocalDriver {
   }
   insertSession(s: Session) {
     this.sql(
-      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked, job_run, ran_by, worktree_removed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose === 'teach' ? `teach:${s.teaches ?? ''}` : s.purpose === 'foreman' ? `foreman:${s.foremanOf ?? ''}` : (s.purpose ?? null), s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null, s.jobRun ? JSON.stringify(s.jobRun) : null, s.ranBy ? JSON.stringify(s.ranBy) : null, s.worktreeRemoved ?? null);
+      'INSERT INTO sessions (id, title, agent, state, note, started_in, started_folder_id, landed_in, worktree_path, branch, worktree_discarded, group_id, created_at, updated_at, last_activity_at, completed_at, marked_complete, stopped, turn_by_user, review, aside, host_id, purpose, imported_origin, imported_id, imported_at, import_id, import_continued_at, import_filed_at, imported_folder, imported_branch, imported_starred, import_compaction_checked, job_run, ran_by, worktree_removed, own_worktree) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(s.id, s.title, s.agent, s.state, s.note, s.startedIn, s.startedFolderId ?? null, s.landedIn, s.worktreePath, s.branch, s.worktreeDiscarded ? 1 : 0, s.groupId, s.createdAt, s.updatedAt, s.lastActivityAt ?? null, s.completedAt ?? null, s.markedComplete ? 1 : 0, s.stopped ? 1 : 0, s.turnByUser ? 1 : 0, s.review ? JSON.stringify(s.review) : null, s.aside ? JSON.stringify(s.aside) : null, s.hostId ?? null, s.purpose === 'teach' ? `teach:${s.teaches ?? ''}` : s.purpose === 'foreman' ? `foreman:${s.foremanOf ?? ''}` : (s.purpose ?? null), s.importedFrom?.origin ?? null, s.importedFrom?.id ?? null, s.importedFrom?.at ?? null, s.importedFrom?.importId ?? null, s.importedFrom?.continuedAt ?? null, s.importedFrom?.filedAt ?? null, s.importedFrom?.folder ?? null, s.importedFrom?.branch ?? null, s.importedFrom?.starred ? 1 : null, s.importedFrom?.compactionChecked ?? null, s.jobRun ? JSON.stringify(s.jobRun) : null, s.ranBy ? JSON.stringify(s.ranBy) : null, s.worktreeRemoved ?? null, s.ownWorktree ? JSON.stringify(s.ownWorktree) : null);
   }
   updateSession(id: string, patch: SessionPatch) {
     const keys = (Object.keys(patch) as (keyof SessionPatch)[]).filter((k) => patch[k] !== undefined);
     if (keys.length === 0) return this.getSession(id) !== null;
-    const values = keys.map((k) => k === 'review' || k === 'jobRun' || k === 'ranBy' ? (patch[k] === null ? null : JSON.stringify(patch[k])) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
+    const values = keys.map((k) => k === 'review' || k === 'jobRun' || k === 'ranBy' || k === 'ownWorktree' ? (patch[k] === null ? null : JSON.stringify(patch[k])) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : (patch[k] as string | number | null)));
     // Column names come from the fixed map above, never from input.
     const text = `UPDATE sessions SET ${keys.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(', ')} WHERE id = ?`;
     return this.sql(text).run(...values, id).changes > 0;
@@ -776,12 +792,12 @@ class SqliteDriver implements LocalDriver {
     return row ? rowToPart(row) : null;
   }
   putAgentPart(p: AgentPart) {
-    this.sql(`INSERT INTO agent_parts (session_id, machine, agent_id, version, project_id, at, done, sent_back, findings, rounds, fallback, tokens, claims_tried, claims_failed)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.sql(`INSERT INTO agent_parts (session_id, machine, agent_id, version, project_id, at, done, sent_back, findings, rounds, fallback, tokens, claims_tried, claims_failed, done_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET machine = excluded.machine, agent_id = excluded.agent_id, version = excluded.version, project_id = excluded.project_id,
         at = excluded.at, done = excluded.done, sent_back = excluded.sent_back, findings = excluded.findings, rounds = excluded.rounds, fallback = excluded.fallback, tokens = excluded.tokens,
-        claims_tried = excluded.claims_tried, claims_failed = excluded.claims_failed`)
-      .run(p.session, p.machine, p.agent, p.version, p.project, p.at, p.done ? 1 : 0, p.sentBack, p.findings, p.rounds, p.fallback, p.tokens, p.claimsTried, p.claimsFailed);
+        claims_tried = excluded.claims_tried, claims_failed = excluded.claims_failed, done_at = excluded.done_at`)
+      .run(p.session, p.machine, p.agent, p.version, p.project, p.at, p.done ? 1 : 0, p.sentBack, p.findings, p.rounds, p.fallback, p.tokens, p.claimsTried, p.claimsFailed, p.doneAt ?? null);
   }
   deleteAgentParts(sessionIds: readonly string[]) {
     for (const id of sessionIds) this.sql('DELETE FROM agent_parts WHERE session_id = ?').run(id);
@@ -968,7 +984,7 @@ function runOfJson(json: string): Run | null {
 }
 
 function rowToPart(r: any): AgentPart {
-  return { session: r.session_id, machine: r.machine, agent: r.agent_id, version: r.version, project: r.project_id ?? null, at: r.at, done: r.done === 1, sentBack: r.sent_back, findings: r.findings, rounds: r.rounds, fallback: r.fallback, tokens: r.tokens, claimsTried: r.claims_tried ?? 0, claimsFailed: r.claims_failed ?? 0 };
+  return { session: r.session_id, machine: r.machine, agent: r.agent_id, version: r.version, project: r.project_id ?? null, at: r.at, done: r.done === 1, sentBack: r.sent_back, findings: r.findings, rounds: r.rounds, fallback: r.fallback, tokens: r.tokens, claimsTried: r.claims_tried ?? 0, claimsFailed: r.claims_failed ?? 0, ...(typeof r.done_at === 'number' ? { doneAt: r.done_at } : {}) };
 }
 
 function rowToSession(r: any): Session {
@@ -999,6 +1015,7 @@ function rowToSession(r: any): Session {
     ...(typeof r.host_id === 'string' && r.host_id ? { hostId: r.host_id } : {}),
     ...(r.job_run ? { jobRun: JSON.parse(r.job_run) as Session['jobRun'] } : {}),
     ...ranByOf(r.ran_by),
+    ...ownWorktreeOf(r.own_worktree),
     ...purposeOf(r.purpose),
     ...(typeof r.worktree_removed === 'string' && r.worktree_removed ? { worktreeRemoved: r.worktree_removed } : {}),
     ...importedFromOf(r),

@@ -10,7 +10,8 @@ import { askForBanners, asNotifyPrefs, bannerPermission, NOTIFICATIONS_PATH, sen
 import { playSound } from '../sounds.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { StorageReminderSwitch } from './StorageReminder.tsx';
-import { SettingSection } from './SettingHelp.tsx';
+import { SettingHeading, SettingSection } from './SettingHelp.tsx';
+import { AccountChannels } from './AccountChannels.tsx';
 
 /** The controls alone, as Settings → Notifications and setup's Notifications step (onboarding/NotificationStep.tsx) both draw them. */
 export function NotificationControls() {
@@ -102,6 +103,40 @@ const HELP = (
     session another one delegated to finishes (that is news for the session that asked). A ticket newly assigned to you is told once, when tickets are on in Settings → Tickets and its source was already being checked; the tickets there when you first turn tickets or a source on are not. A click on a notification opens the session, the review request or the ticket. On a Mac the system asks once whether Kestrel may show notifications, the first time one is sent; after that it is a switch in System Settings → Notifications → Kestrel. "Send a test notification" shows one now, or says why it could not. The sound plays once per change, with or without the banner.
   </p>
 );
+
+/** What "On this computer" says about itself: these switches are this computer's, the channels above are the account's. */
+const THIS_COMPUTER = 'These choices control desktop alerts and sounds on this computer. They don’t change where workflows send messages.';
+
+/**
+ * Settings → Notifications as drawn (design/notify-channels/): the account's channels on top, then this computer's own
+ * switches under "On this computer".
+ */
+export function NotificationsPage() {
+  return (
+    <>
+      <h1>Notifications</h1>
+      <AccountChannels home="notifications" />
+      <section className="settings-section">
+        <SettingHeading title="On this computer" help={<><p className="settings-help">{THIS_COMPUTER}</p>{HELP}</>} />
+        <NotificationControls />
+      </section>
+    </>
+  );
+}
+
+/** Notifications with another computer picked in Settings: the account's channels, and where that computer's own switches are. */
+export function OtherComputerNotifications({ name, node }: { name: string; node: boolean }) {
+  return (
+    <>
+      <h1>Notifications</h1>
+      <AccountChannels home="notifications" />
+      <section className="settings-section">
+        <SettingHeading title="On this computer" help={<p className="settings-help">{THIS_COMPUTER}</p>} />
+        <p className="settings-help">{node ? `${name} has no screen, so it shows no desktop notifications or sounds. What it has to tell reaches your phones.` : `${name}’s desktop alerts and sounds are set at ${name} itself, in its own Settings. Pick this computer in the list above to see yours.`}</p>
+      </section>
+    </>
+  );
+}
 
 export function NotificationsSetting({ page = false }: { page?: boolean } = {}) {
   return (

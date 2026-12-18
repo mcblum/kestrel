@@ -131,6 +131,17 @@ function repoCommand(cwd: string, run: CommandRunner = execRunner, timeoutMs: nu
 }
 
 /** Adds a comment to the checkout's pull request `number`. Throws with the host's own reason when it cannot. */
+/** Adds a label to request `number` (a workflow's request-label step); a label already there is left as it is. */
+export async function labelPR(cwd: string, number: number, label: string, options: HostOptions = {}): Promise<void> {
+  const commands = options.commands ?? githubCommands;
+  const [bin, args] = commands.labelCommand(number, label);
+  try {
+    await repoCommand(cwd, options.run, PUBLISH_TIMEOUT_MS)(bin, args);
+  } catch (error) {
+    throw new Error(commands.failureReason(error));
+  }
+}
+
 export async function commentOnPR(cwd: string, number: number, body: string, options: HostOptions = {}): Promise<void> {
   const commands = options.commands ?? githubCommands;
   const [bin, args] = commands.commentCommand(number, body);

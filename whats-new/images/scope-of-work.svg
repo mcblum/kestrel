@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="198" height="104" viewBox="0 0 198 104">
+  <title>One session with a part running and two waiting in its queue</title>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 30h30a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H21L6 78V68a8 8 0 0 1-2-6V38a8 8 0 0 1 8-8Z" fill="currentColor" fill-opacity=".08"/>
+    <path d="M15 44h24M15 54h15"/>
+    <path d="M50 52h34M68 52V27q0-9 9-9h7M68 52v25q0 9 9 9h7" opacity=".65"/>
+    <rect x="84" y="4" width="110" height="28" rx="7" fill="currentColor" fill-opacity=".1"/>
+    <path d="m96 12 10 6-10 6Z" fill="currentColor"/>
+    <path d="M118 18h58"/>
+    <g opacity=".8">
+      <rect x="84" y="38" width="110" height="28" rx="7"/>
+      <rect x="84" y="72" width="110" height="28" rx="7"/>
+      <circle cx="101" cy="52" r="8"/>
+      <circle cx="101" cy="86" r="8"/>
+      <path d="M101 48v4l3 2m-3 28v4l3 2M118 52h45M118 86h55"/>
+    </g>
+  </g>
+</svg>

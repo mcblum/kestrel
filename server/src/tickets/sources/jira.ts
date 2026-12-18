@@ -15,6 +15,8 @@ import { adfToMarkdown } from './jira-adf.ts';
 
 export const JIRA_TIMEOUT_MS = 15_000;
 export const JIRA_TICKET_LIMIT = 100;
+/** The issue type a workflow's create-ticket step makes: every Jira Cloud project has Task. */
+export const JIRA_NEW_ISSUE_TYPE = 'Task';
 export const JIRA_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC';
 /** Open tickets with a label, for a workflow's ticket input: the label quoted as JQL quotes a string. */
 export const jiraLabelJql = (label: string): string => `labels = "${label.replace(/["\\]/g, (c) => `\\${c}`)}" AND statusCategory != Done ORDER BY updated DESC`;
@@ -242,6 +244,16 @@ export function jiraTicketSource(creds: JiraCredentials, fetcher?: Fetch): Ticke
     },
     async comment(ticket, body): Promise<void> {
       await client.post(`/rest/api/3/issue/${encodeURIComponent(ticket.ref)}/comment`, { body: jiraCommentBody(body) });
+    },
+    async create(ticket): Promise<Ticket> {
+      if (!/^[A-Z][A-Z0-9_]{0,19}$/.test(ticket.in)) throw new Error(`“${ticket.in}” is not a Jira project key.`);
+      const made = await client.post('/rest/api/3/issue', { fields: { project: { key: ticket.in }, summary: ticket.title, issuetype: { name: JIRA_NEW_ISSUE_TYPE }, ...(ticket.body ? { description: jiraCommentBody(ticket.body) } : {}) } });
+      const key = isFields(made) ? text(made.key) : '';
+      if (!key) throw new Error('Jira did not answer with the issue it created.');
+      const issue = await client.get(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,status,priority,project,assignee,created,updated,labels`);
+      const mapped = isFields(issue) ? mapJiraIssue(issue, creds.site, null) : null;
+      if (!mapped) throw new Error(`Jira created ${key} but gave an answer Kestrel cannot read.`);
+      return mapped;
     },
   };
 }

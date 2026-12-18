@@ -185,6 +185,20 @@ describe('Moving a Jira issue', () => {
   });
 });
 
+describe('creating a Jira issue', () => {
+  it('creates a Task in the project with the description as a document, then reads it back', async () => {
+    const { fetcher, calls } = scripted({
+      'POST /rest/api/3/issue': { status: 201, body: { id: '1', key: 'PLAT-40' } },
+      'GET /rest/api/3/issue/PLAT-40': { body: { ...ISSUE, key: 'PLAT-40', fields: { ...ISSUE.fields, summary: 'Follow up' } } },
+    });
+    const made = await jiraTicketSource(CREDS, fetcher).create({ in: 'PLAT', title: 'Follow up', body: 'Details.' });
+    const sent = JSON.parse(calls[0]!.body!);
+    expect(sent.fields).toMatchObject({ project: { key: 'PLAT' }, summary: 'Follow up', issuetype: { name: 'Task' }, description: { type: 'doc' } });
+    expect(made).toMatchObject({ key: `jira:${SITE}/PLAT-40`, ref: 'PLAT-40', title: 'Follow up' });
+    await expect(jiraTicketSource(CREDS, fetcher).create({ in: 'not a key', title: 'x', body: '' })).rejects.toThrow(/project key/);
+  });
+});
+
 describe('a stored Jira site', () => {
   it('is held to the same rule as a typed one, so a hand-edited file sends the token nowhere else', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-trackers-')), 'trackers.sealed');

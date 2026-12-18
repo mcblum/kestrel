@@ -96,7 +96,7 @@ export function failuresPage<T>(failures: readonly T[], offset: number, page = I
 }
 
 /** Whether one is a message the user or the agent said, as the import brought it in (not a card, a notice or Kestrel's own). */
-const spoken = (m: ChatMessage): boolean => !m.notice && !m.imported && !m.compacted && !m.suggestion && !m.started && !m.review && !m.widget && !m.file && !m.input && m.text.trim().length > 0;
+const spoken = (m: ChatMessage): boolean => !m.notice && !m.imported && !m.compacted && !m.suggestion && !m.started && !m.scope && !m.review && !m.widget && !m.file && !m.input && m.text.trim().length > 0;
 
 /** The first line the user typed in an imported conversation, clipped; null when there is none. */
 export function firstTyped(messages: readonly ChatMessage[]): string | null {

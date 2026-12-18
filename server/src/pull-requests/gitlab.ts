@@ -367,6 +367,7 @@ export const gitlabCommands: HostCommands = {
     return text(open[0]?.web_url) || null;
   },
   commentCommand: (number, body) => ['glab', ['mr', 'note', String(number), `--message=${body}`]],
+  labelCommand: (number, label) => ['glab', ['mr', 'update', String(number), `--label=${label}`]],
   createCommand: (branch, form) => [
     'glab',
     // `--flag=value` throughout, so a value can never be read as another option.

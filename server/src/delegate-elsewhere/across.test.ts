@@ -25,6 +25,8 @@ import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-
 import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
 import { suggestionsIn } from '../shared/suggestions.ts';
 import { designerText, REDRAW_TEXT } from '../shared/design-work.ts';
+import { partElsewhereReportLine } from '../shared/own-worktree.ts';
+import { scopeText, scopeView } from '../shared/scope-of-work.ts';
 import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '../shared/user-said.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
@@ -931,5 +933,65 @@ describe('rename_session, restore_session, compact_session, session_commands and
     // A restore is the account's: set here, and that computer carries it out when it can (issue 123).
     expect((await s.tools().restoreSession({ session: s.away })).isError).toBeUndefined();
     expect((await w.laptop.workspace.elsewhere()).outbox).toEqual([]);
+  });
+});
+
+describe('a part on another computer comes back by merge_part (shared/own-worktree.ts)', () => {
+  it('worktree "own" with a machine is refused, with the reason, for a task that is no part', async () => {
+    const w = await world();
+    let result: ToolResult = { text: '' };
+    await caller(w, async (turn) => {
+      result = await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Read it.', title: 'Read it', role: 'review', machine: 'Mac mini', worktree: 'own' }] as never });
+    });
+    expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/review or verify part reads your work where it is/) });
+    expect(w.mini.fake.starts).toHaveLength(0);
+  });
+
+  it('records where it branched from, is listed in its Scope of Work with its branch and computer, and merges after its branch is fetched', async () => {
+    const w = await world();
+    // The part's turn there: it commits its work on its own branch.
+    w.mini.fake.script = async (turn) => {
+      writeFileSync(join(turn.options.directory, 'parser.txt'), 'parsed\n');
+      git(turn.options.directory, 'add', '.');
+      git(turn.options.directory, 'commit', '-q', '-m', 'feat: the parser');
+      turn.emit({ type: 'message', id: 'p1', text: 'Parser built.', delta: 'Parser built.', done: true });
+    };
+    let answer = '';
+    const session = await caller(w, async (turn) => {
+      writeFileSync(join(turn.options.directory, 'lead.txt'), 'lead work\n');
+      // `worktree: "own"` with a machine is accepted: a part there always has a worktree of its own.
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the parser.', title: 'Parser', role: 'build', machine: 'mac mini', worktree: 'own' }] })).text;
+    });
+    expect(answer).toMatch(/^Started 1 session/);
+    const [result] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; started: boolean }[];
+    expect(result).toMatchObject({ started: true });
+    const lead = (await w.laptop.workspace.state()).sessions.find((s) => s.id === session.id)!;
+    const pushed = git(w.r.origin, 'rev-parse', `refs/heads/${lead.branch}`);
+    expect((await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === result!.id)?.part).toEqual({ intoId: session.id, from: { branch: lead.branch, sha: pushed } });
+
+    // Its report names its branch and head as data, and tells the caller how it comes back.
+    await until(() => w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session')), 'the caller hears back');
+    const report = w.laptop.fake.turns.find((t) => t.text.includes('Your delegated session'))!.text;
+    expect(report).toContain(partElsewhereReportLine('merge_part'));
+    const child = (await childThere(w.mini, result!.id))!;
+    const childHead = git(w.r.origin, 'rev-parse', `refs/heads/${child.branch}`);
+    expect((await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === result!.id)?.part).toMatchObject({ branch: child.branch, head: childHead, pushed: true });
+
+    // Drawn as a part, by the one state rule, with its computer's name; and so listed by the Scope of Work.
+    await quiet(async () => (await w.laptop.workspace.view()).sessions.find((s) => s.id === result!.id)?.part?.state === 'awaiting-merge', 'the part is awaiting merge');
+    const view = await w.laptop.workspace.view();
+    expect(view.sessions.find((s) => s.id === result!.id)?.part).toMatchObject({ state: 'awaiting-merge', on: 'Mac mini', branch: child.branch, from: { branch: lead.branch, sha: pushed } });
+    const scope = scopeView(session.id, undefined, { sessions: view.sessions, links: view.links });
+    expect(scope.rows).toEqual([expect.objectContaining({ id: result!.id, role: null, state: 'awaiting-merge', on: 'Mac mini', branch: child.branch, status: 'Awaiting merge', worktree: 'own' })]);
+    expect(scopeText(scope)).toContain(`• Parser (${result!.id}) · Awaiting merge · own worktree ${child.branch} · on Mac mini`);
+
+    // merge_part fetches its branch from origin and merges it into the caller's branch, in the caller's worktree.
+    const merged = await w.laptop.runtime.delegation.hostFor(session.id).mergePart({ session: result!.id });
+    expect(merged.isError, merged.text).not.toBe(true);
+    expect(merged.text).toMatch(new RegExp(`^Merged "Parser" \\(\`${child.branch}\` at ${childHead.slice(0, 7)}\\) into \`${lead.branch}\``));
+    expect(readFileSync(join(lead.worktreePath!, 'parser.txt'), 'utf8')).toBe('parsed\n');
+    expect(git(lead.worktreePath!, 'log', '-1', '--format=%P')).toContain(childHead);
+    expect((await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === result!.id)?.part?.merge).toMatchObject({ status: 'merged', head: childHead });
+    await quiet(async () => (await w.laptop.workspace.view()).sessions.find((s) => s.id === result!.id)?.part?.state === 'merged', 'the part is merged');
   });
 });

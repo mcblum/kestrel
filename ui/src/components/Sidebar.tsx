@@ -1,7 +1,7 @@
 import { Download } from 'lucide-react';
 import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
 import { useTicketLink } from './TicketsLink.tsx';
-import { CalendarClock, Factory } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
@@ -10,6 +10,7 @@ import { SidebarAccount } from './SidebarAccount.tsx';
 import { PullRequestsLink } from './PullRequestsLink.tsx';
 import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
 import { TicketsLink } from './TicketsLink.tsx';
+import { FactoriesLink } from './FactoriesLink.tsx';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { memo, createContext, useContext, useMemo, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
@@ -977,7 +978,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     jobs: <button type="button" className={`side-link${isView(route, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden />Scheduled jobs</button>,
     'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,
-    factories: factoriesOn && <button type="button" className={`side-link${isView(route, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden />Factories</button>,
+    factories: factoriesOn && <FactoriesLink active={isView(route, { kind: 'factories' })} />,
     updates: nav({ kind: 'updates' }, 'Updates', <Download aria-hidden />, <UpdateCount count={updatesCount} />),
     tickets: ticketsLink && <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };

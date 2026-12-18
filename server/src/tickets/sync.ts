@@ -26,6 +26,8 @@ export interface TicketSync {
   read(key: string): Promise<void>;
   /** The source a ticket is from, while tickets and that source are on; else null. */
   sourceOf(ticket: Ticket): Promise<TicketSource | null>;
+  /** The sources switched on and connected now (a workflow's create-ticket step picks one by its tracker). */
+  sourcesOn(): Promise<TicketSource[]>;
   stop(): void;
 }
 
@@ -109,6 +111,7 @@ export function syncTickets(allSources: () => Promise<readonly TicketSource[]>, 
 
   return {
     sourceOf,
+    sourcesOn: async () => (ticketsOn(store.view()) ? sources() : []),
     // Never rejects: it is called without waiting, from a setting or a connection changing.
     check: async () => {
       try {

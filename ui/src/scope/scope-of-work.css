@@ -1,0 +1,56 @@
+/* The Scope of Work as one list (design/scope-of-work/pane.css, approved 2026-12-17): grey chrome, status dots only.
+   Icons at 16 px and text at 40 px from the column's edge, 9 px inside each hover surface; every title on one line. */
+.kestrel .scope-col { display: flex; flex-direction: column; min-height: 0; }
+.kestrel .scope-col + .pr-wfs { border-top: 1px solid var(--s-line); }
+.kestrel .scope-col .pr-wfs-body { padding: 0; }
+.kestrel .plan { font-size: 13px; line-height: 1.45; padding: 0 7px 16px; }
+.kestrel .plan small { display: block; font-size: 12px; color: var(--s-muted); font-weight: 400; }
+.kestrel .plan strong { font-weight: 500; }
+
+/* The subject: the orchestrator's title and the shared branch. */
+.kestrel .plan .subject { padding: 14px 9px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--s-line); }
+.kestrel .plan h2.rc-title { margin: 0 0 4px; font-size: 15px; line-height: 22px; letter-spacing: -.02em; font-weight: 650; }
+.kestrel .plan .subject small { display: grid; grid-template-columns: 15px minmax(0, 1fr); align-items: center; gap: 9px; }
+.kestrel .plan .subject small svg { color: var(--s-muted); }
+.kestrel .plan h2.rc-title, .kestrel .plan .subject span, .kestrel .plan .part-label strong, .kestrel .plan .part-label small { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kestrel .plan .subject :focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; border-radius: 3px; }
+
+/* A row: one button over the whole width, its detail below. */
+.kestrel .plan .work-row { position: relative; border-radius: 7px; }
+.kestrel .plan .work-row:is(:hover, :focus-within, :has([aria-expanded=true])) { background: var(--s-soft); }
+.kestrel .plan .part-toggle, .kestrel .plan .grip { display: grid; align-items: center; color: inherit; font: inherit; background: none; border: 0; cursor: pointer; border-radius: 7px; padding: 8px 9px; text-align: left; }
+.kestrel .plan .part-toggle { width: 100%; grid-template-columns: 15px minmax(0, 1fr) 14px; gap: 9px; }
+.kestrel .plan .part-toggle > svg, .kestrel .plan .part-end svg, .kestrel .plan .grip { color: var(--s-muted); }
+.kestrel .plan .part-toggle:focus-visible, .kestrel .plan .grip:focus-visible { outline: 2px solid var(--s-ink); outline-offset: -2px; }
+.kestrel .plan .part-end { display: grid; place-items: center; width: 14px; }
+.kestrel .plan .part-end > * { grid-area: 1 / 1; }
+.kestrel .plan .part-end i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-amber); }
+.kestrel .plan .part-end.marked > svg:last-child { visibility: hidden; }
+.kestrel .plan .part-toggle:is(:hover, :focus-visible, [aria-expanded=true]) .part-end.marked > :first-child { visibility: hidden; }
+.kestrel .plan .part-toggle:is(:hover, :focus-visible, [aria-expanded=true]) .part-end.marked > svg:last-child { visibility: visible; }
+.kestrel .plan .part-detail { padding: 0 12px 12px 33px; font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .plan .part-detail p { margin: 0 0 9px; white-space: pre-wrap; }
+.kestrel .plan .part-detail small { margin-bottom: 8px; }
+
+/* The queue: one fine divider, dimmer titles until hover, focus or opening, a grip in the icon slot. */
+.kestrel .plan .pending { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--s-line); }
+.kestrel .plan .pending .part-toggle { width: calc(100% - 30px); margin-left: 30px; padding-left: 3px; grid-template-columns: minmax(0, 1fr) 14px; }
+.kestrel .plan .pending .work-row:not(:hover, :focus-within, :has([aria-expanded=true])) strong { color: var(--s-muted); }
+.kestrel .plan .grip { position: absolute; top: 13px; left: 3px; padding: 6px; cursor: grab; }
+.kestrel .plan .grip:hover { color: var(--s-ink); }
+.kestrel .plan .work-row[data-drag=true] { opacity: .4; }
+.kestrel .plan .work-row:is([data-target=before], [data-target=after])::after { content: ''; position: absolute; top: -1px; inset-inline: 9px; border-top: 2px solid var(--s-ink); pointer-events: none; }
+.kestrel .plan .work-row[data-target=after]::after { top: auto; bottom: -1px; }
+.kestrel .plan .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(100%); }
+
+/* What is out of scope. */
+.kestrel .plan footer { margin-top: 8px; padding: 12px 9px 0; border-top: 1px solid var(--s-line); overflow-wrap: anywhere; }
+.kestrel .plan .exclusions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-weight: 600; }
+.kestrel .plan footer small { white-space: pre-wrap; }
+.kestrel .plan footer ul { padding-left: 18px; margin: 2px 0 4px; line-height: 1.8; font-size: 12px; color: var(--s-muted); }
+.kestrel .plan .scope-out-edit textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.kestrel .plan .scope-out-now { margin-top: 8px; }
+.kestrel .plan .commands { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; justify-content: flex-end; }
+
+/* On the workstream page, between the objective and the sessions. */
+.kestrel .scope-section .plan { margin: 0 0 24px; padding-inline: 0; }

@@ -12,12 +12,15 @@ const root = mkdtempSync(join(tmpdir(), 'kestrel-feeds-'));
 let n = 0;
 
 /** Asks the script about `version` against a folder of feeds serving `stable` and `beta` (null: no such feed). */
-function ask(version, { stable = null, beta = null, mode } = {}) {
+function ask(version, { stable = null, beta = null, mode, branch } = {}) {
   const dir = join(root, String(n++));
   mkdirSync(dir);
   if (stable !== null) writeFileSync(join(dir, 'latest-mac.yml'), `version: ${stable}\nfiles:\n  - url: x\n`);
   if (beta !== null) writeFileSync(join(dir, 'beta-mac.yml'), `version: ${beta}\nfiles:\n  - url: x\n`);
-  const run = spawnSync('bash', [script, '--feeds', dir, '--version', version, ...(mode ? [mode] : [])], { encoding: 'utf8' });
+  // The branch the pipeline runs on, as CI says it; the run's own CI variables never leak in (a beta branch runs these tests too).
+  const { CI_COMMIT_BRANCH: _b, CI_DEFAULT_BRANCH: _d, ...env } = process.env;
+  const onBranch = branch ? { CI_COMMIT_BRANCH: branch, CI_DEFAULT_BRANCH: 'main' } : {};
+  const run = spawnSync('bash', [script, '--feeds', dir, '--version', version, ...(mode ? [mode] : [])], { encoding: 'utf8', env: { ...env, ...onBranch } });
   return { code: run.status, said: run.stdout + run.stderr };
 }
 
@@ -84,4 +87,12 @@ test('desktop waits for the final stable Mac feed even when its beta twin is liv
   assert.equal(ask('0.0.37', { stable: '0.0.36', beta: '0.0.37', mode: '--mac-ready' }).code, 3);
   assert.equal(ask('0.0.37', { stable: '0.0.37', mode: '--mac-ready' }).code, 0);
   assert.equal(ask('0.0.37', { stable: '0.0.38', mode: '--mac-ready' }).code, 1);
+});
+
+test('a version\'s branch releases betas only: a stable version there is not due, with the reason, until it is merged to main', () => {
+  const stable = ask('0.3.0', { stable: '0.2.12', branch: 'feat/0.3.0' });
+  assert.equal(stable.code, 1);
+  assert.match(stable.said, /released only from main when this branch is merged there; feat\/0\.3\.0 releases betas/);
+  assert.equal(ask('0.3.0-beta.1', { stable: '0.2.12', branch: 'feat/0.3.0' }).code, 0);
+  assert.equal(ask('0.3.0', { stable: '0.2.12', branch: 'main' }).code, 0);
 });

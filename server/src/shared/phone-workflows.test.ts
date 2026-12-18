@@ -1,7 +1,7 @@
 // What a phone reads of the workflows: names, stages and what starts each; runs with their stage; bounded; never a
 // prompt, a hook's id, what came in, or a reason holding a key; nothing of a project kept off Kestrel Connect.
 import { describe, expect, it } from 'vitest';
-import type { Workflow } from './workflow.ts';
+import { WORKFLOW_ACTIONS, type Workflow } from './workflow.ts';
 import type { Run } from './workflow-run.ts';
 import { PHONE_RUNS_MAX, phoneWorkflowsOf } from './phone-workflows.ts';
 
@@ -80,5 +80,58 @@ describe('a phone reads the workflows', () => {
       { arrival: 'a1', factory: 'fa', from: 'Inbox: the address Inbox', firstLine: 'First', question: 'Ours?', sessionId: 's-foreman', card: 'c1' },
       { arrival: 'a2', factory: 'fa', from: 'Inbox: the address Inbox', firstLine: 'Second', question: 'Which app?', sessionId: null, card: null },
     ]);
+  });
+});
+
+describe('a phone reads what a waiting run waits for, and which action a stage is (2026-12-17)', () => {
+  const key = ['sk-', 'ant-', 'c'.repeat(40)].join('');
+  const stage = (name: string, does: Record<string, unknown>) => ({ name, does, prompt: `Prompt ${key} secret`, same: null, retries: 0, timeoutMinutes: 30, to: [] });
+  const actionsDef = (): Workflow => ({
+    ...def('example.com/app'),
+    stages: Object.fromEntries([
+      ['look', stage('Look', { role: 'build' })],
+      ['gate', stage('Approve', { gate: true })],
+      ...WORKFLOW_ACTIONS.map((a) => [a, stage(`Do ${a}`, { action: a, channel: 'https://hooks.example.com/abc', body: `ticket body ${key}` })]),
+    ]) as unknown as Workflow['stages'],
+  });
+  const waitingAt = (at: string, fields: Partial<Run>): Run => ({ ...run(1, 'p1'), def: actionsDef(), at, data: { value: `store value ${key}` }, ...fields });
+
+  it('names every action stage by its action, and no other stage', () => {
+    const out = phoneWorkflowsOf({ workflows: [{ id: 'f1', def: actionsDef(), version: 1 }], runs: [] });
+    const stages = out.workflows[0]!.stages;
+    for (const a of WORKFLOW_ACTIONS) expect(stages.find((s) => s.id === a)).toEqual({ id: a, name: `Do ${a}`, kind: 'action', action: a });
+    expect(stages.find((s) => s.id === 'look')).toEqual({ id: 'look', name: 'Look', kind: 'role' });
+    expect(stages.find((s) => s.id === 'gate')).toEqual({ id: 'gate', name: 'Approve', kind: 'gate' });
+    for (const a of ['notify', 'wait', 'create-ticket', 'ticket-comment', 'propose-ticket-move', 'request-comment', 'request-label', 'store', 'open-request', 'merge-when-green']) expect(stages.some((s) => s.action === a)).toBe(true);
+  });
+
+  it('says a timer with when it resumes, a ticket card, a gate, a stage that asked, a request and the outside world, never the wait line', () => {
+    const line = `Waiting: ${key} at https://hooks.example.com/abc`;
+    const runs: Run[] = [
+      waitingAt('wait', { id: 'timer', wait: { line, tone: 'working', until: 1_800_000_000_000 } }),
+      waitingAt('create-ticket', { id: 'ticket', wait: { line, tone: 'needs-you' } }),
+      waitingAt('gate', { id: 'gate' }),
+      waitingAt('look', { id: 'asked', ask: { stage: 'look', session: 's2', line } as unknown as Run['ask'] }),
+      waitingAt('look', { id: 'request', wait: { line, tone: 'working', session: 's2', left: null } }),
+      waitingAt('watch-ci', { id: 'checks', wait: { line, tone: 'working' } }),
+      waitingAt('look', { id: 'chain', wait: { line, tone: 'working', on: { run: 'w9' } } }),
+      waitingAt('gate', { id: 'options', startWait: { answers: {}, at: 'look' } as unknown as Run['startWait'] }),
+      { ...waitingAt('look', { id: 'running' }), state: 'running' },
+    ];
+    const out = phoneWorkflowsOf({ workflows: [], runs });
+    const of = (id: string) => out.runs.find((r) => r.id === id)!;
+    expect(of('timer').waiting).toEqual({ kind: 'timer', needsYou: false, until: 1_800_000_000_000 });
+    expect(of('timer').at).toEqual({ id: 'wait', name: 'Do wait', action: 'wait' });
+    expect(of('ticket').waiting).toEqual({ kind: 'ticket-card', needsYou: true });
+    expect(of('ticket').at?.action).toBe('create-ticket');
+    expect(of('gate').waiting).toEqual({ kind: 'gate', needsYou: true });
+    expect(of('asked').waiting).toEqual({ kind: 'asked', needsYou: true });
+    expect(of('request').waiting).toEqual({ kind: 'request', needsYou: false });
+    expect(of('checks').waiting).toEqual({ kind: 'outside', needsYou: false });
+    expect(of('chain').waiting).toEqual({ kind: 'workflow', needsYou: false });
+    expect(of('options').waiting).toEqual({ kind: 'options', needsYou: true });
+    expect(of('running').waiting).toBeUndefined();
+    const text = JSON.stringify(out);
+    for (const never of [key, 'hooks.example.com', 'ticket body', 'store value', 'Prompt', 'what came in', 'Waiting:']) expect(text).not.toContain(never);
   });
 });

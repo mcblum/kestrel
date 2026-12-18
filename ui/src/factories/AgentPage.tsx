@@ -20,6 +20,7 @@ import { AgentConfiguration } from './AgentConfiguration.tsx';
 import { definitionOf, formChanged, formOf, notesProblem, type AgentForm } from './agentForm.ts';
 import { AgentKnowledge } from './AgentKnowledge.tsx';
 import { AgentSessions } from './AgentSessions.tsx';
+import { AgentResultsTab } from './ResultsTab.tsx';
 import { deleteAgent, changeDefinition, changeInstructions, changeLesson, restoreVersion, useAgent, useAgentNotes, useAgentsView, useLearning, useRoles, useScopes } from './agentsData.ts';
 import { AgentLearningChoice, AgentLessons } from './AgentLessons.tsx';
 import { agentLearning, lessonTextProblem } from '@kestrel/server/account-agents';
@@ -39,7 +40,7 @@ import { runnerLabel } from './runners.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import './factories.css';
 
-const AGENT_TABS = ['Overview', 'Knowledge', 'Versions', 'Sessions', 'Configuration'] as const;
+const AGENT_TABS = ['Overview', 'Knowledge', 'Versions', 'Sessions', 'Results', 'Configuration'] as const;
 const isAgentTab = (value: string): boolean => (AGENT_TABS as readonly string[]).includes(value);
 
 /** The factory an agent belongs to, for the shell its page is drawn in. */
@@ -198,6 +199,7 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
     <span ref={anchor} className="draft-anchor" />
     {projectContext && sections}
     {tab === 'Overview' ? (projectContext ? overview : <AgentOverview agent={agent} factory={owner} roleName={roleName} scopes={scopes} />)
+      : tab === 'Results' ? <AgentResultsTab agentId={agent.id} />
       : <div className="factory-page agent-tab"><div className={tab === 'Sessions' ? 'agent-history-page' : 'agent-columns'}><div className="agent-work">
         {tab === 'Knowledge' && <AgentKnowledge name={agent.def.name} version={agent.text.version} text={instructions} project={!!project} editing={editing || !!project} edit={() => setEditing(true)} change={setText} done={form.done} changeDone={(done) => change({ done })}
           lessons={<AgentLessons agent={agent} mode={agentLearning(agent, learning)} drafts={lessonDrafts} draft={draftLesson} fold={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'fold'), project.id, agent.id) : teachAgent(agent, scopes, 'fold')} />} />}

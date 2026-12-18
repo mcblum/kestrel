@@ -36,7 +36,15 @@ const editChange = z.strictObject({
     agentAccess: agentAccess.optional(),
   }).refine((edit) => Object.values(edit).some((value) => value !== undefined)),
 });
-export const vaultChange = z.union([accessChange, editChange]);
+/**
+ * A new value and the computers that may read it, in one write at the source: a credential handed to more computers is
+ * the one just entered, never the one before it (a notification channel's secret, notify-channels/service.ts).
+ */
+const rotateChange = z.strictObject({
+  revision: vaultRevision,
+  rotate: z.strictObject({ replacement: create.omit({ name: true }), access: vaultAccess }),
+});
+export const vaultChange = z.union([accessChange, editChange, rotateChange]);
 const item = details.extend({
   id: vaultId, revision: vaultRevision, access: vaultAccess,
 });
@@ -48,6 +56,7 @@ export const vaultPoll = z.union([
   z.strictObject({ id: vaultId, revision: vaultRevision, remove: z.literal(true) }),
   accessChange.extend({ id: vaultId }),
   editChange.extend({ id: vaultId }),
+  rotateChange.extend({ id: vaultId }),
 ]);
 export type VaultPoll = z.infer<typeof vaultPoll>;
 export const vaultEntry = z.strictObject({ item: vaultItem, value: vaultValue.nullable() });

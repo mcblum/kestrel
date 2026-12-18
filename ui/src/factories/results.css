@@ -1,0 +1,58 @@
+/* The Results tabs (ResultsTab.tsx), as drawn in design/factory-results: plain read-only tables in the shared table style. */
+.results {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.results .page-section .page-section {
+  margin-top: 16px;
+}
+.results .page-section-header span,
+.results p {
+  color: var(--s-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0;
+}
+.results .result-scroll {
+  overflow: auto;
+  max-width: 100%;
+  margin: 1px 0;
+}
+.results :is(th, td):not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.results tbody th {
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+  font-size: inherit;
+  min-width: 110px;
+  overflow-wrap: anywhere;
+}
+.results tbody tr:hover {
+  background: var(--s-side);
+}
+.results :is(td, th) {
+  padding: 9px var(--listing-inset, 12px);
+}
+.results strong {
+  font-weight: 650;
+}
+.results select {
+  max-width: 100%;
+}
+.results .page-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+.results .result-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--s-side);
+}
+.results .result-scroll tbody th:first-child {
+  background: var(--s-bg);
+}
+.results .result-scroll tbody tr:hover th {
+  background: var(--s-side);
+}

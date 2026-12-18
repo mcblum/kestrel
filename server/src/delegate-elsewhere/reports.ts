@@ -14,6 +14,7 @@ import type { ElsewherePort } from './port.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { designOut, type DesignResult, type DesignShot } from '../shared/design-review.ts';
+import type { ReportedBranch } from '../shared/own-worktree.ts';
 
 export interface ReportsDeps {
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -53,8 +54,8 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = [], branch?: ReportedBranch): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -125,10 +126,10 @@ export class ElsewhereReports {
         continue;
       }
       const args = { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) };
-      const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}) };
+      const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}), ...(report.branch ? { branch: report.branch } : {}) };
       let answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
       // Older computers reject unknown request fields before delivering anything: sent again without each they name.
-      for (let tries = 0; tries < 2 && !answer.ok; tries += 1) {
+      for (let tries = 0; tries < 3 && !answer.ok; tries += 1) {
         const unknown = Object.keys(extras).find((field) => !answer.ok && answer.reason === `session.report takes no ${field}.`);
         if (!unknown) break;
         delete extras[unknown];

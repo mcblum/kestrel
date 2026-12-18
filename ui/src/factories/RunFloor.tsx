@@ -172,7 +172,9 @@ function ReportedCards({ run }: { run: Run }) {
 function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
   const failed = endedInFailure(w);
   const stage = runStage(w);
-  const head = status === 'Finished' ? 'Finished' : failed ? `Failed at ${stage}` : `${status} at ${stage}`;
+  // Ended by a way that ends it as failed: over, with what its last stage said, as a finished run shows it.
+  const over = status === 'Finished' || status === 'Failed';
+  const head = over ? status : failed ? `Failed at ${stage}` : `${status} at ${stage}`;
   const command = commandReport(w);
   let text = runLine(w);
   if (command && status === 'Finished') text = '';
@@ -181,7 +183,7 @@ function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
   }
   return <div className="run-outcome" role="status">
     <RunMark status={status} failed={failed} />
-    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && (status === 'Finished' ? <RunResult text={text} /> : <div>{text}</div>)}</div>
+    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && (over ? <RunResult text={text} /> : <div>{text}</div>)}</div>
   </div>;
 }
 

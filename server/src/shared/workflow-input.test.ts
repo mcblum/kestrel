@@ -103,6 +103,9 @@ describe('outside work and its default gate', () => {
     expect(leavesComputer(shipping.stages.draft!)).toBe(true);
     expect(leavesComputer(shipping.stages.fix!)).toBe(false);
     expect(leavesComputer({ does: { action: 'watch-ci' } })).toBe(false);
+    // The pre-made steps that reach a channel, a tracker or a request leave; wait and store stay here.
+    for (const action of ['notify', 'propose-ticket-move', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label']) expect(leavesComputer({ does: { action } as never }), action).toBe(true);
+    for (const action of ['wait', 'store']) expect(leavesComputer({ does: { action } as never }), action).toBe(false);
   });
 
   it('puts a gate before a stage that leaves, and adds none where one is there already', () => {

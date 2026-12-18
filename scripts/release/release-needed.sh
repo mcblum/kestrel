@@ -37,6 +37,14 @@ done
 [ -n "$VERSION" ] || VERSION="$(node -p "require('$ROOT/app/package.json').version" 2>/dev/null)"
 channel="$(node "$ROOT/scripts/release/version.mjs" channel "$VERSION")" || exit 2
 
+# Stable releases come from main; a version's branch (feat/<x.y.z>, .gitlab-ci.yml rule 4) cuts betas only. A stable
+# version there is the release waiting to be merged (RELEASING.md): not due here, so the branch's jobs skip and its
+# pipeline stays green for the merge that releases it.
+if [ "$channel" != beta ] && [ -n "${CI_COMMIT_BRANCH:-}" ] && [ -n "${CI_DEFAULT_BRANCH:-}" ] && [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
+  echo "no release due on $CI_COMMIT_BRANCH: $VERSION is a stable version, released only from $CI_DEFAULT_BRANCH when this branch is merged there; $CI_COMMIT_BRANCH releases betas (1.2.3-beta.4)."
+  exit 1
+fi
+
 body="$(mktemp)"; trap 'rm -f "$body"' EXIT
 # The version a feed file serves, '' when it is not there (nothing published on that feed yet).
 served() {

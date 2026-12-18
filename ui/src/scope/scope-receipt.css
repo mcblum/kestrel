@@ -1,0 +1,25 @@
+/* A Scope of Work card in the conversation (scope/ScopeReceiptCard.tsx), as drawn in design/card-style-guide/ScopeUpdate.tsx. */
+.kestrel .interaction-card-inline .card-row.scope-receipt {
+  display: block;
+  padding-block: 10px 14px;
+}
+.scope-receipt .scope-changes {
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.scope-changes li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.scope-changes li > :first-child {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.scope-changes svg { margin-top: 2px; }

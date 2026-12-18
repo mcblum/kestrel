@@ -50,15 +50,33 @@
 .kestrel .wa-history b { font-size: 13px; font-weight: 570 }
 .kestrel .wa-history small { display: block; font-size: 12px; color: var(--s-muted) }
 .kestrel .wa-history .end { margin-left: auto; font-size: 12px }
-/* Starting a run by hand (RouteForm.tsx): the work, then the run's options, the first stage, and Start run. */
-.kestrel .run-start, .kestrel .floor .run-start { display: block; max-width: 660px }
-.kestrel .floor .run-start .wa-field legend, .kestrel .floor .run-start-work { font-size: 13px }
-.kestrel .run-start h2, .kestrel .floor .run-start h2 { font-size: 19px; font-weight: 640; margin: 8px 0 0; padding-top: 19px; border-top: 1px solid var(--s-line) }
-.kestrel .run-start h3, .kestrel .floor .run-start h3 { font-size: 15px; font-weight: 640; margin: 20px 0 12px }
-.kestrel .run-start-work { display: block; margin: 12px 0 0 }
-.kestrel .run-start-work b { font-size: 13px; font-weight: 625 }
-.kestrel .run-start-work textarea { display: block; width: 100%; margin-top: 5px; padding: 6px 9px; font: inherit; font-size: 13px; background: var(--s-paper); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 5px; resize: vertical; box-sizing: border-box }
-.kestrel .run-start-actions { display: flex; justify-content: flex-end; padding: 12px 0 }
+/* Starting a run by hand (RouteForm.tsx, RunStartParts.tsx; design/workflow-start): Project and Workflow on one row,
+   the folded Initial prompt, the run's options, then one strip naming the first stage with Start run at its end. */
+.kestrel .run-start, .kestrel .floor .run-start { display: block; max-width: 660px; container-type: inline-size }
+.kestrel .floor .run-start .wa-field legend { font-size: 13px }
+.kestrel .floor .run-start .choices { gap: 16px; margin: 0 0 18px }
+.kestrel .floor .run-start .choices label { min-width: 0 }
+.kestrel .floor .run-start .choices label:last-child { flex: 1.7 }
+.kestrel .run-start-prompt { border-top: 1px solid var(--s-line); padding: 8px 0 }
+.kestrel .run-start-prompt summary { display: flex; align-items: center; gap: 7px; padding: 9px 8px; cursor: pointer; border-radius: 6px; list-style: none }
+.kestrel .run-start-prompt summary::-webkit-details-marker { display: none }
+.kestrel .run-start-prompt summary:hover, html[data-focus-ring] .kestrel .run-start-prompt summary:focus-visible { background: var(--s-soft) }
+.kestrel .run-start-prompt summary strong { flex: none; font-size: 13px; font-weight: 625 }
+.kestrel .run-start-prompt summary svg { flex: none; width: 15px; height: 15px; transition: transform .12s }
+.kestrel .run-start-prompt[open] summary svg { transform: rotate(90deg) }
+.kestrel .run-start-prompt summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px }
+.kestrel .run-start-prompt textarea { display: block; width: 100%; margin: 4px 0 10px; padding: 6px 9px; font: inherit; font-size: 13px; background: var(--s-paper); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 5px; resize: vertical; box-sizing: border-box }
+.kestrel .run-start h3, .kestrel .floor .run-start h3 { font-size: 15px; font-weight: 640; margin: 0 0 16px; padding-top: 16px; border-top: 1px solid var(--s-line) }
+.kestrel .run-start-first { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 6px; padding: 12px; background: var(--s-side); border: 1px solid var(--s-line); border-radius: 7px; overflow-wrap: anywhere }
+.kestrel .run-start-stage { display: flex; align-items: center; gap: 12px; min-width: 0 }
+.kestrel .run-start-stage > svg { flex: none; width: 18px; height: 18px }
+.kestrel .run-start-stage strong { margin-left: 6px; font-weight: 640 }
+.kestrel .run-start-stage small { display: block; margin-top: 3px; font-size: 13px; color: var(--s-muted) }
+.kestrel .run-start-first > .primary-button { flex: none }
+@container (max-width: 490px) {
+  .kestrel .floor .run-start .choices { display: grid; grid-template-columns: minmax(0, 1fr) }
+  .kestrel .run-start-first { flex-direction: column; align-items: flex-start }
+}
 /* A finished run's stage flow (RunFloor.tsx): each stage it came to, a left-out one muted, with why. */
 .kestrel .run-flow-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--s-line); padding: 16px 0 }
 .kestrel .run-flow-title h2 { font-size: 15px; font-weight: 640; margin: 0 }

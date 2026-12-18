@@ -10,7 +10,7 @@ export async function withDesktopDOM(work: (vite: ViteDevServer, root: Root) => 
   Object.assign(globalThis, { window, document, IS_REACT_ACT_ENVIRONMENT: true,
     localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) } });
   // linkedom has no layout or native modal implementation.
-  Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { get() { return this.closest('[hidden]') ? null : document.body; } });
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.closest('[hidden]') ? null : document.body; } });
   window.HTMLElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(document.querySelector('main')!);

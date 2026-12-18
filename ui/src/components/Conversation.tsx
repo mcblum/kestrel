@@ -1,5 +1,6 @@
 import { InteractionCard } from './InteractionCard.tsx';
 import { TranscriptCards } from './InlineCard.tsx';
+import { ScopeReceiptCard } from '../scope/ScopeReceiptCard.tsx';
 import { ImportedCard } from './ImportedCard.tsx';
 import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
@@ -117,7 +118,7 @@ export function Steps({ activity, sessionId }: { activity: ChatActivity[]; /** L
 
 /** Whether an agent message has anything to show. A turn where it only thought leaves nothing. */
 function hasContent(m: ChatMessage): boolean {
-  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.review || m.roundFindings || m.next || m.started || m.imported || m.compacted || m.images?.length);
+  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.review || m.roundFindings || m.next || m.started || m.scope || m.imported || m.compacted || m.images?.length);
 }
 
 interface MessageProps {
@@ -247,6 +248,7 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
         </div></InteractionCard>
       )}
       {message.started && <StartedHere started={message.started} />}
+      {message.scope && <ScopeReceiptCard receipt={message.scope} />}
       {message.compacted && <InteractionCard title="Compaction summary" icon={<Archive />} label={<><Archive aria-hidden />Compacted</>} foldKey="compacted" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
       {message.imported && <InteractionCard title="Import summary" icon={<Import />} label={<><Import aria-hidden />Imported</>} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}

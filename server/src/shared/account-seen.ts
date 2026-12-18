@@ -22,9 +22,18 @@ export const SEEN_LIST = 'seen';
 export const seenLabel = (machineId: string): string => `seen|${machineId}`;
 const WORKFLOW_MARK = 'pr-workflow:';
 export const workflowSeenKey = (ref: string): string => WORKFLOW_MARK + ref;
+const SCOPE_MARK = 'scope:';
+/**
+ * A Scope of Work looked at (its column open): `at` is the plan's `changedAt` then (shared/scope-of-work.ts), so a later
+ * change lights the header button's green dot again. Like a workflow's, the highest wins.
+ */
+export const scopeSeenKey = (sessionId: string): string => SCOPE_MARK + sessionId;
+/** Marks whose `at` is a revision, not a session's activity: the highest wins across computers. */
+const isRevisionMark = (id: string): boolean => id.startsWith(WORKFLOW_MARK) || id.startsWith(SCOPE_MARK);
 
 /** Workflow marks share the owning session's account visibility and lifetime. */
 export function seenOwner(id: string): string {
+  if (id.startsWith(SCOPE_MARK)) return id.slice(SCOPE_MARK.length);
   if (!id.startsWith(WORKFLOW_MARK)) return id;
   try {
     const pair: unknown = JSON.parse(id.slice(WORKFLOW_MARK.length));
@@ -51,7 +60,7 @@ export function mergeMarks(records: readonly SeenMarks[]): SeenMarks {
   for (const record of records) for (const [id, mark] of Object.entries(record)) {
     const prior = Object.hasOwn(out, id) ? out[id] : undefined;
     // A stale window can acknowledge an older revision after another device has seen the newer one.
-    out[id] = prior && id.startsWith(WORKFLOW_MARK) && prior[0] !== mark[0]
+    out[id] = prior && isRevisionMark(id) && prior[0] !== mark[0]
       ? prior[0] > mark[0] ? prior : mark
       : laterMark(prior, mark)!;
   }

@@ -172,6 +172,28 @@ export class Suggestions {
     });
   }
 
+  /**
+   * Like `raise`, for a card a workflow's step waits on (a ticket step: shared/workflow-steps.ts): the user's standing
+   * answer is kept, so "Allow always" presses at once (`done`) and "Don't ask again" raises nothing (`skipped`, with
+   * the kind's words); otherwise the card is shown (`card`). A refusal is thrown as it is.
+   */
+  async raiseForStep(home: string, about: string, args: Record<string, unknown>): Promise<{ card: Suggestion } | { done: Suggestion } | { skipped: string }> {
+    return this.serial(home, async () => {
+      const kind = this.deps.registry.get(args.kind);
+      if ('reason' in kind) throw new Refused(kind.reason);
+      const ctx = await this.context(home, about);
+      if (!ctx) throw new Refused('That session cannot take suggestions.');
+      const payload = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'kind'));
+      const proposal = await kind.propose(ctx, payload);
+      if (proposal.type === 'refuse') throw new Refused(proposal.reason);
+      if (proposal.type === 'skip') return { skipped: proposal.text };
+      const suggestion = await this.newSuggestion(home, ctx, kind, proposal.draft);
+      if (proposal.apply) return { done: await this.pressAndShow(ctx, kind, suggestion, proposal.apply, true) };
+      this.host.show(home, suggestion);
+      return { card: suggestion };
+    });
+  }
+
   /** The cards in a session's conversation (a stored session is loaded). Empty when it has none. */
   async cardsIn(sessionId: string): Promise<Suggestion[]> {
     return suggestionsIn((await this.host.messages(sessionId).catch(() => null)) ?? []);

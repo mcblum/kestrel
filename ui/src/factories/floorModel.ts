@@ -4,7 +4,7 @@
 import { answerWords } from '@kestrel/server/workflow-fields';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/server/arrivals';
 import { runFactoryOf } from '@kestrel/server/account-factories';
-import { firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
+import { endedFailed, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
 import { projectOn } from '@kestrel/server/start-computer';
@@ -14,7 +14,7 @@ import type { Sourced } from '@kestrel/server/sourced';
 import { isOwnLesson, type AgentLesson } from '@kestrel/server/account-agents';
 
 /** A run's status as its row says it: what it waits on the user for, or where it is. */
-export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Paused' | 'Stopped' | 'Finished';
+export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Paused' | 'Stopped' | 'Failed' | 'Finished';
 /** An arrival's status: the foreman's decision, or what it waits on. */
 export type ArrivalStatus = 'Needs a project' | 'With the foreman' | 'Routed' | 'Declined' | 'Could not start';
 export type Status = RunStatus | ArrivalStatus;
@@ -35,6 +35,7 @@ export const ANSWER_WORDS: Partial<Record<Status, string>> = {
 export function runStatus(run: Run): RunStatus {
   if (run.state === 'paused') return 'Paused';
   const group = runGroup(run);
+  if (endedFailed(run)) return 'Failed';
   if (group === 'finished') return 'Finished';
   if (group === 'stopped') return 'Stopped';
   if (isRunningNow(run)) return 'Running';
@@ -168,7 +169,7 @@ export function runsOf(runs: readonly Run[], workflows: readonly { id: string; f
 }
 
 /** The Runs list's filter, by the run's status. */
-export const RUN_FILTERS = ['All', 'Waiting on you', 'Running', 'Paused', 'Stopped', 'Finished'] as const;
+export const RUN_FILTERS = ['All', 'Waiting on you', 'Running', 'Paused', 'Stopped', 'Failed', 'Finished'] as const;
 export type RunFilter = (typeof RUN_FILTERS)[number];
 export const isRunFilter = (v: string): v is RunFilter => (RUN_FILTERS as readonly string[]).includes(v);
 export function runShown(run: Run, filter: RunFilter): boolean {

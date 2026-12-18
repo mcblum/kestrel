@@ -28,6 +28,7 @@ import { PullRequestSummary, type PullRequestSource } from './PullRequestView.ts
 import { CreatePullRequestButton } from './CreatePullRequestButton.tsx';
 import { useWorktreeMenu } from './WorktreeConfirmations.tsx';
 import { PaneToolbar } from './PaneToolbar.tsx';
+import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { useRequestSide, useWorkingTree } from '../workingTree.ts';
 import { PullRequestGroup } from './PullRequestGroup.tsx';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
@@ -198,6 +199,7 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
             ...(there ? { disabled: there } : {}),
           }}
           onBlocked={actions.showError}
+          after={<ScopeButton sessionId={session.id} />}
         />
       </div>
       {/* Line two, quieter: where it works, the work it is part of (its workstream, or the sessions it started) with their requests, and its git state. Tags are in Details. */}

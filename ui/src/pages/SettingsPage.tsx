@@ -42,7 +42,8 @@ import { CodeReviewsSettings } from '../components/ReviewRequestsSetting.tsx';
 import { AutoRemovalSetting } from '../components/AutoRemovalSetting.tsx';
 import { CleanupPolicySetting } from '../components/CleanupPolicySetting.tsx';
 import { KeepAwakeSetting } from '../components/KeepAwakeSetting.tsx';
-import { NotificationsSetting } from '../components/NotificationsSetting.tsx';
+import { NotificationsPage, OtherComputerNotifications } from '../components/NotificationsSetting.tsx';
+import { AccountChannels, ChannelPage } from '../components/AccountChannels.tsx';
 import { GlobalEnvSetting } from '../components/EnvSetting.tsx';
 import { OpenInSetting } from '../components/OpenInSetting.tsx';
 import { SandboxAllowSetting } from '../components/SandboxAllowSetting.tsx';
@@ -216,10 +217,13 @@ const RENAMED: Record<string, string> = { 'tag-suggestions': 'workflow' };
  * computers" in the list. A section with any row of a computer's own is not.
  */
 const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'git', 'vault']);
-/** What a worker node has no window for: left out of the list when one is picked. */
-const WINDOW_SECTIONS: ReadonlySet<string> = new Set(['appearance', 'notifications', 'shortcuts']);
+/**
+ * What a worker node has no window for: left out of the list when one is picked. Notifications stays: its account
+ * channels are the account's on every computer (design/notify-channels/), and only its switches are a window's.
+ */
+const WINDOW_SECTIONS: ReadonlySet<string> = new Set(['appearance', 'shortcuts']);
 /** Sections that follow the computer picked, drawn from its record when it is not this one. */
-const COMPUTER_SECTIONS: ReadonlySet<string> = new Set(['general', 'agent-setup', 'environment', 'permissions', 'worktrees', 'usage', ...WINDOW_SECTIONS]);
+const COMPUTER_SECTIONS: ReadonlySet<string> = new Set(['general', 'agent-setup', 'environment', 'permissions', 'worktrees', 'usage', 'notifications', ...WINDOW_SECTIONS]);
 
 /** The page of a section for another computer of the account, or null when the section is the same everywhere. */
 function OtherComputerSection({ section, computer }: { section: string; computer: SettingsComputer }) {
@@ -232,7 +236,7 @@ function OtherComputerSection({ section, computer }: { section: string; computer
     worktrees: <OtherStorage other={other} />,
     usage: <AtThatComputer title="Usage" other={other} />,
     appearance: <AtThatComputer title="Appearance" other={other} />,
-    notifications: <AtThatComputer title="Notifications" other={other} />,
+    notifications: <OtherComputerNotifications name={computer.name} node={computer.kind === 'node'} />,
     shortcuts: <AtThatComputer title="Keyboard shortcuts" other={other} />,
   };
   return <>{page[section] ?? page.general}</>;
@@ -315,7 +319,9 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         ) : section === 'colours' ? (
           <ColoursSetting />
         ) : section === 'notifications' ? (
-          <NotificationsSetting page />
+          <NotificationsPage />
+        ) : /^(notifications|factories)\/channel\//.test(section) ? (
+          <ChannelPage name={section.split('/').slice(2).join('/')} home={section.startsWith('factories') ? 'factories' : 'notifications'} />
         ) : section === 'environment' ? (
           <GlobalEnvSetting page />
         ) : section === 'permissions' ? (
@@ -356,6 +362,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
             <div className="settings-meta">Account settings · All computers</div>
             <LearningSetting />
             <ChecksSetting />
+            <AccountChannels home="factories" />
             <InputsSetting />
             <ComputersSetting />
           </>

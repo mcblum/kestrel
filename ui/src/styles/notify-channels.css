@@ -1,0 +1,41 @@
+/* Settings → Notifications → Account channels and a channel's page (AccountChannels.tsx; design/notify-channels/). */
+.kestrel .channel-editor .settings-meta { margin-top: 14px; }
+.kestrel .channel-editor .form-control { width: 100%; }
+.kestrel .channel-editor .settings-help { display: block; margin-top: 0; line-height: 1.5; }
+.kestrel .channel-editor .setting-row-control { gap: 5px; }
+.kestrel .channel-editor summary { cursor: pointer; font-weight: 500; padding-block: 8px; overflow-wrap: anywhere; }
+.kestrel .channel-editor summary span { font-weight: 400; margin-left: 10px; color: var(--s-muted); font-size: 12px; }
+.kestrel :is(.channel-test, .channel-actions, .channel-confirm, .test-result) { display: flex; align-items: center; gap: 10px; }
+.kestrel :is(.channel-test, .channel-confirm) { flex-wrap: wrap; border-top: 1px solid var(--s-line); padding-top: 16px; margin-top: 6px; }
+.kestrel .channel-confirm { justify-content: space-between; padding: var(--listing-inset); border: 1px solid var(--s-line); border-radius: 8px; margin: 8px 0; font-size: 12px; }
+.kestrel .channel-confirm .interaction-card-actions { display: flex; gap: 8px; }
+.kestrel .channel-test .settings-help { margin: 0; }
+.kestrel .channel-actions { justify-content: flex-end; gap: 6px; }
+.kestrel .channels .channel-table { font-size: 12px; }
+.kestrel :is(.channel-table strong, .test-result strong) { font-weight: 550; }
+.kestrel .channel-table td small { display: block; color: var(--s-muted); }
+.kestrel .channel-table td { overflow-wrap: anywhere; }
+.kestrel .channel-table tbody tr:first-child:hover { background: var(--s-soft); }
+.kestrel .channel-table tr.channel-result td { border-top: 0; padding-top: 0; }
+.kestrel .channel-status::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--s-green); margin-right: 6px; }
+.kestrel .channel-status.missing::before { background: var(--s-amber); }
+.kestrel .test-result { align-items: flex-start; line-height: 1.55; font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .channel-editor .test-result { padding: var(--listing-inset); border-radius: 8px; background: var(--s-soft); margin-top: 6px; }
+.kestrel .test-result svg { flex: none; margin-top: 1px; color: var(--s-green); }
+.kestrel .settings-main { --limit-error: light-dark(#b3403a, #e07b74); }
+.kestrel :is(.test-result.failed svg, .test-result.failed strong) { color: var(--limit-error); }
+.kestrel .test-result div div { color: var(--s-muted); }
+.kestrel .settings-notifications .channels + section { border-top: 1px solid var(--s-line); padding-top: 20px; }
+@container (max-width: 590px) {
+  .kestrel .channels .channel-table :is(thead, tbody, td) { display: block; }
+  .kestrel .channels .channel-table thead { display: none; }
+  .kestrel .channels .channel-table tr { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: var(--listing-inset); border-bottom: 1px solid var(--s-line); }
+  .kestrel .channels .channel-table tr td { padding: 0; border: 0; }
+  .kestrel .channels .channel-table tbody tr td:first-child,
+  .kestrel .channels .channel-table tbody tr td:last-child { padding-inline: 0; }
+  .kestrel .channel-table td:nth-child(4) { grid-column: 2 / -1; }
+  .kestrel .channel-table td:nth-child(4)::before { content: 'Used by · '; color: var(--s-muted); }
+  .kestrel .channel-table td:last-child { grid-column: 2 / -1; }
+  .kestrel .channel-actions { justify-content: start; }
+  .kestrel .channel-editor .setting-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

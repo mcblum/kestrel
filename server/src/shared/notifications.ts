@@ -1,3 +1,4 @@
+import type { ScopeProblemNotice } from './scope-of-work.ts';
 import type { ForemanNotice } from './foreman.ts';
 import type { JobsView } from '../jobs/service.ts';
 // Desktop notifications and sounds (0.0.20, matt/kestrel#17): when a session finishes, fails or
@@ -21,17 +22,18 @@ import { TIMEOUT_NOTE, statusOf, type StatusKey } from './status.ts';
 import { ticketsOn, type TicketsView } from './tickets.ts';
 import type { ValueRequestView } from './setup-values.ts';
 import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
-import { runNotice, type RunNotice } from './workflow-run.ts';
+import { runNotice, runTold, type RunNotice } from './workflow-run.ts';
 import type { MissedArrival } from './factory-computers.ts';
 import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
 import { diskNoticeLines, type DiskNotice } from './disk-space.ts';
+import type { ChannelTestNotice } from './notify-channels.ts';
 
-export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job' | 'disk';
-export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job', 'disk'];
+export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job' | 'disk' | 'workflow';
+export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job', 'disk', 'workflow'];
 /** Kinds added after the first release of the setting: a client that does not know one leaves it as it was (absent reads as on). */
-const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request', 'job', 'disk'];
+const LATER_KINDS: readonly NotifyKind[] = ['ticket', 'pull-request', 'job', 'disk', 'workflow'];
 /** Each reads on from the list's heading, "Tell me when", so they say "my", never "your" (Matt, 2026-11-21). */
-export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me', job: 'A scheduled job fails or is missed', disk: 'A computer is low on disk' };
+export const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = { 'needs-you': 'A session needs my input', failed: 'A session fails', done: 'A session finishes', 'pull-request': 'A session’s pull request needs me', 'review-request': 'I’m asked to review a pull request', ticket: 'A ticket is assigned to me', job: 'A scheduled job fails or is missed', disk: 'A computer is low on disk', workflow: 'A workflow’s notify stage tells me something' };
 
 export const SOUNDS = ['none', 'chime', 'ping', 'pop'] as const;
 export type SoundId = (typeof SOUNDS)[number];
@@ -49,7 +51,7 @@ export interface NotifyPrefs {
 }
 
 /** On for all of them, with no sound: silence is the least surprising default, a missed approval the most costly. */
-export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } };
+export const DEFAULT_NOTIFY: NotifyPrefs = { enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true, workflow: true } };
 
 const isSound = (value: unknown): value is SoundId => (SOUNDS as readonly unknown[]).includes(value);
 
@@ -97,6 +99,14 @@ export interface NotifyEvent {
   setupRequestId?: string;
   /** A device's request to join the account (its id): a click brings the window forward with the request's card. */
   joinRequestId?: string;
+  /**
+   * A queued part of the Scope of Work of `sessionId` (the orchestrator) that cannot start, by the part's id: a click
+   * opens that session with its Scope of Work column, without reading the words.
+   */
+  scopePartId?: string;
+  /** The run a workflow's news is about (shared/workflow-run.ts), and its workflow: a click opens the run when there is no lead. */
+  runId?: string;
+  workflowId?: string;
   /** The banner's first line: the session's title. */
   title: string;
   /** Its second line: what happened, in the status vocabulary, with the session's own note where it says more. */
@@ -307,6 +317,10 @@ export interface NotifySeen {
   foremen?: readonly string[] | null;
   /** The keys of low-disk notices already told (shared/disk-space.ts); absent before the first. */
   disk?: readonly string[] | null;
+  /** The queued parts that cannot start already told (`ScopeProblemNotice.key`); absent before the first look at them. */
+  scopeProblems?: readonly string[] | null;
+  /** The Send tests of Kestrel's own channel already told (shared/notify-channels.ts); absent before the first. */
+  channelTests?: readonly string[] | null;
 }
 
 export const NOTHING_SEEN: NotifySeen = { sessions: null, requests: null, tickets: null, checks: null };
@@ -397,12 +411,16 @@ function archiveRefusalEvents(before: readonly string[] | null | undefined, sess
 function runEvents(before: readonly string[] | null | undefined, now: readonly RunNotice[] | undefined, prefs: NotifyPrefs, looking: Looking): { events: NotifyEvent[]; seen: readonly string[] | null } {
   if (!now) return { events: [], seen: before ?? null };
   const told = now.flatMap((w) => runNotice(w) ?? []);
-  const seen = told.map((t) => t.key);
+  // What a notify stage told the user through Kestrel (shared/workflow-steps.ts) is its own kind, told even in front:
+  // it is a message, not a state the window already shows.
+  const said = now.flatMap((w) => runTold(w)).map((t) => ({ ...t, kind: 'workflow' as const }));
+  const seen = [...told.map((t) => t.key), ...said.map((t) => t.key)];
   if (!before || !prefs.enabled) return { events: [], seen };
   const had = new Set(before);
-  const events = told
-    .filter((t) => !had.has(t.key) && prefs.events[t.kind] && !(looking.focused && looking.openSessionId === t.sessionId))
-    .map(({ kind, sessionId, title, body }): NotifyEvent => ({ kind, sessionId, title, body }));
+  const events = [
+    ...told.filter((t) => !had.has(t.key) && prefs.events[t.kind] && !(looking.focused && looking.openSessionId === t.sessionId)),
+    ...said.filter((t) => !had.has(t.key) && prefs.events.workflow),
+  ].map(({ kind, sessionId, title, body, runId, workflowId }): NotifyEvent => ({ kind, sessionId, title, body, runId, ...(workflowId ? { workflowId } : {}) }));
   return { events, seen };
 }
 
@@ -460,6 +478,43 @@ export interface NotifyNow {
   foremen?: readonly ForemanNotice[];
   /** This computer's low disk (worker-nodes.md 17.4), from the workspace's state: the window and the push sender alike. */
   disk?: readonly DiskNotice[];
+  /** The queued parts of the Scopes of Work that cannot start (shared/scope-of-work.ts `scopeProblemNotices`): the window and the push sender alike. */
+  scopeProblems?: readonly ScopeProblemNotice[];
+  /** Send tests of Kestrel's own channel (notify-channels/service.ts), held in memory: the window and the push sender alike. */
+  channelTests?: readonly ChannelTestNotice[];
+}
+
+/** What a Send test of Kestrel's own channel says: it arrives as a workflow's notify stage to Kestrel would. */
+export const CHANNEL_TEST_TITLE = 'Kestrel test message';
+export const CHANNEL_TEST_BODY = 'Sent from Settings → Notifications. A workflow that notifies Kestrel tells you like this.';
+
+/**
+ * A Send test of Kestrel's own channel is news once, by its key, even on the first look (the computer holds the notice
+ * in memory only, so one it has was sent since it started), as the kind a workflow's notify stage is, so it follows the
+ * same setting. Pure.
+ */
+function channelTestEvents(before: readonly string[] | null | undefined, now: readonly ChannelTestNotice[] | undefined, prefs: NotifyPrefs): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const had = new Set(before ?? []);
+  const tells = prefs.enabled && prefs.events.workflow;
+  const events = tells ? now.filter((n) => !had.has(n.key)).map((): NotifyEvent => ({ kind: 'workflow', sessionId: '', title: CHANNEL_TEST_TITLE, body: CHANNEL_TEST_BODY })) : [];
+  return { events, seen: [...had, ...now.map((n) => n.key)].slice(-TOLD_KEPT) };
+}
+
+/**
+ * A queued part of a Scope of Work that cannot start is news once, by its key, as a session that failed, about its
+ * orchestrator. A part starting is never news (the orchestrator is told and its column shows it). Nothing on the first
+ * look; what is seen moves on whatever the settings say; not while the orchestrator is in front of a focused window. Pure.
+ */
+function scopeProblemEvents(before: readonly string[] | null | undefined, now: readonly ScopeProblemNotice[] | undefined, prefs: NotifyPrefs, looking: Looking): { events: NotifyEvent[]; seen: readonly string[] | null } {
+  if (!now) return { events: [], seen: before ?? null };
+  const seen = now.map((n) => n.key);
+  if (!before || !prefs.enabled || !prefs.events.failed) return { events: [], seen };
+  const had = new Set(before);
+  const events = now
+    .filter((n) => !had.has(n.key) && !(looking.focused && looking.openSessionId === n.sessionId))
+    .map((n): NotifyEvent => ({ kind: 'failed', sessionId: n.sessionId, scopePartId: n.partId, title: n.title, body: n.body }));
+  return { events, seen };
 }
 
 /**
@@ -497,6 +552,8 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const missed = missedArrivalEvents(seen.missedArrivals, now.missedArrivals, prefs);
   const foremen = foremanEvents(seen.foremen, now.foremen, prefs, looking);
   const disk = diskEvents(seen.disk, now.disk, prefs);
+  const scopes = scopeProblemEvents(seen.scopeProblems, now.scopeProblems, prefs, looking);
+  const tests = channelTestEvents(seen.channelTests, now.channelTests, prefs);
   const jobs = now.jobs?.flatMap((job) => [
     ...(job.jobEvents ?? []).map((event) => ({ ...event, title: job.def.name, kind: 'job' as const })),
     ...job.runs.flatMap((run) => run.end && job.localFailures.includes(run.occurrence)
@@ -507,8 +564,8 @@ export function notificationsOf(seen: NotifySeen, now: NotifyNow, prefs: NotifyP
   const hadJobs = new Set(seen.jobs);
   const jobEvents = seen.jobs && prefs.enabled && prefs.events.job ? jobs?.filter((job) => !hadJobs.has(job.key)) ?? [] : [];
   return {
-    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events, ...runs.events, ...missed.events, ...foremen.events, ...disk.events],
-    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen, runs: runs.seen, missedArrivals: missed.seen, foremen: foremen.seen, disk: disk.seen },
+    events: [...jobEvents, ...joins.events, ...setup.events, ...events, ...pushes.events, ...refusals.events, ...runs.events, ...missed.events, ...foremen.events, ...disk.events, ...scopes.events, ...tests.events],
+    seen: { ...(jobs ? { jobs: jobs.map((job) => job.key) } : {}), sessions: now.sessions, requests: now.reviewRequests.requests.map((r) => r.key), tickets: ticketsBefore(now.tickets), checks: checks.seen, setupRequests: setup.seen, joinRequests: joins.seen, pushFailures: pushes.seen, archiveRefusals: refusals.seen, runs: runs.seen, missedArrivals: missed.seen, foremen: foremen.seen, disk: disk.seen, scopeProblems: scopes.seen, channelTests: tests.seen },
   };
 }
 
@@ -517,11 +574,21 @@ export const REVIEW_TARGET = 'review:';
 export const TICKET_TARGET = 'ticket:';
 export const SETUP_REQUEST_TARGET = 'setup-request:';
 export const JOIN_REQUEST_TARGET = 'join-request:';
-export const targetOf = (event: Pick<NotifyEvent, 'sessionId' | 'requestKey' | 'ticketKey' | 'setupRequestId' | 'joinRequestId'>): string =>
-  event.joinRequestId ? `${JOIN_REQUEST_TARGET}${event.joinRequestId}` : event.setupRequestId ? `${SETUP_REQUEST_TARGET}${event.setupRequestId}` : event.requestKey ? `${REVIEW_TARGET}${event.requestKey}` : event.ticketKey ? `${TICKET_TARGET}${event.ticketKey}` : event.sessionId;
-/** What a target names: `{ joinRequestId }`, `{ setupRequestId }`, `{ requestKey }`, `{ ticketKey }`, `{ sessionId }`, or null for none (a test banner). */
-export function parseTarget(target: string): { joinRequestId: string } | { setupRequestId: string } | { requestKey: string } | { ticketKey: string } | { sessionId: string } | null {
+/** `scope:<orchestrator id>|<part id>`: the session's Scope of Work. */
+export const SCOPE_TARGET = 'scope:';
+/** `run:<workflow id>|<run id>`: a run's page, for workflow news with no lead. */
+export const RUN_TARGET = 'run:';
+export const targetOf = (event: Pick<NotifyEvent, 'sessionId' | 'requestKey' | 'ticketKey' | 'setupRequestId' | 'joinRequestId' | 'scopePartId' | 'runId' | 'workflowId'>): string =>
+  event.joinRequestId ? `${JOIN_REQUEST_TARGET}${event.joinRequestId}` : event.setupRequestId ? `${SETUP_REQUEST_TARGET}${event.setupRequestId}` : event.requestKey ? `${REVIEW_TARGET}${event.requestKey}` : event.ticketKey ? `${TICKET_TARGET}${event.ticketKey}`
+    : event.scopePartId && event.sessionId ? `${SCOPE_TARGET}${event.sessionId}|${event.scopePartId}`
+    : !event.sessionId && event.runId ? `${RUN_TARGET}${event.workflowId ?? ''}|${event.runId}` : event.sessionId;
+export type NotifyTarget = { joinRequestId: string } | { setupRequestId: string } | { requestKey: string } | { ticketKey: string } | { scopeOf: string; partId: string } | { runId: string; workflowId: string | null } | { sessionId: string };
+/** What a target names: `{ joinRequestId }`, `{ setupRequestId }`, `{ requestKey }`, `{ ticketKey }`, `{ scopeOf, partId }`, `{ runId, workflowId }`, `{ sessionId }`, or null for none (a test banner). */
+export function parseTarget(target: string): NotifyTarget | null {
   if (!target) return null;
+  const pair = (rest: string): [string, string] => { const at = rest.indexOf('|'); return at < 0 ? [rest, ''] : [rest.slice(0, at), rest.slice(at + 1)]; };
+  if (target.startsWith(SCOPE_TARGET)) { const [scopeOf, partId] = pair(target.slice(SCOPE_TARGET.length)); return { scopeOf, partId }; }
+  if (target.startsWith(RUN_TARGET)) { const [workflowId, runId] = pair(target.slice(RUN_TARGET.length)); return { runId, workflowId: workflowId || null }; }
   if (target.startsWith(JOIN_REQUEST_TARGET)) return { joinRequestId: target.slice(JOIN_REQUEST_TARGET.length) };
   if (target.startsWith(SETUP_REQUEST_TARGET)) return { setupRequestId: target.slice(SETUP_REQUEST_TARGET.length) };
   if (target.startsWith(REVIEW_TARGET)) return { requestKey: target.slice(REVIEW_TARGET.length) };

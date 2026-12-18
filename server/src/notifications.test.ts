@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { notificationsRoute } from './notifications/api.ts';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
 import { archiveRefusedBody, archiveRefusedTitle } from './shared/archive-refusal.ts';
+import { cannotStartText, scopeProblemNotices } from './shared/scope-of-work.ts';
 import { deskOnlyEvent, NOTHING_SEEN, notificationsOf, silentReason, tellsSomehow, bannerProblem, DEFAULT_NOTIFY, NOTIFY_KIND_LABEL, notifies, notifyEvents, notifyProblem, parseTarget, reviewNotifyEvents, sanitizeNotify, targetOf, ticketNotifyEvents, ticketsBefore, type Looking } from './shared/notifications.ts';
 
 type S = Parameters<typeof notifyEvents>[1][number];
@@ -73,7 +74,7 @@ describe('what the user is told about', () => {
   });
 
   it('only the events switched on', () => {
-    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } };
+    const prefs = { ...DEFAULT_NOTIFY, events: { 'needs-you': true, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false, workflow: false } };
     const before = [session('a', 'running'), session('b', 'running')];
     expect(told(before, [session('a', 'done'), session('b', 'attention', 'Needs you · ?')], { prefs }).map(([kind]) => kind)).toEqual(['needs-you']);
   });
@@ -86,11 +87,11 @@ describe('what the user is told about', () => {
 
 describe('the settings', () => {
   it('are on for all three with no sound until changed, and say when nothing is on', () => {
-    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } });
+    expect(DEFAULT_NOTIFY).toEqual({ enabled: true, banner: true, sound: 'none', events: { 'needs-you': true, failed: true, done: true, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true, workflow: true } });
     expect(notifies(DEFAULT_NOTIFY)).toBe(true);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false })).toBe(false);
     expect(notifies({ ...DEFAULT_NOTIFY, banner: false, sound: 'ping' })).toBe(true);
-    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } })).toBe(false);
+    expect(notifies({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false, workflow: false } })).toBe(false);
   });
 
   it('refuse what they cannot use, with the reason, and read back anything unreadable as the default', () => {
@@ -98,7 +99,7 @@ describe('the settings', () => {
     expect(notifyProblem({ ...DEFAULT_NOTIFY, sound: 'gong' })).toBe('sound must be one of: none, chime, ping, pop.');
     expect(notifyProblem({ banner: 'yes', sound: 'none', events: {} })).toBe('banner must be true or false.');
     expect(notifyProblem({ banner: true, sound: 'none', events: { done: true } })).toMatch(/events must say true or false/);
-    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true } });
+    expect(sanitizeNotify({ banner: false, sound: 'gong', events: { done: false } })).toEqual({ enabled: true, banner: false, sound: 'none', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true, disk: true, workflow: true } });
   });
 
   it('stores the cleanup threshold and opt-out independently, including concurrent changes', async () => {
@@ -118,7 +119,7 @@ describe('the settings', () => {
     expect(await route('PUT', { banner: true })).toMatchObject({ status: 400 });
     const quiet = { banner: false, sound: 'chime', events: { 'needs-you': true, failed: true, done: false, 'review-request': true, ticket: true, 'pull-request': true, job: true } };
     // A client from before the low-disk kind leaves it out: it reads as on.
-    const stored = { enabled: true, ...quiet, events: { ...quiet.events, disk: true } };
+    const stored = { enabled: true, ...quiet, events: { ...quiet.events, disk: true, workflow: true } };
     expect(await route('PUT', quiet)).toEqual({ status: 200, body: { prefs: stored } });
     expect(await store.prefs()).toEqual(stored);
     expect(await notificationsRoute(['api', 'other'], 'GET', async () => ({}), store)).toBeNull();
@@ -197,7 +198,7 @@ describe('told, or never told (0.0.23)', () => {
     expect(tellsSomehow({ banner: false, sound: 'ping' })).toBe(true);
     expect(tellsSomehow({ banner: false, sound: 'none' })).toBe(false);
     expect(silentReason({ ...DEFAULT_NOTIFY, banner: false })).toMatch(/Turn on desktop notifications/);
-    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false } })).toMatch(/Choose an event/);
+    expect(silentReason({ ...DEFAULT_NOTIFY, events: { 'needs-you': false, failed: false, done: false, 'review-request': false, ticket: false, 'pull-request': false, job: false, disk: false, workflow: false } })).toMatch(/Choose an event/);
     expect(silentReason(DEFAULT_NOTIFY)).toBeNull();
     // Turned off on purpose is not a mistake to point out.
     expect(silentReason({ ...off, banner: false })).toBeNull();
@@ -232,7 +233,7 @@ describe('a ticket newly assigned', () => {
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { on: false }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')], { unread: [] }), DEFAULT_NOTIFY)).toEqual([]);
     expect(ticketNotifyEvents(before, view([t('A-1')]), DEFAULT_NOTIFY)).toEqual([]); // a dismissed ticket is not listed
-    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false, job: false, disk: false } })).toEqual([]);
+    expect(ticketNotifyEvents(before, view([t('A-1'), t('A-2')]), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, ticket: false, 'pull-request': false, job: false, disk: false, workflow: false } })).toEqual([]);
   });
 
   it('is on by default, and settings from before it keep it on', () => {
@@ -273,13 +274,54 @@ describe('one rule for the window and for push (Kestrel Connect phase 6)', () =>
     const first = look(NOTHING_SEEN, wf('running', 'build', 0));
     expect(first.events).toEqual([]);
     const waiting = look(first.seen, wf('waiting', 'ship', 3));
-    expect(waiting.events).toEqual([{ kind: 'needs-you', sessionId: 'lead', title: 'Fix it', body: 'Waiting at "ship" for your answer.' }]);
+    expect(waiting.events).toEqual([{ kind: 'needs-you', sessionId: 'lead', title: 'Fix it', body: 'Waiting at "ship" for your answer.', runId: 'w1' }]);
     expect(look(waiting.seen, wf('waiting', 'ship', 3)).events).toEqual([]);
     expect(look(waiting.seen, wf('stopped', 'qa', 5, 'It reached its limit of 4 stages.')).events.map((e) => [e.kind, e.body])).toEqual([['failed', 'Stopped: It reached its limit of 4 stages.']]);
     expect(look(waiting.seen, wf('ended', null, 6)).events.map((e) => e.kind)).toEqual(['done']);
     // The setting for that kind is off, or its lead is in front of a focused window: nothing.
     expect(look(waiting.seen, wf('ended', null, 6), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, done: false } }).events).toEqual([]);
     expect(look(waiting.seen, wf('ended', null, 6), DEFAULT_NOTIFY, { focused: true, openSessionId: 'lead' }).events).toEqual([]);
+  });
+
+  it('tells what a notify stage said in Kestrel once, even in front, under its own switch, and never the waiting of a step that is only working', () => {
+    const base = { id: 'w1', state: 'running' as const, at: 'tell', reason: null, lead: 'lead', history: [], workflow: { name: 'Fix it' } };
+    const told = (n: number) => ({ ...base, told: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, stage: 'tell', text: `Said ${i}.`, at: i })) });
+    const look = (seen: typeof NOTHING_SEEN, w: object, prefs = DEFAULT_NOTIFY, looking = AWAY) => notificationsOf(seen, { ...now([], [], []), runs: [w as never] }, prefs, looking);
+    const first = look(NOTHING_SEEN, told(0));
+    const one = look(first.seen, told(1), DEFAULT_NOTIFY, { focused: true, openSessionId: 'lead' });
+    expect(one.events).toEqual([{ kind: 'workflow', sessionId: 'lead', title: 'Fix it', body: 'Said 0.', runId: 'w1' }]);
+    expect(look(one.seen, told(1)).events).toEqual([]);
+    expect(look(one.seen, told(2), { ...DEFAULT_NOTIFY, events: { ...DEFAULT_NOTIFY.events, workflow: false } }).events).toEqual([]);
+    expect(look(first.seen, { ...base, state: 'waiting', wait: { line: 'Waits until 09:00.', tone: 'working' } }).events).toEqual([]);
+  });
+
+  it('names the run and its workflow on workflow news, so a push with no lead still opens its run (2026-12-17)', () => {
+    const base = { id: 'w7', state: 'running' as const, at: 'tell', reason: null, lead: null, history: [], workflow: { id: 'wf1', name: 'Fix it' } };
+    const told = (n: number) => ({ ...base, told: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, stage: 'tell', text: `Said ${i}.`, at: i })) });
+    const look = (seen: typeof NOTHING_SEEN, w: object) => notificationsOf(seen, { ...now([], [], []), runs: [w as never] }, DEFAULT_NOTIFY, AWAY);
+    const first = look(NOTHING_SEEN, told(0));
+    const one = look(first.seen, told(1));
+    expect(one.events).toEqual([{ kind: 'workflow', sessionId: '', title: 'Fix it', body: 'Said 0.', runId: 'w7', workflowId: 'wf1' }]);
+    // With no lead the window's click opens the run's page; with a lead, the lead.
+    expect(targetOf(one.events[0]!)).toBe('run:wf1|w7');
+    expect(parseTarget(targetOf(one.events[0]!))).toEqual({ runId: 'w7', workflowId: 'wf1' });
+    expect(parseTarget(targetOf({ ...one.events[0]!, sessionId: 'lead' }))).toEqual({ sessionId: 'lead' });
+    const stopped = look(one.seen, { ...told(1), state: 'stopped', reason: 'No.' });
+    expect(stopped.events).toMatchObject([{ kind: 'failed', runId: 'w7', workflowId: 'wf1' }]);
+  });
+
+  it('gives a queued part that cannot start a typed target, the orchestrator\'s scope and the part, in the same words (2026-12-17)', () => {
+    const notice = { key: 'orch|p1|5', sessionId: 'orch', partId: 'p1', title: 'Orchestrator', body: cannotStartText('Build it', 'No room.') };
+    const look = (seen: typeof NOTHING_SEEN, list: (typeof notice)[]) => notificationsOf(seen, { ...now([], [], []), scopeProblems: list }, DEFAULT_NOTIFY, AWAY);
+    const first = look(NOTHING_SEEN, []);
+    const told = look(first.seen, [notice]);
+    expect(told.events).toEqual([{ kind: 'failed', sessionId: 'orch', scopePartId: 'p1', title: 'Orchestrator', body: 'The queued part "Build it" cannot start: No room.' }]);
+    // The window's click opens the orchestrator with its Scope of Work, without reading the words.
+    expect(targetOf(told.events[0]!)).toBe('scope:orch|p1');
+    expect(parseTarget(targetOf(told.events[0]!))).toEqual({ scopeOf: 'orch', partId: 'p1' });
+    // The notices themselves carry the part's id (shared/scope-of-work.ts).
+    const view = { scopes: [{ sessionId: 'orch', queued: [{ id: 'p1', title: 'Build it', role: 'build', brief: '', project: 'Shop', at: 1 }], problems: { p1: { reason: 'No room.', at: 5 } }, outOfScope: [], roles: {} }] };
+    expect(scopeProblemNotices(view as never, () => 'Orchestrator')).toEqual([notice]);
   });
 
   it('tells once, with the factory\'s name and why, of what arrived and nobody took', () => {

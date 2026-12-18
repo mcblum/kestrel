@@ -22,6 +22,7 @@ import { StagePage } from './StagePage.tsx';
 import { rememberChoice, useRemembered } from './remembered.ts';
 import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
 import { WorkflowRuns } from './WorkflowRuns.tsx';
+import { WorkflowResultsTab } from './ResultsTab.tsx';
 import { runReference } from './runWords.ts';
 import { linkTo } from './links.ts';
 import { focusWorkflowProblem, useWorkflowDraft } from './useWorkflowDraft.ts';
@@ -65,7 +66,9 @@ function scopeLine(f: WorkflowSummary, scopes: ReturnType<typeof useScopes>, fac
   return `${f.builtIn ? 'Built-in workflow' : 'Workflow definition'} · ${project}`;
 }
 
-const WORKFLOW_TABS = [{ key: 'runs', label: 'Runs' }, { key: 'flow', label: 'Stage flow' }, { key: 'definition', label: 'Definition & versions' }] as const;
+const WORKFLOW_TABS = [{ key: 'runs', label: 'Runs' }, { key: 'results', label: 'Results' }, { key: 'flow', label: 'Stage flow' }, { key: 'definition', label: 'Definition & versions' }] as const;
+/** The built-in pull request workflow has no Results: its runs are kept by its card, not stage by stage. */
+const tabsOf = (builtIn: boolean | undefined) => WORKFLOW_TABS.filter((t) => !builtIn || t.key !== 'results');
 const isWorkflowTab = (v: string): boolean => WORKFLOW_TABS.some((t) => t.key === v);
 /** The tab a workflow's page opens on: the one last chosen there, Runs until then. */
 const tabKey = (workflow: string) => `workflow.${workflow}.tab`;
@@ -98,12 +101,12 @@ function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary
       <ControlledOn machines={elsewhere} />
     </div>
     <PageHeader title={workflow.def.name} actions={(change || start) && <>{change}{start}</>}
-      views={<div className="local-tabs" role="tablist" aria-label="Workflow sections">{WORKFLOW_TABS.map((t) =>
+      views={<div className="local-tabs" role="tablist" aria-label="Workflow sections">{tabsOf(workflow.builtIn).map((t) =>
         <PageHeaderTab key={t.key} role="tab" aria-selected={tab === t.key} label={t.label} selected={tab === t.key} onClick={() => setTab(t.key)} />)}</div>} />
   </>;
   return <Floor className="workflow-page" factory={owner} section="workflows" crumb={workflow.def.name} title={workflow.def.name} header={header}>
     {workflow.def.quiet && <p className="note">Successful runs finish quietly.</p>}
-    {tab === 'runs' ? <WorkflowRuns workflowId={workflow.id} /> : <>
+    {tab === 'runs' ? <WorkflowRuns workflowId={workflow.id} /> : tab === 'results' && !workflow.builtIn ? <WorkflowResultsTab workflowId={workflow.id} /> : <>
       {workflow.builtIn && <p className="note">{BUILT_IN_REFUSAL}</p>}
       <span className="draft-anchor" ref={draft.anchor} />
       {draft.error && !localProblem && <p className="wf-error" role="alert" tabIndex={-1}>{draft.error.problem}</p>}

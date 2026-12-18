@@ -64,6 +64,7 @@ const commands: HostCommands = {
   createCommand: (branch) => ['echo', [`https://example.test/acme/knowledge/pull/${branch}`]],
   createdUrl: (stdout) => stdout.trim(),
   commentCommand: () => ['true', []],
+  labelCommand: () => ['true', []],
   failureReason: (error) => (error instanceof Error ? error.message : String(error)),
 };
 

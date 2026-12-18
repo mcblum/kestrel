@@ -1,9 +1,11 @@
 import { noteRefusal, type RunNoteRequest } from './shared/notes.ts';
+import { withScopeReceipt } from './scope-of-work/receipts.ts';
 import { runIsMine } from './shared/account-runs.ts';
 import { textHasKey } from './shared/setup-record.ts';
 import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from './shared/account-factories.ts';
 import { storeOperation, type StoreOperation } from './shared/factory-store-operations.ts';
 import { Runner } from './background/runner.ts';
+import { ScopeQueue } from './scope-of-work/queue.ts';
 import { JOB_CARD } from './shared/suggestions.ts';
 import { jobCard } from './jobs/tool-cards.ts';
 import type { JobsScheduler } from './jobs/scheduler.ts';
@@ -42,6 +44,10 @@ import { sameTag } from './shared/tags.ts';
 import { commentOnPR } from './pull-requests/create.ts';
 import { hostTerms } from './shared/host-terms.ts';
 import { reviewRequestKey } from './shared/review-requests.ts';
+import { channelSecretOf } from './shared/notify-channels.ts';
+import { ChannelsService } from './notify-channels/service.ts';
+import { workflowsOf } from './shared/account-workflows.ts';
+import { fetchTransport } from './workflows/notify-send.ts';
 import type { RequestHome } from './review-requests/convert.ts';
 import { githubCommands } from './pull-requests/github.ts';
 import { gitlabCommands } from './pull-requests/gitlab.ts';
@@ -86,6 +92,8 @@ import { cardKind } from './workflows/card-kind.ts';
 import { foremanKind } from './factories/foreman-kind.ts';
 import { kestrelWorkflowHost } from './workflows/kestrel-host.ts';
 import { WorkflowRunner } from './workflows/runner.ts';
+import { StepActions, ticketCardStand } from './workflows/step-actions.ts';
+import { stepDeps } from './workflows/step-host.ts';
 import { Foreman } from './factories/foreman.ts';
 import { FactoryRequests } from './factories/requests.ts';
 import { otherFactoryNudge, requestToolAnswer } from './shared/factory-requests.ts';
@@ -130,6 +138,7 @@ import { CliProbeDeferred, AgentInfo, type AgentAvailability, type ContextShown,
 import type { AgentSignIn } from './agents/sign-in.ts';
 import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
 import { BackgroundWork } from './runtime/background.ts';
+import { unmergedCommits } from './own-worktree/merge.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
 import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles } from './git.ts';
@@ -274,6 +283,8 @@ export class SessionRuntime implements McpSessions {
   private readonly sideEffects = new Set<Promise<unknown>>();
   private readonly listeners = new Set<(sessionId: string, patch: LivePatch) => void>();
   readonly delegation: Delegation;
+  /** Starts the queued parts of every Scope of Work whose orchestrator runs here (scope-of-work/queue.ts). */
+  readonly scopeQueue: ScopeQueue;
   followupRuns?: import('./followups/runs.ts').FollowupRuns;
   /** The followups (start-server.ts), for `followup_read` and `followup_check`. */
   followups?: import('./followups/service.ts').FollowupsService;
@@ -397,6 +408,8 @@ export class SessionRuntime implements McpSessions {
   readonly whoDoesWhat: WhoDoesWhatPrefs;
   /** The account's agents and the roles the user added (agent-book/service.ts over the workspace's book). */
   readonly agentBook: AgentsService;
+  /** The account's notification channels, for Settings → Notifications (notify-channels/service.ts). */
+  readonly channels: ChannelsService;
   /** Which projects have each agent's notes file (agent-book/notes.ts). */
   readonly agentNotes: AgentNotes;
   /** Settings → Workflow → Keep awake: holds the Mac awake while any session is working (keep-awake/hold.ts). */
@@ -568,6 +581,16 @@ export class SessionRuntime implements McpSessions {
       here: () => this.elsewhere?.here()?.name ?? 'another computer',
     });
     this.delegation = new Delegation(this, workspace, dataDir);
+    // Queued parts of a Scope of Work start themselves, in order, when what they wait for clears (scope-of-work/queue.ts).
+    this.scopeQueue = new ScopeQueue({
+      book: workspace.scopes,
+      isHere: async (id) => { const s = (await workspace.state()).sessions.find((x) => x.id === id); return !!s && !s.runsOn && !s.aside; },
+      start: (id, part) => this.delegation.startQueued(id, part),
+      designHold: async (id) => (await this.designs.buildHold(id))?.title ?? null,
+      tell: (id, text) => this.delegation.deliver(id, text),
+      registry: workspace.background,
+    });
+    workspace.onChange(() => this.scopeQueue.soon());
     this.display = new Display(
       {
         directoryOf: (id) => this.directoryOf(id),
@@ -651,6 +674,9 @@ export class SessionRuntime implements McpSessions {
           moveTo: (key, category) => this.tickets.moveTo(key, category),
           moveBack: (key, to) => this.tickets.moveBack(key, to),
           comment: (key, body) => this.tickets.comment(key, body),
+          create: (tracker, ticket) => this.tickets.create(tracker, ticket),
+          stepAnswered: () => this.workflowRunner?.nudgeActions(),
+          stepStand: async ({ run, stage, attempt }) => ticketCardStand(await workspace.runs.get(run), stage, attempt),
         }),
         knowledgeKind({
           check: async (id, draft) => {
@@ -835,6 +861,18 @@ export class SessionRuntime implements McpSessions {
     this.stopMergeCleanup = workspace.onMerged((id, merged) => void this.cleanUpAfterMerge(id, merged).catch(error => console.error('[kestrel] merge cleanup failed', error)));
     this.whoDoesWhat = new WhoDoesWhatPrefs({ book: workspace.whoDoesWhat, refs: { jobs: workspace.jobs, agents: workspace.agents }, registry: workspace.background });
     this.agentBook = new AgentsService(workspace.agents, undefined, workspace.agentParts);
+    // The account's channels (shared/notify-channels.ts): fields of the agents' book, whether or not Factories is on.
+    this.channels = new ChannelsService({
+      channels: async () => (await this.agentBook.view()).channels,
+      setChannel: (name, channel) => this.agentBook.setChannel(name, channel, { owns: true }),
+      workflows: async () => workflowsOf(await workspace.workflows.book()),
+      onChange: (listener) => {
+        workspace.agents.onChange(listener);
+        workspace.workflows.onChange(listener);
+      },
+      vault: () => this.vault,
+      transport: fetchTransport,
+    });
     this.workflows = new WorkflowsService(workspace.workflows, workspace.runs, async () => {
       const view = await this.agentBook.view();
       return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })) };
@@ -863,6 +901,18 @@ export class SessionRuntime implements McpSessions {
     this.agentNotes.kick();
     this.workflowRunner = new WorkflowRunner(this.workflows, kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir), workspace.background);
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
+    // The pre-made steps (notify, the ticket steps, request notes, wait, store): workflows/step-actions.ts.
+    this.workflowRunner.useActions(new StepActions(stepDeps({
+      ws: workspace,
+      channels: async () => (await this.agentBook.view()).channels,
+      secret: async (channel, project) => {
+        const credentials = await this.vault?.credentials(project);
+        return credentials ? channelSecretOf(credentials, channel) : undefined;
+      },
+      raiseForStep: (home, about, args) => this.suggestions.raiseForStep(home, about, args),
+      cardsIn: (home) => this.suggestions.cardsIn(home),
+      openRequest: (sessionId) => this.openRequestOf(sessionId),
+    })));
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));
     this.workflows.cardLibrary = (factory) => this.factories.cardLibrary(factory);
@@ -1857,6 +1907,7 @@ export class SessionRuntime implements McpSessions {
         unpushed: where ? await unpushedCommits(where.checkout, where.branch) : Number.NaN,
         guestWriting: all.some((g) => g.hostId === s.id && busy(g)),
         reviewOpen: Boolean(review && review.status !== 'done'),
+        ...(s.ownWorktree ? { unmerged: where ? await unmergedCommits(where.checkout, where.branch, all.find((x) => x.id === s.ownWorktree!.intoId)?.branch ?? null) : Number.NaN } : {}),
       });
     }
     return out;
@@ -1881,6 +1932,8 @@ export class SessionRuntime implements McpSessions {
     if (!(uncommitted === 0)) return 'it has files that are not committed.';
     const unpushed = await unpushedCommits(where.checkout, where.branch);
     if (!(unpushed === 0)) return 'it has commits that are not pushed.';
+    const own = all.find((s) => s.id === sessionId)?.ownWorktree;
+    if (own && !((await unmergedCommits(where.checkout, where.branch, all.find((s) => s.id === own.intoId)?.branch ?? null)) === 0)) return 'it has commits that were never merged back.';
     return null;
   }
 
@@ -2343,6 +2396,18 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** The folder a session works in: the worktree it works in (its host's for a guest), its plain directory, or the shared scratch folder. */
+  /** The session's open (or draft) pull request and its checkout, from the PR store; null when none is open. */
+  async openRequestOf(sessionId: string): Promise<{ cwd: string; number: number; host: 'github' | 'gitlab' } | null> {
+    const store = this.requestStore;
+    const cwd = await this.directoryOf(sessionId);
+    if (!store || !cwd) return null;
+    const lookup = await store.current(sessionId).catch(() => store.peek(sessionId));
+    const pr = lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.state === 'open' || p.state === 'draft') : undefined;
+    if (!pr) return null;
+    const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
+    return provider.kind === 'none' ? null : { cwd, number: pr.number, host: provider.kind };
+  }
+
   async directoryOf(sessionId: string): Promise<string | null> {
     return sessionDirectory(await this.workspace.state(), sessionId, join(this.dataDir, 'scratch'));
   }
@@ -2811,6 +2876,22 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Put a widget, file, next-step or suggestion card into a session's conversation. */
+  /** Runs one change of a Scope of Work and shows what it changed of the plan as a card in the orchestrator's conversation (scope-of-work/receipts.ts). */
+  scopeReceipt<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+    return withScopeReceipt({
+      scopes: this.workspace.scopes,
+      show: async (id, cardId, receipt) => {
+        // An orchestrator not opened this run (a phone's or the window's change after a restart) is loaded first.
+        const session = this.records.has(id) ? null : (await this.workspace.state()).sessions.find((s) => s.id === id);
+        if (session) await this.recordFor(session);
+        if (!this.records.has(id)) return false;
+        this.showCard(id, { type: 'card', id: cardId, scope: receipt });
+        return true;
+      },
+      now: () => this.now(),
+    }, sessionId, work);
+  }
+
   showCard(sessionId: string, card: Extract<TranscriptAction, { type: 'card' }>): void {
     const rec = this.records.get(sessionId);
     if (!rec) return;
@@ -3445,7 +3526,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('./shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
-    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion);
+  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('./shared/turn-reports.ts').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion, start);
   }
 }

@@ -1,3 +1,4 @@
+import { channelsRoute } from './notify-channels/routes.ts';
 import { attachJobs, jobsRoute } from './jobs/routes.ts';
 import { agentsRoute, attachAgents } from './agent-book/routes.ts';
 import { FACTORIES_OFF } from './shared/factories-switch.ts';
@@ -5,6 +6,7 @@ import { FACTORIES_OFF } from './shared/factories-switch.ts';
 /** The first part of every Factories route under /api, refused while the switch is off. */
 const FACTORIES_ROUTES: ReadonlySet<string> = new Set(['workflows', 'runs', 'workflow-inputs', 'factories', 'factory-defaults', 'factory-drafts']);
 import { attachWorkflows, isRunAnswer, workflowsRoute } from './workflows/routes.ts';
+import { resultsRoute } from './workflows/results-routes.ts';
 import { attachFactories, factoriesRoute, factoryDraftsRoute } from './factories/routes.ts';
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
 import { canonicalHost } from './shared/host-terms.ts';
@@ -21,6 +23,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
+import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from './model.ts';
 import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
 import { notChangedHereRefusal, notHereRefusal } from './shared/account-projects.ts';
@@ -124,6 +127,7 @@ import { defaultFactoryOf } from './shared/account-factories.ts';
 import { kindWrites, partOf } from './shared/roles.ts';
 import { matchingPreset } from './shared/who-does-what.ts';
 import type { SessionRuntime } from './runtime.ts';
+import { failureMarks, RUNS_SEEN_MAX } from './shared/run-failures.ts';
 import { Refused, type Workspace } from './workspace.ts';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
@@ -682,9 +686,22 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
     const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;
     if (jobs) return send(req, res, jobs.status, jobs.body);
+    // Results of a workflow or an agent (workflows/results-routes.ts), behind the Factories switch.
+    const results = runtime ? await resultsRoute(parts, method, url.searchParams, {
+      factoriesOn: () => runtime.agentBook.switch.on,
+      workflow: (id) => runtime.workflows.workflow(id),
+      runs: () => runtime.workflows.runs.list(),
+      agents: () => runtime.agentBook.view(),
+      parts: () => workspace.agentParts.list(),
+      factories: async () => (await runtime.factories.homes()).factories,
+    }) : null;
+    if (results) return send(req, res, results.status, results.body);
     // The account's agents and the roles the user added (agent-book/routes.ts).
     const agents = runtime ? await agentsRoute(parts, method, () => readJson(req), runtime.agentBook, () => runtime.agentScopes(), () => runtime.factoriesSwitchOffRefusal()) : null;
     if (agents) return send(req, res, agents.status, agents.body);
+    // The account's notification channels (notify-channels/routes.ts): not behind the Factories switch.
+    const channels = runtime ? await channelsRoute(parts, method, () => readJson(req), runtime.channels) : null;
+    if (channels) return send(req, res, channels.status, channels.body);
     // Factories behind its switch (shared/factories-switch.ts): while it is off every route of theirs is refused with where
     // to turn it on (the agents' book's own routes say so themselves, as its view and the switch answer).
     if (runtime && !runtime.agentBook.switch.on && FACTORIES_ROUTES.has(parts[1] ?? '')) return send(req, res, 409, { error: FACTORIES_OFF });
@@ -722,6 +739,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (drafts) return send(req, res, drafts.status, drafts.body);
     const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
+    // The Scopes of Work (scope-of-work/routes.ts).
+    const scopes = await scopesRoute(parts, method, () => readJson(req), workspace.scopes, runtime ? (id, work) => runtime.scopeReceipt(id, work) : undefined);
+    if (scopes) return send(req, res, scopes.status, scopes.body);
     // Variables, .env files and files copied into new worktrees (project-env/api.ts).
     const projectEnv = runtime ? await projectEnvRoute(parts, method, () => readJson(req), workspace, runtime.projectEnv) : null;
     if (projectEnv) return send(req, res, projectEnv.status, projectEnv.body);
@@ -1167,6 +1187,24 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           await workspace.markWorkflowSeen(sessionId, ref, revision);
           return send(req, res, 200, { seen: await workspace.seen.view() });
         }
+        if (body.scope !== undefined) {
+          const scope = body.scope as Record<string, unknown> | null;
+          const sessionId = scope && typeof scope === 'object' ? scope.sessionId : undefined;
+          const changedAt = scope && typeof scope === 'object' ? scope.changedAt : undefined;
+          if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 180 || typeof changedAt !== 'number' || !Number.isSafeInteger(changedAt) || changedAt < 1) {
+            return send(req, res, 400, { error: 'Give the Scope of Work\'s session id and the change it showed (changedAt).' });
+          }
+          await workspace.markScopeSeen(sessionId, changedAt);
+          return send(req, res, 200, { seen: await workspace.seen.view() });
+        }
+        // Failed runs looked at (the Factories row's red count, shared/run-failures.ts): each acknowledged up to when it failed.
+        if (body.runs !== undefined) {
+          const runIds = Array.isArray(body.runs) && body.runs.length <= RUNS_SEEN_MAX && body.runs.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.runs as string[]) : null;
+          if (!runIds) return send(req, res, 400, { error: `Give runs, a list of at most ${RUNS_SEEN_MAX} run ids.` });
+          if (!runtime) return send(req, res, 409, { error: 'Runs are not available here.' });
+          for (const mark of failureMarks((await runtime.workflows.view()).runs, runIds)) await workspace.seen.markWorkflow(mark.ref, mark.revision);
+          return send(req, res, 200, { seen: await workspace.seen.view() });
+        }
         const ids = Array.isArray(body.sessionIds) && body.sessionIds.length <= 500 && body.sessionIds.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.sessionIds as string[]) : null;
         if (!ids || (body.unread !== undefined && typeof body.unread !== 'boolean')) return send(req, res, 400, { error: 'Give sessionIds, a list of at most 500 session ids, and unread: true to mark them unread.' });
         const seen = body.unread === true ? await workspace.seen.markUnread(ids) : await workspace.seen.mark(ids);
@@ -1362,6 +1400,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   const unsubscribeWorkflows = runtime ? attachWorkflows(sockets, runtime.workflows) : null;
   const unsubscribeFactories = runtime ? attachFactories(sockets, runtime.factories) : null;
   const unsubscribeFollowups = options.followups ? attachFollowups(sockets, options.followups) : null;
+  const unsubscribeScopes = attachScopes(sockets, workspace.scopes);
 
   // Each agent account's plan usage, whole, whenever what a window draws changed (plan-usage.ts): never per token.
   const unsubscribePlanUsage = runtime?.planUsage.onChange((usage) => {
@@ -1553,6 +1592,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeWhatsNew?.();
         unsubscribeBearings?.();
         unsubscribeFollowups?.();
+        unsubscribeScopes();
         unsubscribeJobs?.();
         unsubscribeAgents?.();
         unsubscribeWorkflows?.();

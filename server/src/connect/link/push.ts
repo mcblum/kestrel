@@ -1,3 +1,4 @@
+import { scopeProblemNotices } from '../../shared/scope-of-work.ts';
 import { isBuiltInWorkflow } from '../../shared/pr-workflow-definition.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 // Push notifications, the desk's side (design doc kestrel-connect.md, sections 9 and 10; the contract is
@@ -61,6 +62,11 @@ export interface PushPayload {
   requestKey: string | null;
   ticketKey: string | null;
   card: PushCard | null;
+  /** Present when the push is about the Scope of Work of `sessionId` (the orchestrator): the queued part that cannot start. */
+  scopePartId?: string;
+  /** Present on workflow news (kinds `workflow`, and a run's `needs-you`, `failed`, `done`): the run, and its workflow when known. */
+  runId?: string;
+  workflowId?: string;
 }
 
 /** What of the server this reads, so a test can stand in for it. */
@@ -109,6 +115,10 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
         ...(runtime.nodePush ? { pushFailures: runtime.nodePush.failures().filter((failure) => shared.has(failure.sessionId)) } : {}),
         // This computer's low disk (worker-nodes.md 17.4).
         ...(state.disk ? { disk: [state.disk] } : {}),
+        // The queued parts that cannot start, of this computer's own orchestrators: another computer's are that computer's to push.
+        scopeProblems: scopeProblemNotices(await workspace.scopes.view(), (id) => (shared.has(id) ? sessions.find((s) => s.id === id)?.title ?? null : null)),
+        // Send tests of Kestrel's own channel made on this computer (notify-channels/service.ts).
+        channelTests: runtime.channels?.tests() ?? [],
       };
     },
     async card(sessionId) {
@@ -116,7 +126,7 @@ export function pushSource(workspace: Workspace, runtime: SessionRuntime, review
       return plainCard(sessionId, messages);
     },
     onChange(listener) {
-      const offs = [workspace.onChange(listener), reviewRequests?.onChange(listener), tickets?.onChange(listener), pullRequests?.onChange(() => listener()), runtime.gitPrefs.onAttentionChange(() => listener()), runtime.nodePush?.onChange(listener), runtime.workflows.onChange(listener), runtime.factories.onChange(listener), runtime.agentBook.switch.onChange(() => listener())];
+      const offs = [workspace.onChange(listener), reviewRequests?.onChange(listener), tickets?.onChange(listener), pullRequests?.onChange(() => listener()), runtime.gitPrefs.onAttentionChange(() => listener()), runtime.nodePush?.onChange(listener), runtime.workflows.onChange(listener), runtime.factories.onChange(listener), runtime.agentBook.switch.onChange(() => listener()), workspace.scopes.onChange(listener), runtime.channels?.onChange(listener)];
       return () => offs.forEach((off) => off?.());
     },
   };
@@ -252,6 +262,9 @@ export class PushNotices {
       requestKey: event.requestKey ?? null,
       ticketKey: event.ticketKey ?? null,
       card: event.kind === 'needs-you' && event.sessionId ? await this.deps.source.card(event.sessionId) : null,
+      ...(event.scopePartId ? { scopePartId: event.scopePartId } : {}),
+      ...(event.runId ? { runId: event.runId } : {}),
+      ...(event.workflowId ? { workflowId: event.workflowId } : {}),
     };
     const body = sealRecord(key.adk, 'push', id, key.generation, payload);
     if (body.length > SEALED_MAX) return void console.error('[kestrel] a notification was too long to push and was not sent.');

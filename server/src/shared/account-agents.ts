@@ -28,6 +28,7 @@ import { isBuiltInRole, isRoleKind, presetRoleOf, ROLE_NAME_MAX, roleNamed, role
 import { MAX_FALLBACKS, type ModelPreset, type WhoDoesWhat } from './who-does-what.ts';
 import { MY_FACTORY_ID, NEST_ID, NEST_REFUSAL } from './factory-ids.ts';
 import { notesPathProblem } from './agent-notes.ts';
+import { isChannelKey, keepsChannel } from './notify-channels.ts';
 
 export const AGENTS_LIST = 'agents';
 /** The card `agent_propose` raises (agent-book/propose.ts): a new agent, or a new version of one's instructions. */
@@ -732,6 +733,7 @@ export function kept(book: Fields, _known?: ReadonlySet<string> | null, privacy?
     if (key.startsWith('r|')) return ID.test(key.slice(2)) && !isBuiltInRole(key.slice(2));
     if (key === ACCOUNT_LEARN) return isLearningMode(stamped[1]);
     if (key === ACCOUNT_TRY_FIRST || key === ACCOUNT_FACTORIES) return typeof stamped[1] === 'boolean';
+    if (isChannelKey(key)) return keepsChannel(stamped[1]);
     if (key.startsWith('aw|')) return stamped[1] === null || typeof stamped[1] === 'string';
     const id = agentIdOf(key);
     if (!id) return false;
@@ -756,6 +758,8 @@ export function travelling(book: Fields, privacy: AgentPrivacy): Fields {
   return boundFields(keepFields(kept(book), (key, [, value]) => {
     if (key.startsWith('r|')) return value === null || !holdsKey(JSON.stringify(value));
     if (ACCOUNT_KEYS.includes(key)) return true;
+    // A notify channel holds names only; its secret is in Vault (shared/notify-channels.ts).
+    if (isChannelKey(key)) return value === null || !holdsKey(JSON.stringify(value));
     const id = agentIdOf(key)!;
     if (key.startsWith('aw|')) return true;
     return !blocked.has(id) && typeof book[agentWithdrawalKey(id)]?.[1] !== 'string';

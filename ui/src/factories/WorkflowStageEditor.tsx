@@ -1,4 +1,4 @@
-import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/server/workflow';
+import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, retargetWay, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/server/workflow';
 import { actionLabel } from '@kestrel/server/request-actions';
 import { NEST_ID } from '@kestrel/server/factory-ids';
 import { inboundWays } from './workflowEdits.ts';
@@ -7,6 +7,8 @@ import { useAgents, useRoles } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { AnswerEditor, Check, ConditionEditor, Fields, Input, Pick, type Choice } from './WorkflowFields.tsx';
+import { StepFields } from './StepFields.tsx';
+import { stepSendsPrompt } from '@kestrel/server/workflow-steps';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { useVaultInventory } from '../data/vault.ts';
 import { StageSecrets } from './StageSecrets.tsx';
@@ -61,8 +63,11 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
     {'command' in does && <div><Input label="Shell command" path="does.command" multiline value={does.command} set={command => patch({ does: { command } })} />
       <p className="settings-help">{COMMAND_INPUT_HELP}</p></div>}
     {'command' in does && <CommandSecrets stage={stage} update={update} refusal={problem && isSecretsPath(field) ? { problem, path: field! } : undefined} />}
-    {'action' in does && <Pick label="Request action" path="does.action" value={does.action} choices={WORKFLOW_ACTIONS.map(action => [action, actionLabel(action)])}
-      set={action => patch({ does: { action: action as typeof does.action } })} />}
+    {'action' in does && <>
+      <Pick label="Action" path="does.action" value={does.action} choices={WORKFLOW_ACTIONS.map(action => [action, actionLabel(action)])}
+        set={action => patch({ does: { action: action as typeof does.action } })} />
+      <StepFields does={does} set={next => patch({ does: next })} />
+    </>}
     {('workflow' in does || 'factory' in does) && <div className="wf-fields">
       {'workflow' in does ? <>
         <Pick label="Workflow" path="does.workflow" value={does.workflow} choices={workflows.map(target => [target.id, target.def.name])} set={target => patch({ does: { ...does, workflow: target, options: undefined } })} />
@@ -77,7 +82,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
       <Input label="Project (optional)" path="does.project" value={does.project ?? ''} set={project => patch({ does: { ...does, project: project || undefined } })} />
       <Check label="Wait for the outcome" value={does.waits} set={waits => patch({ does: { ...does, waits } })} />
     </div>}
-    <Input label={'gate' in does ? 'Question' : 'Prompt'} path="prompt" multiline value={stage.prompt} set={prompt => patch({ prompt })} />
+ <Input label={'gate' in does ? 'Question' : 'action' in does && stepSendsPrompt(does.action) ? 'Text it sends (may use {{ref}})' : 'Prompt'} path="prompt" multiline value={stage.prompt} set={prompt => patch({ prompt })} />
     <div className="wf-section"><strong>{'gate' in does ? 'Choices' : 'Ways out'}</strong>
       <button type="button" className="secondary-button small" onClick={() => patch({ to: [...stage.to, { when: 'Continue', stage: END }] })}>Add way</button></div>
     {stage.to.map((way, index) => {
@@ -87,7 +92,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
       return <div className={`wf-fields wf-way-row${gate ? ' gate' : ''}`} key={index}>
         {!gate && <Pick label="Outcome" path={`to[${index}].on`} value={way.on ?? ''} choices={[[ '', 'Default' ], ...WAY_OUTCOMES.map(outcome => [outcome, outcome === 'pass' ? 'Pass' : 'Fail'] as const)]} set={on => change({ ...way, on: (on || undefined) as typeof way.on, if: on === 'fail' ? undefined : way.if })} />}
         <Input label="When" path={`to[${index}].when`} value={way.when} set={when => change({ ...way, when })} />
-        <Pick label="Go to" path={`to[${index}].stage`} value={way.stage} choices={[...targets, [END, 'Finish']]} set={stage => change({ ...way, stage })} />
+        <Pick label="Go to" path={`to[${index}].stage`} value={way.stage} choices={[...targets, [END, 'Finish']]} set={stage => change(retargetWay(way, stage))} />
         <button type="button" className="secondary-button small" onClick={() => patch({ to: stage.to.filter((_, i) => index !== i) })}>Remove way</button>
         {way.on !== 'fail' && <div className="wf-way-rule">
           <ConditionEditor label={way.if ? 'Route condition' : 'Route condition (optional)'} path={`to[${index}].if`} value={way.if} scope={isSessionStage(stage) ? earlier : scope} set={condition => change({ ...way, if: condition })} />

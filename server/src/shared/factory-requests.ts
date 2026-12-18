@@ -80,6 +80,8 @@ export interface RunEnd {
   name: string;
   state: 'running' | 'waiting' | 'paused' | 'stopped' | 'ended';
   reason: string | null;
+  /** Ended by a way that ends it as failed (shared/workflow-run.ts `endedFailed`). */
+  endedAs?: 'failed';
   /** Its last stage's summary, when it gave one. */
   summary: string;
 }
@@ -89,7 +91,8 @@ const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0,
 /**
  * How a request stands, by its arrival and the runs it went to: over (`outcome`), waiting on the user (`asked`, said once,
  * not an end), or still under way (null). Declined by the foreman or the user: declined. Nothing could be started: failed.
- * Routed: over only when every run it started is over; done when every one ended, failed when any stopped.
+ * Routed: over only when every run it started is over; done when every one ended, failed when any stopped or ended as
+ * failed.
  */
 export function requestStand(a: Pick<ArrivalRecord, 'decision' | 'reason' | 'runs'>, runs: readonly RunEnd[]): { outcome: RequestOutcome } | { asked: string } | null {
   if (a.decision === 'declined') return { outcome: { result: 'declined', summary: clip(a.reason ?? 'Declined, with no reason given.', REQUEST_SUMMARY_MAX), runs: [] } };
@@ -99,8 +102,8 @@ export function requestStand(a: Pick<ArrivalRecord, 'decision' | 'reason' | 'run
   const mine = a.runs.map((id) => runs.find((r) => r.id === id) ?? null);
   if (mine.length === 0 || mine.some((r) => r === null || (r.state !== 'ended' && r.state !== 'stopped'))) return null;
   const over = mine as RunEnd[];
-  const stopped = over.filter((r) => r.state === 'stopped');
-  const lines = over.map((r) => `"${r.name}" ${r.state === 'ended' ? 'finished' : `stopped: ${r.reason ?? 'no reason was given.'}`}${r.summary ? ` ${r.summary}` : ''}`);
+  const stopped = over.filter((r) => r.state === 'stopped' || r.endedAs === 'failed');
+  const lines = over.map((r) => `"${r.name}" ${r.state === 'ended' ? r.endedAs === 'failed' ? 'ended as failed' : 'finished' : `stopped: ${r.reason ?? 'no reason was given.'}`}${r.summary ? ` ${r.summary}` : ''}`);
   return { outcome: { result: stopped.length > 0 ? 'failed' : 'done', summary: clip(lines.join(' '), REQUEST_SUMMARY_MAX), runs: over.map((r) => r.id) } };
 }
 

@@ -7,6 +7,7 @@ import { buildTree } from './tree.ts';
 import { isElsewhereLink } from './shared/delegate-elsewhere.ts';
 import { resolveStartedFolder } from './shared/project-folders.ts';
 import { requestStatesBySession } from './shared/request-state.ts';
+import { partView } from './shared/own-worktree.ts';
 import type { Group, Link, LinkKind, Project, Session, SessionRequestLink, SessionView, TagRow, TrailEntry, TreeNode, WorkspaceState } from './model.ts';
 
 const NO_TAGS: readonly string[] = [];
@@ -50,7 +51,8 @@ export function deriveState(
     if (handoffParents.has(s.id)) own.push({ id: '', parentId: s.id, childId: '', kind: 'handoff' });
     const folderId = resolveStartedFolder(projectById.get(s.startedIn ?? ''), s, repoOf)?.id ?? null;
     const pilot = autopilot.get(s.id);
-    return { ...s, filing: fileSession(s, own), folderId, tags: tags.get(s.id) ?? NO_TAGS, request: requests.get(s.id) ?? null, ...(pilot ? { autopilot: pilot } : {}) };
+    const part = partView(s);
+    return { ...s, filing: fileSession(s, own), folderId, tags: tags.get(s.id) ?? NO_TAGS, request: requests.get(s.id) ?? null, ...(pilot ? { autopilot: pilot } : {}), ...(part ? { part } : {}) };
   });
   const idsByGroup = new Map<string, string[]>();
   for (const s of views) {

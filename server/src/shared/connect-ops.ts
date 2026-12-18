@@ -1,3 +1,4 @@
+import { isMoveBy, MOVE_BY_REFUSAL, OUT_OF_SCOPE_LINE_MAX, OUT_OF_SCOPE_MAX, SCOPE_REMOVE_MAX } from './scope-of-work.ts';
 import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './session-timeout.ts';
 // Kestrel Connect: the closed list of what a paired phone may ask of this computer, and the envelope
 // every frame between two devices travels in (docs/designs/kestrel-connect.md, sections 4 and 6).
@@ -27,6 +28,7 @@ import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
 import { readWorkflowRemember, type WorkflowRemember } from './pr-workflow-parts.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
 import { checkWireSaid, type WireUserSaid } from './user-said.ts';
+import { sanitizeReportedBranch } from './own-worktree.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -153,6 +155,16 @@ export interface ConnectOpArgs {
    * computer and phone of it (shared/account-pins.ts).
    */
   'pins.set': { kind: PinKind; id: string; pinned: boolean };
+  /**
+   * The Scope of Work (design doc, "The Scope of Work"; Matt approved the drawing 2026-12-17): a phone moves a queued
+   * part earlier or later, removes queued parts (and takes that back), and edits what was decided to be out of scope,
+   * as the window's column does, by the same function (scope-of-work/routes.ts `scopeAction`).
+   */
+  'scope.move': { sessionId: string; part: string; by: number };
+  'scope.remove': { sessionId: string; parts: string[] };
+  'scope.restore': { sessionId: string; parts: string[] };
+  /** `rev` is the scope's `outOfScopeRev` as the phone read it (a SHA-256 of the lines it was shown, 43 characters): an edit made from lines that changed since is refused. */
+  'scope.outOfScope': { sessionId: string; lines: string[]; rev: string };
   /**
    * A new session on this computer, from a blank page (A8; account-sessions.md section 11, stage 6). The phone
    * picks the machine by which desk it sends this to. A preset or an agent, else the New session box's choices
@@ -316,7 +328,7 @@ export interface ConnectOpArgs {
    * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
    * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode; asks?: string[] };
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('./turn-reports.ts').CompletionMode; asks?: string[]; branch?: import('./own-worktree.ts').ReportedBranch };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
@@ -469,6 +481,16 @@ const shotIndex = (a: Args, field: string): Checked<number> => (Number.isInteger
 const workflowRemember = (a: Args, field: string): Checked<WorkflowRemember> => {
   const read = readWorkflowRemember(a[field]);
   return read ? { ok: true, value: read } : fail(`${field} must say true or false for route, findings or after.`);
+};
+/** Queued parts of one scope, as many as one Remove takes. */
+const scopeParts = (a: Args, field: string): Checked<string[]> => {
+  const v = ids(SCOPE_REMOVE_MAX)(a, field);
+  return v.ok && v.value.length === 0 ? fail(`${field} must name at least one part.`) : v;
+};
+/** A scope's out-of-scope lines; the book checks them again (`checkOutOfScope`). */
+const outOfScopeLines = (a: Args, field: string): Checked<string[]> => {
+  const v = a[field];
+  return Array.isArray(v) && v.length <= OUT_OF_SCOPE_MAX && v.every((l) => typeof l === 'string' && l.length <= OUT_OF_SCOPE_LINE_MAX) ? { ok: true, value: v as string[] } : fail(`${field} must be at most ${OUT_OF_SCOPE_MAX} lines of at most ${OUT_OF_SCOPE_LINE_MAX} characters.`);
 };
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
 /** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
@@ -683,6 +705,15 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['kind', 'id', 'pinned'],
     check: (a) => all({ kind: oneOf(PIN_KINDS)(a, 'kind'), id: pinId(a, 'id'), pinned: flag(a, 'pinned') }),
   },
+  // The Scope of Work (2026-12-17): the column's drag and drop (any distance), Remove, its Undo and the out-of-scope lines.
+  'scope.move': {
+    mapsTo: 'POST /api/scopes/:session/move (scopeAction; the account\'s scopes, pushed to every window and phone)',
+    fields: ['sessionId', 'part', 'by'],
+    check: (a) => (isMoveBy(a.by) ? all({ sessionId: id(a, 'sessionId'), part: id(a, 'part'), by: { ok: true, value: a.by } }) : fail(MOVE_BY_REFUSAL)),
+  },
+  'scope.remove': { mapsTo: 'POST /api/scopes/:session/remove (scopeAction; kept for Undo)', fields: ['sessionId', 'parts'], check: (a) => all({ sessionId: id(a, 'sessionId'), parts: scopeParts(a, 'parts') }) },
+  'scope.restore': { mapsTo: 'POST /api/scopes/:session/restore (scopeAction; the Undo of a removal)', fields: ['sessionId', 'parts'], check: (a) => all({ sessionId: id(a, 'sessionId'), parts: scopeParts(a, 'parts') }) },
+  'scope.outOfScope': { mapsTo: 'PUT /api/scopes/:session/out-of-scope (scopeAction)', fields: ['sessionId', 'lines', 'rev'], check: (a) => all({ sessionId: id(a, 'sessionId'), lines: outOfScopeLines(a, 'lines'), rev: text(64)(a, 'rev') }) },
   'media.read': { mapsTo: 'GET /api/sessions/:id/media/:name', fields: ['sessionId', 'name'], check: (a) => all({ sessionId: id(a, 'sessionId'), name: id(a, 'name') }) },
   'attachment.read': { mapsTo: 'GET /api/sessions/:id/attachments/:id', fields: ['sessionId', 'attachmentId'], check: (a) => all({ sessionId: id(a, 'sessionId'), attachmentId: id(a, 'attachmentId') }) },
   // Matt, 2026-12-10: a phone opens what a card put in front of the user, named by the card, never by a path.
@@ -754,7 +785,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Copying a set-up step's values (onboarding.md section 19): desk to desk, on a click there and Allow here.
   'setup.values': { mapsTo: 'the request card on Set up this computer and Connections (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId', 'line', 'names'], check: (a) => all({ requestId: id(a, 'requestId'), line: setupLine(a, 'line'), names: valueNames(a, 'names') }) },
   'setup.values.withdraw': { mapsTo: 'the request card goes (setup-values/requests.ts)', who: 'desk', never: 'setup', fields: ['requestId'], check: (a) => all({ requestId: id(a, 'requestId') }) },
-  'vault.poll': { mapsTo: 'account Vault inventory and edits', who: 'desk', never: 'setup', fields: ['inventory', 'id', 'revision', 'access', 'projects', 'agentAccess', 'edit', 'remove'], check: (a) => {
+  'vault.poll': { mapsTo: 'account Vault inventory and edits', who: 'desk', never: 'setup', fields: ['inventory', 'id', 'revision', 'access', 'projects', 'agentAccess', 'edit', 'rotate', 'remove'], check: (a) => {
     const parsed = vaultPoll.safeParse(a);
     return parsed.success ? { ok: true, value: parsed.data } : fail('The Vault request is invalid.');
   } },
@@ -861,7 +892,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody', 'asks'],
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody', 'asks', 'branch'],
     check: (a) =>
       all({
         reportId: id(a, 'reportId'),
@@ -877,6 +908,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         }),
         design: optional(a, 'design', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= DESIGN_RESULTS_MAX && (b[field] as unknown[]).every((d) => typeof d === 'object' && d !== null) ? { ok: true as const, value: b[field] as unknown[] } : fail(`${field} must be at most ${DESIGN_RESULTS_MAX} design results.`))),
         draftId: optional(a, 'draftId', id),
+        // A part's branch and head when its turn ended (shared/own-worktree.ts), for `merge_part` on the parent's computer.
+        branch: optional(a, 'branch', (b, field) => { const branch = sanitizeReportedBranch(b[field]); return branch ? { ok: true as const, value: branch } : fail(`${field} must be a branch name, a commit and whether it is pushed.`); }),
       }),
   },
   // Matt, 2026-11-29: "Why not? Isn't it basically just a session?" ask_session, send_note and wait_for across computers.

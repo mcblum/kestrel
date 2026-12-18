@@ -129,6 +129,41 @@ describe('account Vault', () => {
     expect(to.read()).toEqual([]);
   });
 
+  it('grants a new secret to the chosen computers in the write that makes it, refusing one that is not trusted', async () => {
+    const { laptop, mini, quiesce } = await account({}, { accountVault: true });
+    const source = laptop.desk.secretSync!;
+    const to = fileShareStore(mini.sharePath!, Buffer.alloc(32, 1));
+    await expect(source.create({ name: 'Stranger', projects: [], format: 'Text', value: VALUE, access: [laptop.id(), 'not-a-computer'] }))
+      .rejects.toThrow('A selected computer is no longer trusted.');
+    expect((await source.view()).items).toEqual([]);
+    const item = await source.create({ name: 'Shared', projects: [], format: 'Text', value: VALUE, access: [laptop.id(), mini.id()] });
+    expect(item).toMatchObject({ revision: 1, access: [laptop.id(), mini.id()] });
+    mini.desk.secretSync!.kick();
+    await quiesce();
+    expect(to.read()[0]?.value).toBe(VALUE);
+  });
+
+  it('rotates a value and its access set in one write at the source, also when asked from another computer', async () => {
+    const { laptop, mini, quiesce } = await account({}, { accountVault: true });
+    const source = laptop.desk.secretSync!;
+    const from = fileShareStore(laptop.sharePath!, Buffer.alloc(32, 1));
+    const to = fileShareStore(mini.sharePath!, Buffer.alloc(32, 1));
+    const item = await source.create({ name: 'Rotated', projects: [], format: 'Text', value: 'old-value' });
+    // A computer that is not trusted is refused before anything is written: the value and access set stay.
+    await expect(source.change(item.id, { revision: 1, rotate: { replacement: { format: 'Text', value: VALUE }, access: [laptop.id(), 'not-a-computer'] } }))
+      .rejects.toThrow('A selected computer is no longer trusted.');
+    expect(from.read()[0]).toMatchObject({ value: 'old-value', item: { revision: 1, access: [laptop.id()] } });
+    // Asked from the Mac mini, which may not yet read it: the source writes the new value and the grant together.
+    mini.desk.secretSync!.kick();
+    await quiesce();
+    const rotated = await mini.desk.secretSync!.change(item.id, { revision: 1, rotate: { replacement: { format: 'Text', value: VALUE }, access: [laptop.id(), mini.id()] } });
+    expect(rotated).toMatchObject({ revision: 2, access: [laptop.id(), mini.id()] });
+    expect(from.read()[0]).toMatchObject({ value: VALUE, item: { revision: 2 } });
+    mini.desk.secretSync!.kick();
+    await quiesce();
+    expect(to.read().find((row) => row.item.id === item.id)?.value).toBe(VALUE);
+  });
+
   it('renames and replaces secrets on the source and syncs the new revision to granted peers', async () => {
     const { laptop, mini, relay, quiesce } = await account({}, { accountVault: true });
     const source = await laptopWindow(laptop);

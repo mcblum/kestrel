@@ -12,7 +12,7 @@ const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta
 test('a request action is named as its pull request step, on its row and its page', () => {
   assert.equal(actionLabel('open-request'), 'Open PR');
   assert.equal(actionLabel('watch-ci'), 'Watch CI with Autopilot');
-  assert.equal(actionLabel('propose-ticket-move'), 'propose-ticket-move');
+  assert.equal(actionLabel('propose-ticket-move'), 'Move ticket');
   assert.match(src('factories/workflowPageData.ts'), /Pull request step: \$\{actionLabel\(does\.action\)\}/);
   assert.match(src('factories/StagePage.tsx'), /actionLabel\(stage\.does\.action\)/);
 });

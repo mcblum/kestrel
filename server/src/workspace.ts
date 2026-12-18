@@ -56,11 +56,12 @@ import { stampSet } from './shared/arrangement.ts';
 import { archivedOnAccountOf, withRemote } from './account-view.ts';
 import { archiveScope } from './shared/session-archive.ts';
 import { TIMEOUT_NOTE } from './shared/status.ts';
-import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
+import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
 import { FollowupBook } from './followups/book.ts';
+import { ScopeBook } from './scope-of-work/book.ts';
 import { BearingsBook } from './bearings/book.ts';
 import { MomentsStore } from './bearings/moments-store.ts';
 import { RepoKeys } from './repo-keys.ts';
@@ -179,6 +180,8 @@ export class Workspace {
   readonly arrangement: ArrangementStore;
   /** The account's followups as this computer holds them (followups/book.ts); the view is built by followups/service.ts. */
   readonly followups: FollowupBook;
+  /** The account's Scopes of Work as this computer holds them (scope-of-work/book.ts, shared/scope-of-work.ts). */
+  readonly scopes: ScopeBook;
   readonly jobs: JobsBook;
   /** The account's agents and the roles the user added, as this computer holds them (agent-book/book.ts, shared/account-agents.ts). */
   readonly agents: AgentsBook;
@@ -241,6 +244,7 @@ export class Workspace {
     });
     this.projectMaterial = new ProjectMaterial(db, clock);
     this.followups = new FollowupBook(db, clock);
+    this.scopes = new ScopeBook(db, clock);
     this.jobs = new JobsBook(db, clock);
     this.agents = new AgentsBook(db, clock);
     this.agentParts = new AgentParts(db, clock);
@@ -369,7 +373,11 @@ export class Workspace {
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
         return head;
       });
-      const baseView = withElsewhereWorkflows(withArchiveRefusals(await this.withViewPins(withRemote(state, currentHeads, machineCards(records), keys, projects, arranged), state), arranged), runs);
+      const remoteView = withRemote(state, currentHeads, machineCards(records), keys, projects, arranged);
+      // A part on another computer is drawn with where it stands, from this computer's record of it (shared/own-worktree.ts).
+      const partsShown = withPartsElsewhere(remoteView.sessions, elsewhere);
+      const withParts = partsShown === remoteView.sessions ? remoteView : { ...remoteView, sessions: [...partsShown] };
+      const baseView = withElsewhereWorkflows(withArchiveRefusals(await this.withViewPins(withParts, state), arranged), runs);
       const view = arranged?.['review|autoApprove']?.[1] === true ? { ...baseView, reviewAutoApprove: true } : baseView;
       if (version === this.version) this.viewCache = view;
       if (this.viewLoading === load) this.viewLoading = null;
@@ -577,6 +585,12 @@ export class Workspace {
     const session = (await this.view()).sessions.find(row => row.id === sessionId);
     const flow = session && sessionWorkflows(session).find(item => workflowRef(sessionId, item) === ref);
     if (flow && workflowViewRevision(flow) === revision) await this.seen.markWorkflow(ref, revision);
+  }
+
+  /** A Scope of Work looked at: only a change the book holds for it, never one ahead of it. */
+  async markScopeSeen(sessionId: string, changedAt: number): Promise<void> {
+    const at = (await this.scopes.scope(sessionId)).changedAt;
+    if (at !== undefined && changedAt <= at) await this.seen.markScope(sessionId, changedAt);
   }
 
   /**
@@ -1486,6 +1500,12 @@ export class Workspace {
    * a session is never stored in the project with the conversation of the folder it left: stopped part-way, it either
    * moved whole or did not move. Refused for a session already in a project.
    */
+  /** A part's own-worktree record changed (its head at a turn's end, how a merge went; shared/own-worktree.ts). */
+  async setOwnWorktree(id: string, ownWorktree: NonNullable<Session['ownWorktree']>): Promise<void> {
+    if (!(await this.db.updateSession(id, { ownWorktree }))) throw new Refused(`No such session: ${id}`);
+    this.changed();
+  }
+
   async moveToProject(id: string, to: { projectId: string; folderId: string; ranBy?: Session['ranBy'] | null; worktree: { path: string; branch: string } | null }, detail?: Partial<StoredDetail>): Promise<void> {
     const now = this.clock();
     await this.db.transaction(async (tx) => {
@@ -1767,7 +1787,7 @@ export class Workspace {
       const group = groups.find((g) => g.id === orchestrator.groupId) ?? null;
       const children: Session[] = [];
       for (const t of tasks) {
-        const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}), ...(t.ranBy ? { ranBy: t.ranBy } : {}) });
+        const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}), ...(t.ownWorktree ? { ownWorktree: t.ownWorktree } : {}), ...(t.ranBy ? { ranBy: t.ranBy } : {}) });
         await tx.insertLink({ id: randomUUID(), parentId: orchestratorId, childId: child.id, kind: 'delegate' });
         children.push(child);
       }

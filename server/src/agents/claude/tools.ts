@@ -20,6 +20,9 @@ import { AGENT_TITLE_MAX } from '../../shared/agent-title.ts';
 import { WAIT_REASON_MAX } from '../../shared/waits.ts';
 import { ARCHIVE_REASON_MAX } from '../../shared/session-archive.ts';
 import { STOP_REASON_MAX } from '../../shared/delegate-elsewhere.ts';
+import { OWN_WORKTREE_USE, WORKTREE_CHOICES } from '../../shared/own-worktree.ts';
+import { SCOPE_ACTIONS, SCOPE_TOOL_DESCRIPTION } from '../../shared/scope-tool.ts';
+import { OUT_OF_SCOPE_LINE_MAX, OUT_OF_SCOPE_MAX, SCOPE_REMOVE_MAX } from '../../shared/scope-of-work.ts';
 import { COMMAND_ACTIONS, COMMANDS_LISTED_MAX, CONTROL_REASON_MAX } from '../../shared/session-controls.ts';
 import { IMPORTED_FILE_MAX, IMPORTED_PAGE, IMPORTED_READ_DEFAULT, IMPORTED_READ_MAX, IMPORTED_REASON_MAX, IMPORTED_WORDS_MAX } from '../../shared/imported-sorting.ts';
 import { loadsWithSession, type KestrelToolHost, type ToolResult } from '../types.ts';
@@ -124,7 +127,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'delegate',
-        'You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. Use it for new work in another registered project or when the user asks for a new delegate. For follow-ups on an existing delegated branch, including opening a PR, use ask_session with the session that did the work. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks. To have the work of one of your own sessions reviewed, give one task with role "review" and its id as `session`: that starts at once.',
+        `You need work done in ONE OR MORE sessions of their own, in other projects or your own, and you carry on afterwards. Kestrel starts one new session per task (each in its own worktree), and you stay as the orchestrator: you will be told when each finishes. Use it for new work in another registered project or when the user asks for a new delegate. For follow-ups on an existing delegated branch, including opening a PR, use ask_session with the session that did the work. A file in no registered project you edit yourself instead. When the tasks reach a project other than yours, Kestrel also makes a workstream that lists you and them in one place for the user; give it a name and an objective. Give every task a short title naming its part (the user tells the sessions apart by it in the sidebar), each different. Needs the user\'s approval. At most 5 tasks. To have the work of one of your own sessions reviewed, give one task with role "review" and its id as \`session\`: that starts at once. ${OWN_WORKTREE_USE}`,
         {
           tasks: z
             .array(
@@ -137,6 +140,10 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 agent: agentField,
                 role: roleField,
                 machine: machineField,
+                worktree: z
+                  .enum(WORKTREE_CHOICES)
+                  .optional()
+                  .describe('Only for a design or build task in your own project. Left out (or "guest"): it works in YOUR worktree as your guest, one writer at a time. "own": a worktree of its own on a branch cut from your commit (your changed files are committed first), alongside other parts; bring it back with merge_part. With `machine` it may be left out: a design or build part for your own project on another computer always has a worktree of its own there and comes back by merge_part too.'),
                 session: z
                   .string()
                   .optional()
@@ -220,6 +227,24 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
           reason: z.string().describe(`Why, in a few words the user reads in that session (at most ${STOP_REASON_MAX} characters).`),
         },
         (args) => guarded(() => host.stopSession(args)),
+      ),
+      tool(
+        'scope_of_work',
+        SCOPE_TOOL_DESCRIPTION,
+        {
+          action: z.enum(SCOPE_ACTIONS).optional().describe('read (the default), move, remove or out_of_scope.'),
+          part: z.string().optional().describe('For move and remove: a queued part\'s id, as read gives it.'),
+          parts: z.array(z.string()).max(SCOPE_REMOVE_MAX).optional().describe('For remove: several queued parts\' ids.'),
+          by: z.number().int().min(-1).max(1).optional().describe('For move: -1 earlier, 1 later.'),
+          lines: z.array(z.string().max(OUT_OF_SCOPE_LINE_MAX)).max(OUT_OF_SCOPE_MAX).optional().describe('For out_of_scope: every out-of-scope line, short; an empty list clears them.'),
+        },
+        (args) => guarded(() => host.scopeOfWork(args)),
+      ),
+      tool(
+        'merge_part',
+        'Bring back a part you started with a delegate task `worktree: "own"`, or a design or build part for your own project you delegated to another computer (`machine`), once it has finished: Kestrel merges its branch into your branch, in your worktree, as a merge commit. A part on another computer is fetched from `origin` first, at the exact commit its report named; refused, saying what to do, while that commit is not on `origin` (its computer has not pushed it). It is tried first without touching anything: a conflict changes nothing in your worktree, names the files and marks the part as in conflict, so you can have either side changed and call it again. Refused, with the reason, while the part is working, has files it has not committed, or another session is writing in your worktree, or when your uncommitted changes touch files the merge would change. Nothing is ever merged unless you call this.',
+        { session: z.string().describe('The id of the part to merge, as delegate or session_status gives it.') },
+        (args) => guarded(() => host.mergePart(args)),
       ),
       tool(
         'rename_session',

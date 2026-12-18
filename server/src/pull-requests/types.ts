@@ -38,6 +38,8 @@ export interface HostCommands {
   createdUrl(stdout: string): string;
   /** The command that adds a comment to request `number`: [binary, arguments]. */
   commentCommand(number: number, body: string): [string, string[]];
+  /** The command that adds a label to request `number`, never removing one: [binary, arguments]. */
+  labelCommand(number: number, label: string): [string, string[]];
   /** Why a command failed, said plainly. */
   failureReason(error: unknown): string;
 }

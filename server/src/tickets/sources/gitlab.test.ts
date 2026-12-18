@@ -1,7 +1,7 @@
 // GitLab work items as tickets: what `glab api` answers, mapped; never a real server.
 import { describe, expect, it } from 'vitest';
 import type { CommandRunner } from '../../pull-requests/types.ts';
-import { milestoneSprint, gitlabCommentArgs, gitlabMoveArgs, gitlabAssignedArgs, gitlabTicketSource, issueOfKey, iterationSprint, labelPriority, labelStatus, mapGitlabIssues, mapGitlabNotes } from './gitlab.ts';
+import { milestoneSprint, gitlabCommentArgs, gitlabCreateArgs, gitlabMoveArgs, gitlabAssignedArgs, gitlabTicketSource, issueOfKey, iterationSprint, labelPriority, labelStatus, mapGitlabIssues, mapGitlabNotes } from './gitlab.ts';
 import type { Ticket } from '../../shared/tickets.ts';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
@@ -110,6 +110,20 @@ describe('Moving a GitLab issue', () => {
     await gitlabTicketSource(HOST, run, '/', () => NOW).comment(open!, 'Started on this.');
     expect(calls[0]).toEqual(gitlabCommentArgs(HOST, 'shop/web', 27, 'Started on this.'));
     expect(calls[0]).toContain('body=Started on this.');
+  });
+});
+
+describe('creating a GitLab issue', () => {
+  it('posts the title and description to the project and answers the issue made', async () => {
+    const calls: string[][] = [];
+    const run = async (_c: string, args: readonly string[]) => {
+      calls.push([...args]);
+      return { stdout: JSON.stringify({ ...ISSUE, iid: 40, title: 'Follow up', references: { full: 'shop/web#40' } }), stderr: '' };
+    };
+    const made = await gitlabTicketSource(HOST, run, '/', () => NOW).create({ in: 'shop/web', title: 'Follow up', body: 'Details.' });
+    expect(calls[0]).toEqual(gitlabCreateArgs(HOST, 'shop/web', 'Follow up', 'Details.'));
+    expect(made).toMatchObject({ key: `gitlab@${HOST}:shop/web#40`, title: 'Follow up' });
+    await expect(gitlabTicketSource(HOST, run, '/').create({ in: 'web', title: 'x', body: '' })).rejects.toThrow(/project path/);
   });
 });
 

@@ -47,6 +47,8 @@ export interface AgentPart {
   claimsTried: number;
   /** Of those, the claims that failed. */
   claimsFailed: number;
+  /** When a turn of it first ended complete (from 2026-12-17; absent on a part done before): the period Results counts it in. */
+  doneAt?: number;
 }
 
 /** A fact written the moment it happens: each one function in agent-book/parts.ts. */
@@ -67,7 +69,7 @@ const whole = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.floor(n
 /** The part with a fact counted, stamped `at`; the same part when the fact adds nothing (a second "done", no tokens). */
 export function withFact(part: AgentPart, fact: PartFact, at: number): AgentPart {
   switch (fact.kind) {
-    case 'done': return part.done ? part : { ...part, done: true, at };
+    case 'done': return part.done ? part : { ...part, done: true, doneAt: at, at };
     case 'sent-back': return { ...part, sentBack: part.sentBack + 1, at };
     case 'findings': return whole(fact.count) ? { ...part, findings: part.findings + whole(fact.count), at } : part;
     case 'rounds': return whole(fact.count) ? { ...part, rounds: part.rounds + whole(fact.count), at } : part;
@@ -85,7 +87,7 @@ const ID = /^[\w-]{1,80}$/;
 const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e12 ? v : 0);
 
 /** A part as a field's value: short names, since a computer's record holds up to PARTS_PER_AGENT of each agent. */
-export const partValue = (p: AgentPart): FieldValue => ({ m: p.machine, a: p.agent, v: p.version, p: p.project, d: p.done, s: p.sentBack, f: p.findings, r: p.rounds, b: p.fallback, t: p.tokens, ...(p.claimsTried ? { q: p.claimsTried, x: p.claimsFailed } : {}) }) as unknown as FieldValue;
+export const partValue = (p: AgentPart): FieldValue => ({ m: p.machine, a: p.agent, v: p.version, p: p.project, d: p.done, s: p.sentBack, f: p.findings, r: p.rounds, b: p.fallback, t: p.tokens, ...(p.claimsTried ? { q: p.claimsTried, x: p.claimsFailed } : {}), ...(p.doneAt !== undefined ? { e: p.doneAt } : {}) }) as unknown as FieldValue;
 
 /** A field back as a part, or null when it cannot be read. */
 export function partOfField(key: string, at: number, value: unknown): AgentPart | null {
@@ -94,7 +96,7 @@ export function partOfField(key: string, at: number, value: unknown): AgentPart 
   const v = typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   if (!v || !ID.test(session) || typeof v.m !== 'string' || !v.m || v.m.length > 200 || typeof v.a !== 'string' || !ID.test(v.a)) return null;
   if (!Number.isInteger(v.v) || (v.v as number) < 1) return null;
-  return { session, machine: v.m, agent: v.a, version: v.v as number, project: typeof v.p === 'string' ? v.p : null, at, done: v.d === true, sentBack: count(v.s), findings: count(v.f), rounds: count(v.r), fallback: count(v.b), tokens: count(v.t), claimsTried: count(v.q), claimsFailed: Math.min(count(v.x), count(v.q)) };
+  return { session, machine: v.m, agent: v.a, version: v.v as number, project: typeof v.p === 'string' ? v.p : null, at, done: v.d === true, sentBack: count(v.s), findings: count(v.f), rounds: count(v.r), fallback: count(v.b), tokens: count(v.t), claimsTried: count(v.q), claimsFailed: Math.min(count(v.x), count(v.q)), ...(typeof v.e === 'number' && Number.isFinite(v.e) && v.e > 0 ? { doneAt: v.e } : {}) };
 }
 
 /** The parts as fields. */

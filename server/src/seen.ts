@@ -7,7 +7,7 @@
 // It is two parts: the marks made on this computer (`own`), which it holds on Kestrel Connect as its record
 // (connect/link/seen-sync.ts), and the other computers' records as last read (`others`). What a window is sent
 // is all of them merged, per session the later mark.
-import { asMarks, mergeMarks, pruneMarks, seenOfMarks, workflowSeenKey, type SeenMark, type SeenMarks } from './shared/account-seen.ts';
+import { asMarks, mergeMarks, pruneMarks, scopeSeenKey, seenOfMarks, workflowSeenKey, type SeenMark, type SeenMarks } from './shared/account-seen.ts';
 import { activityAt } from './shared/session-order.ts';
 import { sanitizeSeen, seenAll, type Seen } from './shared/unread.ts';
 
@@ -106,6 +106,12 @@ export class SeenStore {
   markWorkflow(ref: string, revision: number): Promise<Seen> {
     const key = workflowSeenKey(ref);
     return this.changeOwn(async (own, seen) => (seen[key] ?? 0) >= revision ? own : { ...own, [key]: [revision, this.now()] });
+  }
+
+  /** A Scope of Work looked at as its plan stood at `changedAt`, without changing the session's unread dot. */
+  markScope(sessionId: string, changedAt: number): Promise<Seen> {
+    const key = scopeSeenKey(sessionId);
+    return this.changeOwn(async (own, seen) => (seen[key] ?? 0) >= changedAt ? own : { ...own, [key]: [changedAt, this.now()] });
   }
 
   /**

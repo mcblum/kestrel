@@ -61,8 +61,10 @@ describe('parseWorkflow', () => {
   });
 
   it('accepts every action in the closed list', () => {
+    // The pre-made steps take their parameters, and those that send their prompt need one (workflow-steps.test.ts).
+    const params: Record<string, Record<string, unknown>> = { notify: { channel: 'Kestrel' }, 'propose-ticket-move': { to: 'in-review' }, 'create-ticket': { source: 'jira', in: 'P', title: 'T' }, 'request-label': { label: 'qa' }, wait: { minutes: 5 }, store: { collection: 'c', id: 'i', read: ['n'] } };
     for (const action of WORKFLOW_ACTIONS) {
-      expect(workflowProblem({ name: 'A', stages: { a: { does: { action }, to: [{ stage: 'end' }] } } }, known)).toBeNull();
+      expect(workflowProblem({ name: 'A', stages: { a: { does: { action, ...params[action] }, prompt: 'Text.', to: [{ stage: 'end' }] } } }, known), action).toBeNull();
     }
   });
 

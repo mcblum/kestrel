@@ -180,6 +180,55 @@ describe('which phones are told', () => {
     expect(service.pushed.map((p) => opened(keys, p))).toMatchObject([{ kind: 'review-request', requestKey: 'r1', title: 'Faster checkout' }]);
   });
 
+  it('carries a typed target: the scope and part of a queued part that cannot start, and the run of workflow news (2026-12-17)', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    phone(service, keys, 'p');
+    const stub = stubSource({ ...nothing, scopeProblems: [], runs: [] });
+    const push = sender(service, keys, stub.source);
+    await push.settle();
+    const scope = { key: 'orch|p1|5', sessionId: 'orch', partId: 'p1', title: 'Orchestrator', body: 'The queued part "Build it" cannot start: No room.' };
+    const run = { id: 'w7', state: 'running' as const, at: 'tell', reason: null, lead: null, history: [], workflow: { id: 'wf1', name: 'Fix it' }, told: [{ key: 'k0', stage: 'tell', text: 'Said it.', at: 1 }] };
+    stub.set({ scopeProblems: [scope], runs: [run as never] });
+    await push.settle();
+    const payloads = service.pushed.map((p) => opened(keys, p));
+    expect(payloads).toMatchObject([
+      { kind: 'workflow', sessionId: null, runId: 'w7', workflowId: 'wf1', body: 'Said it.' },
+      { kind: 'failed', sessionId: 'orch', scopePartId: 'p1', body: 'The queued part "Build it" cannot start: No room.' },
+    ].sort((a, b) => payloads.findIndex((p) => p.kind === a.kind) - payloads.findIndex((p) => p.kind === b.kind)));
+    expect(payloads.find((p) => p.kind === 'failed')).not.toHaveProperty('runId');
+    expect(payloads.find((p) => p.kind === 'workflow')).not.toHaveProperty('scopePartId');
+  });
+
+  it('never tells a phone of a queued part of a project kept off, and words a part with a key shape without its title or reason (2026-12-17)', async () => {
+    const workspace = new Workspace(memoryPersistence());
+    const fakes = Object.fromEntries(SELECTABLE_AGENTS.map((a) => [a, new FakeAgents()])) as Record<Agent, FakeAgents>;
+    const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fakes[a].adapter(), agent: a }]));
+    const runtime = new SessionRuntime(workspace, adapters, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-push-'))));
+    const shop = await createProject(workspace, { name: 'Shop' });
+    const away = await createProject(workspace, { name: 'Private' });
+    const shown = await runtime.start({ agent: 'claude', projectId: shop.id, prompt: 'go' });
+    const kept = await runtime.start({ agent: 'claude', projectId: away.id, prompt: 'go' });
+    await fakes.claude.settled();
+    for (const s of [shown, kept]) await runtime.idle(s.id);
+    const key = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const part = (id: string, title: string) => ({ id, title, role: 'build', brief: 'Do it.', project: 'x', at: 1 });
+    await workspace.scopes.queue(shown.id, part('p1', 'Plain part'));
+    await workspace.scopes.queue(shown.id, part('p2', 'Keyed part'));
+    await workspace.scopes.queue(kept.id, part('k1', 'Secret part'));
+    await workspace.scopes.problem(shown.id, 'p1', { reason: 'No room.', at: 2 });
+    await workspace.scopes.problem(shown.id, 'p2', { reason: `Token ${key} expired.`, at: 3 });
+    await workspace.scopes.problem(kept.id, 'k1', { reason: 'Private reason.', at: 4 });
+
+    const now = await pushSource(workspace, runtime, null, null, null, (id) => id === away.id).now();
+    expect(now.scopeProblems?.map((n) => [n.sessionId, n.partId, n.body])).toEqual([
+      [shown.id, 'p1', 'The queued part "Plain part" cannot start: No room.'],
+      [shown.id, 'p2', 'A queued part cannot start.'],
+    ]);
+    const text = JSON.stringify(now.scopeProblems);
+    for (const never of [kept.id, 'Secret part', 'Private reason', key, 'Keyed part']) expect(text).not.toContain(never);
+  });
+
   it('sends nothing on the first look, and drops what happens while the link is down, with no backlog after', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

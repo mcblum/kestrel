@@ -13,7 +13,7 @@ export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 export const SETTINGS_SECTIONS = ['general', 'appearance', 'colours', 'notifications', 'shortcuts', 'presets', 'workflow', 'factories', 'bearings', 'agent-setup', 'usage', 'environment', 'permissions', 'git', 'code-reviews', 'tickets', 'connections', 'vault', 'worktrees', 'experimental', 'archived'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Pages under a Settings section that have an address of their own (an MCP server's page is by name, `agent-setup/mcp/<name>`). */
-export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'agent-setup/mcp/new'] as const;
+export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'agent-setup/mcp/new', 'notifications/channel/new'] as const;
 
 export type View =
   | { kind: 'updates' }
@@ -149,6 +149,8 @@ export function parseViewPath(path: string): View {
   if (a === 'settings' && id === 'connections' && (c === 'recovery' || c === 'setup')) return { kind: 'settings', section: `connections/${c}` };
   // Kestrel's MCP servers: Add a server (`#/settings/agent-setup/mcp/new`, for one project with its id after), and a server's page.
   if (a === 'settings' && id === 'agent-setup' && c === 'mcp' && d) return { kind: 'settings', section: ['agent-setup', 'mcp', decodeURIComponent(d), ...(d === 'new' && e ? [decodeURIComponent(e)] : [])].join('/') };
+  // An account channel's page (`#/settings/notifications/channel/<name>`, or `new`), reached from Notifications or Factories.
+  if (a === 'settings' && (id === 'notifications' || id === 'factories') && c === 'channel' && d) return { kind: 'settings', section: `${id}/channel/${decodeURIComponent(d)}` };
   if (a === 'settings') return id ? { kind: 'settings', section: id } : { kind: 'settings' };
   if (a === 'move' && id && c) return { kind: 'move', sessionId: id, projectId: decodeURIComponent(c), ...(d ? { groupId: decodeURIComponent(d) } : {}) };
   if (a === 'code' && id && c && /^\d+$/.test(d ?? '')) return { kind: 'code', sessionId: id, messageId: decodeURIComponent(c), at: Number(d) };

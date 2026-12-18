@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandRunner } from '../../pull-requests/types.ts';
 import { marksDone, type Ticket } from '../../shared/tickets.ts';
-import { GITHUB_DONE, GITHUB_NOT_PLANNED, githubCommentArgs, githubMoveArgs, githubAssignedArgs, githubIssueOfKey, githubTicketSource, mapGithubComments, mapGithubIssues } from './github.ts';
+import { GITHUB_DONE, GITHUB_NOT_PLANNED, githubCommentArgs, githubCreateArgs, githubMoveArgs, githubAssignedArgs, githubIssueOfKey, githubTicketSource, mapGithubComments, mapGithubIssues } from './github.ts';
 
 const ITEM = {
   number: 12,
@@ -121,6 +121,20 @@ describe('Moving a GitHub issue', () => {
       throw Object.assign(new Error('x'), { stderr: 'HTTP 403: Must have admin rights' });
     };
     await expect(githubTicketSource(failing, '/').comment(open!, 'x')).rejects.toThrow();
+  });
+});
+
+describe('creating a GitHub issue', () => {
+  it('posts the title and body to the repository and answers the issue made; refuses what is not owner/name', async () => {
+    const calls: string[][] = [];
+    const run: CommandRunner = async (_c, args) => {
+      calls.push([...args]);
+      return { stdout: JSON.stringify({ ...ITEM, number: 40, title: 'Follow up', labels: [] }), stderr: '' };
+    };
+    const made = await githubTicketSource(run, '/').create({ in: 'acme/hooks', title: 'Follow up', body: 'Details.' });
+    expect(calls[0]).toEqual(githubCreateArgs('acme/hooks', 'Follow up', 'Details.'));
+    expect(made).toMatchObject({ key: 'github:acme/hooks#40', title: 'Follow up' });
+    await expect(githubTicketSource(run, '/').create({ in: 'not a repo', title: 'x', body: '' })).rejects.toThrow(/owner\/name/);
   });
 });
 

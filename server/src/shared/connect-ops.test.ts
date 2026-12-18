@@ -85,6 +85,10 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'tickets.work': { key: 'jira:acme/PLAT-1' },
   'session.seen': { sessionId: 's1' },
   'pins.set': { kind: 'review', id: 'github.com/acme/shop/412', pinned: true },
+  'scope.move': { sessionId: 's1', part: 'p1', by: -1 },
+  'scope.remove': { sessionId: 's1', parts: ['p1', 'p2'] },
+  'scope.restore': { sessionId: 's1', parts: ['p1'] },
+  'scope.outOfScope': { sessionId: 's1', lines: ['Parallel stages'], rev: 'abc123' },
   'session.start': { projectId: 'p1', text: 'go' },
   'session.report': { reportId: 'r1', fromId: 'c1', toId: 'p1', as: 'parent', text: '[Kestrel] Your delegated session finished.' },
   'factory.request': { key: 'request:k1', factory: 'f-infra', text: 'A DNS entry.', label: 'the stage "DNS"', fromFactoryName: 'Products', fromRun: 'run-1', fromWorkflow: 'Ship it', fromStage: 'dns', fromSession: 's1', waits: true, depth: 1 },
@@ -184,6 +188,11 @@ describe('the operations', () => {
     ['session.attach', { draftId: 'd1', name: 'p.png', mediaType: 'image/png', data: 'not base64!' }, /base64/],
     ['session.reply', { sessionId: 's1', text: '   ' }, /text must be non-empty/],
     ['session.reply', { sessionId: 's1', text: 'x'.repeat(20_001) }, /at most 20000/],
+    ['scope.move', { sessionId: 's1', part: 'p1', by: 0 }, /whole number of places/],
+    ['scope.move', { sessionId: 's1', part: 'p1', by: 1.5 }, /whole number of places/],
+    ['scope.remove', { sessionId: 's1', parts: [] }, /at least one part/],
+    ['scope.outOfScope', { sessionId: 's1', lines: ['x'.repeat(201)], rev: 'abc123' }, /at most 200 characters/],
+    ['scope.outOfScope', { sessionId: 's1', lines: ['x'] }, /rev must be/],
     ['session.reply', { sessionId: 's1', text: 'hi', attachments: ['a1'] }, /draftId must name the draft/],
     ['session.reply', { sessionId: 's1', text: 'hi', draftId: 'd1' }, /draftId goes with attachments/],
     ['session.answer', { sessionId: 's1', requestId: 'r1', answers: [] }, /answers must be an object/],
@@ -364,6 +373,14 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, text: 'x'.repeat(REPORT_TEXT_MAX + 1) } }, true)).toMatchObject({ ok: false });
     expect(checkRequestFrom({ op: 'session.report', args: { childId: 'c1', parentId: 'p1', text: 'x' } }, true)).toMatchObject({ ok: false });
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'boss' } }, true)).toMatchObject({ ok: false });
+  });
+
+  it('carries a part\'s branch and head as data, and refuses one that is not a safe branch name and a commit', () => {
+    const branch = { name: 'kestrel/parser', sha: 'a'.repeat(40), pushed: true };
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, branch } }, true)).toMatchObject({ ok: true, value: { args: { branch } } });
+    for (const bad of [{ ...branch, name: '--upload-pack=x' }, { ...branch, name: 'a..b' }, { ...branch, sha: 'short' }, { name: 'x', sha: 'a'.repeat(40) }]) {
+      expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, branch: bad } }, true)).toMatchObject({ ok: false });
+    }
   });
 });
 

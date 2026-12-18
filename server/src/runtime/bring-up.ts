@@ -344,7 +344,8 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // `start`: where its worktree begins when that is not the project's HEAD (a part in a worktree of its own: shared/own-worktree.ts).
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
   const settings: SessionSettings = { model, permission: origin === 'handoff' && roleRun && !kindWrites(partKind(roleRun)) ? 'readonly' : childPermission(parentPermission), ...(speed.effort ? { effort: speed.effort } : {}), ...(speed.fast ? { fast: true } : {}) };
@@ -372,7 +373,7 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
       await host.idle(child.id);
       return { ok: false, reason: checked.refused };
     }
-    return await launchAdmitted(host, child, rec, project, source, prompt, origin, settings, attachments, checked.hosted);
+    return await launchAdmitted(host, child, rec, project, source, prompt, origin, settings, attachments, checked.hosted, start);
   } finally {
     admitted();
   }
@@ -391,12 +392,12 @@ async function hostCheckoutNow(host: Pick<BringUpHost, 'workspace'>, hosted: Hos
   return { hosted: { guest: hosted.guest, host: { worktreePath: now.worktreePath, branch: now.branch } } };
 }
 
-async function launchAdmitted(host: BringUpHost, child: Session, rec: Live, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, settings: SessionSettings, attachments: ReturnType<typeof saidImages>, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }): Promise<{ ok: true } | { ok: false; reason: string }> {
+async function launchAdmitted(host: BringUpHost, child: Session, rec: Live, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, settings: SessionSettings, attachments: ReturnType<typeof saidImages>, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
   const base = project ? effectiveBase(undefined, await host.startBase.remembered(project.id), 'default') : undefined;
   // Only a title that fell back to the brief is generated: an explicit one is kept.
-  const failed = await startLaunch(host, child.id, rec, { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base,
+  const failed = await startLaunch(host, child.id, rec, { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base, ...(start && !hosted ? { start } : {}),
     // A guest has no worktree of its own: it works in its host's, which is already made and set up (shared/worktree-guests.ts).
     ...(hosted?.host.worktreePath ? { workdir: { directory: hosted.host.worktreePath, branch: hosted.host.branch, base: null, setupDone: true } } : {}) });
   if (failed) {

@@ -29,3 +29,5 @@
 
 /* The update toast floats beside the rail instead of over its Settings button. */
 .kestrel.sidebar-rail .update-toast.floating { left: calc(var(--rail-width) + 12px); }
+/* A failed run not looked at yet, on the Factories rail button (components/FactoriesLink.tsx): red means failed. */
+.kestrel .status-dot.red { background: light-dark(#b33832, #ed8b84); }

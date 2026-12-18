@@ -53,6 +53,10 @@ import { REVIEWS_OFF_REASON } from '../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '../shared/tickets.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
 import { CARD_KEPT_OFF } from '../shared/factory-card-payload.ts';
+import { scopeAction } from '../scope-of-work/routes.ts';
+import { addedChange, OUT_OF_SCOPE_CHANGED, OUT_OF_SCOPE_STALE } from '../shared/scope-of-work.ts';
+import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
+import { recordScopeChanges } from '../scope-of-work/recorded.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -1124,6 +1128,7 @@ async function pagesDesk() {
       return { name: to, category: 'in-review' as const };
     },
     comment: async (_t, body) => void tracker.comments.push(body),
+    create: async () => Promise.reject(new Error('no')),
   };
   const reviewRequests = new ReviewRequestStore();
   const ticketStore = new TicketStore({ settings: { on: true, off: [], show: 'page' } });
@@ -1736,5 +1741,255 @@ describe('live pushes with Factory Cards, in the order they were gathered', () =
     const states = d.pushes().flatMap((p) => p.body.patch.messages ?? []).filter((m) => m.suggestion?.id === card!.id).map((m) => m.suggestion!.state);
     expect(states[0]).toBe('open');
     expect(states.at(-1)).not.toBe('open');
+  });
+});
+
+describe('the Scope of Work from a phone answers only what the phone may see (2026-12-17)', () => {
+  it('answers every scope operation with the phone projection, never the raw book', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    const away = await createProject(d.workspace, { name: 'Private' });
+    hidden = away.id;
+    const shown = await d.start('claude');
+    const kept = await d.start('claude', 'go', away.id);
+    await d.settle();
+    const key = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const long = 'L'.repeat(400) + 'TAIL';
+    const part = (id: string, brief: string, title = `Part ${id}`) => ({ id, title, role: 'build', brief, project: 'Shop', at: 1 });
+    await d.workspace.scopes.queue(shown.id, part('p1', long));
+    await d.workspace.scopes.queue(shown.id, part('p2', `push with ${key}`, `Use ${key}`));
+    await d.workspace.scopes.queue(shown.id, part('p3', 'plain'));
+    await d.workspace.scopes.queue(kept.id, part('k1', 'Secret part brief', 'Secret part'));
+    await d.workspace.scopes.outOfScope(shown.id, ['Parallel stages']);
+
+    const state = (await d.ok('state.read')) as { scopes?: unknown };
+    const answers = [
+      await d.ok('scope.move', { sessionId: shown.id, part: 'p3', by: -1 }),
+      await d.ok('scope.remove', { sessionId: shown.id, parts: ['p3'] }),
+      await d.ok('scope.restore', { sessionId: shown.id, parts: ['p3'] }),
+      await d.ok('scope.outOfScope', { sessionId: shown.id, lines: ['Parallel stages', 'Not this'], rev: outOfScopeRev(['Parallel stages']) }),
+    ];
+    for (const answer of answers) {
+      const text = JSON.stringify(answer);
+      expect(text).not.toContain(kept.id);
+      expect(text).not.toContain('Secret part');
+      expect(text).not.toContain(key);
+      expect(text).not.toContain('TAIL');
+      expect(text).not.toContain('"project"');
+      expect(answer.scopes).toHaveLength(1);
+      expect(answer.scopes[0].sessionId).toBe(shown.id);
+      const p1 = answer.scopes[0].queued.find((q: { id: string }) => q.id === 'p1');
+      expect(p1.brief.length).toBeLessThanOrEqual(280);
+    }
+    expect(answers[1].removed).toEqual(['p3']);
+    expect(answers[2].restored).toEqual(['p3']);
+    expect(answers[3].lines).toEqual(['Parallel stages', 'Not this']);
+    // The state's own scopes are the same projection, kept-off and key-shaped text left out alike.
+    expect(JSON.stringify(state.scopes)).not.toContain(key);
+    expect(JSON.stringify(state.scopes)).not.toContain(kept.id);
+    const after = (await d.ok('state.read')) as { scopes?: unknown };
+    expect(answers[3].scopes).toEqual(after.scopes);
+  });
+});
+
+describe('a phone never saves an out-of-scope edit made from lines that have changed since (2026-12-17)', () => {
+  it('refuses a stale edit, keeps the line added at the desk meanwhile, and takes the edit made again from the lines as they are', async () => {
+    const d = await desk();
+    const lead = await d.start('claude');
+    await d.settle();
+    const book = d.workspace.scopes;
+    await book.outOfScope(lead.id, ['A', 'B']);
+    const read = (await d.ok('state.read')) as { scopes: { outOfScope: string[]; outOfScopeRev: string }[] };
+    const opened = read.scopes[0]!;
+    expect(opened.outOfScope).toEqual(['A', 'B']);
+    // While the phone's editor is open, a line is added at the desk.
+    await scopeAction(book, lead.id, 'out-of-scope', { lines: ['A', 'B', 'Added at the desk'], from: ['A', 'B'] });
+    const stale = await d.ask('scope.outOfScope', { sessionId: lead.id, lines: ['A'], rev: opened.outOfScopeRev });
+    expect(stale).toMatchObject({ ok: false, reason: OUT_OF_SCOPE_STALE });
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['A', 'B', 'Added at the desk']);
+    // An edit with no mark at all is refused before it reaches the book: it cannot say what it was made from.
+    expect(await d.ask('scope.outOfScope', { sessionId: lead.id, lines: ['A'] })).toMatchObject({ ok: false });
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['A', 'B', 'Added at the desk']);
+    const again = (await d.ok('state.read')) as { scopes: { outOfScopeRev: string }[] };
+    await d.ok('scope.outOfScope', { sessionId: lead.id, lines: ['A', 'Added at the desk'], rev: again.scopes[0]!.outOfScopeRev });
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['A', 'Added at the desk']);
+    // Two lists a short checksum took for one (review, 2026-12-17): opened on the first, replaced at the desk by the second.
+    await book.outOfScope(lead.id, ['Exclude item 1bj6wqb']);
+    const first = ((await d.ok('state.read')) as { scopes: { outOfScopeRev: string }[] }).scopes[0]!.outOfScopeRev;
+    await book.outOfScope(lead.id, ['Exclude item 13bpjkp']);
+    expect(await d.ask('scope.outOfScope', { sessionId: lead.id, lines: ['From the phone'], rev: first })).toMatchObject({ ok: false, reason: OUT_OF_SCOPE_STALE });
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['Exclude item 13bpjkp']);
+  });
+
+  it('marks only the lines the phone is shown: a withheld line changing does not make its edit stale', async () => {
+    const key = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+    expect(outOfScopeRev(['A', `Hidden ${key}`, 'B'])).toBe(outOfScopeRev(['A', 'B']));
+    expect(outOfScopeRev(['A', 'B'])).not.toBe(outOfScopeRev(['B', 'A']));
+    expect(outOfScopeRev(['A', 'B'])).not.toBe(outOfScopeRev(['A', 'B', 'C']));
+    expect(outOfScopeRev(['Exclude item 1bj6wqb'])).not.toBe(outOfScopeRev(['Exclude item 13bpjkp']));
+  });
+});
+
+describe('a Scope of Work card leaves this computer with nothing of a key shape (review, 2026-12-17)', () => {
+  const key = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+  it.each([false, true])('withholds a key-shaped title or line, live and when read (sharing checked: %s)', async (sharing) => {
+    const d = await desk(() => (sharing ? { projectKeptOff: () => false } : {}));
+    const lead = await d.start('claude');
+    await d.settle();
+    await d.ok('session.watch', { sessionId: lead.id });
+    await d.workspace.scopes.queue(lead.id, { id: 'p1', title: 'Part p1', role: 'build', brief: 'plain', project: 'Shop', at: 1 });
+    await d.workspace.scopes.queue(lead.id, { id: 'p2', title: `Use ${key}`, role: 'build', brief: 'plain', project: 'Shop', at: 2 });
+    // A change from the window that names the key-shaped part and adds a key-shaped line: its card is drawn at the desk in full.
+    await d.runtime.scopeReceipt(lead.id, async () => {
+      await d.workspace.scopes.move(lead.id, 'p2', -1);
+      await d.workspace.scopes.outOfScope(lead.id, [`Never ${key}`, 'Docs']);
+    });
+    const card = d.runtime.overlay(lead.id)?.messages.find((m) => m.scope)?.scope;
+    expect(JSON.stringify(card)).toContain(key);
+    d.dispatcher.flush();
+    await until(() => d.pushes().some((p) => p.body.patch.messages?.some((m) => m.scope)), 'the card pushed');
+    const pushed = JSON.stringify(d.pushes());
+    expect(pushed).not.toContain(key);
+    expect(pushed).toContain('moved-earlier');
+    const read = await d.ok('session.read', { sessionId: lead.id });
+    expect(JSON.stringify(read)).not.toContain(key);
+    expect(read.messages.find((m: { scope?: unknown }) => m.scope).scope.changes).toEqual([
+      { action: 'moved-earlier', subject: 'A part' }, { action: 'out-of-scope', subject: 'A line' }, { action: 'out-of-scope', subject: 'Docs' },
+    ]);
+    // A plain title whose row a phone does not see (its brief holds the key) is not named off this computer either.
+    await d.runtime.scopeReceipt(lead.id, () => d.workspace.scopes.queue(lead.id, { id: 'p3', title: 'Deploy the edge', role: 'build', brief: `push with ${key}`, project: 'Shop', at: 3 }));
+    expect(d.runtime.overlay(lead.id)?.messages.filter((m) => m.scope).at(-1)?.scope?.changes).toEqual([{ action: 'queued', subject: 'Deploy the edge', withheld: true }]);
+    const again = await d.ok('session.read', { sessionId: lead.id });
+    expect(JSON.stringify(again)).not.toContain('Deploy the edge');
+    expect(again.messages.filter((m: { scope?: unknown }) => m.scope).at(-1).scope.changes).toEqual([{ action: 'queued', subject: 'A part' }]);
+  });
+});
+
+describe('live batches keep their order while a Scope of Work card is checked (review, 2026-12-17)', () => {
+  it('sends a later batch that needs no check only after an earlier one still being checked', async () => {
+    const d = await desk();
+    const lead = await d.start('claude');
+    await d.settle();
+    await d.ok('session.watch', { sessionId: lead.id });
+    await d.workspace.scopes.queue(lead.id, { id: 'p1', title: 'Part p1', role: 'build', brief: 'plain', project: 'Shop', at: 1 });
+    // The first batch carries a card, whose check waits on the workspace; that lookup is held.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const realState = d.workspace.state.bind(d.workspace);
+    let first = true;
+    d.workspace.state = (async () => {
+      if (first) { first = false; await held; }
+      return realState();
+    }) as typeof d.workspace.state;
+    const before = d.pushes().length;
+    await d.runtime.scopeReceipt(lead.id, () => d.workspace.scopes.outOfScope(lead.id, ['Card line']));
+    d.dispatcher.flush();
+    d.runtime.notice(lead.id, 'A later line', 'info');
+    d.dispatcher.flush();
+    expect(d.pushes().length).toBe(before);
+    release();
+    await until(() => d.pushes().slice(before).some((p) => JSON.stringify(p).includes('A later line')), 'the later batch');
+    const sent = d.pushes().slice(before).map((p) => JSON.stringify(p));
+    const card = sent.findIndex((p) => p.includes('Card line'));
+    const later = sent.findIndex((p) => p.includes('A later line'));
+    expect(card).toBeGreaterThanOrEqual(0);
+    expect(card).toBeLessThan(later);
+    d.workspace.state = realState;
+  });
+});
+
+describe('a Scope of Work card in a shared conversation names no session kept off Kestrel Connect (review, 2026-12-17)', () => {
+  it('withholds a part started into a kept-off project, live and when read, and names one shared', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    const away = await createProject(d.workspace, { name: 'Private' });
+    hidden = away.id;
+    const lead = await d.start('claude');
+    const shared = await d.workspace.addSession({ id: 'shared-child', title: 'Shared child part', agent: 'claude', startedIn: lead.startedIn });
+    const kept = await d.workspace.addSession({ id: 'kept-child', title: 'Private child part', agent: 'claude', startedIn: away.id });
+    await d.settle();
+    await d.ok('session.watch', { sessionId: lead.id });
+    // What a delegate call records for parts it started directly (delegation.ts, startHere).
+    await d.runtime.scopeReceipt(lead.id, async () => recordScopeChanges(lead.id, [addedChange(shared.title, shared.id), addedChange(kept.title, kept.id)]));
+    d.dispatcher.flush();
+    await until(() => d.pushes().some((p) => p.body.patch.messages?.some((m) => m.scope)), 'the card pushed');
+    const pushed = JSON.stringify(d.pushes());
+    expect(pushed).not.toContain('Private child part');
+    expect(pushed).not.toContain(kept.id);
+    expect(pushed).toContain('Shared child part');
+    const read = await d.ok('session.read', { sessionId: lead.id });
+    expect(JSON.stringify(read)).not.toContain('Private child part');
+    expect(read.messages.find((m: { scope?: unknown }) => m.scope).scope.changes).toEqual([
+      { action: 'added', subject: 'Shared child part', session: shared.id }, { action: 'added', subject: 'A part' },
+    ]);
+  });
+});
+
+describe('a phone changes only the part of a Scope of Work it was shown (2026-12-17)', () => {
+  const key = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const part = (id: string, brief = 'plain', title = `Part ${id}`) => ({ id, title, role: 'build', brief, project: 'Shop', at: 1 });
+
+  it('keeps the out-of-scope lines it was not shown, in their places, while the window replaces the list', async () => {
+    const d = await desk();
+    const lead = await d.start('claude');
+    await d.settle();
+    const book = d.workspace.scopes;
+    await book.outOfScope(lead.id, [`Hidden one ${key}`, 'A', `Hidden two ${key}`, 'B']);
+    const answer = await d.ok('scope.outOfScope', { sessionId: lead.id, lines: ['B', 'A', 'C'], rev: outOfScopeRev(['A', 'B']) });
+    expect((await book.scope(lead.id)).outOfScope).toEqual([`Hidden one ${key}`, 'B', 'A', `Hidden two ${key}`, 'C']);
+    expect(answer.lines).toEqual(['B', 'A', 'C']);
+    expect(JSON.stringify(answer)).not.toContain(key);
+    // The answer carries the mark of the lines as they are now, for the next edit.
+    expect(answer.scopes[0].outOfScopeRev).toBe(outOfScopeRev(['B', 'A', 'C']));
+    await d.ok('scope.outOfScope', { sessionId: lead.id, lines: ['B', 'C'], rev: answer.scopes[0].outOfScopeRev });
+    expect((await book.scope(lead.id)).outOfScope).toEqual([`Hidden one ${key}`, 'B', `Hidden two ${key}`, 'C']);
+    // The window sees every line, so its route replaces the list, from the lines it began from, every one of them.
+    const now = (await book.scope(lead.id)).outOfScope;
+    await expect(scopeAction(book, lead.id, 'out-of-scope', { lines: ['Only this'] })).rejects.toThrow(/as from/);
+    await expect(scopeAction(book, lead.id, 'out-of-scope', { lines: ['Only this'], from: ['B', 'C'] })).rejects.toThrow(OUT_OF_SCOPE_CHANGED);
+    // Two lists whose 32-bit marks collide (review, 2026-12-17) are still two lists: compared line for line.
+    await book.outOfScope(lead.id, ['Exclude item 13bpjkp']);
+    await expect(scopeAction(book, lead.id, 'out-of-scope', { lines: ['Mine'], from: ['Exclude item 1bj6wqb'] })).rejects.toThrow(OUT_OF_SCOPE_CHANGED);
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['Exclude item 13bpjkp']);
+    await book.outOfScope(lead.id, now);
+    expect((await book.scope(lead.id)).outOfScope).toEqual(now);
+    expect(await scopeAction(book, lead.id, 'out-of-scope', { lines: ['Only this'], from: now })).toEqual({ lines: ['Only this'] });
+    expect((await book.scope(lead.id)).outOfScope).toEqual(['Only this']);
+  });
+
+  it('acts on a withheld row by its id, and touches nothing of a scope kept off Kestrel Connect', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    const away = await createProject(d.workspace, { name: 'Private' });
+    hidden = away.id;
+    const lead = await d.start('claude');
+    const kept = await d.start('claude', 'go', away.id);
+    await d.settle();
+    const book = d.workspace.scopes;
+    await book.queue(lead.id, part('p1'));
+    await book.queue(lead.id, part('p2', `with ${key}`));
+    await book.queue(lead.id, part('p3'));
+    await book.queue(kept.id, part('k1'));
+    await book.queue(kept.id, part('k2'));
+
+    const moved = await d.ok('scope.move', { sessionId: lead.id, part: 'p2', by: -1 });
+    expect((await book.scope(lead.id)).queued.map((p) => p.id)).toEqual(['p2', 'p1', 'p3']);
+    expect(moved.scopes[0].queued.map((q: { id: string; title: string }) => [q.id, q.title])).toEqual([['p2', 'A queued part'], ['p1', 'Part p1'], ['p3', 'Part p3']]);
+    // A drop moves a part as far as it was dragged (2026-12-17, pane.md).
+    await d.ok('scope.move', { sessionId: lead.id, part: 'p3', by: -2 });
+    expect((await book.scope(lead.id)).queued.map((p) => p.id)).toEqual(['p3', 'p2', 'p1']);
+    await d.ok('scope.move', { sessionId: lead.id, part: 'p3', by: 2 });
+    expect((await d.ok('scope.remove', { sessionId: lead.id, parts: ['p2'] })).removed).toEqual(['p2']);
+    expect((await book.scope(lead.id)).queued.map((p) => p.id)).toEqual(['p1', 'p3']);
+    expect((await d.ok('scope.restore', { sessionId: lead.id, parts: ['p2'] })).restored).toEqual(['p2']);
+
+    for (const [op, args] of [
+      ['scope.move', { sessionId: kept.id, part: 'k2', by: -1 }],
+      ['scope.remove', { sessionId: kept.id, parts: ['k1'] }],
+      ['scope.restore', { sessionId: kept.id, parts: ['k1'] }],
+      ['scope.outOfScope', { sessionId: kept.id, lines: ['x'], rev: 'x' }],
+    ] as const) expect((await d.ask(op, args)).ok).toBe(false);
+    expect((await book.scope(kept.id)).queued.map((p) => p.id)).toEqual(['k1', 'k2']);
+    expect((await book.scope(kept.id)).outOfScope).toEqual([]);
   });
 });

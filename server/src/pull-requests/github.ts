@@ -278,6 +278,7 @@ export const githubCommands: HostCommands = {
   },
   createCommand: (branch, form) => ['gh', ['pr', 'create', `--head=${branch}`, `--base=${form.base}`, `--title=${form.title}`, `--body=${form.body}`, ...(form.draft ? ['--draft'] : [])]],
   commentCommand: (number, body) => ['gh', ['pr', 'comment', String(number), `--body=${body}`]],
+  labelCommand: (number, label) => ['gh', ['pr', 'edit', String(number), `--add-label=${label}`]],
   // gh prints the new pull request's address last.
   createdUrl: (stdout) => stdout.trim().split('\n').at(-1)!.trim(),
   failureReason: ghFailureReason,

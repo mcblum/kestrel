@@ -41,7 +41,8 @@ export function localMinute(at: number, zone: string): number {
   return +date;
 }
 
-function zonedMinute(wall: number, zone: string): number | null {
+/** The instant a wall-clock minute (as UTC milliseconds) is in `zone`, or null when that minute does not exist there. */
+export function zonedMinute(wall: number, zone: string): number | null {
   const candidates = [wall - DAY, wall, wall + DAY].map((sample) => wall - (localMinute(sample, zone) - sample));
   const exact = candidates.filter((at) => localMinute(at, zone) === wall);
   if (exact.length) return Math.min(...exact);

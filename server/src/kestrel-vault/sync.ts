@@ -88,7 +88,11 @@ export class VaultSync {
       projects: catalog.map(({ id, name, localId }) => ({ id, name, localId })) };
   }
 
-  async create({ value, agentAccess = 'never', ...details }: Omit<z.infer<typeof vaultCreate>, 'agentAccess'> & { agentAccess?: VaultItem['agentAccess'] }) {
+  /**
+   * Makes a secret held here. `access` (computers of the account by id) grants it to them in the same write; left out,
+   * only this computer has it, as Settings → Vault makes one. Every id is checked before anything is written.
+   */
+  async create({ value, agentAccess = 'never', access: chosen, ...details }: Omit<z.infer<typeof vaultCreate>, 'agentAccess'> & { agentAccess?: VaultItem['agentAccess']; access?: readonly string[] }) {
     const scope = this.scope();
     const catalog = await this.projectCatalog(scope);
     const projects = this.checkProjects(scope, details.projects, catalog);
@@ -98,8 +102,14 @@ export class VaultSync {
     const existing = this.trustedRecords(scope, records);
     this.checkName(existing.map((record) => this.scopedItem(record, catalog)), { ...details, projects });
     if (existing.filter((record) => record.source === scope.local).length >= LIMIT) throw new Refused('This computer’s Vault is full.');
-    const item = { ...details, projects, agentAccess, id: randomUUID(), revision: 1, access: [scope.local] };
-    this.write([...records, { account: scope.account, local: scope.local, source: scope.local, sourceKey, item, value, grants: [{ id: scope.local, key: sourceKey }] }]);
+    const access = chosen ? [...new Set(chosen)] : [scope.local];
+    const grants = access.map((id) => {
+      const key = this.key(id);
+      if (!key) throw new Refused('A selected computer is no longer trusted.');
+      return { id, key };
+    });
+    const item = { ...details, projects, agentAccess, id: randomUUID(), revision: 1, access };
+    this.write([...records, { account: scope.account, local: scope.local, source: scope.local, sourceKey, item, value, grants }]);
     return item;
   }
 
@@ -223,7 +233,7 @@ export class VaultSync {
       ? { ...parsed.data, projects: ('access' in change ? change.projects : undefined) ?? this.scopedItem(record, catalog).projects,
           agentAccess: record.item.agentAccess, displayName: record.item.displayName, description: record.item.description }
       : parsed.data;
-    const replaced = 'edit' in change && change.edit.replacement !== undefined;
+    const replaced = 'rotate' in change || ('edit' in change && change.edit.replacement !== undefined);
     const records = this.deps.store.read();
     this.write(records.map((row) => {
       if (!this.matches(scope, row) || row.source !== record.source || row.item.id !== id || row.item.revision >= item.revision) return row;
@@ -256,6 +266,7 @@ export class VaultSync {
     const records = this.deps.store.read();
     const record = records.find((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local) && row.item.id === id);
     if (!record || record.item.revision !== change.revision) throw new Refused('This secret changed. Refresh Vault and try again.');
+    if ('rotate' in change) return this.saveRotation(records, record, change, catalog);
     const updateAccess = 'access' in change;
     const access = updateAccess ? [...new Set(change.access)] : this.access(record);
     const grants = updateAccess ? access.map((id) => {
@@ -281,18 +292,31 @@ export class VaultSync {
     return item;
   }
 
+  /** A new value and its access set in one write: every computer is checked first, so a refusal changes nothing. */
+  private saveRotation(records: VaultRecord[], record: VaultRecord, change: Extract<z.infer<typeof vaultChange>, { rotate: unknown }>, catalog: readonly VaultProject[]) {
+    const access = [...new Set(change.rotate.access)];
+    const grants = access.map((id) => {
+      const key = this.key(id);
+      if (!key) throw new Refused('A selected computer is no longer trusted.');
+      return { id, key };
+    });
+    const item = { ...this.scopedItem(record, catalog), access, format: change.rotate.replacement.format, revision: record.item.revision + 1 };
+    this.write(records.map((row) => row === record ? { ...record, item, grants, value: change.rotate.replacement.value } : row));
+    return item;
+  }
+
   async answer(peer: string, args: VaultPoll) {
     const scope = this.scope();
     if (peer === scope.local || !this.key(peer)) throw new Refused('That computer is no longer in your Kestrel account.');
     if ('remove' in args) return this.removeOwn(scope, args.id, args.revision);
     const catalog = await this.projectCatalog(scope);
     if (!this.key(peer)) throw new Refused('That computer is no longer in your Kestrel account.');
-    if ('access' in args || 'edit' in args) {
+    if ('access' in args || 'edit' in args || 'rotate' in args) {
       const change = 'access' in args && args.projects !== undefined
         ? { ...args, projects: [...new Set(args.projects.map((id) => vaultProjectId(catalog, peer, scope.local, id)))].sort() }
         : args;
       const item = this.saveChange(scope, args.id, change, catalog);
-      return 'edit' in args || args.agentAccess !== undefined ? item : legacyItem(item, catalog) ?? item;
+      return 'edit' in args || 'rotate' in args || args.agentAccess !== undefined ? item : legacyItem(item, catalog) ?? item;
     }
     const own = this.deps.store.read().filter((row) => this.matches(scope, row) && row.source === scope.local && row.sourceKey === this.key(scope.local));
     if ('inventory' in args) {

@@ -17,6 +17,10 @@ import { fakeTicketSource } from '../tickets/sources/fake.ts';
 import { TicketStore } from '../tickets/store.ts';
 import { syncTickets } from '../tickets/sync.ts';
 import { Workspace } from '../workspace.ts';
+import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { parseWorkflow } from '../shared/workflow.ts';
+import { newRun, workflowStep, type Run } from '../shared/workflow-run.ts';
+import { STEP_CARD_GONE, STEP_CARD_PAUSED } from '../shared/workflow-steps.ts';
 import { SHOWN_TEXT } from './service.ts';
 import { TICKET_WORK_KIND } from './ticket-work-kind.ts';
 
@@ -367,5 +371,77 @@ describe('the moments Kestrel proposes a change itself', () => {
     await w.turn([]);
     await settle();
     expect(ticketCards(w).filter((c) => c.payload.once === 'finished')).toHaveLength(1);
+  });
+});
+
+describe('a workflow step\'s ticket card', () => {
+  /** The world with a Jira tracker standing in (the sample tracker under Jira's name), so a ticket can be created. */
+  async function withJira() {
+    const w = await world({ attach: false });
+    const source = { ...fakeTicketSource(() => NOW), kind: 'jira', name: 'Jira' };
+    const sync = syncTickets(async () => [source], w.store, () => true, () => NOW, false);
+    w.runtime.useTickets(sessionTickets({ store: w.store, sync: { read: sync.read, sourceOf: sync.sourceOf, sourcesOn: sync.sourcesOn }, workstreams: async () => [], liveSessions: async () => new Set([w.id]), tag: async () => undefined, untag: async () => undefined }));
+    w.store.setSettings({ on: true, off: [], show: 'page' });
+    await w.workspace.runs.put(stepRun());
+    return w;
+  }
+  /** The run the step's card names: at its create-ticket stage, on its first try. */
+  function stepRun(): Run {
+    const parsed = parseWorkflow({ name: 'Steps', start: 'make', stages: { make: { does: { action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, prompt: 'What was found.', to: [{ stage: 'after' }] }, after: { does: { gate: true }, prompt: 'Go on?', to: [{ stage: 'end', when: 'Yes' }] } }, limits: { stages: 30, minutes: 600 } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Steps' }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' }, inFactory: { id: 'f1', name: 'Mine' } }, NOW);
+    return workflowStep(run, { type: 'started' }, NOW).run;
+  }
+  const create = { kind: 'ticket', change: 'create', source: 'jira', in: 'PLAT', title: 'Follow up', body: 'What was found.', run: 'r1', stage: 'make', attempt: 'make:1:1' };
+
+  it('asks to create a ticket, showing its title and description whole, and says the key it made', async () => {
+    const w = await withJira();
+    const raised = await w.runtime.suggestions.raiseForStep(w.id, w.id, create);
+    if (!('card' in raised)) throw new Error('no card');
+    expect(raised.card).toMatchObject({ title: 'Create a ticket in PLAT?', detail: 'Follow up\n\nWhat was found.', payload: { run: 'r1', stage: 'make' } });
+    const answered = await w.runtime.suggestions.answer(w.id, raised.card.id, 'always');
+    expect(answered).toMatchObject({ state: 'answered', line: 'Created PLAT-900', payload: { created: 'fake:PLAT-900' } });
+    expect(w.store.ticket('fake:PLAT-900')?.title).toBe('Follow up');
+    // Allow always: the next one is made without asking.
+    const again = await w.runtime.suggestions.raiseForStep(w.id, w.id, { ...create, title: 'Another' });
+    expect('done' in again && again.done).toMatchObject({ state: 'answered', auto: true, line: 'Created PLAT-901' });
+  });
+
+  it('keeps Don\'t ask again per tracker, and an agent can never ask to create one', async () => {
+    const w = await withJira();
+    const raised = await w.runtime.suggestions.raiseForStep(w.id, w.id, create);
+    if (!('card' in raised)) throw new Error('no card');
+    expect(await w.runtime.suggestions.answer(w.id, raised.card.id, 'never')).toMatchObject({ state: 'dismissed' });
+    expect(await w.runtime.suggestions.raiseForStep(w.id, w.id, create)).toEqual({ skipped: expect.stringContaining('not to be asked') });
+    const [result] = await w.turn([{ change: 'create', source: 'jira', in: 'PLAT', title: 'x' }]);
+    expect(result).toMatchObject({ isError: true });
+  });
+
+  it('changes nothing on the tracker once its run has left the try that raised it (skipped past it)', async () => {
+    const w = await withJira();
+    const raised = await w.runtime.suggestions.raiseForStep(w.id, w.id, create);
+    if (!('card' in raised)) throw new Error('no card');
+    // The user skips the step: the run is at the next stage, and the card was left behind.
+    const run = (await w.workspace.runs.get('r1'))!;
+    await w.workspace.runs.put(workflowStep(run, { type: 'skip' }, NOW).run);
+    expect((await w.workspace.runs.get('r1'))!.at).toBe('after');
+    await expect(w.runtime.suggestions.answer(w.id, raised.card.id, 'allow')).rejects.toThrow(STEP_CARD_GONE);
+    expect(w.store.ticket('fake:PLAT-900')).toBeUndefined();
+    // The card is taken down with the reason, so it cannot be pressed again.
+    expect(w.suggestions().find((c) => c.id === raised.card.id)).toMatchObject({ state: "expired" });
+  });
+
+  it('is not answered while its run is paused, stays open, and is answered once the run is resumed', async () => {
+    const w = await withJira();
+    const raised = await w.runtime.suggestions.raiseForStep(w.id, w.id, create);
+    if (!('card' in raised)) throw new Error('no card');
+    const run = (await w.workspace.runs.get('r1'))!;
+    const paused = workflowStep(run, { type: 'pause' }, NOW).run;
+    await w.workspace.runs.put(paused);
+    await expect(w.runtime.suggestions.answer(w.id, raised.card.id, 'allow')).rejects.toThrow(STEP_CARD_PAUSED);
+    expect(w.store.ticket('fake:PLAT-900')).toBeUndefined();
+    expect(w.suggestions().find((c) => c.id === raised.card.id)).toMatchObject({ state: "open" });
+    await w.workspace.runs.put(workflowStep(paused, { type: 'resume' }, NOW).run);
+    expect(await w.runtime.suggestions.answer(w.id, raised.card.id, 'allow')).toMatchObject({ state: 'answered', line: 'Created PLAT-900' });
   });
 });

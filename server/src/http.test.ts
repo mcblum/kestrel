@@ -11,6 +11,7 @@ import { ReviewRequestStore } from './review-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
 import { RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { turnFactoriesOn } from './test-factories.ts';
+import { FACTORIES_OFF } from './shared/factories-switch.ts';
 import { BODY_TOO_LARGE, createKestrelServer, type KestrelServer } from './http.ts';
 import { FORM_ANSWER_BODY_BYTES } from './shared/workflow-fields.ts';
 import { memoryPersistence } from './persistence/memory.ts';
@@ -102,6 +103,9 @@ describe('what the user has looked at', () => {
     expect((await post({ sessionIds: 's1' })).status).toBe(400);
     expect((await post({ sessionIds: ['s1'], unread: 'yes' })).status).toBe(400);
     expect((await post({ sessionIds: Array.from({ length: 501 }, (_, i) => `s${i}`) })).status).toBe(400);
+    // Failed runs looked at (the Factories row's red count): a list of run ids, at most 200.
+    expect((await post({ runs: 'r1' })).status).toBe(400);
+    expect((await post({ runs: Array.from({ length: 201 }, (_, i) => `r${i}`) })).status).toBe(400);
     await ws.setUiState(JSON.stringify({ seen: { s1: 7 } }));
     const put = await fetch(`${base}/api/ui-state`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ tabs: {}, seen: { s1: 1 } }) });
     expect(put.status).toBe(204);
@@ -1006,6 +1010,29 @@ describe("a Factory Card's answer through the HTTP reader", () => {
       expect(answered).toHaveBeenCalledTimes(1);
     } finally {
       await cardApp.close();
+    }
+  });
+
+  test('Results answer only while Factories is on', async () => {
+    const w = new Workspace(memoryPersistence());
+    const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-results-')));
+    const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
+    const runtime = new SessionRuntime(w, {}, data);
+    const resultsApp = createKestrelServer(w, policy, runtime);
+    await resultsApp.listen();
+    policy.port = (resultsApp.server.address() as AddressInfo).port;
+    const get = (path: string) => fetch(`http://127.0.0.1:${policy.port}${path}`, { headers: { ...auth, Origin: ORIGIN } });
+    try {
+      for (const path of ['/api/workflows/w1/results', '/api/agents/a1/results']) {
+        const off = await get(path);
+        expect(off.status).toBe(409);
+        expect((await off.json()).error).toBe(FACTORIES_OFF);
+      }
+      await turnFactoriesOn(runtime);
+      const unknown = await get('/api/agents/a1/results?days=7');
+      expect((await unknown.json()).error).toBe('There is no such agent.');
+    } finally {
+      await resultsApp.close();
     }
   });
 

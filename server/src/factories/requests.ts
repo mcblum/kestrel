@@ -35,7 +35,7 @@ import type { FactoryRequestArgs } from '../shared/connect-ops.ts';
 import type { Machine } from '../shared/machines.ts';
 import type { MachineOffersView } from '../shared/machine-offers.ts';
 import type { Project } from '../model.ts';
-import type { Run, RunEvent } from '../shared/workflow-run.ts';
+import { endedFailed, type Run, type RunEvent } from '../shared/workflow-run.ts';
 import {
   carriedText, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, noComputerRefusal, notAFactoryRefusal, originData, originOf, OWN_FACTORY_REFUSAL, projectNotThereRefusal, requestAskedLine,
   requestLabel, requestOutcomeText, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
@@ -317,5 +317,5 @@ export class FactoryRequests {
 /** A run as the outcome rule reads it: its state, reason, and last stage summary. */
 export function runEnd(r: Run): RunEnd {
   const summary = [...r.history].reverse().find((h) => h.outcome !== 'answered' && h.summary.trim())?.summary ?? '';
-  return { id: r.id, name: r.def.name, state: r.state, reason: r.reason, summary: summary.slice(0, 400) };
+  return { id: r.id, name: r.def.name, state: r.state, reason: r.reason, ...(endedFailed(r) ? { endedAs: 'failed' as const } : {}), summary: summary.slice(0, 400) };
 }

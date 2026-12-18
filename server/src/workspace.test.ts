@@ -1842,7 +1842,10 @@ describe.each([
     await parts.tokens('ran', 300);
     await parts.claims('ran', 3, 1);
     await parts.claims('ran', 2, 0);
-    expect(await db.listAgentParts()).toEqual([{ session: 'ran', machine: 'local', agent: 'a1', version: 3, project: 'bellbird', at: expect.any(Number), done: true, sentBack: 1, findings: 3, rounds: 2, fallback: 1, tokens: 1500, claimsTried: 5, claimsFailed: 1 }]);
+    const rows = await db.listAgentParts();
+    expect(rows).toEqual([{ session: 'ran', machine: 'local', agent: 'a1', version: 3, project: 'bellbird', at: expect.any(Number), done: true, doneAt: expect.any(Number), sentBack: 1, findings: 3, rounds: 2, fallback: 1, tokens: 1500, claimsTried: 5, claimsFailed: 1 }]);
+    // When it finished is the first finish: a second one, and the facts counted after, leave it where it was.
+    expect(rows[0]!.doneAt!).toBeLessThan(rows[0]!.at);
   });
 
   test('counts nothing for a session no agent ran, or one that is gone', async () => {

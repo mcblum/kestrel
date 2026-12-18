@@ -1,5 +1,5 @@
 import type { RunNote } from '../shared/notes.ts';
-import { quietFinish } from '../shared/workflow-run.ts';
+import { endedFailed, quietFinish } from '../shared/workflow-run.ts';
 import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '../shared/factory-card-view.ts';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
@@ -43,13 +43,14 @@ import { notAStageRefusal } from '../shared/factory-requests.ts';
 import type { FactoryRequests } from '../factories/requests.ts';
 import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '../shared/workflow-chain.ts';
 import { ChainActions } from './chain.ts';
-import { openWays } from '../shared/workflow-run.ts';
+import { isSuperseded, openWays } from '../shared/workflow-run.ts';
 import { checkAnswers, type Answers } from '../shared/workflow-fields.ts';
 import { LOCAL_RUN_MACHINE, runIsMine } from '../shared/account-runs.ts';
 import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '../shared/workflow-input.ts';
 import type { WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '../shared/pr-workflow-definition.ts';
 import type { DesignShot } from '../shared/design-review.ts';
+import { hasStepCards } from './step-actions.ts';
 
 function arrivalOf(input: RunInput) {
   const { arrival, arrivalAt, sourceName } = input;
@@ -61,6 +62,7 @@ function arrivalOf(input: RunInput) {
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 /** What a command's output adds to its stage's line. */
 const OUTPUT_KEPT = 1_500;
 
@@ -120,6 +122,8 @@ export interface WorkflowHost {
   /** Raise the card asking the person for the options a run waits for before its first stage. */
   raiseOptions(run: Run): Promise<void>;
   closeGates(run: Run, line: string): Promise<void>;
+  /** Take down the ticket cards a run's steps raised for a try it has since left (workflows/step-actions.ts `ticketCardStand`). */
+  closeStaleStepCards?(run: Run): Promise<void>;
   /** Show the Factory Card a session stage reported (docs/designs/factory-cards.md). Absent: it is shown on the run's page only. */
   raiseReportCard?(run: Run, stage: string): Promise<void>;
   /**
@@ -646,7 +650,7 @@ export class WorkflowRunner {
       let result = workflowStep(run, event, now);
       if (result.run !== run && prepared) result = { ...result, run: { ...result.run, lead: prepared } };
       if (result.run !== run && preparationError) {
-        result = workflowStep(result.run, { type: 'stop', reason: preparationError }, now);
+        result = workflowStep(result.run, { type: 'stop', reason: preparationError, internal: true }, now);
       }
       // A new run whose start changed nothing (its options were refused) is still stored, as it was made.
       if (result.run === run) return { write: stored ? null : run, answer: result };
@@ -662,6 +666,8 @@ export class WorkflowRunner {
       await this.host.closeGates({ ...result.run, lead: cardLead }, 'Answered elsewhere').catch(() => undefined);
     }
     if (event.type === 'skip' && result.act.type !== 'tell') await this.removeCommandInput(id);
+    // A ticket card of a try the run has left (skipped, tried again, or raised by a try superseded while it was raising it) is taken down: it must not change the tracker later.
+    if (result.act.type !== 'tell' && (hasStepCards(result.run) || (event.type === 'action' && isSuperseded(result.run, event)))) await this.host.closeStaleStepCards?.(result.run).catch(() => undefined);
     if (result.act.type !== 'tell') await this.deliverRunNotes(result.run);
     await this.carry(result.run, result.act);
     return result;
@@ -708,7 +714,7 @@ export class WorkflowRunner {
       case 'raise-options':
         return this.behind(this.host.raiseOptions(run).catch((error: unknown) => console.error('[kestrel] could not ask for a run\'s options', run.id, messageOf(error))));
       case 'raise-gate':
-        return this.behind(this.host.raiseGate(run, act.stage).catch((error: unknown) => void this.send(run.id, { type: 'stop', reason: `The gate "${run.def.stages[act.stage]!.name}" could not be shown: ${messageOf(error)}` })));
+        return this.behind(this.host.raiseGate(run, act.stage).catch((error: unknown) => void this.send(run.id, { type: 'stop', internal: true, reason: `The gate "${run.def.stages[act.stage]!.name}" could not be shown: ${messageOf(error)}` })));
       case 'stop': {
         await this.removeCommandInput(run.id);
         this.nudgeActions();
@@ -725,7 +731,7 @@ export class WorkflowRunner {
         this.nudgeActions();
         await this.host.closeGates(run, act.reason).catch(() => undefined);
         if (run.quiet || quietFinish(run)) return;
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) finished. ${act.reason}${lastSummary(run)}`).catch(() => undefined);
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch(() => undefined);
         return;
       case 'tell':
       case 'none':
@@ -740,7 +746,7 @@ export class WorkflowRunner {
   }
 
   private queueStop(run: Run, reason: string): void {
-    this.queue.unshift({ run: run.id, event: { type: 'stop', reason } });
+    this.queue.unshift({ run: run.id, event: { type: 'stop', reason, internal: true } });
   }
 
   private async startSession(run: Run, stage: string, text: string): Promise<void> {
@@ -861,11 +867,13 @@ export class WorkflowRunner {
   private async onClaims(run: Run, id: string, stage: WorkflowStage, sessionId: string, claims: HandedClaims): Promise<void> {
     const report = claimsReport({ to: openWays(run, id) }, claims);
     const failures = claims.claims.filter((c) => c.result === 'fails').length;
+    // Claims it could not try are not counted as tried (Results' Verification line).
+    const counted = { tried: claims.claims.filter((c) => c.result === 'works' || c.result === 'fails').length, failed: failures };
     const way = report.outcome === 'done' ? report.to : (stage.to.find((t) => t.on === 'fail')?.stage ?? null);
     const went = way ? wentLine(run, way) : null;
     const line = await this.host.showClaims(sessionId, claims, builderOf(run, id), went).catch((error: unknown) => (console.error('[kestrel] could not show a verify stage\'s claims', error), null));
-    if (report.outcome === 'done' || way || line === null) return void (await this.step(run.id, { type: 'report', stage: id, report, ...(report.outcome === 'done' ? { as: 'passed' as const } : {}), failures }));
-    await this.step(run.id, { type: 'asking', stage: id, line, kind: 'verify', failures });
+    if (report.outcome === 'done' || way || line === null) return void (await this.step(run.id, { type: 'report', stage: id, report, ...(report.outcome === 'done' ? { as: 'passed' as const } : {}), failures, claims: counted }));
+    await this.step(run.id, { type: 'asking', stage: id, line, kind: 'verify', failures, claims: counted });
   }
 
   /** The running run here whose stage under way works in this session, and that stage. */
@@ -899,16 +907,21 @@ export class WorkflowRunner {
   private async queueTimeouts(): Promise<void> {
     const now = this.host.now();
     const me = this.host.machine();
+    let due = false;
     for (const run of await this.service.runs.list()) {
       const at = runIsMine(run, me) ? nextTimeout(run) : null;
       if (at !== null && at <= now) this.queue.push({ run: run.id, event: { type: 'timeout' } });
+      // A wait stage whose time came (shared/workflow-steps.ts): its module passes it.
+      if (runIsMine(run, me) && run.state === 'waiting' && run.wait?.until !== undefined && run.wait.until <= now) due = true;
     }
+    if (due) this.nudgeActions();
   }
 
   private async armTimer(): Promise<void> {
     const me = this.host.machine();
-    const next = (await this.service.runs.list()).flatMap((run) => (runIsMine(run, me) ? (nextTimeout(run) ?? []) : []));
-    if (next.length > 0) this.runner.later(Math.max(1_000, Math.min(...next) - this.host.now()), undefined, { retry: true });
+    const next = (await this.service.runs.list()).flatMap((run) => (runIsMine(run, me) ? [nextTimeout(run) ?? [], run.state === 'waiting' && run.wait?.until !== undefined ? run.wait.until : []].flat() : []));
+    // At most an hour ahead: a wait may be weeks away, past what a timer can hold, and every pass arms it again.
+    if (next.length > 0) this.runner.later(Math.min(HOUR, Math.max(1_000, Math.min(...next) - this.host.now())), undefined, { retry: true });
   }
 }
 

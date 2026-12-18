@@ -30,6 +30,7 @@ const sourceOf = (kind: string, list: () => Promise<Ticket[]>): TicketSource => 
   statuses: async () => ready([]),
   move: async () => Promise.reject(new Error('no')),
   comment: async () => Promise.reject(new Error('no')),
+  create: async () => Promise.reject(new Error('no')),
 });
 
 describe('Work this ticket, clicked twice quickly', () => {

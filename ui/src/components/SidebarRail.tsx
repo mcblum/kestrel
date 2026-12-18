@@ -2,8 +2,9 @@ import { Children, cloneElement, isValidElement } from 'react';
 import { Download } from 'lucide-react';
 import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
 import { useTicketLink } from './TicketsLink.tsx';
-import { CalendarClock, Factory } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
+import { FactoriesRailButton } from './FactoriesLink.tsx';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
@@ -126,7 +127,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         {newReviews > 0 && <span className={`status-dot rail-dot ${reviewLooks.needsYou > 0 ? 'amber' : 'green'}`} aria-hidden />}
       </button>
     ) : null,
-    factories: factoriesOn && <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'factories' }) ? ' active' : ''}`} title="Factories" aria-label="Factories" {...opener((newTab) => openView({ kind: 'factories' }, newTab))}><Factory aria-hidden /></button>,
+    factories: factoriesOn && <FactoriesRailButton active={selectsRow(route?.view ?? null, { kind: 'factories' })} />,
     updates: <button className={`rail-button${route?.view.kind === 'updates' ? ' active' : ''}`} title="Updates" aria-label="Updates" {...opener((newTab) => openView({ kind: 'updates' }, newTab))}><Download aria-hidden /><UpdateCount count={updatesCount} /></button>,
     tickets: ticketsLink && <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };

@@ -7,6 +7,7 @@ import { BUILT_IN_ROLES } from '../shared/roles.ts';
 import type { PullRequest } from '../shared/details.ts';
 import { baseBranchRefusal, noRequestRefusal, requestChoicesOf, requestStepOf, unsupportedAction } from '../shared/request-actions.ts';
 import { parseWorkflow, STORED, WORKFLOW_ACTIONS } from '../shared/workflow.ts';
+import { STEP_ACTIONS } from '../shared/workflow-steps.ts';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { FakeHost } from '../workflows/test-host.ts';
@@ -70,8 +71,8 @@ async function world(opts: { branch?: string; open?: number | null } = {}) {
 }
 
 describe('which actions are carried out, and as which step', () => {
-  it('maps every request action to its step of the pull request workflow, and leaves out only the ticket move', () => {
-    expect(WORKFLOW_ACTIONS.filter((a) => requestStepOf(a) === null)).toEqual(['propose-ticket-move']);
+  it('maps every request action to its step of the pull request workflow, and leaves out only the pre-made steps', () => {
+    expect(WORKFLOW_ACTIONS.filter((a) => requestStepOf(a) === null).sort()).toEqual([...STEP_ACTIONS].sort());
     expect(requestStepOf('open-draft')).toBe('draft');
     expect(requestStepOf('watch-base-pipeline')).toBe('pipeline');
   });
@@ -159,9 +160,10 @@ describe('a drafted workflow\'s run', () => {
     expect(await none.run()).toMatchObject({ state: 'stopped', reason: noRequestRefusal('ci') });
   });
 
-  it('stops at an action Kestrel does not carry out, with the reason', async () => {
+  it('stops at an action no module here carries out, with the reason', async () => {
+    // The pre-made steps' module (workflows/step-actions.ts) is the server's, not this world's.
     const w = await world();
-    await w.start({ move: { does: { action: 'propose-ticket-move' }, to: [{ stage: 'end' }] } }, 'move');
+    await w.start({ move: { does: { action: 'propose-ticket-move', to: 'in-review' }, to: [{ stage: 'end' }] } }, 'move');
     expect(await w.run()).toMatchObject({ state: 'stopped', reason: unsupportedAction('move', 'propose-ticket-move') });
   });
 });

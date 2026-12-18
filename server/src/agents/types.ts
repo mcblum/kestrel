@@ -254,6 +254,8 @@ export const KESTREL_TOOLS = [
   'archive_session',
   'fold_session',
   'stop_session',
+  'scope_of_work',
+  'merge_part',
   'rename_session',
   'restore_session',
   'compact_session',
@@ -381,7 +383,7 @@ export interface KestrelToolHost {
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */
-  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string; completion?: import('../shared/turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string; worktree?: string; completion?: import('../shared/turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
   spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */
@@ -401,6 +403,10 @@ export interface KestrelToolHost {
   foldSession(args: { session: string }): Promise<ToolResult>;
   /** Stop the running turn of one of the caller's own sessions (started by it, or in a workstream it leads), as the user's Stop does; any other is refused. Never the sessions under it. */
   stopSession(args: { session: string; reason: string }): Promise<ToolResult>;
+  /** Merge a finished part the caller started with a worktree of its own into the caller's branch (shared/own-worktree.ts); a conflict changes nothing. */
+  /** The caller's Scope of Work (shared/scope-of-work.ts): read it, move or remove its queued parts, set the out-of-scope lines. */
+  scopeOfWork(args: { action?: string; part?: string; parts?: string[]; by?: number; lines?: string[] }): Promise<ToolResult>;
+  mergePart(args: { session?: string }): Promise<ToolResult>;
   /** Rename one of the caller's own sessions (session-controls.ts); its title is checked as a delegate task's is. */
   renameSession(args: { session: string; title: string }): Promise<ToolResult>;
   /** Restore one of the caller's own archived sessions as the user's Restore does, with what its archive took along. */

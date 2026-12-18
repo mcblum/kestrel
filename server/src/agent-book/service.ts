@@ -1,6 +1,7 @@
 // Reading and changing the agents' book (shared/account-agents.ts): what the routes, the push, the delegation and the
 // agent tools call. The view is worked out once per change of the book and kept until the next, so a read never
 // recomputes it. Every refusal is `Refused` with the reason the book's problem functions word.
+import { bookWithChannel, channelProblem, channelsOf, CHANNELS_MAX, type NotifyChannel } from '../shared/notify-channels.ts';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../refused.ts';
 import {
@@ -27,6 +28,8 @@ export interface AgentsView {
   learning: LearningMode;
   /** "Try it before it is called done" (Settings → Factories): a Build part's work is tried by a verify part first. */
   tryFirst: boolean;
+  /** The notify channels set up for the account (shared/notify-channels.ts): names only, never a secret. */
+  channels: NotifyChannel[];
   /** "Enable factories" (Settings → Experimental; shared/factories-switch.ts): off unless switched on. */
   factories: boolean;
   /** Each agent's scorecard, by its id (shared/agent-parts.ts `scorecardOf`), from the parts held. */
@@ -54,7 +57,7 @@ export interface LearnRequest {
 export type Learned = { outcome: 'proposed' | 'kept'; agent: AccountAgent; lesson: AgentLesson } | { outcome: 'quiet'; agent: AccountAgent };
 
 /** No agents and the built-in roles: what a part is resolved against where there is no book (a test of the delegation alone). */
-export const NO_AGENTS: AgentsView = { agents: [], roles: [...BUILT_IN_ROLES], learning: 'ask', tryFirst: false, factories: false, scorecards: {}, notes: {} };
+export const NO_AGENTS: AgentsView = { agents: [], roles: [...BUILT_IN_ROLES], learning: 'ask', tryFirst: false, channels: [], factories: false, scorecards: {}, notes: {} };
 
 export class AgentsService {
   private cached: Promise<AgentsView> | null = null;
@@ -94,7 +97,7 @@ export class AgentsService {
       const scorecards = scorecardsOf(agents.map((a) => ({ id: a.id, version: a.text.version, kind: kindOf(a.def.role, roles) ?? 'build' })), parts);
       const me = this.machine();
       const notes = Object.fromEntries(agents.map((a) => [a.id, notesRowsOf(a.id, agentRepos(a, factories), notesPathOf(a.def, roleNamed(a.def.role, roles)?.name ?? a.def.role), answers, me, LOCAL_AGENT_MACHINE)]));
-      return { agents, roles, learning: learningOf(book), tryFirst: tryFirstOf(book), factories: factoriesOn(book), scorecards, notes };
+      return { agents, roles, learning: learningOf(book), tryFirst: tryFirstOf(book), channels: channelsOf(book), factories: factoriesOn(book), scorecards, notes };
     });
     return this.cached;
   }
@@ -250,6 +253,26 @@ export class AgentsService {
     return this.book.change((book, now) => ({ book: bookWithTryFirst(book, on, now), answer: { tryFirst: on } }));
   }
 
+  /** A notify channel saved for the account (replacing one of its name), or, with `channel` null, `name`'s removed. */
+  /**
+   * `owns` is only for Settings → Notifications' own service (notify-channels/service.ts), which made the channel's Vault
+   * secret and knows its id. Any other writer (the older /api/agent-book/channels route) never says which secret a channel
+   * owns: a channel keeps the id stored for it while it still names that secret, and one sent is dropped.
+   */
+  setChannel(name: unknown, channel: unknown, { owns = false }: { owns?: boolean } = {}): Promise<{ channels: NotifyChannel[] }> {
+    if (typeof name !== 'string' || !name.trim()) return Promise.reject(new Refused('Name the channel.'));
+    if (channel !== null) {
+      const problem = channelProblem(channel);
+      if (problem) return Promise.reject(new Refused(problem));
+      if ((channel as NotifyChannel).name.trim().toLowerCase() !== name.trim().toLowerCase()) return Promise.reject(new Refused('A channel keeps its name: remove it and add one with the new name.'));
+    }
+    return this.book.change((book, now) => {
+      if (channel !== null && channelsOf(book).length >= CHANNELS_MAX && !channelsOf(book).some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) throw new Refused(`An account has at most ${CHANNELS_MAX} channels. Remove one first.`);
+      const next = bookWithChannel(book, name, channel === null || owns ? (channel as NotifyChannel | null) : withStoredOwner(channelsOf(book), channel as NotifyChannel), now);
+      return { book: next, answer: { channels: channelsOf(next) } };
+    });
+  }
+
   /**
    * "Enable factories", for the account. Switching it off is refused while `running` names runs of the account's
    * workflows under way (shared/factories-switch.ts `switchOffRefusal`); nothing is deleted either way.
@@ -348,4 +371,11 @@ export class AgentsService {
       return { book: next, answer: agentOf(next, id)! };
     });
   }
+}
+
+/** A channel from a writer that may not say which Vault secret it owns: the stored id while it names the same secret. */
+function withStoredOwner(channels: readonly NotifyChannel[], channel: NotifyChannel): NotifyChannel {
+  const { secretId: _sent, ...fields } = channel;
+  const stored = channels.find((c) => c.name.toLowerCase() === channel.name.trim().toLowerCase());
+  return stored?.secretId !== undefined && stored.secret === fields.secret.trim() ? { ...fields, secretId: stored.secretId } : fields;
 }

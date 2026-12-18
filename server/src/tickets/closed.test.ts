@@ -45,6 +45,7 @@ function tracker(kind = 'jira') {
     statuses: async () => ready([]),
     move: async () => Promise.reject(new Error('no')),
     comment: async () => Promise.reject(new Error('no')),
+    create: async () => Promise.reject(new Error('no')),
   };
   return { state, source };
 }

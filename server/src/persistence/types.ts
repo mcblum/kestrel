@@ -80,6 +80,8 @@ export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 's
 
 export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
   ranBy?: Session['ranBy'] | null;
+  /** A part's own-worktree record (`Session.ownWorktree`), or null: it has none. */
+  ownWorktree?: Session['ownWorktree'] | null;
   /** Where its worktree was before Kestrel removed it (`Session.worktreeRemoved`), or null: it is not removed (any more). */
   worktreeRemoved?: string | null;
   /** An imported session was continued (`ImportedFrom.continuedAt`); ignored on a session that was not imported. */

@@ -16,6 +16,7 @@ export function ToneMark({ tone, label, size = 17 }: { tone: MarkTone; label: st
 export function RunMark({ status, failed }: { status: RunStatus; failed?: boolean }) {
   if (status === 'Paused') return <CirclePause className="run-mark quiet" size={17} role="img" aria-label="Paused" />;
   if (status === 'Stopped') return failed ? <ToneMark tone="failed" label="Stopped" /> : <CircleStop className="run-mark quiet" size={17} role="img" aria-label="Stopped" />;
+  if (status === 'Failed') return <ToneMark tone="failed" label="Failed" />;
   if (status === 'Finished') return <ToneMark tone="done" label="Finished" />;
   if (status === 'Running') return <ToneMark tone="live" label="Running" />;
   return <ToneMark tone={needsYou(status) ? 'waiting' : 'live'} label={status} />;

@@ -432,6 +432,19 @@ export class DesignReviews {
     return hold ? buildWaitsRefusal(hold, state.sessions.find((s) => s.id === hold.home)?.title ?? 'the session the work started in') : null;
   }
 
+  /**
+   * The design that holds `starterId`'s Build back now (`designHold`), with the refusal `refusal` gives for it, or null.
+   * A part for the caller's own project is queued behind it in the Scope of Work instead of refused.
+   */
+  async buildHold(starterId: string): Promise<{ title: string; refusal: string } | null> {
+    const state = await this.host.state();
+    const facts = await this.factsFor(starterId, state);
+    if (facts.length === 0) return null;
+    const typedAt = this.typedAt(starterId, await this.messagesOf(starterId, state));
+    const hold = designHold(facts, starterId, { typedAt, checkDesigns: checksDesigns(await this.host.who()) });
+    return hold ? { title: hold.title, refusal: buildWaitsRefusal(hold, state.sessions.find((s) => s.id === hold.home)?.title ?? 'the session the work started in') } : null;
+  }
+
   /** The design card of one of `designers`, the Design parts `starterId` started for one piece of work, that holds that work back (`designHoldAmong`), or null. */
   async holdAmong(starterId: string, designers: ReadonlyMap<string, number>): Promise<DesignCardFact | null> {
     if (designers.size === 0) return null;

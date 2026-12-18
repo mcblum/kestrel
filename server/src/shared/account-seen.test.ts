@@ -1,7 +1,7 @@
 // The account's record of what was seen (account-seen.ts): per session, the later mark wins, whichever computer
 // made it, and marking unread is a mark like any other.
 import { describe, expect, it } from 'vitest';
-import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, seenRecordOf, workflowSeenKey, type SeenMark } from './account-seen.ts';
+import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, scopeSeenKey, seenRecordOf, workflowSeenKey, type SeenMark } from './account-seen.ts';
 
 describe('merging what was seen', () => {
   it('takes the later mark, whichever record it is in', () => {
@@ -38,6 +38,15 @@ describe('merging what was seen', () => {
     const stale = { [workflow]: [1, 200] as SeenMark };
     const current = { [workflow]: [2, 100] as SeenMark };
     expect(mergeMarks([current, stale])).toEqual(current);
+    expect(mergeMarks([stale, current])).toEqual(current);
+    expect(pruneMarks(current, new Set(['s1']))).toBe(current);
+    expect(pruneMarks(current, new Set(['s2']))).toEqual({});
+  });
+
+  it('keeps the latest Scope of Work change seen on any computer, owned by its session', () => {
+    const key = scopeSeenKey('s1');
+    const stale = { [key]: [5, 300] as SeenMark };
+    const current = { [key]: [9, 100] as SeenMark };
     expect(mergeMarks([stale, current])).toEqual(current);
     expect(pruneMarks(current, new Set(['s1']))).toBe(current);
     expect(pruneMarks(current, new Set(['s2']))).toEqual({});

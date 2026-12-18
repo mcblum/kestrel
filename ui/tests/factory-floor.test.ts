@@ -107,7 +107,7 @@ test('every factory page is drawn in the one shell, and the old overview and its
 
 test('an agent page has the Overview tab first, remembered per agent, and New agent chooses its factory', () => {
   const page = source('AgentPage.tsx');
-  assert.match(page, /const AGENT_TABS = \['Overview', 'Knowledge', 'Versions', 'Sessions', 'Configuration'\]/);
+  assert.match(page, /const AGENT_TABS = \['Overview', 'Knowledge', 'Versions', 'Sessions', 'Results', 'Configuration'\]/);
   assert.match(page, /useRemembered\(`agent\.\$\{agent\.id\}\.tab`, 'Overview'/);
   assert.match(page, /line=\{`Agent · \$\{owner\.name\} factory`\} actions=\{teach\} views=\{sections\}/);
   assert.match(source('NewAgentPage.tsx'), /factory: factory\.id/);

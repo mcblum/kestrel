@@ -4,7 +4,8 @@
 // another way. Built by index.ts once the store and the sync exist, and handed to the runtime.
 import { Refused } from '../refused.ts';
 import { reasonOf } from '../shared/sourced.ts';
-import type { TicketChange } from '../shared/ticket-changes.ts';
+import type { TicketMoveTo } from '../shared/ticket-changes.ts';
+import type { NewTicket } from './source.ts';
 import { sourceIdOf, ticketOf, ticketsOn, ticketSourceOn, TICKET_LIST_PAGE_MAX, TICKETS_OFF_REASON, type Ticket, type TicketListQuery } from '../shared/tickets.ts';
 import type { Workstream } from '../model.ts';
 import { ticketBrief, ticketText } from './brief.ts';
@@ -21,9 +22,15 @@ export interface SessionTickets {
   read(sessionId: string, key?: string): Promise<string>;
   named(key: string): Promise<Ticket>;
   list(query: TicketListQuery): Promise<{ tickets: Ticket[]; next: number | null }>;
-  moveTo(key: string, category: Exclude<TicketChange, 'comment'>): Promise<TicketMoved>;
+  moveTo(key: string, category: TicketMoveTo): Promise<TicketMoved>;
   moveBack(key: string, to: string): Promise<TicketMoved>;
   comment(key: string, body: string): Promise<void>;
+  /**
+   * Create a ticket in the tracker named (`gitlab`, `github`, `jira`, `linear`), allowed by the user on a workflow's
+   * ticket card: the one connected source of that tracker. The ticket is held in the store, so the run and the lists can
+   * name it. Throws a `Refused` with the reason.
+   */
+  create(tracker: string, ticket: NewTicket): Promise<Ticket>;
   /** What a user's message is matched against (shared/ticket-mention.ts); null while tickets are off. */
   situation(sessionId: string | null): Promise<MentionSituation | null>;
   /** The ticket's first message for an agent: the ticket as the tracker has it, then the standing brief. */
@@ -51,6 +58,9 @@ export const NO_SESSION_TICKETS: SessionTickets = {
   comment: async () => {
     throw new Refused('Tickets are not available here.');
   },
+  create: async () => {
+    throw new Refused('Tickets are not available here.');
+  },
   situation: async () => null,
   brief: async () => {
     throw new Refused('Tickets are not available here.');
@@ -63,7 +73,7 @@ export const NO_SESSION_TICKETS: SessionTickets = {
 
 export interface SessionTicketsDeps {
   store: TicketStore;
-  sync: Pick<TicketSync, 'read' | 'sourceOf'>;
+  sync: Pick<TicketSync, 'read' | 'sourceOf'> & Partial<Pick<TicketSync, 'sourcesOn'>>;
   workstreams(): Promise<readonly Pick<Workstream, 'id' | 'sessionIds'>[]>;
   /** Sessions that exist and are not archived. */
   liveSessions(): Promise<ReadonlySet<string>>;
@@ -156,6 +166,21 @@ export function sessionTickets(deps: SessionTicketsDeps): SessionTickets {
     moveBack: (key, to) => moveTicket({ store, sourceOf: sync.sourceOf }, key, to),
     async comment(key, body) {
       await commentOnTicket({ store, sourceOf: sync.sourceOf, read: sync.read }, key, body);
+    },
+    async create(tracker, ticket) {
+      if (!ticketsOn(store.view())) throw new Refused(TICKETS_OFF_REASON);
+      const sources = (await sync.sourcesOn?.()) ?? [];
+      const of = sources.filter((source) => sourceIdOf(source.kind) === tracker);
+      if (of.length === 0) throw new Refused(`No ${tracker} tracker is connected and switched on in Settings → Tickets, so no ticket was created.`);
+      if (of.length > 1) throw new Refused(`More than one ${tracker} tracker is connected (${of.map((s) => s.name).join(', ')}), so Kestrel cannot tell which to create the ticket in.`);
+      let made: Ticket;
+      try {
+        made = await of[0]!.create(ticket);
+      } catch (error) {
+        throw new Refused(`${of[0]!.name} did not create the ticket: ${reasonOf(error)}`);
+      }
+      store.hold(made);
+      return made;
     },
     async situation(sessionId) {
       const view = store.view();

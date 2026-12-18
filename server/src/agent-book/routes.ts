@@ -58,6 +58,12 @@ export async function agentsRoute(parts: readonly string[], method: string, body
     service.switch.require();
     return { status: 200, body: await service.setTryFirst((await body()).on) };
   }
+  // The account's channels are not a factory's (shared/notify-channels.ts): saved whether or not Factories is on.
+  // Settings → Notifications uses /api/notify-channels (notify-channels/routes.ts), which also keeps the secret in Vault.
+  if (parts.length === 4 && id === 'channels' && (method === 'PUT' || method === 'DELETE')) {
+    const name = decodeURIComponent(parts[3]!);
+    return { status: 200, body: await service.setChannel(name, method === 'DELETE' ? null : (await body()).channel) };
+  }
   if (parts.length === 3 && id === 'learning' && method === 'PUT') return { status: 200, body: await service.setLearning((await body()).mode) };
   if (!service.switch.on && (await service.agent(id)).def.factory !== null) service.switch.require();
   if (parts.length === 4 && parts[3] === 'learning' && method === 'PUT') return { status: 200, body: await service.setAgentLearning(id, (await body()).mode ?? null) };

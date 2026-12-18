@@ -6,6 +6,7 @@
 import { PR_STEPS, type PRStep } from './pr-workflow-definition.ts';
 import type { PRWorkflowChoices } from './pr-workflow.ts';
 import { END, stageKind, type Workflow, type WorkflowAction } from './workflow.ts';
+import { isStepAction, STEP_LABEL } from './workflow-steps.ts';
 
 /** Each request action, as the step of the pull request workflow that carries it out. */
 export const REQUEST_ACTION_STEPS: Readonly<Partial<Record<WorkflowAction, PRStep>>> = {
@@ -20,13 +21,14 @@ export const REQUEST_ACTION_STEPS: Readonly<Partial<Record<WorkflowAction, PRSte
   'mark-complete': 'complete',
 };
 
-/** The step an action is carried out as, or null for one Kestrel does not carry out in a run (`propose-ticket-move`). */
+/** The step an action is carried out as, or null for one that is no pull request step (the pre-made steps, shared/workflow-steps.ts). */
 export const requestStepOf = (action: string): PRStep | null => (REQUEST_ACTION_STEPS as Record<string, PRStep>)[action] ?? null;
 
 /** An action stage in words, for its row and its page: the pull request step it is ("Open PR"), else its name. */
 export const actionLabel = (action: string): string => {
   const step = requestStepOf(action);
-  return step ? PR_STEPS[step] : action;
+  if (step) return PR_STEPS[step];
+  return isStepAction(action) ? STEP_LABEL[action] : action;
 };
 
 /** Steps that act on a request already open: with none, the run's branch's open request is taken, or the run stops. */

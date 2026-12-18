@@ -188,10 +188,14 @@ describe('a design part in the asking session’s worktree', () => {
     expect((seen.delegated as { text: string }).text).toContain('One of them is working in THIS worktree: change no file here until it hands back');
     expect(seen.guestEdit).toEqual({ allow: true });
     expect(seen.hostEdit).toMatchObject({ allow: false, message: expect.stringContaining('is doing the Design part in this worktree now, and one session writes here at a time') });
-    expect((seen.second as { text: string }).text).toContain('is doing the Design part in this worktree now');
+    // A second writer is not refused: it is queued in the host's Scope of Work behind the one writing (design doc, "The Scope of Work").
+    expect((seen.second as { text: string; isError?: boolean }).isError).toBeFalsy();
+    expect((seen.second as { text: string }).text).toContain('Queued 1 part in your Scope of Work: "Wire it in"');
+    expect((seen.second as { text: string }).text).toContain('waits after "Restyle the text inputs"');
     expect(seen.handBack).toContain('[Kestrel] Astra (Codex · gpt-6.2-astra · High) finished the Design part');
     expect(seen.handBack).toContain('Its last message: Built the TextInput component in ui/TextInput.css.');
     expect(seen.handBack).toContain('carry on with it yourself now, from what was made');
+    expect(seen.handBack).toContain('Your Scope of Work still has a part queued for this worktree ("Wire it in"): Kestrel starts the next one itself now');
   });
 
   it('gives a role’s task for another project its own worktree, as before', async () => {

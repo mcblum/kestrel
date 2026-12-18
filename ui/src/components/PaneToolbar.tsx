@@ -3,6 +3,7 @@
 // Each turns its own pane on and off; one that is on has a filled background.
 // One that cannot work here stays visible, dimmed, and says why in its tooltip.
 import { Activity, FileDiff, FolderTree, Globe, Info, Smartphone, SquareTerminal, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { OpenPanes, PaneId } from '@kestrel/server/pane-layout';
 
 /** The Changes pane's icon; a sidebar row's changed-files icon is the same one (RowIcons.tsx). */
@@ -33,8 +34,11 @@ export interface PaneButtonExtras {
   attention?: Partial<Record<PaneId, boolean>>;
 }
 
-/** `onBlocked`: a press on a pane that cannot work here says why (a session on another computer: "The terminal is on Mac mini."). */
-export function PaneToolbar({ open, onToggle, extras = {}, onBlocked }: { open: OpenPanes; onToggle: (pane: PaneId) => void; extras?: PaneButtonExtras; onBlocked?: (reason: string) => void }) {
+/**
+ * `onBlocked`: a press on a pane that cannot work here says why (a session on another computer: "The terminal is on Mac mini.").
+ * `after`: buttons at the toolbar's end, after Simulator (a session's Scope of Work, scope/ScopeButton.tsx).
+ */
+export function PaneToolbar({ open, onToggle, extras = {}, onBlocked, after }: { open: OpenPanes; onToggle: (pane: PaneId) => void; extras?: PaneButtonExtras; onBlocked?: (reason: string) => void; after?: ReactNode }) {
   return (
     <div className="pane-icons" role="toolbar" aria-label="Side panes">
       {PANE_BUTTONS.map(({ id, label: fallback, icon: Icon }) => {
@@ -57,6 +61,7 @@ export function PaneToolbar({ open, onToggle, extras = {}, onBlocked }: { open: 
           </button>
         );
       })}
+      {after}
     </div>
   );
 }

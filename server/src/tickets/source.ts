@@ -1,7 +1,8 @@
 // Where tickets come from (docs/designs/tickets.md, section 2). One interface for every tracker;
 // nothing outside tickets/sources/ knows which tracker is in use, as nothing outside persistence/
 // knows the database. A source lists and reads tickets, and moves one to another status when the user
-// picks it (section 8), and adds a comment the user allowed (the `ticket` suggestion).
+// picks it (section 8), adds a comment the user allowed (the `ticket` suggestion), and creates a ticket the user
+// allowed a workflow's create-ticket step to make (Factories design, section 15, "Pre-made steps").
 import type { Ticket, TicketDetail, TicketMove } from '../shared/tickets.ts';
 import type { Sourced } from '../shared/sourced.ts';
 
@@ -30,4 +31,17 @@ export interface TicketSource {
   move(ticket: Ticket, to: string): Promise<TicketMove>;
   /** Add a comment to the ticket, as the signed-in user. Throws an Error carrying the tracker's own reason. */
   comment(ticket: Ticket, body: string): Promise<void>;
+  /**
+   * Create a ticket, as the signed-in user, and say it as the tracker has it now. `in` is where it goes, as the tracker
+   * names it: a GitHub repository (`owner/name`), a GitLab project's path, a Jira project key, a Linear team key. Throws
+   * an Error carrying the tracker's own reason. Nothing else about it is set: no assignee, status, label or priority.
+   */
+  create(ticket: NewTicket): Promise<Ticket>;
+}
+
+/** A ticket to create: where, its title, and its description in Markdown. */
+export interface NewTicket {
+  in: string;
+  title: string;
+  body: string;
 }

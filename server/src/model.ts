@@ -10,6 +10,7 @@ import type { AsideOf } from './shared/asides.ts';
 import type { ReviewMark } from './shared/review-requests.ts';
 import type { SlashCommand } from './shared/slash-commands.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
+import type { ScopeReceipt } from './shared/scope-of-work.ts';
 
 import type { SubAgent } from './shared/subagents.ts';
 import type { LiveBackgroundTask } from './shared/background-tasks.ts';
@@ -207,6 +208,12 @@ export interface Session {
    */
   hostId?: string;
   /**
+   * Set on a delegated part started with a worktree of its own (`delegate` task `worktree: "own"`;
+   * shared/own-worktree.ts): the session it merges back into, the branch and commit it started from, its head when its
+   * last turn ended and how the last `merge_part` went. Absent on every other session.
+   */
+  ownWorktree?: import('./shared/own-worktree.ts').OwnWorktree;
+  /**
    * `'setup'` on a session started from Set up this computer's Ask the agent (shared/setup-agent.ts): the
    * only sessions that may run a set-up step or command, each on a card. Set only at creation, by that tab.
    */
@@ -344,6 +351,8 @@ export interface SessionView extends Session {
   request: PullRequestState | null;
   /** Its Autopilot (shared/autopilot.ts), on or stopped; absent when it was never turned on. */
   autopilot?: AutopilotRecord;
+  /** A part in a worktree of its own: where it stands (`partView`, shared/own-worktree.ts). Absent on every other session. */
+  part?: import('./shared/own-worktree.ts').PartView;
   /** Its latest pull request workflow, as one session held one before it could hold several (`prWorkflows`' last). */
   prWorkflow?: import('./shared/pr-workflow.ts').PRWorkflowProgress;
   /** Actionable input requests owned by this session. The card contents are in its conversation. */
@@ -602,6 +611,8 @@ export interface ChatMessage {
   reviewEnd?: ReviewEnd;
   /** A session this one started, at the point it started it; the row shows that session's state as it is now. */
   started?: StartedSession;
+  /** A Scope of Work card: what one change of the orchestrator's plan did (shared/scope-of-work.ts `scopeChanges`). Absent from older servers. */
+  scope?: ScopeReceipt;
   /** The import card, the last thing an import brought in (`ImportedCard`). Added 2026-11-28; absent from older servers. */
   imported?: ImportedCard;
   /** A compaction's marker in an imported conversation (`CompactedCard`). Added 2026-11-29; absent from older servers. */

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryCredentials } from '../credentials.ts';
 import { LinearConnection } from '../linear-connection.ts';
-import { ASSIGNED_QUERY, COMMENT_MUTATION, linearCategory, linearSprint, linearTicketSource, MOVE_MUTATION, STATES_QUERY, STATUS_QUERY, type LinearFetch } from './linear.ts';
+import { ASSIGNED_QUERY, COMMENT_MUTATION, CREATE_MUTATION, TEAM_QUERY, linearCategory, linearSprint, linearTicketSource, MOVE_MUTATION, STATES_QUERY, STATUS_QUERY, type LinearFetch } from './linear.ts';
 import type { Ticket } from '../../shared/tickets.ts';
 
 const ISSUE = {
@@ -129,6 +129,17 @@ describe('Linear issues as tickets', () => {
     expect(await linearTicketSource('bad', fetcher).assignedToMe()).toEqual({ state: 'unavailable', reason: expect.stringContaining('did not accept the API key') });
     const other = recorded(() => ({ errors: [{ message: 'Entity not found: Issue' }] }));
     await expect(linearTicketSource('k', other.fetcher).move({ ref: 'ENG-9' } as never, 'Done')).rejects.toThrow('Linear said: Entity not found: Issue');
+  });
+});
+
+describe('creating a Linear issue', () => {
+  it('finds the team by its key, creates the issue there and answers it', async () => {
+    const { fetcher, calls } = recorded((call) => (call.query === TEAM_QUERY ? { data: { teams: { nodes: [{ id: 't1' }] } } } : { data: { issueCreate: { success: true, issue: { ...ISSUE, identifier: 'ENG-50', title: 'Follow up' } } } }));
+    const made = await linearTicketSource('k', fetcher).create({ in: 'ENG', title: 'Follow up', body: 'Details.' });
+    expect(calls[1]).toMatchObject({ query: CREATE_MUTATION, variables: { teamId: 't1', title: 'Follow up', description: 'Details.' } });
+    expect(made).toMatchObject({ ref: 'ENG-50', title: 'Follow up' });
+    const none = recorded(() => ({ data: { teams: { nodes: [] } } }));
+    await expect(linearTicketSource('k', none.fetcher).create({ in: 'NOPE', title: 'x', body: '' })).rejects.toThrow(/no team/);
   });
 });
 

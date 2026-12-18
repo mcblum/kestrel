@@ -5,6 +5,7 @@
 // with the reason, is listed under the tree. The sessions are references: each row opens the
 // session where it lives. Everything shown comes from the workspace in the store; only the
 // objective being typed is local.
+import { ScopeOfWork, scopeHasRows, useScopeView } from '../scope/ScopeOfWork.tsx';
 import { WorkstreamTicketChip } from '../components/TicketChip.tsx';
 import { useBroughtIn } from '../broughtIn.ts';
 import { BroughtInPill } from '../components/BroughtInRequests.tsx';
@@ -103,6 +104,16 @@ function Objective({ id, objective, elsewhere }: { id: string; objective: string
   );
 }
 
+/** The lead's Scope of Work, between the objective and the sessions (design/scope-of-work/), when it has one. */
+function LeadScope({ leadId }: { leadId: string | null }) {
+  const view = useScopeView(leadId);
+  if (!view || !scopeHasRows(view)) return null;
+  return <section className="page-section scope-section">
+    <h2>Scope of Work <span className="section-count">· {view.title}</span></h2>
+    <ScopeOfWork view={view} heading={false} />
+  </section>;
+}
+
 export function WorkstreamPage({ id, workspace }: { id: string; workspace: WorkspaceState }) {
   // An archived one is out of the sidebar, but its page still opens (from Settings → Archived).
   const workstream = workspace.workstreams.find((w) => w.id === id) ?? workspace.archivedWorkstreams.find((w) => w.id === id);
@@ -147,6 +158,7 @@ export function WorkstreamPage({ id, workspace }: { id: string; workspace: Works
         <h2>Objective</h2>
         <Objective id={id} objective={workstream.objective} elsewhere={elsewhere} />
       </section>
+      <LeadScope leadId={leadOf(workstream)} />
       <section className="page-section">
         <h2>
           Sessions <span className="section-count">· {members.length}</span>

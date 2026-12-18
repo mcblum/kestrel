@@ -33,6 +33,8 @@ export const STATES_QUERY = 'query States($id: String!) { issue(id: $id) { state
 export const STATUS_QUERY = 'query Status($id: String!) { issue(id: $id) { state { name type } } }';
 export const COMMENT_MUTATION = `mutation Comment($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success } }`;
 export const MOVE_MUTATION = `mutation Move($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success issue { state { id name type } } } }`;
+export const TEAM_QUERY = 'query Team($key: String!) { teams(first: 1, filter: { key: { eq: $key } }) { nodes { id } } }';
+export const CREATE_MUTATION = `mutation Create($teamId: String!, $title: String!, $description: String) { issueCreate(input: { teamId: $teamId, title: $title, description: $description }) { success issue { ${ISSUE_FIELDS} } } }`;
 export const VIEWER_QUERY = 'query Me { viewer { name displayName email } }';
 
 /**
@@ -207,6 +209,18 @@ export function linearTicketSource(key: string, fetcher?: LinearFetch): TicketSo
       const data = await client(COMMENT_MUTATION, { issueId: ticket.ref, body });
       const payload = isFields(data) && isFields(data.commentCreate) ? data.commentCreate : null;
       if (!payload || payload.success !== true) throw new Error(`Linear did not add the comment to ${ticket.ref}.`);
+    },
+    async create(ticket): Promise<Ticket> {
+      if (!/^[A-Za-z0-9_-]{1,20}$/.test(ticket.in)) throw new Error(`“${ticket.in}” is not a Linear team key.`);
+      const teams = await client(TEAM_QUERY, { key: ticket.in });
+      const team = isFields(teams) && isFields(teams.teams) && Array.isArray(teams.teams.nodes) && isFields(teams.teams.nodes[0]) ? text(teams.teams.nodes[0].id) : '';
+      if (!team) throw new Error(`Linear has no team “${ticket.in}” that you can see.`);
+      const data = await client(CREATE_MUTATION, { teamId: team, title: ticket.title, description: ticket.body || null });
+      const payload = isFields(data) && isFields(data.issueCreate) ? data.issueCreate : null;
+      if (!payload || payload.success !== true) throw new Error('Linear did not create the issue.');
+      const made = isFields(payload.issue) ? mapLinearIssue(payload.issue) : null;
+      if (!made) throw new Error('Linear created the issue but gave an answer Kestrel cannot read.');
+      return made;
     },
   };
 }

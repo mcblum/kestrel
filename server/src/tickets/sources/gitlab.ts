@@ -95,6 +95,7 @@ export function gitlabStatus(item: Fields): TicketMove {
 }
 
 export const gitlabCommentArgs = (host: string, path: string, iid: number, body: string): string[] => ['api', '-X', 'POST', `projects/${encodeURIComponent(path)}/issues/${iid}/notes`, '-f', `body=${body}`, '--hostname', host];
+export const gitlabCreateArgs = (host: string, path: string, title: string, body: string): string[] => ['api', '-X', 'POST', `projects/${encodeURIComponent(path)}/issues`, '-f', `title=${title}`, '-f', `description=${body}`, '--hostname', host];
 export const gitlabMoveArgs = (host: string, path: string, iid: number, to: string): string[] => ['api', '-X', 'PUT', `projects/${encodeURIComponent(path)}/issues/${iid}`, '-f', `state_event=${to === CLOSED_ISSUE.name ? 'close' : 'reopen'}`, '--hostname', host];
 
 /** One issue as a ticket; null for one Kestrel cannot name. Pure. */
@@ -202,6 +203,18 @@ export function gitlabTicketSource(host: string, run: CommandRunner = execRunner
       } catch (error) {
         throw new Error(glabFailureReason(error, host));
       }
+    },
+    async create(ticket): Promise<Ticket> {
+      if (!/^[\w.-]+(\/[\w.-]+)+$/.test(ticket.in)) throw new Error(`“${ticket.in}” is not a GitLab project path (group/name).`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await glab(gitlabCreateArgs(host, ticket.in, ticket.title, ticket.body)));
+      } catch (error) {
+        throw new Error(error instanceof SyntaxError ? `glab gave an answer Kestrel cannot read: ${error.message}` : glabFailureReason(error, host));
+      }
+      const made = isFields(parsed) ? mapGitlabIssue(parsed, host, now()) : null;
+      if (!made) throw new Error('glab did not answer with the issue it created.');
+      return made;
     },
   };
 }

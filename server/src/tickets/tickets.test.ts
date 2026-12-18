@@ -257,7 +257,7 @@ describe('ticket sources switched on and off (Settings → Tickets → Sources)'
 
   it('never asks a source that is off, and its tickets leave the list while attached ones keep their chip', async () => {
     const asked: string[] = [];
-    const sourceOf = (kind: string, tickets: Ticket[]) => ({ kind, name: kind, assignedToMe: async () => (asked.push(kind), ready(tickets)), read: async () => unavailable('no'), status: async () => unavailable('no'), statuses: async () => unavailable('no'), move: async () => Promise.reject(new Error('no')), comment: async () => Promise.reject(new Error('no')) });
+    const sourceOf = (kind: string, tickets: Ticket[]) => ({ kind, name: kind, assignedToMe: async () => (asked.push(kind), ready(tickets)), read: async () => unavailable('no'), status: async () => unavailable('no'), statuses: async () => unavailable('no'), move: async () => Promise.reject(new Error('no')), comment: async () => Promise.reject(new Error('no')), create: async () => Promise.reject(new Error('no')) });
     const store = new TicketStore(ON);
     const sync = syncTickets(async () => [sourceOf('github', [ticket('hooks#12', { key: 'github:acme/hooks#12', source: 'github' })]), sourceOf('jira', [ticket('OPS-1', { key: 'jira:OPS-1', source: 'jira' })])], store, () => true, () => NOW, false);
     await sync.check();

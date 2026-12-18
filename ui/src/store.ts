@@ -1,3 +1,5 @@
+import type { ScopesView } from '@kestrel/server/scope-of-work';
+import { readScopeColumn, saveScopeColumn, type ScopeColumnState } from './scope/column.ts';
 import type { JobComputer, JobsView } from '@kestrel/server/jobs';
 import type { AgentsView } from '@kestrel/server/agent-book';
 import type { WorkflowsView } from '@kestrel/server/workflows';
@@ -143,6 +145,10 @@ export interface AppState {
   openedFromReference: string | null;
   workspace: WorkspaceState | null;
   workflowSidebar: boolean;
+  /** The account's Scopes of Work (server/src/shared/scope-of-work.ts), as the `scopes` push carries them. */
+  scopes: ScopesView | null;
+  /** The Scope of Work column as the user left it, per session: open or closed, and which of its rows are open (scope/column.ts). */
+  scopeColumn: ScopeColumnState;
   /** The session whose pull request workflow the column keeps in view whatever is in front (its pin); null follows the front. */
   workflowPinned: string | null;
   /** The workflow chosen in the column (its finder, or a card's Show in sidebar), while `front` is the session in front. */
@@ -297,7 +303,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -309,11 +315,12 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows' | 'scopeColumn'>) {
   const before = current();
   const shown = patch.tabs && before.followups?.pinned && !before.followupLocked &&
     frontSession(patch.tabs) !== frontSession(before.tabs) && sessionFollowup(before.followups, patch.tabs);
   set(shown ? { ...patch, followupShown: shown } : patch);
+  if (patch.scopeColumn) saveScopeColumn(patch.scopeColumn);
   if ('workflowSidebar' in patch || 'workflowPinned' in patch || 'workflowChosen' in patch || 'workflowFlows' in patch) {
     const { workflowSidebar, workflowPinned, workflowChosen, workflowFlows } = current();
     try {
@@ -742,6 +749,13 @@ export async function act<T>(work: () => Promise<T>, onError = reportRefusal): P
   }
 }
 
+/** The Scopes of Work from the push or an action's answer: held once, and kept as they were when nothing changed. */
+export function applyScopes(view: ScopesView): void {
+  const before = current().scopes;
+  if (before && JSON.stringify(before) === JSON.stringify(view)) return;
+  set({ scopes: view });
+}
+
 /** A refusal that came back to no screen still open (its tab was closed): said in the same stack, until dismissed. */
 export function reportRefusal(reason: string): void {
   set({ error: reason });
@@ -1040,6 +1054,7 @@ function connect() {
     else if (message.type === 'workflows') set({ workflows: shareWorkflows(current().workflows, message.view as WorkflowsView) });
     else if (message.type === 'factories') set({ factories: shareFactories(current().factories, message.view as FactoriesView) });
     else if (message.type === 'followups') applyFollowups(message.view as FollowupsView, true);
+    else if (message.type === 'scopes') applyScopes(message.view as ScopesView);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });
     else handlerFor(message.type)?.message(message);
   };

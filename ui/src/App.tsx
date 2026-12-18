@@ -41,6 +41,7 @@ import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
 import { workspaceViews, activeTab, tabActions, useTabs } from './tabsStore.ts';
 import { WorkflowSidebar } from './components/PRWorkflowCard.tsx';
+import { ScopeColumn, useScopeColumnShown } from './scope/ScopeColumn.tsx';
 import { ResizeEdge } from './components/ResizeEdge.tsx';
 import { PinnedFollowup, usePinnedFollowup } from './followups/PinnedFollowup.tsx';
 import './followups/followups.css';
@@ -73,6 +74,9 @@ export function App() {
   const tab = useTabs(activeTab);
   const route = tabRoute(tab);
   const activeId = tab.kind === 'session' ? tab.sessionId : null;
+  // The Scope of Work of the session in front, in the same right-hand column (scope/ScopeColumn.tsx).
+  const scopeShown = useScopeColumnShown(activeId);
+  const sideColumn = workflowSidebar || scopeShown;
   const connect = useConnect();
   const account = connect?.account.state === 'signed-in' ? connect.account : null;
   const accountKey = account && (connect?.accounts?.find(({ active }) => active)?.id ?? account.email);
@@ -167,7 +171,7 @@ export function App() {
 
   return (
     <div onContextMenu={event => { if (!event.defaultPrevented) openDestinationMenu(event); }} className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
-      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned || workflowSidebar ? ` ${followupWidth}px` : ''}` }}>
+      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned || sideColumn ? ` ${followupWidth}px` : ''}` }}>
         {sidebarMode === 'full' && <Sidebar route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         {sidebarMode === 'rail' && <SidebarRail route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         <main className="studio-main">
@@ -198,10 +202,12 @@ export function App() {
         </main>
         {/* The pinned followup: a column of its own beside every page and session, until × closes it (followups/). */}
         {pinned ? <PinnedFollowup key={pinned.id} row={pinned} width={followupWidth}>
+          {scopeShown && activeId && <ScopeColumn sessionId={activeId} />}
           {workflowSidebar && <WorkflowSidebar activeId={activeId} />}
-        </PinnedFollowup> : workflowSidebar && <aside className="fu-pinned" aria-label="Pull request workflow sidebar">
+        </PinnedFollowup> : sideColumn && <aside className="fu-pinned" aria-label={workflowSidebar ? 'Pull request workflow sidebar' : 'Scope of Work sidebar'}>
           <ResizeEdge width={followupWidth} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize workflow sidebar" />
-          <WorkflowSidebar activeId={activeId} />
+          {scopeShown && activeId && <ScopeColumn sessionId={activeId} />}
+          {workflowSidebar && <WorkflowSidebar activeId={activeId} />}
         </aside>}
       </div>
       {floatOpen && (

@@ -11,7 +11,7 @@ export function StageKindIcon({ icon, size = 14 }: { icon: StageIcon; size?: num
 
 /** A status dot: amber waiting on you, red stopped, a ring for the rest. */
 export function FlowStatusMark({ status }: { status: FlowStatus }) {
-  return <span className="ff-status"><i className={status === 'waiting' ? 'ff-wait' : status === 'stopped' ? 'ff-error' : undefined} />{FLOW_STATUS_WORDS[status]}</span>;
+  return <span className="ff-status"><i className={status === 'waiting' ? 'ff-wait' : status === 'stopped' || status === 'failed' ? 'ff-error' : undefined} />{FLOW_STATUS_WORDS[status]}</span>;
 }
 
 export function BackLink({ label, open }: { label: string; open: () => void }) {

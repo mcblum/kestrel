@@ -38,6 +38,7 @@ export interface FoldMessage {
   reviewEnd?: unknown;
   suggestion?: unknown;
   started?: unknown;
+  scope?: unknown;
   imported?: unknown;
   compacted?: unknown;
 }
@@ -66,7 +67,7 @@ type Part = 'steps' | 'pictures' | 'approval';
 /** Nothing on it besides tool lines and pictures (no prose, card, notice, list, widget, file or next step). */
 function bare(m: FoldMessage): boolean {
   if (m.author !== 'agent' || m.notice || m.text.trim()) return false;
-  return !(m.question || m.input || m.todos?.length || m.widget || m.file || m.next || m.review || m.roundFindings || m.reviewEnd || m.suggestion || m.started || m.imported || m.compacted);
+  return !(m.question || m.input || m.todos?.length || m.widget || m.file || m.next || m.review || m.roundFindings || m.reviewEnd || m.suggestion || m.started || m.scope || m.imported || m.compacted);
 }
 
 /** An approval that has been answered (or abandoned). Plans and questions keep their own form. */
@@ -77,7 +78,7 @@ export function isAnsweredApproval(card: FoldCard | undefined): card is FoldCard
 /** Agent text with tool lines after it and nothing else: its tool lines can join the fold that follows. */
 function textThenSteps(m: FoldMessage | undefined): boolean {
   if (!m || m.author !== 'agent' || m.notice || !m.text.trim() || !m.activity?.length || m.images?.length) return false;
-  return !(m.question || m.input || m.todos?.length || m.widget || m.file || m.next || m.review || m.roundFindings || m.reviewEnd || m.suggestion || m.started || m.imported || m.compacted);
+  return !(m.question || m.input || m.todos?.length || m.widget || m.file || m.next || m.review || m.roundFindings || m.reviewEnd || m.suggestion || m.started || m.scope || m.imported || m.compacted);
 }
 
 /** What a message can be inside a fold, or null when it ends one. */

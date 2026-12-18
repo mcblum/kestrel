@@ -107,16 +107,24 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(handBack).toMatch(/Look at what it drew before you go on: \S+checkout-1-light\.png, \S+checkout-1-dark\.png\./);
     expect(handBack).toContain('on a card in “Make the checkout”. Do not build on it until they answer');
     expect(handBack).toContain('The Design part used 1,234 tokens.');
-    // The gate: the Build part is refused, naming the card and where it is.
-    expect(host.build[0]).toMatchObject({ isError: true, text: expect.stringContaining('A design is waiting for the user: the card for “') });
-    expect(host.build[0]!.text).toContain(`in “Make the checkout” has not been answered “Looks right”`);
+    // The gate: the Build part is queued in the host's Scope of Work behind the design, not started and not refused.
+    expect(host.build[0]!.isError).toBeFalsy();
+    expect(host.build[0]!.text).toContain('Queued 1 part in your Scope of Work: "Wire the checkout in"');
+    expect(host.build[0]!.text).toContain('waits until the user approves the design "Draw the checkout" ("Looks right")');
     expect(w.opencode.starts).toHaveLength(0);
+    expect((await w.workspace.scopes.scope(hostId)).queued.map((p) => p.title)).toEqual(['Wire the checkout in']);
 
     await w.runtime.suggestions.answer(hostId, shown.id, 'approve');
-    await quiet(() => host.build.length === 2, 'the host hears the answer');
     await w.runtime.suggestions.idle();
+    // Kestrel starts the queued part itself, every check run again, and the host is told not to delegate it again.
+    await quiet(() => w.opencode.starts.length === 1, 'the queued Build part starts');
+    await quiet(() => host.texts.length >= 3, 'the host hears the answer');
     expect(host.texts[2]).toContain('answered “Looks right”: build on it.');
-    expect(host.build[1]!.text).toMatch(/^Started 1 session/);
+    expect(host.texts[2]).toContain('Kestrel now starts the part queued behind it in your Scope of Work, in order ("Wire the checkout in"): do not delegate it again.');
+    expect(host.build).toHaveLength(1);
+    const scope = await w.workspace.scopes.scope(hostId);
+    expect(scope.queued).toEqual([]);
+    expect(Object.values(scope.roles)).toEqual(['Design', 'Build']);
     expect(card()).toMatchObject({ state: 'answered', answer: 'approve', line: 'Looks right' });
     expect(w.codex.turns).toHaveLength(1);
     expect(w.runtime.recordOf(designer.id)!.queue.items).toEqual([]);
@@ -135,19 +143,16 @@ describe('a Design part’s result, seen before it is built on', () => {
     const runtime = new SessionRuntime(workspace, { claude: claude.adapter(), opencode: build.adapter() }, w.dataDir);
     await runtime.whoDoesWhat.set(who);
     await runtime.recoverAfterRestart();
-    const started: ToolText[] = [];
-    claude.script = async (turn) => {
-      if (turn.text.includes('answered “Looks right”: build on it.')) {
-        started.push(await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Wire the checkout in', role: 'build' }] }));
-      }
-    };
+    claude.script = () => undefined;
 
+    // The Build part queued before the restart is held in the Scope of Work, and Kestrel starts it on "Looks right".
     await runtime.suggestions.answer(hostId, open.id, 'approve');
     await runtime.suggestions.idle();
-    await quiet(() => started.length === 1, 'the resumed orchestrator starts Build');
+    await quiet(() => build.starts.length === 1, 'the queued Build part starts after the restart');
+    await quiet(() => claude.turns.length >= 1, 'the resumed orchestrator hears the answer');
     expect(claude.resumes).toHaveLength(1);
     expect(claude.turns[0]!.text).toContain('answered “Looks right”: build on it.');
-    expect(started[0]!.text).toMatch(/^Started 1 session/);
+    expect(claude.turns[0]!.text).toContain('do not delegate it again');
     expect(build.starts).toHaveLength(1);
     expect(runtime.recordOf(designer.id)?.queue.items ?? []).toEqual([]);
     await runtime.shutdown();
@@ -197,11 +202,13 @@ describe('a Design part’s result, seen before it is built on', () => {
     const w = await world();
     const { host, hostId } = await withDesign(w);
     await w.runtime.delegation.deliver(hostId, '[Kestrel] News from another session.', hostId);
-    await quiet(() => host.build.length === 2, 'the news turn');
-    expect(host.build[1]).toMatchObject({ isError: true, text: expect.stringContaining('A design is waiting for the user') });
+    await quiet(() => host.texts.length === 3, 'the news turn');
+    await w.runtime.scopeQueue.run();
+    expect(w.opencode.starts).toHaveLength(0);
+    // The user's own words release the gate: the queued Build part starts.
     await w.runtime.reply(hostId, 'Go ahead and build it as it is.');
-    await quiet(() => host.build.length === 3, 'the user’s turn');
-    expect(host.build[2]!.text).toMatch(/^Started 1 session/);
+    await quiet(() => w.opencode.starts.length === 1, 'the queued part starts after the user’s message');
+    expect(host.build).toHaveLength(1);
   });
 
   it('refuses nothing with the check switched off, and still shows the card', async () => {

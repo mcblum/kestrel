@@ -2,12 +2,16 @@
 // standing answers the user gave: per kind of change and per source, kept in the suggestion prefs and
 // listed in Settings → Tickets, where each can be set back to Ask. Pure and shared with the UI.
 //
-// Only these three changes exist. Nothing moves a ticket to done, reassigns it or edits it.
+// Only these four changes exist: two moves, a comment, and creating a ticket, which only a workflow's create-ticket step
+// asks for (Factories design, section 15, "Pre-made steps"; Matt, 2026-12-17). Nothing moves a ticket to done, reassigns it
+// or edits an existing ticket's fields.
 import { sourceIdOf, TICKET_SOURCE_IDS, TICKET_SOURCE_LABEL, type TicketCategory, type TicketSourceId } from './tickets.ts';
 
-export type TicketChange = 'in-progress' | 'in-review' | 'comment';
-export const TICKET_CHANGES: readonly TicketChange[] = ['in-progress', 'in-review', 'comment'];
-export const TICKET_CHANGE_LABEL: Record<TicketChange, string> = { 'in-progress': 'Move to In progress', 'in-review': 'Move to In review', comment: 'Add a comment' };
+export type TicketChange = 'in-progress' | 'in-review' | 'comment' | 'create';
+/** The two moves. */
+export type TicketMoveTo = Exclude<TicketChange, 'comment' | 'create'>;
+export const TICKET_CHANGES: readonly TicketChange[] = ['in-progress', 'in-review', 'comment', 'create'];
+export const TICKET_CHANGE_LABEL: Record<TicketChange, string> = { 'in-progress': 'Move to In progress', 'in-review': 'Move to In review', comment: 'Add a comment', create: 'Create a ticket' };
 
 /** "Allow always" or "Don't ask again"; Ask is the absence of either. */
 export type StandingAnswer = 'always' | 'never';
@@ -65,6 +69,6 @@ export function ticketAnswerText(a: TicketAnswer): string {
 const STAGE: Record<TicketCategory, number> = { todo: 0, 'in-progress': 1, 'in-review': 2, done: 3 };
 
 /** Whether a ticket already stands where the move would take it, or further on: then the move is not proposed. */
-export function alreadyAtOrPast(category: TicketCategory, change: Exclude<TicketChange, 'comment'>): boolean {
+export function alreadyAtOrPast(category: TicketCategory, change: TicketMoveTo): boolean {
   return STAGE[category] >= STAGE[change];
 }

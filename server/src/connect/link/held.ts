@@ -1,5 +1,7 @@
 import { localJobCard } from '../../shared/suggestions.ts';
 import { withheldCardMessages } from '../../shared/factory-card-payload.ts';
+import { scopeReceiptsTravelling } from '../../shared/scope-of-work.ts';
+import { shownOverConnect } from '../../shared/connect-visibility.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
 // encrypted copy on the service so a phone can read while this computer is asleep, and takes the
@@ -586,6 +588,13 @@ export class HeldConversations {
     if (this.deps.prefs([projectOfSession(session) ?? NO_PROJECT]).keptOff.includes(projectOfSession(session) ?? NO_PROJECT)) throw new KeptOffNow();
   }
 
+  /** The sessions held on Kestrel Connect (`shownOverConnect`, by the projects kept off now), archived ones included. */
+  private async sharedIds(): Promise<Set<string>> {
+    const state = await this.deps.source.state();
+    const keptOff = (project: string | null) => this.deps.prefs([project ?? NO_PROJECT]).keptOff.includes(project ?? NO_PROJECT);
+    return new Set([...state.sessions, ...state.archived.sessions].filter((s) => shownOverConnect(s, keptOff)).map((s) => s.id));
+  }
+
   /** Whether a run's cards stay at the desk, as the dispatcher's rule: its project kept off now, or the run not known here. */
   private async runKeptOff(runId: string): Promise<boolean> {
     const run = (await this.deps.source.runProject?.(runId).catch(() => null)) ?? null;
@@ -597,7 +606,8 @@ export class HeldConversations {
   private async uploadSession(api: HeldApi, key: ReadyKey, deskId: string, session: SessionView, before: HeldSession | undefined, tag: (label: string) => string): Promise<HeldSession> {
     const shown = ((await this.deps.source.messages(session.id)) ?? []).filter((message) => !localJobCard(message.suggestion));
     // A card about a run in a project kept off (a chained run can be, under an on lead) is sealed with nothing of its content.
-    const messages = await withheldCardMessages(shown, (runId) => this.runKeptOff(runId));
+    const shared = shown.some((m) => m.scope) ? await this.sharedIds() : new Set<string>();
+    const messages = await withheldCardMessages(scopeReceiptsTravelling(shown, (id) => shared.has(id)), (runId) => this.runKeptOff(runId));
     const sessionTag = tag(`session|${deskId}|${session.id}`);
     const project = tag(`project|${deskId}|${projectOfSession(session) ?? NO_PROJECT}`);
     const moved = before !== undefined && before.project !== project;

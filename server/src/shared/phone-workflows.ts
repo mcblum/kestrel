@@ -2,13 +2,14 @@
 // answers and a `state` push carries. One function makes it (`phoneWorkflowsOf`), bounded: the factories by name (never
 // one whose every project is kept off, nor its context or foreman), which factory each workflow and run is in, each workflow's name, version
 // and stages (name and kind) with what starts it in words; each run with its workflow, its state, the stage it is at
-// and its reason; and the factories' newest arrivals, each its input's name, its first line and what was decided. Never a
+// and its reason, which action an action stage is by name, and what a waiting run waits for as a typed reason (`PhoneWait`,
+// derived from the run's typed fields, never its wait line); and the factories' newest arrivals, each its input's name, its first line and what was decided. Never a
 // definition's prompts, an input as written (an address's id), what came in beyond its first line, an address or a
 // secret, or a frame, and nothing that arrived for a project kept off Kestrel Connect. A phone answers a run's gate as it answers every card (the gate is a card on the lead); it
 // has no operation that creates, changes, starts, retries, skips, pauses or stops a workflow or a run. Pure.
-import type { Workflow } from './workflow.ts';
-import { stageKind, type StageKind } from './workflow.ts';
-import type { Run, RunState } from './workflow-run.ts';
+import type { Workflow, WorkflowAction, WorkflowStage } from './workflow.ts';
+import { stageKind, WORKFLOW_ACTIONS, type StageKind } from './workflow.ts';
+import { endedFailed, type Run, type RunState } from './workflow-run.ts';
 import { holdsKey } from './project-material-record.ts';
 import type { ArrivalDecision, ArrivalSummary } from './arrivals.ts';
 import { PR_WORKFLOW_ID } from './pr-workflow-definition.ts';
@@ -44,6 +45,23 @@ export interface PhoneStage {
   id: string;
   name: string;
   kind: StageKind;
+  /** For a stage of kind `action`: which action, by its name (`notify`, `wait`, `create-ticket`, `open-request`, …). Absent otherwise. */
+  action?: WorkflowAction;
+}
+
+/**
+ * What a waiting run waits for, typed (never the run's own wait line, which is free text): a `timer` (a wait stage;
+ * `until` is when it resumes, epoch milliseconds), a `ticket-card` (a ticket step's card waits on the user), a `gate`
+ * (a gate's card), `options` (its start form), `asked` (a session stage asked the user), a `request` (a request to
+ * another factory), a `workflow` (a run of another workflow it started), or the `outside` world (a request's checks, a
+ * merge). `needsYou`: it waits on the person rather than on something else.
+ */
+export type PhoneWaitKind = 'timer' | 'ticket-card' | 'gate' | 'options' | 'asked' | 'request' | 'workflow' | 'outside';
+export interface PhoneWait {
+  kind: PhoneWaitKind;
+  needsYou: boolean;
+  /** For a `timer`: when it resumes, epoch milliseconds. */
+  until?: number;
 }
 
 /** A factory as a phone names it: its id and name, nothing else of it. */
@@ -87,8 +105,10 @@ export interface PhoneRun {
   /** The factory it runs in, by id; null when that factory is not named to a phone. */
   factory: string | null;
   state: RunState;
-  /** The stage it is at, by id and name; null once it ended. */
-  at: { id: string; name: string } | null;
+  /** The stage it is at, by id and name (and, for an action stage, which action); null once it ended. */
+  at: { id: string; name: string; action?: WorkflowAction } | null;
+  /** While it waits (`state` is `waiting`): what for, typed. Absent otherwise, and from a desk older than it. */
+  waiting?: PhoneWait;
   /** The session the gate's card and its stages hang under. */
   lead: string | null;
   /** The computer that runs it. */
@@ -96,6 +116,8 @@ export interface PhoneRun {
   startedAt: number;
   updatedAt: number;
   reason: string | null;
+  /** Ended by a way that ends it as failed: over, and a failure (shared/workflow-run.ts `endedFailed`). */
+  endedAs?: 'failed';
   /**
    * While it waits on the person to fill in a form (its options, or a gate's) with a field a phone cannot draw yet: that
    * it waits at the desk. Its card still answers from a phone; an answer with no form fills the defaults or is refused.
@@ -139,7 +161,34 @@ const atDeskFor = (run: Run): { atDesk?: string } => {
   return line ? { atDesk: line } : {};
 };
 
-const stagesOf = (def: Workflow): PhoneStage[] => Object.entries(def.stages).map(([id, s]) => ({ id, name: words(s.name), kind: stageKind(s.does) }));
+/** An action stage's action by name, only one of the closed list (`WORKFLOW_ACTIONS`). */
+const actionOf = (stage: WorkflowStage | undefined): { action?: WorkflowAction } => {
+  const action = stage && 'action' in stage.does ? stage.does.action : undefined;
+  return action && (WORKFLOW_ACTIONS as readonly string[]).includes(action) ? { action } : {};
+};
+
+const stagesOf = (def: Workflow): PhoneStage[] => Object.entries(def.stages).map(([id, s]) => ({ id, name: words(s.name), kind: stageKind(s.does), ...actionOf(s) }));
+
+/** The steps whose wait is a ticket card the user answers (workflows/step-actions.ts). */
+const TICKET_CARD_ACTIONS: readonly string[] = ['create-ticket', 'ticket-comment', 'propose-ticket-move'];
+
+/** What a waiting run waits for, from its typed fields alone: never `wait.line`, which is free text. */
+export function phoneWaitOf(run: Pick<Run, 'state' | 'at' | 'def' | 'wait' | 'ask' | 'startWait'>): PhoneWait | undefined {
+  if (run.state !== 'waiting') return undefined;
+  const { wait } = run;
+  if (wait) {
+    const needsYou = wait.tone === 'needs-you';
+    const action = actionOf(run.at ? run.def.stages[run.at] : undefined).action;
+    if (typeof wait.until === 'number' && Number.isFinite(wait.until)) return { kind: 'timer', needsYou, until: wait.until };
+    if (wait.session || wait.on?.arrival) return { kind: 'request', needsYou };
+    if (wait.on?.run) return { kind: 'workflow', needsYou };
+    if (action && TICKET_CARD_ACTIONS.includes(action) && needsYou) return { kind: 'ticket-card', needsYou };
+    return { kind: 'outside', needsYou };
+  }
+  if (run.ask) return { kind: 'asked', needsYou: true };
+  if (run.startWait) return { kind: 'options', needsYou: true };
+  return { kind: 'gate', needsYou: true };
+}
 
 /**
  * The phone's workflows: those of a project not kept off, then their runs, bounded. The built-in pull request
@@ -168,12 +217,15 @@ export function phoneWorkflowsOf(view: WorkflowsForPhone, keptOff: (project: str
     .slice(0, PHONE_RUNS_MAX)
     .map((w): PhoneRun => {
       const stage = w.at ? w.def.stages[w.at] : undefined;
+      const waiting = phoneWaitOf(w);
       return {
         id: w.id, workflow: { id: w.workflow.id, name: w.workflow.name }, factory: named(w.inFactory?.id ?? factoryOfWorkflow(w.workflow.id)), state: w.state,
-        at: w.at ? { id: w.at, name: words(stage?.name ?? w.at) } : null,
+        at: w.at ? { id: w.at, name: words(stage?.name ?? w.at), ...actionOf(stage) } : null,
         lead: w.lead, machine: w.machine, startedAt: w.startedAt, updatedAt: w.updatedAt,
         reason: w.reason && !holdsKey(w.reason) ? words(w.reason) : null,
+        ...(endedFailed(w) ? { endedAs: 'failed' as const } : {}),
         ...atDeskFor(w),
+        ...(waiting ? { waiting } : {}),
       };
     });
   const arrivals = (view.arrivals ?? [])

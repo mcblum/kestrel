@@ -10,7 +10,7 @@ import { baseOf, currentBranch, git, headCommit, isAncestor, uncommittedFiles, t
 import { Refused } from '../refused.ts';
 import { realPushGit, type PushGit } from '../runtime/node-push.ts';
 import { pushSaid } from '../shared/node-push.ts';
-import { callerPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom } from '../shared/delegate-elsewhere.ts';
+import { callerPlan, ownBranchPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom, type OwnPlan } from '../shared/delegate-elsewhere.ts';
 
 /** What of a worktree's state the plan needs, read from git. */
 export async function worktreeFacts(worktree: string, g: PushGit = realPushGit): Promise<Pick<CallerFacts, 'branch' | 'bases' | 'origin' | 'underWay' | 'dirty'>> {
@@ -50,18 +50,38 @@ export async function planFor(known: Omit<CallerFacts, 'worktree' | 'branch' | '
  * commit read. Throws `Refused` with what to do when git refuses a step; nothing is started then.
  */
 export async function carryOut(worktree: string, plan: Extract<CallerPlan, { kind: 'push' }>, title: string, machine: string, g: PushGit = realPushGit): Promise<ElsewhereFrom> {
-  if (plan.commit) {
-    try {
-      await git(worktree, ['add', '-A']);
-      await git(worktree, ['commit', '--quiet', '-m', commitMessage(title, machine)]);
-    } catch (error) {
-      throw new Refused(commitRefused(pushSaid(error instanceof Error ? error.message : String(error))));
-    }
-  }
+  if (plan.commit) await commitAll(worktree, commitMessage(title, machine));
   const pushed = await g.push(worktree, `refs/heads/${plan.branch}:refs/heads/${plan.branch}`);
   if (!pushed.ok) throw new Refused(pushRefused(plan.branch, machine, pushed.said));
   return { branch: plan.branch, sha: await headCommit(worktree) };
 }
+
+/** The caller's changed files committed on its branch, with the repository's own signing and identity. `Refused` when git refuses. */
+async function commitAll(worktree: string, message: string): Promise<void> {
+  try {
+    await git(worktree, ['add', '-A']);
+    await git(worktree, ['commit', '--quiet', '-m', message]);
+  } catch (error) {
+    throw new Refused(commitRefused(pushSaid(error instanceof Error ? error.message : String(error))));
+  }
+}
+
+/**
+ * A part in a worktree of its own on this computer (shared/own-worktree.ts): the same rule as for another computer
+ * (`callerPlan` with `own`), from what git says of the caller's worktree; nothing is pushed.
+ */
+export async function ownPlan(worktreePath: string, project: string): Promise<OwnPlan> {
+  return ownBranchPlan({ project, plainFolder: false, worktree: true, ...(await worktreeFacts(worktreePath)) });
+}
+
+/** Carries an own-worktree plan out: the changed files committed on the caller's branch, and the commit the part starts at. */
+export async function branchFrom(worktree: string, plan: Extract<OwnPlan, { kind: 'branch' }>, message: string): Promise<ElsewhereFrom> {
+  if (plan.commit) await commitAll(worktree, message);
+  return { branch: plan.branch, sha: await headCommit(worktree) };
+}
+
+/** Where an own-worktree part's worktree starts: at that commit, with it as its base and the caller's branch as its line. */
+export const ownStart = (from: ElsewhereFrom): WorktreeStart => ({ head: from.sha, base: from.sha, baseRef: from.branch });
 
 /**
  * On the computer the child runs on: `from.branch` fetched from `origin`, and the commit checked to be on it. Where the

@@ -46,6 +46,7 @@ export const githubAssignedArgs = (): string[] => ['api', '-X', 'GET', 'search/i
 export const githubIssueArgs = (repository: string, number: number): string[] => ['api', `repos/${repository}/issues/${number}`];
 export const githubMoveArgs = (repository: string, number: number, to: string): string[] => ['api', '-X', 'PATCH', `repos/${repository}/issues/${number}`, ...moveFields(to)];
 export const githubCommentArgs = (repository: string, number: number, body: string): string[] => ['api', '-X', 'POST', `repos/${repository}/issues/${number}/comments`, '-f', `body=${body}`];
+export const githubCreateArgs = (repository: string, title: string, body: string): string[] => ['api', '-X', 'POST', `repos/${repository}/issues`, '-f', `title=${title}`, '-f', `body=${body}`];
 export const githubCommentsArgs = (repository: string, number: number): string[] => ['api', `repos/${repository}/issues/${number}/comments?per_page=50`];
 
 const labelsOf = (item: Fields): string[] => (Array.isArray(item.labels) ? item.labels.flatMap((l) => (typeof l === 'string' ? [l] : isFields(l) && text(l.name) ? [text(l.name)] : [])) : []);
@@ -158,6 +159,18 @@ export function githubTicketSource(run: CommandRunner = execRunner, cwd: string 
       } catch (error) {
         throw new Error(reasonOf(error));
       }
+    },
+    async create(ticket): Promise<Ticket> {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(ticket.in)) throw new Error(`“${ticket.in}” is not a GitHub repository (owner/name).`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await gh(githubCreateArgs(ticket.in, ticket.title, ticket.body)));
+      } catch (error) {
+        throw new Error(reasonOf(error));
+      }
+      const made = isFields(parsed) ? mapGithubIssue(parsed) : null;
+      if (!made) throw new Error('gh did not answer with the issue it created.');
+      return made;
     },
   };
 }
