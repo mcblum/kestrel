@@ -192,7 +192,7 @@ export function JobEditor({ job }: { job?: Job }) {
           <JobPreflightResults results={results} computers={preflightComputers} name={name} action={check} />
         </>}
       </div>
-      {job && <JobRecentRuns zone={job.zone} runs={trial.rows(job.runRows)} name={name} />}
+      {job && <JobRecentRuns job={job} runs={trial.rows(job.runRows)} name={name} />}
       <SaveBar sticky />
   </>;
 }

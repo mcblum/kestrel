@@ -8,7 +8,7 @@ export async function nodeJobs(service: JobsService | undefined, args: NodeJobsA
   if (args.action === 'list') {
     return jobs.map((job) => {
       const next = job.nextRun ? new Date(job.nextRun.at).toISOString() : 'Disabled';
-      const latest = service.describe(job).lastRun?.outcome ?? 'No completed runs';
+      const latest = job.runRows.find(row => row.outcome !== 'running')?.outcome ?? 'No completed runs';
       return `${job.def.name} · ${job.scheduleText} · ${next} · ${job.on.map((id) => service.nameOf(id)).join(', ')} · ${latest}`;
     }).join('\n') || 'No scheduled jobs.';
   }

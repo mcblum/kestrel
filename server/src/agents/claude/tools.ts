@@ -78,7 +78,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         outcome: z.enum(['ok', 'failed']), summary: z.string().trim().min(1).max(2000),
       }, (args) => guarded(() => host.jobReport?.(args) ?? Promise.resolve({ isError: true, text: 'Only an active scheduled job run can report its outcome.' }))),
       tool('job_list', 'List scheduled jobs, their computers in order, next run and latest outcome. Read only.', {}, (args) => job('list', args)),
-      tool('job_read', 'Read a scheduled job’s definition, schedule, computers and recent runs. Read only.', { id: jobId }, (args) => job('read', args)),
+      tool('job_read', 'Read a scheduled job’s definition, schedule, computers and recent runs. Read only. Each run’s outcome: ok (did its work), failed, no-report, timed-out, preflight (stopped before starting), missed (nobody took it), skipped (its own skipUnless check found nothing to do) or checked (finished without a failure, but whether it did its work or was skipped is not known here). lastRun is the latest scheduled run that did its work (ok, failed, no-report or timed-out), not a skip or a schedule decision.', { id: jobId }, (args) => job('read', args)),
       tool('job_propose', 'Propose a scheduled job or a complete change to an existing job. The card shows the exact definition and never waits; Kestrel saves it on the user’s yes.', {
         name: z.string(), prompt: z.string(), project,
         schedule: z.object({

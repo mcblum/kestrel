@@ -7,7 +7,7 @@ import type { JobVerdict } from '../connect/link/job-expectations.ts';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../refused.ts';
-import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobOutcome } from '../shared/account-jobs.ts';
+import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '../shared/account-jobs.ts';
 import { occurrencesOf, nextOccurrence, scheduleWords, upcoming, type JobOccurrence } from '../shared/job-schedule.ts';
 import type { JobsBook } from './book.ts';
 
@@ -15,7 +15,7 @@ export interface JobComputer { id: string; name: string }
 export interface JobRunRow {
   occurrence: string;
   at: number;
-  outcome: JobOutcome | 'running';
+  outcome: JobRunStatus;
   computer: string | null;
   sessionId: string | null;
   test: boolean;
@@ -95,24 +95,25 @@ export class JobsService {
   }
 
   describe(job: JobsView[number], full = false) {
-    const runs = new Map(job.runs.flatMap(({ occurrence, end }) => end ? [[occurrence, end] as const] : []));
-    // The service can have the only record of a missed run or a computer that lost its link.
-    for (const [occurrence, verdict] of Object.entries(job.verdicts ?? {})) {
-      if (runs.has(occurrence) || verdict.state === 'open' || verdict.state === 'held') continue;
-      const run = job.runs.find((row) => row.occurrence === occurrence);
-      const at = run?.claim?.at ?? Number(occurrence) * 60_000;
-      if (!Number.isFinite(at)) continue;
-      const outcome: JobOutcome = verdict.state === 'expired' ? (verdict.holder ? 'timed-out' : 'missed') : verdict.state;
-      const summary = job.jobEvents?.find(({ key }) => key === `${job.id}|${occurrence}|${verdict.state}|${verdict.holder}`)?.body ?? '';
-      runs.set(occurrence, { at, outcome, summary });
-    }
-    const history = [...runs].sort(([, a], [, b]) => b.at - a.at).slice(0, JOB_RUNS_KEPT)
-      .map(([occurrence, { at, outcome, summary }]) => ({ occurrence, at, outcome, ...(full ? { summary: summary.slice(0, 1000) } : {}) }));
+    // The same rows the page reads (this computer's records merged with the service's verdicts), so a skip reported only
+    // to the service is a skip here too and an unknown one stays unknown.
+    const records = new Map(job.runs.map(run => [run.occurrence, run]));
+    const summaryOf = (row: JobRunRow) => {
+      const record = records.get(row.occurrence);
+      if ((record?.claim?.by ?? null) === row.computer && record?.end?.outcome === row.outcome) return record.end.summary;
+      const verdict = job.verdicts?.[row.occurrence];
+      if (!verdict) return '';
+      return job.jobEvents?.find(({ key }) => key === `${job.id}|${row.occurrence}|${verdict.state}|${verdict.holder}`)?.body ?? '';
+    };
+    const finished = job.runRows.filter((row) => row.outcome !== 'running');
+    const history = finished.slice(0, JOB_RUNS_KEPT)
+      .map((row) => ({ occurrence: row.occurrence, at: row.at, outcome: row.outcome, ...(row.test ? { test: true } : {}), ...(full ? { summary: summaryOf(row).slice(0, 1000) } : {}) }));
+    const last = finished.find(isExecutedRun);
     return {
       id: job.id, name: job.def.name.slice(0, 200), paused: job.paused,
       schedule: scheduleWords(job.schedule), zone: job.schedule.zone, nextRun: job.nextRun,
       computers: job.on.map((id) => this.nameOf(id)),
-      lastRun: history[0] ?? null,
+      lastRun: last ? { occurrence: last.occurrence, at: last.at, outcome: last.outcome } : null,
       ...(full ? { definition: job.def, startDate: job.schedule.from, runs: history } : {}),
     };
   }
@@ -188,19 +189,18 @@ export class JobsService {
         const holder = takeover ? row.previousHolder : row.holder;
         const name = (id: string | null) => id ? this.computerName?.(id) ?? id : '';
         const cause = !holder ? 'unclaimed' : row.state === 'failed' || takeover && row.previousState === 'failed' ? 'failed' : 'expired';
-        return [{ key: `${job.id}|${occ}|${row.state}|${row.holder}`, sessionId: run?.claim?.session ?? '',
-          body: jobNotice(job.def.name, cause, name(holder), run?.end?.summary, takeover ? name(row.holder) : undefined) }];
+        const claim = run?.claim?.by === holder ? run.claim : undefined;
+        const summary = claim && run?.end && reportedStateOf(run.end.outcome) === 'failed' ? run.end.summary : undefined;
+        return [{ key: `${job.id}|${occ}|${row.state}|${row.holder}`, sessionId: claim?.session ?? '',
+          body: jobNotice(job.def.name, cause, name(holder), summary, takeover ? name(row.holder) : undefined) }];
       });
       const byOccurrence = new Map(job.runs.map((run) => [run.occurrence, run]));
-      const runRows = [...occurrences].flatMap((occurrence): JobRunRow[] => {
+      const ordered = [...occurrences].flatMap((occurrence): JobRunRow[] => {
         const run = byOccurrence.get(occurrence);
         const verdict = verdicts[occurrence];
         const test = occurrence.startsWith('t-');
         const holder = verdict?.holder ?? run?.claim?.by ?? null;
-        const outcome = verdict?.state === 'held' ? 'running'
-          : verdict?.state === 'expired' ? (holder ? 'timed-out' : 'missed')
-          : verdict?.state === 'failed' || verdict?.state === 'ok' ? verdict.state
-          : run?.end?.outcome ?? (run?.claim ? 'running' : null);
+        const outcome = runStatusOf(run, verdict, holder, test);
         if (!outcome) return [];
         return [{
           occurrence, at: run?.claim?.at ?? run?.end?.at ?? Number(occurrence) * 60_000,
@@ -208,13 +208,16 @@ export class JobsService {
           sessionId: outcome !== 'preflight' && outcome !== 'skipped' && run?.claim?.by === holder ? run?.claim?.session ?? null : null,
           test,
         }];
-      }).sort((a, b) => b.at - a.at).slice(0, JOB_RUNS_KEPT);
-      const last = runRows.find((run) => !run.test);
+      }).sort((a, b) => b.at - a.at);
+      // History keeps the latest run that did its work, as Last run reads it; the failure notice is read from every
+      // occurrence, so what history leaves out never hides one.
+      const runRows = recentJobRuns(ordered, isExecutedRun);
+      const last = ordered.find(isScheduledResult);
       const failure = last && !quietOutcome(last.outcome)
         ? jobEvents.find(({ key }) => key.startsWith(`${job.id}|${last.occurrence}|`))?.body
-          ?? (last.outcome === 'running' ? null : jobNotice(job.def.name,
+          ?? jobNotice(job.def.name,
             last.outcome === 'missed' ? 'unclaimed' : last.outcome === 'timed-out' || last.outcome === 'no-report' ? 'expired' : 'failed',
-            last.computer ? this.nameOf(last.computer) : 'this computer', byOccurrence.get(last.occurrence)?.end?.summary))
+            last.computer ? this.nameOf(last.computer) : 'this computer', byOccurrence.get(last.occurrence)?.end?.summary)
         : null;
       return { ...job, effectiveComputers: staysHere ? [machine] : job.on, zone: job.schedule.zone, projectName: projects?.get(job.def.project) ?? job.def.project,
         nextRun, scheduleText: scheduleWords(job.schedule), staysHere, runRows, failure, localFailures, verdicts, jobEvents };
@@ -292,4 +295,23 @@ export class JobsService {
     });
     return this.view();
   }
+}
+
+function reportedStateOf(outcome: JobOutcome) {
+  return outcome === 'skipped' || outcome === 'ok' ? 'ok' : 'failed';
+}
+
+/**
+ * One occurrence's status. The holder's own record wins when it agrees with the service's terminal verdict; otherwise a
+ * finished verdict says skipped or not only through its `skipped` field. Without one (a service or computer from before
+ * it) a scheduled run is `checked`: finished, its detail unknown. Never read from the job's current definition.
+ */
+export function runStatusOf(run: JobRun | undefined, verdict: JobVerdict | undefined, holder: string | null, test: boolean): JobRunStatus | null {
+  const end = run?.claim?.by === holder ? run?.end : undefined;
+  if (end && reportedStateOf(end.outcome) === verdict?.state) return end.outcome;
+  if (verdict?.state === 'held') return 'running';
+  if (verdict?.state === 'expired') return holder ? 'timed-out' : 'missed';
+  if (verdict?.state === 'ok') return verdict.skipped === true ? 'skipped' : verdict.skipped === false || test ? 'ok' : 'checked';
+  if (verdict?.state === 'failed') return 'failed';
+  return run?.end?.outcome ?? (run?.claim ? 'running' : null);
 }

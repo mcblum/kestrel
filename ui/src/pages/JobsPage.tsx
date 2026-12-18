@@ -2,7 +2,7 @@ import { Listing } from '../components/Listing.tsx';
 import { useState } from 'react';
 import { ChevronDown, CircleAlert, Clock, Monitor, Plus, Settings } from 'lucide-react';
 import type { JobsView } from '@kestrel/server/jobs';
-import { quietOutcome } from '@kestrel/server/account-jobs';
+import { quietOutcome, isScheduledResult } from '@kestrel/server/account-jobs';
 import { askDialog } from '../components/askDialog.ts';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
@@ -17,7 +17,7 @@ import { JobPreflightResults } from './JobPreflightResults.tsx';
 import { changeJobs, preflightJob, type PreflightResults } from './jobActions.ts';
 import { PageHeader } from './PageHeader.tsx';
 import { JobTryButton, useJobTrial } from './JobTrial.tsx';
-import { JobRecentRuns, RunStatus } from './JobRecentRuns.tsx';
+import { JobLastRun, JobRecentRuns, JobRunPage, RunStatus } from './JobRecentRuns.tsx';
 import '../styles/jobs.css';
 
 type Job = JobsView[number];
@@ -78,17 +78,19 @@ function JobsList({ jobs }: { jobs: JobsView }) {
       <section className="page-section"><Listing layout="list">{ordered.map(job => {
         const checked = selection.picked.has(job.id);
         const last = job.runRows.find(run => !run.test);
-        const failed = last && !quietOutcome(last.outcome);
+        const result = job.runRows.find(isScheduledResult);
+        const failed = result && !quietOutcome(result.outcome);
         return <li key={job.id} className={`inbox-row review-select-row${checked ? ' checked' : ''}`} onClick={event => rowClick(event, job.id, { checked, toggle: selection.toggle })}>
           <ListingCheckbox id={job.id} label={job.def.name} checked={checked} toggle={selection.toggle} />
-          <span className="inbox-indicator">{failed && <span className="job-error" role="img" aria-label="Last run failed" title="Last run failed">●</span>}</span>
+          <span className="inbox-indicator">{failed && <span className="job-error" role="img" aria-label="Last result needs attention" title="Last result needs attention">●</span>}</span>
           <div className="inbox-open">
             <button type="button" className="inbox-title review-title-link" onClickCapture={event => rangeClick(event, job.id, selection.toggle)} {...showJob(job.id)}>{job.def.name}</button>
             <span className="inbox-meta"><span>{job.projectName}</span><span>{job.scheduleText}</span><span>{job.effectiveComputers.map(name).join(' → ')}</span></span>
           </div>
           <span className="inbox-status">
-            {last && <span className="inbox-status-note"><RunStatus run={last} /></span>}
-            <span className="inbox-status-note" title={`Next run · ${job.zone}`}>{nextRun(job)}</span>
+            {last && <span className="inbox-status-note">Latest · <RunStatus run={last} /> · {formatJobTime(last.at, job.zone)}</span>}
+            {result && result !== last && <span className="inbox-status-note">Last result · <RunStatus run={result} /> · {formatJobTime(result.at, job.zone)}</span>}
+            <span className="inbox-status-note" title={`Next run · ${job.zone}`}>Next · {nextRun(job)}</span>
           </span>
           <InboxRowMenu label={`Actions for ${job.def.name}`} onClick={event => openFrom(event.currentTarget,
             [{ id: 'pause', label: job.paused ? 'Enable' : 'Disable' }, { id: 'edit', label: 'Edit job' }, { id: 'delete', label: 'Delete' }], async item => {
@@ -146,10 +148,16 @@ function JobDetail({ job }: { job: Job }) {
     </dl>
     {job.staysHere && computers.length > 1 && <p className="settings-help">This job stays on and runs only on this computer.</p>}
     {job.failure && <div className="job-alert"><CircleAlert aria-hidden /><p>{job.failure}</p></div>}
-    <JobRecentRuns zone={job.zone} runs={runs} name={name} />
+    <JobLastRun job={job} runs={runs} name={name} />
+    <JobRecentRuns job={job} runs={runs} name={name} />
     <h2>Pre-flight</h2>
     <JobPreflightResults results={preflight} computers={job.effectiveComputers} name={name} action={check} />
   </>;
+}
+
+function JobRun({ job, occurrence, chat }: { job: Job; occurrence: string; chat?: true }) {
+  const name = useJobComputerName();
+  return <JobRunPage job={job} occurrence={occurrence} chat={chat} name={name} />;
 }
 
 export function JobsPage({ view }: { view: Extract<View, { kind: 'jobs' }> }) {
@@ -163,6 +171,7 @@ export function JobsPage({ view }: { view: Extract<View, { kind: 'jobs' }> }) {
       <PageHeader title="Scheduled jobs" />
       <div className="empty job-empty" role="status">{jobs ? 'This job no longer exists.' : 'Loading scheduled jobs…'}</div>
     </> : fresh || (job && view.edit) ? <JobEditor key={view.id} job={job} />
+      : job && view.run ? <JobRun key={`${job.id}:${view.run}`} job={job} occurrence={view.run} chat={view.chat} />
       : job ? <JobDetail key={job.id} job={job} />
       : <JobsList jobs={jobs} />}
   </div>;

@@ -382,6 +382,8 @@ export class FakeHeldService {
   private readonly priorHolders = new Map<string, Set<string>>();
   expectationNow = () => 0;
   readonly expectationPushes: string[] = [];
+  /** A service from before reports carried `skipped`: its report schema is strict and refuses the field. */
+  legacyReports = false;
 
   private writeExpectation(id: string, row: (JobVerdict & { retry: boolean; until: number | null }) | null) {
     if (row) this.expectations.set(id, row);
@@ -413,8 +415,12 @@ export class FakeHeldService {
       if (!old) this.refuse(404, 'unknown-expectation', 'This expectation is missing.');
       if (old.holder !== device) this.refuse(403, 'not-holder', 'Only the holder may report.');
       if (old.state !== 'held') this.refuse(409, 'done', 'This expectation has ended.');
+      if (body.outcome === 'ok' && Object.keys(body).some((key) => key !== 'outcome' && (this.legacyReports || key !== 'skipped'))) this.refuse(400, 'bad-request', 'Unrecognized key in report.');
+      if (body.outcome === 'ok' && 'skipped' in body && typeof body.skipped !== 'boolean') this.refuse(400, 'bad-request', 'skipped must be a boolean.');
       if (body.outcome === 'failed' && typeof body.notice === 'string') this.expectationPushes.push(body.notice);
-      return this.writeExpectation(id, { ...old, state: body.outcome === 'ok' ? 'ok' : 'failed', retry: (body.retry as boolean | undefined) ?? old.retry });
+      const { skipped: _was, ...rest } = old;
+      return this.writeExpectation(id, { ...rest, state: body.outcome === 'ok' ? 'ok' : 'failed', retry: (body.retry as boolean | undefined) ?? old.retry,
+        ...(body.outcome === 'ok' && typeof body.skipped === 'boolean' ? { skipped: body.skipped } : {}) });
     }
     if (body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
     const generation = body.generation as number;

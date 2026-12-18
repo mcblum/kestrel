@@ -162,3 +162,59 @@ it('announces an arrival once, and the verdict says when nobody claimed it by th
   await feed.read();
   expect(feed.getArrival('f1', 'APP-13')).toMatchObject({ state: 'held', holder: device.id });
 });
+
+it('reports whether a finished run was skipped, and falls back to the plain report for a service from before the field', async () => {
+  for (const legacy of [false, true]) {
+    const clock = manualTimers(start);
+    const service = new FakeService();
+    service.held.generation = 1;
+    service.held.expectationNow = clock.now;
+    service.held.legacyReports = legacy;
+    const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+    const device = await service.registerDevice('token', 'Worker');
+    const bodies: unknown[] = [];
+    const claims = new JobExpectations(() => ({ key, device: device.id, name: device.name, call: (method, path, body) => {
+      if (method === 'POST') bodies.push(body);
+      return service.call('token', device.id, method, path, body);
+    } }), clock.now);
+    const feed = new JobVerdicts(claims, clock.now);
+    const skippedOcc = occ;
+    const ranOcc = { at: start + 3_600_000, id: String(start / 60_000 + 60) };
+    expect(await claims.claim(skippedOcc, job)).toBe('yours');
+    await claims.report(skippedOcc, 'skipped', 'Nothing due.', job);
+    expect(await claims.claim(ranOcc, job)).toBe('yours');
+    await claims.report(ranOcc, 'ok', 'Done.', job);
+    await feed.read();
+    const skipped = feed.get(job.id, skippedOcc.id);
+    const ran = feed.get(job.id, ranOcc.id);
+    expect(skipped?.state).toBe('ok');
+    expect(ran?.state).toBe('ok');
+    if (legacy) {
+      // Refused once each as a bad request, then settled with the plain report; the verdicts carry no detail.
+      expect(bodies).toEqual([{ outcome: 'ok', skipped: true }, { outcome: 'ok' }, { outcome: 'ok', skipped: false }, { outcome: 'ok' }]);
+      expect(skipped).not.toHaveProperty('skipped');
+      expect(ran).not.toHaveProperty('skipped');
+    } else {
+      expect(bodies).toEqual([{ outcome: 'ok', skipped: true }, { outcome: 'ok', skipped: false }]);
+      expect(skipped?.skipped).toBe(true);
+      expect(ran?.skipped).toBe(false);
+    }
+  }
+});
+
+it('reads skipped only as a boolean on a finished ok verdict', async () => {
+  const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+  const rows = [
+    { id: expectationId(key.idKey, job.id, '1'), state: 'ok', skipped: 'yes' },
+    { id: expectationId(key.idKey, job.id, '2'), state: 'failed', skipped: true },
+    { id: expectationId(key.idKey, job.id, '3'), state: 'ok', skipped: false },
+    { id: expectationId(key.idKey, job.id, '4'), state: 'ok', skipped: null },
+  ].map((row) => ({ holder: 'one', previousHolder: null, opens: null, claimBy: null, generation: 1, ...row }));
+  const claims = new JobExpectations(() => ({ key, device: 'one', name: 'One', call: async () => ({ expectations: rows, next: 1 }) }), () => start);
+  const feed = new JobVerdicts(claims, () => start);
+  await feed.read();
+  expect(feed.get(job.id, '1')).not.toHaveProperty('skipped');
+  expect(feed.get(job.id, '2')).not.toHaveProperty('skipped');
+  expect(feed.get(job.id, '3')?.skipped).toBe(false);
+  expect(feed.get(job.id, '4')).not.toHaveProperty('skipped');
+});

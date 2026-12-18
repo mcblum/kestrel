@@ -121,6 +121,7 @@
     "./bearings-status": "./src/shared/bearings-status.ts",
     "./job-schedule": "./src/shared/job-schedule.ts",
     "./account-jobs": "./src/shared/account-jobs.ts",
+    "./job-run-groups": "./src/shared/job-run-groups.ts",
     "./job-preflight": "./src/shared/job-preflight.ts",
     "./jobs": "./src/jobs/service.ts",
     "./agent-book": "./src/agent-book/service.ts",

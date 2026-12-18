@@ -91,3 +91,5 @@
 /* A job's row says three short things under its name; the last gives way first. */
 .kestrel .jobs-page .inbox-meta > span:not(:last-child) { flex: none; }
 .kestrel .jobs-page .inbox-status-note { white-space: nowrap; }
+
+.kestrel .jobs-page .inbox-status { flex-direction: column; align-items: flex-end; max-width: none; }

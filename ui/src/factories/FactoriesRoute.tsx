@@ -18,7 +18,7 @@ export function FactoriesRoute({ view }: { view: Extract<View, { kind: 'factorie
   if (view.agent === 'new') return <NewAgentPage />;
   if (view.agent) return <AgentPage key={view.agent} id={view.agent} />;
   if (view.add === 'role') return <AddRolePage />;
-  if (view.workflow) return <WorkflowPage key={view.workflow} id={view.workflow} tab={view.tab} stage={view.stage} run={view.run} />;
+  if (view.workflow) return <WorkflowPage key={view.workflow} id={view.workflow} tab={view.tab} stage={view.stage} run={view.run} chat={view.chat} />;
   if (view.factory) return <FactoryPage key={view.factory} view={{ ...view, factory: view.factory }} />;
   if (view.draft) return <DraftPage key={view.draft} session={view.draft} review={view.review === true} />;
   if (view.page === 'new') return <NewFactory way={view.way} />;

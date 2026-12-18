@@ -26,10 +26,9 @@
 .floor .workflow-runs .inbox-search input { background: none; border: 0; padding: 0; }
 .floor .workflow-runs .runs-toolbar .runs-count { margin-left: auto; }
 .floor .workflow-runs th:first-child { width: 32px; }
-.floor .workflow-runs :is(th, td):nth-child(3) { width: 130px; }
-.floor .workflow-runs :is(th, td):nth-child(4) { width: 24%; }
-.floor .workflow-runs th:nth-child(5),
-.floor .workflow-runs th:last-child { width: 104px; }
+.floor .workflow-runs :is(th, td):nth-child(3) { width: 150px; }
+.floor .workflow-runs :is(th, td):nth-child(4) { width: 120px; }
+.floor .workflow-runs :is(th, td):nth-child(5) { width: 20%; }
 .floor .workflow-runs td { padding-block: 10px; }
 .floor .workflow-runs td:nth-child(2) a { display: block; color: inherit; text-decoration: none; }
 .floor .workflow-runs td:nth-child(2) b { font-weight: 500; }
@@ -38,12 +37,10 @@
 .floor .workflow-runs .run-compact-stage { display: none; }
 .floor .workflow-runs time { font-variant-numeric: tabular-nums; }
 @container (max-width: 740px) {
-  .floor .workflow-runs .run-wide-stage { display: none; }
+  .floor .workflow-runs .run-wide-stage,
+  .floor .workflow-runs :is(th, td):nth-child(3) { display: none; }
   .floor .workflow-runs .run-compact-stage { display: block; }
-  .floor .workflow-runs :is(th, td):nth-child(3) { width: 32%; }
-}
-@container (max-width: 535px) {
-  .floor .workflow-runs tr > :last-child { display: none; }
+  .floor .workflow-runs :is(th, td):nth-child(4) { width: 110px; }
 }
 .floor.workflow-page .paper { container-type: inline-size; }
 

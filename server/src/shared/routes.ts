@@ -18,7 +18,8 @@ export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'age
 export type View =
   | { kind: 'updates' }
   | { kind: 'bearings'; threadId?: string }
-  | { kind: 'jobs'; id?: string; edit?: true }
+  /** A job (`#/jobs/<id>`), its editor (`…/edit`), one occurrence's report (`…/runs/<occurrence>`) and its archived chat read only (`…/chat`). */
+  | { kind: 'jobs'; id?: string; edit?: true; run?: string; chat?: true }
   /**
    * The Factories page (docs/designs/factories.md section 3): its tabs (`#/factories`), an agent's page
    * (`#/factories/agents/<id>`), New agent (`#/factories/agents/new`) and Add a role (`#/factories/roles/new`); and a
@@ -29,7 +30,7 @@ export type View =
    * `…/directory`, the Factories tab before the list replaced the tabs (2026-12-11), still opens: as Factory overview,
    * which now carries that list of factories.
    */
-  | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; way?: NewFactoryWay; draft?: string; review?: true }
+  | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; chat?: true; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; way?: NewFactoryWay; draft?: string; review?: true }
   | { kind: 'overview' }
   | { kind: 'attention' }
   /** The workspace's Pull requests page; `filter` is the chip chosen, kept in the path (none for the default, Open). */
@@ -107,7 +108,7 @@ const isFactoriesPage = (v: string | undefined): v is FactoriesPage => (FACTORIE
 const isFactorySection = (v: string | undefined): v is FactorySection => (FACTORY_SECTIONS as readonly (string | undefined)[]).includes(v);
 
 /** A Factories page's path, after `#/factories`. */
-function parseWorkflows(b: string | undefined, c: string | undefined, d: string | undefined, e: string | undefined): View {
+function parseWorkflows(b: string | undefined, c: string | undefined, d: string | undefined, e: string | undefined, f?: string): View {
   if (b === 'new' && isNewFactoryWay(c)) return { kind: 'factories', page: 'new', way: c };
   if (isFactoriesPage(b)) return { kind: 'factories', page: b };
   // A factory drafted by an agent (factories/drafts.ts): its session's page, and its proposal's.
@@ -125,18 +126,19 @@ function parseWorkflows(b: string | undefined, c: string | undefined, d: string 
   const workflow = decodeURIComponent(c);
   if (d === 'definition') return { kind: 'factories', workflow, tab: 'definition' };
   if (d === 'stages' && e) return { kind: 'factories', workflow, stage: decodeURIComponent(e) };
-  if ((d === 'runs' || d === 'workflows') && e) return { kind: 'factories', workflow, run: decodeURIComponent(e) };
+  if ((d === 'runs' || d === 'workflows') && e) return { kind: 'factories', workflow, run: decodeURIComponent(e), ...(f === 'chat' ? { chat: true as const } : {}) };
   return { kind: 'factories', workflow };
 }
 
 /** The view a path names; anything unknown is the Overview. */
 export function parseViewPath(path: string): View {
-  const [, a, b, c, d, e] = path.replace(/^#/, '').split('/');
+  const [, a, b, c, d, e, f] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d, e);
   if (a === 'updates') return { kind: 'updates' };
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
-  if (a === 'factories') return parseWorkflows(b, c, d, e);
+  if (a === 'factories') return parseWorkflows(b, c, d, e, f);
+  if (a === 'jobs' && id && c === 'runs' && d) return { kind: 'jobs', id, run: decodeURIComponent(d), ...(e === 'chat' ? { chat: true as const } : {}) };
   if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };
   if (a === 'group' && id) return { kind: 'group', id };
   if (a === 'tag' && id) return { kind: 'tag', id };
@@ -170,6 +172,7 @@ export const IMPORT_NO_PROJECT = 'none';
 
 /** The path of a view, the inverse of `parseViewPath`. */
 export function viewPath(view: View): string {
+  if (view.kind === 'jobs' && view.id && view.run) return `#/jobs/${encodeURIComponent(view.id)}/runs/${encodeURIComponent(view.run)}${view.chat ? '/chat' : ''}`;
   if (view.kind === 'jobs' && view.id) return `#/jobs/${encodeURIComponent(view.id)}${view.edit ? '/edit' : ''}`;
   if (view.kind === 'factories' && view.agent) return `#/factories/agents/${encodeURIComponent(view.agent)}`;
   if (view.kind === 'factories' && view.add) return '#/factories/roles/new';
@@ -183,7 +186,7 @@ export function viewPath(view: View): string {
   if (view.kind === 'factories' && view.workflow) {
     const at = `#/factories/w/${encodeURIComponent(view.workflow)}`;
     if (view.stage) return `${at}/stages/${encodeURIComponent(view.stage)}`;
-    if (view.run) return `${at}/runs/${encodeURIComponent(view.run)}`;
+    if (view.run) return `${at}/runs/${encodeURIComponent(view.run)}${view.chat ? '/chat' : ''}`;
     return view.tab ? `${at}/${view.tab}` : at;
   }
   if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;

@@ -4,12 +4,17 @@ import { test } from 'node:test';
 import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
 
 test('scheduled job routes survive tab and history round trips', () => {
-  for (const path of ['#/jobs', '#/jobs/new', '#/jobs/a%20b', '#/jobs/a%20b/edit']) {
+  for (const path of ['#/jobs', '#/jobs/new', '#/jobs/a%20b', '#/jobs/a%20b/edit', '#/jobs/a%20b/runs/29123', '#/jobs/a%20b/runs/29123/chat']) {
     const view = parseViewPath(path);
     assert.equal(view.kind, 'jobs');
     assert.equal(viewPath(view), path);
     assert.equal(selectsRow(view, { kind: 'jobs' }), true);
   }
+  assert.deepEqual(parseViewPath('#/jobs/j/runs/t-1/chat'), { kind: 'jobs', id: 'j', run: 't-1', chat: true });
+  const chat = parseViewPath('#/factories/w/wf/runs/r1/chat');
+  assert.deepEqual(chat, { kind: 'factories', workflow: 'wf', run: 'r1', chat: true });
+  assert.equal(viewPath(chat), '#/factories/w/wf/runs/r1/chat');
+  assert.equal(viewPath(parseViewPath('#/factories/w/wf/runs/r1')), '#/factories/w/wf/runs/r1');
 });
 
 test('jobs reuse listing selection and the editor registers one save bar', () => {

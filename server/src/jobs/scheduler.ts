@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Background } from '../background/registry.ts';
 import { realTimers, Runner, type PassContext, type Timers } from '../background/runner.ts';
 import type { Session } from '../model.ts';
-import { bookWithRun, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '../shared/account-jobs.ts';
+import { bookWithRun, clipJobSummary, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '../shared/account-jobs.ts';
 import { dueOccurrence, nextOccurrence, testOccurrence, type JobOccurrence } from '../shared/job-schedule.ts';
 import { JOB_STAGGER_MS, jobStep, type ClaimAnswer } from '../shared/job-step.ts';
 import { isFailureNote, TIMEOUT_NOTE } from '../shared/status.ts';
@@ -102,7 +102,7 @@ export class JobsScheduler {
   }
 
   private async finish(job: Job, occ: JobOccurrence, end: JobEnd, claims: JobClaims): Promise<void> {
-    await this.record(job, occ.id, { ...end, summary: end.summary.slice(0, 2000) });
+    await this.record(job, occ.id, { ...end, summary: clipJobSummary(end.summary) });
     if (end.outcome !== 'timed-out' && end.outcome !== 'missed') await claims.report(occ, end.outcome, end.summary, job);
   }
 

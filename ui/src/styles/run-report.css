@@ -1,0 +1,55 @@
+/* A run's report panel, the line saying what happened since, and an archived chat read only (design/run-review). */
+.report-panel {
+  border: 1px solid var(--s-line);
+  background: var(--s-paper);
+  border-radius: 8px;
+  padding: 16px 18px;
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.report-panel p { margin: 5px 0; }
+.report-panel .report-none, .report-panel .report-more { color: var(--s-muted); }
+.report-lead, .report-actions, .report-since, .report-link { display: flex; align-items: center; gap: 8px; }
+.report-lead { align-items: flex-start; }
+.report-lead > :first-child { margin-top: 2px; }
+.report-lead strong { font-weight: 600; font-size: 15px; }
+.report-panel svg, .report-since svg { flex: none; }
+.report-actions, .report-since { flex-wrap: wrap; font-size: 13px; gap: 10px 18px; }
+.report-actions { margin-top: 14px; }
+.report-actions .report-note, .report-since > a { margin-left: auto; }
+.report-note, .report-since { color: var(--s-muted); }
+.report-since { gap: 4px 7px; padding: 4px 0; flex-wrap: wrap; align-items: flex-start; }
+.report-since > svg { margin-top: 2px; }
+.report-since > span { flex: 1 1 240px; min-width: 0; }
+.report-since:last-child { margin-bottom: 10px; }
+.report-since > a { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+a.report-link, .report-since > a, .report-back a, .report-out a, .floor a.report-link, .floor .report-since > a, .floor .report-out a { color: var(--s-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.report-mark { flex: none; color: var(--s-muted); }
+.report-mark.done { color: var(--s-green); }
+.report-mark.waiting { color: var(--s-amber); }
+.report-mark.failed { color: light-dark(#b43832, #f4988d); }
+.report-mark.live { display: inline-grid; place-items: center; }
+.report-output pre { margin: 0; padding: 12px 14px; border-radius: 6px; background: var(--s-soft); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 19px; }
+.report-output .report-cut { color: var(--s-muted); font-size: 13px; margin: 6px 0 0; }
+.report-out { margin-top: 10px; font-size: 13px; }
+.report-back { margin-bottom: 4px; font-size: 13px; }
+.report-back a { display: inline-flex; align-items: center; gap: 4px; }
+.report-result { display: inline-flex; align-items: center; gap: 7px; }
+.run-quiet-row > td { padding: 4px 0 !important; }
+.run-quiet-group {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 11px 12px; border: 0; border-radius: 6px; background: var(--s-soft); color: var(--s-ink);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.run-quiet-group:hover { background: var(--s-line); }
+.run-quiet-group time { margin-left: auto; color: var(--s-muted); }
+.run-quiet-group[aria-expanded='true'] svg { transform: rotate(90deg); }
+.job-recent-runs td small { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); }
+.job-recent-runs a.job-run-title { color: var(--s-ink); text-decoration: none; cursor: pointer; }
+.job-recent-runs a.job-run-title:hover { text-decoration: underline; }
+.job-recent-runs a.job-run-title b { font-weight: 500; }
+.job-recent-runs .run-quiet-check > td:first-child { padding-left: 34px; }
+.archived-chat { border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); }
+.archived-chat-body { max-height: calc(100vh - 260px); min-height: 240px; overflow: auto; padding: 12px 18px; }
+.archived-chat .interaction-card-actions, .archived-chat .card-stoplights, .archived-chat .message-actions { display: none; }

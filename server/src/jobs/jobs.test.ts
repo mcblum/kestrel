@@ -45,6 +45,26 @@ describe('job fields and schedule', () => {
     expect(travelling(merged, { me: 'one', keptOff: [fields.def.project] })).toEqual({});
   });
 
+  it('retains the last scheduled failure through more skips than fit in history', () => {
+    let history = bookWithRun(book(), 'example', '1', 'end', { outcome: 'failed', summary: 'Check failed', at: 1 }, start);
+    for (let i = 2; i <= 36; i++) history = bookWithRun(history, 'example', String(i), 'end', { outcome: 'skipped', summary: '', at: i }, start + i);
+    const runs = jobOf(history, 'example')!.runs;
+    expect(runs).toHaveLength(30);
+    expect(runs[0]?.occurrence).toBe('36');
+    expect(runs.at(-1)?.end?.summary).toBe('Check failed');
+  });
+
+  it('keeps the last run that did its work, not a missed or pre-flight decision, through a stretch of skips', () => {
+    let history = bookWithRun(book(), 'example', '1', 'end', { outcome: 'ok', summary: 'Built', at: 1 }, start);
+    history = bookWithRun(history, 'example', '2', 'end', { outcome: 'missed', summary: '', at: 2 }, start + 2);
+    history = bookWithRun(history, 'example', '3', 'end', { outcome: 'preflight', summary: 'No git', at: 3 }, start + 3);
+    for (let i = 4; i <= 40; i++) history = bookWithRun(history, 'example', String(i), 'end', { outcome: 'skipped', summary: '', at: i }, start + i);
+    const runs = jobOf(history, 'example')!.runs;
+    expect(runs).toHaveLength(30);
+    expect(runs.at(-1)?.end).toMatchObject({ outcome: 'ok', summary: 'Built' });
+    expect(history['j|example|r|1|end']).toBeDefined();
+  });
+
   it('keeps key-shaped prompts local and assigns offline jobs to the device on sign-in', () => {
     const privacy = { me: 'one', keptOff: [] };
     const local = bookWithNew({}, 'offline', { at: start, by: 'local' }, { ...fields, on: ['local'] }, start);
@@ -104,7 +124,7 @@ function fixture(account = false) {
     book: storage, timers, registry: background, machine: () => ({ id: 'one', account }), keptOff: async () => [],
     claims: { ...localClaims, claim }, sessions: async () => sessions, prepare, stop, onSessionsChange: () => () => {},
   });
-  return { timers, background, service, sessions, prepare, scheduler, claim, stop };
+  return { timers, background, service, storage, sessions, prepare, scheduler, claim, stop };
 }
 
 describe('jobs service and scheduler', () => {
@@ -161,6 +181,114 @@ describe('jobs service and scheduler', () => {
       });
       expect(view?.scheduleText).toContain('Every ');
       expect(view?.failure).toBeNull();
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('shows a skip under an ok account verdict and keeps the preceding failure visible', async () => {
+    const f = fixture();
+    try {
+      const { id } = await f.service.createJob({ ...fields, def: { ...fields.def, skipUnless: 'test -f due' } });
+      f.timers.advance(2 * hour + 60_000);
+      const skipped = String(start / 60_000 + 120);
+      const unreplicated = String(start / 60_000 + 60);
+      const failed = String(start / 60_000);
+      await f.storage.change((book, now) => {
+        const claimed = bookWithRun(book, id, skipped, 'claim', { by: 'one', session: 'unused', at: start + 2 * hour }, now);
+        const ended = bookWithRun(claimed, id, skipped, 'end', { outcome: 'skipped', at: start + 2 * hour, summary: 'Nothing due' }, now);
+        return { book: bookWithRun(ended, id, failed, 'end', { outcome: 'failed', at: start, summary: 'Suite failed' }, now), answer: undefined };
+      });
+      f.service.verdict = (_id, occ) => [skipped, unreplicated].includes(occ) ? {
+        id: occ, state: 'ok', holder: 'one', previousHolder: null, opens: null, claimBy: null, generation: 1,
+      } : undefined;
+      const [job] = await f.service.view();
+      expect(job?.runRows[0]).toMatchObject({ outcome: 'skipped', sessionId: null });
+      expect(job?.runRows.find(run => run.occurrence === unreplicated)?.outcome).toBe('checked');
+      expect(job?.failure).toContain('Suite failed');
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('reads skipped from the verdict, never from the job definition, and keeps an unknown finish out of the skips', async () => {
+    const f = fixture();
+    try {
+      // No skipUnless now: a verdict that says it skipped is still a skip, and one that says nothing stays unknown.
+      const { id } = await f.service.createJob({ ...fields });
+      f.timers.advance(3 * hour + 60_000);
+      const occ = (h: number) => String(start / 60_000 + 60 * h);
+      const said: Record<string, boolean | undefined> = { [occ(3)]: true, [occ(2)]: false, [occ(1)]: undefined };
+      f.service.verdict = (_id, o) => o in said ? {
+        id: o, state: 'ok', holder: 'one', previousHolder: null, opens: null, claimBy: null, generation: 1,
+        ...(said[o] === undefined ? {} : { skipped: said[o] }),
+      } : undefined;
+      const [job] = await f.service.view();
+      const outcome = (o: string) => job?.runRows.find((run) => run.occurrence === o)?.outcome;
+      expect([outcome(occ(3)), outcome(occ(2)), outcome(occ(1))]).toEqual(['skipped', 'ok', 'checked']);
+      const described = f.service.describe(job!, true);
+      expect(described.lastRun).toMatchObject({ occurrence: occ(2), outcome: 'ok' });
+      expect(described.runs?.map((run) => run.outcome)).toEqual(['skipped', 'ok', 'checked']);
+
+      // A job that has skipUnless and a verdict from before the field: unknown, not a skip.
+      await f.service.edit(id, { def: { ...fields.def, skipUnless: 'test -f due' } });
+      said[occ(3)] = undefined;
+      const [again] = await f.service.view();
+      expect(again?.runRows.find((run) => run.occurrence === occ(3))?.outcome).toBe('checked');
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('describes only the takeover holder’s report while its verdict and details arrive separately', async () => {
+    const f = fixture();
+    try {
+      const { id } = await f.service.createJob({ ...fields });
+      const occurrence = String(start / 60_000);
+      const saveAttempt = (holder: string, outcome: 'ok' | 'failed', summary: string) => f.storage.change((book, now) => {
+        const claimed = bookWithRun(book, id, occurrence, 'claim', { by: holder, session: holder, at: now }, now);
+        return { book: bookWithRun(claimed, id, occurrence, 'end', { outcome, summary, at: now }, now), answer: undefined };
+      });
+      const describeRun = async () => f.service.describe(await f.service.read(id), true).runs?.[0];
+      await saveAttempt('one', 'failed', 'Original failure');
+      let state: 'ok' | 'failed' = 'ok';
+      f.service.verdict = (_job, occ) => occ === occurrence ? {
+        id: occ, state, holder: 'two', previousHolder: 'one', opens: null, claimBy: null, generation: 1, skipped: false,
+      } : undefined;
+
+      expect(await describeRun()).toMatchObject({ outcome: 'ok', summary: '' });
+      state = 'failed';
+      expect(await describeRun()).toMatchObject({ outcome: 'failed', summary: 'Check the build failed on two.' });
+      state = 'ok';
+      await saveAttempt('two', 'failed', 'Outdated outcome');
+      expect(await describeRun()).toMatchObject({ outcome: 'ok', summary: '' });
+      await saveAttempt('two', 'ok', 'Takeover passed');
+      expect(await describeRun()).toMatchObject({ outcome: 'ok', summary: 'Takeover passed' });
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('keeps the last run that did its work in view history, and still tells a newer missed run that history leaves out', async () => {
+    const f = fixture();
+    try {
+      await f.service.createJob({ ...fields });
+      f.timers.advance(40 * hour + 60_000);
+      const occ = (h: number) => String(start / 60_000 + 60 * h);
+      f.service.verdict = (_id, o) => {
+        const h = (Number(o) - start / 60_000) / 60;
+        if (!Number.isInteger(h) || h > 40) return undefined;
+        const base = { id: o, holder: h === 1 ? null : 'one', previousHolder: null, opens: null, claimBy: null, generation: 1 };
+        if (h === 0) return { ...base, state: 'ok', skipped: false };
+        if (h === 1) return { ...base, state: 'expired' };
+        return { ...base, state: 'ok', skipped: true };
+      };
+      const [job] = await f.service.view();
+      expect(job?.runRows).toHaveLength(30);
+      expect(job?.runRows.at(-1)).toMatchObject({ occurrence: occ(0), outcome: 'ok' });
+      expect(job?.runRows.some((run) => run.occurrence === occ(1))).toBe(false);
+      expect(job?.failure).toContain('Check the build');
+      expect(f.service.describe(job!).lastRun).toMatchObject({ occurrence: occ(0), outcome: 'ok' });
     } finally {
       await f.scheduler.close();
     }

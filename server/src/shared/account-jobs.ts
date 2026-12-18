@@ -68,10 +68,25 @@ export interface JobFields {
 export interface JobHead { at: number; by: string }
 export interface JobClaim { by: string; session: string; at: number }
 export type JobOutcome = 'ok' | 'failed' | 'no-report' | 'timed-out' | 'preflight' | 'missed' | 'skipped';
+/**
+ * `checked`: the account saw the run finish without a failure, but neither this computer's record nor the service said
+ * whether it did its work or its own check skipped it (a service or computer from before reports carried `skipped`).
+ * It is never read as a skip, and never as a run that did its work.
+ */
+export type JobRunStatus = JobOutcome | 'running' | 'checked';
+/** A scheduled run that did its work and came to a result: what Last run reports, and what history always keeps one of. */
+export const isExecutedRun = (run: { test: boolean; outcome: JobRunStatus }): boolean =>
+  !run.test && (run.outcome === 'ok' || run.outcome === 'failed' || run.outcome === 'no-report' || run.outcome === 'timed-out');
+/** A scheduled outcome someone may need telling about or that settles whether the job needs attention (failure notices). */
+export const isScheduledResult = (run: { test: boolean; outcome: JobRunStatus }): boolean =>
+  !run.test && run.outcome !== 'running' && run.outcome !== 'skipped' && run.outcome !== 'checked';
 /** An outcome nobody needs telling about: the run worked, or its own check said there was nothing to do. */
-export const quietOutcome = (outcome: JobOutcome | 'running'): boolean => outcome === 'ok' || outcome === 'skipped' || outcome === 'running';
+export const quietOutcome = (outcome: JobRunStatus): boolean => outcome === 'checked' || outcome === 'ok' || outcome === 'skipped' || outcome === 'running';
 /** The longest command a job carries (its check, and the one that decides whether to run). */
 export const JOB_COMMAND_MAX = 2000;
+/** The longest report a run keeps; a longer one is cut and ends with an ellipsis. A report this long may have been cut. */
+export const JOB_SUMMARY_MAX = 2000;
+export const clipJobSummary = (text: string): string => text.length > JOB_SUMMARY_MAX ? `${text.slice(0, JOB_SUMMARY_MAX - 1)}…` : text;
 export interface JobEnd { outcome: JobOutcome; summary: string; at: number }
 export interface JobRun { occurrence: string; claim?: JobClaim; end?: JobEnd }
 export interface Job extends JobFields { id: string; head: JobHead; runs: JobRun[] }
@@ -110,6 +125,16 @@ export function jobProblem(value: unknown): string | null {
 
 const jsonValue = (value: unknown): FieldValue => value as FieldValue;
 
+/** Reserve one history slot for the latest run that did its work (`isExecutedRun`) across long stretches of skips. */
+export function recentJobRuns<T>(ordered: T[], isResult: (run: T) => boolean): T[] {
+  const recent = ordered.slice(0, JOB_RUNS_KEPT);
+  if (ordered.length > recent.length && !recent.some(isResult)) {
+    const result = ordered.find(isResult);
+    if (result) recent[recent.length - 1] = result;
+  }
+  return recent;
+}
+
 function runsOf(book: Fields, id: string): JobRun[] {
   const start = `${prefix(id)}r|`;
   const runs = new Map<string, JobRun>();
@@ -129,7 +154,8 @@ function runsOf(book: Fields, id: string): JobRun[] {
     if (run.claim || run.end) runs.set(occurrence, run);
   }
   const when = (run: JobRun) => run.occurrence.startsWith('t-') ? (run.claim?.at ?? run.end!.at) : Number(run.occurrence) * 60_000;
-  return [...runs.values()].sort((a, b) => when(b) - when(a) || a.occurrence.localeCompare(b.occurrence)).slice(0, JOB_RUNS_KEPT);
+  const ordered = [...runs.values()].sort((a, b) => when(b) - when(a) || a.occurrence.localeCompare(b.occurrence));
+  return recentJobRuns(ordered, run => !!run.end && isExecutedRun({ test: run.occurrence.startsWith('t-'), outcome: run.end.outcome }));
 }
 
 /** Pull just the job fields from validated data before storing or displaying them. */

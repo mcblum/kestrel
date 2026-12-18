@@ -22,6 +22,10 @@ import { StagePage } from './StagePage.tsx';
 import { rememberChoice, useRemembered } from './remembered.ts';
 import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
 import { WorkflowRuns } from './WorkflowRuns.tsx';
+import { runSessionOf } from './runReview.tsx';
+import { ArchivedChat } from '../components/ArchivedChat.tsx';
+import { useApp } from '../store.ts';
+import { jobRunOfRun } from '../runLinks.ts';
 import { WorkflowResultsTab } from './ResultsTab.tsx';
 import { runReference } from './runWords.ts';
 import { linkTo } from './links.ts';
@@ -37,6 +41,8 @@ export interface WorkflowPageProps {
   tab?: 'definition';
   stage?: string;
   run?: string;
+  /** The run's archived chat, read only. */
+  chat?: true;
 }
 
 
@@ -136,14 +142,33 @@ function StageView({ workflow, stageId }: { workflow: WorkflowSummary; stageId: 
   </Floor>;
 }
 
-function RunView({ workflow, runId }: { workflow: WorkflowSummary; runId: string }) {
+function RunView({ workflow, runId, chat }: { workflow: WorkflowSummary; runId: string; chat?: true }) {
   const run = useRun(runId);
   const owner = useOwner(workflow);
+  const machine = useMachineName(run?.machine ?? '');
+  const scheduled = useJobRunOf(run);
+  if (run && chat) {
+    const session = runSessionOf(run);
+    const back = (newTab: boolean) => openView({ kind: 'factories', workflow: workflow.id, run: run.id }, newTab);
+    return <Floor className="workflow-page run-page" factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }} crumb="Archived chat" title="Archived chat" header={<></>}>
+      {session ? <ArchivedChat sessionId={session} machine={machine} from={scheduled?.claimAt ?? run.startedAt} back={{ label: 'Run report', open: back }} />
+        : <p className="note">No session started this run.</p>}
+    </Floor>;
+  }
   if (!run) return <Floor factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }} crumb="Run" title="Run">
     <BackToRuns workflow={workflow.id} />
     <p className="note">This run is not held here any more.</p>
   </Floor>;
   return <RunShell run={run} workflow={workflow} owner={owner} />;
+}
+
+/** When a scheduled job started the run: when its occurrence was claimed, where its chat starts in a reused session. */
+function useJobRunOf(run: Run | undefined): { claimAt: number } | null {
+  const jobs = useApp((s) => s.jobs);
+  if (!run) return null;
+  const found = jobRunOfRun(jobs, run);
+  const claim = found?.job.runs.find((r) => r.occurrence === found.row.occurrence)?.claim;
+  return claim ? { claimAt: claim.at } : null;
 }
 
 /** "‹ Workflow runs": back to the workflow's Runs tab, to the row the run was opened from. */
@@ -170,11 +195,11 @@ function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummar
   </Floor>;
 }
 
-export function WorkflowPage({ id, tab, stage, run }: WorkflowPageProps) {
+export function WorkflowPage({ id, tab, stage, run, chat }: WorkflowPageProps) {
   const workflow = useWorkflow(id);
   const loaded = useWorkflowsLoaded();
   if (!workflow) return <Floor factory={null} crumb="Workflow" title="Workflow"><p className="note">{loaded ? 'This workflow no longer exists.' : 'Loading the workflow…'}</p></Floor>;
   if (stage) return <StageView workflow={workflow} stageId={stage} />;
-  if (run) return <RunView workflow={workflow} runId={run} />;
+  if (run) return <RunView workflow={workflow} runId={run} chat={chat} />;
   return <WorkflowTabs key={`${workflow.id}:${workflow.version}:${tab ?? 'runs'}`} workflow={workflow} tab={tab} />;
 }

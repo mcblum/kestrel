@@ -2,8 +2,11 @@
 // search by title, project or request number, the status filter, the one selection bar (copy titles, and the control
 // every chosen run takes here), and each run's outcome, latest stage and last change. Search, filter and selection are
 // remembered per workflow; coming back from a run brings back the row it was opened from and where the page was.
-import { memo, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useLayoutEffect, useMemo } from 'react';
 import type { Run } from '@kestrel/server/workflow-run';
+import { ReportMark, reportParts } from '../components/RunReport.tsx';
+import { PageSection } from '../components/PageSection.tsx';
+import { runReportOf, runResult, WorkflowLastRun } from './runReview.tsx';
 import { Listing } from '../components/Listing.tsx';
 import { InboxSearch } from '../components/InboxList.tsx';
 import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
@@ -11,33 +14,36 @@ import { useApp } from '../store.ts';
 import { To } from './Floor.tsx';
 import { isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
 import { RunFilterPick, RunsBar } from './Queue.tsx';
-import { RunMark } from './RunMarks.tsx';
-import { endedInFailure } from './runTrace.ts';
 import { projectLabel, useRunTitle } from './runTitles.ts';
-import { runMatches, runReference, updatedText } from './runWords.ts';
+import { runMatches, runReference, whenOf } from './runWords.ts';
 import { readChoice, rememberChoice, selectionKey, useRemembered } from './remembered.ts';
 import { useRuns } from './workflowsData.ts';
 
 /** The scrolling page the Factories pages are drawn in. */
 const pageScroller = (): HTMLElement | null => document.querySelector('.floor .page');
 
-const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, checked, toggle, now, onOpen }: {
-  run: Run; title: string; project: string; checked: boolean; now: number;
+const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, checked, toggle, onOpen }: {
+  run: Run; title: string; project: string; checked: boolean;
   toggle: (key: string, checked: boolean, range: boolean) => void; onOpen: (id: string) => void;
 }) {
   const status = runStatus(run);
-  const failed = endedInFailure(run);
+  const result = runResult(run);
   const stage = runStage(run);
   const ref = runReference(run);
+  const issue = reportParts(runReportOf(run)).lead;
+  const started = whenOf(run.startedAt);
+  const workflow = status === 'Finished' || status === 'Failed' ? status : `${status} · ${stage}`;
   return <tr className={checked ? 'chosen' : ''} data-run={run.id}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
     <td><span onClickCapture={(e) => { rangeClick(e, run.id, toggle); if (!e.defaultPrevented) onOpen(run.id); }}>
       <To view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }} title={title}>
-        <b>{title}</b><small>{[project, ref].filter(Boolean).join(' ')} · v{run.workflow.version}</small>
-      </To></span></td>
-    <td><span className="run-result"><RunMark status={status} failed={failed} />{failed ? 'Failed' : status}</span><small className="run-compact-stage">{stage}</small></td>
-    <td className="run-wide-stage" title={stage}>{stage}</td>
-    <td><time dateTime={new Date(run.updatedAt).toISOString()}>{updatedText(run.updatedAt, now)}</time></td>
+        <b>{title}</b><small>{issue || [project, ref].filter(Boolean).join(' ') || `v${run.workflow.version}`}</small>
+      </To></span>
+      <small className="run-compact-stage">{started} · {workflow}</small>
+    </td>
+    <td><time dateTime={new Date(run.startedAt).toISOString()}>{started}</time></td>
+    <td><span className="run-result"><ReportMark tone={result.tone} label={result.words} size={15} />{result.words}</span></td>
+    <td className="run-wide-stage" title={stage}>{workflow}</td>
   </tr>;
 });
 
@@ -55,7 +61,6 @@ export function WorkflowRuns({ workflowId }: { workflowId: string }) {
   const keys = useMemo(() => shown.map((r) => r.id), [shown]);
   const selection = useListingSelection(keys, selectionKey(`${page}.runs`));
   const picked = shown.filter((r) => selection.picked.has(r.id));
-  const [now] = useState(() => Date.now());
   // Coming back from a run: the page where it was, and the row it was opened from in focus.
   useLayoutEffect(() => {
     const opened = readBack(page);
@@ -67,7 +72,8 @@ export function WorkflowRuns({ workflowId }: { workflowId: string }) {
     rememberChoice(`${page}.runs.back`, '');
   }, [page]);
   const onOpen = (run: string) => rememberChoice(`${page}.runs.back`, JSON.stringify({ run, top: pageScroller()?.scrollTop ?? 0 }));
-  return <section className="runs-table workflow-runs" aria-label="Workflow runs">
+  return <><WorkflowLastRun runs={runs} />
+  <PageSection title="Run history" className="runs-table workflow-runs">
     <div className="inbox-toolbar runs-toolbar" role="group" aria-label="Filter runs">
       <InboxSearch label="Search runs" value={query} onChange={setQuery} />
       <RunFilterPick value={filter} set={setFilter} />
@@ -78,14 +84,14 @@ export function WorkflowRuns({ workflowId }: { workflowId: string }) {
       {shown.length > 0 && <Listing>
         <thead><tr>
           <th><span className="visually-hidden">Selected</span></th>
-          <th>Run</th><th>Status</th><th className="run-wide-stage">Latest stage</th><th>Updated</th>
+          <th>Run</th><th>Started</th><th>Result</th><th className="run-wide-stage">Workflow</th>
         </tr></thead>
-        <tbody>{shown.map((r) => <WorkflowRunRow key={r.id} run={r} title={titleOf(r)} project={projectOf(r)} now={now}
+        <tbody>{shown.map((r) => <WorkflowRunRow key={r.id} run={r} title={titleOf(r)} project={projectOf(r)}
           checked={selection.picked.has(r.id)} toggle={selection.toggle} onOpen={onOpen} />)}</tbody>
       </Listing>}
     </div>
     {!shown.length && <p className="note">{runs.length ? 'No runs match these filters.' : 'This workflow has no runs yet.'}</p>}
-  </section>;
+  </PageSection></>;
 }
 
 /** The row a run was opened from and where the page was, kept under the workflow's Runs tab until it comes back. */

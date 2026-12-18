@@ -22,6 +22,11 @@ describe('searching the archived list', () => {
     expect(names('group')).toEqual(['November launch']);
   });
 
+  it('finds a particular scheduled session among others with the same title', () => {
+    const sessions = ['first', 'second'].map(id => ({ id, kind: 'session', name: 'Provider checks', detail: '' }));
+    expect(matchingArchived(sessions, 'second')).toEqual([sessions[1]]);
+  });
+
   it('needs every word typed, in any order', () => {
     expect(names('vireo review')).toEqual(['Review Vireo README']);
     expect(names('vireo sidebar')).toEqual([]);

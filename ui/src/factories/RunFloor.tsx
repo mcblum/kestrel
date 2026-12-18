@@ -14,6 +14,7 @@ import { useCardMinimized } from '../cardMinimized.ts';
 import { actions } from '../store.ts';
 import { opener, openSession } from '../route.ts';
 import { RunResult } from './RunResult.tsx';
+import { RunReportSection } from './runReview.tsx';
 import { useAgent, useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
@@ -213,7 +214,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
       <strong>Original request</strong>
       <blockquote>{request}</blockquote>
     </div>}
-    <Outcome run={w} status={status} />
+    {over && !onCard ? <RunReportSection run={w} /> : <Outcome run={w} status={status} />}
     <div className="decision run-links">
       {agent && <span title={agentId}><Bot aria-hidden /> {agent}</span>}
       <span className="end" />
@@ -223,7 +224,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
       {askedBy && <RunLink id={askedBy} words={(name) => `Asked by ${name}`} />}
       {sentRequests(w).map((r) => <AskedLink key={r.arrival} {...r} />)}
       <RequestLink run={w} />
-      {session && !(onCard && decisionLabel(w)) && <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>Open session ↗</a>}
+      {session && !(over && !onCard) && !(onCard && decisionLabel(w)) && <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}>Open session ↗</a>}
       {w.state !== 'ended' && !factory.builtIn && here && <To view={{ kind: 'factories', factory: factory.id, section: 'move', item: w.id }}>Move run</To>}
     </div>
     {here && !onCard && (w.state === 'stopped' || w.state === 'paused') && <div className="notice">{w.state === 'paused' ? <CirclePause aria-hidden /> : <CircleStop aria-hidden />}{w.state === 'paused' ? 'Paused.' : 'Stopped.'}{w.state === 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'retry')}>Retry stage</button>}{w.state === 'paused' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'resume')}>Resume</button>}</div>}

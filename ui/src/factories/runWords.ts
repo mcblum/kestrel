@@ -6,6 +6,10 @@ import { hostTerms, isHostKind, requestNumber } from '@kestrel/server/host-terms
 export const clockOf = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** "Dec 14, 2026". */
 export const dayOf = (at: number): string => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+/** "Dec 14, 2:02 PM": a row's start, with the year only when it is not this year's. */
+export const whenOf = (at: number): string => new Date(at).toLocaleString(undefined, {
+  month: 'short', day: 'numeric', ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit',
+});
 export const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
 
 /** When a row was last updated: its time today, else its date. */
@@ -23,8 +27,9 @@ export function runReference(run: Pick<Run, 'data'>): string {
 export const isOpenRun = (run: Pick<Run, 'state'>): boolean => run.state !== 'ended' && run.state !== 'stopped';
 
 /** "Dec 14, 2026 · 2:02 PM – 2:14 PM", "… · 2:02 PM · Updated 2:14 PM", with the end's date when it is another day. */
-export function runSpan(run: Pick<Run, 'state' | 'startedAt' | 'updatedAt'>): string {
-  const end = sameDay(run.startedAt, run.updatedAt) ? clockOf(run.updatedAt) : `${dayOf(run.updatedAt)} · ${clockOf(run.updatedAt)}`;
+export function runSpan(run: Pick<Run, 'state' | 'startedAt' | 'updatedAt' | 'endedAt'>): string {
+  const at = run.endedAt ?? run.updatedAt;
+  const end = sameDay(run.startedAt, at) ? clockOf(at) : `${dayOf(at)} · ${clockOf(at)}`;
   return `${dayOf(run.startedAt)} · ${clockOf(run.startedAt)}${isOpenRun(run) ? ` · Updated ${end}` : ` – ${end}`}`;
 }
 
