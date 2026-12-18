@@ -241,6 +241,15 @@ export function containerDots(dots: readonly RowDot[], folded: boolean): Exclude
   return folded ? dotKinds(dots) : [];
 }
 
+/**
+ * Whether a row's title carries the "waiting for you" sweep (design/waiting-rows): the row's dots say a session
+ * needs the user. Give it the dots the row draws, so the roll-up is the one above: a session row's own dot; folded,
+ * `workstreamDots` (a session with others under it, a workstream) or `containerDots` (a project, group or tag);
+ * unfolded, a workstream's lead's own dot and nothing for a container. Only the user's queue counts: a session
+ * waiting on another session (`wait_for`) is working, not waiting on the user.
+ */
+export const rowWaits = (dots: readonly RowDot[]): boolean => dots.includes('needs-you');
+
 export function tagSessionIds(sessions: readonly SessionView[], tag: string): string[] {
   return sortSessions(sessions.filter((s) => inView(s, { kind: 'tag', id: tag })), DEFAULT_SORT, () => '').map((s) => s.id);
 }

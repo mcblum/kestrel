@@ -9,7 +9,8 @@ import { memo, useEffect, useRef } from 'react';
 import { ArrowUpRight, GitPullRequest, X } from 'lucide-react';
 import { attentionLine, type RequestAttention } from '@kestrel/server/request-attention';
 import type { SessionView, WorkspaceState } from '@kestrel/server/model';
-import { statusOf } from '@kestrel/server/status';
+import { rowWaits, statusOf } from '@kestrel/server/status';
+import { dotFor, waitsClass } from '../components/useRowDot.ts';
 import { age, AGENT_LABEL, filingMark, projectName } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
 import { opener, openSession } from '../route.ts';
@@ -60,7 +61,8 @@ export const AttentionRow = memo(function AttentionRow({ session, workspace, att
   };
   const top = (
     <span className="qrow-top">
-      <strong className="inbox-title">{session.title}</strong>
+      {/* Its title carries the waiting sweep while the session itself waits on the user (status.ts, `rowWaits`); not when it is listed for its pull request alone. */}
+      <strong className={`inbox-title${waitsClass(rowWaits([dotFor(session, null)]))}`}>{session.title}</strong>
       <span className="qrow-meta">
         {projectName(session, workspace.projects)}
         <FilingTag mark={mark} /> · {AGENT_LABEL[session.agent]} · {age(session.updatedAt)}

@@ -16,7 +16,7 @@ import { CATEGORY_LABEL, choicesOf, filterTickets, isFilteringTickets, NO_TICKET
 import { splitStarted } from '@kestrel/server/review-filter';
 import { agoText } from '@kestrel/server/when';
 import { statusText } from '../labels.ts';
-import { useRowDot } from '../components/useRowDot.ts';
+import { useRowDot, waitsClass } from '../components/useRowDot.ts';
 import { actions, appStore, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { ticketLeadIn, workTicket } from '../tickets.ts';
@@ -73,7 +73,7 @@ const TicketRow = memo(function TicketRow({ checked, toggle, ticket, dismissed, 
       <div className="inbox-open">
         <button
         type="button"
-        className="inbox-title review-title-link"
+        className={`inbox-title review-title-link${waitsClass(dot.waits)}`}
         title={lead ? `Open lead session for ${ticket.title}` : ticket.title}
         {...opener((newTab) => {
           if (unread) void actions.markTicketsSeen([ticket.key], true);

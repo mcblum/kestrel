@@ -26,7 +26,7 @@ import { activityAt, orderSessions, orderTree } from '@kestrel/server/session-or
 import { foldRows } from '@kestrel/server/sidebar-fold';
 import { orderPinned } from '@kestrel/server/pinned-order';
 import { activeHome, treeContains } from '@kestrel/server/active-home';
-import { dotFor, rollupLabel, rowDotClass, useRowDot } from './useRowDot.ts';
+import { dotFor, rollupLabel, rowDotClass, useRowDot, waitsClass } from './useRowDot.ts';
 import { offersArchive } from '@kestrel/server/row-slot';
 import { RowIcons } from './RowIcons.tsx';
 import { useMachineName } from '../machines.ts';
@@ -59,7 +59,8 @@ import { cardTrigger } from '../hoverCardState.ts';
 import { cameFromText } from '@kestrel/server/session-card';
 import { HoverCardHost } from './HoverCard.tsx';
 import { FoldChevron, foldClick, FoldToggle, RollupDots, RowMore, RowOpen, rowOpener, useFold } from './SidebarRowParts.tsx';
-import { containerDots, workstreamDots } from '@kestrel/server/status';
+import { containerDots, rowWaits, workstreamDots } from '@kestrel/server/status';
+import type { RowDot } from '@kestrel/server/unread';
 import { openRowMenu } from './sidebarMenuTarget.ts';
 import { age, filingMark, GROUP_MIME, MENU_MIME, projectName, PROJECT_MIME, SESSION_MIME, statusText, UNSCOPED } from '../labels.ts';
 import { opener, openSession, openView, type Route, type View } from '../route.ts';
@@ -131,14 +132,17 @@ function idsUnder(node: TreeNode): string[] {
  * workstream's do (status.ts, `workstreamDots`), so a folded parent still shows a session under it that
  * is working or needs you. One string, so the row redraws only when the dots change.
  */
-function useFoldedDots(node: TreeNode, folded: boolean): readonly string[] {
-  const dots = useApp((s) => {
+function useFoldedDots(node: TreeNode, folded: boolean): { dots: readonly string[]; waits: boolean } {
+  const kinds = useApp((s) => {
     if (!folded) return '';
     const ids = [node.sessionId, ...idsUnder(node)];
     const sessions = ids.flatMap((id) => s.sessionsById.get(id) ?? []);
-    return workstreamDots(sessions, ids, node.sessionId, true, s.seen).map(rowDotClass).join(' ');
+    return workstreamDots(sessions, ids, node.sessionId, true, s.seen).join(' ');
   });
-  return useMemo(() => (dots ? dots.split(' ') : []), [dots]);
+  return useMemo(() => {
+    const raw = kinds ? (kinds.split(' ') as Exclude<RowDot, 'none'>[]) : [];
+    return { dots: raw.map(rowDotClass), waits: rowWaits(raw) };
+  }, [kinds]);
 }
 
 /** How long ago a row's session last did something ("12m"), kept current by the one minute clock. Its own component, so only these redraw on the tick. */
@@ -175,8 +179,10 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
   // Kept in sight below folded containers: folded here, and its chevron opens them all (Matt, 2026-11-29).
   const fold = path === undefined ? ownFold : { open: false, toggle: () => openPath({ kind: 'session', id: node.sessionId }, [path, pathStep('session', node.sessionId)]) };
   const folded = hasUnder && !fold.open;
-  const foldedDots = useFoldedDots(node, folded);
+  const { dots: foldedDots, waits: foldedWaits } = useFoldedDots(node, folded);
   if (!session || !projects) return null;
+  // Its title carries the waiting sweep while it, or folded anything under it, waits on the user (status.ts, `rowWaits`).
+  const waits = waitsClass(folded ? foldedWaits : dot.waits);
   const hasStatus = folded ? foldedDots.length > 0 : dot.className !== 'none';
   const statusMark = !hasStatus ? null : folded ? <RollupDots dots={foldedDots} folded />
     : <span className={`status-dot row-dot ${dot.className}`} aria-label={dot.label || undefined} title={dot.label || undefined} />;
@@ -187,11 +193,11 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
   const firstLine = (title: string) =>
     foldToggle ? (
       <span className="tree-first">
-        <span className="tree-main">{where}{title}</span>
+        <span className={`tree-main${waits}`}>{where}{title}</span>
         {foldToggle}
       </span>
     ) : (
-      <span className="tree-main">{where}{title}</span>
+      <span className={`tree-main${waits}`}>{where}{title}</span>
     );
   const isOpen = activeId === session.id;
   const primary = isOpen && (reference ? viaReference : !viaReference);
@@ -269,7 +275,7 @@ const TreeRow = memo(function TreeRow({ node, depth, activeId, rootId, groupId, 
               ) : foldToggle ? (
                 firstLine(session.title)
               ) : (
-                <>{where}{session.title}</>
+                <>{where}<span className={`tree-text${waits}`}>{session.title}</span></>
               )}
             </span>
           )}
@@ -392,12 +398,13 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
   // Folded, a group answers for every session in it, however deep in its tree (status.ts, `containerDots`).
   const seen = useApp((s) => s.seen);
   const sessionsById = useApp((st) => st.sessionsById);
-  const dots = useMemo(() => {
+  const rawDots = useMemo(() => {
     const ids: string[] = [];
     const walk = (nodes: readonly TreeNode[]) => nodes.forEach((n) => (ids.push(n.sessionId), walk(n.children)));
     walk(tree);
-    return containerDots(ids.flatMap((id) => (sessionsById.get(id) ? [dotFor(sessionsById.get(id)!, seen)] : [])), !open).map(rowDotClass);
+    return containerDots(ids.flatMap((id) => (sessionsById.get(id) ? [dotFor(sessionsById.get(id)!, seen)] : [])), !open);
   }, [tree, sessionsById, seen, open]);
+  const dots = useMemo(() => rawDots.map(rowDotClass), [rawDots]);
   const Icon = open ? FolderOpen : Folder;
   const tip = [
     group.name,
@@ -476,7 +483,7 @@ const FolderBlock = memo(function FolderBlock({ group, tree, route, activeId, on
             onDoubleClick={() => setRenaming(true)}
           >
             <Icon aria-hidden />
-            <span>{group.name}</span>
+            <span className={waitsClass(rowWaits(rawDots)).trim() || undefined}>{group.name}</span>
             <FoldChevron open={open} />
           </button>
         )}
@@ -627,7 +634,8 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
   const drawn = showAll ? [...fold.shown, ...fold.folded] : fold.shown;
   // Folded, the row answers for anything drawn in it (status.ts, `containerDots`): its rows, what is nested under them, its groups' sessions.
   const nested = useMemo(() => new Set(nestedIds(rows.map((x) => x.id), homes.nestedInProject)), [rows, homes.nestedInProject]);
-  const dots = containerDots([...rows, ...workspace.sessions.filter((x) => nested.has(x.id) || (x.groupId !== null && grouped.has(x.groupId)))].map((x) => dotFor(x, seen)), !open).map(rowDotClass);
+  const rawDots = containerDots([...rows, ...workspace.sessions.filter((x) => nested.has(x.id) || (x.groupId !== null && grouped.has(x.groupId)))].map((x) => dotFor(x, seen)), !open);
+  const dots = rawDots.map(rowDotClass);
   // Another project dragged here lands above or below this one.
   const reorder = useReorderTarget(PROJECT_MIME, (id, after) => dropProject(id, project.id, after));
   // It also takes a Sessions-list group (which moves into the project), and one of its own
@@ -687,7 +695,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
           onDoubleClick={() => !elsewhere && actions.startRename(project.id)}
         >
           <span className="repo-icon" aria-hidden>{project.name[0]}</span>
-          <span className="fold-label">{renaming ? <RenameInput label="Project name" value={project.name} onDone={(name) => name !== project.name && void actions.renameProject(project.id, name)} /> : project.name}</span>
+          <span className={`fold-label${renaming ? '' : waitsClass(rowWaits(rawDots))}`}>{renaming ? <RenameInput label="Project name" value={project.name} onDone={(name) => name !== project.name && void actions.renameProject(project.id, name)} /> : project.name}</span>
           <FoldChevron open={open} />
           {elsewhere && (
             <span className="row-elsewhere" role="img" aria-label={elsewhere} title={elsewhere}>

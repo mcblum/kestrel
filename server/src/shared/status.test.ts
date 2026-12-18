@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '../model.ts';
-import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDots, workstreamDots, tagSessionIds } from './status.ts';
+import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDots, workstreamDots, tagSessionIds, containerDots, rowWaits } from './status.ts';
+import { sessionDot } from './unread.ts';
 
 let n = 0;
 const s = (over: Partial<SessionView> = {}): SessionView => ({
@@ -211,5 +212,39 @@ describe('the dots on a workstream\'s top row', () => {
     expect(workstreamDots(all, ['lead', 'busy', 'wait'], 'lead', false, seen)).toEqual([]);
     expect(workstreamDots(all, ['lead', 'busy', 'wait'], 'lead', false, {})).toEqual(['unread']);
     expect(workstreamDots(all, ['busy', 'wait'], null, false, seen)).toEqual([]);
+  });
+});
+
+describe('which row titles carry the waiting sweep', () => {
+  const lead = s({ id: 'lead', state: 'done', updatedAt: 3 });
+  const child = s({ id: 'child', state: 'running', updatedAt: 4 });
+  const grandchild = s({ id: 'grand', state: 'attention', updatedAt: 5 });
+  const leadWaits = s({ id: 'leadw', state: 'attention', updatedAt: 6 });
+  const failed = s({ id: 'failed', state: 'attention', note: 'Failed: it broke', updatedAt: 7 });
+  const all = [lead, child, grandchild, leadWaits, failed];
+  const seen = { lead: 3, child: 4, grand: 5, leadw: 6, failed: 7 };
+
+  it('a session row waits when its own dot says it needs the user, failed runs included', () => {
+    expect(rowWaits([sessionDot(grandchild, seen)])).toBe(true);
+    expect(rowWaits([sessionDot(failed, seen)])).toBe(true);
+    expect(rowWaits([sessionDot(child, seen)])).toBe(false);
+    expect(rowWaits([sessionDot(lead, {})])).toBe(false); // unread is green, not waiting
+  });
+  it('folded: a waiting session however deep under it lights the row', () => {
+    expect(rowWaits(workstreamDots(all, ['lead', 'child', 'grand'], 'lead', true, seen))).toBe(true);
+    expect(rowWaits(workstreamDots(all, ['lead', 'child'], 'lead', true, seen))).toBe(false);
+  });
+  it('unfolded: inherited waiting clears, the lead\'s own is kept', () => {
+    expect(rowWaits(workstreamDots(all, ['lead', 'child', 'grand'], 'lead', false, seen))).toBe(false);
+    expect(rowWaits(workstreamDots(all, ['leadw', 'child'], 'leadw', false, seen))).toBe(true);
+  });
+  it('a project, group or tag waits only folded, from containerDots', () => {
+    const dots = all.map((x) => sessionDot(x, seen));
+    expect(rowWaits(containerDots(dots, true))).toBe(true);
+    expect(rowWaits(containerDots(dots, false))).toBe(false);
+    expect(rowWaits(containerDots([sessionDot(child, seen), sessionDot(lead, {})], true))).toBe(false);
+  });
+  it('nothing waits on an empty row', () => {
+    expect(rowWaits([])).toBe(false);
   });
 });

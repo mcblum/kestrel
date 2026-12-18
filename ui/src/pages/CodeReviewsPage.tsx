@@ -16,7 +16,7 @@ import { OthersSaidNote } from '../components/OthersSaid.tsx';
 import { InboxPick, InboxProjectFilter, InboxReference, InboxRowMenu, InboxSearch, InboxStartButton } from '../components/InboxList.tsx';
 import { openFrom } from '../components/controls/anchor.ts';
 import { statusText } from '../labels.ts';
-import { useRowDot } from '../components/useRowDot.ts';
+import { useRowDot, waitsClass } from '../components/useRowDot.ts';
 import { openRowMenu } from '../components/sidebarMenuTarget.ts';
 import { startRequestedReview, startSelectedReviews } from '../review.ts';
 import { useReviewSettings } from '../reviewSettings.ts';
@@ -39,6 +39,9 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
   // A review under way shows its session's own dot, as its sidebar row does: green when it has
   // finished a turn since the user last looked, yellow when it waits on an answer.
   const dot = useRowDot(dismissed ? undefined : session);
+  // A request with no review session that Kestrel could not start waits on the user (`requestStatus`), as its sidebar row says.
+  const stuck = !dismissed && !session && requestStatus(request).tone === 'needs-you';
+  const waits = dot.waits || stuck;
   const news = dot.className === 'green' || dot.className === 'amber';
   return (
     <li
@@ -55,12 +58,14 @@ const ReviewRow = memo(function ReviewRow({ request, dismissed, onStart, checked
       <span className="inbox-indicator">
         {dot.className !== 'none' ? (
           <span className={`status-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />
+        ) : stuck ? (
+          <span className="status-dot amber" role="img" aria-label={requestStatus(request).label} title={requestStatus(request).label} />
         ) : unread ? (
           <span className="status-dot green" role="img" aria-label="New review" title="New review" />
         ) : null}
       </span>
       <div className="inbox-open">
-        <button type="button" className="inbox-title review-title-link" onClickCapture={e => rangeClick(e, request.key, toggle)} title={session ? `Open review session for ${request.title}` : request.title} {...opener((newTab) => {
+        <button type="button" className={`inbox-title review-title-link${waitsClass(waits)}`} onClickCapture={e => rangeClick(e, request.key, toggle)} title={session ? `Open review session for ${request.title}` : request.title} {...opener((newTab) => {
           // Opening it is reading it, whichever it opens: its review session, or its own page.
           if (unread) void actions.markReviewsSeen([request.key], true);
           if (session) openSession(session.id, newTab);

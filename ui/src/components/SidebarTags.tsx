@@ -15,7 +15,7 @@ import { Tag } from 'lucide-react';
 import type { SessionView } from '@kestrel/server/model';
 import { arrange } from '@kestrel/server/sidebar';
 import { orderSessions } from '@kestrel/server/session-order';
-import { tagDots, tagSessionIds } from '@kestrel/server/status';
+import { rowWaits, tagDots, tagSessionIds } from '@kestrel/server/status';
 import { hasTag, sameTag, tagCounts, tagKey, type TagCount } from '@kestrel/server/tags';
 import { SESSION_MIME, TAG_MIME, tagRenameKey } from '../labels.ts';
 import { RenameInput } from './SidebarRename.tsx';
@@ -26,7 +26,7 @@ import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
 import { FoldChevron, foldClick, RollupDots, RowMore, RowOpen } from './SidebarRowParts.tsx';
 import { carries, InTag, startDrag, useDragHighlight, useReorderTarget } from './sidebarDrag.ts';
-import { rowDotClass } from './useRowDot.ts';
+import { rowDotClass, waitsClass } from './useRowDot.ts';
 
 const NO_ORDER: readonly string[] = [];
 
@@ -80,7 +80,8 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
     const byId = new Map(sessions.map((s) => [s.id, s]));
     return orderSessions(tagged.flatMap((id) => byId.get(id) ?? []), mode, null).map((s) => s.id);
   }, [open, sessions, tag, mode]);
-  const dots = useMemo(() => tagDots(sessions, tag, !open, seen).map(rowDotClass), [sessions, tag, open, seen]);
+  const rawDots = useMemo(() => tagDots(sessions, tag, !open, seen), [sessions, tag, open, seen]);
+  const dots = useMemo(() => rawDots.map(rowDotClass), [rawDots]);
   const reorder = useReorderTarget(TAG_MIME, (moving, after) => moving !== key && tabActions.placeTag(present, moving, key, after));
   const drop = useTagDrop(tag, sessions);
   const tint = useTagTint(tag);
@@ -105,7 +106,7 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
           onDoubleClick={() => actions.startRename(tagRenameKey(tag))}
         >
           <Tag aria-hidden />
-          <span className="fold-label">{renaming ? <RenameInput label="Tag name" value={tag} onDone={rename} /> : tag}</span>
+          <span className={`fold-label${renaming ? '' : waitsClass(rowWaits(rawDots))}`}>{renaming ? <RenameInput label="Tag name" value={tag} onDone={rename} /> : tag}</span>
           <FoldChevron open={open} />
           <RollupDots dots={dots} folded />
         </button>

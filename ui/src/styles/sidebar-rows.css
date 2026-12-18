@@ -144,3 +144,34 @@
 .kestrel .studio-sidebar .sidebar-row-target:focus-visible { outline: 2px solid var(--s-focus, var(--s-muted)); outline-offset: -2px; }
 .kestrel .studio-sidebar :is(.tree-row, .workstream-link) .inline-input { position: relative; z-index: 2; }
 .kestrel .studio-sidebar .fold-toggle { padding: 0; border: 0; background: transparent; }
+
+/* Waiting for you (design/waiting-rows, approved): a band of neutral light travels through the letters of the title of
+   a row that waits on the user, 3.57 s across and 0.63 s at rest. The class comes from the row's state
+   (`waitsClass`, status.ts `rowWaits`), never from its dot, so it holds while hover actions replace the dot. Only the
+   title's text is the mask: icons, chevrons, the project's letter and a rename box are outside it or untouched. With
+   reduced motion the text stays plain and the waiting dot gets a soft ring; under forced colours, or where text cannot
+   clip a background, nothing changes. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) and (-webkit-text-fill-color: transparent) {
+    .kestrel .waits-title:not(:has(input)) {
+      --waits-shoulder: light-dark(black, color-mix(in srgb, var(--s-muted) 84%, var(--s-ink)));
+      --waits-light: light-dark(color-mix(in srgb, var(--s-muted) 91%, var(--s-ink)), white);
+      background-image: linear-gradient(104deg,
+        currentColor 28%, var(--waits-shoulder) 40%, var(--waits-light) 49%, var(--waits-light) 51%,
+        var(--waits-shoulder) 60%, currentColor 72%);
+      background-size: 250% 100%;
+      background-repeat: no-repeat;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: waits-light 4.2s linear infinite;
+    }
+  }
+}
+@keyframes waits-light {
+  0% { background-position: 100% center; }
+  85%, 100% { background-position: 0% center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kestrel :is(.studio-sidebar, .trow, .inbox-row, .qrow) .status-dot.amber { box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-amber) 27%, transparent); }
+}

@@ -39,7 +39,7 @@ import type { TreeNode, WorkspaceState, Workstream } from '@kestrel/server/model
 import { arrange } from '@kestrel/server/sidebar';
 import { counted } from '@kestrel/server/toasts';
 import { orderTree } from '@kestrel/server/session-order';
-import { workstreamDots } from '@kestrel/server/status';
+import { rowWaits, workstreamDots } from '@kestrel/server/status';
 import { COMPLETED_PAGE, completedListed } from '@kestrel/server/completed-workstreams';
 import { byWorkstreamRecency, delegatedText, isComplete, workstreamShape, workstreamSummary } from '@kestrel/server/workstreams';
 import { WORKSTREAM_MIME } from '../labels.ts';
@@ -57,7 +57,7 @@ import { InTag, InWorkstream, startDrag, useReorderTarget } from './sidebarDrag.
 import { listedWorkstreams, type WorkstreamHomes } from '@kestrel/server/workstream-homes';
 import { SESSION_MIME } from '../labels.ts';
 import { openPath, pathStep } from './sidebarPath.ts';
-import { rowDotClass } from './useRowDot.ts';
+import { rowDotClass, waitsClass } from './useRowDot.ts';
 import { useBroughtIn } from '../broughtIn.ts';
 import { BroughtInMark } from './BroughtInRequests.tsx';
 import { workstreamRequestsDescription } from '@kestrel/server/brought-in-requests';
@@ -105,7 +105,8 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
   const broughtIn = useBroughtIn(shape.leadId);
   const viaReference = useApp((s) => lead !== undefined && s.openedFromReference === lead.id);
   // Folded, one dot per kind of state among its sessions; unfolded, the lead's alone (status.ts, `workstreamDots`).
-  const dots = useMemo(() => workstreamDots(workspace.sessions, sessionIds, shape.leadId, !open, seen).map(rowDotClass), [workspace.sessions, sessionIds, shape.leadId, open, seen]);
+  const rawDots = useMemo(() => workstreamDots(workspace.sessions, sessionIds, shape.leadId, !open, seen), [workspace.sessions, sessionIds, shape.leadId, open, seen]);
+  const dots = useMemo(() => rawDots.map(rowDotClass), [rawDots]);
   const summary = useMemo(() => workstreamSummary(sessionIds.flatMap((sessionId) => byId.get(sessionId) ?? [])), [sessionIds, byId]);
   const delegated = delegatedText(lead ? sessionIds.length - 1 : sessionIds.length);
   const reorder = useReorderTarget(WORKSTREAM_MIME, (moving, after) => reorders && moving !== id && present.includes(moving) && tabActions.placeWorkstream(present, moving, id, after));
@@ -141,7 +142,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
           <Waypoints aria-hidden />
           <span className="fold-label workstream-label">
             <span className="workstream-first">
-              <span className="tree-main">
+              <span className={`tree-main${lead && renamingLead ? '' : waitsClass(rowWaits(rawDots))}`}>
                 {lead && renamingLead ? <RenameInput label="Session name" value={lead.title} onDone={(next) => next !== lead.title && void actions.renameSession(lead.id, next)} /> : <>{machine && <RowMachine machine={machine} held={!lead} />}{lead ? lead.title : name}</>}
               </span>
               {/* After the title, as a project's chevron follows its name (Matt, 2026-11-22). */}

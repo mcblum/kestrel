@@ -30,6 +30,7 @@ import { actions, appStore, sidebarWorkspace, useApp } from '../store.ts';
 import { useSessionOrder } from '../tabsStore.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
+import { waitsClass } from './useRowDot.ts';
 import { carries, InReviews, startDrag, useEdgeTarget } from './sidebarDrag.ts';
 
 const DOT_CLASS = { unread: 'green', 'needs-you': 'amber' } as const;
@@ -53,7 +54,7 @@ export const ReviewRequestRow = memo(function ReviewRequestRow({ request, active
       {...opener((newTab) => openView({ kind: 'review-request', id: request.key }, newTab))}
     >
       <span className="review-label">
-        <span className="review-title">{request.title}</span>
+        <span className={`review-title${waitsClass(status.tone === 'needs-you')}`}>{request.title}</span>
         <span className="review-second">
           <span className="review-detail">{detail}</span>
           <OthersSaidNote request={request} className="review-said" />

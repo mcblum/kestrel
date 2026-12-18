@@ -19,11 +19,14 @@ import { useApp } from '../store.ts';
 import { ticketLeadIn } from '../tickets.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';
+import { useRowDot, waitsClass } from './useRowDot.ts';
 
 /** A ticket as a two-line row: in TICKETS when nobody has started on it, or when its lead is drawn elsewhere. */
-const TicketRow = memo(function TicketRow({ ticket, active }: { ticket: Ticket; active: boolean }) {
+export const TicketRow = memo(function TicketRow({ ticket, active }: { ticket: Ticket; active: boolean }) {
   const unread = useApp((s) => s.tickets.unread.includes(ticket.key));
   const lead = useApp((s) => ticketLeadIn(s, ticket.key));
+  // The lead is drawn elsewhere (under PINNED, say); this row still opens it, so it carries the lead's waiting too.
+  const dot = useRowDot(useApp((s) => (lead ? s.workspace?.sessions.find((x) => x.id === lead) : undefined)));
   const updated = agoText(ticket.updatedAt ?? 0, useMinuteNow());
   return (
     <button
@@ -35,13 +38,18 @@ const TicketRow = memo(function TicketRow({ ticket, active }: { ticket: Ticket; 
       {...opener((newTab) => (lead ? openSession(lead, newTab) : openView({ kind: 'ticket', id: ticket.key }, newTab)))}
     >
       <span className="review-label">
-        <span className="review-title">{ticket.title}</span>
+        <span className={`review-title${waitsClass(dot.waits)}`}>{ticket.title}</span>
         <span className="review-second">
           <span className="review-detail">{[ticket.ref, ticket.project, ticket.status.name].filter(Boolean).join(' · ')}</span>
           {ticket.updatedAt ? <span className="review-age" title={`Changed ${updated}`}>{updated}</span> : null}
         </span>
       </span>
-      {unread && <span className="status-dot row-dot green" role="img" aria-label="New" title="New: you have not opened it yet" />}
+      {/* The lead waiting on the user comes first; then the ticket's own New; then whatever else the lead's dot says. */}
+      {dot.waits || (!unread && dot.className !== 'none') ? (
+        <span className={`status-dot row-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />
+      ) : unread ? (
+        <span className="status-dot row-dot green" role="img" aria-label="New" title="New: you have not opened it yet" />
+      ) : null}
     </button>
   );
 });

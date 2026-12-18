@@ -17,7 +17,7 @@ import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/se
 import { statusOf, type Sort, type SortKey } from '@kestrel/server/status';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
-import { useRowDot } from '../components/useRowDot.ts';
+import { useRowDot, waitsClass } from '../components/useRowDot.ts';
 import { RowMachine } from '../components/RowMachine.tsx';
 import { PullRequestSummary } from '../components/PullRequestView.tsx';
 import { usePullRequests } from '../components/details/sources.ts';
@@ -102,7 +102,7 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
       <span className="tcell tcell-main" style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined}>
         {selectable && <ListingCheckbox id={session.id} label={session.title} checked={checked} toggle={toggle} />}
         <span className="trow-title-line">
-          <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
+          <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}${waitsClass(dot.waits)}`} title={compact ? session.title : undefined} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>{session.title}</button>
           {machine && <RowMachine machine={machine} />}
           {machine && dot.className !== 'none' && <span className={`status-dot ${dot.className}`} role="img" aria-label={dot.label} title={dot.label} />}
           <RowTags tags={session.tags} />
