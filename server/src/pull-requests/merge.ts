@@ -14,7 +14,8 @@ export function assertMergeReady(pr: PullRequest, branch: string) {
 function commands(ctx: MergeContext, run: CommandRunner) {
   return async (args: string[]) => JSON.parse((await run(ctx.host === 'github' ? 'gh' : 'glab', args, { cwd: ctx.cwd, timeoutMs: 30000 })).stdout);
 }
-export async function inspectMerge(ctx: MergeContext, number: number, run: CommandRunner = execRunner): Promise<MergeOffer> {
+/** The request and the methods the host allows, as the host says them now, whether or not it is ready to merge. */
+export async function readMergeOffer(ctx: MergeContext, number: number, run: CommandRunner = execRunner): Promise<MergeOffer> {
   const command = commands(ctx, run);
   let pr: PullRequest;
   let methods: MergeOffer['methods'];
@@ -37,9 +38,13 @@ export async function inspectMerge(ctx: MergeContext, number: number, run: Comma
     ];
   }
   if (pr.number !== number) throw new Error('The host returned a different request.');
-  assertMergeReady(pr, ctx.branch);
-  if (!methods.length) throw new Error('No merge method is available for this repository.');
   return { pr, methods };
+}
+export async function inspectMerge(ctx: MergeContext, number: number, run: CommandRunner = execRunner): Promise<MergeOffer> {
+  const offer = await readMergeOffer(ctx, number, run);
+  assertMergeReady(offer.pr, ctx.branch);
+  if (!offer.methods.length) throw new Error('No merge method is available for this repository.');
+  return offer;
 }
 export async function performMerge(ctx: MergeContext, number: number, expected: { sha: string; base: string; method: string }, run: CommandRunner = execRunner, stillWanted?: () => Promise<boolean>) {
   const offer = await inspectMerge(ctx, number, run);

@@ -8,7 +8,9 @@
 // stops proposals altogether (Settings → Workflow → Knowledge base turns them back on). An opened
 // pull request has no Undo: it is closed on the host, where its reviewers already see it.
 import { entryPath, PROPOSALS_PER_SESSION } from '../shared/knowledge.ts';
+import { AlreadyProposed } from '../knowledge/propose.ts';
 import type { CheckedProposal, ProposalDraft } from '../knowledge/service.ts';
+import type { Suggestion } from '../shared/suggestions.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const KNOWLEDGE_KIND = 'knowledge';
@@ -18,15 +20,27 @@ export interface KnowledgeKindDeps {
   check(sessionId: string, draft: ProposalDraft): Promise<CheckedProposal & { base: string }>;
   /** Open the pull request for the text the user was shown. Throws a `Refused` with the host's reason. */
   open(id: string, isUpdate: boolean, text: string, reason: string): Promise<{ url: string }>;
+  /** Whether Open pull request also merges it once the host says it is ready (Settings → Workflow → Knowledge base). */
+  merges(): Promise<boolean>;
+  /** Merge the request `open` made, once the host says it is ready. Throws a `Refused` saying why it was left open. */
+  merge(id: string, url: string): Promise<void>;
   /** Stop proposals: the user's "Don't ask again". */
   never(): Promise<void>;
 }
 
-const BUTTONS = [
-  { id: 'open', label: 'Open pull request', primary: true },
+/** The card's answers; with merging on, its yes opens the request and merges it. */
+const buttonsOf = (merge: boolean) => [
+  { id: 'open', label: merge ? 'Open and merge' : 'Open pull request', primary: true },
   { id: 'deny', label: 'Not now' },
   { id: 'never', label: 'Don’t ask again' },
 ];
+
+/**
+ * Whether an earlier card for the same entry stops another proposal of it: one still open (no duplicate), or one that
+ * opened a pull request (the branch check would refuse it anyway). A card the user put off with Not now, or one Kestrel
+ * closed because it could not be carried out, does not: the agent may come back with a corrected version.
+ */
+const blocksAnother = (card: Suggestion): boolean => card.state === 'open' || card.state === 'answered';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
@@ -45,7 +59,10 @@ export function knowledgeKind(deps: KnowledgeKindDeps): SuggestionKind {
       const title = str(payload.title), summary = str(payload.summary), body = str(payload.body);
       if (!title || !summary || !body) return { type: 'refuse', reason: 'Give a title, a one-line summary and a body.' };
       const appliesTo = payload.applies_to === 'here' ? 'here' : 'everywhere';
-      const earlier = ctx.messages.flatMap((m) => (m.suggestion?.kind === KNOWLEDGE_KIND ? [m.suggestion] : []));
+      // A card Kestrel closed because it could not be carried out (`expired`: its entry already had a pull request) was
+      // not the user's answer and sent nothing, so it does not count toward the limit and does not stop a corrected
+      // proposal. One the user answered, Not now included, counts: the limit is about how often they are asked.
+      const earlier = ctx.messages.flatMap((m) => (m.suggestion?.kind === KNOWLEDGE_KIND && m.suggestion.state !== 'expired' ? [m.suggestion] : []));
       if (earlier.length >= PROPOSALS_PER_SESSION) return { type: 'skip', text: `This session has proposed ${PROPOSALS_PER_SESSION} entries already, which is the most one session may. Nothing was shown. Carry on.` };
       let checked: CheckedProposal & { base: string };
       try {
@@ -53,29 +70,54 @@ export function knowledgeKind(deps: KnowledgeKindDeps): SuggestionKind {
       } catch (error) {
         return { type: 'refuse', reason: error instanceof Error ? error.message : String(error) };
       }
-      if (earlier.some((e) => e.payload.id === checked.id)) return { type: 'skip', text: 'The user has already been asked about that entry. Carry on.' };
+      const same = earlier.find((e) => e.payload.id === checked.id && blocksAnother(e));
+      if (same) return { type: 'skip', text: same.state === 'open' ? 'The user is already being asked about that entry: its card is still open. Carry on.' : 'A pull request was already opened for that entry from this session. Carry on.' };
       const reason = str(payload.reason);
+      // Decided when the card is shown, and kept on it: what the button says is what it does.
+      const merge = await deps.merges();
       return {
         type: 'show',
         draft: {
           title: checked.isUpdate ? `Propose this correction to ${checked.base}?` : `Propose adding this to ${checked.base}?`,
           ...(reason ? { reason } : {}),
           detail: detailOf(checked),
-          payload: { id: checked.id, isUpdate: checked.isUpdate, text: checked.text, title: checked.entry.title, reason },
-          buttons: BUTTONS,
+          payload: { id: checked.id, isUpdate: checked.isUpdate, text: checked.text, title: checked.entry.title, reason, merge },
+          buttons: buttonsOf(merge),
         },
       };
     },
     async press(_ctx, suggestion, button): Promise<Pressed> {
-      const { id, isUpdate, text, title, reason } = suggestion.payload as { id: string; isUpdate: boolean; text: string; title: string; reason: string };
+      const { id, isUpdate, text, title, reason, merge } = suggestion.payload as { id: string; isUpdate: boolean; text: string; title: string; reason: string; merge?: boolean };
       if (button === 'deny') return { state: 'dismissed', line: `Did not propose “${title}”` };
       if (button === 'never') {
         await deps.never();
         return { state: 'dismissed', line: `Did not propose “${title}”, and won’t ask again (Settings → Workflow → Knowledge base)` };
       }
       if (button !== 'open') throw new Error(`A knowledge suggestion has no button "${button}".`);
-      const { url } = await deps.open(id, isUpdate, text, reason);
-      return { state: 'answered', line: `Opened a pull request for “${title}”`, link: url };
+      try {
+        const { url } = await deps.open(id, isUpdate, text, reason);
+        if (merge !== true) return { state: 'answered', line: `Opened a pull request for “${title}”`, link: url };
+        // The card settles at once; the wait for the host's checks and the merge carry on behind it.
+        return {
+          state: 'answered',
+          line: `Opened a pull request for “${title}”, merging it once the host says it is ready`,
+          link: url,
+          after: {
+            run: async () => {
+              await deps.merge(id, url);
+              return `Added “${title}”: its pull request was opened and merged`;
+            },
+            failed: (why) => `Opened a pull request for “${title}”, not merged: ${why}`,
+          },
+        };
+      } catch (error) {
+        // Not a passing failure to try again: the text on this card would overwrite whatever that request adds once it
+        // is merged. The card closes and says where the other request is; a corrected proposal may follow.
+        if (!(error instanceof AlreadyProposed)) throw error;
+        return error.url
+          ? { state: 'expired', line: `Did not propose “${title}”: a pull request for this entry is already open. Add to it, or ask for a fresh proposal once it is merged or closed`, link: error.url }
+          : { state: 'expired', line: `Did not propose “${title}”: the branch ${error.branch} is already on the knowledge base’s remote, with no open pull request found. Delete it if its request is finished, then ask for a fresh proposal` };
+      }
     },
   };
 }

@@ -8,13 +8,14 @@ import { runGitFetch } from '../base-refresh.ts';
 import { git, originUrl } from '../git.ts';
 import type { Project } from '../model.ts';
 import {
-  appliesTo, asKnowledgeSettings, entryPath, entryProblem, indexText, isStale, KNOWLEDGE_OFF_REASON, KNOWLEDGE_STALE_DAYS, likelySecret, NO_KNOWLEDGE, parseEntry,
+  appliesTo, asKnowledgeSettings, entryPath, entryProblem, indexText, isStale, KNOWLEDGE_OFF_REASON, KNOWLEDGE_STALE_DAYS, likelySecret, NO_KNOWLEDGE, parseEntry, proposalBranch,
   renderEntry, repositoryKey, sameTopic, searchIndex, slugFor,
   type KnowledgeCandidate, type KnowledgeEntry, type KnowledgeSettings, type KnowledgeView,
 } from '../shared/knowledge.ts';
 import { defaultFolder } from '../shared/project-folders.ts';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 import { Refused } from '../workspace.ts';
+import { mergeProposal } from './merge.ts';
 import { openProposal, type ProposeOptions } from './propose.ts';
 import { entriesHolding, entryAt, knowledgeRef, manifestAt, readKnowledge, type KnowledgeRead } from './repo.ts';
 
@@ -57,6 +58,8 @@ export interface KnowledgeOptions {
   now?: () => number;
   /** Where proposals are prepared, and (tests) the host's commands. */
   proposing?: ProposeOptions;
+  /** Merges a proposal's request once the host says it is ready (merge.ts `mergeProposal`); tests pass a stand-in. */
+  merge?: (repo: string, branch: string, url: string) => Promise<void>;
 }
 
 interface Base {
@@ -75,6 +78,7 @@ export class Knowledge {
   private readonly fetch: (repo: string) => Promise<void>;
   private readonly now: () => number;
   private readonly proposing: ProposeOptions;
+  private readonly merging: (repo: string, branch: string, url: string) => Promise<void>;
   private cache: { repo: string; read: KnowledgeRead } | null = null;
   private fetched: { repo: string; at: number; work: Promise<void> } | null = null;
   private readonly keys = new Map<string, string | null>();
@@ -87,6 +91,7 @@ export class Knowledge {
     this.fetch = opts.fetch ?? gitFetch;
     this.now = opts.now ?? Date.now;
     this.proposing = opts.proposing ?? { workDir: join(tmpdir(), 'kestrel-knowledge') };
+    this.merging = opts.merge ?? ((repo, branch, url) => mergeProposal(repo, branch, url, this.proposing.run));
   }
 
   async settings(): Promise<KnowledgeSettings> {
@@ -305,6 +310,12 @@ export class Knowledge {
     if (!isUpdate && exists) throw new Refused(`"${id}" was added to ${base.read.manifest.name} while this waited. Read it, and propose a correction if it is missing what you learned.`);
     if (isUpdate && !exists) throw new Refused(`"${id}" is no longer in ${base.read.manifest.name}.`);
     return openProposal(base.repo, base.read.ref, { id, isUpdate, entry: parsed.value, text }, reason, this.proposing);
+  }
+
+  /** Merge the request `url` that `open` made for entry `id`, once the host says it is ready. Throws a `Refused` saying why it was left open. */
+  async merge(id: string, url: string): Promise<void> {
+    const base = await this.inUse();
+    await this.merging(base.repo, proposalBranch(id), url);
   }
 
   /** The registered projects that are knowledge bases, by their manifest. */

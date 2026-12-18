@@ -54,7 +54,12 @@ export type Proposal = { type: 'refuse'; reason: string } | { type: 'skip'; text
 
 /** What pressing a button did. `undo` (kept on the suggestion) offers Undo on its line. */
 export interface Pressed {
-  state: 'answered' | 'dismissed';
+  /**
+   * `expired`: the answer could not be carried out, and the card can no longer be (a knowledge proposal whose entry
+   * already has a pull request open, whose text would go stale): it closes with `line` saying why, never left open as
+   * if nothing happened, and is not counted as the user's answer.
+   */
+  state: 'answered' | 'dismissed' | 'expired';
   line: string;
   undo?: Record<string, unknown>;
   /** A session the line names, drawn as a link to it. */

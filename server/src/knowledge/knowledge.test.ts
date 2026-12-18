@@ -15,7 +15,7 @@ import { openSuggestions, suggestionsIn } from '../shared/suggestions.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { makeRepo } from '../test-repo.ts';
-import { Workspace } from '../workspace.ts';
+import { Refused, Workspace } from '../workspace.ts';
 import { knowledgeRoute } from './api.ts';
 import { knowledgeRef, readKnowledge } from './repo.ts';
 import { Knowledge } from './service.ts';
@@ -72,9 +72,20 @@ async function world(opts: { files?: Record<string, string>; choose?: boolean } 
   const workspace = new Workspace(db);
   const agents = new FakeAgents();
   const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-knowledge-')));
+  // The pull requests the stand-in host says are open, by source branch.
+  const openRequests = new Map<string, string>();
+  const host: HostCommands = { ...commands, openRequestUrl: async (_command, branch) => openRequests.get(branch) ?? null };
+  // The merges asked of the stand-in host ("<branch> <url>"), and why it refuses one when it should.
+  const merged: string[] = [];
+  const mergeRefusal: { reason: string | null } = { reason: null };
   const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, data, {
     suggestions: { settings: db },
-    knowledge: { settings: db, now: () => NOW, fetch: async () => undefined, proposing: { workDir: join(data, 'knowledge'), commands } },
+    knowledge: { settings: db, now: () => NOW, fetch: async () => undefined, proposing: { workDir: join(data, 'knowledge'), commands: host },
+      merge: async (_repo, branch, url) => {
+        if (mergeRefusal.reason) throw new Refused(mergeRefusal.reason);
+        merged.push(`${branch} ${url}`);
+      },
+    },
   });
   const base = makeBase(opts.files);
   const brain = await runtime.registerProject(base.dir, 'knowledge');
@@ -101,7 +112,7 @@ async function world(opts: { files?: Record<string, string>; choose?: boolean } 
     return [...results];
   };
   const cards = () => suggestionsIn(runtime.recordOf(session.id)?.messages ?? []);
-  return { runtime, workspace, base, brain, api, id: session.id, turn, cards, instructions };
+  return { runtime, workspace, base, brain, api, id: session.id, turn, cards, instructions, openRequests, merged, mergeRefusal };
 }
 
 const PROPOSAL = { title: 'How the queue retries a job', summary: 'Three tries, then the dead-letter table.', body: 'A failed job is retried three times, a minute apart.', area: 'platform', reason: 'Found while fixing a stuck job.' };
@@ -172,7 +183,7 @@ describe('proposing an entry', () => {
     expect(await w.turn([(t) => t.knowledgePropose(PROPOSAL)])).toEqual([{ text: SHOWN_TEXT }]);
     const [card] = openSuggestions(w.runtime.recordOf(w.id)!.messages);
     expect(card).toMatchObject({ kind: 'knowledge', title: 'Propose adding this to Acme platform?', reason: 'Found while fixing a stuck job.', state: 'open' });
-    expect(card!.buttons.map((b) => b.label)).toEqual(['Open pull request', 'Not now', 'Don’t ask again']);
+    expect(card!.buttons.map((b) => b.label)).toEqual(['Open and merge', 'Not now', 'Don’t ask again']);
     expect(card!.detail).toContain('`entries/platform/how-the-queue-retries-a-job.md` · applies to every repository');
     expect(card!.detail).toContain('A failed job is retried three times, a minute apart.');
     expect((await w.workspace.state()).sessions.find((s) => s.id === w.id)!.state).toBe('done');
@@ -182,7 +193,12 @@ describe('proposing an entry', () => {
     const w = await world();
     await w.turn([(t) => t.knowledgePropose({ ...PROPOSAL, applies_to: 'here' })]);
     const answered = await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
-    expect(answered).toMatchObject({ line: 'Opened a pull request for “How the queue retries a job”', link: 'https://example.test/acme/knowledge/pull/knowledge/platform-how-the-queue-retries-a-job' });
+    const url = 'https://example.test/acme/knowledge/pull/knowledge/platform-how-the-queue-retries-a-job';
+    expect(answered).toMatchObject({ line: 'Opened a pull request for “How the queue retries a job”, merging it once the host says it is ready', link: url, working: true });
+    await w.runtime.suggestions.idle();
+    expect(w.cards()[0]).toMatchObject({ state: 'answered', line: 'Added “How the queue retries a job”: its pull request was opened and merged', link: url });
+    expect(w.cards()[0]!.working).toBeUndefined();
+    expect(w.merged).toEqual([`knowledge/platform-how-the-queue-retries-a-job ${url}`]);
     const file = sh(w.base.remote, 'show', 'knowledge/platform-how-the-queue-retries-a-job:entries/platform/how-the-queue-retries-a-job.md');
     expect(file).toContain('title: How the queue retries a job');
     expect(file).toContain('scope: example.test/acme/api');
@@ -197,6 +213,77 @@ describe('proposing an entry', () => {
     await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
     await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
     await expect(w.runtime.knowledge.open('platform/how-the-queue-retries-a-job', false, entry('How the queue retries a job'), '')).rejects.toThrow(/proposed already: the branch knowledge\/platform-how-the-queue-retries-a-job/);
+  });
+  it('only opens the request when merging is switched off, and says so on its button', async () => {
+    const w = await world();
+    await w.runtime.knowledge.setSettings({ afterOpen: 'review' });
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    expect(w.cards()[0]!.buttons[0]!.label).toBe('Open pull request');
+    const answered = await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    expect(answered).toMatchObject({ state: 'answered', line: 'Opened a pull request for “How the queue retries a job”' });
+    expect(answered.working).toBeUndefined();
+    await w.runtime.suggestions.idle();
+    expect(w.merged).toEqual([]);
+  });
+  it('leaves the request open, saying why, when the host will not merge it', async () => {
+    const w = await world();
+    w.mergeRefusal.reason = 'the host says “Review required”. It is open there.';
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    await w.runtime.suggestions.idle();
+    expect(w.cards()[0]).toMatchObject({ state: 'answered', line: 'Opened a pull request for “How the queue retries a job”, not merged: the host says “Review required”. It is open there.', link: expect.stringMatching(/^https:/) });
+  });
+  it('closes the card, linking the request already open for that entry, rather than leaving its text to be accepted later', async () => {
+    const w = await world();
+    const branch = 'knowledge/platform-how-the-queue-retries-a-job';
+    sh(w.base.dir, 'push', '-q', 'origin', `main:refs/heads/${branch}`);
+    w.openRequests.set(branch, 'https://example.test/acme/knowledge/pull/7');
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    const closed = await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    expect(closed).toMatchObject({ state: 'expired', link: 'https://example.test/acme/knowledge/pull/7', line: expect.stringMatching(/^Did not propose “How the queue retries a job”: a pull request for this entry is already open/) });
+    expect(openSuggestions(w.runtime.recordOf(w.id)!.messages)).toEqual([]);
+    expect(w.cards()[0]).toMatchObject({ state: 'expired', link: 'https://example.test/acme/knowledge/pull/7' });
+    await expect(w.runtime.suggestions.answer(w.id, closed.id, 'open')).rejects.toThrow(/already been answered/);
+  });
+  it('names the branch when no open request can be found for it', async () => {
+    const w = await world();
+    sh(w.base.dir, 'push', '-q', 'origin', 'main:refs/heads/knowledge/platform-how-the-queue-retries-a-job');
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    const closed = await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    expect(closed.state).toBe('expired');
+    expect(closed.link).toBeUndefined();
+    expect(closed.line).toMatch(/the branch knowledge\/platform-how-the-queue-retries-a-job is already on the knowledge base’s remote, with no open pull request found/);
+  });
+  it('takes a corrected proposal after a card was closed for an open request or put off with Not now', async () => {
+    const w = await world();
+    const branch = 'knowledge/platform-how-the-queue-retries-a-job';
+    sh(w.base.dir, 'push', '-q', 'origin', `main:refs/heads/${branch}`);
+    w.openRequests.set(branch, 'https://example.test/acme/knowledge/pull/7');
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    // The old request was merged and its branch deleted; the agent comes back with a combined version.
+    sh(w.base.dir, 'push', '-q', 'origin', `:refs/heads/${branch}`);
+    w.openRequests.clear();
+    const [second, duplicate] = await w.turn([(t) => t.knowledgePropose({ ...PROPOSAL, body: 'Combined: three tries, a minute apart.' }), (t) => t.knowledgePropose(PROPOSAL)]);
+    expect(second!.text).toBe(SHOWN_TEXT); // the closed card neither blocks it nor counts
+    expect(duplicate!.text).toMatch(/still open/); // no duplicate while one is open
+    await w.runtime.suggestions.answer(w.id, w.cards()[1]!.id, 'deny');
+    const [third] = await w.turn([(t) => t.knowledgePropose({ ...PROPOSAL, body: 'Combined, corrected.' })]);
+    expect(third!.text).toBe(SHOWN_TEXT); // Not now does not stop a corrected proposal
+    expect(w.cards().map((c) => c.state)).toEqual(['expired', 'dismissed', 'open']);
+    const opened = await w.runtime.suggestions.answer(w.id, w.cards()[2]!.id, 'open');
+    expect(opened.state).toBe('answered');
+    expect(sh(w.base.remote, 'show', `${branch}:entries/platform/how-the-queue-retries-a-job.md`)).toContain('Combined, corrected.');
+    // Two cards the user answered: the limit holds.
+    const [over] = await w.turn([(t) => t.knowledgePropose({ ...PROPOSAL, title: 'Rotating the signing key' })]);
+    expect(over!.text).toMatch(/proposed 2 entries already/);
+  });
+  it('does not propose an entry again once its pull request was opened from this session', async () => {
+    const w = await world();
+    await w.turn([(t) => t.knowledgePropose(PROPOSAL)]);
+    await w.runtime.suggestions.answer(w.id, w.cards()[0]!.id, 'open');
+    const [again] = await w.turn([(t) => t.knowledgePropose({ ...PROPOSAL, body: 'Changed.' })]);
+    expect(again!.text).toMatch(/pull request was already opened for that entry/);
   });
   it('corrects an existing entry with updates, keeping its owner and scope', async () => {
     const w = await world();

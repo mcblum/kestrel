@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { git, originUrl } from '../git.ts';
 import { resolveProvider } from '../pull-requests/choose.ts';
 import { publishPR } from '../pull-requests/create.ts';
-import { githubCommands } from '../pull-requests/github.ts';
+import { execRunner, githubCommands } from '../pull-requests/github.ts';
 import { gitlabCommands } from '../pull-requests/gitlab.ts';
 import { sharedGlabSignIn } from '../pull-requests/glab.ts';
 import type { CommandRunner, HostCommands } from '../pull-requests/types.ts';
@@ -27,6 +27,33 @@ export interface ProposeOptions {
 }
 
 const COMMANDS = { github: githubCommands, gitlab: gitlabCommands } as const;
+
+/** How long the host is given to say which pull request an existing proposal branch has: the refusal never waits longer. */
+const LOOKUP_TIMEOUT_MS = 15_000;
+
+/**
+ * The entry's branch is already on the remote: somebody proposed it before (this session, another one, another
+ * person). Carries the branch and, when the host named one, its open pull request, so the card can close saying
+ * where that request is rather than leaving its now-outdated text to be accepted later.
+ */
+export class AlreadyProposed extends Refused {
+  constructor(readonly branch: string, readonly url: string | null) {
+    super(
+      url
+        ? `This has been proposed already: ${url} (branch ${branch}) is open on the knowledge base. Add to that one, or propose again once it is merged or closed.`
+        : `This has been proposed already: the branch ${branch} is on the knowledge base’s remote, but no open pull request from it was found. If its request was merged or closed, delete the branch, then propose again.`,
+    );
+  }
+}
+
+/** The open pull request from `branch`, or null when the host names none or cannot be asked in time. Never throws. */
+async function openRequestOf(repo: string, branch: string, commands: HostCommands, run: CommandRunner = execRunner): Promise<string | null> {
+  try {
+    return await commands.openRequestUrl(async (bin, args) => (await run(bin, args, { cwd: repo, timeoutMs: LOOKUP_TIMEOUT_MS })).stdout.trim(), branch);
+  } catch {
+    return null;
+  }
+}
 
 async function commandsFor(repo: string): Promise<HostCommands> {
   const choice = await resolveProvider(await originUrl(repo), sharedGlabSignIn);
@@ -52,7 +79,7 @@ export async function openProposal(repo: string, ref: string, checked: CheckedPr
   const branch = proposalBranch(checked.id);
   // One branch per entry: a second person proposing the same thing is sent to the first one's request.
   if ((await git(repo, ['ls-remote', '--heads', 'origin', branch], { allowFail: true })).trim()) {
-    throw new Refused(`This has been proposed already: the branch ${branch} is on the knowledge base’s remote, with a pull request of its own. Add to that one.`);
+    throw new AlreadyProposed(branch, await openRequestOf(repo, branch, commands, opts.run));
   }
   mkdirSync(opts.workDir, { recursive: true });
   const tree = mkdtempSync(join(opts.workDir, 'proposal-'));

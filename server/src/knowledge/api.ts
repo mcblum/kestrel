@@ -2,7 +2,7 @@
 // hands over the path parts and a body reader, and gets an answer, or null when the path is not this one.
 //
 //   GET   /api/knowledge                                        200 KnowledgeView
-//   PATCH /api/knowledge  { projectId?: string | null, proposals?: 'ask' | 'never', fetchMinutes?: number }
+//   PATCH /api/knowledge  { projectId?: string | null, proposals?: 'ask' | 'never', fetchMinutes?: number, afterOpen?: 'merge' | 'review' }
 //                                                               200 KnowledgeView | 400 { error }
 //
 // The view names the registered projects that are knowledge bases (their default branch holds
@@ -32,7 +32,11 @@ export async function knowledgeRoute(parts: readonly string[], method: string, r
     if (!isFetchMinutes(body.fetchMinutes)) return { status: 400, body: { error: `fetchMinutes must be one of ${KNOWLEDGE_FETCH_MINUTES.join(', ')}.` } };
     patch.fetchMinutes = body.fetchMinutes;
   }
-  if (Object.keys(patch).length === 0) return { status: 400, body: { error: 'Send projectId, proposals or fetchMinutes.' } };
+  if ('afterOpen' in body) {
+    if (body.afterOpen !== 'merge' && body.afterOpen !== 'review') return { status: 400, body: { error: 'afterOpen must be "merge" or "review".' } };
+    patch.afterOpen = body.afterOpen;
+  }
+  if (Object.keys(patch).length === 0) return { status: 400, body: { error: 'Send projectId, proposals, fetchMinutes or afterOpen.' } };
   try {
     await knowledge.setSettings(patch);
   } catch (error) {

@@ -21,7 +21,7 @@ const HELP = (
     </p>
     <p className="settings-help">
       Every session is given one line per entry that applies to the repository it works in, at most {INDEX_LINES_MAX} lines however large the knowledge base grows, and reads an entry only when it needs it. When a session learns something that is written down
-      nowhere, it may propose it: you are shown the exact text on a card that never holds the work up, and on your yes Kestrel opens the pull request. A session proposes at most {PROPOSALS_PER_SESSION} entries.
+      nowhere, it may propose it: you are shown the exact text on a card that never holds the work up, and on your yes Kestrel opens the pull request and, unless you switch it off below, merges it once the host says it is ready. A session proposes at most {PROPOSALS_PER_SESSION} entries.
     </p>
   </>
 );
@@ -101,6 +101,17 @@ function KnowledgeControls() {
           <input type="checkbox" checked={settings.proposals === 'ask'} onChange={(e) => void change({ proposals: e.target.checked ? 'ask' : 'never' })} />
           Let sessions propose additions and corrections
         </label>
+      )}
+      {settings.projectId && settings.proposals === 'ask' && (
+        <>
+          <label className="tag-rule-switch">
+            <input type="checkbox" checked={settings.afterOpen === 'merge'} onChange={(e) => void change({ afterOpen: e.target.checked ? 'merge' : 'review' })} />
+            Merge a proposal once the host says it is ready
+          </label>
+          <p className="settings-help">
+            Open and merge waits for the request's checks and merges it, so your yes adds the entry. The host's own rules still apply: a request that needs a review waits for one, and the card says so. Off, the request is left for the knowledge base's reviewers.
+          </p>
+        </>
       )}
     </>
   );

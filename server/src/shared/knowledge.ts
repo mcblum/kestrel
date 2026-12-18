@@ -278,6 +278,12 @@ export interface KnowledgeSettings {
   proposals: 'ask' | 'never';
   /** How often the knowledge base's remote is fetched, in minutes: one of `KNOWLEDGE_FETCH_MINUTES`. */
   fetchMinutes: number;
+  /**
+   * What Open pull request does after opening: `merge` (the default; Matt, 2026-12-17) waits until the host says the
+   * request is ready and merges it, so accepting the card adds the entry; `review` leaves it open for the knowledge
+   * base's reviewers. The host's own rules still hold either way: a request that needs a review waits for one.
+   */
+  afterOpen: 'merge' | 'review';
 }
 
 /** The intervals the remote may be fetched on, in minutes. A list, not a free number: nobody needs every second, and a host is not to be hammered. */
@@ -287,16 +293,17 @@ export const isFetchMinutes = (value: unknown): value is number => (KNOWLEDGE_FE
 /** An interval as the settings page words it. */
 export const fetchEveryText = (minutes: number): string => (minutes < 60 ? `Every ${minutes} minutes` : minutes === 60 ? 'Every hour' : `Every ${minutes / 60} hours`);
 
-export const NO_KNOWLEDGE: KnowledgeSettings = { projectId: null, proposals: 'ask', fetchMinutes: KNOWLEDGE_FETCH_DEFAULT };
+export const NO_KNOWLEDGE: KnowledgeSettings = { projectId: null, proposals: 'ask', fetchMinutes: KNOWLEDGE_FETCH_DEFAULT, afterOpen: 'merge' };
 
 /** A stored value made safe, one field at a time. */
 export function asKnowledgeSettings(raw: unknown): KnowledgeSettings {
   if (typeof raw !== 'object' || raw === null) return NO_KNOWLEDGE;
-  const { projectId, proposals, fetchMinutes } = raw as Record<string, unknown>;
+  const { projectId, proposals, fetchMinutes, afterOpen } = raw as Record<string, unknown>;
   return {
     projectId: typeof projectId === 'string' && projectId ? projectId : null,
     proposals: proposals === 'never' ? 'never' : 'ask',
     fetchMinutes: isFetchMinutes(fetchMinutes) ? fetchMinutes : KNOWLEDGE_FETCH_DEFAULT,
+    afterOpen: afterOpen === 'review' ? 'review' : 'merge',
   };
 }
 

@@ -658,6 +658,8 @@ export class SessionRuntime implements McpSessions {
             return { ...checked, base: (await this.knowledge.base())?.read.manifest.name ?? 'the knowledge base' };
           },
           open: (id, isUpdate, text, reason) => this.knowledge.open(id, isUpdate, text, reason),
+          merges: async () => (await this.knowledge.settings()).afterOpen === 'merge',
+          merge: (id, url) => this.knowledge.merge(id, url),
           never: async () => void (await this.knowledge.setSettings({ proposals: 'never' })),
         }),
         archiveKind({
