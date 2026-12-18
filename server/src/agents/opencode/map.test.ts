@@ -93,4 +93,15 @@ describe('OpencodeMapper, the rest', () => {
   it('todos leave out cancelled items', () => {
     expect(toTodos([{ content: 'a', status: 'pending' }, { content: 'b', status: 'cancelled' }])).toEqual([{ text: 'a', status: 'pending' }]);
   });
+
+  it("an earlier turn's message reporting its abort later is not this turn's error", () => {
+    const m = new OpencodeMapper('ses_1', '/w');
+    const stopped = { id: 'msg_a1', role: 'assistant', sessionID: 'ses_1', path: { cwd: '/w', root: '/w' } };
+    m.map({ type: 'message.updated', properties: { sessionID: 'ses_1', info: stopped } });
+    m.beginTurn();
+    m.map({ type: 'message.updated', properties: { sessionID: 'ses_1', info: { ...stopped, error: { name: 'MessageAbortedError', data: { message: 'Aborted' } } } } });
+    expect(m.lastError).toBeNull();
+    m.map({ type: 'message.updated', properties: { sessionID: 'ses_1', info: { ...stopped, id: 'msg_a2', error: { name: 'APIError', data: { message: 'boom' } } } } });
+    expect(m.lastError).toMatch(/boom/);
+  });
 });

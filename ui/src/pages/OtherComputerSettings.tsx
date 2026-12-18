@@ -7,6 +7,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { CloudOff } from 'lucide-react';
 import { changedOnlyAt, ENV_VALUE_MAX, type ComputerPublished, type ComputerSettingKey, type EnvRow } from '@kestrel/server/computer-settings';
 import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/server/sticky-controls';
+import { SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';
 import { act, useApp } from '../store.ts';
@@ -258,6 +259,7 @@ export function OtherPermissions({ other }: { other: OtherComputer }) {
           <>
             <FixedRow title="Always allowed outside the sandbox" value={fixed.sandboxAllowed === 1 ? '1 entry' : `${fixed.sandboxAllowed} entries`} why={why} />
             <FixedRow title="Sessions started by another session may leave the sandbox as their starter could" value={fixed.sandboxInherit ? 'On' : 'Off'} why={why} />
+            <FixedRow title={SANDBOX_OFF_LABEL} value={fixed.sandboxOff ? 'On' : 'Off'} why={why} />
             <FixedRow title="Commit signing" value={fixed.commitSigning ? 'On' : 'Off'} why={why} />
           </>
         )}

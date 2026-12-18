@@ -11,6 +11,8 @@
 //   DELETE /api/sandbox-allow  { id: string }                              200 { entries, inactive? } | 400 { error }
 //   PATCH  /api/sandbox-allow  { inherit: boolean }                        200 { entries, inactive?, inherit } | 400 { error }
 //          (issue 74: sessions started by another session may leave their sandbox unasked when their starter could)
+//   PATCH  /api/sandbox-allow  { sandboxOff: boolean }                     200 { entries, inactive?, inherit, sandboxOff } | 400 { error }
+//          (Kestrel's sandbox off for every session started by another session; Matt, 2026-12-18)
 import { Refused } from '../refused.ts';
 import type { SandboxAllowList } from './store.ts';
 
@@ -39,7 +41,8 @@ async function answer(method: string, readBody: ReadBody, list: SandboxAllowList
   }
   if (method === 'PATCH') {
     const body = await readBody();
-    if (typeof body.inherit !== 'boolean') return bad('inherit must be true or false.');
+    if (typeof body.sandboxOff === 'boolean' && body.inherit === undefined) return { status: 200, body: await list.setSandboxOff(body.sandboxOff) };
+    if (typeof body.inherit !== 'boolean') return bad('Send inherit or sandboxOff, true or false.');
     return { status: 200, body: await list.setInherit(body.inherit) };
   }
   if (method !== 'DELETE') return null;

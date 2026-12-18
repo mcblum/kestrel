@@ -44,7 +44,7 @@ function valueOf(word: string): string | null {
 }
 
 /** The path a word names, when it names one. */
-function pathIn(word: string): string | null {
+export function pathIn(word: string): string | null {
   const value = valueOf(word);
   if (value === null) return null;
   if (value.startsWith('/') || value.startsWith('~')) return value;
@@ -52,7 +52,7 @@ function pathIn(word: string): string | null {
 }
 
 /** Whether a path argument stays in bounds. */
-function pathInBounds(path: string, b: Bounds): boolean {
+export function pathInBounds(path: string, b: Bounds): boolean {
   if (path.startsWith('~') && path !== '~' && !path.startsWith('~/')) return false;
   const expanded = path.startsWith('~') ? b.home + path.slice(1) : path;
   const absolute = posix.resolve(b.cwd, expanded);

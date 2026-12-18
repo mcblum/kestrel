@@ -40,6 +40,9 @@ export function sanitizeEntries(raw: unknown): SandboxAllowEntry[] {
 /** The stored switch for sessions started by another session (issue 74): defaults on unless explicitly stored as false. */
 const sanitizeInherit = (raw: unknown): boolean => (raw as { inherit?: unknown } | null)?.inherit !== false;
 
+/** The stored switch that turns the sandbox off: on only when explicitly stored as true. */
+const sanitizeOff = (raw: unknown): boolean => (raw as { sandboxOff?: unknown } | null)?.sandboxOff === true;
+
 /** The list with `entry` in it: a folder already there takes the new access; a duplicate changes nothing. */
 const withEntry = (list: readonly SandboxAllowEntry[], entry: SandboxAllowEntry): SandboxAllowEntry[] => [...list.filter((e) => entryId(e) !== entryId(entry)), entry];
 
@@ -57,9 +60,10 @@ interface Held {
   applied: readonly SandboxAllowEntry[];
   inactive: readonly InactiveEntry[];
   inherit: boolean;
+  off: boolean;
 }
 
-const holding = (stored: readonly SandboxAllowEntry[], inherit: boolean): Held => ({ stored, ...splitStored(stored), inherit });
+const holding = (stored: readonly SandboxAllowEntry[], inherit: boolean, off: boolean): Held => ({ stored, ...splitStored(stored), inherit, off });
 
 export class SandboxAllowList {
   private writes: Promise<unknown> = Promise.resolve();
@@ -83,7 +87,7 @@ export class SandboxAllowList {
     } catch {
       parsed = null; // unreadable: empty, and the next write replaces it
     }
-    this.held = this.held ?? holding(sanitizeEntries(parsed), sanitizeInherit(parsed));
+    this.held = this.held ?? holding(sanitizeEntries(parsed), sanitizeInherit(parsed), sanitizeOff(parsed));
     return this.held;
   }
 
@@ -95,7 +99,7 @@ export class SandboxAllowList {
   /** What Settings shows: the entries in effect, and stored ones the rules now refuse, with the reason. */
   async view(): Promise<SandboxAllowView> {
     const held = await this.load();
-    return { entries: [...held.applied], ...(held.inactive.length ? { inactive: [...held.inactive] } : {}), inherit: held.inherit };
+    return { entries: [...held.applied], ...(held.inactive.length ? { inactive: [...held.inactive] } : {}), inherit: held.inherit, sandboxOff: held.off };
   }
 
   /** The entries in effect as last read or written; empty before the first read. */
@@ -108,13 +112,19 @@ export class SandboxAllowList {
     return this.held?.inherit ?? true;
   }
 
-  private write(change: (list: readonly SandboxAllowEntry[]) => SandboxAllowEntry[], inherit?: boolean): Promise<SandboxAllowView> {
+  /** Whether the user turned Kestrel's sandbox off for sessions started by another session, as last read or written; off before the first read. */
+  sandboxOff(): boolean {
+    return this.held?.off ?? false;
+  }
+
+  private write(change: (list: readonly SandboxAllowEntry[]) => SandboxAllowEntry[], switches: { inherit?: boolean; off?: boolean } = {}): Promise<SandboxAllowView> {
     const work = this.writes.then(async () => {
       const held = await this.load();
       const next = change(held.stored);
-      const on = inherit ?? held.inherit;
-      await this.store.putSetting(SANDBOX_ALLOW_KEY, JSON.stringify({ entries: next, inherit: on }));
-      this.held = holding(next, on);
+      const on = switches.inherit ?? held.inherit;
+      const off = switches.off ?? held.off;
+      await this.store.putSetting(SANDBOX_ALLOW_KEY, JSON.stringify({ entries: next, inherit: on, sandboxOff: off }));
+      this.held = holding(next, on, off);
       return this.view();
     });
     this.writes = work.catch(() => undefined);
@@ -123,7 +133,12 @@ export class SandboxAllowList {
 
   /** The switch for sessions started by another session (issue 74): from Settings, or the sandbox card's choice. */
   setInherit(on: boolean): Promise<SandboxAllowView> {
-    return this.write((list) => [...list], on);
+    return this.write((list) => [...list], { inherit: on });
+  }
+
+  /** The switch that turns the sandbox off for sessions started by another session: only from Settings, never a card or a tool. */
+  setSandboxOff(off: boolean): Promise<SandboxAllowView> {
+    return this.write((list) => [...list], { off });
   }
 
   add(entry: SandboxAllowEntry): Promise<SandboxAllowView> {

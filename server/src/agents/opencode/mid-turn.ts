@@ -19,11 +19,14 @@ export class OpencodeMidTurn {
   private readonly given = new Map<string, string>();
   /** OpenCode user message ids seen in this turn (the turn's own prompt is the first). */
   private readonly users = new Set<string>();
+  /** Every user message id seen in earlier turns: one updated again later is not this turn's prompt. */
+  private readonly earlier = new Set<string>();
 
   /** A turn starts: what is left from the last one is forgotten (it was reported `unread`). */
   beginTurn(): void {
     this.pending = [];
     this.given.clear();
+    for (const id of this.users) this.earlier.add(id);
     this.users.clear();
   }
 
@@ -49,7 +52,7 @@ export class OpencodeMidTurn {
     if (!info) return [];
     const id = str(info.id);
     if (info.role === 'user') {
-      if (!id || this.users.has(id)) return [];
+      if (!id || this.users.has(id) || this.earlier.has(id)) return [];
       const first = this.users.size === 0;
       this.users.add(id);
       const ours = first ? undefined : this.pending[0];

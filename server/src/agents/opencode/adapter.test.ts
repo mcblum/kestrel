@@ -291,6 +291,39 @@ describe('OpenCode adapter, against a fake opencode serve', () => {
     await handle.close!();
   });
 
+  it('after a Stop, the stopped run reporting its end again (opencode 1.19.6) does not end the next turn: it is answered', async () => {
+    const t = setup('hang,reply', 'ask', { env: () => ({ FAKE_OPENCODE_LATE_ABORT: '1' }) });
+    const handle = t.adapter.start(t.options, 'work', t.emit);
+    await t.next('message');
+    await handle.stop();
+    expect(lastTerminal(t.events)).toEqual({ type: 'done', reason: 'stopped' });
+    const after = t.events.length;
+    handle.send('again');
+    const end = await t.next('done', () => true, after);
+    expect(end).toMatchObject({ type: 'done', reason: 'complete' });
+    expect(t.events.slice(after).some((e) => e.type === 'message' && e.text === 'hello')).toBe(true);
+    await handle.close!();
+  });
+
+  it('a second Stop before the next prompt shows still ends that turn, and the turn after it is answered', async () => {
+    const t = setup('hang,held,reply', 'ask', { env: () => ({ FAKE_OPENCODE_LATE_ABORT: '1' }) });
+    const handle = t.adapter.start(t.options, 'work', t.emit);
+    await t.next('message');
+    await handle.stop();
+    const second = t.events.length;
+    handle.send('again');
+    // The prompt is taken but its user message never shows (scenario 'held'): stop it there.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await handle.stop();
+    expect(lastTerminal(t.events.slice(second))).toEqual({ type: 'done', reason: 'stopped' });
+    const third = t.events.length;
+    handle.send('once more');
+    const end = await t.next('done', () => true, third);
+    expect(end).toMatchObject({ type: 'done', reason: 'complete' });
+    expect(t.events.slice(third).some((e) => e.type === 'message' && e.text === 'hello')).toBe(true);
+    await handle.close!();
+  });
+
   it('resumes a stored session in a new process after a restart', async () => {
     const t = setup('reply');
     const first = t.adapter.start(t.options, 'one', t.emit);

@@ -30,6 +30,24 @@ export function leavesSandboxUnasked(chain: readonly PermissionLevel[], inherit:
 export const inheritsOutside = (chain: readonly PermissionLevel[], inherit: boolean): boolean => chain.length > 1 && leavesSandboxUnasked(chain, inherit);
 
 /**
+ * Whether a session another session started leaves its sandbox without Kestrel asking: the user turned the sandbox
+ * off (Settings → Permissions, `SANDBOX_OFF_LABEL`; Matt, 2026-12-18: "allow the user to let any sandboxes be bypassed
+ * when they want"), whatever the modes above it, or the inheritance switch lets it out. Its own mode still applies:
+ * the agent's own approvals in Manual are not Kestrel's sandbox.
+ */
+export const childLeavesUnasked = (chain: readonly PermissionLevel[], { inherit, off }: { inherit: boolean; off: boolean }): boolean =>
+  chain.length > 1 && (off || leavesSandboxUnasked(chain, inherit));
+
+/** Whether the sandbox card offers to turn inheritance on: never while the sandbox is off, since nothing then asks. */
+export const childOffered = (chain: readonly PermissionLevel[], { inherit, off }: { inherit: boolean; off: boolean }): boolean => !off && offersInherit(chain, inherit);
+
+/** The switch that turns Kestrel's sandbox off for every session, as Settings words it. Off by default. */
+export const SANDBOX_OFF_LABEL = 'Turn off the sandbox for sessions started by another session';
+
+/** What Settings says under it. */
+export const SANDBOX_OFF_HINT = 'Their commands may then reach outside their folder without Kestrel asking, whatever mode the sessions above them are in. Their own mode still applies, and edits to another project or another session’s worktree are still refused.';
+
+/**
  * Whether the sandbox card of such a session offers to turn the switch on: it is off, and turning it on would let this
  * session's commands through (its starter would not be asked), so the choice keeps its promise.
  */

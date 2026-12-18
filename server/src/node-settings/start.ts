@@ -123,7 +123,7 @@ function computerExtras(w: NodeSettingsWiring): ComputerExtras {
     },
     fixed: async () => {
       const [allow, signing] = await Promise.all([runtime.sandboxAllow.view(), runtime.commitSigning.prefs()]);
-      return { sandboxAllowed: allow.entries.length, sandboxInherit: allow.inherit === true, commitSigning: signing.allowed };
+      return { sandboxAllowed: allow.entries.length, sandboxInherit: allow.inherit === true, ...(allow.sandboxOff ? { sandboxOff: true } : {}), commitSigning: signing.allowed };
     },
     worktrees: async () => (await runtime.worktrees()).rows,
     removeWorktrees: (ids) => runtime.removeWorktrees(ids),

@@ -8,8 +8,9 @@ import type { SandboxOffer } from '../../shared/sandbox-allow.ts';
 import type { AgentEvent, InputAnswer, InputRequest, StartOptions } from '../types.ts';
 import { call, type OpencodeClient } from './client.ts';
 import { opencodeToolNames } from './config.ts';
-import { askedPaths, decide, readAsk, type Ask, type Reply } from './decide.ts';
+import { askedPaths, commandOf, decide, readAsk, type Ask, type Reply } from './decide.ts';
 import type { OpencodeMapper } from './map.ts';
+import { outsideCommandPaths } from './outside-command.ts';
 import { opencodePolicy } from './policy.ts';
 import { kestrelCall } from './tools.ts';
 
@@ -57,6 +58,8 @@ export function questionAnswers(questions: readonly CardQuestion[], answer: Inpu
 
 export class AskDesk {
   private readonly cards = new Map<string, Card>();
+  /** Calls the user allowed to reach outside the folder: OpenCode may ask about one twice (outside, then the command). */
+  private readonly outsideAllowed = new Set<string>();
   private seq = 0;
 
   constructor(private readonly deps: AskDeps) {}
@@ -76,12 +79,14 @@ export class AskDesk {
   async dropAll(): Promise<void> {
     const cards = [...this.cards.values()];
     this.cards.clear();
+    this.outsideAllowed.clear();
     await Promise.all(cards.map((c) => c.drop().catch(() => undefined)));
   }
 
   /** Forget the cards of a process that ended: they can no longer be answered. */
   forget(): void {
     this.cards.clear();
+    this.outsideAllowed.clear();
   }
 
   private async reply(ask: Ask, answer: Reply): Promise<void> {
@@ -110,9 +115,12 @@ export class AskDesk {
   private async offerFor(ask: Ask, mapper: OpencodeMapper): Promise<SandboxOffer | null> {
     const opts = this.deps.opts();
     const call = ask.callID ? mapper.calls.get(ask.callID) : undefined;
-    if (ask.permission !== 'external_directory' || call?.tool !== 'bash' || !opts.sandboxAllow) return null;
+    const line = commandOf(ask, call);
+    if ((ask.permission !== 'external_directory' && ask.permission !== 'bash') || (call && call.tool !== 'bash') || !line || !opts.sandboxAllow || opts.confineShell !== true) return null;
     const bounds = sandboxBounds({ directory: opts.directory, permission: 'auto', confineShell: true, sandboxAllow: opts.sandboxAllow });
-    return opts.sandboxAllow.offer(str(call.input.command), bounds).catch(() => null);
+    // A command's own ask gets a card, and so an offer, only when the line reaches outside (decide.ts).
+    if (ask.permission === 'bash' && outsideCommandPaths(line, bounds).length === 0) return null;
+    return opts.sandboxAllow.offer(line, bounds).catch(() => null);
   }
 
   /** A `permission.asked` for this session or one of its sub-agents. */
@@ -129,11 +137,16 @@ export class AskDesk {
     const call = ask.callID ? mapper.calls.get(ask.callID) : undefined;
     const confined = opts.confineShell === true;
     // Read at each ask: the switch and the modes above this session count as they are now (issue 74).
-    const ctx = { policy: opencodePolicy(opts.permission), directory: opts.directory, root: mapper.root, confined, inherits: confined && opts.outsideInherit?.allows() === true, offersChildren: confined && opts.outsideInherit?.offerable() === true, readable: opts.readableDirectories ?? [], sandboxAllow: opts.sandboxAllow, element: opts.browserElement };
+    const ctx = { policy: opencodePolicy(opts.permission), directory: opts.directory, root: mapper.root, confined, inherits: confined && opts.outsideInherit?.allows() === true, approvedOutside: ask.callID !== null && this.outsideAllowed.has(ask.callID), offersChildren: confined && opts.outsideInherit?.offerable() === true, readable: opts.readableDirectories ?? [], sandboxAllow: opts.sandboxAllow, element: opts.browserElement };
     const decision = decide(ask, call, ctx, await this.offerFor(ask, mapper));
     if (decision.kind === 'reply') return this.reply(ask, decision.answer);
     const id = `opencode-${++this.seq}`;
-    this.cards.set(id, { answer: (answer) => this.reply(ask, decision.reply(answer)), drop: () => this.reply(ask, { reply: 'reject', message: STOPPED }) });
+    const answer = (given: InputAnswer): Promise<void> => {
+      const reply = decision.reply(given);
+      if (decision.outside && reply.reply === 'once' && ask.callID) this.outsideAllowed.add(ask.callID);
+      return this.reply(ask, reply);
+    };
+    this.cards.set(id, { answer, drop: () => this.reply(ask, { reply: 'reject', message: STOPPED }) });
     this.deps.emit({ type: 'needs-input', request: { id, ...decision.request } });
   }
 

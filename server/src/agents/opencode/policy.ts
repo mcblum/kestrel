@@ -3,16 +3,20 @@
 // OpenCode has no sandbox: a command it runs can reach anything the user can (opencode 1.14.25).
 // What it has is a permission system that can ask about every tool call before it runs, and a
 // check that asks again (`external_directory`) when a call names a path outside the session's
-// folder, commands included (it reads the command line for paths; a path built at run time, in a
-// script or a variable, is not seen). Kestrel has it ask about everything that changes something
-// (config.ts) and answers each ask itself (decide.ts), so:
+// folder. For a command that check cannot be relied on: OpenCode 1 reads the command line for paths
+// but misses a redirection's target (1.19.6), and OpenCode 2 raises it for no shell command at all
+// (2.6.3). So for a command in a session another session started, Kestrel reads the line itself
+// (outside-command.ts) when OpenCode asks to run it; a path built at run time, in a script or a
+// variable other than $HOME, is still not seen. Kestrel has it ask about everything that changes
+// something (config.ts) and answers each ask itself (decide.ts), so:
 //   Manual (ask)     every edit, command and other tool that changes something is a card.
 //   Accept edits     edits inside the folder are accepted; edits outside it, every command and
 //                    every other such tool are cards.
 //   Auto             edits, commands and other tools run without asking, outside the folder too.
-//                    In a session another session started, a command or edit that OpenCode sees
-//                    reaching outside the folder is a card, unless the user's always-allowed list
-//                    covers the command.
+//                    In a session another session started, an edit outside the folder, and a command
+//                    that OpenCode or Kestrel's reading of its line sees reaching outside the folder,
+//                    is a card, unless the user's always-allowed list covers the command or the user
+//                    let such sessions through (`outsideInherit`).
 //   Bypass           everything runs without asking. The edit rule still applies.
 //   Plan             OpenCode's own `plan` agent, with the edit tools taken away; commands are
 //                    cards. The finished answer is the plan: a "Plan ready" card moves the
@@ -21,7 +25,7 @@
 //                    projects are refused.
 // Kestrel's edit rule (shared/project-edits.ts) runs on every edit OpenCode asks about, before any
 // of this. For a child (`confineShell`), external edits still ask when the edit rule allows them.
-// Shell requests that OpenCode identifies as reaching outside the folder use the inheritance setting.
+// Commands seen reaching outside the folder use the inheritance setting.
 import type { PermissionLevel } from '../../shared/permissions.ts';
 import { READ_ONLY_OMITTED } from '../../kestrel-mcp.ts';
 import { KESTREL_SERVER, opencodeToolName } from './config.ts';

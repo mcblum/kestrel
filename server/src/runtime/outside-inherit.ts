@@ -3,7 +3,7 @@
 // its agent starts (a handoff or delegate link, or the spawner its record keeps); each mode in it, and the switch,
 // are read as they are at the command, so changing a mode or the switch counts from the next command.
 import type { OutsideInherit } from '../agents/types.ts';
-import { inheritsOutside, offersInherit } from '../shared/sandbox-inherit.ts';
+import { childLeavesUnasked, childOffered } from '../shared/sandbox-inherit.ts';
 import type { PermissionLevel } from '../shared/permissions.ts';
 import { startLinkOf } from '../tree.ts';
 import type { RuntimeHost } from './host.ts';
@@ -57,8 +57,9 @@ export async function outsideInheritFor(host: InheritHost, sessionId: string, ow
   const starters = await startersOf(host, sessionId);
   if (starters.length === 0) return undefined;
   const chain = (): PermissionLevel[] => [host.records.get(sessionId)?.settings.permission ?? ownMode, ...starters.map((s) => host.records.get(s.id)?.settings.permission ?? s.mode)];
+  const switches = () => ({ inherit: host.sandboxAllow.inherits(), off: host.sandboxAllow.sandboxOff() });
   return {
-    allows: () => inheritsOutside(chain(), host.sandboxAllow.inherits()),
-    offerable: () => offersInherit(chain(), host.sandboxAllow.inherits()),
+    allows: () => childLeavesUnasked(chain(), switches()),
+    offerable: () => childOffered(chain(), switches()),
   };
 }

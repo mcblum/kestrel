@@ -88,8 +88,15 @@ export class OpencodeMapper {
     return this.children.get(sessionID) ?? null;
   }
 
+  /** Assistant messages of earlier turns: an error they report later (a stopped run ending) is not this turn's. */
+  private readonly earlier = new Set<string>();
+  /** User messages seen in this turn. */
+  private readonly turnUsers = new Set<string>();
+
   /** Starts a new turn's totals and text. */
   beginTurn(): void {
+    for (const [id, role] of this.roles) if (role === 'assistant') this.earlier.add(id);
+    this.turnUsers.clear();
     this.usage = { costUsd: 0, tokens: null, contextTokens: 0 };
     this.lastError = null;
     this.lastText = '';
@@ -142,12 +149,20 @@ export class OpencodeMapper {
 
   private message(info: Obj): AgentEvent[] {
     this.roles.set(str(info.id), str(info.role));
+    if (info.role === 'user' && !this.earlier.has(str(info.id))) this.turnUsers.add(str(info.id));
     if (info.role !== 'assistant' || str(info.sessionID) !== this.sessionID) return [];
     const path = isObj(info.path) ? info.path : {};
     if (str(path.root)) this.root = str(path.root);
     if (str(info.providerID) && str(info.modelID)) this.model = `${str(info.providerID)}/${str(info.modelID)}`;
-    if (info.error) this.lastError = errorText(info.error) || this.lastError;
+    if (info.error && !this.earlier.has(str(info.id)) && !this.staleAbort(info)) this.lastError = errorText(info.error) || this.lastError;
     return [];
+  }
+
+  /** An abort reported on a reply to no prompt of this turn: a run stopped before its prompt showed, ending late. */
+  private staleAbort(info: Obj): boolean {
+    const error = isObj(info.error) ? info.error : {};
+    const parent = str(info.parentID);
+    return str(error.name) === 'MessageAbortedError' && parent !== '' && !this.turnUsers.has(parent);
   }
 
   private part(part: Obj): AgentEvent[] {

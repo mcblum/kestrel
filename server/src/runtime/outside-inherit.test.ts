@@ -77,6 +77,23 @@ describe('a session another session started, with the switch for such sessions (
     expect(grandchild.allows()).toBe(false);
   });
 
+  it('with the sandbox turned off, a Manual parent’s child leaves it unasked too, from its next command, and nothing offers inheritance', async () => {
+    const w = await world();
+    starting(w);
+    const root = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'delegate', permission: 'ask' });
+    await until(() => w.runtime.overlay(root.id)?.messages.some((m) => m.input && !m.input.resolved) === true, 'the delegate card');
+    const card = w.runtime.overlay(root.id)!.messages.find((m) => m.input && !m.input.resolved)!.input!;
+    await w.runtime.answer(root.id, card.id, { optionId: 'allow' });
+    await until(() => w.agents.starts.some((x) => x.prompt === 'child work'), 'the child starts');
+    const check = w.optionsOf('child work').outsideInherit!;
+    expect(check.allows()).toBe(false);
+    await w.runtime.sandboxAllow.setSandboxOff(true);
+    expect(check.allows()).toBe(true);
+    expect(check.offerable()).toBe(false);
+    await w.runtime.sandboxAllow.setSandboxOff(false);
+    expect(check.allows()).toBe(false);
+  });
+
   it('stops inheriting when an ancestor leaves Auto and keeps that restriction across restart', async () => {
     const w = await world();
     const root = await started(w, 'delegate', 'auto');

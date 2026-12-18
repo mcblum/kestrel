@@ -68,6 +68,9 @@ let ids = 0;
 const id = (prefix) => `${prefix}_fake${++ids}`;
 const waiting = new Map(); // requestID -> resolve(reply)
 let turn = null; // { sessionID, abort() }
+// FAKE_OPENCODE_LATE_ABORT: as opencode 1.19.6, a stopped run reports its end once more, after the next prompt arrives
+// and before that prompt's own user message: its message again with the abort, the error and a second idle.
+let lateEnd = null;
 
 class Aborted extends Error {}
 
@@ -229,6 +232,9 @@ const SCENARIOS = {
     ctx.text('working');
     await ctx.hang();
   },
+  async held(ctx) {
+    await ctx.hang();
+  },
   async 'api-error'(ctx) {
     ctx.fail({ name: 'APIError', data: { message: 'Not Found: model not found', statusCode: 404, isRetryable: false } });
   },
@@ -265,16 +271,20 @@ const SCENARIOS = {
 async function runTurn(sessionID, directory, body) {
   const name = nextScenario();
   const userID = id('msg');
-  emit('message.updated', { sessionID, info: { id: userID, role: 'user', sessionID, agent: body.agent, time: { created: Date.now() } } });
-  emit('message.part.updated', { sessionID, part: { id: id('prt'), messageID: userID, sessionID, type: 'text', text: (body.parts ?? []).map((p) => p.text ?? '').join('') } });
   const ctx = turnContext(sessionID, directory, userID);
   turn = ctx;
-  ctx.start();
+  // 'held': the prompt was taken but its user message never shows before a Stop (a Stop that comes very early).
+  if (name !== 'held') {
+    emit('message.updated', { sessionID, info: { id: userID, role: 'user', sessionID, agent: body.agent, time: { created: Date.now() } } });
+    emit('message.part.updated', { sessionID, part: { id: id('prt'), messageID: userID, sessionID, type: 'text', text: (body.parts ?? []).map((p) => p.text ?? '').join('') } });
+    ctx.start();
+  }
   try {
     await SCENARIOS[name](ctx);
   } catch (error) {
     if (!(error instanceof Aborted)) throw error;
     ctx.fail({ name: 'MessageAbortedError', data: { message: 'The operation was aborted.' } });
+    if (env.FAKE_OPENCODE_LATE_ABORT) lateEnd = ctx;
   }
   turn = null;
   ctx.idle();
@@ -383,6 +393,12 @@ function route(method, path, body, directory, query = new URLSearchParams()) {
     if (!sessions[sessionID] && !stored) return [404, { name: 'NotFoundError', data: { message: `Session not found: ${sessionID}` } }];
     if (action === 'summarize') return summarize(sessionID, directory, body);
     if (action === 'prompt_async' && turn?.sessionID === sessionID) return void promptInto(turn, body), [204, null];
+    if (action === 'prompt_async' && lateEnd) {
+      const stopped = lateEnd;
+      lateEnd = null;
+      stopped.fail({ name: 'MessageAbortedError', data: { message: 'Aborted' } });
+      stopped.idle();
+    }
     if (action === 'prompt_async') return void runTurn(sessionID, directory, body), [204, null];
     if (action === 'command') return runTurn(sessionID, directory, { agent: body.agent, parts: [{ text: `/${body.command} ${body.arguments}` }] }).then(() => ({ info: { id: 'msg_cmd' }, parts: [] }));
     if (action === 'abort') return turn?.sessionID === sessionID && turn.abort(), true;

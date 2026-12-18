@@ -34,4 +34,14 @@ describe('OpenCode messages sent into a running turn', () => {
     expect(m.unread()).toEqual(['a', 'c']);
     expect(m.waiting).toBe(false);
   });
+
+  it("a user message of an earlier turn, updated again, is not the next turn's prompt", () => {
+    const m = new OpencodeMidTurn();
+    m.see({ type: 'message.updated', properties: { info: { id: 'msg_u1', role: 'user' } } });
+    m.beginTurn();
+    m.see({ type: 'message.updated', properties: { info: { id: 'msg_u1', role: 'user' } } });
+    expect(m.promptSeen).toBe(false);
+    m.see({ type: 'message.updated', properties: { info: { id: 'msg_u2', role: 'user' } } });
+    expect(m.promptSeen).toBe(true);
+  });
 });

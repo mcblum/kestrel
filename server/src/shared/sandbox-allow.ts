@@ -34,6 +34,8 @@ export interface SandboxAllowView {
    * started them could (shared/sandbox-inherit.ts; issue 74). Off by default; absent from an older server.
    */
   inherit?: boolean;
+  /** Kestrel's sandbox is off for every session started by another session (`SANDBOX_OFF_LABEL`). Off by default; absent from an older server. */
+  sandboxOff?: boolean;
   /** Entries stored before a rule changed that would be refused now: shown, not applied. */
   inactive?: InactiveEntry[];
 }

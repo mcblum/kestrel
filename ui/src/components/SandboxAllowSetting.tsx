@@ -5,7 +5,7 @@
 import { SettingSection } from './SettingHelp.tsx';
 import { useState } from 'react';
 import { describeEntry, entryId, type FolderAccess, type InactiveEntry, type SandboxAllowView } from '@kestrel/server/sandbox-allow';
-import { INHERIT_LABEL } from '@kestrel/server/sandbox-inherit';
+import { INHERIT_LABEL, SANDBOX_OFF_HINT, SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
 import { ready, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
@@ -84,9 +84,19 @@ function InactiveEntries({ inactive }: { inactive: readonly InactiveEntry[] }) {
 function SandboxAllowSettingControls() {
   const loaded = useResource(SANDBOX_ALLOW_PATH, asView).value;
   if (loaded.state !== 'ready') return <p className="settings-help">{loaded.state === 'loading' ? 'Loading…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>;
-  const { entries, inactive = [], inherit } = loaded.value;
+  const { entries, inactive = [], inherit, sandboxOff } = loaded.value;
   return (
     <>
+      {/* Saves as it is changed; off by default; an older server has no such switch. */}
+      {sandboxOff !== undefined && (
+        <>
+          <label className="tag-rule-switch">
+            <input type="checkbox" checked={sandboxOff} onChange={(e) => void change({ method: 'PATCH', body: JSON.stringify({ sandboxOff: e.target.checked }) })} />
+            {SANDBOX_OFF_LABEL}
+          </label>
+          <p className="settings-help">{SANDBOX_OFF_HINT}</p>
+        </>
+      )}
       {/* Saves as it is changed (issue 74); an older server has no such switch. */}
       {inherit !== undefined && (
         <label className="tag-rule-switch">

@@ -1,6 +1,6 @@
 // The one rule for whether a session another session started may leave its sandbox without asking (issue 74).
 import { describe, expect, it } from 'vitest';
-import { inheritsOutside, leavesSandboxUnasked, offersInherit } from './sandbox-inherit.ts';
+import { childLeavesUnasked, childOffered, inheritsOutside, leavesSandboxUnasked, offersInherit } from './sandbox-inherit.ts';
 
 describe('leavesSandboxUnasked', () => {
   it('a session the user started is not asked in Auto or Bypass, and is in every other mode, whatever the switch', () => {
@@ -53,5 +53,30 @@ describe('inheritsOutside and offersInherit', () => {
     expect(offersInherit(['auto', 'ask'], false)).toBe(false);
     expect(offersInherit(['ask', 'auto'], false)).toBe(false);
     expect(offersInherit(['auto'], false)).toBe(false);
+  });
+});
+
+describe('childLeavesUnasked and childOffered: the switch that turns the sandbox off', () => {
+  const on = { inherit: true, off: false };
+  const off = { inherit: false, off: true };
+  it('lets every session another session started out without asking, whatever the modes above it', () => {
+    expect(childLeavesUnasked(['auto', 'ask'], off)).toBe(true);
+    expect(childLeavesUnasked(['ask', 'plan', 'readonly'], off)).toBe(true);
+    expect(childLeavesUnasked(['auto', 'auto'], { inherit: false, off: false })).toBe(false);
+  });
+
+  it('never applies to a session the user started, which Kestrel does not sandbox', () => {
+    expect(childLeavesUnasked(['ask'], off)).toBe(false);
+    expect(childLeavesUnasked([], off)).toBe(false);
+  });
+
+  it('with the sandbox on, is the inheritance rule unchanged', () => {
+    expect(childLeavesUnasked(['auto', 'auto'], on)).toBe(inheritsOutside(['auto', 'auto'], true));
+    expect(childLeavesUnasked(['auto', 'ask'], on)).toBe(false);
+  });
+
+  it('the card never offers inheritance while the sandbox is off, since nothing asks', () => {
+    expect(childOffered(['auto', 'auto'], { inherit: false, off: false })).toBe(true);
+    expect(childOffered(['auto', 'auto'], off)).toBe(false);
   });
 });

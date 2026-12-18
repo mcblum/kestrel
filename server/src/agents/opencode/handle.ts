@@ -75,6 +75,13 @@ export class OpencodeHandle implements AgentHandle {
   private child: OpencodeServer | null = null;
   private running = false;
   private stopping = false;
+  /** The last turn was stopped by an abort: OpenCode 1 can still report that run's end (19.6 says idle twice). */
+  private aborted = false;
+  /**
+   * This turn follows a stop: until OpenCode shows its own prompt, an idle or an abort error is the stopped run's,
+   * not this turn's, and does not end it.
+   */
+  private afterAbort = false;
   private closed = false;
   private turn: Promise<void> = Promise.resolve();
   private turnToken = 0;
@@ -174,7 +181,11 @@ export class OpencodeHandle implements AgentHandle {
     await this.desk.dropAll();
     const server = this.server;
     if (server && this.sessionId) {
+      this.aborted = true;
       await call('stop the turn', server.client.session.abort({ sessionID: this.sessionId })).catch(() => server.process.kill());
+      // Stopped again before this turn's prompt showed: the guard in onEvent drops every end until it does, this
+      // stop's own included, so the stop settles the turn itself. A late end still to come is the next turn's guard's.
+      if (this.afterAbort && !this.midTurn.promptSeen) this.waiter?.reject(new TurnAbandoned());
     } else {
       this.waiter?.reject(new TurnAbandoned());
       void this.starting?.then(() => this.server?.process.kill(), () => undefined);
@@ -255,6 +266,8 @@ export class OpencodeHandle implements AgentHandle {
     const sessionID = this.sessionId!;
     const mapper = this.mapper!;
     await this.applyRules(client);
+    this.afterAbort = this.aborted;
+    this.aborted = false;
     mapper.beginTurn();
     this.midTurn.beginTurn();
     this.gaveUp = null;
@@ -415,6 +428,8 @@ export class OpencodeHandle implements AgentHandle {
       const read = this.midTurn.see(event);
       if (read.length) this.emit({ type: 'picked-up', ids: read });
     }
+    // The stopped run's late end, before this turn's prompt is in (OpenCode 1.19.6): not this turn's.
+    if (this.afterAbort && !this.midTurn.promptSeen && sessionID === mapper.sessionID && (event.type === 'session.idle' || event.type === 'session.error')) return;
     if (event.type === 'session.idle' && sessionID === mapper.sessionID) {
       // A message sent as the loop was ending starts another run of it: the turn goes on until that one ends.
       if (this.midTurn.waiting && !this.stopping && (await this.busyAgain(sessionID))) return;

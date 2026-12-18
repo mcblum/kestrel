@@ -112,3 +112,52 @@ describe('sessionRules', () => {
     expect(opencodePolicy('auto').agent).toBe('build');
   });
 });
+
+describe("a confined child's command in Auto, read by Kestrel (OpenCode's own outside check misses some)", () => {
+  const BOUNDS = { cwd: DIR, home: '/home/me', folders: [DIR, '/tmp'] };
+  const run = (command: string) => [ask('bash', [command]), call('bash', { command })] as const;
+  const child = (extra: Partial<DecideContext> = {}) => ctx('auto', { confined: true, bounds: BOUNDS, ...extra });
+
+  it('a command naming a path outside the folder is a card, also when only its redirection does', () => {
+    for (const line of ["echo x > '/home/me/o.txt'", "touch '/srv/o.txt'", 'rm -rf ~/build']) {
+      const d = decide(...run(line), child());
+      if (d.kind !== 'card') throw new Error(`expected a card for ${line}`);
+      expect(d.outside).toBe(true);
+      expect(d.request.title).toMatch(/^Run outside the session folder: /);
+      expect(d.reply({ optionId: 'deny' })).toEqual({ reply: 'reject', message: 'The user declined this.' });
+    }
+  });
+
+  it('with no call yet, the line OpenCode names in the ask is read', () => {
+    expect(kind(decide(ask('bash', ['echo x > /srv/o.txt']), undefined, child()))).toBe('card');
+  });
+
+  it('a command inside the folder or the temporary folders runs without a card', () => {
+    expect(kind(decide(...run('ls -la && echo x > notes.txt'), child()))).toBe('once');
+    expect(kind(decide(...run('echo x > /tmp/o.txt'), child()))).toBe('once');
+  });
+
+  it('a session the user started, Bypass, the switch (outsideInherit), and an earlier Allow for the call let it run', () => {
+    const line = "echo x > '/home/me/o.txt'";
+    expect(kind(decide(...run(line), ctx('auto', { bounds: BOUNDS })))).toBe('once');
+    expect(kind(decide(...run(line), ctx('bypass', { confined: true, bounds: BOUNDS })))).toBe('once');
+    expect(kind(decide(...run(line), child({ inherits: true })))).toBe('once');
+    expect(kind(decide(...run(line), child({ approvedOutside: true })))).toBe('once');
+    expect(kind(decide(ask('external_directory', ['/home/me/*']), call('bash', { command: line }), child({ approvedOutside: true })))).toBe('once');
+  });
+
+  it('Manual still asks for every command, as before', () => {
+    expect(kind(decide(...run('ls'), ctx('ask', { confined: true, bounds: BOUNDS })))).toBe('card');
+  });
+
+  it('a command the always-allowed list covers runs, and a card offers the list and the switch', () => {
+    const line = 'tool write /srv/data';
+    const entries = [{ kind: 'command' as const, words: ['tool', 'write'] }, { kind: 'folder' as const, path: '/srv', access: 'read-write' as const }];
+    const sandboxAllow = { entries: () => entries, offer: async () => ({}) } as unknown as DecideContext['sandboxAllow'];
+    expect(kind(decide(...run(line), child({ sandboxAllow, bounds: { ...BOUNDS, folders: [...BOUNDS.folders, '/srv'] } })))).toBe('once');
+    const offered = decide(...run("echo x > '/home/me/o.txt'"), child({ offersChildren: true }), { command: ['echo'] });
+    if (offered.kind !== 'card') throw new Error('expected a card');
+    expect(offered.request.options.map((o) => o.id)).toContain(ALWAYS_CHILDREN);
+    expect(offered.request.sandboxOffer).toEqual({ command: ['echo'] });
+  });
+});

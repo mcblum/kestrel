@@ -6,7 +6,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { clip, type ElementLookup } from '../claude/describe.ts';
 import { confinementDenial } from '../claude/confine.ts';
 import { sandboxBounds } from '../claude/sandbox.ts';
-import { commandInBounds } from '../../sandbox-allow/match.ts';
+import { commandInBounds, type Bounds } from '../../sandbox-allow/match.ts';
 import { offerOptions } from '../../sandbox-allow/offer.ts';
 import type { SandboxOffer } from '../../shared/sandbox-allow.ts';
 import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inherit.ts';
@@ -14,6 +14,7 @@ import type { InputAnswer, InputOption, InputRequest, StartOptions } from '../ty
 import { ACTING_KESTREL_TOOLS } from './config.ts';
 import type { ToolCall } from './map.ts';
 import type { OpencodePolicy } from './policy.ts';
+import { outsideCommandPaths } from './outside-command.ts';
 import { describeCall, editedPaths } from './tools.ts';
 
 type Obj = Record<string, unknown>;
@@ -46,7 +47,9 @@ export function readAsk(p: Obj): Ask | null {
 
 export type Reply = { reply: 'once' } | { reply: 'reject'; message: string };
 
-export type Decision = { kind: 'reply'; answer: Reply } | { kind: 'card'; request: Omit<InputRequest, 'id'>; reply(answer: InputAnswer): Reply };
+/** `outside`: the card is about a command reaching outside the folder; once allowed, the other ask OpenCode may raise
+ *  for the same call (`external_directory` and `bash` both) needs no second card. */
+export type Decision = { kind: 'reply'; answer: Reply } | { kind: 'card'; request: Omit<InputRequest, 'id'>; reply(answer: InputAnswer): Reply; outside?: true };
 
 export interface DecideContext {
   policy: OpencodePolicy;
@@ -62,6 +65,11 @@ export interface DecideContext {
   inherits?: boolean;
   /** Its card for a command reaching outside the folder may offer to turn that switch on (`offersInherit`). */
   offersChildren?: boolean;
+  /** The user already allowed this call to reach outside the folder, on the card for its other ask. */
+  approvedOutside?: boolean;
+  /** Where a command may reach without a card (the session's folders, the temporary ones, the list's read-and-write
+   *  folders); `sandboxBounds` of the session when not given. */
+  bounds?: Bounds;
   readable: readonly string[];
   sandboxAllow?: StartOptions['sandboxAllow'];
   element?: ElementLookup;
@@ -117,17 +125,40 @@ function edit(ask: Ask, call: ToolCall | undefined, ctx: DecideContext): Decisio
   return card(ask, call, ctx, fallback);
 }
 
-function command(ask: Ask, call: ToolCall | undefined, ctx: DecideContext): Decision {
+/** The command line an ask is about: the call's, else what OpenCode names in the ask. */
+export const commandOf = (ask: Ask, call: ToolCall | undefined): string => str(call?.input.command) || ask.patterns.filter((p) => p !== '*').join('\n');
+
+const boundsOf = (ctx: DecideContext): Bounds => ctx.bounds ?? sandboxBounds({ directory: ctx.directory, permission: 'auto', confineShell: true, sandboxAllow: ctx.sandboxAllow });
+
+/** A command in Auto, in a session another session started, may run without a card only inside its folder. */
+const heldToFolder = (ctx: DecideContext): boolean => ctx.confined && ctx.inherits !== true && !ctx.policy.acceptOutside && ctx.approvedOutside !== true;
+
+function command(ask: Ask, call: ToolCall | undefined, ctx: DecideContext, offer: SandboxOffer | null): Decision {
   if (ctx.policy.readOnly) return reject(CHANGES_NOTHING);
-  if (ctx.policy.acceptCommands) return once;
-  return card(ask, call, ctx, { title: 'Run a command', detail: ask.patterns.join('\n') });
+  if (!ctx.policy.acceptCommands) return card(ask, call, ctx, { title: 'Run a command', detail: ask.patterns.join('\n') });
+  if (!heldToFolder(ctx)) return once;
+  // OpenCode's own check misses some (outside-command.ts): Kestrel reads the line itself.
+  const line = commandOf(ask, call);
+  const outside = outsideCommandPaths(line, boundsOf(ctx));
+  if (outside.length === 0 || listed(line, ctx)) return once;
+  return outsideCommandCard(ask, call, ctx, offer, outside);
 }
 
 /** A command reaching outside the folder that the always-allowed list covers. */
 function listed(command: string, ctx: DecideContext): boolean {
   const entries = ctx.sandboxAllow?.entries() ?? [];
   if (!command || entries.length === 0) return false;
-  return commandInBounds(command, entries, sandboxBounds({ directory: ctx.directory, permission: 'auto', confineShell: true, sandboxAllow: ctx.sandboxAllow })).allowed;
+  return commandInBounds(command, entries, boundsOf(ctx)).allowed;
+}
+
+/** The card for a command reaching `folders` outside the session's folder, with what it may put on the lists. */
+function outsideCommandCard(ask: Ask, call: ToolCall | undefined, ctx: DecideContext, offer: SandboxOffer | null, folders: readonly string[]): Decision {
+  const fallback = { title: 'Reach outside the session folder', detail: `OpenCode asks to work in:\n${folders.map((f) => `- ${f}`).join('\n')}` };
+  const always = offer ? offerOptions(offer) : [];
+  const children: InputOption[] = ctx.offersChildren ? [{ id: ALWAYS_CHILDREN, label: ALWAYS_CHILDREN_LABEL, role: 'allow' }] : [];
+  const extra = [...always, ...children];
+  const shown = card(ask, call, ctx, fallback, extra.length ? { options: [ALLOW[0]!, ...extra, ALLOW[1]!], ...(always.length ? { sandboxOffer: offer! } : {}) } : {});
+  return shown.kind === 'card' ? { ...shown, outside: true, request: { ...shown.request, title: `Run outside the session folder: ${shown.request.title}` } } : shown;
 }
 
 function outsideFolder(ask: Ask, call: ToolCall | undefined, ctx: DecideContext, offer: SandboxOffer | null): Decision {
@@ -147,12 +178,9 @@ function outsideFolder(ask: Ask, call: ToolCall | undefined, ctx: DecideContext,
     // Auto in a session the user started does not ask (Matt, 2026-11-23); one another session started does, unless the
     // user let such sessions through while their starter would not be asked (issue 74).
     if (ctx.policy.acceptCommands && (!ctx.confined || ctx.inherits === true)) return once;
+    if (ctx.approvedOutside === true) return once;
     if (listed(str(call?.input.command), ctx)) return once;
-    const always = offer ? offerOptions(offer) : [];
-    const children: InputOption[] = ctx.offersChildren ? [{ id: ALWAYS_CHILDREN, label: ALWAYS_CHILDREN_LABEL, role: 'allow' }] : [];
-    const extra = [...always, ...children];
-    const shown = card(ask, call, ctx, fallback, extra.length ? { options: [ALLOW[0]!, ...extra, ALLOW[1]!], ...(always.length ? { sandboxOffer: offer! } : {}) } : {});
-    return shown.kind === 'card' ? { ...shown, request: { ...shown.request, title: `Run outside the session folder: ${shown.request.title}` } } : shown;
+    return outsideCommandCard(ask, call, ctx, offer, folders);
   }
   if (ctx.policy.acceptOther && !ctx.confined) return once;
   return card(ask, call, ctx, fallback);
@@ -176,7 +204,7 @@ export function decide(ask: Ask, call: ToolCall | undefined, ctx: DecideContext,
     case 'edit':
       return edit(ask, call, ctx);
     case 'bash':
-      return command(ask, call, ctx);
+      return command(ask, call, ctx, offer);
     case 'external_directory':
       return outsideFolder(ask, call, ctx, offer);
     case 'doom_loop':

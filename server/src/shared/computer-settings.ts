@@ -282,6 +282,8 @@ export interface ComputerFixedRows {
   sandboxAllowed: number;
   /** "Sessions started by another session may leave the sandbox as their starter could". */
   sandboxInherit: boolean;
+  /** "Turn off the sandbox for sessions started by another session" (`SANDBOX_OFF_LABEL`); absent when off or from an older computer. */
+  sandboxOff?: boolean;
   /** Commit signing: a confined session may reach the signing agent. */
   commitSigning: boolean;
 }
@@ -500,7 +502,7 @@ export function asComputerPublished(raw: unknown): ComputerPublished | null {
   return {
     kind,
     settings: asSettingValues(o.settings, kind),
-    fixed: { sandboxAllowed: isCount(fixed?.sandboxAllowed) ? fixed!.sandboxAllowed as number : 0, sandboxInherit: fixed?.sandboxInherit === true, commitSigning: fixed?.commitSigning !== false },
+    fixed: { sandboxAllowed: isCount(fixed?.sandboxAllowed) ? fixed!.sandboxAllowed as number : 0, sandboxInherit: fixed?.sandboxInherit === true, ...(fixed?.sandboxOff === true ? { sandboxOff: true } : {}), commitSigning: fixed?.commitSigning !== false },
     worktrees: Array.isArray(o.worktrees) ? o.worktrees.slice(0, PUBLISHED_WORKTREES_MAX).flatMap((w) => asPublishedWorktree(w) ?? []) : [],
     worktreesTotal: isCount(o.worktreesTotal) ? o.worktreesTotal : 0,
     disk: disk && isDiskLevel(disk.level) && isCount(disk.free) && isCount(disk.total) ? { level: disk.level, free: disk.free, total: disk.total } : null,
