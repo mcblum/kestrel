@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent } from '../types.ts';
-import { CodexMapper, displayCommand, fileChanges, mcpResult, planTodos, turnEnd } from './map.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { CodexMapper, displayCommand, fileChanges, mcpResult, planTodos, turnEnd } from '@kestrel/provider-codex/adapter/map';
 
 type Line = { dir: 'in' | 'out'; msg: { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown } };
 const CWD = '/scratch/work';

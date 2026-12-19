@@ -1,11 +1,11 @@
 // What a workflow's ask card shows beside its answers (design/workflow-inputs): its buttons, where the run goes next for
 // the answers given, and the line naming the first required field left empty.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
-import { newRun, workflowStep, type Run } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, workflowStep, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { asGatePayload, cardAsksNow, CONTINUE, firstMissing, gatePayloadOf, optionsPayloadOf, gateButtons, missingWords, nextStageOf, stageNameOf } from './workflow-gates.ts';
-import type { Field } from './workflow-fields.ts';
+import type { Field } from '@kestrel/agent-contract/shared/workflow-fields';
 
 const parse = (raw: unknown): Workflow => {
   const read = parseWorkflow(raw, { roles: [...BUILT_IN_ROLES], agents: [] });

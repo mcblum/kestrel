@@ -5,7 +5,7 @@
 // and so are a project's newest few however long ago they were (Matt, 2026-11-22: on a computer not
 // used for three days every session was folded away).
 // Pure, shared with the UI.
-import type { RowDot } from './unread.ts';
+import type { RowDot } from '@kestrel/agent-contract/shared/unread';
 
 /** Rows shown before the rest are folded. */
 export const FOLD_LIMIT = 6;

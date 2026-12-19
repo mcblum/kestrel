@@ -2,7 +2,7 @@
 // dragged, or moved with the arrow keys, to share the column. The height is kept with the other pane sizes
 // (tabsStore `setWorkflowHeight`); the limits are sidebar.ts `workflowHeightIn`. Built as the Changes pane's split is.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { WORKFLOW_HEIGHT, workflowHeightIn } from '@kestrel/server/sidebar';
+import { WORKFLOW_HEIGHT, workflowHeightIn } from '@kestrel/agent-contract/shared/sidebar';
 import { tabActions, useTabs } from '../tabsStore.ts';
 
 const STEP = 24;

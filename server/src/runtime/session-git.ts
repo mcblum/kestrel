@@ -2,8 +2,8 @@
 // the repository the session works in (shared/node-git.ts `kestrelGitEnv`; node-control/node-git-env.ts). The app: none.
 import { originRemote } from '../git.ts';
 import { remoteHost } from '../pull-requests/choose.ts';
-import { canonicalHost } from '../shared/host-terms.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
+import { canonicalHost } from '@kestrel/agent-contract/shared/host-terms';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import { sessionGitEnv } from '../node-control/node-git-env.ts';
 
 /** The host of the repository in `directory` (its `origin`), or null for a folder with none. */

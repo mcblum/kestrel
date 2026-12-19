@@ -4,7 +4,7 @@
 // to a stand-in runner, so nothing reaches gh, git push or a model.
 import { describe, expect, it } from 'vitest';
 import type { TitleProvider } from '../agents/title-providers.ts';
-import { PR_DIFF_BUDGET_BYTES, PR_TEXT_TIMEOUT_MS } from '../agents/pr-text-request.ts';
+import { PR_DIFF_BUDGET_BYTES, PR_TEXT_TIMEOUT_MS } from '@kestrel/agent-host/agents/pr-text-request';
 import { preparePR, publishPR, validatePRForm } from './create.ts';
 import type { CommandRunner } from './types.ts';
 

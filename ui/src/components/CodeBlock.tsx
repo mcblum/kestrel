@@ -9,7 +9,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Pause, Play, SquareArrowOutUpRight } from 'lucide-react';
 import { runnableBlock } from '@kestrel/server/code-run';
 import { runBlock, stopRun, useBlockRun } from '../codeRun.ts';
-import { paneThere } from '@kestrel/server/machines';
+import { paneThere } from '@kestrel/agent-contract/shared/machines';
 import { useMachineName } from '../machines.ts';
 import { actions, useApp } from '../store.ts';
 import { CopyButton } from './CopyButton.tsx';

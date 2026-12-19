@@ -3,9 +3,9 @@
 // identity through `shareBearingsView`, and the page and Settings ask these functions what to say.
 import type { BearingsMomentRow, BearingsStatus, BearingsView, BackfillCount } from '@kestrel/server/bearings-status';
 import { ASK_KINDS, type AskKind, type SpendPeriod, type SpendSummary, type SpendTotals } from '@kestrel/server/bearings-spend';
-import type { ModelPreset } from '@kestrel/server/who-does-what';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import { BEARINGS_LIMIT_KEYS, BEARINGS_LIMIT_TABLE, bearingsLimitProblem, type BearingsLimitKey, type BearingsLimits } from '@kestrel/server/bearings-limits';
-import type { Agent } from '@kestrel/server/model';
+import type { Agent } from '@kestrel/agent-contract/model';
 
 // ---- the slice ------------------------------------------------------------------------------------
 

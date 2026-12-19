@@ -1,7 +1,7 @@
 import { NO_TOOLS } from '../test-support.ts';
 import { describe, expect, it } from 'vitest';
-import { claudeEnv } from './env.ts';
-import { baseOptions } from './options.ts';
+import { claudeEnv } from '@kestrel/provider-claude/adapter/env';
+import { baseOptions } from '@kestrel/provider-claude/adapter/options';
 
 describe('the environment the SDK runs with', () => {
   it('keeps the environment (ssh agent, proxies, git settings) and drops what redirects sign-in', () => {

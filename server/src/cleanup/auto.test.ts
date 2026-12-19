@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '../shared/account-cleanup.ts';
-import { DISK_URGENT_BYTES, DISK_WARN_BYTES, type DiskNotice } from '../shared/disk-space.ts';
-import { sizeText } from '../shared/node-host.ts';
-import type { AutoFacts } from '../shared/stale-worktrees.ts';
+import { DISK_URGENT_BYTES, DISK_WARN_BYTES, type DiskNotice } from '@kestrel/agent-contract/shared/disk-space';
+import { sizeText } from '@kestrel/agent-contract/shared/node-host';
+import type { AutoFacts } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { AutoCleanup, type CleanupOutcome } from './auto.ts';
 import { cleanupWords, DiskWatch } from './disk-watch.ts';
 

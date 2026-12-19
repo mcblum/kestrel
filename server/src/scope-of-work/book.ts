@@ -2,12 +2,12 @@
 // the one copy every view reads and every change writes, with or without an account. With one, scopes-sync.ts merges
 // every computer's book into it and sends it on. Every change is a pure function of the book; a refusal says why.
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
-import { Refused } from '../refused.ts';
-import { stampSet, type Fields } from '../shared/arrangement.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import {
   bookScopeChanges, checkOutOfScope, OUT_OF_SCOPE_CHANGED, OUT_OF_SCOPE_STALE, sameLines, outField, partStarting, phoneOutOfScopeEdit, ScopeRefusal, scopeOf, scopesOf, withDesignWait, withMoved, withProblem, withQueued, withRemoved, withRestored, withStarted, withChanged,
   roleField, type QueuedPart, type ScopeData, type ScopeHints, type ScopeProblem, type ScopesView,
-} from '../shared/scope-of-work.ts';
+} from '@kestrel/agent-contract/shared/scope-of-work';
 
 import { outOfScopeRev } from './phone-rev.ts';
 import { recordScopeChanges } from './recorded.ts';

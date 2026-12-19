@@ -9,8 +9,8 @@
 // session brought in (BroughtInRequests.tsx); `sessionOf` then names each request's session in its row.
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { ChevronDown, GitPullRequest } from 'lucide-react';
-import { pullRequestStatus, type PullRequest } from '@kestrel/server/details';
-import { hostTerms, requestNumber, type HostTerms } from '@kestrel/server/host-terms';
+import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
+import { hostTerms, requestNumber, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { groupDescription, groupLabel, groupOrder, stripSegments } from '@kestrel/server/request-group';
 import { requestParts, useRequestMerge } from './PullRequestParts.tsx';
 import { rectOf, usePopupPlacement } from './usePopupPlacement.ts';

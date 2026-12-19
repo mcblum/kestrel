@@ -4,7 +4,7 @@
 // agent runs as a command. The rules (what counts as typing a command, the order of matches) are
 // shared/slash-commands.ts; this draws them and says which one the keys would pick.
 import { useEffect, useRef } from 'react';
-import type { SlashCommand } from '@kestrel/server/slash-commands';
+import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
 
 interface Props {
   commands: readonly SlashCommand[];

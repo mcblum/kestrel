@@ -10,9 +10,9 @@
 //   content: imported before); the 200 MB total still applies, and what does not fit is named.
 // Also the one rule for which registered project has the Claude Project's name, and the name a new one gets.
 // Pure and browser-safe.
-import { PROJECT_INSTRUCTIONS_MAX } from './project-instructions.ts';
-import { fileNameProblem, PROJECT_FILE_MAX, PROJECT_FILE_NAME_MAX, PROJECT_FILES_MAX, uniqueFileName } from './project-files.ts';
-import { formatSize } from './attachments.ts';
+import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
+import { fileNameProblem, PROJECT_FILE_MAX, PROJECT_FILE_NAME_MAX, PROJECT_FILES_MAX, uniqueFileName } from '@kestrel/agent-contract/shared/project-files';
+import { formatSize } from '@kestrel/agent-contract/shared/attachments';
 
 /** The file the Claude Project's instructions become when they do not fit beside the project's own. */
 export const INSTRUCTIONS_FILE = 'Claude Project instructions.md';

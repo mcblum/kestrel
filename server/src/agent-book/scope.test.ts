@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountAgent } from '../shared/account-agents.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { NOBODY } from '../shared/who-does-what.ts';
+import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
 import { destinationRole, rolesOnPresets, scopeName, sessionAgents } from './scope.ts';
 
 const agent = (id: string, role: string, scope: string): AccountAgent => ({

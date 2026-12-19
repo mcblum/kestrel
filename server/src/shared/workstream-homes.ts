@@ -11,9 +11,9 @@
 //     WORKSTREAMS. Unpinning it puts it back there. A session pinned before it became a lead converts by itself.
 //   - A session that is pinned itself and is a member of a pinned workstream is drawn once, inside that workstream's
 //     row: no PINNED row of its own and, being pinned, not in its project either.
-import type { Workstream } from '../model.ts';
-import type { PinRef } from './pins.ts';
-import { isComplete, leadOf } from './workstreams.ts';
+import type { Workstream } from '@kestrel/agent-contract/model';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
+import { isComplete, leadOf } from '@kestrel/agent-contract/shared/workstreams';
 
 type Listed = Pick<Workstream, 'id' | 'sessionIds' | 'status'>;
 

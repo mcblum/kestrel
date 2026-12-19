@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpFromLine, History, Laptop, PanelsTopLeft, SquareTerminal, Terminal } from 'lucide-react';
 import type { CliRow, UpdatedProvider } from '@kestrel/server/cli-updates';
-import { PLATFORM_NAME, platformOf } from '@kestrel/server/platform';
+import { PLATFORM_NAME, platformOf } from '@kestrel/agent-contract/shared/platform';
 import { awaitingRelaunch, cliAction, cliNames as names, useCliUpdates } from '../cliUpdates.ts';
 import { useUpdateState } from '../components/UpdateNotice.tsx';
 import { openView } from '../route.ts';

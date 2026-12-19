@@ -2,9 +2,9 @@
 // Linear who that is before it keeps anything, then keeps it in the credential store (credentials.ts),
 // beside Jira's. Only the user connects or disconnects: no Kestrel tool can. What Settings is told
 // never includes the key. OAuth is for later; nothing is registered with Linear.
-import type { ConnectStorage } from '../shared/connect.ts';
-import { reasonOf } from '../shared/sourced.ts';
-import { Refused } from '../refused.ts';
+import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { CredentialStore } from './credentials.ts';
 import type { TicketSource } from './source.ts';
 import { linearClient, linearTicketSource, linearWhoAmI, type LinearFetch } from './sources/linear.ts';

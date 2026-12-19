@@ -3,13 +3,13 @@
 // through an injected check, glab.ts); self-hosted GitLab servers rarely say "gitlab" in their name,
 // so the host's name is never the test. Otherwise the reason says what to do, instead of looking
 // like "no pull requests".
-import type { PullRequestLookup } from '../shared/details.ts';
-import { isGithubHost, type HostKind } from '../shared/host-terms.ts';
-import { ready, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { isGithubHost, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { GlabSignIn, GlabSignInCheck } from './glab.ts';
 import type { PullRequestProvider } from './types.ts';
 
-export { canonicalHost, isGithubHost } from '../shared/host-terms.ts';
+export { canonicalHost, isGithubHost } from '@kestrel/agent-contract/shared/host-terms';
 
 /** The host of a remote URL (https, ssh:// or scp-like git@host:path), or null for a local path. Pure. */
 export function remoteHost(url: string): string | null {

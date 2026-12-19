@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { COMMAND_INPUT_ENV as env, type CommandInput } from '../shared/workflow-command-input.ts';
-import type { Run } from '../shared/workflow-run.ts';
+import { COMMAND_INPUT_ENV as env, type CommandInput } from '@kestrel/agent-contract/shared/workflow-command-input';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 export function commandScratch(dataDir: string): string {
   const scope = createHash('sha256').update(resolve(dataDir)).digest('hex');

@@ -4,8 +4,8 @@
 // and Cancel design review withdraws it so it holds nothing back. What each answer
 // does is the design reviews' (design-reviews.ts): this kind only checks and words it. A phone answers through
 // `suggestion.answer`, the note as its `text`.
-import { allApproved, decideScreen, DESIGN_ANSWER, DESIGN_KIND, designAnswerRefusal, designButtons, designShows, drawingsOfPayload, passOfPayload, readDecisions, readScreenDecision, draftOfPayload, sanitizeDesignResult, screenDecisionRefusal, sendBackText, showingText, spendText, type DesignResult } from '../shared/design-review.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import { allApproved, decideScreen, DESIGN_ANSWER, DESIGN_KIND, designAnswerRefusal, designButtons, designShows, drawingsOfPayload, passOfPayload, readDecisions, readScreenDecision, draftOfPayload, sanitizeDesignResult, screenDecisionRefusal, sendBackText, showingText, spendText, type DesignResult } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export interface DesignKindDeps {

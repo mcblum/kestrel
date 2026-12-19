@@ -1,18 +1,18 @@
 // Requests from a run to another factory (factories/requests.ts): which computer takes one, its refusals, and the
 // outcome coming back once, to a run here or a sender on another computer. Every store is in memory.
 import { describe, expect, it } from 'vitest';
-import { NO_FIELDS, type Fields } from '../shared/arrangement.ts';
-import { bookWithNewFactory } from '../shared/account-factories.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { parseWorkflow } from '../shared/workflow.ts';
-import { newRun, workflowStep, type Run, type RunEvent } from '../shared/workflow-run.ts';
-import { arrivalId, type ArrivalRecord } from '../shared/arrivals.ts';
-import { CHAIN_DEPTH_MAX } from '../shared/workflow-chain.ts';
-import type { FactoryRequestArgs } from '../shared/connect-ops.ts';
-import { Refused } from '../refused.ts';
-import { ARCHIVED_SESSION_REFUSAL, carriedOf, factoryRequestReply, RESEND_WINDOW_MS, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, OPEN_REQUESTS_PER_SESSION, OWN_FACTORY_REFUSAL, ownProjectFactoryRefusal, purposeRefusal, REQUESTS_PER_RUN, REQUESTS_PER_SESSION, noComputerRefusal, SESSION_REQUEST_WAIT_MS, sessionOriginRun, sessionSentKey, type CarriedOutcome } from '../shared/factory-requests.ts';
+import { NO_FIELDS, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { bookWithNewFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { arrivalId, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
+import type { FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { ARCHIVED_SESSION_REFUSAL, carriedOf, factoryRequestReply, RESEND_WINDOW_MS, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, OPEN_REQUESTS_PER_SESSION, OWN_FACTORY_REFUSAL, ownProjectFactoryRefusal, purposeRefusal, REQUESTS_PER_RUN, REQUESTS_PER_SESSION, noComputerRefusal, SESSION_REQUEST_WAIT_MS, sessionOriginRun, sessionSentKey, type CarriedOutcome } from '@kestrel/agent-contract/shared/factory-requests';
 import { FactoryRequests, sentOf, type FactoryRequestsDeps, type RequestingSession } from './requests.ts';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 
 const CONFIG = 'example.com/ops/config';
 const APP = 'example.com/team/app';

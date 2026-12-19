@@ -6,7 +6,7 @@
 // rail: one stage per table row, its across position scaled to the rail's width. The same definition always gives the
 // same picture. Pure and browser-safe; the page and the proposal card both draw from it.
 import dagre from '@dagrejs/dagre';
-import { END, stageKind, type Workflow, type StageKind } from './workflow.ts';
+import { END, stageKind, type Workflow, type StageKind } from '@kestrel/agent-contract/shared/workflow';
 
 /** dagre's settings, as Design drew with them: top to bottom, the stops 14 wide, 40 between ranks, 14 across. */
 const STOP = 14;

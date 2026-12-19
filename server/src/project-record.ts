@@ -1,7 +1,7 @@
 // A project as stored, from what a caller hands the workspace: its directories, or (older callers,
 // the sample data) one `path`, which becomes a single directory under the project's own id.
 import { randomUUID } from 'node:crypto';
-import type { Project, ProjectFolder } from './model.ts';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
 
 export interface NewProject {
   id?: string;

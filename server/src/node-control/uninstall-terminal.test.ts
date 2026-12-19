@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { NodeCommand, NodeReply } from '../shared/node-commands.ts';
-import { nodeInstallPaths, type ServiceState } from '../shared/node-service.ts';
-import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '../shared/node-git.ts';
+import type { NodeCommand, NodeReply } from '@kestrel/agent-contract/shared/node-commands';
+import { nodeInstallPaths, type ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '@kestrel/agent-contract/shared/node-git';
 import { agentSignIns, isKestrelLink, isSymlink, nodeGitKey, NOT_RUNNING, removePath, sshPublicKeys, toolSignIns, uninstallFromTerminal, type UninstallDeps } from './uninstall-terminal.ts';
 
 let home: string;

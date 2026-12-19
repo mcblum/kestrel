@@ -1,9 +1,9 @@
 // What quitting would stop: a turn under way. The shell's quit check asks the server this, and nothing else.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { restartWhenIdle, quitCheck, runsHere, workingHere, type Conversation } from './quit-check.ts';
 import type { WaitingStep } from './waiting-steps.ts';
-import { turnUnderWay } from './turns.ts';
+import { turnUnderWay } from '@kestrel/agent-contract/shared/turns';
 
 const s = (id: string, state: 'running' | 'attention' | 'done' | 'interrupted', note = '', title = `Session ${id}`) => ({ id, title, state, note });
 const asked: ChatMessage = { author: 'you', time: '', text: 'go', sentAt: 1 };

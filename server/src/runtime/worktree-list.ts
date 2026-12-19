@@ -2,8 +2,8 @@
 // it is suggested for cleanup (worktree-cleanup.ts), gathered at most once a minute (it measures
 // folders), and removing several in one go (shared/stale-worktrees.ts). Moved out of runtime.ts as it
 // was (0.0.18); the runtime keeps the methods callers use and hands them here.
-import type { Session, WorkspaceState } from '../model.ts';
-import { chosenToRemove, rowsToRemove, type BulkRemoval } from '../shared/stale-worktrees.ts';
+import type { Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import { chosenToRemove, rowsToRemove, type BulkRemoval } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { folderBytes, worktreeList, type WorktreeList } from '../worktree-cleanup.ts';
 import { deleteBranchIfMerged, previewDiscard } from '../worktree-landing.ts';
 import { unpushedCommits } from '../cleanup/on-merge.ts';

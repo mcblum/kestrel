@@ -6,7 +6,7 @@
 // storage list, the one-writer rule, filing) still reads the session's own fields.
 // Pure and browser-safe: whether the folder is still on disk is checked by the server
 // (working-tree-disk.ts).
-import type { Session } from '../model.ts';
+import type { Session } from '@kestrel/agent-contract/model';
 
 export type TreeSession = Pick<Session, 'id' | 'title' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'hostId' | 'runsOn'>;
 

@@ -8,7 +8,7 @@
 // A store from before it (either shape) gets the first folder as its default. Whenever folders
 // change, a default that is unset or gone falls back to the first.
 import type { DatabaseSync } from 'node:sqlite';
-import type { ProjectFolder } from '../model.ts';
+import type { ProjectFolder } from '@kestrel/agent-contract/model';
 
 export const FOLDERS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS project_folders (

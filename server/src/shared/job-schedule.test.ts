@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { catchUpWindow, dueOccurrence, nextOccurrence, occurrencesOf, scheduleProblem, scheduleWords, upcoming } from './job-schedule.ts';
+import { catchUpWindow, dueOccurrence, nextOccurrence, occurrencesOf, scheduleProblem, scheduleWords, upcoming } from '@kestrel/agent-contract/shared/job-schedule';
 
 const base = { from: '2026-01-06T02:00', zone: 'UTC' };
 const start = Date.parse('2026-01-06T02:00Z');

@@ -18,8 +18,8 @@
 //
 // So a Restore of the top from another device, before its computer acted on it, draws the sessions its archive took along
 // restored with it, while one archived on its own earlier (its own field archived) stays archived.
-import type { Link } from '../model.ts';
-import type { FieldValue, Fields, Stamped } from './arrangement.ts';
+import type { Link } from '@kestrel/agent-contract/model';
+import type { FieldValue, Fields, Stamped } from '@kestrel/agent-contract/shared/arrangement';
 import { asSetBack } from './arrangement-setback.ts';
 
 /** The field a session's archive is. */

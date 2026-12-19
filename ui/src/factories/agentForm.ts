@@ -1,7 +1,7 @@
 // An agent's definition as its page edits it: what the fields hold while the user types, and the definition saved from
 // them. The MCP servers are typed as one line of names; everything else is the definition's own value.
-import { notesPathProblem } from '@kestrel/server/agent-notes';
-import type { AccountAgent, AgentDefinition, AgentDraft, AgentRun, AgentRunner } from '@kestrel/server/account-agents';
+import { notesPathProblem } from '@kestrel/agent-contract/shared/agent-notes';
+import type { AccountAgent, AgentDefinition, AgentDraft, AgentRun, AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
 
 export interface AgentForm {
   name: string;

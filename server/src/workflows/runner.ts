@@ -1,6 +1,6 @@
-import type { RunNote } from '../shared/notes.ts';
-import { endedFailed, quietFinish } from '../shared/workflow-run.ts';
-import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '../shared/factory-card-view.ts';
+import type { RunNote } from '@kestrel/agent-contract/shared/notes';
+import { endedFailed, failedFinish, quietFinish } from '@kestrel/agent-contract/shared/workflow-run';
+import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/shared/factory-card-view';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
 // for a run never interleave and a test waits it out with `quiesce()`. Only this computer's own runs are
@@ -31,28 +31,28 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearCommandScratch, writeCommandFiles } from './command-files.ts';
-import { commandInputOf } from '../shared/workflow-command-input.ts';
-import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '../shared/command-artifacts.ts';
-import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
-import { redactSecrets } from '../shared/command-secrets.ts';
+import { commandInputOf } from '@kestrel/agent-contract/shared/workflow-command-input';
+import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '@kestrel/agent-contract/shared/command-artifacts';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
+import { redactSecrets } from '@kestrel/agent-contract/shared/command-secrets';
 import { unsupportedAction } from '../shared/request-actions.ts';
-import { FACTORIES_OFF } from '../shared/factories-switch.ts';
-import { Refused } from '../refused.ts';
+import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
-import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '../shared/workflow-run.ts';
-import { exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '../shared/workflow.ts';
-import { stageNotRunningRefusal } from '../shared/factory-requests.ts';
+import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
+import { stageNotRunningRefusal } from '@kestrel/agent-contract/shared/factory-requests';
 import type { FactoryRequests } from '../factories/requests.ts';
-import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '../shared/workflow-chain.ts';
+import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/shared/workflow-chain';
 import { ChainActions } from './chain.ts';
-import { isSuperseded, openWays } from '../shared/workflow-run.ts';
-import { checkAnswers, type Answers } from '../shared/workflow-fields.ts';
+import { isSuperseded, openWays } from '@kestrel/agent-contract/shared/workflow-run';
+import { checkAnswers, type Answers } from '@kestrel/agent-contract/shared/workflow-fields';
 import { LOCAL_RUN_MACHINE, runIsMine } from '../shared/account-runs.ts';
-import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '../shared/workflow-input.ts';
+import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 import type { WorkflowsService } from './service.ts';
-import { PR_WORKFLOW_ID } from '../shared/pr-workflow-definition.ts';
-import type { DesignShot } from '../shared/design-review.ts';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import type { DesignShot } from '@kestrel/agent-contract/shared/design-review';
 import { hasStepCards } from './step-actions.ts';
 
 function arrivalOf(input: RunInput) {
@@ -111,6 +111,10 @@ export interface WorkflowHost {
   working(sessionId: string): boolean;
   /** Prepare the run's lead before publishing a stage that needs its workspace. */
   prepareLead?(run: Run): Promise<string>;
+  /** Only the sessions created for this run. */
+  archiveRunSessions?(run: Run): Promise<void>;
+  /** Release an idle, automatically prepared checkout once its last run ends. */
+  finishScheduledWorkspace?(lead: string, runs: Run[]): Promise<void>;
   /** Where a command stage runs, or null when the lead has no working folder. */
   folderOf(leadId: string): Promise<string | null>;
   commandScratch?: string;
@@ -574,11 +578,35 @@ export class WorkflowRunner {
     if (found) await this.send(found.run.id, event(found.run));
   }
 
+  private async finishWorkspaces(runs: Run[], only?: string): Promise<void> {
+    if (!this.host.finishScheduledWorkspace) return;
+    const groups = new Map<string, Run[]>();
+    for (const run of runs) {
+      if (!run.lead || (only && run.lead !== only)) continue;
+      const group = groups.get(run.lead);
+      if (group) group.push(run);
+      else groups.set(run.lead, [run]);
+    }
+    const me = this.host.machine();
+    for (const [lead, sharing] of groups) {
+      // Stopped runs can still be retried. A child may also keep working after its parent ends.
+      if (sharing.some(r => r.state !== 'ended' || r.input.kind !== 'schedule' || !runIsMine(r, me))) continue;
+      try {
+        await this.host.finishScheduledWorkspace(lead, sharing);
+      } catch (error) {
+        console.error('[kestrel] could not release a scheduled workspace', lead, messageOf(error));
+      }
+    }
+  }
+
   /** After a restart: this computer's running runs picked up where they were. */
   async boot(): Promise<void> {
     await this.prepareCommandScratch();
     const me = this.host.machine();
-    for (const run of await this.service.runs.list()) {
+    const runs = await this.service.runs.list();
+    // Recover workspaces left between persisting the end and deleting the lead, including older versions.
+    await this.finishWorkspaces(runs);
+    for (const run of runs) {
       if (!runIsMine(run, me) || (run.state !== 'running' && run.state !== 'waiting' && run.state !== 'paused')) continue;
       for (const rec of Object.values(run.stages)) if (rec.session) this.stageSessions.add(rec.session);
       await this.deliverRunNotes(run);
@@ -768,6 +796,10 @@ export class WorkflowRunner {
         // A run that waits on this one (a workflow stage) looks again.
         this.nudgeActions();
         await this.host.closeGates(run, act.reason).catch(() => undefined);
+        if (run.def.archiveOnSuccess && !failedFinish(run)) {
+          await this.host.archiveRunSessions?.(run).catch(error => console.error('[kestrel] could not archive workflow stages', run.id, messageOf(error)));
+        }
+        if (run.input.kind === 'schedule' && run.lead) await this.finishWorkspaces(await this.service.runs.list(), run.lead);
         if (run.quiet || quietFinish(run)) return;
         await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch(() => undefined);
         return;

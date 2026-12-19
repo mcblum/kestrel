@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { awayIdOfFolder, awayIdOfRepo } from '../../shared/account-projects.ts';
+import { awayIdOfFolder, awayIdOfRepo } from '@kestrel/agent-contract/shared/account-projects';
 import { fileShareStore } from '../../kestrel-vault/store.ts';
 import { memorySecrets } from '../../mcp-servers/secrets.ts';
 import { McpServerStore, MCP_SERVERS_KEY } from '../../mcp-servers/store.ts';
 import { until } from '../../test-agent.ts';
 import { createProject } from '../../project-store.ts';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
 import { sealJson } from './vault.ts';
 

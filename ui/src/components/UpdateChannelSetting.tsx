@@ -4,8 +4,8 @@
 // once, in the store's `updateChannel` slice, filled from the shell at load and replaced by what
 // the shell answers when the switch is changed. In a plain browser there is no shell: only the
 // section's absence says so.
-import { asDesktopUpdateSettings, FOLLOW_LABEL, THIS_COMPUTER_SETTINGS, UPDATE_SETTING } from '@kestrel/server/computer-settings';
-import { ready, unavailable } from '@kestrel/server/sourced';
+import { asDesktopUpdateSettings, FOLLOW_LABEL, THIS_COMPUTER_SETTINGS, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
+import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { actions, call, setApp, useApp, type UpdateChannel } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

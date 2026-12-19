@@ -4,7 +4,7 @@
 // the plan changed since the user last looked (`scopeChangedUnseen`, on the account's seen record). Its tooltip and
 // spoken name say which (`scopeButtonLabel`).
 import { ClipboardList } from 'lucide-react';
-import { scopeButtonLabel, scopeChangedUnseen, scopeWaitsOnYou } from '@kestrel/server/scope-of-work';
+import { scopeButtonLabel, scopeChangedUnseen, scopeWaitsOnYou } from '@kestrel/agent-contract/shared/scope-of-work';
 import { toggleScopeColumn, useScopeChange, useScopeColumnShown } from './ScopeColumn.tsx';
 import { scopeHasRows, useScopeView } from './ScopeOfWork.tsx';
 

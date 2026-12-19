@@ -2,7 +2,7 @@
 // Undo the restore route and never announced itself, and a refusal puts the list back.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ProjectFile, ProjectFilesView } from '@kestrel/server/project-files';
+import type { ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
 import { removedText, removeWithUndo, withoutFile, type RemoveSteps } from '../src/projectFilesPlan.ts';
 
 const file = (id: string, size: number): ProjectFile => ({ id, name: `${id}.md`, size, mediaType: 'text/markdown', addedAt: 1, sha256: 'a'.repeat(64) });

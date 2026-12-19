@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createKestrelServer, type KestrelServer } from '../http.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { ATTACHMENT_MAX_FILE_BYTES } from '../shared/attachments.ts';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 

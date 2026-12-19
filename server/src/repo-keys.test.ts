@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Project } from './model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { RepoKeys } from './repo-keys.ts';
 
 const project = (...paths: string[]): Project => ({ id: 'p1', name: 'Core', defaultFolderId: null, folders: paths.map((path, i) => ({ id: `f${i}`, path, isGit: true })) }) as unknown as Project;

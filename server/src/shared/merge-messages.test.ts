@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { mergeMessages } from './merge-messages.ts';
 
 const message = (text: string, id?: string): ChatMessage => ({ text, id, author: 'agent', time: '' });

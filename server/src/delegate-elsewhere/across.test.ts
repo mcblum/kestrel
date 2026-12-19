@@ -4,7 +4,7 @@
 // turn ends, its branch is pushed and its report crosses back and reaches the caller as a local child's would. Every
 // refusal is said in words an agent can act on, and nothing runs on the laptop instead. Each desk runs one session in a
 // test here, so its fake agent's turns are that session's.
-import { bookWithRole } from '../shared/account-agents.ts';
+import { bookWithRole } from '@kestrel/agent-contract/shared/account-agents';
 import { FollowupsService } from '../followups/service.ts';
 import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
 import { execFileSync } from 'node:child_process';
@@ -17,17 +17,17 @@ import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
-import type { ToolResult } from '../agents/types.ts';
-import { NOBODY, type WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { ToolResult } from '@kestrel/agent-contract';
+import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
 import { archivedField } from '../shared/account-archive.ts';
 import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
-import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
-import { suggestionsIn } from '../shared/suggestions.ts';
-import { designerText, REDRAW_TEXT } from '../shared/design-work.ts';
-import { partElsewhereReportLine } from '../shared/own-worktree.ts';
-import { scopeText, scopeView } from '../shared/scope-of-work.ts';
-import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '../shared/user-said.ts';
+import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '@kestrel/agent-host/shared/session-archive';
+import { suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
+import { designerText, REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
+import { partElsewhereReportLine } from '@kestrel/agent-contract/shared/own-worktree';
+import { scopeText, scopeView } from '@kestrel/agent-contract/shared/scope-of-work';
+import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '@kestrel/agent-contract/shared/user-said';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -882,6 +882,27 @@ describe('rename_session, restore_session, compact_session, session_commands and
       await passes();
       return !(await archivedThere());
     }, 'restored there');
+  });
+
+  it('uses one archive approval for local and account sessions together', async () => {
+    const w = await world();
+    const s = await split(w);
+    w.mini.fake.hold = false;
+    w.mini.fake.turns[0]!.done();
+    await quiet(async () => (await childThere(w.mini, s.away))?.state === 'done', 'finished on the other computer');
+    const caller = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'Collect checks' });
+    await w.laptop.settle();
+    const local = (await w.laptop.workspace.state()).links.find(l => l.parentId === s.lead.id && l.kind === 'delegate')!.childId;
+    const reply = w.laptop.runtime.delegation.hostFor(caller.id).archiveSession({ sessions: [local, s.away] });
+    const pending = () => conversation(w.laptop, caller.id).flatMap(m => m.input && !m.input.resolved ? [m.input] : []);
+    await until(() => pending().length > 0, 'one archive card');
+    expect(pending()).toMatchObject([{ title: 'Archive 2 sessions?', detail: expect.stringContaining('Mac mini') }]);
+    expect(pending()[0]!.detail).toContain('Docs page');
+    await w.laptop.runtime.answer(caller.id, pending()[0]!.id, { optionId: 'allow' });
+    expect((await reply).isError).toBeFalsy();
+    const archived = (await w.laptop.workspace.view()).archived.sessions.map(session => session.id);
+    expect(archived).toEqual(expect.arrayContaining([local, s.away]));
+    expect(pending()).toHaveLength(0);
   });
 
   it('a session there that is not the caller\'s own is refused restore with no card; one whose archive is not the account\'s is asked of its computer, or refused', async () => {

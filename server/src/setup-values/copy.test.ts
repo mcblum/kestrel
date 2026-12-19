@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { NEVER_REMOTE } from '../shared/connect-ops.ts';
+import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import type { SetupLine, SetupList } from '../shared/setup-list.ts';
 import { copyValues, type CopyDeps } from './copy.ts';
 

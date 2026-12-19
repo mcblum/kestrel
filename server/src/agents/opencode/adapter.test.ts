@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { otherProjectHolding, otherProjectRefusal } from '../../shared/project-edits.ts';
-import { PROTECTED_REFUSAL, protectedRefusal } from '../../shared/protected-files.ts';
+import { PROTECTED_REFUSAL, protectedRefusal } from '@kestrel/agent-contract/shared/protected-files';
 import { NO_TOOLS } from '../test-support.ts';
-import { KESTREL_TOOLS, type AgentEvent, type StartOptions } from '../types.ts';
-import { STOPPED } from './asks.ts';
-import { CHANGES_NOTHING, DECLINED } from './decide.ts';
-import { IMPLEMENT_PLAN } from './handle.ts';
-import { nodeLauncher, opencodeAdapter } from './index.ts';
-import { NOT_INSTALLED, NOT_SIGNED_IN, OpencodeUnavailable, type Launch } from './process.ts';
+import { KESTREL_TOOLS, type AgentEvent, type StartOptions } from '@kestrel/agent-contract';
+import { STOPPED } from '@kestrel/provider-opencode/adapter/asks';
+import { CHANGES_NOTHING, DECLINED } from '@kestrel/provider-opencode/adapter/decide';
+import { IMPLEMENT_PLAN } from '@kestrel/provider-opencode/adapter/handle';
+import { nodeLauncher, opencodeAdapter } from '@kestrel/provider-opencode';
+import { NOT_INSTALLED, NOT_SIGNED_IN, OpencodeUnavailable, type Launch } from '@kestrel/provider-opencode/adapter/process';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-opencode-serve.mjs');
 // Every fake server a test starts is ended when that test is over. The adapter ends its servers when

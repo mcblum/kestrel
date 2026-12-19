@@ -3,8 +3,8 @@
 // unless `--yes`, and with `--all-safe` whatever the idle age. Every worktree on disk is listed with its size, why it
 // is suggested (`staleReason`) and what the pass did or would do with it; the words are made here, from the pass's
 // outcome and the Storage page's list.
-import type { NodeCleanupArgs } from '../shared/node-commands.ts';
-import { reasonText, type WorktreeRow } from '../shared/stale-worktrees.ts';
+import type { NodeCleanupArgs } from '@kestrel/agent-contract/shared/node-commands';
+import { reasonText, type WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
 import type { AutoCleanup, CleanupOutcome } from './auto.ts';
 
 type Row = Pick<WorktreeRow, 'sessionId' | 'title' | 'bytes' | 'reason' | 'lastActivityAt'>;

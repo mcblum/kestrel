@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { autoRemovalOf, bulkLoss, chosenToRemove, worktreeStateText, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, summarize, type AutoFacts, type WorktreeRow } from './stale-worktrees.ts';
+import { autoRemovalOf, bulkLoss, chosenToRemove, worktreeStateText, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, summarize, type AutoFacts, type WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
 
 const STALE_AFTER_DAYS = 14;
 

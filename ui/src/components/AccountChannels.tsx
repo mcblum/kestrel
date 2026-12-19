@@ -7,11 +7,11 @@
 // that uses it, and is never held in the store.
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, Pencil, Plus, Send } from 'lucide-react';
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import {
   CHANNEL_KIND_LABEL, CHANNEL_KINDS, channelFieldsProblem, KESTREL_CHANNEL, KESTREL_CHANNEL_KIND, MAIL_DEFAULT_PORT, MAIL_SECURITY,
   MAIL_SECURITY_LABEL, statusText, type ChannelKind, type ChannelRow, type ChannelsView, type ChannelTestResult, type MailSecurity, type NotifyChannel,
-} from '@kestrel/server/notify-channels';
+} from '@kestrel/agent-contract/shared/notify-channels';
 import { useResource } from '../data/resources.ts';
 import { act, call, putResource, useApp } from '../store.ts';
 import { openView } from '../route.ts';

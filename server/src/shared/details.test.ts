@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addTurnCost, baseParts, costText, isGitStatus, isPullRequest, middleSplit, middleTruncate, readUsage, syncState, syncText } from './details.ts';
-import { asSourced, LOADING, ready, reasonOf, unavailable } from './sourced.ts';
+import { addTurnCost, baseParts, costText, isGitStatus, isPullRequest, middleSplit, middleTruncate, readUsage, syncState, syncText } from '@kestrel/agent-contract/shared/details';
+import { asSourced, LOADING, ready, reasonOf, unavailable } from '@kestrel/agent-contract/shared/sourced';
 
 describe('usage accumulation', () => {
   it('adds each reported turn cost and counts the turns, without changing the value it was given', () => {

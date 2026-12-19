@@ -2,10 +2,10 @@
 // then its git state in short lines (its changes, which open the Changes pane; how it stands
 // against its base, the base itself on its own quiet line), separate from the PR tab. A session with
 // no project, no folder yet, or a plain folder says so in one line.
-import { baseParts, syncState, syncText, type GitStatus } from '@kestrel/server/details';
-import type { ChangedFile, Project, ProjectFolder, SessionView } from '@kestrel/server/model';
-import { repositoryLabel } from '@kestrel/server/project-folders';
-import type { Sourced } from '@kestrel/server/sourced';
+import { baseParts, syncState, syncText, type GitStatus } from '@kestrel/agent-contract/shared/details';
+import type { ChangedFile, Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/model';
+import { repositoryLabel } from '@kestrel/agent-contract/shared/project-folders';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { AddFolderLink } from '../AddFolderLink.tsx';
 import { CopyButton } from '../CopyButton.tsx';
 import { useRepository } from './sources.ts';

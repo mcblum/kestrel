@@ -5,7 +5,7 @@
 import { memo } from 'react';
 import { Archive } from 'lucide-react';
 import { compactedLine, OPEN_SUMMARY, SUMMARY_CUT } from '@kestrel/server/imported-sessions';
-import { AGENT_LABEL, type CompactedCard as Card } from '@kestrel/server/model';
+import { AGENT_LABEL, type CompactedCard as Card } from '@kestrel/agent-contract/model';
 import { fileOpener } from '../sessionView.ts';
 import { HeldElsewhere, useFilesElsewhere } from './HeldElsewhere.tsx';
 import { SummaryCard } from './InlineCard.tsx';

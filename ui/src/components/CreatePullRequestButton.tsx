@@ -8,10 +8,10 @@
 // (useWorktreeMenu). There is no button for it alone (Matt, 2026-11-18): a worktree is left where it is.
 import { useRef } from 'react';
 import { ChevronDown, GitPullRequestCreate } from 'lucide-react';
-import type { MenuItem } from '@kestrel/server/menu';
-import type { GitStatus } from '@kestrel/server/details';
-import type { HostTerms } from '@kestrel/server/host-terms';
-import type { Sourced } from '@kestrel/server/sourced';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { GitStatus } from '@kestrel/agent-contract/shared/details';
+import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { COMMIT_AND_CREATE_ID, createPullRequestMenu, uncommittedCount } from '@kestrel/server/commit-request';
 import { newPullRequestModeOf } from '@kestrel/server/session-documents';
 import { contextMenu } from '../menuState.ts';

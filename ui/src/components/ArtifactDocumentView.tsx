@@ -12,9 +12,9 @@
 // artifact (artifacts/tabChoice.ts).
 import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, Download, Ellipsis } from 'lucide-react';
-import { artifactSize, isArtifactView, kindLabel, type ArtifactKind, type ArtifactView } from '@kestrel/server/artifacts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
-import { agoText } from '@kestrel/server/when';
+import { artifactSize, isArtifactView, kindLabel, type ArtifactKind, type ArtifactView } from '@kestrel/agent-contract/shared/artifacts';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { agoText } from '@kestrel/agent-contract/shared/when';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { useResource } from '../data/resources.ts';
 import { opener, openSession, openView, showLocal } from '../route.ts';

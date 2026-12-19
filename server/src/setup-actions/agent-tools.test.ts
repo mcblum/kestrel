@@ -1,11 +1,11 @@
 // The agent's Set up this computer tools (onboarding.md 18.14): who may run, Bypass, each refusal, the
 // card (Run and Deny only), and that a yes runs the page's own Run, once, and a no runs nothing.
 import { describe, expect, it } from 'vitest';
-import type { InputRequest } from '../agents/types.ts';
-import type { Session } from '../model.ts';
-import type { PermissionLevel } from '../shared/permissions.ts';
+import type { InputRequest } from '@kestrel/agent-contract';
+import type { Session } from '@kestrel/agent-contract/model';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import { setupListOf } from '../shared/setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '../shared/setup-record.ts';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { setupToolsFor } from './agent-tools.ts';
 import type { RunOptions } from './io.ts';
 import { SetupSteps, type Execute } from './steps.ts';

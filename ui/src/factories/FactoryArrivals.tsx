@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { ArrowRight, Inbox } from 'lucide-react';
 import { InboxSearch } from '../components/InboxList.tsx';
 import type { FactorySummary } from '@kestrel/server/factories';
-import type { ArrivalSummary } from '@kestrel/server/arrivals';
+import type { ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
 import type { AgentScope } from '@kestrel/server/agent-book-routes';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { useApp } from '../store.ts';
@@ -15,7 +15,7 @@ import { useScopes } from './agentsData.ts';
 import { answerArrival, projectNameOf, useFactoryWhole, useOlderArrivals, usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
 import { ProjectByKey, StateWords } from './Marks.tsx';
-import { ago, arrivalShown, arrivalStatus, decisionLine, mergedArrivals, NO_ARRIVAL_FILTER, SOURCE_WORDS, sourceLine, type ArrivalFilter, type ArrivalStatus } from './floorModel.ts';
+import { ago, arrivalTitle, arrivalShown, arrivalStatus, decisionLine, mergedArrivals, NO_ARRIVAL_FILTER, SOURCE_WORDS, sourceLine, type ArrivalFilter, type ArrivalStatus } from './floorModel.ts';
 import { Choices, useChoices } from './RouteForm.tsx';
 import { useRemembered } from './remembered.ts';
 import { useMinuteNow as useNow } from '../useNow.ts';
@@ -64,7 +64,7 @@ export function ArrivalsList({ f }: { f: FactorySummary }) {
     {shown.length > 0 && <Listing>
       <thead><tr><th>What arrived</th><th>Foreman decision</th><th>Received</th></tr></thead>
       <tbody>{shown.map((a) => <tr key={a.id}>
-        <td><To view={{ kind: 'factories', factory: f.id, section: 'arrival', item: a.id }}><b>{a.firstLine}</b><small>{sourceLine(a)}</small></To></td>
+        <td><To view={{ kind: 'factories', factory: f.id, section: 'arrival', item: a.id }}><b>{arrivalTitle(a)}</b><small>{sourceLine(a)}</small></To></td>
         <td><StateWords status={arrivalStatus(a.decision)} /><small>{decisionLine(a, name)}</small></td>
         <td>{ago(a.at, now)}</td>
       </tr>)}</tbody>

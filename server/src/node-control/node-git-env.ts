@@ -4,8 +4,8 @@
 // each agent's adapter) sees the change. Nothing is written into the user's git configuration.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import { identityIncludes, isKestrelGitEnvKey, kestrelGitEnv, nodeGitPaths, parseNodeGitSettings, withKestrelGitEnv, type NodeGitPaths, type NodeGitSettings } from '../shared/node-git.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { identityIncludes, isKestrelGitEnvKey, kestrelGitEnv, nodeGitPaths, parseNodeGitSettings, withKestrelGitEnv, type NodeGitPaths, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
 
 type Env = Record<string, string | undefined>;
 

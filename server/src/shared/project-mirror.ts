@@ -2,10 +2,10 @@
 // clones and in what order, when a mirrored clone is fetched again, and when a clone has left the account. The
 // reconciler (project-clone/mirror.ts) derives everything from the account as the node's view has it, every
 // time, and holds no list of its own; the clone, its checks and its words are 9.1's (shared/project-clone.ts).
-import type { Project, SessionView } from '../model.ts';
+import type { Project, SessionView } from '@kestrel/agent-contract/model';
 import type { WorktreeWork } from './node-uninstall.ts';
-import { clonePlanOf, isKeptOff } from './project-clone.ts';
-import { moreRecent, recencyOf, recencyOfAll, type Recency, type Timed } from './session-order.ts';
+import { clonePlanOf, isKeptOff } from '@kestrel/agent-contract/shared/project-clone';
+import { moreRecent, recencyOf, recencyOfAll, type Recency, type Timed } from '@kestrel/agent-contract/shared/session-order';
 
 /** At most this many clones run at once. */
 export const MIRROR_CLONES_AT_ONCE = 2;

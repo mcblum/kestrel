@@ -6,11 +6,11 @@
 // answered, or sent as the next turn. One the agent took but never read before its run ended
 // (`unread`) is taken back out of the conversation and held again, so it is neither lost nor sent twice.
 import { randomUUID } from 'node:crypto';
-import type { AgentAttachment, MidTurnMessage } from '../agents/types.ts';
-import type { Attachment } from '../shared/attachments.ts';
-import type { LivePatch } from '../model.ts';
-import { holdWhy, isSlashCommand, retriesMidTurn } from '../shared/mid-turn.ts';
-import { enqueue, hasUserMessages, removeQueued, requeueFront, takeLeading, type QueuedChange, type QueuedMessage, type SessionQueue } from '../shared/queue.ts';
+import type { AgentAttachment, MidTurnMessage } from '@kestrel/agent-contract';
+import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
+import type { LivePatch } from '@kestrel/agent-contract/model';
+import { holdWhy, isSlashCommand, retriesMidTurn } from '@kestrel/agent-contract/shared/mid-turn';
+import { enqueue, hasUserMessages, removeQueued, requeueFront, takeLeading, type QueuedChange, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
 import type { TranscriptAction } from '../transcript.ts';
 import type { Live } from './record.ts';
 

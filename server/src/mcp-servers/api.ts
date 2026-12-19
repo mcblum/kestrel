@@ -9,8 +9,8 @@
 //   DELETE /api/mcp-servers/<name>        204                 (its values are deleted too)
 //   POST   /api/mcp-servers/<name>/test   200 ProbeResult     (starts or reaches it once, lists its tools)
 import { importableConfigs } from '../claude-config.ts';
-import { mcpSourceKey } from '../shared/mcp-servers.ts';
-import { Refused } from '../refused.ts';
+import { mcpSourceKey } from '@kestrel/agent-contract/shared/mcp-servers';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { importChoice, importInput } from './import.ts';
 import type { McpServerStore } from './store.ts';
 import { probeServer, type ProbeResult } from './probe.ts';

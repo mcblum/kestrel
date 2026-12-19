@@ -5,7 +5,7 @@
 // delegation limits beside it. Not Autopilot's rounds (Settings → Git → Autopilot).
 import { useState } from 'react';
 import { REVIEW_ROUNDS_LABEL, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, type ReviewRoundsView } from '@kestrel/server/review-rounds';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { useDraft } from '../unsaved.ts';

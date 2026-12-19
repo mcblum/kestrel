@@ -5,15 +5,15 @@ import { PageSection } from '../components/PageSection.tsx';
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
 import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
-import type { Followup } from '@kestrel/server/model';
+import type { Followup } from '@kestrel/agent-contract/model';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { contextMenu } from '../menuState.ts';
-import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/server/status';
+import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/agent-contract/shared/status';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 
 /** "1 of 3 complete" and its bar. */

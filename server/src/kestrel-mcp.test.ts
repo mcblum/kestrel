@@ -4,10 +4,10 @@ import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_TOOLS } from './agents/test-support.ts';
-import { KESTREL_TOOLS, type KestrelToolHost } from './agents/types.ts';
+import { KESTREL_TOOLS, type KestrelToolHost } from '@kestrel/agent-contract';
 import { mcpSessionOf, mcpUrl, READ_ONLY_OMITTED, serveSessionMcp } from './kestrel-mcp.ts';
 import { sessionToken } from './security.ts';
-import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from './shared/factories-switch.ts';
+import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from '@kestrel/agent-host/shared/factories-switch';
 
 const LAUNCH = 'launch-token-for-tests';
 const host: KestrelToolHost = { ...NO_TOOLS, listProjects: async () => [{ name: 'alpha' }] as never };

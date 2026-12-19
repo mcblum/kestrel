@@ -7,16 +7,16 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { signedInFromStatus, claudeProgram } from '../agents/claude/sign-in.ts';
-import { findCodex, realLookup as codexLookup } from '../agents/codex/binary.ts';
-import { agentsFolder, kestrelAgentDirs, nodeAgentsEnv } from '../agents/kestrel-agents.ts';
-import { hostPlatform } from '../host.ts';
-import type { Platform } from '../shared/platform.ts';
-import { findOpencode, realLookup as opencodeLookup } from '../agents/opencode/binary.ts';
-import { opencodeDatabase, opencodeLocks, startGate } from '../agents/opencode/one-at-a-time.ts';
-import type { Agent } from '../model.ts';
-import type { PinnedAgent } from '../shared/node-agent-versions.ts';
-import { codexSignedInFrom, isDataVersionFailure, lastLineOf, lastLinesOf, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_CHECK_ARGS, NODE_SIGN_IN_ARGS, NODE_SIGN_IN_STATUS_ARGS, opencodeSignedInFrom, versionFrom } from '../shared/node-agents.ts';
+import { signedInFromStatus, claudeProgram } from '@kestrel/provider-claude/adapter/sign-in';
+import { findCodex, realLookup as codexLookup } from '@kestrel/provider-codex/adapter/binary';
+import { agentsFolder, kestrelAgentDirs, nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
+import { hostPlatform } from '@kestrel/agent-host/host';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { findOpencode, realLookup as opencodeLookup } from '@kestrel/provider-opencode/adapter/binary';
+import { opencodeDatabase, opencodeLocks, startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { PinnedAgent } from '@kestrel/agent-contract/shared/node-agent-versions';
+import { codexSignedInFrom, isDataVersionFailure, lastLineOf, lastLinesOf, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_CHECK_ARGS, NODE_SIGN_IN_ARGS, NODE_SIGN_IN_STATUS_ARGS, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/shared/node-agents';
 
 type Env = Record<string, string | undefined>;
 

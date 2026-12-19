@@ -7,9 +7,9 @@ import { githubByNumber, gitlabByNumber } from '../pull-requests/by-number.ts';
 import { GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import { Refused, type Workspace } from '../workspace.ts';
-import type { SessionView } from '../model.ts';
-import type { ReviewFollowUp, ReviewMark } from '../shared/review-requests.ts';
-import { REVIEW_IS_LAST, type ReviewVerdict } from '../shared/review-reply.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
+import type { ReviewFollowUp, ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
+import { REVIEW_IS_LAST, type ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
 import { reviewStart, type GitRun } from './start.ts';
 import { REVIEW_POLL_MS } from './sync.ts';
 

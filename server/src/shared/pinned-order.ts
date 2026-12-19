@@ -6,10 +6,10 @@
 //     keep the places the user gave them, exactly as the PROJECTS list and the groups do outside
 //     PINNED, and the sessions are sorted into the places in between. (The sessions inside a
 //     pinned project or group are ordered by that list's own rule, like any other list.)
-import type { TreeNode } from '../model.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import type { PinnedRow } from './pinned-homes.ts';
-import { pinKey } from './pins.ts';
-import { keyOf, newestFirst, recencyOfAll, type Lookup, type OrderKey, type SessionOrder } from './session-order.ts';
+import { pinKey } from '@kestrel/agent-contract/shared/pins';
+import { keyOf, newestFirst, recencyOfAll, type Lookup, type OrderKey, type SessionOrder } from '@kestrel/agent-contract/shared/session-order';
 
 const walk = (nodes: readonly TreeNode[], into: string[] = []): string[] => {
   for (const n of nodes) {

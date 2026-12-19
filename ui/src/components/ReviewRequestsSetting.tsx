@@ -5,12 +5,12 @@ import { opener, openView } from '../route.ts';
 // start on its own. With a `projectId` it is the same list seen from that project's Settings tab:
 // one switch. Held once in the app store through useResource; a change writes back what the
 // server stored.
-import { DEFAULT_REVIEW_SETTINGS, isAutomatic, isChosenProject, REPLY_WARNING, REVIEW_MODE_LABEL, REVIEW_MODES, REVIEW_PLACE_LABEL, REVIEW_PLACES, withProject, type ReviewMode, type ReviewPlace, type ReviewProjects, type ReviewSettings, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, commentProblem, DEFAULT_ANNOUNCE_TEXT, DEFAULT_SIGN_OFF_TEXT, REVIEW_COMMENT_MAX } from '@kestrel/server/review-settings';
+import { DEFAULT_REVIEW_SETTINGS, isAutomatic, isChosenProject, REPLY_WARNING, REVIEW_MODE_LABEL, REVIEW_MODES, REVIEW_PLACE_LABEL, REVIEW_PLACES, withProject, type ReviewMode, type ReviewPlace, type ReviewProjects, type ReviewSettings, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, commentProblem, DEFAULT_ANNOUNCE_TEXT, DEFAULT_SIGN_OFF_TEXT, REVIEW_COMMENT_MAX } from '@kestrel/agent-contract/shared/review-settings';
 import { useEffect, useState } from 'react';
 import { useDraft } from '../unsaved.ts';
-import { PERMISSION_LEVELS, permissionHint, type PermissionLevel } from '@kestrel/server/permissions';
-import { REVIEW_PERMISSIONS } from '@kestrel/server/review-requests';
-import { AFTER_APPROVAL, AFTER_APPROVAL_LABEL, type AfterApproval } from '@kestrel/server/archive-approved';
+import { PERMISSION_LEVELS, permissionHint, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { REVIEW_PERMISSIONS } from '@kestrel/agent-contract/shared/review-requests';
+import { AFTER_APPROVAL, AFTER_APPROVAL_LABEL, type AfterApproval } from '@kestrel/agent-contract/shared/archive-approved';
 import { useResource } from '../data/resources.ts';
 import { asReviewSettings as asSettings, REVIEW_SETTINGS_PATH, saveReviewSettings as save } from '../reviewSettings.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';

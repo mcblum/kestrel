@@ -2,7 +2,7 @@
 import { ProjectMcpServers } from '../components/McpServers.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
-import type { Project } from '@kestrel/server/model';
+import type { Project } from '@kestrel/agent-contract/model';
 import type { ProjectSection } from '@kestrel/server/routes';
 import { ProjectFolders } from '../components/ProjectFolders.tsx';
 import { ProjectNameField } from '../components/ProjectNameField.tsx';

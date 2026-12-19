@@ -2,7 +2,7 @@
 // send-backs allowed, and what releases each, read from the design cards alone.
 import { describe, expect, it } from 'vitest';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns } from './design-gate.ts';
-import type { Suggestion } from './suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 
 let at = 0;
 const card = (over: Partial<Suggestion> & { designer?: string; starter?: string; payload?: Record<string, unknown> } = {}): Suggestion => {

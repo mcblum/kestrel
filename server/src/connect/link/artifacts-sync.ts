@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { Runner } from '../../background/runner.ts';
 import type { Background } from '../../background/registry.ts';
 import type { Persistence } from '../../persistence/types.ts';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { NOTHING_DROPPED, type ArtifactStore, type ArtifactsStorage, type DropAsk, type Dropped } from '../../artifacts/store.ts';
 import {
   ARTIFACT_LABELS,
@@ -34,14 +34,14 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '../../shared/artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldRecord } from './held-api.ts';
 import type { HeldObjects } from './held-objects.ts';
 import type { HeldLinks } from './held-links.ts';
 import { newLinkId, newLinkKey, sealLinkCard } from '../../artifacts/link-seal.ts';
-import { LINK_WORDS, linkAddress, linkCardOf, linkCardText, linkUntil, liveLink, type ArtifactLinkField, type ArtifactShareView, type LinkCard } from '../../shared/artifact-links.ts';
+import { LINK_WORDS, linkAddress, linkCardOf, linkCardText, linkUntil, liveLink, type ArtifactLinkField, type ArtifactShareView, type LinkCard } from '@kestrel/agent-contract/shared/artifact-links';
 import { ServiceRefusal } from './service.ts';
 
 const READ_BATCH = 100;

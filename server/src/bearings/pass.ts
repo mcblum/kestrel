@@ -2,13 +2,13 @@
 // first, one ask at a time, within the day's limit and the plan's hold-back, stopping at the first failed ask (it is
 // tried again only with the next pass). A plain async function of its dependencies, so it can move onto a shared
 // runner for background passes with a small change; it keeps no state of its own and queues nothing.
-import type { ChatMessage, Project, WorkspaceState } from '../model.ts';
+import type { ChatMessage, Project, WorkspaceState } from '@kestrel/agent-contract/model';
 import type { Persistence } from '../persistence/types.ts';
-import type { SideAsk } from '../agents/side-ask.ts';
-import { projectOfSession } from '../shared/project-groups.ts';
-import { activityAt } from '../shared/session-order.ts';
-import type { BearingsSettings } from '../shared/bearings-settings.ts';
-import type { AskSpent } from '../shared/bearings-spend.ts';
+import type { SideAsk } from '@kestrel/agent-host/agents/side-ask';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import type { BearingsSettings } from '@kestrel/agent-host/shared/bearings-settings';
+import type { AskSpent } from '@kestrel/agent-host/shared/bearings-spend';
 import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
 import { bearingsActivityAt, isWorking, owedSessions, readableSessions } from './owed.ts';
 import { recordReview } from './review.ts';

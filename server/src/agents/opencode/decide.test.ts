@@ -1,10 +1,10 @@
 // Kestrel's answer to each OpenCode permission ask, by level. Pure.
 import { describe, expect, it } from 'vitest';
-import type { PermissionLevel } from '../../shared/permissions.ts';
-import { CHANGES_NOTHING, decide, readAsk, type Ask, type DecideContext } from './decide.ts';
-import type { ToolCall } from './map.ts';
-import { opencodePolicy, sessionRules } from './policy.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inherit.ts';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { CHANGES_NOTHING, decide, readAsk, type Ask, type DecideContext } from '@kestrel/provider-opencode/adapter/decide';
+import type { ToolCall } from '@kestrel/provider-opencode/adapter/map';
+import { opencodePolicy, sessionRules } from '@kestrel/provider-opencode/adapter/policy';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
 
 const DIR = '/work/alpha';
 const ctx = (level: PermissionLevel, extra: Partial<DecideContext> = {}): DecideContext => ({ policy: opencodePolicy(level), directory: DIR, root: DIR, confined: false, readable: [], ...extra });

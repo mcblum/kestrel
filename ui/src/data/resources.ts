@@ -3,7 +3,7 @@
 // again when its `refreshKey` changes or Refresh is pressed; what is held stays on screen meanwhile,
 // and is replaced only when the answer really changed. Loading shows only the first time.
 import { useCallback, useEffect } from 'react';
-import { LOADING, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { LOADING, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { readChangeCounts } from './changeCounts.ts';
 import { latestAsker } from './latest.ts';
 import { appStore, call, putResource, RESTART_REASON, useApp } from '../store.ts';

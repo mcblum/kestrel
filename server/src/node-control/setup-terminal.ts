@@ -5,10 +5,10 @@
 // With input or output not a terminal (the install piped from curl with no terminal to open), nothing is asked or
 // run: what is left is listed with each command.
 import { spawn } from 'node:child_process';
-import { nodeAgentsEnv } from '../agents/kestrel-agents.ts';
-import { hostPlatform } from '../host.ts';
+import { nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
+import { hostPlatform } from '@kestrel/agent-host/host';
 import type { AdminRunner } from '../shared/node-configure.ts';
-import { serviceLine } from '../shared/node-host.ts';
+import { serviceLine } from '@kestrel/agent-contract/shared/node-host';
 import { missingSandboxPackages, sandboxInstallCommand } from '../shared/node-sandbox.ts';
 import { agentsFromTerminal, onPath, terminalIo } from './agents-terminal.ts';
 import { askNode, nodeAnswers, waitUntil } from './client.ts';
@@ -16,14 +16,14 @@ import { gitFromTerminal } from './git-terminal.ts';
 import { browserFromTerminal, browserInstallHere } from './browser-terminal.ts';
 import { browserLibrariesHere } from './browser-install.ts';
 import { locateNodeBrowser } from '../headless-browser/locate.ts';
-import type { BrowserLibrariesHere } from '../shared/node-browser-state.ts';
+import type { BrowserLibrariesHere } from '@kestrel/agent-contract/shared/node-browser-state';
 import { runForOutput, serviceState } from './host-facts.ts';
 import { joinFromTerminal } from './join-terminal.ts';
 import { unitAction } from './service.ts';
 import { runSetup, type AdminRun, type SetupDeps, type SetupIo } from './setup-flow.ts';
 import { computerName } from '../connect/link/start.ts';
-import { nodeCommandLine } from '../shared/node-commands.ts';
-import type { NodeStatus } from '../shared/node-status.ts';
+import { nodeCommandLine } from '@kestrel/agent-contract/shared/node-commands';
+import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
 import type { ChecklistIo } from './agents-checklist.ts';
 import { STOPPED_EXIT } from './join-client.ts';
 import { configureOutcomes, configureSteps } from './worker-onboarding/configure-frame.ts';

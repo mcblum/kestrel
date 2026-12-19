@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, GitBranch, GitMerge, LoaderCircle, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import type { PullRequest } from '@kestrel/server/details';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { call } from '../store.ts';
 
 type Offer = { pr: PullRequest; methods: { id: string; label: string }[] };

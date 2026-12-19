@@ -3,7 +3,7 @@
 // stopping at what needs the person and carrying on with the rest, and Undo.
 import { describe, expect, it } from 'vitest';
 import { setupListOf, type SetupAction } from '../shared/setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '../shared/setup-record.ts';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { SETUP_DISMISSED_KEY, SetupSteps, type Execute } from './steps.ts';
 
 const rec = (id: string, name: string, extra: Partial<SetupRecord> = {}): SetupRecord => ({ v: SETUP_RECORD_VERSION, kind: 'setup', machine: { id, name, platform: 'mac' }, readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null }, ssh: { hosts: [], keyFiles: [] }, mcp: [], files: [], tools: [], projects: [], problems: [], ...extra });

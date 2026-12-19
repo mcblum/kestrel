@@ -17,8 +17,8 @@ import { homedir } from 'node:os';
 import { execRunner, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import type { HostKind } from '../shared/host-terms.ts';
-import { commentText, DEFAULT_ANNOUNCE_TEXT } from '../shared/review-settings.ts';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { commentText, DEFAULT_ANNOUNCE_TEXT } from '@kestrel/agent-contract/shared/review-settings';
 
 /** In every comment Kestrel posts for this, unseen on the page: how another Kestrel knows it for certain. */
 export const REVIEWING_MARK = '<!-- kestrel:reviewing -->';

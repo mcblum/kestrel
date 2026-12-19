@@ -5,10 +5,10 @@
 // "always" choice. A step runs through SetupSteps.runLine, the page's own Run. No tool dismisses or
 // restores a line, and none is reached from a phone (CONNECT_OPS has none; the card refuses a phone).
 import { randomUUID } from 'node:crypto';
-import type { InputRequest, KestrelToolHost, ToolResult } from '../agents/types.ts';
-import type { Session } from '../model.ts';
-import type { PermissionLevel } from '../shared/permissions.ts';
-import type { Platform } from '../shared/platform.ts';
+import type { InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
+import type { Session } from '@kestrel/agent-contract/model';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 import { cardCommandText, setupListText, SETUP_BYPASS_REFUSAL, SETUP_ONLY_REFUSAL, SETUP_PURPOSE } from '../shared/setup-agent.ts';
 import { agentCommandPlan, runAgentCommand } from './agent-run.ts';
 import type { CommandRunner } from './io.ts';

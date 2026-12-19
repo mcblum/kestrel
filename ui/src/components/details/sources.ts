@@ -3,9 +3,9 @@
 // server's PR store, which keeps them current itself; the UI never asks for them on a timer. A sidebar
 // row's change counts (shared/row-slot.ts) are asked again slowly while the window is visible.
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { isChangeCounts, isGitStatus, isSessionUsage } from '@kestrel/server/details';
-import { LOADING, type Sourced } from '@kestrel/server/sourced';
-import type { PullRequestLookup } from '@kestrel/server/details';
+import { isChangeCounts, isGitStatus, isSessionUsage } from '@kestrel/agent-contract/shared/details';
+import { LOADING, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import { applyPullRequests, call, useApp } from '../../store.ts';
 import { SIDEBAR_CHANGES_POLL_MS } from '@kestrel/server/row-slot';
 import { useSourced } from './useSourced.ts';

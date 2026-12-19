@@ -6,12 +6,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ToolResult } from '../agents/types.ts';
+import type { ToolResult } from '@kestrel/agent-contract';
 import { memoryPersistence } from '../persistence/memory.ts';
 import type { HostCommands } from '../pull-requests/types.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { KNOWLEDGE_BODY_MAX, renderEntry, type KnowledgeView } from '../shared/knowledge.ts';
-import { openSuggestions, suggestionsIn } from '../shared/suggestions.ts';
+import { KNOWLEDGE_BODY_MAX, renderEntry, type KnowledgeView } from '@kestrel/agent-contract/shared/knowledge';
+import { openSuggestions, suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import { FakeAgents } from '../test-agent.ts';
 import { makeRepo } from '../test-repo.ts';

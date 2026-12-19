@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETUP, discoverMcpServers, enabledServers, publicInfo, sanitizeSetup } from './setup.ts';
+import { DEFAULT_SETUP, discoverMcpServers, enabledServers, publicInfo, sanitizeSetup } from '@kestrel/agent-contract/shared/setup';
 
 const userConfig = {
   mcpServers: {

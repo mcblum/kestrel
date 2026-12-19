@@ -4,12 +4,12 @@
 // names and places; values pass through `setupRecordOf` (shared/setup-record.ts), which leaves every
 // secret out before anything leaves this module's caller.
 import { delimiter, join } from 'node:path';
-import { findIn, installDirs } from '../agents/find-program.ts';
+import { findIn, installDirs } from '@kestrel/agent-host/agents/find-program';
 import type { AgentAvailability } from '../runtime/agent-info.ts';
-import { SELECTABLE_AGENTS } from '../model.ts';
-import type { Platform } from '../shared/platform.ts';
-import type { DiscoveredServer } from '../shared/setup.ts';
-import { setupRecordOf, type MachineInventory, type SetupAgent, type SetupRecord } from '../shared/setup-record.ts';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
+import { setupRecordOf, type MachineInventory, type SetupAgent, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { readAgentFiles } from './files.ts';
 import { fileRecordsOf, type SetupFileRecord } from '../shared/setup-files.ts';
 import { readGit, readSsh } from './git.ts';

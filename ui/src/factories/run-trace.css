@@ -60,6 +60,20 @@
 .floor .run-outcome strong { font-size: 14px; font-weight: 600; }
 .floor .run-outcome .run-mark { margin-top: 2px; }
 
+.floor .current-stage,
+.floor .current-stage [role="status"],
+.floor .current-stage .run-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.floor .current-stage [role="status"] { margin-right: auto; min-width: 0; }
+.floor .current-stage .run-mark { margin: 0; }
+.floor .current-stage .run-controls { margin: 0; }
+.floor .current-stage a { color: var(--s-muted); }
+.floor .current-stage a:hover { color: var(--s-ink); text-decoration: underline; }
+
 /* Run history: visits in time order, connected down the left. */
 .floor .run-trace { margin-top: 20px; }
 .floor .trace { list-style: none; margin: 0; padding: 0; }
@@ -105,8 +119,7 @@
 .floor .trace-report b { font-weight: 600; }
 .floor .trace-links { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--s-muted); font-size: 12px; }
 .floor .trace-links a { color: var(--s-ink); cursor: pointer; }
-.floor .trace-live { display: grid; gap: 8px; margin-top: 10px; }
-.floor .trace-live .note { display: flex; align-items: center; gap: 7px; margin: 0; }
+
 @container (max-width: 535px) {
   .floor .trace-summary { grid-template-columns: 18px minmax(0, 1fr) 15px; gap: 4px 12px; }
   .floor .trace-summary time { grid-column: 2; }
@@ -221,7 +234,7 @@
 .floor .wf-run { overflow-wrap: anywhere; max-width: 100%; }
 .floor .run-links { flex-wrap: wrap; }
 .floor .run-request { margin-bottom: 16px; }
-.floor .run-request strong { font-size: 12px; font-weight: 600; }
+.floor .run-request summary { cursor: pointer; font-size: 12px; font-weight: 600; }
 .floor .run-request blockquote {
   margin: 6px 0 0;
   padding: .15em 0 .15em 1em;

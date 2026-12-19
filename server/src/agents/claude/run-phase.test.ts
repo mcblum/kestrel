@@ -1,7 +1,7 @@
 // Where a Claude run stands, from scripted SDK messages: busy, quiet on background work, or over.
 import { describe, expect, it } from 'vitest';
-import { RunPhase, type PhaseChange } from './run-phase.ts';
-import type { SdkLike } from './map.ts';
+import { RunPhase, type PhaseChange } from '@kestrel/provider-claude/adapter/run-phase';
+import type { SdkLike } from '@kestrel/provider-claude/adapter/map';
 
 const stream = (event: unknown, parent: string | null = null): SdkLike => ({ type: 'stream_event', event, parent_tool_use_id: parent }) as SdkLike;
 const start = stream({ type: 'message_start', message: { id: 'm' } });

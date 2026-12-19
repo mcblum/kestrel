@@ -3,7 +3,7 @@
 //
 //   GET /api/notifications                               200 { prefs: NotifyPrefs }
 //   PUT /api/notifications  { banner, sound, events }    200 { prefs } | 400 { error }
-import { validStorageThreshold } from '../shared/stale-worktrees.ts';
+import { validStorageThreshold } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { notifyProblem, sanitizeNotify } from '../shared/notifications.ts';
 import type { NotifyPrefsStore } from './prefs.ts';
 

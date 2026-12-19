@@ -10,8 +10,8 @@
 //   - refused, or not answered after the retry: the server has taken the row back, the tab is the New session tab
 //     again with the reason on it and the text back in the box (or, if that tab was closed, the reason is said in the
 //     stack of refusals). The same start id is kept, so a second Enter cannot start a second session there.
-import { startKeyOf } from '@kestrel/server/start-computer';
-import type { Controls } from '@kestrel/server/tabs';
+import { startKeyOf } from '@kestrel/agent-contract/shared/start-computer';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 import { draftFiles } from './components/attachments/draftStore.ts';
 import { sentUntilShown } from './components/SentThere.tsx';
 import { actions, drafts, reportRefusal, setSentThere, type AttachmentRefs } from './store.ts';

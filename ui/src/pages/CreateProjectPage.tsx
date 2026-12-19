@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CreateProjectTabs, createPanelId, createTabId, type CreateWay } from './CreateProjectTabs.tsx';
 import { ProjectsFromFolder } from './ProjectsFromFolder.tsx';
-import { folderName, placeFolder } from '@kestrel/server/project-folders';
+import { folderName, placeFolder } from '@kestrel/agent-contract/shared/project-folders';
 import { AddFolderInput } from '../components/AddFolderInput.tsx';
 import { FolderList, type FolderRow } from '../components/FolderList.tsx';
 import { onOpenedFolders, takeOpenedFolders } from '../openedFolders.ts';

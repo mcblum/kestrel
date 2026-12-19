@@ -4,15 +4,15 @@
 // back and the user's own words when they said so, both taken by Kestrel as they were written, never the agent's
 // retelling; the finding or the claim, in the agent's words. In Ask first the `lesson` card asks; in Keep, and prune
 // the lesson is kept at once and the card is a line with Undo. The same for Claude, Codex and OpenCode.
-import type { ChatMessage, Session, WorkspaceState } from '../model.ts';
-import type { LessonPlaces } from '../shared/agent-brief.ts';
-import { lessonWhereText, type LessonWhere } from '../shared/account-agents.ts';
-import { Refused } from '../refused.ts';
-import { LESSON_NOTE_MAX, LESSON_SOURCES, type LessonSource } from '../shared/account-agents.ts';
-import { typedByUser } from '../shared/user-said.ts';
+import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { LessonPlaces } from '@kestrel/agent-host/shared/agent-brief';
+import { lessonWhereText, type LessonWhere } from '@kestrel/agent-contract/shared/account-agents';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { LESSON_NOTE_MAX, LESSON_SOURCES, type LessonSource } from '@kestrel/agent-contract/shared/account-agents';
+import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import { startLinkOf } from '../tree.ts';
-import type { ToolResult } from '../agents/types.ts';
+import { startLinkOf } from '@kestrel/agent-contract/tree';
+import type { ToolResult } from '@kestrel/agent-contract';
 import { LESSON_KIND } from './lesson-kind.ts';
 import type { AgentsService } from './service.ts';
 

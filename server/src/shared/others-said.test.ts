@@ -1,6 +1,6 @@
 // What other reviewers said (others-said.ts): the one rule and its words, and a pushed value checked.
 import { describe, expect, it } from 'vitest';
-import { asOthersReviews, isSatisfied, othersOnly, othersSaid, type OthersReviews } from './others-said.ts';
+import { asOthersReviews, isSatisfied, othersOnly, othersSaid, type OthersReviews } from '@kestrel/agent-contract/shared/others-said';
 
 const said = (others: Partial<OthersReviews>) => othersSaid({ others: { approvedBy: [], changesRequestedBy: [], satisfied: false, ...others } });
 

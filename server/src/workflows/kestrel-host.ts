@@ -1,33 +1,35 @@
-import { noteText } from '../shared/notes.ts';
+import { noteText } from '@kestrel/agent-contract/shared/notes';
 import { resolve } from 'node:path';
-import { hostPlatform, stageScript } from '../host.ts';
-import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
-import { resolveSecrets } from '../shared/command-secrets.ts';
+import { hostPlatform, stageScript } from '@kestrel/agent-host/host';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
+import { resolveSecrets } from '@kestrel/agent-contract/shared/command-secrets';
 // What the workflow runner asks of the rest of Kestrel (workflows/runner.ts `WorkflowHost`), carried out by the functions
 // the rest already uses: a stage's session is the delegation's `startStage`, a turn is the runtime's `reply`, a command is
 // a project script's run, a gate is a card raised on the top of the lead's tree as a design or verify card is.
 import { existsSync } from 'node:fs';
 import { MAIN_CHECKOUT } from '../shared/working-tree.ts';
 import { workingTreeIn } from '../working-tree.ts';
-import { folderOf } from '../shared/project-folders.ts';
+import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
 import { commandScratch } from './command-files.ts';
 import { runScript } from '../project-scripts/run.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SessionRuntime } from '../runtime.ts';
 import { requestCardHome } from '../shared/request-cards.ts';
 import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
 import { ticketCardStand } from './step-actions.ts';
-import { STEP_CARD_GONE } from '../shared/workflow-steps.ts';
-import { kindOf } from '../shared/roles.ts';
-import type { Run } from '../shared/workflow-run.ts';
+import { STEP_CARD_GONE } from '@kestrel/agent-contract/shared/workflow-steps';
+import { kindOf } from '@kestrel/agent-contract/shared/roles';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
 import type { Workspace } from '../workspace.ts';
 import { asGatePayload, GATE_KIND, cardAsksNow } from '../shared/workflow-gates.ts';
 import { gatePayloadOf, optionsPayloadOf } from '../shared/workflow-gates.ts';
 import { openOwnCard } from '../runtime/events.ts';
-import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, reportPayloadOf } from '../shared/factory-card-payload.ts';
+import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, reportPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
 import { stageAsk } from '../shared/stage-asks.ts';
-import { checksDesigns } from '../shared/who-does-what.ts';
-import { type VerifyResult } from '../shared/verify-report.ts';
+import { checksDesigns } from '@kestrel/agent-contract/shared/who-does-what';
+import { type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
+import { finishScheduledWorkspace } from './scheduled-workspace.ts';
 import type { WorkflowHost } from './runner.ts';
 
 export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: () => string, dataDir: string): WorkflowHost {
@@ -76,6 +78,41 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     startStage: (leadId, stage, started) => rt.delegation.startStage(leadId, stage, started),
     chained: (parent, stage, child) => rt.foreman.fromWorkflow(parent, stage, child),
     startLead: (project, stage, started) => rt.delegation.startInputLead(project, stage, started),
+    archiveRunSessions: async run => {
+      // Stage IDs come from startStage/startLead. A caller, foreman or inherited lead is never
+      // selected just for leading the run. Other delegated work stays open, even under a stage.
+      const ids = new Set<string>();
+      for (const [key, rec] of Object.entries(run.stages)) {
+        const stage = run.def.stages[key];
+        if (rec.session && rec.session !== run.input.session && stage && isSessionStage(stage)) ids.add(rec.session);
+      }
+      // A command-only arrival may have a workspace lead instead of a stage. Scheduled
+      // workspaces have their own deletion path. Never take a session supplied by the caller.
+      if (run.lead && run.input.kind !== 'session' && run.input.kind !== 'schedule' && !run.input.chain && !ids.has(run.lead)) {
+        const detail = await ws.storedDetail(run.lead);
+        if (detail?.workflowLead && !detail.agentSessionId && !detail.userSaid) ids.add(run.lead);
+      }
+      if (!ids.size) return;
+      for (const other of await ws.runs.list()) {
+        if (other.id === run.id || other.state === 'ended') continue;
+        if (other.lead) ids.delete(other.lead);
+        for (const rec of Object.values(other.stages)) if (rec.session) ids.delete(rec.session);
+      }
+      for (const id of ids) {
+        const state = await ws.state();
+        const session = state.sessions.find(s => s.id === id);
+        if (!session || session.runsOn || session.purpose || session.state !== 'done' || session.turnByUser ||
+            session.tags.length || session.request || state.pins.some(p => p.kind === 'session' && p.id === id) ||
+            rt.isRunning(id) || rt.recordOf(id)?.queue.items.length || (await ws.storedDetail(id))?.queue?.items.length) continue;
+        try {
+          const failure = await rt.archiveSession(id, false, [id], true);
+          if (failure) throw new Refused(failure.reason);
+        } catch (error) {
+          rt.notice(id, `Could not archive this workflow session. ${error instanceof Error ? error.message : String(error)}`, 'warning');
+        }
+      }
+    },
+    finishScheduledWorkspace: (lead, runs) => finishScheduledWorkspace(rt, ws, lead, runs),
     prepareLead: async (run) => {
       const state = await ws.state();
       const lead = state.sessions.find((s) => s.id === run.lead);
@@ -95,7 +132,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         prompt: `Prepare the workspace for the workflow “${run.def.name}”.`,
         title: run.def.name.slice(0, 60),
         permission: 'auto',
-        prepareOnly: true,
+        prepareOnly: run.input.kind === 'schedule' ? 'scheduled' : true,
       });
       return session.id;
     },

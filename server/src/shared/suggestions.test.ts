@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { choicesOfButton, tickedChoices, type SuggestionButton, type SuggestionToggle } from './suggestions.ts';
+import { choicesOfButton, tickedChoices, type SuggestionButton, type SuggestionToggle } from '@kestrel/agent-contract/shared/suggestions';
 
 describe('a button’s group of choices', () => {
   const choices: (SuggestionToggle & { on: boolean })[] = [

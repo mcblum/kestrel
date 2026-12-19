@@ -1,3 +1,5 @@
+// First: takes ELECTRON_RUN_AS_NODE out of the environment before anything reads it (own-node.ts).
+import './own-node.ts';
 import { storeCli } from './factories/store-cli.ts';
 import { artifactsCli } from './artifacts/cli.ts';
 // The worker node's entry point, the `kestrel` command (and `kestrel-node`, its first name; docs/designs/worker-nodes.md,
@@ -6,10 +8,10 @@ import { artifactsCli } from './artifacts/cli.ts';
 // with no argument it says a line of status and the commands; every other command is done in this terminal, asking the
 // running node over its control socket what only it can answer (node-control/terminal.ts).
 import { homedir } from 'node:os';
-import { dataDir as resolveDataDir } from './data-dir.ts';
-import { nodeAgentsEnv } from './agents/kestrel-agents.ts';
-import { useHostKind } from './host.ts';
-import { NODE_CLI } from './shared/node-commands.ts';
+import { dataDir as resolveDataDir } from '@kestrel/agent-host/data-dir';
+import { nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
+import { useHostKind } from '@kestrel/agent-host/host';
+import { NODE_CLI } from '@kestrel/agent-contract/shared/node-commands';
 import { DEFAULT_LOG_LINES, parseCliArgs } from './node-control/args.ts';
 import { commandHelpText, nodeUsageText, usageText } from './node-control/help.ts';
 import { runNode } from './node-control/run.ts';

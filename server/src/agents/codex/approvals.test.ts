@@ -1,9 +1,9 @@
 // What Kestrel does with each request Codex sends, per permission level.
 import { describe, expect, it } from 'vitest';
-import type { PermissionLevel } from '../../shared/permissions.ts';
-import { handleRequest, inside, type ApprovalContext, type Handling } from './approvals.ts';
-import type { FileChange } from './map.ts';
-import { codexPolicy } from './policy.ts';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { handleRequest, inside, type ApprovalContext, type Handling } from '@kestrel/provider-codex/adapter/approvals';
+import type { FileChange } from '@kestrel/provider-codex/adapter/map';
+import { codexPolicy } from '@kestrel/provider-codex/adapter/policy';
 
 const DIR = '/scratch/work';
 const ctx = (level: PermissionLevel, changes: FileChange[] = []): ApprovalContext => ({ policy: codexPolicy(level), directory: DIR, changes: () => changes });

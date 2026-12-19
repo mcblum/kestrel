@@ -1,7 +1,7 @@
 // The workflow as a proposal would make it (design/factory-flow, "proposal"): a rail from
 // shared/workflow-flow.ts, each stage named beside it, and what the proposal adds marked (new).
 import { memo, useMemo } from 'react';
-import { parseWorkflow, STORED } from '@kestrel/server/workflow';
+import { parseWorkflow, STORED } from '@kestrel/agent-contract/shared/workflow';
 import { FlowRail } from './FlowRail.tsx';
 import { pictureOf, useWorkflow } from './workflowPageData.ts';
 

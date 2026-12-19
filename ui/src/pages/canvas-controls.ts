@@ -1,9 +1,9 @@
-import { primaryPullRequest, pullRequestStatus, type PullRequestLookup } from '@kestrel/server/details';
-import { hostTerms, requestNumber } from '@kestrel/server/host-terms';
-import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from '@kestrel/server/request-attention';
+import { primaryPullRequest, pullRequestStatus, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
 import { groupOrder } from '@kestrel/server/request-group';
 import { requestIcon, type RequestTone } from '@kestrel/server/row-slot';
-import type { Sourced } from '@kestrel/server/sourced';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 export const canvasSizes = ['compact', 'comfortable'] as const;
 export type CanvasSize = typeof canvasSizes[number];

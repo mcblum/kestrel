@@ -1,7 +1,7 @@
 // A pull request's status at a glance and its Merge row, from the host-neutral readiness both GitHub
 // and GitLab map into; and the lookup answer's check.
 import { describe, expect, it } from 'vitest';
-import { isPullRequestLookup, lookupHost, mergeText, primaryPullRequest, pullRequestStatus, type PullRequest } from './details.ts';
+import { isPullRequestLookup, lookupHost, mergeText, primaryPullRequest, pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
 
 const open: PullRequest = { number: 307, title: 'Fix timeout handling', state: 'open', checks: 'passing', review: 'approved', url: 'https://github.com/example/repo/pull/307' };
 

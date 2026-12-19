@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OpencodeMidTurn } from './mid-turn.ts';
+import { OpencodeMidTurn } from '@kestrel/provider-opencode/adapter/mid-turn';
 
 const user = (id: string) => ({ type: 'message.updated', properties: { info: { id, role: 'user' } } });
 const step = (id: string, parentID: string) => ({ type: 'message.updated', properties: { info: { id, role: 'assistant', parentID } } });

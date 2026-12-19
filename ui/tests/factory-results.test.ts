@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
 import { agentResults, DAY_MS, workflowResults } from '@kestrel/server/factory-results';
-import type { Run } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import type { AgentPart } from '@kestrel/server/agent-parts';
 import { withDesktopDOM } from './desktop-dom.ts';
 

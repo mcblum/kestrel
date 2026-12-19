@@ -1,7 +1,8 @@
 // What a run reported, read the same way on a workflow's Runs tab, a run's page, a scheduled job and one occurrence of
 // it (design/run-review): one panel with the result, the report's first line beside it and the rest under it, and how
-// to reach the session that did the work. A live session opens normally; an archived one is read here, read only, on the
-// computer that keeps it; anywhere else the panel names that computer and never implies its transcript is here.
+// to reach the session that did the work. A live session opens normally; an archived one is read here, read only, on any
+// computer of the account (its conversation is the account's, account-sessions.md "Archived sessions are held"); one not
+// listed here at all names the computer that ran it.
 import type { ReactNode } from 'react';
 import { ArrowUpRight, CircleCheck, CircleMinus, CircleX, Clock3, MessagesSquare, type LucideIcon } from 'lucide-react';
 import { opener, openSession } from '../route.ts';
@@ -59,22 +60,21 @@ export type SessionReach =
   | { kind: 'elsewhere'; machine: string | null };
 
 /**
- * How the session of a run can be reached from here: live (here or on another computer, opened normally), archived and
- * kept on this computer (read here), archived or not listed and kept on another computer (named), or not at all.
+ * How the session of a run can be reached from here: live (here or on another computer, opened normally), archived (read
+ * here, whichever computer ran it: the account holds its conversation), not listed here and run on another computer
+ * (named), or not at all.
  */
 export function useSessionReach(id: string | null, owner: { name: string | null; here: boolean }, none = 'No session was started.'): SessionReach {
   const archived = useApp((s) => (id ? s.workspace?.archived.sessions.find((x) => x.id === id) : undefined));
   const live = useApp((s) => (id ? s.sessionsById.get(id) : undefined));
-  const computers = useApp((s) => s.jobComputers);
-  return sessionReachOf({ archived, live: Boolean(live), computers }, id, owner, none);
+  return sessionReachOf({ archived, live: Boolean(live) }, id, owner, none);
 }
 
 /** The one rule behind `useSessionReach`, for a list that reads many rows' sessions at once. */
-export function sessionReachOf(found: { archived?: { runsOn?: string | null }; live: boolean; computers: readonly { id: string; name: string }[] },
+export function sessionReachOf(found: { archived?: { runsOn?: string | null }; live: boolean },
   id: string | null, owner: { name: string | null; here: boolean }, none = 'No session was started.'): SessionReach {
-  const machineOf = (machine: string) => found.computers.find((c) => c.id === machine)?.name ?? null;
   if (!id) return { kind: 'none', words: none };
-  if (found.archived) return found.archived.runsOn ? { kind: 'elsewhere', machine: machineOf(found.archived.runsOn) ?? owner.name } : { kind: 'archived', id };
+  if (found.archived) return { kind: 'archived', id };
   if (found.live) return { kind: 'live', id };
   if (!owner.here) return { kind: 'elsewhere', machine: owner.name };
   return { kind: 'none', words: 'This run’s session is no longer kept on this computer.' };

@@ -1,11 +1,11 @@
 // Work this ticket (docs/designs/tickets.md, section 6): the brief, matching a ticket to a project,
 // and starting its lead. The tracker is the scripted one and the runtime a stand-in.
 import { describe, expect, it } from 'vitest';
-import type { Project, Session } from '../model.ts';
-import { Refused } from '../refused.ts';
+import type { Project, Session } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { StartRequest } from '../runtime/bring-up.ts';
-import { ready } from '../shared/sourced.ts';
-import { asTicketMatches, asTicketSettings, matchedProjectId, orderTickets } from '../shared/tickets.ts';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
+import { asTicketMatches, asTicketSettings, matchedProjectId, orderTickets } from '@kestrel/agent-contract/shared/tickets';
 import { ticketBrief, TICKET_BRIEF } from './brief.ts';
 import { fakeTicketSource, sampleDetail, sampleTickets } from './sources/fake.ts';
 import { TicketStore } from './store.ts';

@@ -4,7 +4,7 @@
 //   comes off and the tag goes; a status move made meanwhile stays).
 // - elsewhere: the one ticket named is under way in another session; the line names it, with a link.
 // - pick: several were named; a card asks which, never holding the work up. None attaches nothing.
-import type { Ticket } from '../shared/tickets.ts';
+import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const TICKET_WORK_KIND = 'ticket-work';

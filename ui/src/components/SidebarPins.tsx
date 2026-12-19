@@ -14,7 +14,7 @@
 // Sessions or Projects list unpins it (Sidebar.tsx). While nothing is pinned the section is not drawn.
 import type { DragEvent, ReactNode } from 'react';
 import type { PinnedRow } from '@kestrel/server/pinned-homes';
-import { isPinned, pinKey } from '@kestrel/server/pins';
+import { isPinned, pinKey } from '@kestrel/agent-contract/shared/pins';
 import { actions, appStore } from '../store.ts';
 import { useSessionOrder } from '../tabsStore.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';

@@ -6,8 +6,8 @@
 // end, not before. Never forced; with the node's own git environment (`gitEnv()`, section 7).
 import { execFile } from 'node:child_process';
 import { git, gitEnv } from '../git.ts';
-import type { Session } from '../model.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
+import type { Session } from '@kestrel/agent-contract/model';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import { nodePushStep, pushFailedText, pushSaid, type NodePushStep } from '../shared/node-push.ts';
 import type { PushFailureNotice } from '../shared/notifications.ts';
 import type { NodeProjectPrefsStore } from '../project-clone/prefs.ts';

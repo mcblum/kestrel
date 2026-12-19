@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { AgentHandle } from '../agents/types.ts';
+import type { AgentHandle } from '@kestrel/agent-contract';
 import { Commands } from './commands.ts';
 import { isTaskOutputPath, readOutputTail, taskIdOfOutput } from './task-output-file.ts';
 

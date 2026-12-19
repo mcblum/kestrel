@@ -22,7 +22,7 @@ import {
   withField,
   type ArtifactRecord,
   type ArtifactVersion,
-} from './artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 
 const version = (id: string, at: number): ArtifactVersion => ({ id, at, size: 1, mediaType: 'text/plain', sha256: 'h', chunks: 1, by: { kind: 'user' } });
 const record = (versions: ArtifactVersion[], fields: ArtifactRecord['fields'] = { name: [1, 'notes.txt'] }): ArtifactRecord => ({ v: 1, id: 'a1', scope: { kind: 'account' }, createdAt: 1, fields, versions, dropped: [] });

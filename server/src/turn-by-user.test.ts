@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { AgentAdapter, AgentEvent, AgentHandle } from './agents/types.ts';
-import type { Link, Session } from './model.ts';
+import type { AgentAdapter, AgentEvent, AgentHandle } from '@kestrel/agent-contract';
+import type { Link, Session } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
 import { SessionRuntime } from './runtime.ts';
-import { waitsIn } from './shared/waits.ts';
-import { awaitedByParent, waitingOn } from './shared/workstreams.ts';
+import { waitsIn } from '@kestrel/agent-contract/shared/waits';
+import { awaitedByParent, waitingOn } from '@kestrel/agent-contract/shared/workstreams';
 import { Workspace } from './workspace.ts';
 
 type Member = Pick<Session, 'id' | 'title' | 'state' | 'turnByUser'>;

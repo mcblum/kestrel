@@ -4,9 +4,9 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // same name offered first and never chosen for the user; under it, what the import will do, from the one
 // merge function (shared/claude-project-merge.ts), so what is shown is what is done.
 import { memo, useId } from 'react';
-import type { ClaudeProjectListed } from '@kestrel/server/claude-ai-export';
+import type { ClaudeProjectListed } from '@kestrel/agent-contract/shared/claude-ai-export';
 import { claudeProjectMerge, intoChoices, newProjectName, sameNameProject, type MergeTarget } from '@kestrel/server/claude-project-merge';
-import type { Project } from '@kestrel/server/model';
+import type { Project } from '@kestrel/agent-contract/model';
 import { asFiles, asInstructions, filesPath, instructionsPath } from '../data/projectMaterial.ts';
 import { useResource } from '../data/resources.ts';
 

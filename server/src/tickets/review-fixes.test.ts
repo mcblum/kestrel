@@ -3,11 +3,11 @@
 // must never reject, a GitLab host with a port, labels that say the opposite of their word, a session
 // that already has a ticket, details of tickets no longer held, and tracker text marked as data.
 import { describe, expect, it, vi } from 'vitest';
-import type { Project, Session } from '../model.ts';
-import { Refused } from '../refused.ts';
+import type { Project, Session } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { StartRequest } from '../runtime/bring-up.ts';
-import { ready, unavailable } from '../shared/sourced.ts';
-import type { Ticket } from '../shared/tickets.ts';
+import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
 import { ticketBrief, UNTRUSTED_NOTE } from './brief.ts';
 import { BRIEF_WAIT_MS, sessionTickets } from './session.ts';
 import type { TicketSource } from './source.ts';

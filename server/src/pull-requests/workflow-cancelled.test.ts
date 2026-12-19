@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { endedByUserAt, writtenSince } from './workflow-records.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
-import { DEFAULT_PR_WORKFLOW } from '../shared/pr-workflow.ts';
+import { DEFAULT_PR_WORKFLOW } from '@kestrel/agent-contract/shared/pr-workflow';
 
 const flow = (over: Partial<PRWorkflowRecord>): PRWorkflowRecord => ({ id: 'w', branch: 'feature', choices: DEFAULT_PR_WORKFLOW, index: 0, status: 'working', line: '', ...over });
 

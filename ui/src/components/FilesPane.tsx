@@ -6,11 +6,11 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, File, Folder, PanelTop } from 'lucide-react';
 import type { FileContent, FileEntry } from '@kestrel/server/files';
-import { parseScope } from '@kestrel/server/scope';
+import { parseScope } from '@kestrel/agent-contract/shared/scope';
 import { useApp } from '../store.ts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
-import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/server/project-folders';
+import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
 import { AddFolderLink } from './AddFolderLink.tsx';
 import { FolderSwitch } from './FolderSwitch.tsx';
 import { CopyButton } from './CopyButton.tsx';

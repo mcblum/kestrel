@@ -1,8 +1,8 @@
 // Conditions over a run's answers (shared/workflow-conditions.ts), as pure functions: every test against every answer it
 // can meet, the groups, the words, the refusals, and the check of every combination of answers.
 import { describe, expect, it } from 'vitest';
-import { conditionWords, holds, parseCondition, strandedProblem, COMBINATIONS_MAX, CONDITION_DEPTH_MAX, type CheckedStage, type Condition } from './workflow-conditions.ts';
-import { parseForm, type AnswerValue, type Field } from './workflow-fields.ts';
+import { conditionWords, holds, parseCondition, strandedProblem, COMBINATIONS_MAX, CONDITION_DEPTH_MAX, type CheckedStage, type Condition } from '@kestrel/agent-contract/shared/workflow-conditions';
+import { parseForm, type AnswerValue, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
 
 const form = (raw: unknown[]): Field[] => {
   const read = parseForm(raw, 'options');

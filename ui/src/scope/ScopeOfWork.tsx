@@ -5,7 +5,7 @@
 // queued part moved by dragging its grip or, with the grip focused, by the Up and Down arrows.
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, GitBranch, GitCompareArrows, GitMerge, GripVertical, Hammer, PenTool, SearchCheck } from 'lucide-react';
-import { rowDetail, scopeView, type QueuedRow, type ScopeRow, type ScopeView } from '@kestrel/server/scope-of-work';
+import { rowDetail, scopeView, type QueuedRow, type ScopeRow, type ScopeView } from '@kestrel/agent-contract/shared/scope-of-work';
 import { setApp, useApp } from '../store.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { withScopeRow } from './column.ts';

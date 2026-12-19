@@ -2,7 +2,7 @@
 // the reply it came from, and start a session from an item. Checks and the pin show at once (the store's copy is
 // changed first) and are put back with the reason when the server refuses. A check goes through the session's own
 // route, the one write (server session-routes.ts), so the inline card, the Followups tab and the pinned one agree.
-import type { Followup } from '@kestrel/server/model';
+import type { Followup } from '@kestrel/agent-contract/model';
 import type { FollowupRow, FollowupsView } from '@kestrel/server/followups';
 import { appStore, applyFollowups, call, messageFocus, messageFor, reportRefusal } from '../store.ts';
 import { toasts } from '../toasts.ts';

@@ -23,7 +23,7 @@ import { missingFolders, SHOWN_MOVES_MAX } from './shared/folder-moves.ts';
 import { askRetryRollbacks, folderThere, relocateFolder, relocateMoved, type ShownMove } from './project-relocate.ts';
 import { addFolder, checkFolder, createProject, FieldRefused, MAX_FOLDERS_PER_PROJECT, MAX_PROJECT_NAME, removeFolder, reorderFolders, setDefaultFolder } from './project-store.ts';
 import type { SessionRuntime } from './runtime.ts';
-import { defaultFolder, folderOf } from './shared/project-folders.ts';
+import { defaultFolder, folderOf } from '@kestrel/agent-contract/shared/project-folders';
 import type { Workspace } from './workspace.ts';
 
 export type ProjectAnswer = { status: number; body?: unknown };

@@ -2,7 +2,7 @@
 // the laptop, listed and opened on the Mac mini, with Storage's lines on both.
 import { afterEach, describe, expect, it } from 'vitest';
 import { artifactsStorageLines } from '../../shared/artifact-manifest.ts';
-import { artifactName, currentVersion } from '../../shared/artifacts.ts';
+import { artifactName, currentVersion } from '@kestrel/agent-contract/shared/artifacts';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks } from './two-desks.ts';
 

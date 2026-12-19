@@ -1,4 +1,4 @@
-// HTTP routes for a project's Git defaults (shared/git-defaults.ts). Shaped like start-base/api.ts.
+// HTTP routes for a project's Git defaults (@kestrel/git-defaults). Shaped like start-base/api.ts.
 // The UI's only; no Kestrel tool reaches them.
 //
 //   GET /api/git-defaults                                      200 { defaults: GitDefaultsByProject }
@@ -7,7 +7,7 @@
 import { resolve } from 'node:path';
 import { git } from '../git.ts';
 import { chosenFolder } from '../runtime/projects.ts';
-import { DEFAULT_REMOTE, gitDefaultsProblem, gitNameProblem, sanitizeGitDefaults, type GitChoices } from '../shared/git-defaults.ts';
+import { DEFAULT_REMOTE, gitDefaultsProblem, gitNameProblem, sanitizeGitDefaults, type GitChoices } from '@kestrel/git-defaults';
 import { defaultBranchOf } from '../start-base/check.ts';
 import type { Workspace } from '../workspace.ts';
 import type { GitDefaultsPrefs } from './prefs.ts';

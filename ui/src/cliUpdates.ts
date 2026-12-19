@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ready } from '@kestrel/server/sourced';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import type { CliUpdatesView, UpdatedProvider } from '@kestrel/server/cli-updates';
 import { askLatest, fetchResource, useResource } from './data/resources.ts';
 import { openView } from './route.ts';

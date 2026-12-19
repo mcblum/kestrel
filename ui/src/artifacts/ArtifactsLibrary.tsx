@@ -7,9 +7,9 @@
 import { memo, useMemo, type DragEvent, type MouseEvent } from 'react';
 import { FileCode, FileImage, FileTerminal, FileText, File as FileIcon } from 'lucide-react';
 import { asArtifactFilters, filterChoices, isFilteringArtifacts, keptForLine, libraryRows, NO_ARTIFACT_FILTERS, type ArtifactFilters, type ArtifactRow } from '@kestrel/server/artifact-library';
-import { artifactSize } from '@kestrel/server/artifacts';
+import { artifactSize } from '@kestrel/agent-contract/shared/artifacts';
 import type { ArtifactOwner } from '@kestrel/server/routes';
-import { agoText, dayLabel } from '@kestrel/server/when';
+import { agoText, dayLabel } from '@kestrel/agent-contract/shared/when';
 import { Listing } from '../components/Listing.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';

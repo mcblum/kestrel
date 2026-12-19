@@ -25,10 +25,10 @@
 // hand); `<key>` is the item's own key, made once and kept through edits, so a check never lands on another item.
 // The book is where every computer keeps its followups, account or not; with an account each computer holds one sealed
 // record of it in the list `followups` and merges every computer's (connect/link/followups-sync.ts).
-import type { Followup } from '../model.ts';
-import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from './arrangement.ts';
-import { followupId, type FollowupEntry } from './followups.ts';
-import { holdsKey } from './project-material-record.ts';
+import type { Followup } from '@kestrel/agent-contract/model';
+import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
+import { followupId, type FollowupEntry } from '@kestrel/agent-host/shared/followups';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 
 /** The list every computer's record is in, before tagging. */
 export const FOLLOWUPS_LIST = 'followups';

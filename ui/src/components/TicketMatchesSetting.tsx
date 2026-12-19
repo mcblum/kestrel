@@ -1,7 +1,7 @@
 // Settings → Tickets → Projects: which tracker projects or teams belong to which Kestrel project, so Work
 // this ticket starts in the right one (server: `matchProject` in tickets/work.ts). Typed, so it is a draft
 // saved by the screen's Save bar. The stored matches are the ticket settings pushed to every window.
-import { MAX_TICKET_MATCHES, plainName, type TicketMatches } from '@kestrel/server/tickets';
+import { MAX_TICKET_MATCHES, plainName, type TicketMatches } from '@kestrel/agent-contract/shared/tickets';
 import { useEffect, useState } from 'react';
 import { useDraft } from '../unsaved.ts';
 import { actions } from '../store.ts';

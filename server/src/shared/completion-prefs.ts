@@ -3,10 +3,10 @@
 // always. And the pull request workflow's saved parts (Settings → Workflow → Pull request workflow; pr-workflow-parts.ts).
 // Pure and browser-safe: the server keeps it (completion-prefs/), the page shows and changes it.
 
-import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
-import { ASK_EVERY_TIME, migratedPRWorkflow, readSavedPRWorkflow, readSavedPRWorkflowChange, type SavedPRWorkflow } from './pr-workflow-parts.ts';
+import { readPRWorkflow, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { ASK_EVERY_TIME, migratedPRWorkflow, readSavedPRWorkflow, readSavedPRWorkflowChange, type SavedPRWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-parts';
 
-export { workflowChoicesFrom } from './pr-workflow-parts.ts';
+export { workflowChoicesFrom } from '@kestrel/agent-contract/shared/pr-workflow-parts';
 
 export type FollowupItemOnComplete = 'ask' | 'always';
 export type DesignFirst = 'light' | 'dark';

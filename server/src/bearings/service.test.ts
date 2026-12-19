@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from 'vitest';
-import type { Agent, ChatMessage, Link, SessionView, WorkspaceState } from '../model.ts';
+import type { Agent, ChatMessage, Link, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { CODEX_LEFT_OUT, scriptedSideAsk, SideAskFailed, type SideAsk, type SideAskAnswer, type SideAskRequest } from '../agents/side-ask.ts';
-import { codexSideAsk } from '../agents/codex/side-ask.ts';
-import type { ModelPreset } from '../shared/who-does-what.ts';
-import type { PlanUsageView } from '../shared/plan-usage.ts';
+import { CODEX_LEFT_OUT, scriptedSideAsk, SideAskFailed, type SideAsk, type SideAskAnswer, type SideAskRequest } from '@kestrel/agent-host/agents/side-ask';
+import { codexSideAsk } from '@kestrel/provider-codex/adapter/side-ask';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import type { PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
 import type { BearingsView } from '../shared/bearings-status.ts';
 import { BearingsService } from './service.ts';
 import { storedBearingsSettings } from './settings-store.ts';

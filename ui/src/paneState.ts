@@ -3,8 +3,8 @@
 // Nothing is open until an icon is pressed.
 import { WorkspaceViewContext } from './workspaceSide.ts';
 import { useContext, useEffect, useState } from 'react';
-import type { ReportCard } from '@kestrel/server/delegation-report';
-import { NO_PANES, togglePane, type OpenPanes, type PaneId } from '@kestrel/server/pane-layout';
+import type { ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import { NO_PANES, togglePane, type OpenPanes, type PaneId } from '@kestrel/agent-contract/shared/pane-layout';
 
 export interface PaneState {
   open: OpenPanes;

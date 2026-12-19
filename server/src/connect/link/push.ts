@@ -1,6 +1,6 @@
-import { scopeProblemNotices } from '../../shared/scope-of-work.ts';
-import { isBuiltInWorkflow } from '../../shared/pr-workflow-definition.ts';
-import { projectOfSession } from '../../shared/project-groups.ts';
+import { scopeProblemNotices } from '@kestrel/agent-contract/shared/scope-of-work';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 // Push notifications, the desk's side (design doc kestrel-connect.md, sections 9 and 10; the contract is
 // "Phase 6 as built"). The rule for what is news is the window's own (`notificationsOf` in
 // shared/notifications.ts), run here in the server on every change of the workspace, the review requests
@@ -12,7 +12,7 @@ import { projectOfSession } from '../../shared/project-groups.ts';
 //   is seen and dropped, never queued.
 // - Each phone's choices of kinds are sealed by the phone (`push-prefs`); none means every kind.
 import { randomBytes } from 'node:crypto';
-import type { ChatMessage, InputCard } from '../../model.ts';
+import type { ChatMessage, InputCard } from '@kestrel/agent-contract/model';
 import { DEFAULT_NOTIFY, NOTHING_SEEN, NOTIFY_KINDS, notificationsOf, type NotifyEvent, type NotifyKind, type NotifyNow, type NotifyPrefs, type NotifySeen } from '../../shared/notifications.ts';
 import type { PullRequestStore } from '../../pull-requests/store.ts';
 import type { ReviewRequestStore } from '../../review-requests/store.ts';
@@ -20,7 +20,7 @@ import type { TicketStore } from '../../tickets/store.ts';
 import type { Workspace } from '../../workspace.ts';
 import { runIsMine } from '../../shared/account-runs.ts';
 import type { SessionRuntime } from '../../runtime.ts';
-import type { ConnectPush } from '../../shared/connect.ts';
+import type { ConnectPush } from '@kestrel/agent-contract/shared/connect';
 import { openRecord, sealRecord } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { PushApi } from './push-api.ts';

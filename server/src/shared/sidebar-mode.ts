@@ -3,7 +3,7 @@
 // user dragged the sidebar to, nor whether they hid it (⌘B). Hidden wins; otherwise the full
 // sidebar is drawn whenever the window fits it beside the main content and the side panes open
 // on the page in front, each at its minimum, and the rail is drawn when it does not.
-import { MAIN_MIN_WIDTH, PANE_WIDTH, SIM_WIDTH, toolsOpen, type OpenPanes } from './pane-layout.ts';
+import { MAIN_MIN_WIDTH, PANE_WIDTH, SIM_WIDTH, toolsOpen, type OpenPanes } from '@kestrel/agent-contract/shared/pane-layout';
 
 export type SidebarMode = 'full' | 'rail' | 'hidden';
 

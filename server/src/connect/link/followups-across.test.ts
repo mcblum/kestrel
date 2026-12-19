@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
 import { FollowupsService } from '../../followups/service.ts';
 import { createProject } from '../../project-store.ts';
-import { followupId } from '../../shared/followups.ts';
+import { followupId } from '@kestrel/agent-host/shared/followups';
 import { account, closeDesks, type Desk } from './two-desks.ts';
 
 afterEach(closeDesks);

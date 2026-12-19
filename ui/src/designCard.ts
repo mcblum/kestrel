@@ -2,8 +2,8 @@
 // suggestion alone: the screens and the pictures to fetch for them, the live preview, why nothing can be shown, whether
 // "Looks right" is offered (the server's one rule, `designButtons`, through the card's buttons), and the answer given.
 // Pure, so the window's wiring (DesignReview.tsx) stays apart from the card's look (DesignReviewCard.tsx).
-import { DESIGN_ANSWER, DESIGN_NOTE_MAX, decisionsOfPayload, drawingKey, drawingsOfPayload, passOfPayload, sanitizeDesignResult, screensOf, showingText, spendText, type DesignShot, type DesignVersion, type DrawingDecision, type DrawingState } from '@kestrel/server/design-review';
-import type { Suggestion } from '@kestrel/server/suggestions';
+import { DESIGN_ANSWER, DESIGN_NOTE_MAX, decisionsOfPayload, drawingKey, drawingsOfPayload, passOfPayload, sanitizeDesignResult, screensOf, showingText, spendText, type DesignShot, type DesignVersion, type DrawingDecision, type DrawingState } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { PictureRef } from './components/useBlobUrl.ts';
 import type { DesignComment } from './designComments.ts';
 

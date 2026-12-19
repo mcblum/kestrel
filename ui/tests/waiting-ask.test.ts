@@ -1,7 +1,7 @@
 // What a waiting session is asking (src/waitingAsk.ts), as the Needs you queue and the Needs you card quote it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChatMessage, InputCard } from '@kestrel/server/model';
+import type { ChatMessage, InputCard } from '@kestrel/agent-contract/model';
 import { askText, excerpt, openCard } from '../src/waitingAsk.ts';
 
 const card = (id: string, extra: Partial<InputCard> = {}): InputCard =>

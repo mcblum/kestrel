@@ -16,8 +16,8 @@ import { BrowserBridge, type BridgeTimers } from './browser-bridge.ts';
 import { BrowserTools, type BrowserBackend, type BrowserToolHost } from './browser-tools.ts';
 import { HeadlessBrowser, MAX_PAGES, IDLE_MS, type HeadlessTimers } from './headless-browser/headless.ts';
 import { browserPin } from './headless-browser/locate.ts';
-import { pinnedBrowserProgram } from './shared/node-browser.ts';
-import { platformOf } from './shared/platform.ts';
+import { pinnedBrowserProgram } from '@kestrel/agent-contract/shared/node-browser';
+import { platformOf } from '@kestrel/agent-contract/shared/platform';
 
 const SERVER_PORT = 4317;
 const GUARD = { serverPort: SERVER_PORT, appOrigins: ['http://127.0.0.1:5173'] };

@@ -7,10 +7,10 @@
 // (`archiveRefusalsSince`), lists them for a phone (`refusalsOf`), and holds every word said about them, each a named
 // function, so their wording is changed in one place. What is news is `notificationsOf`'s (notifications.ts), which reads
 // `archiveRefused` off the sessions it is handed.
-import type { ArchiveRefused, SessionView, WorkspaceState } from '../model.ts';
+import type { ArchiveRefused, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { archivedField } from './account-archive.ts';
 import { asSetBack } from './arrangement-setback.ts';
-import type { Fields } from './arrangement.ts';
+import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
 
 const ARCHIVED_SUFFIX = '|archived';
 

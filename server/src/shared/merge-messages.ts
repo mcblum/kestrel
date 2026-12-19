@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 
 /** Replace a message at its first matching id. New and unkeyed messages append in arrival order. */
 export function mergeMessages(previous: readonly ChatMessage[], incoming: readonly ChatMessage[]): ChatMessage[] {

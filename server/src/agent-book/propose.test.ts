@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { KindContext } from '../suggestions/registry.ts';
 import { AgentsBook } from './book.ts';
 import { agentProposeTool, AGENT_PROPOSAL_KIND, instructionsDiff, proposalKind, type AgentProposal } from './propose.ts';

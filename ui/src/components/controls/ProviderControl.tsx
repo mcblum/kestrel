@@ -8,8 +8,8 @@
 // of its plan left (`smartRoute`, from the store's one copy of plan usage) until an agent is picked by hand; the
 // control says "Smart · Claude" in that agent's colour, and its tooltip says why.
 import { useEffect, useRef } from 'react';
-import type { MenuItem } from '@kestrel/server/menu';
-import type { Agent } from '@kestrel/server/model';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { AGENT_LABEL, AGENTS, type AgentStatus } from '../../labels.ts';
 import { draftRoute, routeText, SMART_HELP, SMART_LABEL } from '@kestrel/server/smart-routing';
 import { tabsView } from '../../tabsStore.ts';

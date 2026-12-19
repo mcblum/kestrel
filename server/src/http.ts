@@ -1,22 +1,22 @@
 import { channelsRoute } from './notify-channels/routes.ts';
 import { attachJobs, jobsRoute } from './jobs/routes.ts';
 import { agentsRoute, attachAgents } from './agent-book/routes.ts';
-import { FACTORIES_OFF } from './shared/factories-switch.ts';
+import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
 
 /** The first part of every Factories route under /api, refused while the switch is off. */
 const FACTORIES_ROUTES: ReadonlySet<string> = new Set(['workflows', 'runs', 'workflow-inputs', 'factories', 'factory-defaults', 'factory-drafts']);
 import { attachWorkflows, isRunAnswer, workflowsRoute } from './workflows/routes.ts';
 import { resultsRoute } from './workflows/results-routes.ts';
 import { attachFactories, factoriesRoute, factoryDraftsRoute } from './factories/routes.ts';
-import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
-import { canonicalHost } from './shared/host-terms.ts';
+import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from '@kestrel/agent-contract/shared/answers';
+import { canonicalHost } from '@kestrel/agent-contract/shared/host-terms';
 import { parseRequestRef, requestHome } from './review-requests/convert.ts';
 import { originUrl } from './git.ts';
 import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
-import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './shared/workstreams.ts';
-import { remoteWorkstreamRefusal } from './shared/account-workstreams.ts';
+import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from '@kestrel/agent-contract/shared/workstreams';
+import { remoteWorkstreamRefusal } from '@kestrel/agent-contract/shared/account-workstreams';
 import { landingRoute, worktreesRoute } from './landing-api.ts';
 // HTTP and WebSocket API. Thin: checks access, validates input, calls the Workspace.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -24,25 +24,25 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
-import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from './model.ts';
-import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from './shared/machines.ts';
-import { notChangedHereRefusal, notHereRefusal } from './shared/account-projects.ts';
-import { thisComputer } from './shared/platform.ts';
-import { isPermissionLevel } from './shared/permissions.ts';
-import { sanitize } from './shared/tabs.ts';
+import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from '@kestrel/agent-contract/model';
+import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from '@kestrel/agent-contract/shared/machines';
+import { notChangedHereRefusal, notHereRefusal } from '@kestrel/agent-contract/shared/account-projects';
+import { thisComputer } from '@kestrel/agent-contract/shared/platform';
+import { isPermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { sanitize } from '@kestrel/agent-contract/shared/tabs';
 import { readFileSync } from 'node:fs';
 import { attachmentRoute, draftRefs } from './attachments/api.ts';
 import { projectMaterialRoute } from './project-material/api.ts';
 import { Terminals } from './terminals.ts';
 import { terminalFolder } from './scope-folder.ts';
-import { scopeKey } from './shared/scope.ts';
+import { scopeKey } from '@kestrel/agent-contract/shared/scope';
 import { terminalSocket, type TerminalMessage } from './terminal-socket.ts';
 import { BrowserBridge, isBrowserMessage } from './browser-bridge.ts';
 import { simRoute } from './sim-api.ts';
 import { windowThingOf } from './window-routes.ts';
 import { organizeRoute } from './organize-api.ts';
 import { isSuggestionAnswer, suggestionRoute } from './suggestions/api.ts';
-import { FORM_ANSWER_BODY_BYTES } from './shared/workflow-fields.ts';
+import { FORM_ANSWER_BODY_BYTES } from '@kestrel/agent-contract/shared/workflow-fields';
 import { gitSettingsRoute } from './git-settings/api.ts';
 import { projectEditsRoute } from './project-edits/api.ts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
@@ -50,7 +50,7 @@ import { completeSession } from './completion-prefs/complete-session.ts';
 import { knowledgeRoute } from './knowledge/api.ts';
 import { remoteStartsRoute } from './remote-starts/api.ts';
 import type { StartReviewOptions } from './review-requests/start.ts';
-import { isSessionIdShape } from './shared/session-id.ts';
+import { isSessionIdShape } from '@kestrel/agent-contract/shared/session-id';
 import { startRequestedReview, startSelectedReviews } from './review-requests/start-requested.ts';
 import { isBaseChoice, type BaseChoice } from './shared/start-base.ts';
 import { startBaseRoute } from './start-base/api.ts';
@@ -68,10 +68,10 @@ import type { ProbeResult } from './mcp-servers/probe.ts';
 import { projectScriptsRoute } from './project-scripts/api.ts';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
-import { validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
+import { validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/shared/session-timeout';
 import { reviewRoundsRoute } from './review-rounds.ts';
 import { ADMITTED_WAIT_MS, restartWhenIdle } from './shared/quit-check.ts';
-import { FACTORY_WORK_SETTING, nodeSettingRefusal, UPDATE_SETTING } from './shared/computer-settings.ts';
+import { FACTORY_WORK_SETTING, nodeSettingRefusal, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
 import { quitCheckNow } from './quit-check-now.ts';
 import { commitSigningRoute } from './commit-signing/api.ts';
 import { crashReportsRoute } from './crash-reports/api.ts';
@@ -81,9 +81,9 @@ import type { WhatsNew } from './whats-new/store.ts';
 import type { CrashReportSetup } from './shared/crash-reports.ts';
 import { sandboxAllowRoute } from './sandbox-allow/api.ts';
 import { projectRoute } from './project-api.ts';
-import { projectPath } from './shared/project-folders.ts';
+import { projectPath } from '@kestrel/agent-contract/shared/project-folders';
 import { detailsSources, type DetailsSources } from './details-api.ts';
-import { asReviewOrder, reviewRequestKey } from './shared/review-requests.ts';
+import { asReviewOrder, reviewRequestKey } from '@kestrel/agent-contract/shared/review-requests';
 import type { ReviewRequestStore } from './review-requests/store.ts';
 import { ticketsRoute, type TicketsApi } from './tickets/api.ts';
 import { reviewSettingsRoute } from './review-settings/api.ts';
@@ -98,35 +98,35 @@ import { connectRoute } from './connect/link/api.ts';
 import type { KestrelConnect } from './connect/link/connect.ts';
 import { fileOpenRoute, openInDefaultApp, runCommand, type FileOpenDeps } from './file-open-api.ts';
 import { appIcons } from './app-icons.ts';
-import { hostKind, hostPlatform } from './host.ts';
+import { hostKind, hostPlatform } from '@kestrel/agent-host/host';
 import { CliUpdates } from './cli-updates.ts';
 import { openersFor, type Openers } from './openers.ts';
 import { isSimMessage, simSocket } from './sim-socket.ts';
 import { userMcpServers } from './claude-config.ts';
 import { isArchiveKind } from './shared/archive.ts';
-import { publicInfo } from './shared/setup.ts';
-import { switchableServers } from './shared/mcp-servers.ts';
-import { isMenuItem, sanitizeSidebar } from './shared/sidebar.ts';
-import { checkPage } from './shared/connect-ops.ts';
-import { pageRefusal, transcriptPage, type PageAsk } from './shared/transcript-page.ts';
+import { publicInfo } from '@kestrel/agent-contract/shared/setup';
+import { switchableServers } from '@kestrel/agent-contract/shared/mcp-servers';
+import { isMenuItem, sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
+import { checkPage } from '@kestrel/agent-contract/shared/connect-ops';
+import { pageRefusal, transcriptPage, type PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
 import { RemoteConversations } from './remote-conversation.ts';
 import { WatchElsewhere } from './watch-elsewhere.ts';
 import { chosenFolderHere, folderHere } from './account-project-here.ts';
 import { createProject, existingFolder } from './project-store.ts';
 import { asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
 import { remoteStartRoute, type StartComputers } from './remote-start.ts';
-import { asStartChoices, cannotStartOn, cloneOn, projectOn, unreachableStart, type StartComputerAnswer } from './shared/start-computer.ts';
+import { asStartChoices, cannotStartOn, cloneOn, projectOn, unreachableStart, type StartComputerAnswer } from '@kestrel/agent-contract/shared/start-computer';
 import { checkAccess, LOOPBACK_HOST, type AccessPolicy } from './security.ts';
 import { mcpSessionOf, serveSessionMcp } from './kestrel-mcp.ts';
 import { LiveChannel } from './live-channel.ts';
-import { ASIDE_KEY_MAX, checkSubject } from './shared/asides.ts';
+import { ASIDE_KEY_MAX, checkSubject } from '@kestrel/agent-contract/shared/asides';
 import { FINDING_ACTIONS, isFindingAction } from './finding-actions.ts';
-import { FINDING_IDS_MAX, findingTargetsProblem } from './shared/findings.ts';
+import { FINDING_IDS_MAX, findingTargetsProblem } from '@kestrel/agent-contract/shared/findings';
 import { isReviewEndAction, REVIEW_END_ACTIONS } from './review-end.ts';
 import { sessionAgents, sessionRoleRun } from './agent-book/scope.ts';
-import { defaultFactoryOf } from './shared/account-factories.ts';
-import { kindWrites, partOf } from './shared/roles.ts';
-import { matchingPreset } from './shared/who-does-what.ts';
+import { defaultFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
+import { kindWrites, partOf } from '@kestrel/agent-contract/shared/roles';
+import { matchingPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import type { SessionRuntime } from './runtime.ts';
 import { failureMarks, RUNS_SEEN_MAX } from './shared/run-failures.ts';
 import { Refused, type Workspace } from './workspace.ts';
@@ -248,7 +248,7 @@ export interface KestrelServer {
 export interface KestrelServerOptions {
   /** The user's shells; tests pass one with a stand-in pty. */
   terminals?: Terminals;
-  kind?: import('./shared/host-kind.ts').KestrelKind;
+  kind?: import('@kestrel/agent-contract/shared/host-kind').KestrelKind;
   /** How a saved action's preview address is waited for (saved-actions/run.ts); tests pass a stand-in. */
   actionPreview?: PreviewWait;
   /** Where the Details pane's pull requests come from; `sample` for the fake store. Default: the real sources. */
@@ -386,8 +386,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   });
 
   /** Its conversation, whole or a page; `again` when the person pressed Try again. */
-  function remoteRead(found: { session: SessionView; machine: Machine; archived?: boolean }, ask: PageAsk | null, again: boolean) {
-    return remoteConversations.detail(found.session, found.machine, ask, again, found.archived === true);
+  function remoteRead(found: { session: SessionView; machine: Machine }, ask: PageAsk | null, again: boolean) {
+    return remoteConversations.detail(found.session, found.machine, ask, again);
   }
 
   /**

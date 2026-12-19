@@ -7,10 +7,10 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SessionView, WorkspaceState } from './model.ts';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import type { DiscardPreview } from './shared/landing.ts';
-import { activityAt } from './shared/session-order.ts';
-import { orderRows, removableInBulk, staleReason, summarize, worktreeSessionStatus, type WorktreeRow, type WorktreeSummary } from './shared/stale-worktrees.ts';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { orderRows, removableInBulk, staleReason, summarize, worktreeSessionStatus, type WorktreeRow, type WorktreeSummary } from '@kestrel/agent-contract/shared/stale-worktrees';
 
 const DU = '/usr/bin/du';
 const DU_TIMEOUT_MS = 30_000;

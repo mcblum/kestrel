@@ -14,7 +14,7 @@ import { Brief } from './Brief';
 import { bearingsBrief, leftForLater, rowLead, threadOrder } from './view.ts';
 import * as sample from './sample.ts';
 import type { Moment, Thread } from './sample.ts';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import './bearings.css';
 
 const settings = () => openView({ kind: 'settings', section: 'bearings' });

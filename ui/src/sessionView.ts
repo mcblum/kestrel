@@ -1,12 +1,12 @@
 // The documents open inside each session (Conversation, pull request pages, the New PR form, files): one
 // small store per session, independent of the app's session tabs. The rules are pure and live in
 // @kestrel/server/session-documents; this file only keeps the state and tells React it changed.
-import { sideOf, type WorkspaceSide } from '@kestrel/server/tabs';
+import { sideOf, type WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
 import { opener, openSession } from './route.ts';
 import { tabsView, workspaceViews } from './tabsStore.ts';
 import { WorkspaceSideContext } from './workspaceSide.ts';
 import { useContext, useSyncExternalStore } from 'react';
-import type { PullRequest } from '@kestrel/server/details';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import {
   INITIAL_DOCUMENTS,
   chooseNewPullRequest,

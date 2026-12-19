@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { FolderGit2, Tag, Waypoints } from 'lucide-react';
 import { projectColour, tagColour, workstreamColour } from '@kestrel/server/colours';
-import { tagCounts } from '@kestrel/server/tags';
+import { tagCounts } from '@kestrel/session-tags';
 import { setProjectColour, setTagColour, setWorkstreamColour, setWorkstreamColours, useColours } from '../colours.ts';
 import { useApp } from '../store.ts';
 import { ColourPicker } from './ColourPicker.tsx';

@@ -5,7 +5,7 @@
 import { readAttention } from './attention-reader.ts';
 import WebSocket from 'ws';
 import type { PublicIdentity } from '../keys.ts';
-import type { DeviceKind } from '../../shared/connect.ts';
+import type { DeviceKind } from '@kestrel/agent-contract/shared/connect';
 
 export interface ServiceConfig {
   issuer: string;

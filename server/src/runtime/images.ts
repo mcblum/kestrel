@@ -1,9 +1,9 @@
 // A picture a tool returned, as the runtime puts it into the conversation: stored under the
 // session's media folder (display.ts) and added to that tool result's card, or, when it could not
 // be kept, a line for the agent output log saying why.
-import type { AgentEvent } from '../agents/types.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
 import type { Display } from '../display.ts';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import type { TranscriptAction } from '../transcript.ts';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;

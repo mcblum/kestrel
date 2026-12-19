@@ -4,11 +4,11 @@
 // background work), not stay "Writing…" until the command finishes.
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent } from '../types.ts';
-import { claudeAdapter } from './index.ts';
-import { InputChannel } from './input.ts';
-import type { SdkLike } from './map.ts';
-import { RunPhase } from './run-phase.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { claudeAdapter } from '@kestrel/provider-claude';
+import { InputChannel } from '@kestrel/provider-claude/adapter/input';
+import type { SdkLike } from '@kestrel/provider-claude/adapter/map';
+import { RunPhase } from '@kestrel/provider-claude/adapter/run-phase';
 
 const LOOP = 'for i in $(seq 1 30); do echo tick $i; sleep 1; done';
 const stream = (event: unknown) => ({ type: 'stream_event', event, parent_tool_use_id: null });

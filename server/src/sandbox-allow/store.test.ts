@@ -4,14 +4,14 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { InputCard } from '../model.ts';
+import type { InputCard } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
-import { ALWAYS_COMMAND, ALWAYS_FOLDER } from '../shared/sandbox-allow.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL, INHERIT_UNCONFIRMED } from '../shared/sandbox-inherit.ts';
+import { ALWAYS_COMMAND, ALWAYS_FOLDER } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL, INHERIT_UNCONFIRMED } from '@kestrel/agent-host/shared/sandbox-inherit';
 import { sandboxAllowRoute } from './api.ts';
 import { SANDBOX_ALLOW_KEY, SandboxAllowList } from './store.ts';
-import type { FolderContext } from './validate.ts';
+import type { FolderContext } from '@kestrel/agent-host/sandbox-allow/validate';
 
 function machine() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-allow-store-')));

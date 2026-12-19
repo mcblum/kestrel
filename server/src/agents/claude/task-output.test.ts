@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readTaskOutput, withinTime } from './task-output.ts';
+import { readTaskOutput, withinTime } from '@kestrel/provider-claude/adapter/task-output';
 
 describe('readTaskOutput', () => {
   it('gives up with a reason when the CLI never answers (seen live), instead of waiting forever', async () => {

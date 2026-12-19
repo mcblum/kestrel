@@ -1,6 +1,6 @@
-import { localJobCard } from '../../shared/suggestions.ts';
-import { withheldCardMessages } from '../../shared/factory-card-payload.ts';
-import { scopeReceiptsTravelling } from '../../shared/scope-of-work.ts';
+import { localJobCard } from '@kestrel/agent-contract/shared/suggestions';
+import { withheldCardMessages } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { scopeReceiptsTravelling } from '@kestrel/agent-contract/shared/scope-of-work';
 import { shownOverConnect } from '../../shared/connect-visibility.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
@@ -17,18 +17,18 @@ import { heldLists, heldPullRequests } from '../../shared/connect-lists.ts';
 import type { ConnectLists } from '../lists.ts';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '../../model.ts';
-import { Refused } from '../../refused.ts';
+import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { ContextShown, SessionRuntime } from '../../runtime.ts';
-import type { ContextUsage } from '../../shared/context-usage.ts';
-import type { Attachment } from '../../shared/attachments.ts';
+import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
 import { sniffImage } from '../../attachments/naming.ts';
-import type { ConnectHeld } from '../../shared/connect.ts';
-import { projectOfSession } from '../../shared/project-groups.ts';
-import { awaitsContinuing, sendOrder } from '../../shared/imported-sessions.ts';
-import { openCardsOf, recoverFindingRelays } from '../../shared/open-cards.ts';
-import { asOpenCards, HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '../../shared/machines.ts';
-import { headLinkOf, headWorkstreamOf } from '../../shared/account-workstreams.ts';
+import type { ConnectHeld } from '@kestrel/agent-contract/shared/connect';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { awaitsContinuing, sendOrder } from '@kestrel/agent-host/shared/imported-sessions';
+import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/shared/open-cards';
+import { asOpenCards, HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '@kestrel/agent-contract/shared/machines';
+import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/shared/account-workstreams';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
@@ -708,6 +708,7 @@ export class HeldConversations {
       const count = held?.count ?? 0;
       const openCards = asOpenCards(held?.openCards, published);
       return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
+        ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),
         ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),
         ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };

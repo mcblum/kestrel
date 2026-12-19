@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { agentPrograms, runProgram, type ProgramOutput, type RunProgram } from './agents-programs.ts';
-import { agentsBin, nodeAgentsEnv, toolsBin } from '../agents/kestrel-agents.ts';
+import { agentsBin, nodeAgentsEnv, toolsBin } from '@kestrel/agent-host/agents/kestrel-agents';
 import { hermeticPath, realProgramsOn } from './test-path.ts';
 
 /** A credential each stub keeps in the home folder: Kestrel must never read or print it. */

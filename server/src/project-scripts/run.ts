@@ -2,9 +2,9 @@
 // login shell, as a terminal would run it (cmd.exe on Windows: host.ts), in a process group of its
 // own so that stopping it or its time running out ends everything it started. It never throws: how it ended is the answer.
 import { spawn } from 'node:child_process';
-import { endTree, scriptShell } from '../host.ts';
+import { endTree, scriptShell } from '@kestrel/agent-host/host';
 import { StringDecoder } from 'node:string_decoder';
-import { streamBlanker, withheldOutput, type StreamBlanker } from '../shared/command-secrets.ts';
+import { streamBlanker, withheldOutput, type StreamBlanker } from '@kestrel/agent-contract/shared/command-secrets';
 import { SCRIPT_TIMEOUT_MS, tailOf, type ScriptKind, type ScriptOutcome } from '../shared/project-scripts.ts';
 import { terminalEnv } from '../terminals.ts';
 

@@ -1,10 +1,10 @@
 // The closed list of what a phone may ask, and the envelope its frames travel in (shared/connect-ops.ts).
 import { describe, expect, it } from 'vitest';
-import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE, unknownThere } from './connect-ops.ts';
-import { CONTROL_REASON_MAX } from './session-controls.ts';
-import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from './delegate-elsewhere.ts';
-import { NOTE_MAX } from './notes.ts';
-import { DESIGN_SHOTS_MAX } from './design-review.ts';
+import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE, unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
+import { CONTROL_REASON_MAX } from '@kestrel/agent-contract/shared/session-controls';
+import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { NOTE_MAX } from '@kestrel/agent-contract/shared/notes';
+import { DESIGN_SHOTS_MAX } from '@kestrel/agent-contract/shared/design-review';
 
 const frame = (over: Record<string, unknown> = {}) => ({ v: CONNECT_PROTOCOL_VERSION, from: 'phone-1', to: 'mac-1', kind: 'request', id: 'f1', body: 'ciphertext', ...over });
 

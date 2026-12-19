@@ -2,7 +2,7 @@
 // on what they have not seen), the one check on an answer, the screens it pairs, the spend in words, and what leaves
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
-import { draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from './design-review.ts';
+import { draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 

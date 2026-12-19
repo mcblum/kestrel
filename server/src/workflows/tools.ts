@@ -2,19 +2,19 @@
 // `workflow_list`, `workflow_read`, `workflow_propose` (a card that never blocks; factory-proposal kind below),
 // `workflow_start` (asks by the caller's mode, as `delegate` does) and `stage_report` (workflows/runner.ts `report`).
 // Every refusal is a tool error with its reason; a definition that does not parse is refused before any card.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { instructionsDiff } from '../agent-book/propose.ts';
 import { WORKFLOW_PROPOSAL_KIND, type AccountWorkflow } from '../shared/account-workflows.ts';
-import { workflowText, isSessionStage, stageKind, type Workflow } from '../shared/workflow.ts';
-import { answerWords, checkAnswers, type Field } from '../shared/workflow-fields.ts';
-import { runGroup, type Run } from '../shared/workflow-run.ts';
+import { workflowText, isSessionStage, stageKind, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { answerWords, checkAnswers, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
+import { runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
-import type { ToolResult } from '../agents/types.ts';
+import type { ToolResult } from '@kestrel/agent-contract';
 import type { WorkflowRunner } from './runner.ts';
 import { BUILT_IN_REFUSAL, type WorkflowsService } from './service.ts';
-import { PR_WORKFLOW_ID } from '../shared/pr-workflow-definition.ts';
-import { NEST_NAME } from '../shared/factory-ids.ts';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
 
 export { WORKFLOW_PROPOSAL_KIND };
 

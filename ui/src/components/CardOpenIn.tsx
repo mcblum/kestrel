@@ -3,7 +3,7 @@
 // panes' Open in button and the row's menu (`openInMenu`, `open-folder` by scope). Nothing is drawn
 // when no app here can open a folder.
 import { ExternalLink, FolderOpen } from 'lucide-react';
-import { openInMenu } from '@kestrel/server/file-menu';
+import { openInMenu } from '@kestrel/agent-contract/shared/file-menu';
 import { CARD_GAP, hoverCard, useHoverCard } from '../hoverCardState.ts';
 import { contextMenu } from '../menuState.ts';
 import { actions } from '../store.ts';

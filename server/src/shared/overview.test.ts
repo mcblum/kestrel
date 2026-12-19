@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionView } from '../model.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { activityGarden, RECENT_DONE, overviewSection, overviewSections, showsStatus } from './overview.ts';
 
 type Row = Pick<SessionView, 'id' | 'state' | 'note' | 'landedIn' | 'request' | 'updatedAt'> & { lastActivityAt?: number };

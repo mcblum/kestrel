@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { manualTimers } from '../background/runner.ts';
 import { PullRequestStore } from './store.ts';
-import { CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs, type AutopilotRecord } from '../shared/autopilot.ts';
-import type { BasePipeline, PullRequest, PullRequestLookup } from '../shared/details.ts';
+import { CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs, type AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
+import type { BasePipeline, PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import { DEFAULT_NOTIFY, requestNotifyEvents } from '../shared/notifications.ts';
-import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
-import type { Sourced } from '../shared/sourced.ts';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { autopilotKind } from '../suggestions/autopilot-kind.ts';
 import { autopilotChange, setAutopilot } from './autopilot-api.ts';
 import { AFTER_REVIEW, AUTOPILOT_LOOK_MS, Autopilot, USER_TOOK_OVER, type AutopilotSession } from './autopilot.ts';

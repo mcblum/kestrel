@@ -2,7 +2,7 @@
 // card's own options. The answer goes to the same endpoint as the card in the conversation; while
 // it is on its way the buttons wait, and a refusal shows here, on the row.
 import { useEffect, useState } from 'react';
-import type { InputCard } from '@kestrel/server/model';
+import type { InputCard } from '@kestrel/agent-contract/model';
 import { ShieldCheck } from 'lucide-react';
 import { PageCards } from '../components/InlineCard.tsx';
 import { InteractionCard } from '../components/InteractionCard.tsx';

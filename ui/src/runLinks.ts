@@ -4,7 +4,7 @@
 // and only while that occurrence had not ended. Never the newest report, never the session alone. Pure.
 import type { JobRun } from '@kestrel/server/account-jobs';
 import type { JobRunRow, JobsView } from '@kestrel/server/jobs';
-import type { Run } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 type Job = JobsView[number];
 type RunLike = Pick<Run, 'id' | 'lead' | 'startedAt' | 'workflow'> & { input: Pick<Run['input'], 'session'> };
@@ -67,4 +67,29 @@ export function jobOfWorkflow(jobs: JobsView | null, runs: readonly RunLike[]): 
 export function jobRunEnd(job: Pick<Job, 'runs'>, row: Pick<JobRunRow, 'occurrence' | 'outcome' | 'computer'>) {
   const record = job.runs.find((r) => r.occurrence === row.occurrence);
   return record?.end?.outcome === row.outcome && (!record.claim || record.claim.by === row.computer) ? record.end : undefined;
+}
+
+type LeadRun = Pick<Run, 'lead' | 'state'> & { input: Pick<Run['input'], 'session'>; def: Pick<Run['def'], 'name'> };
+
+/**
+ * The runs still under way (running, waiting or paused) whose lead is one of `sessionIds`, with that session. A run's
+ * lead reads as done between stages, yet every later command stage works in its folder: archiving it stops the run at
+ * its next stage, so the window asks first (Matt, 2026-12-19).
+ */
+export function runsLedBy<R extends LeadRun>(sessionIds: Iterable<string>, runs: readonly R[]): { session: string; run: R }[] {
+  const ids = new Set(sessionIds);
+  return runs.flatMap((run) => {
+    const lead = leadOf(run);
+    return lead && ids.has(lead) && (run.state === 'running' || run.state === 'waiting' || run.state === 'paused') ? [{ session: lead, run }] : [];
+  });
+}
+
+/** What the window asks before archiving sessions that lead runs still under way; null when none does. */
+export function archiveOverRunsQuestion(led: readonly { session: string; run: LeadRun }[], titleOf: (id: string) => string | undefined): string | null {
+  const first = led[0];
+  if (!first) return null;
+  const workflows = [...new Set(led.map((l) => `“${l.run.def.name}”`))].join(', ');
+  const who = led.length === 1 ? `“${titleOf(first.session) ?? 'This session'}” is the workspace of a run of ${workflows} that is still under way.`
+    : `${led.length} of these sessions are the workspaces of runs of ${workflows} that are still under way.`;
+  return `${who} Archiving stops ${led.length === 1 ? 'that run' : 'those runs'} at its next stage, and it is not started again.`;
 }

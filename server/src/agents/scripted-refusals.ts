@@ -3,8 +3,8 @@
 // an edit inside its sandbox that Kestrel would have refused, so the conversation's rows can be seen.
 import { randomUUID } from 'node:crypto';
 import { otherProjectRefusal } from '../shared/project-edits.ts';
-import type { AgentEvent } from './types.ts';
-import { appliedUnasked } from './codex/handle.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { appliedUnasked } from '@kestrel/provider-codex/adapter/handle';
 
 const REFUSED = otherProjectRefusal('/Users/me/Code/epsilon/README.md', 'Epsilon', 'delegate');
 const UNSTOPPED = appliedUnasked(otherProjectRefusal('/private/tmp/gamma/README.md', 'Gamma', 'delegate'));

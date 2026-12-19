@@ -1,5 +1,5 @@
 import { isOnboardingStep, type OnboardingState, type OnboardingStep } from '@kestrel/server/onboarding';
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { appStore, call, putResource } from '../store.ts';
 
 export const SETUP_PATH = '/api/onboarding';

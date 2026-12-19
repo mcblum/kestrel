@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { KESTREL_TOOLS, type AgentEvent } from '../types.ts';
-import { claudeInstalled, claudeSignInAdvice } from './sign-in.ts';
+import { KESTREL_TOOLS, type AgentEvent } from '@kestrel/agent-contract';
+import { claudeInstalled, claudeSignInAdvice } from '@kestrel/provider-claude/adapter/sign-in';
 
 const CLAUDE_SIGN_IN = `${claudeSignInAdvice(claudeInstalled())} Then send again.`;
-import { backgroundOutputFile, ClaudeMapper, kestrelToolsCheck, taskEnded, kestrelToolsStatus, listedTasks, type SdkLike, toolOrigin, unexpectedTools } from './map.ts';
+import { backgroundOutputFile, ClaudeMapper, kestrelToolsCheck, taskEnded, kestrelToolsStatus, listedTasks, type SdkLike, toolOrigin, unexpectedTools } from '@kestrel/provider-claude/adapter/map';
 
 function recorded(name: string): SdkLike[] {
   return readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));

@@ -1,10 +1,10 @@
 // An archive set back by the session's computer (issue 123): carried on the sessions' views, new to a window once, and
 // a window's own optimistic archive comes back when it arrives.
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceState } from '../model.ts';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
 import { archivedField } from './account-archive.ts';
 import { setBack } from './arrangement-setback.ts';
-import { stampSet, type Fields } from './arrangement.ts';
+import { stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { archiveRefusedToast, archiveRefusalsSince, archiveRefusedOf, refusalsOf, withArchiveRefusals } from './archive-refusal.ts';
 import { stillArchiving, withArchiving } from './archiving.ts';
 

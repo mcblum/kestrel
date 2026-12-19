@@ -15,11 +15,11 @@
 // The definition is kept as its canonical text rather than as an object because a field's value nests at most four
 // levels (shared/arrangement.ts), and a workflow's stages nest deeper; the text is also what a version is compared and
 // shown by. With no account the same book is used and nothing is sent. Pure and browser-safe.
-import { keepFields, stampSet, boundFields, fieldFits, type Fields, type FieldValue } from './arrangement.ts';
-import { workflowText, parseWorkflow, STORED, type Workflow, type WorkflowInput } from './workflow.ts';
-import { holdsKey } from './project-material-record.ts';
-import { MY_FACTORY_ID } from './factory-ids.ts';
-import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from './workflow-input.ts';
+import { keepFields, stampSet, boundFields, fieldFits, type Fields, type FieldValue } from '@kestrel/agent-contract/shared/arrangement';
+import { workflowText, parseWorkflow, STORED, type Workflow, type WorkflowInput } from '@kestrel/agent-contract/shared/workflow';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { MY_FACTORY_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 
 export const WORKFLOWS_LIST = 'factories';
 export const workflowsLabel = (machine: string): string => `factories|${machine}`;

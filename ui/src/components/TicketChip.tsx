@@ -2,7 +2,7 @@
 // (docs/designs/tickets.md, section 7), and beside it its live status, which a click moves (TicketStatus). Grey like every chip: a ticket's status is
 // words, never a colour. Read through `ticketOf`, so a workstream's sessions show its lead's ticket.
 import { Ticket } from 'lucide-react';
-import type { Ticket as TicketData, TicketLink } from '@kestrel/server/tickets';
+import type { Ticket as TicketData, TicketLink } from '@kestrel/agent-contract/shared/tickets';
 import { openView, opener } from '../route.ts';
 import { useSessionTicket, useWorkstreamTicket } from '../tickets.ts';
 import { TicketStatus } from './TicketStatus.tsx';

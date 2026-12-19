@@ -3,7 +3,7 @@
 // project's archive script (it needs the worktree), the worktree and branch, then the archive
 // itself; the session is told what was done and what was kept, and why.
 import { git, uncommittedFiles } from '../git.ts';
-import type { Session } from '../model.ts';
+import type { Session } from '@kestrel/agent-contract/model';
 import { cleanupPlan, cleansUp, mergedNotice, policyFor, type CleanupPlan, type PolicyByScope } from '../shared/cleanup-policy.ts';
 import { scriptFailure, type ScriptOutcome } from '../shared/project-scripts.ts';
 

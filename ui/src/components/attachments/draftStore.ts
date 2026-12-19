@@ -4,8 +4,8 @@
 // Each file is uploaded as soon as it is added, to a draft on the server (`draftId`); sending the
 // message names the uploaded ids in order and the server moves them to the session.
 import { useSyncExternalStore } from 'react';
-import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason } from '@kestrel/server/attachments';
-import type { Attachment } from '@kestrel/server/model';
+import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason } from '@kestrel/agent-contract/shared/attachments';
+import type { Attachment } from '@kestrel/agent-contract/model';
 import { call, sendBytes, type AttachmentRefs } from '../../store.ts';
 
 /** Pictures the composer can preview (the server decides for itself what it sends as a picture). */

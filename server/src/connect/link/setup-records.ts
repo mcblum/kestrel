@@ -7,14 +7,14 @@
 //
 // With no account there is no key and no service: nothing here reads the machine or opens a socket.
 import { createHash } from 'node:crypto';
-import { Refused } from '../../refused.ts';
-import { asSetupRecord, setupLabel, type SetupRecord } from '../../shared/setup-record.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { asSetupRecord, setupLabel, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { asSetupFileRecord, fileLineOf, FILE_RECORD_MAX_BYTES, setupFilesLabel, type SetupFileRecord } from '../../shared/setup-files.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { AccountDevice, HeldApi } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
-import { isComputerKind } from '../../shared/connect.ts';
+import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
 
 export interface SetupRecordsDeps {
   /** The service, when the link is up; null otherwise. */

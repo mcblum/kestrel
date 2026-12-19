@@ -2,8 +2,8 @@
 // computer that does not take factory work; once the service's verdict says nobody claimed it in time, it is listed with
 // the factory's name and why, and once it was taken (its arrival recorded), it is not.
 import { describe, expect, it } from 'vitest';
-import { MY_FACTORY_ID } from '../../shared/factory-ids.ts';
-import type { Arrival } from '../../shared/workflow-input.ts';
+import { MY_FACTORY_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import type { Arrival } from '@kestrel/agent-contract/shared/workflow-input';
 import type { ArrivalVerdict, FactoryComputer } from '../../shared/factory-computers.ts';
 import { claimWindowMs } from './intake.ts';
 import { missedArrivals } from './missed.ts';

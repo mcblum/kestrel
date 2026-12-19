@@ -3,7 +3,7 @@
 // Memoized on the row object, which keeps its identity while it draws the same thing, so text
 // streaming into one message draws that row again and no other.
 import { memo, useMemo, type ReactNode } from 'react';
-import type { ChatActivity, InputCard } from '@kestrel/server/model';
+import type { ChatActivity, InputCard } from '@kestrel/agent-contract/model';
 import type { ConversationRow, FoldRow } from '@kestrel/server/conversation-rows';
 import { Message, Steps } from './Conversation.tsx';
 import { PictureGroup } from './PictureGroup.tsx';

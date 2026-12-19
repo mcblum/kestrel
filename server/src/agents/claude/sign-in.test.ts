@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeInstalled, claudeProgram, claudeSignedIn, claudeSignInAdvice, signedInFromStatus } from './sign-in.ts';
+import { claudeInstalled, claudeProgram, claudeSignedIn, claudeSignInAdvice, signedInFromStatus } from '@kestrel/provider-claude/adapter/sign-in';
 
 describe('what `claude auth status` says', () => {
   it('reads signed in and signed out', () => {

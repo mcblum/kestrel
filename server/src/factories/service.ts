@@ -3,32 +3,32 @@
 // and kept until the next, so a read never recomputes it. Every refusal is `Refused` with the reason the book's problem
 // functions word. Deleting a factory takes its agents and workflows with it, in one transaction across the three books.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import {
   adoptionOf, bookWithDefault, bookWithFactoryChange, bookWithNewFactory, bookWithoutFactory, cleanChange, defaultFactoryOf, defaultProblem, defaultsOf,
   factoriesOf, factoryIdProblem, factoryOf, factoryProblem, isFactoryId, LOCAL_FACTORY_MACHINE, MAX_FACTORIES, MY_FACTORY_ID, NEST, NEST_ID, NEST_REFUSAL,
   runFactoryOf, whoDoes, withNest, type AccountFactory, type FactoryChange, type FactorySettings, type Foreman, type FactoryVersion,
-} from '../shared/account-factories.ts';
-import { agentOf, agentsOf, bookWithDefinition, bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithRole, type AccountAgent } from '../shared/account-agents.ts';
+} from '@kestrel/agent-contract/shared/account-factories';
+import { agentOf, agentsOf, bookWithDefinition, bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithRole, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
 import { bookWithoutLegacyInputs, bookWithoutWorkflow, bookWithWorkflow, legacyInputsOf, workflowOf, workflowsOf } from '../shared/account-workflows.ts';
 import type { DraftPlan, DraftWorld } from '../shared/factory-draft-check.ts';
-import type { WhoDoesWhat } from '../shared/who-does-what.ts';
-import { allFactoryInputs, bookWithInput, bookWithoutInput, cleanInput, factoryInputProblem, factoryInputsOf, inputWords, isInputId, movedInputs, type FactoryInput, type InputContext } from '../shared/factory-inputs.ts';
-import { arrivalsPage, arrivalSummaryOf, newestPerFactory, type ArrivalRecord, type ArrivalSummary } from '../shared/arrivals.ts';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { allFactoryInputs, bookWithInput, bookWithoutInput, cleanInput, factoryInputProblem, factoryInputsOf, inputWords, isInputId, movedInputs, type FactoryInput, type InputContext } from '@kestrel/agent-contract/shared/factory-inputs';
+import { arrivalsPage, arrivalSummaryOf, newestPerFactory, type ArrivalRecord, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
 import type { Arrivals } from '../workflows/arrivals.ts';
 import type { InputRef } from '../workflows/inputs/sources.ts';
-import type { HookState } from '../shared/workflow-input.ts';
-import { isRunningNow, runGroup, type Run } from '../shared/workflow-run.ts';
-import type { AgentFile } from '../shared/account-agents.ts';
-import type { RoleDef } from '../shared/roles.ts';
+import type { HookState } from '@kestrel/agent-contract/shared/workflow-input';
+import { isRunningNow, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { AgentFile } from '@kestrel/agent-contract/shared/account-agents';
+import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
 import type { AgentScope } from '../agent-book/scope.ts';
 import type { AgentsService } from '../agent-book/service.ts';
 import type { WorkflowsService, WorkflowSummary } from '../workflows/service.ts';
 import type { FactoriesBook, FactoryDraftsBook } from './book.ts';
-import { draftsOf, type DraftRecord } from '../shared/factory-draft.ts';
-import { bookWithCardTemplate, cardListing, cardTemplateRefusal, factoryCardsOf, type CardTemplateListing } from '../shared/factory-card-library.ts';
-import { cardAtDesk, checkCardData, parseTemplate, resolveCard, type CardBlock, type CardTemplate } from '../shared/factory-cards.ts';
-import { digestOf } from '../shared/sha256.ts';
+import { draftsOf, type DraftRecord } from '@kestrel/agent-contract/shared/factory-draft';
+import { bookWithCardTemplate, cardListing, cardTemplateRefusal, factoryCardsOf, type CardTemplateListing } from '@kestrel/agent-contract/shared/factory-card-library';
+import { cardAtDesk, checkCardData, parseTemplate, resolveCard, type CardBlock, type CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
+import { digestOf } from '@kestrel/agent-contract/shared/sha256';
 
 /** What a template preview answers: the blocks as a card draws them, and why it is not complete. */
 export interface CardPreview {
@@ -163,7 +163,7 @@ export interface FactoryDeletion {
   runs: string[];
 }
 
-export { runFactoryOf } from '../shared/account-factories.ts';
+export { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
 
 const underWay = (run: Run): boolean => run.state !== 'ended' && run.state !== 'stopped';
 

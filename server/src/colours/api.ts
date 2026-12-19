@@ -8,7 +8,7 @@
 //
 // A colour is a palette name, or null to take it off.
 import { ID_MAX, isPaletteColour, PALETTE, type ColourSettings } from '../shared/colours.ts';
-import { parseTag, tagKey } from '../shared/tags.ts';
+import { parseTag, tagKey } from '@kestrel/session-tags';
 import type { ColourPrefs } from './prefs.ts';
 
 export type ColoursAnswer = { status: number; body: unknown };

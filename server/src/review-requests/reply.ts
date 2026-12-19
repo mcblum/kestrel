@@ -6,20 +6,20 @@
 // commit that was reviewed.
 import { noWorktreeTail } from '../shared/working-tree.ts';
 import { randomUUID } from 'node:crypto';
-import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
-import type { ChatMessage, Session } from '../model.ts';
+import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
+import type { ChatMessage, Session } from '@kestrel/agent-contract/model';
 import type { ByNumberProvider } from '../pull-requests/by-number.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { hostTerms, type HostKind } from '../shared/host-terms.ts';
-import { blockingFindings, keptFindings, draftReview, editedFindings, isCleanApproval, postable, REVIEW_ENDS_TURN, summaryProblem, verdictFor, verdictProblem, VERDICT_POSTED, type ReviewReply, type ReviewVerdict } from '../shared/review-reply.ts';
-import { commentText, DEFAULT_SIGN_OFF_TEXT, repliesOnItsOwn, type ReviewAutomation } from '../shared/review-settings.ts';
+import { hostTerms, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { blockingFindings, keptFindings, draftReview, editedFindings, isCleanApproval, postable, REVIEW_ENDS_TURN, summaryProblem, verdictFor, verdictProblem, VERDICT_POSTED, type ReviewReply, type ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
+import { commentText, DEFAULT_SIGN_OFF_TEXT, repliesOnItsOwn, type ReviewAutomation } from '@kestrel/agent-contract/shared/review-settings';
 import type { TranscriptAction } from '../transcript.ts';
 import { Refused } from '../workspace.ts';
 import { postComment, postReview } from './post.ts';
-import { checkEarlier } from '../shared/round-findings.ts';
-import type { ReviewFollowUp } from '../shared/review-requests.ts';
+import { checkEarlier } from '@kestrel/agent-contract/shared/round-findings';
+import type { ReviewFollowUp } from '@kestrel/agent-contract/shared/review-requests';
 import { verificationFindings, type ReviewTarget } from './autopilot.ts';
-import type { DiffAnchors } from '../shared/diff-anchors.ts';
+import type { DiffAnchors } from '@kestrel/agent-contract/shared/diff-anchors';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
 

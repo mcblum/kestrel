@@ -3,9 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent } from '../types.ts';
-import { OpencodeMapper, toTodos } from './map.ts';
-import { turnEnd } from './turn-end.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { OpencodeMapper, toTodos } from '@kestrel/provider-opencode/adapter/map';
+import { turnEnd } from '@kestrel/provider-opencode/adapter/turn-end';
 
 const SESSION = 'ses_e0b321ec1ffeA8HkCv6MA3S5bC';
 const recorded = readFileSync(join(import.meta.dirname, 'fixtures', 'recorded-turn.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);

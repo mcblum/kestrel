@@ -1,14 +1,14 @@
 import { frameIsOurs } from './hook.ts';
 import { collectedId } from './collect.ts';
-import type { FactoryInputSpec } from '../../shared/factory-inputs.ts';
+import type { FactoryInputSpec } from '@kestrel/agent-contract/shared/factory-inputs';
 // One computer takes what arrived at a factory (workflows/inputs/intake.ts): two computers and one arrival record and
 // start it once; the next takes over when the first does not answer; a repeat of the same key takes nothing; a kind that
 // is off takes nothing; with no account it just takes it; an input that pins a workflow starts its run there (an address's
 // run with the outside gate), and one that pins none is recorded for the foreman.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { JOB_STAGGER_MS } from '../../shared/job-step.ts';
-import { MY_FACTORY_ID } from '../../shared/factory-ids.ts';
-import { OUTSIDE_GATE_NAME, type Arrival } from '../../shared/workflow-input.ts';
+import { MY_FACTORY_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import { OUTSIDE_GATE_NAME, type Arrival } from '@kestrel/agent-contract/shared/workflow-input';
 import { Intake } from './intake.ts';
 import { computer, FakeExpectations, inputOf } from './test-support.ts';
 import { until } from '../../test-agent.ts';

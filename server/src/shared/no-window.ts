@@ -5,9 +5,9 @@
 // is not a Mac says that instead, since a screen is not what it lacks (shared/node-browser-state.ts). The
 // browser *pane* needs a window; the `browser_*` tools on a node drive a headless browser instead
 // (headless-browser/), refused only while the node has none (`noBrowserRefusal`).
-import { hasNoWindow, type KestrelKind } from './host-kind.ts';
-import { notAMacRefusal } from './node-browser-state.ts';
-import type { Platform } from './platform.ts';
+import { hasNoWindow, type KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { notAMacRefusal } from '@kestrel/agent-contract/shared/node-browser-state';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
 /** Everything that needs a window and so a screen. */
 export type WindowThing = 'browser' | 'simulator' | 'open-in' | 'notification' | 'folder-chooser' | 'whats-new' | 'import';

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { BookOpen, Check, ChevronDown } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
 import { FACTORY_STARTERS, starterById, starterFill, type FactoryStarter } from '@kestrel/server/factory-starters';
-import { DRAFT_REQUEST_MAX } from '@kestrel/server/factory-draft';
+import { DRAFT_REQUEST_MAX } from '@kestrel/agent-contract/shared/factory-draft';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { openView } from '../route.ts';
 import { startDraft, useOpenDraft } from './draftsData.ts';

@@ -7,7 +7,7 @@ import { Background } from '../../background/registry.ts';
 import { WorkflowRunner } from '../../workflows/runner.ts';
 import { WorkflowsService } from '../../workflows/service.ts';
 import { FakeHost } from '../../workflows/test-host.ts';
-import { BUILT_IN_ROLES } from '../../shared/roles.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { account, closeDesks, type Desk } from './two-desks.ts';
 
 afterEach(closeDesks);

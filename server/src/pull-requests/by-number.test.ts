@@ -2,7 +2,7 @@
 // arguments asked for, the mapping shared with the branch lookups, "no such request" told apart from
 // "could not ask". Never calls the real gh or glab.
 import { describe, expect, it } from 'vitest';
-import { ready } from '../shared/sourced.ts';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { ghViewArgs, githubByNumber, gitlabByNumber } from './by-number.ts';
 import { GH_FIELDS } from './github.ts';
 import type { CommandRunner } from './types.ts';

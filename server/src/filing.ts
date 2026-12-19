@@ -1,6 +1,6 @@
 // "Where a session is filed" from docs/designs/kestrel.md. Pure functions; no I/O.
-import type { Filing, Link, Session } from './model.ts';
-import { startLinkOf } from './tree.ts';
+import type { Filing, Link, Session } from '@kestrel/agent-contract/model';
+import { startLinkOf } from '@kestrel/agent-contract/tree';
 
 export interface GitEvidence {
   /** Project that owns the session's worktree (or the plain folder's shadow history). */
@@ -19,14 +19,18 @@ export function nextLandedIn(current: string | null, evidence: GitEvidence | nul
   return current;
 }
 
-type FilingInput = Pick<Session, 'id' | 'startedIn' | 'landedIn' | 'worktreeDiscarded'> & Partial<Pick<Session, 'aside' | 'purpose'>>;
+type Listing = Partial<Pick<Session, 'aside' | 'purpose' | 'createdAt' | 'lastActivityAt' | 'state'>>;
+type FilingInput = Pick<Session, 'id' | 'startedIn' | 'landedIn' | 'worktreeDiscarded'> & Listing;
 
 /**
  * A session that is no row of any list: a sidebar about a finding, drawn only in its pane (shared/asides.ts), and a
  * factory's foreman, reached from its factory's pages (Factories design, section 15, "The factory pages, as built"), and a
  * session drafting a factory, reached from its draft's page (shared/factory-draft.ts).
  */
-export const listedNowhere = (session: Partial<Pick<Session, 'aside' | 'purpose'>>): boolean => Boolean(session.aside) || session.purpose === 'foreman' || session.purpose === 'drafting';
+export const listedNowhere = (session: Listing): boolean =>
+  Boolean(session.aside) || session.purpose === 'foreman' || session.purpose === 'drafting' ||
+  // A scheduled checkout is reachable from its run. Show it normally if a conversation starts.
+  (session.purpose === 'scheduled-workspace' && session.state === 'done' && session.lastActivityAt === session.createdAt);
 
 /**
  * Decide where one session is listed.

@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SELECTABLE_AGENTS } from '../../model.ts';
-import { BYPASS_FROM_ELSEWHERE } from '../../shared/connect-ops.ts';
-import { SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '../../shared/session-id.ts';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
+import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
+import { SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '@kestrel/agent-contract/shared/session-id';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 

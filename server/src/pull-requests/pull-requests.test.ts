@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PullRequest, PullRequestLookup } from '../shared/details.ts';
-import { ready, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { chooseProvider, hostNeedingGlab, pullRequestsFor, remoteHost, type PullRequestSources } from './choose.ts';
 import { connectHint, type GlabSignIn } from './glab.ts';
 import { samplePullRequests } from './fake.ts';

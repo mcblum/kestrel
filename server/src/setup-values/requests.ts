@@ -10,11 +10,11 @@
 // setting, this computer's own: not in the set-up record, not uploaded, never pushed to a phone. Nothing
 // here logs.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
-import { NEVER_REMOTE } from '../shared/connect-ops.ts';
-import { isComputerKind, type DeviceKind } from '../shared/connect.ts';
-import type { SetupRecord } from '../shared/setup-record.ts';
-import { asSentList, copyableNames, copyStepOf, SETUP_SENT_KEY, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS, withSent, type SentEntry, type ValueRequestView, type ValuesAnswer } from '../shared/setup-values.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
+import { isComputerKind, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
+import type { SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { asSentList, copyableNames, copyStepOf, SETUP_SENT_KEY, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS, withSent, type SentEntry, type ValueRequestView, type ValuesAnswer } from '@kestrel/agent-contract/shared/setup-values';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import { ReadFailed } from './read.ts';
 

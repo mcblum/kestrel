@@ -5,7 +5,7 @@
 // The view is a route answer held once in the store (`useResource`).
 import { useId, useState } from 'react';
 import { ExternalLink, Unplug } from 'lucide-react';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { thisComputer } from '../platform.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

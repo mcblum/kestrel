@@ -4,10 +4,10 @@
 // resources, by route; this module only asks and reads them.
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { Machine } from '@kestrel/server/machines';
-import { ready, type Sourced } from '@kestrel/server/sourced';
-import { statusOf, type ComputerStatus, type StartComputerAnswer } from '@kestrel/server/start-computer';
-import { isComputerKind } from '@kestrel/server/connect';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { statusOf, type ComputerStatus, type StartComputerAnswer } from '@kestrel/agent-contract/shared/start-computer';
+import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
 import { fetchResource, useResource } from './data/resources.ts';
 import { useApp, type AppState } from './store.ts';
 import './connectStore.ts';

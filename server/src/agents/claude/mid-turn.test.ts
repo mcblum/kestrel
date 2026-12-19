@@ -4,10 +4,10 @@
 // reported unread when the run ends without it (Stop).
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent } from '../types.ts';
-import { claudeAdapter } from './index.ts';
-import { InputChannel } from './input.ts';
-import { MidTurnInput } from './mid-turn.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { claudeAdapter } from '@kestrel/provider-claude';
+import { InputChannel } from '@kestrel/provider-claude/adapter/input';
+import { MidTurnInput } from '@kestrel/provider-claude/adapter/mid-turn';
 
 const options = { directory: '/w', permission: 'ask' as const, instruction: 'x', tools: NO_TOOLS };
 

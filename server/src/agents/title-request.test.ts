@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LISTED_TAGS } from './instruction.ts';
-import { TITLE_INSTRUCTION, titleRequest } from './title-request.ts';
+import { MAX_LISTED_TAGS } from '@kestrel/agent-host/agents/instruction';
+import { TITLE_INSTRUCTION, titleRequest } from '@kestrel/agent-host/agents/title-request';
 
 describe('what a title provider is asked', () => {
   it('is the message alone when no tags are in use', () => {

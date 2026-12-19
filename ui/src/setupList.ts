@@ -1,7 +1,7 @@
 // Set up this computer (docs/designs/onboarding.md): the list is asked for by route and held once in
 // the store's resources (`useResource`); nothing here keeps a copy. Opening Connections tells the
 // server to write this computer's set-up record again if it changed.
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { setupLeft, type SetupList } from '@kestrel/server/setup-list';
 import { useResource } from './data/resources.ts';
 import { call } from './store.ts';

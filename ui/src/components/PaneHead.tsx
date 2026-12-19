@@ -5,7 +5,7 @@
 // stays mounted, keeping its state.
 import { createContext, useContext, type ReactNode } from 'react';
 import { X } from 'lucide-react';
-import type { PaneId } from '@kestrel/server/pane-layout';
+import type { PaneId } from '@kestrel/agent-contract/shared/pane-layout';
 
 /** Turns a pane off. Provided by PaneArea for the page it lays out. */
 export const PaneCloser = createContext<((pane: PaneId) => void) | null>(null);

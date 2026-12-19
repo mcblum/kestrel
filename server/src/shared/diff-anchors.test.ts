@@ -1,7 +1,7 @@
 // Which lines of a pull request's diff take a review comment, and where each finding goes (diff-anchors.ts).
 import { describe, expect, it } from 'vitest';
-import { anchorOf, anchorsFromDiff, placeFinding, placementText } from './diff-anchors.ts';
-import type { Finding } from './findings.ts';
+import { anchorOf, anchorsFromDiff, placeFinding, placementText } from '@kestrel/agent-contract/shared/diff-anchors';
+import type { Finding } from '@kestrel/agent-contract/shared/findings';
 
 const DIFF = [
   'diff --git a/src/app.ts b/src/app.ts',

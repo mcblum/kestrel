@@ -2,7 +2,7 @@
 // session's Kestrel tools (options.tools) like a real agent would, then ends the turn.
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { quiesceAll, type Background, type QuiesceOptions, type Settles } from './background/registry.ts';
-import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, MidTurnMessage, StartOptions } from './agents/types.ts';
+import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, MidTurnMessage, StartOptions } from '@kestrel/agent-contract';
 
 export interface Turn {
   options: StartOptions;

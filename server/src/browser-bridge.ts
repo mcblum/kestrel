@@ -17,7 +17,7 @@
 // Messages are listed in shared/browser.ts.
 import { randomUUID } from 'node:crypto';
 import { NEEDS_DESKTOP, NO_WINDOW, type BrowserOp } from './shared/browser.ts';
-import { normalizeScopeKey, parseScope } from './shared/scope.ts';
+import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/shared/scope';
 
 /** Said to an agent whose call names something other than its own session. */
 export const ONLY_OWN_SESSION = 'Kestrel’s browser tools only reach the calling session’s own browser.';

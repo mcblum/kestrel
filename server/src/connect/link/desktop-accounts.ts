@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Refused } from '../../refused.ts';
-import { PROTECTED_FILES } from '../../shared/protected-files.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
 import { tokenIssuer } from './identity.ts';
 import { keyedFileVault, plainFileVault, type SavedAccount, type StoredTokens, type VaultData } from './vault.ts';
 

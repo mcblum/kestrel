@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
-import { asRun, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { asRun, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 
 const MIN = 60_000;
 const known = { roles: BUILT_IN_ROLES, agents: [{ id: 'qa1', name: 'QA' }] };
@@ -495,7 +495,7 @@ describe('workflowStep: a stage that asks the user (section 15, "A stage that as
 
 describe('builderOf', () => {
   it('names the last other session stage the run went through', async () => {
-    const { builderOf } = await import('./workflow-run.ts');
+    const { builderOf } = await import('@kestrel/agent-contract/shared/workflow-run');
     const run = play(start(), [{ type: 'started' }, { type: 'session', stage: 'build', session: 's-build' }, { type: 'report', stage: 'build', report: done('tests') }, { type: 'exit', stage: 'tests', code: 0, output: '' }, { type: 'session', stage: 'review', session: 's-review' }, { type: 'report', stage: 'review', report: done('ship') }, { type: 'answer', stage: 'ship', to: 'qa' }]).run;
     expect(builderOf(run, 'qa')).toBe('s-review');
     expect(builderOf(start(), 'qa')).toBeNull();

@@ -4,7 +4,7 @@
 // desks (connect/link/two-desks.ts) call this one function, so both run the same wiring.
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
-import type { ConnectLink } from '../shared/connect.ts';
+import type { ConnectLink } from '@kestrel/agent-contract/shared/connect';
 import { watchDelegates } from './turn-watch.ts';
 import { connectPort } from './port.ts';
 import { Runner } from '../background/runner.ts';

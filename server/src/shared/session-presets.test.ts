@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applySessionPreset, clearSessionPreset, presetStartProblem, reconcilePreset, type PresetDraft, type SessionPreset } from './session-presets.ts';
-import { withScope, type Controls } from './tabs.ts';
+import { applySessionPreset, clearSessionPreset, presetStartProblem, reconcilePreset, type PresetDraft, type SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
+import { withScope, type Controls } from '@kestrel/agent-contract/shared/tabs';
 
 const draft: Controls = { agent: 'codex', model: 'gpt', permission: 'auto', projectId: 'p1', groupId: null, pinned: false, projectAgent: undefined, projectRole: 'build' };
 const preset: SessionPreset = { id: 'a', name: 'Release', projectId: 'p1', folderId: null, projectAgent: 'orchestrator', agent: 'claude', model: 'opus', effort: 'high', fast: false, startBranch: 'feat/0.4.0', pinned: true, tags: ['0.4.0'] };

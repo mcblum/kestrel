@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 import stringWidth from 'string-width';
 import { describe, expect, test } from 'vitest';
 import { DEVICE_CODE_EXPIRED } from '../connect/link/identity.ts';
-import { JOIN_AGAIN, JOIN_NEXT, type NodeJoinEvent } from '../shared/node-commands.ts';
+import { JOIN_AGAIN, JOIN_NEXT, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
 import { drawJoin, groupedCode, joinStyleOf, nestedEvent, wrapped, type DrawEvent, type JoinStyle } from './join-draw.ts';
 import { JOIN_TITLE, LET_IN_WHERE } from './join-flow.ts';
 

@@ -1,8 +1,8 @@
 // A review offer the user cancelled is not raised again for the same work (design/card-cancel/, 2026-12-18).
 import { describe, expect, it } from 'vitest';
 import { declinedOffer, REVIEW_KIND } from './review-kind.ts';
-import type { ChatMessage } from '../model.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 
 const offer = (state: Suggestion['state'], payload: Record<string, unknown> = {}): ChatMessage => ({
   id: `o-${state}`, author: 'agent', time: '', text: '',

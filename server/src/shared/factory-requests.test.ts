@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, workflowProblem, stageKind, type Workflow, type WorkflowKnown } from './workflow.ts';
-import { newRun, stageOpening, workflowStep, type Run } from './workflow-run.ts';
-import { NEST_ID } from './factory-ids.ts';
-import { NO_ELSEWHERE, reportVerdict, withExpect, type ElsewhereRecord } from './delegate-elsewhere.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, workflowProblem, stageKind, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, stageOpening, workflowStep, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import { NO_ELSEWHERE, reportVerdict, withExpect, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import {
   carriedOf, carriedText, NEST_TAKES_NO_REQUESTS, originData, originOf, OWN_FACTORY_REFUSAL, requestOutcomeText, requestStand, stageRequestLine, toldOf, withTold,
   type RequestOrigin, type RunEnd,
-} from './factory-requests.ts';
+} from '@kestrel/agent-contract/shared/factory-requests';
 
 const factories = [{ id: 'f-infra', name: 'Infrastructure', projects: ['example.com/ops/config'] }];
 const known: WorkflowKnown = { roles: BUILT_IN_ROLES, agents: [], factories, home: { id: 'f-products', name: 'Products' } };

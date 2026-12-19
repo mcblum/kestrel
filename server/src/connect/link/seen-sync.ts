@@ -10,11 +10,11 @@
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only
 //   as the writer the service names. Opening it at all proves the key.
 // - Marks of a project kept off Kestrel Connect are never sent; nor are marks of sessions that are nowhere now.
-import type { SessionView } from '../../model.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import type { SeenStore } from '../../seen.ts';
-import { asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, type SeenMarks } from '../../shared/account-seen.ts';
-import type { Machine } from '../../shared/machines.ts';
-import { projectOfSession } from '../../shared/project-groups.ts';
+import { asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';

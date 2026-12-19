@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { exitTo, WORKFLOW_ACTIONS, WORKFLOW_STAGES_MAX, workflowProblem, workflowText, parseWorkflow, type Workflow, type WorkflowKnown } from './workflow.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { exitTo, WORKFLOW_ACTIONS, WORKFLOW_STAGES_MAX, workflowProblem, workflowText, parseWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
 
 const known: WorkflowKnown = { roles: [...BUILT_IN_ROLES, { id: 'r-qa', name: 'QA', kind: 'verify', about: '' }], agents: [{ id: 'ag1', name: 'Coastal QA' }] };
 // Token-shaped strings are built in two pieces so the file itself holds none.

@@ -4,7 +4,7 @@
 // operating system asks for the administrator itself. Nothing here is undone: an uninstall is not exact.
 import { agentRecipeOf, installRecipeOf, type InstallRecipe } from '../shared/setup-install.ts';
 import type { SetupAction } from '../shared/setup-list.ts';
-import type { Platform } from '../shared/platform.ts';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 import { failed, LIMIT, runFor, type ExecuteDeps } from './execute.ts';
 import type { StepContext, StepResult } from './steps.ts';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accountNames, arrangedElsewhere, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
-import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
+import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { keepSetBacks, setBackValue } from './arrangement-setback.ts';
 import { DEFAULT_COLOURS } from './colours.ts';
 

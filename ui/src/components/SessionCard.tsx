@@ -11,10 +11,10 @@ import { Bot, Clock, CornerDownRight, Folder, GitBranch, Monitor, Split, Users }
 import { useMachineName } from '../machines.ts';
 import { guestWhere } from '@kestrel/server/working-tree';
 import { useWorkingTree } from '../workingTree.ts';
-import { primaryPullRequest } from '@kestrel/server/details';
-import type { SessionView } from '@kestrel/server/model';
+import { primaryPullRequest } from '@kestrel/agent-contract/shared/details';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { changesIcon, requestIcon } from '@kestrel/server/row-slot';
-import { activityAt } from '@kestrel/server/session-order';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import { sessionCardLines } from '@kestrel/server/session-card';
 import { importedMark } from '@kestrel/server/imported-sessions';
 import { showChanges } from '../changesFocus.ts';

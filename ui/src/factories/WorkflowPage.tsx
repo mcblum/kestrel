@@ -4,10 +4,10 @@
 // run another computer runs is read here, and the page says where it is controlled.
 import { useCallback, useEffect } from 'react';
 import { Monitor, ArrowUpRight, ChevronLeft, Play } from 'lucide-react';
-import { NEST_ID, NEST_NAME } from '@kestrel/server/factory-ids';
+import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
-import type { Run } from '@kestrel/server/workflow-run';
-import { BUILT_IN_REFUSAL } from '@kestrel/server/pr-workflow-definition';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { BUILT_IN_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { openView } from '../route.ts';
 import { useRoles, useScopes } from './agentsData.ts';
 import { isHere, openChangeWorkflow, stageIcon, useWorkflowsLoaded, useWorkflow, useFactoryWork, useMachineHere, useMachineName, useRun } from './workflowPageData.ts';
@@ -185,7 +185,7 @@ function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummar
   const header = <>
     <div className="wf-context">
       <BackToRuns workflow={workflow.id} />
-      {!here && <span><Monitor size={14} aria-hidden />Read only here · Control on {elsewhere}</span>}
+      {!here && <span><Monitor size={14} aria-hidden />Runs on {elsewhere}</span>}
     </div>
     <PageHeader title={title} line={line} />
   </>;

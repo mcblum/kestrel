@@ -12,19 +12,19 @@
 // this computer for its own sessions, and travels to the account's other computers, which show it and refuse to act on
 // it, naming where it runs.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
-import { stampSet } from '../shared/arrangement.ts';
-import { factoryProjectChoice } from '../shared/account-factories.ts';
-import { NEST_ID, NEST_REFUSAL } from '../shared/factory-ids.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
+import { factoryProjectChoice } from '@kestrel/agent-contract/shared/account-factories';
+import { NEST_ID, NEST_REFUSAL } from '@kestrel/agent-contract/shared/factory-ids';
 import { draftPlan, standInIds, type DraftPlan } from '../shared/factory-draft-check.ts';
 import {
   againText, DRAFT_REQUEST_MAX, draftIsOpen, draftKey, draftOf, draftOfArgs, draftingBlock, draftsOf, draftTurnText, DRAFTING_PURPOSE, NO_DRAFT_NOTE, noDrafterReason, reviseText,
   type DraftingContext, type DraftRecord,
-} from '../shared/factory-draft.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
-import { nextRunner, orchestratorsOf } from '../shared/who-does-what.ts';
-import type { FieldValue } from '../shared/arrangement.ts';
-import type { Session } from '../model.ts';
+} from '@kestrel/agent-contract/shared/factory-draft';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { nextRunner, orchestratorsOf } from '@kestrel/agent-contract/shared/who-does-what';
+import type { FieldValue } from '@kestrel/agent-contract/shared/arrangement';
+import type { Session } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from '../runtime.ts';
 import type { FactoryDraftsBook } from './book.ts';
 import { factoryReadText } from './tools.ts';

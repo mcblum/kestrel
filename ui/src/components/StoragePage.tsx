@@ -3,9 +3,9 @@
 // automatic removal. This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another
 // computer's from its offers record, read-only when it cannot be reached.
 import { AlertTriangle } from 'lucide-react';
-import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/server/computer-settings';
-import { sizeText } from '@kestrel/server/stale-worktrees';
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/agent-contract/shared/computer-settings';
+import { sizeText } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';

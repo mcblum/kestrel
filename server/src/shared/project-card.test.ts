@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import type { HomeSession } from './pinned-homes.ts';
 import { projectCardLines } from './project-card.ts';
 

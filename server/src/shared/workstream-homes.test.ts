@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeNode, Workstream } from '../model.ts';
+import type { TreeNode, Workstream } from '@kestrel/agent-contract/model';
 import { activeHome } from './active-home.ts';
 import { liftOut, projectRowIds, sidebarHomes, type HomeSession } from './pinned-homes.ts';
-import type { PinRef } from './pins.ts';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
 import { listedWorkstreams, workstreamHomes } from './workstream-homes.ts';
 
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });

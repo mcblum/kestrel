@@ -1,35 +1,17 @@
 // Builds the conversation shown in the UI from adapter events. Pure and immutable: each call
 // returns a new message list plus the messages that changed, which is all the live channel sends.
-import type { ReviewReply } from './shared/review-reply.ts';
-import type { ReviewEnd, RoundFindings } from './shared/round-findings.ts';
-import type { AgentEvent, InputRequest } from './agents/types.ts';
-import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from './model.ts';
-import type { Suggestion } from './shared/suggestions.ts';
-import type { ArtifactCard, ArtifactReceipt } from './shared/artifacts.ts';
-import type { ScopeReceipt } from './shared/scope-of-work.ts';
-import { endTurn, markForkPoint } from './shared/turns.ts';
-import { noteLine, type MessageFrom } from './shared/notes.ts';
+import type { ReviewReply } from '@kestrel/agent-contract/shared/review-reply';
+import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { AgentEvent, InputRequest } from '@kestrel/agent-contract';
+import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from '@kestrel/agent-contract/model';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { ArtifactCard, ArtifactReceipt } from '@kestrel/agent-contract/shared/artifacts';
+import type { ScopeReceipt } from '@kestrel/agent-contract/shared/scope-of-work';
+import { endTurn, markForkPoint } from '@kestrel/agent-contract/shared/turns';
+import { noteLine, type MessageFrom } from '@kestrel/agent-contract/shared/notes';
 
-export type TranscriptAction =
-  | AgentEvent
-  /** The user's message. `midTurn`: sent into the running turn, not starting one (shared/mid-turn.ts). */
-  | { type: 'user'; id: string; text: string; attachments?: readonly Attachment[]; midTurn?: boolean; byAgent?: true; composed?: true }
-  /** Messages taken back out: sent into a turn that ended before the agent read them, and held again. */
-  | { type: 'withdrawn'; ids: readonly string[] }
-  /** The user answered (or the request was abandoned); `label` says how. */
-  | { type: 'resolved'; requestId: string; label: string; answers?: Record<string, string> }
-  /** A restart or stop ended the turn: nothing is streaming any more. */
-  | { type: 'settled' }
-  /** Something to show as its own card: a widget, a file, a next step, pictures, an optional action. */
-  | { type: 'card'; id: string; widget?: WidgetCard; file?: FileCard; artifact?: ArtifactCard; artifactReceipt?: ArtifactReceipt; next?: NextStep; review?: ReviewReply; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd; started?: StartedSession; scope?: ScopeReceipt; imported?: ImportedCard; compacted?: CompactedCard; images?: string[]; suggestion?: Suggestion; at?: number; summaryText?: string }
-  /* `summaryText`: a compaction's summary as an agent's interface gave it, which the import keeps as a file of the session (import/compaction-summaries.ts) and takes off the action; never stored. */
-  /** A line from Kestrel itself (a refusal, a message from another session). `startsTurn`: the agent was woken with it. */
-  | { type: 'notice'; id: string; text: string; level: 'info' | 'warning' | 'error'; startsTurn?: boolean; delegationReport?: DelegationReport }
-  /**
-   * A note from another session (shared/notes.ts), shown as a quiet line "From <title>: …". `midTurn`:
-   * it went into the running turn; otherwise it went with the turn that is starting.
-   */
-  | { type: 'note'; id: string; from: MessageFrom; midTurn?: boolean };
+import type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
+export type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
 
 export interface Applied {
   messages: ChatMessage[];

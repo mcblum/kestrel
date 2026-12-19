@@ -1,0 +1,19 @@
+{
+  "name": "@kestrel/agent-contract",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/agents/types.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@kestrel/git-defaults": "workspace:*",
+    "@kestrel/session-tags": "workspace:*",
+    "rrule": "2.8.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

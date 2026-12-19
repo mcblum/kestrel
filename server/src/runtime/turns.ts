@@ -1,19 +1,19 @@
-import { isWanted } from '../shared/autopilot.ts';
+import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
 // The turn loop, the user's side: a message for the agent (`reply`), what is queued and sent as the
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
 // side, is in `events.ts`. The order of side effects when a turn starts is what delegation and the
 // queue tests rely on. Moved out of runtime.ts as it was (0.0.18).
 import { agentListener, stopWithGrace, watchTurn } from './turn-watch.ts';
-import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '../shared/imported-sessions.ts';
+import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '@kestrel/agent-host/shared/imported-sessions';
 import { randomUUID } from 'node:crypto';
-import type { InputAnswer } from '../agents/types.ts';
+import type { InputAnswer } from '@kestrel/agent-contract';
 import type { DraftRefs } from '../attachments/store.ts';
-import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '../model.ts';
-import { inboxText } from '../shared/delegation-report.ts';
-import { isReadOnlyPurpose, remoteStartPermission } from '../shared/permissions.ts';
-import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '../shared/queue.ts';
-import { anyRunning } from '../shared/subagents.ts';
-import { RESTORED_NOTICE } from '../shared/workstreams.ts';
+import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '@kestrel/agent-contract/model';
+import { inboxText } from '@kestrel/agent-contract/shared/delegation-report';
+import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/shared/permissions';
+import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '@kestrel/agent-contract/shared/queue';
+import { anyRunning } from '@kestrel/agent-contract/shared/subagents';
+import { RESTORED_NOTICE } from '@kestrel/agent-contract/shared/workstreams';
 import { Refused } from '../workspace.ts';
 import { ALREADY_TAKING, type WaitingStep } from '../shared/waiting-steps.ts';
 import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
@@ -21,7 +21,7 @@ import { continueChat, wentOnIn } from './continue-chat.ts';
 import { continueImported, continuing } from './continue-import.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { deliverHeld, deliverNote, sendDuringTurn } from './mid-turn.ts';
-import type { MessageFrom, NoteOutcome } from '../shared/notes.ts';
+import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/shared/notes';
 import { answersLabel, definedChange, isWorking, sameSettings, type Live } from './record.ts';
 
 export type TurnHost = BringUpHost & Pick<RuntimeHost, 'background' | 'sandboxAllow' | 'midTurn' | 'emitLive' | 'setQueue' | 'sessionOrThrow' | 'recordFor' | 'steps'>;

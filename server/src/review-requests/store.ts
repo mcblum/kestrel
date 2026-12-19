@@ -14,8 +14,8 @@
 // held apart as `approved`, out of the waiting list, for as long as that holds, and marked read for
 // good. The store is told which requests have a review session (`setReviewed`).
 import { arrive, NO_ARRIVALS, type ReviewArrivals } from './arrivals.ts';
-import { isSetAside, NO_REVIEW_REQUESTS, orderReviewRequests, withDismissed, type ReviewRequest, type ReviewRequestsView } from '../shared/review-requests.ts';
-import type { Sourced } from '../shared/sourced.ts';
+import { isSetAside, NO_REVIEW_REQUESTS, orderReviewRequests, withDismissed, type ReviewRequest, type ReviewRequestsView } from '@kestrel/agent-contract/shared/review-requests';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 interface HostEntry {
   requests: readonly ReviewRequest[];

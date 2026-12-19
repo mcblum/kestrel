@@ -7,7 +7,7 @@
 // nothing to take. Where the account's book is here already, its fields win and the same preset is folded into the
 // account's (`settleWho`, on the sync's next pass).
 import { bookWithOldWho } from '../shared/account-who.ts';
-import { sanitizeWhoDoesWhat } from '../shared/who-does-what.ts';
+import { sanitizeWhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FieldBook } from '../field-book.ts';
 import type { Persistence } from '../persistence/types.ts';
 

@@ -12,8 +12,8 @@
 // - Never a deadlock: a message the user TYPES in S releases both for every card raised before it; a card withdrawn
 //   (its designer's session archived or deleted: open, it expires; answered, its payload says `withdrawn`) releases
 //   its own hold.
-import { DESIGN_ANSWER, DESIGN_KIND } from './design-review.ts';
-import type { Suggestion } from './suggestions.ts';
+import { DESIGN_ANSWER, DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 
 /** Where a design card stands. */
 export type DesignCardState = 'open' | 'paused' | 'approved' | 'returned' | 'dismissed' | 'withdrawn';

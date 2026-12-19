@@ -2,10 +2,10 @@
 // asks (issue 74; the rule is shared/sandbox-inherit.ts). The chain of sessions that started it is found once, when
 // its agent starts (a handoff or delegate link, or the spawner its record keeps); each mode in it, and the switch,
 // are read as they are at the command, so changing a mode or the switch counts from the next command.
-import type { OutsideInherit } from '../agents/types.ts';
-import { childLeavesUnasked, childOffered } from '../shared/sandbox-inherit.ts';
-import type { PermissionLevel } from '../shared/permissions.ts';
-import { startLinkOf } from '../tree.ts';
+import type { OutsideInherit } from '@kestrel/agent-contract';
+import { childLeavesUnasked, childOffered } from '@kestrel/agent-host/shared/sandbox-inherit';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { startLinkOf } from '@kestrel/agent-contract/tree';
 import type { RuntimeHost } from './host.ts';
 
 /** How far up a chain of starters is followed; delegation limits keep real chains far shorter. */

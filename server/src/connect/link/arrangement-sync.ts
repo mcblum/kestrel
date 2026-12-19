@@ -21,14 +21,14 @@
 //   this computer's sessions are carried out inside the pass, after the merge and before the book is kept
 //   (`takeArchives`), so no comparison runs between the account's intent arriving and it being carried out; one that
 //   cannot be done is set back (`setBack`) and the set-back saved and sent in the same pass.
-import type { SessionView } from '../../model.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { archiveActions, archivedField, archiveSetAt, keepArchivedValues, type ArchiveAction, type ArchiveRefusal } from '../../shared/account-archive.ts';
 import { asSetBack, keepSetBacks, setBack } from '../../shared/arrangement-setback.ts';
 import { accountNames, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, sendable, setAtOf, withoutGone, type AccountNames, type ArrangementPlaces, type LocalArrangement } from '../../shared/account-arrangement.ts';
 import { fieldsOfPins, isPinField, pinsOfFields, renamePins, samePins, withShared, type PinsState } from '../../shared/account-pins.ts';
-import { ARRANGEMENT_LIST, BEFORE_THE_ACCOUNT, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '../../shared/arrangement.ts';
-import type { Machine } from '../../shared/machines.ts';
-import { projectOfSession } from '../../shared/project-groups.ts';
+import { ARRANGEMENT_LIST, BEFORE_THE_ACCOUNT, arrangementLabel, arrangementRecordOf, asArrangementRecord, boundFields, keepFields, mergeFields, sameFields, stampChanges, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import type { Workspace } from '../../workspace.ts';

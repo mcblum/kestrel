@@ -8,11 +8,12 @@ import { existsSync, realpathSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { sniffImage } from '../attachments/naming.ts';
 import { resolveInside } from '../files.ts';
-import { ATTACHMENT_MAX_FILE_BYTES } from '../shared/attachments.ts';
+import { ownNodeEnv } from '../own-node.ts';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
 import { VIEWABLE_TYPE } from '../shared/viewable-files.ts';
-import { Refused } from '../refused.ts';
-import { hostPlatform } from '../host.ts';
-import type { Platform } from '../shared/platform.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { hostPlatform } from '@kestrel/agent-host/host';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
 /** What a phone is answered, as `attachment.read` answers: the content type, the name, the bytes in base64. */
 export interface CardFileAnswer {
@@ -84,7 +85,7 @@ const EXIT_TOO_LARGE = 3;
 
 /**
  * The reader, run as a child process of Kestrel's own Node (the server's `process.execPath`; in the app that is
- * Electron's, with `ELECTRON_RUN_AS_NODE` already in the environment). Node has no open-beneath (`openat`), so the walk
+ * Electron's, given `ELECTRON_RUN_AS_NODE` back by `ownNodeEnv` so it starts as Node). Node has no open-beneath (`openat`), so the walk
  * holds each folder as the process's working folder, which is held by inode, never by path: from the filesystem's root
  * down through the root's real path and then the file's parts, each part is lstat'd (a link is refused), entered, and
  * `.` must then be that very inode. No part of the path is ever resolved by name in one go. A folder swapped at any moment of
@@ -132,7 +133,7 @@ try {
 /** Runs the reader on a confined path: the bytes, or a refusal. Never more than the cap and one byte is taken in. */
 function readConfined({ root, parts }: Confined, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', READER, '--', String(limit), root, ...parts], { stdio: ['ignore', 'pipe', 'ignore'], env: process.env });
+    const child = spawn(process.execPath, ['-e', READER, '--', String(limit), root, ...parts], { stdio: ['ignore', 'pipe', 'ignore'], env: ownNodeEnv(process.env) });
     const chunks: Buffer[] = [];
     let taken = 0;
     let over = false;

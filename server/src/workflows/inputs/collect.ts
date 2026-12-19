@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Refused } from '../../refused.ts';
-import { STORE_VALUE_MAX, storeName, type StoreValue } from '../../shared/factory-store.ts';
-import { arrivalHoldsKey, type Arrival } from '../../shared/workflow-input.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { STORE_VALUE_MAX, storeName, type StoreValue } from '@kestrel/agent-contract/shared/factory-store';
+import { arrivalHoldsKey, type Arrival } from '@kestrel/agent-contract/shared/workflow-input';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const encoded = (key: string) => {

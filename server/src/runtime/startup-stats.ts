@@ -1,7 +1,7 @@
 // Opt-in diagnostics for a fresh session's first run. Keep prompts, tool arguments,
 // paths, identifiers and arbitrary provider strings out of the local log.
-import type { Agent } from '../model.ts';
-import type { AgentEvent, StartOptions } from '../agents/types.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { AgentEvent, StartOptions } from '@kestrel/agent-contract';
 
 export function startupStats(
   agent: Agent, options: StartOptions, start: number,

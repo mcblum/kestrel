@@ -10,9 +10,9 @@
 //
 // The view is pushed whole to every window as `{ "type": "scopes", "view": … }` when one connects and whenever it changes.
 import type { WebSocket, WebSocketServer } from 'ws';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { ScopeBook } from './book.ts';
-import { isMoveBy, MOVE_BY_REFUSAL } from '../shared/scope-of-work.ts';
+import { isMoveBy, MOVE_BY_REFUSAL } from '@kestrel/agent-contract/shared/scope-of-work';
 
 export type ScopesAnswer = { status: number; body: unknown };
 

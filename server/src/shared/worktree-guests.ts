@@ -4,12 +4,12 @@
 // child of the session whose worktree it is (its host); it has no worktree of its own. One session
 // writes at a time: the host while no writing guest is at work, a writing guest while it is; a
 // reviewer never writes. Pure and browser-safe: the rule and the words.
-import { checkFindings, type Finding } from './findings.ts';
-import { reviewEndId, roundNumbered, type EarlierFinding } from './round-findings.ts';
-import { kindWrites, partKind, partLabel, sanitizeRolePart, type RoleKind, type RolePart } from './roles.ts';
+import { checkFindings, type Finding } from '@kestrel/agent-contract/shared/findings';
+import { reviewEndId, roundNumbered, type EarlierFinding } from '@kestrel/agent-contract/shared/round-findings';
+import { kindWrites, partKind, partLabel, sanitizeRolePart, type RoleKind, type RolePart } from '@kestrel/agent-contract/shared/roles';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
-import type { Machine } from './machines.ts';
-import { roleOpening } from './design-work.ts';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { roleOpening } from '@kestrel/agent-host/shared/design-work';
 
 export interface Guest extends RolePart {
   /** The session whose worktree it works in. */

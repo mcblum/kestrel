@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ready } from '@kestrel/server/sourced';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { useApp } from '../store.ts';
 import { useResource } from './resources.ts';
 

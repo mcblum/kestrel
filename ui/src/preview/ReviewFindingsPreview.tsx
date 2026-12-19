@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ChatMessage } from '@kestrel/server/model';
-import type { ReviewReply } from '@kestrel/server/review-reply';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ReviewReply } from '@kestrel/agent-contract/shared/review-reply';
 import { ReviewReplyDock, ReviewReplyLine } from '../components/ReviewReplyCard';
 import { ReviewLightbox } from '../components/ReviewLightbox';
 import { useApp } from '../store';

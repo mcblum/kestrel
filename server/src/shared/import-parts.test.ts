@@ -1,7 +1,7 @@
 // A long selection split into parts that each fit under the request cap (shared/import-parts.ts).
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { parsePaths, PATHS_BYTES_MAX } from './claude-ai-export.ts';
+import { parsePaths, PATHS_BYTES_MAX } from '@kestrel/agent-contract/shared/claude-ai-export';
 import { inParts, PART_BUDGET, parsePart } from './import-parts.ts';
 import type { SessionRef } from './import-runs.ts';
 

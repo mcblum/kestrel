@@ -5,7 +5,7 @@
 // cleared only when the card that owns it is answered, read from the card itself as every window and phone sees it,
 // never from whichever request happened to come back: an answer given on a phone clears it, and an answer that comes
 // back late never clears what was written on the card after it. Pure, so the rule is tested apart from the card.
-import { draftGoesOn, RENEWED_LINE } from '@kestrel/server/design-review';
+import { draftGoesOn, RENEWED_LINE } from '@kestrel/agent-contract/shared/design-review';
 
 /** What the rule reads of a design card. */
 export interface DraftCard {

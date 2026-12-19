@@ -9,9 +9,9 @@
 // that Jenkins reported to GitHub is read in Jenkins): one failed check with a link opens it, several
 // open a small menu naming each with its own link. The host's checks page is the fallback for a check
 // that gave no link of its own, and what "Checks running" opens.
-import { pullRequestStatus, type FailedCheck, type PullRequest, type PullRequestState } from './details.ts';
-import { requestNumber, type HostTerms } from './host-terms.ts';
-import type { MenuItem } from './menu.ts';
+import { pullRequestStatus, type FailedCheck, type PullRequest, type PullRequestState } from '@kestrel/agent-contract/shared/details';
+import { requestNumber, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import type { RequestTone } from './row-slot.ts';
 
 /**

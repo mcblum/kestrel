@@ -3,7 +3,7 @@
 // tool's own sign-in, which has the terminal, and the running node asked for its part over its socket. With `--yes`,
 // or when input or output is not a terminal, nothing is asked.
 import { computerName } from '../connect/link/start.ts';
-import type { NodeGitFacts } from '../shared/node-commands.ts';
+import type { NodeGitFacts } from '@kestrel/agent-contract/shared/node-commands';
 import type { GitArgs } from './args.ts';
 import { runProgram } from './agents-programs.ts';
 import { terminalIo, type NestedIn } from './agents-terminal.ts';
@@ -16,7 +16,7 @@ import { toolPins } from './tool-pins.ts';
 import { concludeOwn } from './join-terminal.ts';
 import { onScreen as runOnScreen, openWorkerSession } from './worker-onboarding/open.ts';
 import type { WorkerSession } from './worker-onboarding/session.ts';
-import type { GitTool } from '../shared/node-git-tools.ts';
+import type { GitTool } from '@kestrel/agent-contract/shared/node-git-tools';
 
 /** The checklist's parts, as the screen's progress line names them (git-checklist.ts). */
 const GIT_SECTIONS = ["This node's key", 'Where your repositories are', 'Signing and your name', 'At your git hosts', 'Commit email', 'Still to do'];

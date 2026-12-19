@@ -1,10 +1,10 @@
 // v2/client.ts against a scripted `fetch`: the order requests go out in, and what waits on what. No server, no clocks.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_TOOLS } from '../../test-support.ts';
-import type { StartOptions } from '../../types.ts';
-import type { OpencodeClient } from '../client.ts';
-import { startedEvent } from '../started.ts';
-import { CONFIG_WAIT_MS, configuredModelOf, INTERRUPT_UNCONFIRMED, STREAM_LOST, v2Client, type V2ClientOptions } from './client.ts';
+import type { StartOptions } from '@kestrel/agent-contract';
+import type { OpencodeClient } from '@kestrel/provider-opencode/adapter/client';
+import { startedEvent } from '@kestrel/provider-opencode/adapter/started';
+import { CONFIG_WAIT_MS, configuredModelOf, INTERRUPT_UNCONFIRMED, STREAM_LOST, v2Client, type V2ClientOptions } from '@kestrel/provider-opencode/client';
 
 interface Sent {
   method: string;

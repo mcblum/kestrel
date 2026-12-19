@@ -4,8 +4,8 @@
 // line under a finished turn (TurnFoot), on the right, under the bubble.
 import { memo } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { finishedText } from '@kestrel/server/when';
-import { midTurnLabel, type MidTurnState } from '@kestrel/server/mid-turn';
+import { finishedText } from '@kestrel/agent-contract/shared/when';
+import { midTurnLabel, type MidTurnState } from '@kestrel/agent-contract/shared/mid-turn';
 import { CopyButton } from './CopyButton.tsx';
 
 interface Props {

@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import type { BackfillCount, BearingsView } from '@kestrel/server/bearings-status';
 import type { BackfillChoice, BearingsModel } from '@kestrel/server/bearings-settings';
 import type { BearingsLimits } from '@kestrel/server/bearings-limits';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, appStore, applyBearings, call, useApp } from '../store.ts';
 import { withOn } from './liveView.ts';

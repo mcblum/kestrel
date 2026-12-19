@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anyRunning, appendSubagentOutput, applySubagent, isSubagentTool } from './subagents.ts';
+import { anyRunning, appendSubagentOutput, applySubagent, isSubagentTool } from '@kestrel/agent-contract/shared/subagents';
 
 describe('sub-agents listed under a session', () => {
   it('knows Claude\'s sub-agent tool by either name', () => {

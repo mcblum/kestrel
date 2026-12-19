@@ -6,19 +6,19 @@
 // arrangement (nothing asked of that computer), the rest by the same desk-only operation the window sends, carrying who asked (`by`), so
 // that computer does it with the same function and leaves the line saying who did it. The rules and the words are in
 // shared/session-controls.ts.
-import type { Session, SessionView } from './model.ts';
-import { Refused } from './refused.ts';
+import type { Session, SessionView } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SessionRuntime } from './runtime.ts';
 import type { Workspace } from './workspace.ts';
-import type { ToolResult } from './agents/types.ts';
+import type { ToolResult } from '@kestrel/agent-contract';
 import type { ElsewhereDelegation } from './delegate-elsewhere/delegate.ts';
-import { checkAgentTitle } from './shared/agent-title.ts';
+import { checkAgentTitle } from '@kestrel/agent-host/shared/agent-title';
 import { sessionField } from './shared/account-arrangement.ts';
-import { idsOf, notReached } from './shared/delegate-elsewhere.ts';
-import { archiveScope, restoredLine as backInTheSidebar } from './shared/session-archive.ts';
+import { idsOf, notReached } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { archiveScope, restoredLine as backInTheSidebar } from '@kestrel/agent-host/shared/session-archive';
 import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { restoredOnAccountTold } from './shared/archive-refusal.ts';
-import type { Machine } from './shared/machines.ts';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import {
   backgroundStoppedLine,
   commandName,
@@ -38,7 +38,7 @@ import {
   takenBackLine,
   takenBackTold,
   type CommandAction,
-} from './shared/session-controls.ts';
+} from '@kestrel/agent-contract/shared/session-controls';
 
 /** The session that asked, as the line in the other session names it. */
 export interface By {

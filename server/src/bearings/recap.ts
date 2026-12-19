@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { ChatMessage, SessionView } from '../model.ts';
+import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
 import { material, messageTime, objectiveOf } from '../shared/bearings.ts';
 import type { DailyFeature, DailySession } from '../shared/bearings-status.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
-import { messageKey } from '../shared/transcript-page.ts';
-import { startsTurn } from '../shared/turns.ts';
-import { typedByUser } from '../shared/user-said.ts';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { messageKey } from '@kestrel/agent-contract/shared/transcript-page';
+import { startsTurn } from '@kestrel/agent-contract/shared/turns';
+import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
 
 export const RECAP_FIELD = 'b|recap';
 export const RECAP_INSTRUCTION = `Write a brief about the person's work during this period.

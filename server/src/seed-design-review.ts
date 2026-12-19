@@ -4,7 +4,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { DESIGN_KIND, type DesignShot } from './shared/design-review.ts';
+import { DESIGN_KIND, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
 import type { Workspace } from './workspace.ts';
 import type { Suggestions } from './suggestions/service.ts';
 

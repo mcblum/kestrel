@@ -3,12 +3,12 @@
 // anything that does not pass a check is dropped, never repaired. What a reading ask is given is built here
 // too (section 6, "What it is given"): the conversation as plain text, fenced, key-shaped text blanked, cut
 // into spans. The reading instruction is stage 0's as it ended (docs/spike-results.md, reading v3). Pure.
-import type { ChatActivity, ChatMessage } from '../model.ts';
-import { DAILY_STORY_TITLE_LIMIT } from './bearings-limits.ts';
+import type { ChatActivity, ChatMessage } from '@kestrel/agent-contract/model';
+import { DAILY_STORY_TITLE_LIMIT } from '@kestrel/agent-host/shared/bearings-limits';
 import { BEARINGS_WRITING } from './bearings-writing.ts';
-import { holdsKey } from './project-material-record.ts';
-import { blankKeyShapes } from './setup-record.ts';
-import { messageKey } from './transcript-page.ts';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { blankKeyShapes } from '@kestrel/agent-contract/shared/setup-record';
+import { messageKey } from '@kestrel/agent-contract/shared/transcript-page';
 
 // ---- the moment ---------------------------------------------------------------------------------
 

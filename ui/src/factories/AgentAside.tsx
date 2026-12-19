@@ -4,7 +4,7 @@ import { Listing } from '../components/Listing.tsx';
 // version with the count behind it, and the table for the version before and the one in use. Only the version in use
 // is bold, as drawn; nothing else is emphasised as better or worse.
 import { ArrowUpRight, FileText } from 'lucide-react';
-import type { AgentFile } from '@kestrel/server/account-agents';
+import type { AgentFile } from '@kestrel/agent-contract/shared/account-agents';
 import { currentScore, headlineOf, SCORE_ROWS, scoreBars, scoreColumns, type Scorecard } from '@kestrel/server/agent-parts';
 import { useScorecard } from './agentsData.ts';
 

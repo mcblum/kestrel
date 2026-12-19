@@ -3,7 +3,7 @@
 // checklist as the `setup_list` tool answers it, and the one rule that refuses a command needing an
 // administrator. A session started by Ask the agent is marked `purpose: 'setup'`; only such a session may
 // run a step or a command, each on the person's yes on a card, never in Bypass, never from a phone.
-import { PLATFORM_NAME, type Platform } from './platform.ts';
+import { PLATFORM_NAME, type Platform } from '@kestrel/agent-contract/shared/platform';
 import { quoteArg, shellOf } from './setup-install.ts';
 import { SETUP_GROUPS, type SetupLine, type SetupList } from './setup-list.ts';
 import type { SetupRunState, SetupRuns } from './setup-sections.ts';

@@ -6,15 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent, SandboxAllowAccess, StartOptions } from '../types.ts';
-import type { SandboxAllowEntry } from '../../shared/sandbox-allow.ts';
+import type { AgentEvent, SandboxAllowAccess, StartOptions } from '@kestrel/agent-contract';
+import type { SandboxAllowEntry } from '@kestrel/agent-contract/shared/sandbox-allow';
 import { SandboxAllowList } from '../../sandbox-allow/store.ts';
-import { unwrapShell } from '../../sandbox-allow/command-line.ts';
-import { codexAdapter, nodeLauncher } from './index.ts';
-import { listAnswer } from './allow-list.ts';
-import { codexPolicy } from './policy.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inherit.ts';
-import { PROTECTED_REFUSAL, protectedRefusal } from '../../shared/protected-files.ts';
+import { unwrapShell } from '@kestrel/agent-contract/sandbox-allow/command-line';
+import { codexAdapter, nodeLauncher } from '@kestrel/provider-codex';
+import { listAnswer } from '@kestrel/provider-codex/adapter/allow-list';
+import { codexPolicy } from '@kestrel/provider-codex/adapter/policy';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
+import { PROTECTED_REFUSAL, protectedRefusal } from '@kestrel/agent-contract/shared/protected-files';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-app-server.mjs');
 

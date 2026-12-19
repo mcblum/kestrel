@@ -2,7 +2,7 @@
 // on a plan is the one change that lets it shrink to the tallest content left (Matt, 2026-12-17).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DockWorkflow } from '@kestrel/server/pr-workflow';
+import type { DockWorkflow } from '@kestrel/agent-contract/shared/pr-workflow';
 import { awaitingRefs, startedSince } from '../src/workflowDock.ts';
 
 const entry = (ref: string, awaitingStart: boolean): DockWorkflow => ({ ref, sessionId: 's', sessionTitle: 'S', progress: { awaitingStart } } as unknown as DockWorkflow);

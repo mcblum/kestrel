@@ -5,7 +5,7 @@
 // stands counts as seen on the account's record (`scopeSeenKey`), which clears the button's green dot.
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
-import { scopeSeenKey } from '@kestrel/server/account-seen';
+import { scopeSeenKey } from '@kestrel/agent-contract/shared/account-seen';
 import { act, appStore, call, setApp, useApp } from '../store.ts';
 import { scopeColumnOpen, withScopeColumnOpen } from './column.ts';
 import { ScopeOfWork, scopeHasRows, useScopeView } from './ScopeOfWork.tsx';

@@ -4,12 +4,12 @@ import { Listing } from './Listing.tsx';
 // ("This project"). Each row opens the server's page; Add a server opens a page too, never a panel.
 // The list is held once in the store through useResource; a secret shows only as set or not.
 import { useMemo, useState } from 'react';
-import type { McpImportChoice, McpServerInfo, ProjectSetup } from '@kestrel/server/setup';
+import type { McpImportChoice, McpServerInfo, ProjectSetup } from '@kestrel/agent-contract/shared/setup';
 import { Plus, Server } from 'lucide-react';
-import type { McpServerView } from '@kestrel/server/mcp-servers';
-import { KIND_LABEL, mcpSourceKey } from '@kestrel/server/mcp-servers';
-import { NO_KEYSTORE_NOTE } from '@kestrel/server/protected-files';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
+import { KIND_LABEL, mcpSourceKey } from '@kestrel/agent-contract/shared/mcp-servers';
+import { NO_KEYSTORE_NOTE } from '@kestrel/agent-contract/shared/protected-files';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { fetchResource, useResource } from '../data/resources.ts';
 import { opener, openView } from '../route.ts';
 import { call, messageFor, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

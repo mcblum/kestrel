@@ -1,10 +1,10 @@
 // How Design work is briefed (issue 145): one wording for the session that delegates it and one for the designer.
 import { describe, expect, it } from 'vitest';
-import type { DesignResult } from './design-review.ts';
-import { buildWaitsRefusal, designAnsweredText, designBriefingText, designerText, lookText, passesStoppedRefusal, roleOpening, SHOW_BEFORE_SIGN_OFF, SHOW_WHAT_YOU_DREW, unsignedLine, userSaidPart, verifierText, verifyBrief, withRoleOpening } from './design-work.ts';
+import type { DesignResult } from '@kestrel/agent-contract/shared/design-review';
+import { buildWaitsRefusal, designAnsweredText, designBriefingText, designerText, lookText, passesStoppedRefusal, roleOpening, SHOW_BEFORE_SIGN_OFF, SHOW_WHAT_YOU_DREW, unsignedLine, userSaidPart, verifierText, verifyBrief, withRoleOpening } from '@kestrel/agent-host/shared/design-work';
 import { guestIntro } from './worktree-guests.ts';
-import { NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING, userSaidOf, userSaidText } from './user-said.ts';
-import { ROLES } from './who-does-what.ts';
+import { NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING, userSaidOf, userSaidText } from '@kestrel/agent-contract/shared/user-said';
+import { ROLES } from '@kestrel/agent-contract/shared/who-does-what';
 
 describe('what a session that delegates Design work is told', () => {
   it('says Kestrel attaches the user’s own messages itself, so the brief adds the intent, the bar and only the hard rules', () => {

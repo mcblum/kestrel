@@ -1,8 +1,8 @@
 // What a verify card draws, read from the suggestion alone (verifyCard.ts; Factories, design section 5).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { verifyButtons, type VerifyRound } from '@kestrel/server/verify-report';
-import type { Suggestion } from '@kestrel/server/suggestions';
+import { verifyButtons, type VerifyRound } from '@kestrel/agent-contract/shared/verify-report';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { roundName, verifyCardView } from '../src/verifyCard.ts';
 
 const shot = (name: string) => ({ name, sessionId: 'v', kind: 'raw' as const, ref: `/w/${name}` });

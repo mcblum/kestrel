@@ -4,8 +4,8 @@
 // moving, so the page says so before anything happens.
 import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { Project } from '@kestrel/server/model';
-import { defaultFolder } from '@kestrel/server/project-folders';
+import type { Project } from '@kestrel/agent-contract/model';
+import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
 import { openSession, openView } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 

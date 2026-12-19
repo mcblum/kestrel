@@ -11,10 +11,10 @@
 // Whether an agent can run is the node's answer, the one it publishes to other devices (the `agents` socket command,
 // which also tells the node to forget what it knew of an agent signed in or checked here). Only `--check` spends a
 // turn, a short one the person asked for.
-import type { Agent } from '../model.ts';
-import { nodeCommandLine, whyHere, type JoinSay, type JoinStep, type NodeAgentState, type NodeJoinEvent } from '../shared/node-commands.ts';
-import { downgradeNote, pinMoveOf, pinNote, type AgentPins, type PinnedAgent } from '../shared/node-agent-versions.ts';
-import { installsItself, nodeAgentReason, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_AGENT_PROGRAM, NODE_AGENTS, NODE_AGENTS_COMMAND, NODE_SIGN_IN_ARGS } from '../shared/node-agents.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { nodeCommandLine, whyHere, type JoinSay, type JoinStep, type NodeAgentState, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import { downgradeNote, pinMoveOf, pinNote, type AgentPins, type PinnedAgent } from '@kestrel/agent-contract/shared/node-agent-versions';
+import { installsItself, nodeAgentReason, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_AGENT_PROGRAM, NODE_AGENTS, NODE_AGENTS_COMMAND, NODE_SIGN_IN_ARGS } from '@kestrel/agent-contract/shared/node-agents';
 import { SANDBOX_INSTALL_UNKNOWN, SANDBOX_RESTART, WITHOUT_SANDBOX } from '../shared/node-sandbox.ts';
 import { moveCommand, type AgentFacts, type AgentPrograms } from './agents-programs.ts';
 import { confirm, type AskHint, type TrustDetail } from './worker-onboarding/ask.ts';

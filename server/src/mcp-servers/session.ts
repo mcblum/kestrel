@@ -5,11 +5,11 @@
 // - a session another session started (`handoff`, `delegate`): the same servers as the session the
 //   user started, up the chain, whichever project it is in.
 // Servers found in the agents' own files follow the same lists, as before; Kestrel's win on a shared name.
-import type { Link, Project, ProjectFolder, SessionView } from '../model.ts';
-import type { HandedServer } from '../shared/mcp-servers.ts';
-import { folderOf } from '../shared/project-folders.ts';
-import { enabledServers, type DiscoveredServer, type McpConfig, type ProjectSetup } from '../shared/setup.ts';
-import { startLinkOf } from '../tree.ts';
+import type { Link, Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/model';
+import type { HandedServer } from '@kestrel/agent-contract/shared/mcp-servers';
+import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import { enabledServers, type DiscoveredServer, type McpConfig, type ProjectSetup } from '@kestrel/agent-contract/shared/setup';
+import { startLinkOf } from '@kestrel/agent-contract/tree';
 import type { Workspace } from '../workspace.ts';
 import type { McpServerStore } from './store.ts';
 

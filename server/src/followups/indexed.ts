@@ -1,8 +1,8 @@
 // Compact checklist data stored alongside the transcript in the same SQLite row.
-import type { ChatMessage } from '../model.ts';
-import type { FollowupEntry } from '../shared/followups.ts';
-import { messageKey } from '../shared/transcript-page.ts';
-import { replyIdOf, turnSpans } from '../shared/turns.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
+import { messageKey } from '@kestrel/agent-contract/shared/transcript-page';
+import { replyIdOf, turnSpans } from '@kestrel/agent-contract/shared/turns';
 
 export function indexedFollowups(sessionId: string, messages: readonly ChatMessage[]): FollowupEntry[] {
   if (!messages.some(message => message.followup)) return [];

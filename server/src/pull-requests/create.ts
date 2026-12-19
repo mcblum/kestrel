@@ -6,10 +6,10 @@
 // the checkout it started on; `preparePR` also counts those inherited commits for the form's note. The host's own commands (gh for GitHub, glab for GitLab) come in as a
 // `HostCommands` (types.ts); git is the same for both. Every command goes through the injected
 // runner, never a shell, so tests never push or call gh or glab.
-import type { PRMaterial } from '../agents/pr-text-request.ts';
+import type { PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
-import type { Agent } from '../model.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
 import type { CommandRunner, HostCommands, RepoCommand } from './types.ts';
@@ -49,7 +49,7 @@ export interface HostOptions {
 }
 
 export interface PrepareOptions extends HostOptions {
-  /** The project's chosen base branch (shared/git-defaults.ts); the host's default branch when absent or empty. */
+  /** The project's chosen base branch (@kestrel/git-defaults); the host's default branch when absent or empty. */
   base?: string;
   /** Who may write the generated text (agents/title-providers.ts); none means the plain text. */
   writers?: readonly TitleProvider[];

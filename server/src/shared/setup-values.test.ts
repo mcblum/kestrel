@@ -1,7 +1,7 @@
 // What a set-up line's missing values may be copied from, in which words, and what is kept of it (onboarding.md 19).
 import { describe, expect, it } from 'vitest';
-import { answersCopy, asSentList, checkValuesAnswer, copiedText, copyableNames, copyOfferText, copyOffersOf, copyStepOf, missingNote, olderText, SENT_MAX, sentText, SETUP_ANSWERS, stepText, usableOffer, VALUE_MAX, withSent, type SentEntry } from './setup-values.ts';
-import { asSetupRecord, SETUP_RECORD_VERSION, type SetupMcpServer, type SetupRecord } from './setup-record.ts';
+import { answersCopy, asSentList, checkValuesAnswer, copiedText, copyableNames, copyOfferText, copyOffersOf, copyStepOf, missingNote, olderText, SENT_MAX, sentText, SETUP_ANSWERS, stepText, usableOffer, VALUE_MAX, withSent, type SentEntry } from '@kestrel/agent-contract/shared/setup-values';
+import { asSetupRecord, SETUP_RECORD_VERSION, type SetupMcpServer, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 
 function rec(id: string, name: string, extra: Partial<SetupRecord> = {}, answers: readonly string[] | null = SETUP_ANSWERS): SetupRecord {
   return { v: SETUP_RECORD_VERSION, kind: 'setup', machine: { id, name, platform: 'mac', ...(answers ? { answers } : {}) }, readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null }, ssh: { hosts: [], keyFiles: [] }, mcp: [], files: [], tools: [], projects: [], problems: [], ...extra };

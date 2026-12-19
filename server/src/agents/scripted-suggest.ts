@@ -3,7 +3,7 @@
 // agent is asked to, so the optional-action card can be tried by hand; "/note" suggests the test-only
 // `note` kind. A real agent decides this itself from the standing instruction.
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, KestrelToolHost } from './types.ts';
+import type { AgentEvent, KestrelToolHost } from '@kestrel/agent-contract';
 
 const TICKET = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/;
 

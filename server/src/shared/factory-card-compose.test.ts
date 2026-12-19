@@ -4,13 +4,13 @@
 // out differently.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, workflowText, STORED, type Workflow } from './workflow.ts';
-import { asRun, newRun, runJson, stageOpening, workflowStep, type Run, type RunEvent, type StageReport } from './workflow-run.ts';
-import { decisionPayloadOf, reportPayloadOf, withheldPayload, WITHHELD_TITLE } from './factory-card-payload.ts';
-import { checkComposedCard, PROPOSED_TITLE, RECOMMENDED_TITLE } from './factory-card-compose.ts';
-import { composedReportNotes } from './factory-card-view.ts';
-import { approvalText } from './factory-card-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, workflowText, STORED, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { asRun, newRun, runJson, stageOpening, workflowStep, type Run, type RunEvent, type StageReport } from '@kestrel/agent-contract/shared/workflow-run';
+import { decisionPayloadOf, reportPayloadOf, withheldPayload, WITHHELD_TITLE } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { checkComposedCard, PROPOSED_TITLE, RECOMMENDED_TITLE } from '@kestrel/agent-contract/shared/factory-card-compose';
+import { composedReportNotes } from '@kestrel/agent-contract/shared/factory-card-view';
+import { approvalText } from '@kestrel/agent-contract/shared/factory-card-run';
 
 const MIN = 60_000;
 const known = { roles: BUILT_IN_ROLES, agents: [] };

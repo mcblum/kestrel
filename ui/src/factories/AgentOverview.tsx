@@ -4,9 +4,9 @@ import { Listing } from '../components/Listing.tsx';
 // agent-notes.ts); and its newest lessons with where each went: its own lessons, a project's notes file, or the
 // knowledge base.
 import { Bot, Factory, Folders } from 'lucide-react';
-import type { AccountAgent } from '@kestrel/server/account-agents';
+import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
 import { lessonDestination } from './floorModel.ts';
-import type { AgentNotesRow } from '@kestrel/server/agent-notes';
+import type { AgentNotesRow } from '@kestrel/agent-contract/shared/agent-notes';
 import type { AgentScope } from '@kestrel/server/agent-book-routes';
 import { useAgentNotes } from './agentsData.ts';
 import { Section, To } from './Floor.tsx';

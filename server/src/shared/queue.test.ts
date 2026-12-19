@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterTurn, EMPTY_QUEUE, enqueue, removeQueued, shouldFlush, takeAll, type SessionQueue } from './queue.ts';
+import { afterTurn, EMPTY_QUEUE, enqueue, removeQueued, shouldFlush, takeAll, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
 
 const two = (): SessionQueue => enqueue(enqueue(EMPTY_QUEUE, { id: 'a', text: 'first' }), { id: 'b', text: ' second\n' });
 

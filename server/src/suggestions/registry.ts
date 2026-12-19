@@ -5,8 +5,8 @@
 // Adding a kind: write a SuggestionKind (see tag-kind.ts, or note-kind.ts for the smallest one) and
 // list it in `suggestionKinds`. The UI needs nothing more: the card draws any kind's title, reason
 // and buttons, and the line left in the conversation is the kind's `line`.
-import type { ChatMessage, WorkspaceState } from '../model.ts';
-import type { Suggestion, SuggestionButton, SuggestionPicks } from '../shared/suggestions.ts';
+import type { ChatMessage, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { Suggestion, SuggestionButton, SuggestionPicks } from '@kestrel/agent-contract/shared/suggestions';
 import type { SuggestionPrefs } from './prefs.ts';
 
 /**

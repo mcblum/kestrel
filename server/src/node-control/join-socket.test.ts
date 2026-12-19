@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { NODE_ANSWER_MAX_CHARS, parseJoinAnswer, parseJoinEvent, type NodeJoinEvent } from '../shared/node-commands.ts';
+import { NODE_ANSWER_MAX_CHARS, parseJoinAnswer, parseJoinEvent, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
 import { until } from '../test-agent.ts';
 import { listenControl, type ControlSocket } from './control-socket.ts';
 import { runJoinClient, STOPPED_EXIT } from './join-client.ts';

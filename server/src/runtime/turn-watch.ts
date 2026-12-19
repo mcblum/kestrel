@@ -1,10 +1,10 @@
 // One deadline on the computer that owns the process. A stream of events extends the
 // same timer, so a busy turn can run indefinitely without allocating timers per token.
-import type { AgentEvent } from '../agents/types.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
 import type { RuntimeHost } from './host.ts';
 import type { Live } from './record.ts';
 
-import { DEFAULT_TIMEOUT_MINUTES, minuteLabel } from '../shared/session-timeout.ts';
+import { DEFAULT_TIMEOUT_MINUTES, minuteLabel } from '@kestrel/agent-contract/shared/session-timeout';
 const STOP_GRACE_MS = 10_000;
 type Host = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice'>;
 

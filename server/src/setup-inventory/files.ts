@@ -3,8 +3,8 @@
 // key was found, never the text. Credential files (`~/.claude/.credentials.json`, `~/.codex/auth.json`,
 // OpenCode's `auth.json`) are not on these lists and are never opened.
 import { join } from 'node:path';
-import type { Agent } from '../model.ts';
-import type { FoundFile, SetupFileKind } from '../shared/setup-record.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { FoundFile, SetupFileKind } from '@kestrel/agent-contract/shared/setup-record';
 import type { FsRead } from './io.ts';
 
 /** How deep into a skill or rules folder, and how many files from one, are read. */

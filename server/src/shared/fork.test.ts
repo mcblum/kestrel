@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import { forkItem } from './menu.ts';
-import { FORKS, forkBlockedShort, forkCut, forkRefusal, forkTitle, NO_FORK_POINT, uncommittedNotice } from './fork.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { forkItem } from '@kestrel/agent-contract/shared/menu';
+import { FORKS, forkBlockedShort, forkCut, forkRefusal, forkTitle, NO_FORK_POINT, uncommittedNotice } from '@kestrel/agent-contract/shared/fork';
 
 describe('who may fork', () => {
   it('a Claude or Codex session between turns', () => {

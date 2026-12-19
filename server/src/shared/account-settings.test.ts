@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stampSet, type Fields } from './arrangement.ts';
+import { stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { arrivingSettings, changesOfSetting, fieldsOfSetting, migrationOfSetting, settingOfFields, travellingSettings, type AccountSetting, type ProjectNames } from './account-settings.ts';
 
 const REVIEWS: AccountSetting = { key: 'review-requests', area: 'reviews', shape: 'object', fallback: { mode: 'list', projects: 'all', announce: false }, local: ['mode'], projects: { prop: 'projects', kind: 'list' } };

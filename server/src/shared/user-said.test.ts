@@ -1,8 +1,8 @@
 // The user's own words carried to a Design part (issue 145, part 2): which messages count, the bounds, the images, the
 // snapshot passed down, what may leave this computer, and the words.
 import { describe, expect, it } from 'vitest';
-import type { Attachment } from './attachments.ts';
-import { checkRequest } from './connect-ops.ts';
+import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
+import { checkRequest } from '@kestrel/agent-contract/shared/connect-ops';
 import {
   boundSaid,
   checkWireSaid,
@@ -27,7 +27,7 @@ import {
   userSaidText,
   withoutKeyLines,
   type SaidSource,
-} from './user-said.ts';
+} from '@kestrel/agent-contract/shared/user-said';
 
 const you = (text: string, extra: Partial<SaidSource> = {}): SaidSource => ({ author: 'you', text, ...extra });
 const image = (id: string): Attachment => ({ id, name: `${id}.png`, mediaType: 'image/png', size: 10, kind: 'image' });

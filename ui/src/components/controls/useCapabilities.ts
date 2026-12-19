@@ -2,10 +2,10 @@
 // and asked of the server once per agent, again until the agent itself answered (`fromSdk`). Until
 // it answers, or when it cannot: the default model and every mode; context support is unconfirmed.
 import type { AgentCapabilities } from '@kestrel/server/agent-types';
-import type { Agent } from '@kestrel/server/model';
-import { PERMISSION_LEVELS } from '@kestrel/server/permissions';
-import { ready, type Sourced } from '@kestrel/server/sourced';
-import { isOwnModelList } from '@kestrel/server/who-does-what';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { isOwnModelList } from '@kestrel/agent-contract/shared/who-does-what';
 import { fetchResource, useResource } from '../../data/resources.ts';
 import { appStore } from '../../store.ts';
 

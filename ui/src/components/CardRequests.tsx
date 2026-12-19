@@ -8,7 +8,7 @@
 //     opens in its own session. Read from the store's one copy (useBroughtIn); nothing is asked for here.
 import { GitPullRequest, X } from 'lucide-react';
 import type { BroughtInRequest } from '@kestrel/server/brought-in-requests';
-import { hostTerms, requestNumber } from '@kestrel/server/host-terms';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
 import type { RequestTone } from '@kestrel/server/row-slot';
 import { useBroughtIn } from '../broughtIn.ts';
 import { hoverCard } from '../hoverCardState.ts';

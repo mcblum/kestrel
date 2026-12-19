@@ -12,15 +12,15 @@
 //
 // Built once for every session per change of the workspace, the pushed lookups or the preferences
 // (`broughtInByLead`); views read their session's entry, never compute it per row.
-import { pullRequestStatus, type PullRequest, type PullRequestLookup } from './details.ts';
-import { hostTerms, type HostKind } from './host-terms.ts';
-import { DEFAULT_ATTENTION_PREFS, requestAttention, type AttentionPrefs, type AttentionReason } from './request-attention.ts';
+import { pullRequestStatus, type PullRequest, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { hostTerms, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { DEFAULT_ATTENTION_PREFS, requestAttention, type AttentionPrefs, type AttentionReason } from '@kestrel/agent-contract/shared/request-attention';
 import type { RequestTone } from './row-slot.ts';
-import type { Sourced } from './sourced.ts';
-import { leadOf } from './workstreams.ts';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { leadOf } from '@kestrel/agent-contract/shared/workstreams';
 import { worktreeOwnerId } from './working-tree.ts';
-import { isChildLink, subtreeIds } from '../tree.ts';
-import type { Link, Session, Workstream } from '../model.ts';
+import { isChildLink, subtreeIds } from '@kestrel/agent-contract/tree';
+import type { Link, Session, Workstream } from '@kestrel/agent-contract/model';
 
 export interface BroughtInRequest {
   /** The session whose request it is: the worktree's owner. */

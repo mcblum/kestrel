@@ -10,13 +10,13 @@
 //
 // What it answers, and so what the page, a toast, a run's state or anything else sees, is names only.
 // Nothing here logs.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { blankKey } from '../setup-actions/file-steps.ts';
 import type { RunReport } from '../setup-actions/steps.ts';
-import { NEVER_REMOTE, type ConnectOp } from '../shared/connect-ops.ts';
-import { listNameOf } from '../shared/mcp-servers.ts';
+import { NEVER_REMOTE, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import { listNameOf } from '@kestrel/agent-contract/shared/mcp-servers';
 import type { SetupList } from '../shared/setup-list.ts';
-import { checkValuesAnswer, copiedText, copyStepOf, olderText, SETUP_VALUES_OP, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS } from '../shared/setup-values.ts';
+import { checkValuesAnswer, copiedText, copyStepOf, olderText, SETUP_VALUES_OP, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS } from '@kestrel/agent-contract/shared/setup-values';
 
 /** What another computer said: its answer, its refusal (`reached`), or that it could not be reached. */
 type Answer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string };

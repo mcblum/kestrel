@@ -3,9 +3,9 @@
 // only while their condition holds, a gate's form answered and picking its way, a start that waits for its options, and
 // what a design or verify stage came to kept for later conditions.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, workflowText, type Workflow } from './workflow.ts';
-import { newRun, openWays, stageOpening, waitsOn, workflowStep, asRun, runJson, type Run, type RunEvent } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, openWays, stageOpening, waitsOn, workflowStep, asRun, runJson, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 
 const known = { roles: [...BUILT_IN_ROLES], agents: [] };
 const parse = (raw: unknown): Workflow => {

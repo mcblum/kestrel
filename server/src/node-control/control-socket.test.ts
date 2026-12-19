@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { gitStatusOf } from '../shared/node-git-status.ts';
+import { gitStatusOf } from '@kestrel/agent-contract/shared/node-git-status';
 import { NO_BROWSER } from '../shared/node-status-fixture.ts';
-import { EMPTY_GIT_SETTINGS } from '../shared/node-git.ts';
+import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/shared/node-git';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { askNode, noNodeRunning, outcomeOf, runClient } from './client.ts';
 import { listenControl, type ControlSocket } from './control-socket.ts';
 import { checkSocketPathLength, nodeSocketPath, SOCKET_PATH_MAX_BYTES } from './socket-path.ts';
-import { nodeStatusOf, type NodeStatus } from '../shared/node-status.ts';
-import type { Agent } from '../model.ts';
-import { notBuiltReason, NODE_COMMAND_NAMES, NODE_COMMANDS, type NodeAgentState } from '../shared/node-commands.ts';
+import { nodeStatusOf, type NodeStatus } from '@kestrel/agent-contract/shared/node-status';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { notBuiltReason, NODE_COMMAND_NAMES, NODE_COMMANDS, type NodeAgentState } from '@kestrel/agent-contract/shared/node-commands';
 
 // A short folder: a Unix socket's path is limited to about a hundred bytes.
 let dir: string;

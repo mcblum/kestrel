@@ -2,7 +2,7 @@
 // and "Dana approved", "2 approved" or "Approved", or plain "Dana requested changes". Never
 // coloured: it says where a request stands, not that something needs the user.
 import { Check } from 'lucide-react';
-import { othersSaid, type OthersReviews } from '@kestrel/server/others-said';
+import { othersSaid, type OthersReviews } from '@kestrel/agent-contract/shared/others-said';
 
 export function OthersSaidNote({ request, className = 'others-said' }: { request: { others?: OthersReviews }; className?: string }) {
   const said = othersSaid(request);

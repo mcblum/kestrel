@@ -7,8 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentAttachment } from '../agents/types.ts';
-import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '../shared/attachments.ts';
+import type { AgentAttachment } from '@kestrel/agent-contract';
+import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '@kestrel/agent-contract/shared/attachments';
 import { Refused } from '../workspace.ts';
 import { isSafeId, mediaTypeOf, originalPath, sanitizeName, sniffImage } from './naming.ts';
 
@@ -43,7 +43,7 @@ export class AttachmentStore {
     return join(this.root, 'drafts', draftId);
   }
 
-  /** The folder a session's attachments are in; the agent may read it (agents/claude/confine.ts). */
+  /** The folder a session's attachments are in; the agent may read it (agents/confine.ts). */
   sessionDir(sessionId: string): string {
     if (!SESSION_ID.test(sessionId)) throw new Refused('That session id is not one Kestrel makes.');
     return join(this.root, 'sessions', sessionId);

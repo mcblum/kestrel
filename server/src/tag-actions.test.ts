@@ -5,10 +5,10 @@ import { ColourPrefs } from './colours/prefs.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import type { Persistence } from './persistence/types.ts';
 import { DEFAULT_COLOURS } from './shared/colours.ts';
-import { orderWithTag, renamedOrder, renameTag } from './shared/tags.ts';
+import { orderWithTag, renamedOrder, renameTag } from '@kestrel/session-tags';
 import { putTagBack, removeTagEverywhere, renameTagEverywhere, tagRoute } from './tag-actions.ts';
 import { Workspace } from './workspace.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 const head = (id: string) => ({ id, runsOn: 'mini', title: id, agent: 'claude' as const, state: 'done' as const, note: '', project: null, repos: [], filing: 'unscoped' as const, branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0 });
 

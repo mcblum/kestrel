@@ -1,6 +1,6 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import type { StoreCollectedSummary, StoreCollection, StoreCountQuery, StoreQuery, StoreRecord, StoreUsage } from '../shared/factory-store.ts';
-import type { FollowupEntry } from '../shared/followups.ts';
+import type { StoreCollectedSummary, StoreCollection, StoreCountQuery, StoreQuery, StoreRecord, StoreUsage } from '@kestrel/agent-contract/shared/factory-store';
+import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
 // The persistence facade. Everything above this file (workspace logic, HTTP, adapters) talks to
 // `Persistence` and never to a database. A cloud version swaps the provider, not the callers.
 //
@@ -9,25 +9,25 @@ import type { FollowupEntry } from '../shared/followups.ts';
 //    database will not be.
 //  - Storage-shaped only. No filing rules, limits or tree logic in a provider.
 //  - Multi-step writes go through `transaction`, and use the `tx` handle they are given.
-import type { InboxNews } from '../shared/delegation-report.ts';
+import type { InboxNews } from '@kestrel/agent-contract/shared/delegation-report';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
-import type { RoleRun } from '../shared/roles.ts';
-import type { UserSaid } from '../shared/user-said.ts';
-import type { StoredCommands } from '../shared/commands.ts';
+import type { RoleRun } from '@kestrel/agent-contract/shared/roles';
+import type { UserSaid } from '@kestrel/agent-contract/shared/user-said';
+import type { StoredCommands } from '@kestrel/agent-contract/shared/commands';
 import type { WaitingStep } from '../shared/waiting-steps.ts';
-import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
-import type { PullRequestState } from '../shared/details.ts';
-import type { HostKind } from '../shared/host-terms.ts';
-import type { PinRef } from '../shared/pins.ts';
-import type { AccountChunk, AccountHead } from '../shared/machines.ts';
-import type { ProjectInstructions } from '../shared/project-instructions.ts';
-import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/model';
+import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
+import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
+import type { ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
 import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
-import type { SpendRow } from '../shared/bearings-spend.ts';
+import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
 import type { AgentPart } from '../shared/agent-parts.ts';
-import type { Run } from '../shared/workflow-run.ts';
-import type { ArrivalRecord } from '../shared/arrivals.ts';
-import type { ArtifactRecord } from '../shared/artifacts.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** A prepared workflow lead can take its first turn even after a server restart. */
@@ -45,13 +45,13 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   recordAskers?: readonly string[];
   /** The requests (`MessageFrom.askId`) being done in its turn under way, by who asked: named when that turn reports, or is cut off by a restart. */
   asks?: readonly { who: string; id: string }[];
-  parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
+  parentCompletion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode;
   recordedReports?: readonly string[];
   /** It works in another session's worktree (shared/worktree-guests.ts): whose, for which role, and whether it writes. */
   guest?: Guest;
   /** A review of this session's work by another agent (shared/worktree-guests.ts): where it stands. */
   review?: Review;
-  reviewCards?: import('../shared/open-cards.ts').ReviewCards;
+  reviewCards?: import('@kestrel/agent-contract/shared/open-cards').ReviewCards;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
   /** A Design part: the last message of its last pass and its tokens then, where its next pass begins (design-reviews.ts). */

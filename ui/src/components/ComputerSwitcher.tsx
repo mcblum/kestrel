@@ -2,7 +2,7 @@
 // computer of the account the per-computer sections show. A menu, not a panel: it floats like every menu.
 import { useRef } from 'react';
 import { ChevronsUpDown, Laptop, Server } from 'lucide-react';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { openFrom, menuOpenFrom } from './controls/anchor.ts';
 import { computerDetail, pickSettingsComputer, type SettingsComputer, type SettingsComputers } from '../settingsComputer.ts';
 import '../styles/computer-settings.css';

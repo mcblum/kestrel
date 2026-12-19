@@ -3,8 +3,8 @@
 // output and listed in the Commands pane; archive in the worktree before the session is archived.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import type { AgentEvent } from '../agents/types.ts';
-import type { Project, ProjectFolder, Session } from '../model.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/model';
 import type { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';
 import { runScript, scriptVars, type RunScript } from '../project-scripts/run.ts';
 import { SCRIPT_LABEL, scriptFailure, setupFailureText, type ScriptOutcome } from '../shared/project-scripts.ts';

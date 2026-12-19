@@ -6,7 +6,7 @@
 //
 // Shaped like details-api.ts: the caller hands over the path parts and gets an answer, or null when the path is not
 // one of these. A file's bytes come back as `{ type, bytes }`; everything else as a JSON body.
-import { followupId } from './shared/followups.ts';
+import { followupId } from '@kestrel/agent-host/shared/followups';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, isAbsolute } from 'node:path';
 import { detailsRoute, type DetailsSources } from './details-api.ts';
@@ -19,17 +19,17 @@ import { createPRRoutes } from './pull-requests/create-api.ts';
 import { samplePullRequests } from './pull-requests/fake.ts';
 import { mergePRRoute } from './pull-requests/merge-api.ts';
 import type { TitleProvider } from './agents/title-providers.ts';
-import { SIDE_ASK_AGENTS, type SideAsk } from './agents/side-ask.ts';
-import { TITLE_MODEL } from './agents/claude/title.ts';
+import { SIDE_ASK_AGENTS, type SideAsk } from '@kestrel/agent-host/agents/side-ask';
+import { TITLE_MODEL } from '@kestrel/provider-claude/adapter/title';
 import { FOLLOWUP_INSTRUCTION, readFollowup } from './followup.ts';
-import type { Agent, Followup } from './model.ts';
-import { turnFooters } from './shared/turns.ts';
-import { Refused } from './refused.ts';
-import { artifactKind, artifactName, artifactPreview, keptVersions } from './shared/artifacts.ts';
+import type { Agent, Followup } from '@kestrel/agent-contract/model';
+import { turnFooters } from '@kestrel/agent-contract/shared/turns';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { artifactKind, artifactName, artifactPreview, keptVersions } from '@kestrel/agent-contract/shared/artifacts';
 import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { noFolderReason } from './scope-folder.ts';
-import { AUTOMATIC } from './shared/git-defaults.ts';
+import { AUTOMATIC } from '@kestrel/git-defaults';
 import type { Workspace } from './workspace.ts';
 
 /** A local picture a markdown image may point at. */

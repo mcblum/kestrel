@@ -1,7 +1,7 @@
 // Fields, the one vocabulary of a workflow's options and its gates' forms (shared/workflow-fields.ts): every kind read,
 // every refusal naming its place, answers checked and defaults filled.
 import { describe, expect, it } from 'vitest';
-import { answersLines, answerWords, checkAnswers, FIELD_LINE_MAX, FIELD_VALUES_MAX, FORM_FIELDS_MAX, keptAnswers, parseForm, unanswered, type Field } from './workflow-fields.ts';
+import { answersLines, answerWords, checkAnswers, FIELD_LINE_MAX, FIELD_VALUES_MAX, FORM_FIELDS_MAX, keptAnswers, parseForm, unanswered, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
 
 const FORM = [
   { id: 'open', label: 'Open as', kind: 'choice', values: [{ id: 'draft', label: 'Draft first' }, { id: 'ready', label: 'Ready for review' }], default: 'draft' },

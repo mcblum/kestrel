@@ -1,11 +1,11 @@
 // What the Start a workflow form says about where a run goes first (design/workflow-start): the stage's kind as an
 // icon, its name, and one line saying what happens there, read from the real definition. The stage itself is chosen by
 // `nextStageOf` with the answers so far, so an option that leaves the start stage out moves this line with it.
-import type { AccountAgent } from '@kestrel/server/account-agents';
-import type { RoleDef } from '@kestrel/server/roles';
+import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
+import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
 import { actionLabel } from '@kestrel/server/request-actions';
-import { stepOf } from '@kestrel/server/workflow-steps';
-import { stageKind, type Workflow } from '@kestrel/server/workflow';
+import { stepOf } from '@kestrel/agent-contract/shared/workflow-steps';
+import { stageKind, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { stageIcon, type StageIcon } from './workflowPageData.ts';
 
 export interface FirstStageContext {

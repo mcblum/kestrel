@@ -3,7 +3,7 @@
 // is done. Running a section, a line, or a step the agent asks for all read it from here. Pure and
 // browser-safe.
 import type { SetupLine } from './setup-list.ts';
-import { repositoryKey } from './knowledge.ts';
+import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
 
 /** The host of a git remote reached over SSH (`git@host:path`, `ssh://…`), or null. */
 export function sshHostOf(origin: string): string | null {

@@ -5,9 +5,9 @@
 // reads it from here to seal it with the project's record (connect/link/project-sync.ts; issue 92), and
 // `onChange` tells it, and every window, that a project's material changed.
 import type { Persistence } from '../persistence/types.ts';
-import { instructionsProblem, type ProjectInstructions } from '../shared/project-instructions.ts';
-import type { ProjectFile, ProjectFileRow } from '../shared/project-files.ts';
-import { Refused } from '../refused.ts';
+import { instructionsProblem, type ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
+import type { ProjectFile, ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 type Db = Pick<Persistence, 'listProjects' | 'projectInstructions' | 'setProjectInstructions' | 'listProjectFiles' | 'putProjectFile' | 'deleteProjectFile' | 'transaction'>;
 

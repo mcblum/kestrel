@@ -2,7 +2,7 @@
 // account, picked in the switcher at the top of Settings' list. The choice is kept per account (account-storage.ts)
 // and survives navigation, reloads and restarts; with no account there is no switcher and Settings is this computer's.
 import { useMemo } from 'react';
-import { isComputerKind } from '@kestrel/server/connect';
+import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
 import { saveCardSetting, useCardSetting } from './cardMinimized.ts';
 import { useConnect } from './connectStore.ts';
 

@@ -1,12 +1,12 @@
 import { destinationRole, sessionAgentOf, sessionAgents, type ShownAgent } from '@kestrel/server/agent-book-routes';
-import { defaultFactoryOf } from '@kestrel/server/account-factories';
-import { kindWrites } from '@kestrel/server/roles';
-import { applyPreset } from '@kestrel/server/who-does-what';
-import { lastModel } from '@kestrel/server/sticky-controls';
+import { defaultFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
+import { kindWrites } from '@kestrel/agent-contract/shared/roles';
+import { applyPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { lastModel } from '@kestrel/agent-contract/shared/sticky-controls';
 import { tabsView } from '../tabsStore.ts';
-import type { Controls } from '@kestrel/server/tabs';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 import { useAgentsView, useScopes } from '../factories/agentsData.ts';
-import type { Session } from '@kestrel/server/model';
+import type { Session } from '@kestrel/agent-contract/model';
 import type { ProjectPickerOptions } from './ComposerControls.tsx';
 import { useApp } from '../store.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';

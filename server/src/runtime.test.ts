@@ -1,12 +1,12 @@
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
 import { until } from './test-agent.ts';
-import type { ChatMessage, LivePatch } from './model.ts';
+import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/model';
 import { seedOpenCards } from './runtime/start-options.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
-import type { AgentAdapter, AgentEvent, AgentHandle, StartOptions } from './agents/types.ts';
+import type { AgentAdapter, AgentEvent, AgentHandle, StartOptions } from '@kestrel/agent-contract';
 import { makeRepo } from './test-repo.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';

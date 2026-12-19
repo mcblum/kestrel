@@ -2,13 +2,14 @@
 // input for a message, the model list and the wire parser.
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { standingInstruction } from '../instruction.ts';
-import { codexInstruction, codexServerConfig, threadConfig } from './config.ts';
-import { codexInput, FILES_ONLY_TEXT } from './input.ts';
-import { FALLBACK_MODELS, toOptions } from './models.ts';
-import { codexPolicy, sandboxPolicy } from './policy.ts';
-import { childEnv, Tail } from './process.ts';
-import { parseLine, RpcClosed, RpcConnection, RpcFailure } from './rpc.ts';
+import { standingInstruction } from '@kestrel/agent-host/agents/instruction';
+import { codexInstruction, codexServerConfig, threadConfig } from '@kestrel/provider-codex/adapter/config';
+import { codexInput, FILES_ONLY_TEXT } from '@kestrel/provider-codex/adapter/input';
+import { FALLBACK_MODELS, toOptions } from '@kestrel/provider-codex/adapter/models';
+import { codexPolicy, sandboxPolicy } from '@kestrel/provider-codex/adapter/policy';
+import { childEnv } from '@kestrel/provider-codex/adapter/process';
+import { Tail } from '@kestrel/agent-host/agents/output-tail';
+import { parseLine, RpcClosed, RpcConnection, RpcFailure } from '@kestrel/provider-codex/adapter/rpc';
 
 describe('permission levels', () => {
   it('map to an approval policy, reviewer and sandbox', () => {

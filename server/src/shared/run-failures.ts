@@ -3,11 +3,11 @@
 // `endingOf` (shared/factory-results.ts: ended as failed, or stopped by a failure or a block, never a stop by a person); whether it was looked at is the account's seen record (seen.ts), a mark per run owned by the
 // run's lead session, so it travels to every computer and phone and goes when that session does. Opening Factories marks
 // what it counts. A run with no lead cannot be marked and is not counted. Pure and browser-safe.
-import { workflowSeenKey } from './account-seen.ts';
-import { isBuiltInWorkflow } from './pr-workflow-definition.ts';
+import { workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { endingOf } from './factory-results.ts';
-import type { Run } from './workflow-run.ts';
-import type { Seen } from './unread.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Seen } from '@kestrel/agent-contract/shared/unread';
 
 type FailedRun = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs' | 'endedAt'>>;
 

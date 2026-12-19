@@ -19,9 +19,9 @@
 // machine count as 'working'"). Quitting stops this server's agents and no others, so a session on
 // another computer of the account (`runsOn`, drawn here from the replica) never counts and is never
 // named, whatever its state. `runsHere` says which; the window's update notice counts by `workingHere`.
-import type { ChatMessage, SessionView } from '../model.ts';
-import { statusOf } from './status.ts';
-import { turnUnderWay } from './turns.ts';
+import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
+import { statusOf } from '@kestrel/agent-contract/shared/status';
+import { turnUnderWay } from '@kestrel/agent-contract/shared/turns';
 import { survives, type WaitingStep } from './waiting-steps.ts';
 
 export interface QuitSession {

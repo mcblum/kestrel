@@ -2,7 +2,7 @@
 // listener alike. Inside a command stage the run is known by its token (workflows/runner.ts `commandOf`), never by what
 // the environment says, so a run never changes what it may run and its saves are the run's; outside one the maker is
 // `kestrel artifacts` on this computer, whose save to a held artifact waits for the user as any session's does.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import {
   ARTIFACT_VERSION_MAX_BYTES,
   ARTIFACT_WORDS,
@@ -26,9 +26,9 @@ import {
   type ArtifactMaker,
   type ArtifactRecord,
   type ArtifactScope,
-} from '../shared/artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 import { asArtifactCommand, COMMAND_ENDED, type ArtifactCommand, type ArtifactCommandAnswer } from '../shared/artifact-command.ts';
-import type { Run } from '../shared/workflow-run.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import type { ArtifactStore } from './store.ts';
 
 export interface ArtifactCommandDeps {

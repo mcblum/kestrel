@@ -1,7 +1,7 @@
-import { boundFields, fieldFits, keepFields, sameValue, stampSet, type Fields, type FieldValue } from './arrangement.ts';
-import { scheduleProblem, type JobSchedule } from './job-schedule.ts';
-import { repositoryKey } from './knowledge.ts';
-import { holdsKey } from './project-material-record.ts';
+import { boundFields, fieldFits, keepFields, sameValue, stampSet, type Fields, type FieldValue } from '@kestrel/agent-contract/shared/arrangement';
+import { scheduleProblem, type JobSchedule } from '@kestrel/agent-contract/shared/job-schedule';
+import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 
 export const JOBS_LIST = 'jobs';
 export const jobsLabel = (machine: string): string => `jobs|${machine}`;

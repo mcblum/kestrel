@@ -1,5 +1,5 @@
 import type { Job } from './account-jobs.ts';
-import { catchUpWindow, type JobOccurrence } from './job-schedule.ts';
+import { catchUpWindow, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
 
 export const JOB_STAGGER_MS = 30_000;
 export type ClaimAnswer = 'yours' | 'held' | 'done' | 'unreachable';

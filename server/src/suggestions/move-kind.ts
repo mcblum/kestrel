@@ -5,7 +5,7 @@
 // Move it there answers at once (Matt, 2026-11-28: optimistic UI): the card settles as "Moving to …"
 // on every window and device, and the move (a fetch, a worktree, copied files, the setup script) runs
 // behind it; its line then says it moved, or that it did not, with the reason left in the conversation.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { MOVE_OFFER, MOVE_OFFER_SKIPPED, movedNotice, movedNotMovedLine, moveInterruptedLine, moveOffer, movingLine } from '../shared/session-move.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 

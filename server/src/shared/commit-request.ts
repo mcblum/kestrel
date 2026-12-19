@@ -4,13 +4,13 @@
 // rules the UI needs around it: how many files are changed or uncommitted and how that is said,
 // whether the agent can take the request now, the Create PR menu with "Commit and create", and when
 // the turn that answers the request has ended. Shared with the UI, which has no test runner.
-import type { ChatMessage, SessionState } from '../model.ts';
-import type { GitStatus } from './details.ts';
-import type { HostTerms } from './host-terms.ts';
-import type { MenuItem } from './menu.ts';
+import type { ChatMessage, SessionState } from '@kestrel/agent-contract/model';
+import type { GitStatus } from '@kestrel/agent-contract/shared/details';
+import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { CREATE_PR_MENU } from './session-documents.ts';
-import type { Sourced } from './sourced.ts';
-import { startsTurn } from './turns.ts';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { startsTurn } from '@kestrel/agent-contract/shared/turns';
 
 /** The message sent to the agent: one wording, used by every button that asks it to commit. */
 export const COMMIT_REQUEST =

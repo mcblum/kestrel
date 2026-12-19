@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NOT_ON_WINDOWS } from './card-files.ts';
 import { designCard, desk, PNG, refused } from './test-card-desk.ts';
 
-vi.mock('../host.ts', async (original) => ({ ...(await original<typeof import('../host.ts')>()), hostPlatform: () => 'windows' }));
+vi.mock('@kestrel/agent-host/host', async (original) => ({ ...(await original<typeof import('@kestrel/agent-host/host')>()), hostPlatform: () => 'windows' }));
 
 describe('on a Windows computer', () => {
   it('file.read is refused for a good file card, saying why', async () => {

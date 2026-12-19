@@ -3,7 +3,7 @@
 // shared/factory-results.ts; this page only lays them out. Bold marks the highest value of a column, as drawn; there is
 // no colour for good or bad and no chart.
 import { useState, type ReactNode } from 'react';
-import type { Sourced } from '@kestrel/server/sourced';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import {
   agentHeadlineText, doneText, durationText, headlineText, OUTCOME_WORDS, PEER_SHARE_MIN, peerShareText, periodLabel, periodShareText,
   RESULT_PERIODS, RESULTS_RUNS_MAX, RECORDED_FROM, periodWindows,

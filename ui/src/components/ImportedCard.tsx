@@ -1,7 +1,7 @@
 import { memo } from 'react';
-import type { ForeignOrigin } from '@kestrel/server/foreign-sessions';
+import type { ForeignOrigin } from '@kestrel/agent-contract/shared/foreign-sessions';
 import { carriesOnLines, notCarriedLines } from '@kestrel/server/imported-sessions';
-import type { NotCarried } from '@kestrel/server/model';
+import type { NotCarried } from '@kestrel/agent-contract/model';
 import { tildePath } from '@kestrel/server/project-search';
 
 const fullDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

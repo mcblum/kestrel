@@ -4,7 +4,7 @@
 // similar names can be told apart, matched by id; and a Project picker only when that workflow runs in more than one
 // project. One input has one destination: only the active one is saved (InputPage.tsx).
 import type { WorkflowSummary } from '@kestrel/server/workflows';
-import type { SwitchedInputKind } from '@kestrel/server/workflow-input';
+import type { SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 import { TwoLineMenu } from '../components/controls/TwoLineMenu.tsx';
 import { FROM_PULL_REQUEST, workflowChoice } from './inputWords.ts';
 import type { InputRoute } from './inputForm.ts';

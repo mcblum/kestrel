@@ -8,12 +8,12 @@ import { AccountReplica } from './account-replica.ts';
 import type { RemoteAnswer, RemoteRead } from './connect/link/remote-sessions.ts';
 import { startThere } from './delegate-elsewhere/start.ts';
 import type { ElsewherePort } from './delegate-elsewhere/port.ts';
-import type { LivePatch, SessionView } from './model.ts';
-import { SELECTABLE_AGENTS } from './model.ts';
+import type { LivePatch, SessionView } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from './persistence/memory.ts';
 import { RemoteConversations } from './remote-conversation.ts';
 import { remoteStartRoute } from './remote-start.ts';
-import type { ConnectOp } from './shared/connect-ops.ts';
+import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
 import { WatchElsewhere } from './watch-elsewhere.ts';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };

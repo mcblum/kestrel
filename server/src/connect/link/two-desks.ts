@@ -4,9 +4,9 @@
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import type { AgentAdapter } from '../../agents/types.ts';
+import type { AgentAdapter } from '@kestrel/agent-contract';
 import { createKestrelServer, type KestrelServerOptions } from '../../http.ts';
-import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '../../model.ts';
+import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';

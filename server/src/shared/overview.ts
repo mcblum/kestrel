@@ -11,10 +11,10 @@
 //   Interrupted     the server restarted under it, already looked at
 //   Recently done   finished with nothing waiting on review (no request, or it is merged, closed
 //                   or a draft) and looked at, stopped ones included; the newest few, the heading counts them all
-import type { SessionView } from '../model.ts';
-import { statusOf, type StatusKey, type Statused } from './status.ts';
-import { sessionDot, type Seen } from './unread.ts';
-import { keyOf, newestFirst } from './session-order.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
+import { statusOf, type StatusKey, type Statused } from '@kestrel/agent-contract/shared/status';
+import { sessionDot, type Seen } from '@kestrel/agent-contract/shared/unread';
+import { keyOf, newestFirst } from '@kestrel/agent-contract/shared/session-order';
 
 export type OverviewSection = 'needs-you' | 'unread' | 'working' | 'review' | 'interrupted' | 'done';
 export const OVERVIEW_SECTIONS: readonly OverviewSection[] = ['needs-you', 'unread', 'working', 'review', 'interrupted', 'done'];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameFromText, sessionCardLines, type SessionCardInput } from './session-card.ts';
-import { whenText } from './when.ts';
+import { whenText } from '@kestrel/agent-contract/shared/when';
 
 const NOW = Date.UTC(2026, 10, 17, 15, 0);
 const base: SessionCardInput = { title: 'Fix login', project: 'Kestrel', group: null, agent: 'Claude', status: 'Working', dot: '', note: '', mark: null, branch: null, activityAt: NOW - 60_000 };

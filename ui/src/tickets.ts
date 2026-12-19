@@ -3,7 +3,7 @@
 // its row's menu alike.
 import type { AppState } from './store.ts';
 import { useMemo } from 'react';
-import { ticketLead, ticketOf, ticketOfWorkstream, findTicket, type Ticket, type TicketLink } from '@kestrel/server/tickets';
+import { ticketLead, ticketOf, ticketOfWorkstream, findTicket, type Ticket, type TicketLink } from '@kestrel/agent-contract/shared/tickets';
 import { openSession } from './route.ts';
 import { actions, useApp } from './store.ts';
 import { startingControls, tabActions, tabsView } from './tabsStore.ts';

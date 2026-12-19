@@ -10,12 +10,12 @@
 //   Default standing for a configured GPT-6-Astra while GPT-6.2-Astra is newer) showed no tick at
 //   all until More models was opened. Which row is the one in use is still decided only by
 //   modelMenu (its `checked`); this only lifts that row up.
-import type { ModelOption } from '../agents/types.ts';
-import type { Agent } from '../model.ts';
-import type { MenuItem } from './menu.ts';
-import { modelMenu, type ModelSettings } from './model-choice.ts';
-import { choicesFor, type Remembered } from './sticky-controls.ts';
-import type { Controls } from './tabs.ts';
+import type { ModelOption } from '@kestrel/agent-contract';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import { modelMenu, type ModelSettings } from '@kestrel/agent-contract/shared/model-choice';
+import { choicesFor, type Remembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 
 const MORE_MODELS = 'more-models';
 const MAX_SHORTCUTS = 9;

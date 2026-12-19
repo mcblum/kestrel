@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { storeOperation, storePutOperation } from './factory-store-operations.ts';
+import { storeOperation, storePutOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
 
 describe("store_put's arguments", () => {
   test('records make one batch write', () => {

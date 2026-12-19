@@ -3,7 +3,7 @@
 // says. A server older than this window answers 404 for the new routes: then the error says to restart.
 import type { BatchOutcome, FolderListing } from '@kestrel/server/folder-batch';
 import { moveBatches, type FolderMoveOffer, type Relocated, type RelocatedMany } from '@kestrel/server/folder-moves';
-import type { Project } from '@kestrel/server/model';
+import type { Project } from '@kestrel/agent-contract/model';
 import { call } from './store.ts';
 
 /** `project` is the project as saved; a rename answers without it. */

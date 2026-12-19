@@ -1,6 +1,6 @@
 // The open input of a Claude query: messages read in push order, waiting while there are none, ending on close.
 import { describe, expect, it } from 'vitest';
-import { InputChannel } from './input.ts';
+import { InputChannel } from '@kestrel/provider-claude/adapter/input';
 
 async function readAll<T>(channel: InputChannel<T>): Promise<T[]> {
   const out: T[] = [];

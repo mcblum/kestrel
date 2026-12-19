@@ -3,9 +3,9 @@
 // and the fast-mode switch, each only when the agent says the model has it.
 import { useRef } from 'react';
 import type { ModelOption } from '@kestrel/server/agent-types';
-import { modelLabel, optionFor, pickFromMenu, shownEffort, type ModelSettings } from '@kestrel/server/model-choice';
+import { modelLabel, optionFor, pickFromMenu, shownEffort, type ModelSettings } from '@kestrel/agent-contract/shared/model-choice';
 import { shownModelMenu } from '@kestrel/server/model-picker';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { contextMenu } from '../../menuState.ts';
 import { menuOpenFrom, openFrom } from './anchor.ts';
 

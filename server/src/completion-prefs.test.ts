@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { completionPrefsChange, sanitizeCompletionPrefs, workflowChoicesFrom } from './shared/completion-prefs.ts';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
-import { ASK_EVERY_TIME as ASK } from './shared/pr-workflow-parts.ts';
+import { ASK_EVERY_TIME as ASK } from '@kestrel/agent-contract/shared/pr-workflow-parts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
 
 describe('completion prefs', () => {

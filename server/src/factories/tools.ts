@@ -2,12 +2,12 @@
 // `factory_list`, `factory_read` and `factory_propose` (a card that never blocks; the `factory-change` kind below, whose
 // answers are Save and Not now, with no "always"). Every refusal is a tool error with its reason, given before any card:
 // The Nest, an unknown factory or project, a likely secret, or text over its bound.
-import { Refused } from '../refused.ts';
-import { FACTORY_PROPOSAL_KIND, factoryProblem, NEST_ID, NEST_REFUSAL, type FactoryChange } from '../shared/account-factories.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { FACTORY_PROPOSAL_KIND, factoryProblem, NEST_ID, NEST_REFUSAL, type FactoryChange } from '@kestrel/agent-contract/shared/account-factories';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
-import type { FactoryProposeArgs, ToolResult } from '../agents/types.ts';
+import type { FactoryProposeArgs, ToolResult } from '@kestrel/agent-contract';
 import type { FactoriesService, FactorySummary, FactoryWhole } from './service.ts';
 
 export { FACTORY_PROPOSAL_KIND };

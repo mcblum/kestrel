@@ -2,7 +2,7 @@
 // computer's own "Takes factory work" is read from what it published (its offers record: a node's `node.settings`, a
 // desktop's `desktopUpdate`), never from a copy kept elsewhere; this computer's from its own settings. Pure and
 // browser-safe: Settings → Factories → Computers, the workflow's page and the "nobody took it" words all read it here.
-import type { RemoteStartChoices } from './machine-offers.ts';
+import type { RemoteStartChoices } from '@kestrel/agent-contract/shared/machine-offers';
 
 /** One computer of the account as the rule reads it. `takes`: null when it published nothing to say. */
 export interface FactoryComputer {

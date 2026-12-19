@@ -7,8 +7,8 @@
 // every device as any change does and wins over the request it answers. The next request is a later stamp again.
 //
 // Not archive-specific: a session's delete (issue 135) and a workstream's archive (issue 124) set back the same way.
-import { stampSet, type FieldValue, type Fields } from './arrangement.ts';
-import { holdsKey } from './project-material-record.ts';
+import { stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 
 /** A field set back: why it was not done, and the computer that could not do it, as the account names it. */
 export type SetBack = {

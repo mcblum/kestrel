@@ -1,7 +1,7 @@
 // A public link as a field of the artifact's record, and the card it shows (kestrel-artifacts.md, section 15).
 import { describe, expect, it } from 'vitest';
-import { asLinkCard, isShared, linkAddress, linkCardOf, linkCardText, linkField, linkPageOrigin, linkUntil, liveLink, LINK_WORDS } from './artifact-links.ts';
-import { mergeArtifacts, withField, type ArtifactRecord, type ArtifactVersion } from './artifacts.ts';
+import { asLinkCard, isShared, linkAddress, linkCardOf, linkCardText, linkField, linkPageOrigin, linkUntil, liveLink, LINK_WORDS } from '@kestrel/agent-contract/shared/artifact-links';
+import { mergeArtifacts, withField, type ArtifactRecord, type ArtifactVersion } from '@kestrel/agent-contract/shared/artifacts';
 import { phoneArtifactsOf } from './phone-artifacts.ts';
 
 const version = (id: string, at: number): ArtifactVersion => ({ id, at, size: 3, mediaType: 'text/markdown', sha256: 'ab', chunks: 1, by: { kind: 'user' } });

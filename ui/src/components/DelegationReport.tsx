@@ -1,8 +1,8 @@
 import { SummaryCard } from './InlineCard.tsx';
 import { createContext, useContext, useEffect, useRef } from 'react';
 import { FileText, X } from 'lucide-react';
-import type { ReportCard } from '@kestrel/server/delegation-report';
-import type { DelegationReport } from '@kestrel/server/model';
+import type { ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import type { DelegationReport } from '@kestrel/agent-contract/model';
 import { useMachineName } from '../machines.ts';
 import { useApp } from '../store.ts';
 import { FilesElsewhere } from './HeldElsewhere.tsx';

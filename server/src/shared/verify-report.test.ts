@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   draftVerify, failedBefore, sanitizeVerifyReport, triedLine, verifyAnswerRefusal, verifyButtons, verifyCounts, verifyFailedNote, verifyTitle,
   VERIFY_ANSWER, VERIFY_CLAIMS_MAX, VERIFY_SHOTS_PER_CLAIM, type VerifyClaim, type VerifyRound,
-} from './verify-report.ts';
+} from '@kestrel/agent-contract/shared/verify-report';
 
 const shot = { name: 'a.png', sessionId: 's', kind: 'raw' as const, ref: 'a.png' };
 const c = (result: VerifyClaim['result'], claim = `claim ${result}`, shots = [shot]): VerifyClaim => ({ claim, result, note: result === 'works' ? '' : 'saw it', shots });

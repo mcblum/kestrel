@@ -4,7 +4,7 @@
 // draft under the page's Save bar. Held once in the app store through the same resource as the merge policy.
 import { useEffect, useId, useState } from 'react';
 import { IDLE_DAYS_DEFAULT, IDLE_DAYS_MAX, IDLE_DAYS_MIN, idleDaysProblem, type AutoRemoval } from '@kestrel/server/account-cleanup';
-import { ready } from '@kestrel/server/sourced';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { useDraft } from '../unsaved.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { WorkspaceState } from './model.ts';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from './persistence/memory.ts';
 import { RELEASE_IDS, seedRelease } from './seed-release.ts';
-import { sanitize } from './shared/tabs.ts';
-import { tagKey } from './shared/tags.ts';
-import { sessionDot, type Seen } from './shared/unread.ts';
+import { sanitize } from '@kestrel/agent-contract/shared/tabs';
+import { tagKey } from '@kestrel/session-tags';
+import { sessionDot, type Seen } from '@kestrel/agent-contract/shared/unread';
 import { Workspace } from './workspace.ts';
 
 let dir: string;

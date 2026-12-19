@@ -4,11 +4,11 @@
 // REVIEW_POLL_MS, and at once when the projects' folders change (a project added is where a
 // request may now belong). The server is loopback only, so a host cannot tell it anything: it asks.
 // A request is given the project whose remote is its repository, or none.
-import type { Project, ProjectFolder } from '../model.ts';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
 import { canonicalHost, isGithubHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
 import type { GlabSignInCheck } from '../pull-requests/glab.ts';
-import { repositoryKey, reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '../shared/review-requests.ts';
-import { ready, type Sourced } from '../shared/sourced.ts';
+import { repositoryKey, reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { ReviewRequestLookup } from './github.ts';
 import type { HostReviewRequestLookup } from './gitlab.ts';
 import type { ReviewRequestStore } from './store.ts';

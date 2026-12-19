@@ -235,18 +235,16 @@ patch releases of the current version while the next one is in beta:
 - The next version's work lives on `feat/<x.y.z>` (`feat/0.3.0`), cut from `main`. Every branch named
   that way is protected (the rule `feat/*.*.*`: Maintainers push and merge, nobody force-pushes),
   because the publish token is a protected variable that GitLab hands only to protected branches.
-- That branch runs pipelines of its own (`.gitlab-ci.yml`, rule 4): on every push, and when Run
-  pipeline is pressed for it (or asked for through the API). They carry the checks and the beta release jobs (`release-notify`,
-  `release`, `release-beta-desktop`, `release-worker` and the packages they need), never the stable
-  release or the GitHub sync. Its merge request into `main` runs no pipeline of its own: the
-  branch's pipeline on the same commit is the one it shows.
+- A merge request from that branch runs ordinary MR checks. A push changing
+  `app/package.json` starts a beta release pipeline with full verification. The release jobs
+  publish only when the version is a beta newer than the served versions. Other pushes get
+  ordinary MR checks if an MR is open.
 - A stable version is never released from it: there `release-needed.sh` says no release is due, with
   the reason, so the jobs skip and the branch stays green while it waits to be merged to `main`.
 - CI keeps the branch merged with `main`: after every push to `main`, `sync-version-branches`
   (`scripts/release/sync-version-branches.mjs`) merges `main` into each version's branch that lacks it
   (a merge, never a rebase) and pushes the merge, never forced, so its betas carry the patch releases'
-  fixes. The branch keeps its own version in `app/package.json`; the beta is not cut again by that push,
-  because its version did not change. Any other conflict pushes nothing: the job ends as a warning and
+  fixes. The branch keeps its own version in `app/package.json`. Any other conflict pushes nothing: the job ends as a warning and
   says once on the branch's merge request which files need a person, who merges `main` in by hand.
   When the version is ready, set the release version (`0.0.32`), merge `main` into
   the branch once more (so it fast-forwards, which `main` requires, without a rebase) and merge the
@@ -254,9 +252,8 @@ patch releases of the current version while the next one is in beta:
 
 1. On the version's branch, set `version` in `app/package.json` to the next version with a beta
    number: `0.0.32-beta.1` (then `0.0.32-beta.2`, …; the release itself is `0.0.32`), and push.
-   To cut the version the branch already carries without changing it (the branch's first pipeline,
-   or after a failure), press Run pipeline for the branch (CI/CD → Pipelines → Run pipeline, or the API's
-   `POST /projects/:id/pipeline?ref=feat/<x.y.z>`).
+   The push starts the release pipeline. To retry the same version, use Run pipeline in GitLab or the API's
+   `POST /projects/:id/pipeline?ref=feat/<x.y.z>`.
 2. `release-notify` posts "Kestrel 0.0.32-beta.1 (beta channel only) is releasing".
 3. `release` starts by itself once the checks pass; there is nothing to press. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
    public beta feed, and ends with:

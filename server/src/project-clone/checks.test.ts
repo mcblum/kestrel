@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
-import { CLONE_DISK_MIN_BYTES, hostSilentRefusal, keptOffRefusal, keyCannotReadRefusal, lowDiskRefusal, noKeyRefusal, plainFolderRefusal } from '../shared/project-clone.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import { CLONE_DISK_MIN_BYTES, hostSilentRefusal, keptOffRefusal, keyCannotReadRefusal, lowDiskRefusal, noKeyRefusal, plainFolderRefusal } from '@kestrel/agent-contract/shared/project-clone';
 import { checkClone, headsOf, type CloneProbe, type LsRemote } from './checks.ts';
 
 const shop: Project = {

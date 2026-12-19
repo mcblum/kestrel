@@ -7,11 +7,11 @@
 // or an agent's runner naming a preset that was folded into another, or an agent's runner written before ids were the
 // account's (a name alone), is pointed at the preset it now is, by id, whenever the book, the jobs or the agents change.
 import { randomUUID } from 'node:crypto';
-import { agentsOf, bookWithDefinition, pointedRunner } from '../shared/account-agents.ts';
+import { agentsOf, bookWithDefinition, pointedRunner } from '@kestrel/agent-contract/shared/account-agents';
 import { bookWithChange, jobsOf } from '../shared/account-jobs.ts';
 import { bookWithWho, movedOf, whoOf } from '../shared/account-who.ts';
-import { cleanWhoDoesWhat, type ModelPreset, type WhoDoesWhat } from '../shared/who-does-what.ts';
-import type { Fields } from '../shared/arrangement.ts';
+import { cleanWhoDoesWhat, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';

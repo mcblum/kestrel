@@ -4,7 +4,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { accountStorageKey } from '../account-storage.ts';
 import { drafts, useApp } from '../store.ts';
 import { ASK_DRAFT_PREFIX, LEGACY_GATE_PREFIX, readStoredAskDraft, staleAskDrafts, storedAskDraft, type Draft } from './gateDraft.ts';
-import type { Run } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 const NO_RUNS: readonly Run[] = [];
 

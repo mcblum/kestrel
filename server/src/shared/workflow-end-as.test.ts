@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, retargetWay, workflowText, type Workflow } from './workflow.ts';
-import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, retargetWay, workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { flowStatus } from './run-live.ts';
-import { requestStand } from './factory-requests.ts';
+import { requestStand } from '@kestrel/agent-contract/shared/factory-requests';
 import { endingOf } from './factory-results.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
@@ -42,6 +42,13 @@ const failedRun = (f = checks()): Run => play(start(f), [
   { type: 'session', stage: 'investigate', session: 's1' },
   { type: 'report', stage: 'investigate', report: { outcome: 'done', to: 'end', summary: 'The tools have a duplicate import.', evidence: [] } },
 ]);
+
+it('round trips opt-in stage archiving independently of quiet and refuses invalid values', () => {
+  const def = checks({ archiveOnSuccess: true, quiet: false });
+  expect(define(JSON.parse(workflowText(def))).archiveOnSuccess).toBe(true);
+  expect(checks().archiveOnSuccess).toBeUndefined();
+  expect(problem({ ...def, archiveOnSuccess: 'yes' })).toContain('archiveOnSuccess');
+});
 
 describe('a way to the end that ends the run as failed', () => {
   it('is read on a way to the end and kept in the canonical text', () => {

@@ -9,8 +9,8 @@
 // - and a plain folder, only on that computer.
 //
 // Run again, it writes the same rows: nothing piles up.
-import type { HeadRecord, Machine } from './shared/machines.ts';
-import type { AccountProject } from './shared/account-projects.ts';
+import type { HeadRecord, Machine } from '@kestrel/agent-contract/shared/machines';
+import type { AccountProject } from '@kestrel/agent-contract/shared/account-projects';
 import type { Workspace } from './workspace.ts';
 import { randomUUID } from 'node:crypto';
 import type { StartComputers } from './remote-start.ts';

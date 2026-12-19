@@ -5,7 +5,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import { bookWithChange, bookWithNew } from '../../shared/account-jobs.ts';
 import { createHash } from 'node:crypto';
 import { ServiceRefusal } from './service.ts';
-import { nextOccurrence } from '../../shared/job-schedule.ts';
+import { nextOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
 import { expect, it, vi } from 'vitest';
 import { manualTimers } from '../../background/runner.ts';
 import type { Job } from '../../shared/account-jobs.ts';

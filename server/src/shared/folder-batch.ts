@@ -1,7 +1,7 @@
 // Adding several projects at once from one parent folder (docs/designs/kestrel.md, "Several projects
 // from one folder"): what the server lists of a folder's subfolders, what a batch create answers, and
 // the page's choices about them. Pure and browser-safe.
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 
 /** Limits on listing a folder and on one batch create. Proposed defaults. */
 export const PROJECT_BATCH_LIMITS = {

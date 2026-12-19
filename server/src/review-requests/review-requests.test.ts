@@ -1,12 +1,12 @@
 // Review requests: what each host's answer becomes, which repository a remote names, the store's
 // one copy, and the sync that fills it. Sources are plain functions; nothing calls gh or glab.
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { remoteRepository } from '../pull-requests/choose.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { asReviewMark, asReviewRequestsView, NO_REVIEW_REQUESTS, reviewingIds, orderReviewRequests, reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '../shared/review-requests.ts';
+import { asReviewMark, asReviewRequestsView, NO_REVIEW_REQUESTS, reviewingIds, orderReviewRequests, reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 import { parseViewPath, selectsRow, viewPath, type View } from '../shared/routes.ts';
-import { ready, unavailable, type Sourced } from '../shared/sourced.ts';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { GITHUB_REVIEW_QUERY, githubReviewArgs, githubReviewRequests, mapGithubSearch } from './github.ts';
 import { gitlabReviewArgs, gitlabReviewRequests, mapGitlabList } from './gitlab.ts';
 import { ReviewRequestStore } from './store.ts';

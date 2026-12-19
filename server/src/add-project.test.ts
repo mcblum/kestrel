@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
-import type { InputRequest, KestrelToolHost, ToolResult } from './agents/types.ts';
+import type { InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, until } from './test-agent.ts';

@@ -1,7 +1,7 @@
 // The Pull requests page's pure logic: one entry per request however many sessions link it, the
 // minimal entry for a host that could not be asked, the filters and their counts, and the grouping.
 import { describe, expect, it } from 'vitest';
-import type { PullRequest } from './details.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import {
   ARCHIVED_REQUEST_KEEP_MS,
   countRequests,

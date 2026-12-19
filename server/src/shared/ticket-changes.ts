@@ -5,7 +5,7 @@
 // Only these four changes exist: two moves, a comment, and creating a ticket, which only a workflow's create-ticket step
 // asks for (Factories design, section 15, "Pre-made steps"; Matt, 2026-12-17). Nothing moves a ticket to done, reassigns it
 // or edits an existing ticket's fields.
-import { sourceIdOf, TICKET_SOURCE_IDS, TICKET_SOURCE_LABEL, type TicketCategory, type TicketSourceId } from './tickets.ts';
+import { sourceIdOf, TICKET_SOURCE_IDS, TICKET_SOURCE_LABEL, type TicketCategory, type TicketSourceId } from '@kestrel/agent-contract/shared/tickets';
 
 export type TicketChange = 'in-progress' | 'in-review' | 'comment' | 'create';
 /** The two moves. */

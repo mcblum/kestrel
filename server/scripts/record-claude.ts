@@ -5,7 +5,7 @@ import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claudeEnv } from '../src/agents/claude/env.ts';
+import { claudeEnv } from '@kestrel/provider-claude/adapter/env';
 
 const out = process.argv[2];
 if (!out) throw new Error('usage: record-claude.ts <outfile.jsonl>');

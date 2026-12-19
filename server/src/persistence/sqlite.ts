@@ -1,28 +1,28 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '../shared/factory-store.ts';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/shared/factory-store';
 import { indexedFollowups } from '../followups/indexed.ts';
-import { sanitizePartAgent } from '../shared/roles.ts';
-import { sanitizeOwnWorktree } from '../shared/own-worktree.ts';
-import type { FollowupEntry } from '../shared/followups.ts';
+import { sanitizePartAgent } from '@kestrel/agent-contract/shared/roles';
+import { sanitizeOwnWorktree } from '@kestrel/agent-contract/shared/own-worktree';
+import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
 // SQLite provider, on Node's built-in driver (no native module to build).
 // Statements are prepared once and reused; WAL keeps readers from blocking the writer.
-import { asReviewMark, type ReviewMark } from '../shared/review-requests.ts';
-import { sanitizeAside, type AsideOf } from '../shared/asides.ts';
+import { asReviewMark, type ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
+import { sanitizeAside, type AsideOf } from '@kestrel/agent-contract/shared/asides';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '../model.ts';
-import type { PullRequestState } from '../shared/details.ts';
-import type { HostKind } from '../shared/host-terms.ts';
+import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/model';
+import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
 import { isPullRequestState } from '../shared/request-state.ts';
-import type { PinRef } from '../shared/pins.ts';
-import type { AccountChunk, AccountHead } from '../shared/machines.ts';
-import type { ProjectInstructions } from '../shared/project-instructions.ts';
-import type { ProjectFileRow } from '../shared/project-files.ts';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
+import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
+import type { ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
 import { HISTORY_CLASSIFICATION_ATTEMPTS, needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import type { SpendRow } from '../shared/bearings-spend.ts';
+import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
 import type { AgentPart } from '../shared/agent-parts.ts';
-import { asRun, runJson, type Run } from '../shared/workflow-run.ts';
-import { asArrival, type ArrivalRecord } from '../shared/arrivals.ts';
-import { asArtifactRecord, type ArtifactRecord } from '../shared/artifacts.ts';
+import { asRun, runJson, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { asArrival, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import { asArtifactRecord, type ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -1007,6 +1007,7 @@ class SqliteDriver implements LocalDriver {
 /** A session's purpose as its column holds it: `setup`, `teach:<agent id>` for a session teaching an agent, `foreman:<factory id>` for a factory's foreman. */
 function purposeOf(raw: unknown): Pick<Session, 'purpose' | 'teaches' | 'foremanOf'> {
   if (raw === 'setup') return { purpose: 'setup' };
+  if (raw === 'scheduled-workspace') return { purpose: raw };
   if (raw === 'drafting') return { purpose: 'drafting' };
   if (typeof raw === 'string' && raw.startsWith('foreman:') && raw.length > 8) return { purpose: 'foreman', foremanOf: raw.slice(8) };
   if (typeof raw === 'string' && raw.startsWith('teach:') && raw.length > 6) return { purpose: 'teach', teaches: raw.slice(6) };

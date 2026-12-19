@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { workflowPicture, type WorkflowPicture } from './workflow-flow.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };

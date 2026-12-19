@@ -10,9 +10,9 @@
 import { useCallback, useMemo } from 'react';
 import { GitPullRequest, X } from 'lucide-react';
 import { broughtInDescription, type BroughtInRequests } from '@kestrel/server/brought-in-requests';
-import type { PullRequest, PullRequestLookup } from '@kestrel/server/details';
-import { hostTerms } from '@kestrel/server/host-terms';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { openSession } from '../route.ts';
 import { openPullRequest } from '../sessionView.ts';
 import { PullRequestSummary } from './PullRequestView.tsx';

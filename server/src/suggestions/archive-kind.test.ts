@@ -8,9 +8,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { ALWAYS_LINE, ARCHIVE_KIND, ARCHIVED_LINE, NEVER_LINE, RESTORED_LINE, SKIPPED_LINE } from '../shared/archive-approved.ts';
-import { reviewRequestKey, type ReviewRequest } from '../shared/review-requests.ts';
-import { openSuggestions, suggestionsIn } from '../shared/suggestions.ts';
+import { ALWAYS_LINE, ARCHIVE_KIND, ARCHIVED_LINE, NEVER_LINE, RESTORED_LINE, SKIPPED_LINE } from '@kestrel/agent-contract/shared/archive-approved';
+import { reviewRequestKey, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { openSuggestions, suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 

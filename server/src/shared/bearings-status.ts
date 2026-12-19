@@ -1,11 +1,11 @@
 // What the Bearings page and Settings → Bearings are sent (docs/designs/bearings.md, sections 6, 7 and 9; stage 1):
 // the recent moments by time, the status, and the tally of what was spent. Pushed whole on Bearings' own channel
 // (`{ type: 'bearings', view }`) whenever it changes, and answered by `GET /api/bearings`. Types only.
-import type { BearingsModel } from './bearings-settings.ts';
-import type { Agent } from '../model.ts';
+import type { BearingsModel } from '@kestrel/agent-host/shared/bearings-settings';
+import type { Agent } from '@kestrel/agent-contract/model';
 import type { MomentBrief, MomentKind, MomentRef } from './bearings.ts';
-import type { BearingsLimits } from './bearings-limits.ts';
-import type { SpendSummary } from './bearings-spend.ts';
+import type { BearingsLimits } from '@kestrel/agent-host/shared/bearings-limits';
+import type { SpendSummary } from '@kestrel/agent-host/shared/bearings-spend';
 
 /** One moment as the page lists it, with what is needed to open its exchange. */
 export interface BearingsMomentRow {

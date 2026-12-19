@@ -1,7 +1,9 @@
 // Kestrel server entry point: the app's (Electron starts it, as do `pnpm dev:server` and `pnpm demo`). The wiring
 // is in start-server.ts, which the worker node's entry (node.ts) calls as well; this only says what it read from
 // the environment.
-import { dataDir as resolveDataDir } from './data-dir.ts';
+// First: takes ELECTRON_RUN_AS_NODE out of the environment before anything reads it (own-node.ts).
+import './own-node.ts';
+import { dataDir as resolveDataDir } from '@kestrel/agent-host/data-dir';
 import { stopOnSignals } from './process-exit.ts';
 import { startKestrel } from './start-server.ts';
 

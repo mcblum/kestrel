@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { DEFAULT_TAG_PREFS, ruleKey, withRule } from '../shared/tag-rules.ts';
 import { groundTag, MAX_TAG_SUGGESTIONS, parseTagProposal, tagVerdict, type TagProposal, type TagSituation } from './tag-policy.ts';
 

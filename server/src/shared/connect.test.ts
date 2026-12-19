@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_NAME_MAX, deviceNameOf, keptOffWith } from './connect.ts';
+import { DEVICE_NAME_MAX, deviceNameOf, keptOffWith } from '@kestrel/agent-contract/shared/connect';
 
 describe('keptOffWith', () => {
   it('adds a project once and removes it, leaving the others as they were', () => {

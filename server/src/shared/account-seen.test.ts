@@ -1,7 +1,7 @@
 // The account's record of what was seen (account-seen.ts): per session, the later mark wins, whichever computer
 // made it, and marking unread is a mark like any other.
 import { describe, expect, it } from 'vitest';
-import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, scopeSeenKey, seenRecordOf, workflowClosedKey, workflowSeenKey, type SeenMark } from './account-seen.ts';
+import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, scopeSeenKey, seenRecordOf, workflowClosedKey, workflowSeenKey, type SeenMark } from '@kestrel/agent-contract/shared/account-seen';
 
 describe('merging what was seen', () => {
   it('takes the later mark, whichever record it is in', () => {

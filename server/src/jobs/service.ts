@@ -1,14 +1,14 @@
-import { stampSet } from '../shared/arrangement.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 import { failedRemoteAction } from '../remote-actions.ts';
 import type { JobPreflightLine } from '../shared/job-preflight.ts';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import type { JobVerdict } from '../connect/link/job-expectations.ts';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '../shared/account-jobs.ts';
-import { occurrencesOf, nextOccurrence, scheduleWords, upcoming, type JobOccurrence } from '../shared/job-schedule.ts';
+import { occurrencesOf, nextOccurrence, scheduleWords, upcoming, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
 import type { JobsBook } from './book.ts';
 
 export interface JobComputer { id: string; name: string }

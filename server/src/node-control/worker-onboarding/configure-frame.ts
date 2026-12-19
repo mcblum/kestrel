@@ -1,7 +1,7 @@
 // Configure's progress line and closing outcomes on the screen, both from the node's own status every time
 // (`setupStepsOf`), never from a flag kept by the run.
 import { adminCommandHere, SETUP_SECTIONS, setupActionText, setupStepsOf, type AdminRunner, type SandboxHere } from '../../shared/node-configure.ts';
-import type { NodeStatus } from '../../shared/node-status.ts';
+import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
 import type { WorkerDetail, WorkerStep } from './model.ts';
 
 const SECTIONS = [1, 2, 3, 4, 5] as const;

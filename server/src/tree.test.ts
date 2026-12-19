@@ -1,8 +1,8 @@
 // How links become rows (tree.ts): only a delegation makes a child. A handoff and a fork are
 // lineage: where a session came from, never whose child it is (Matt, 2026-11-20).
 import { describe, expect, it } from 'vitest';
-import type { Link } from './model.ts';
-import { buildTree, childLinkOf, depthOf, handoffChain, rootOf, startLinkOf, subtreeIds } from './tree.ts';
+import type { Link } from '@kestrel/agent-contract/model';
+import { buildTree, childLinkOf, depthOf, handoffChain, rootOf, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
 
 const link = (parentId: string, childId: string, kind: Link['kind']): Link => ({ id: `${parentId}-${childId}`, parentId, childId, kind });
 

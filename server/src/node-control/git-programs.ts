@@ -8,11 +8,11 @@
 // a tool's sign-in is the tool's own. Nothing in ~/.ssh or the user's git configuration is read or written.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { toolsBin, toolsFolder } from '../agents/kestrel-agents.ts';
-import { lastLineOf } from '../shared/node-agents.ts';
-import { fingerprintFrom, hostKeysFrom, sshAnswerOf, sshTestArgs } from '../shared/node-git-hosts.ts';
-import { addKeyCommand, apiArgs, authStatusArgs, signInArgs, signInEnv, toolVersionFrom, type GitTool, type KeyUse, type ToolPins } from '../shared/node-git-tools.ts';
-import { nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, sshOptions, type HostAnswer, type NodeGitPaths, type NodeGitSettings, type ToolState } from '../shared/node-git.ts';
+import { toolsBin, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
+import { lastLineOf } from '@kestrel/agent-contract/shared/node-agents';
+import { fingerprintFrom, hostKeysFrom, sshAnswerOf, sshTestArgs } from '@kestrel/agent-contract/shared/node-git-hosts';
+import { addKeyCommand, apiArgs, authStatusArgs, signInArgs, signInEnv, toolVersionFrom, type GitTool, type KeyUse, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
+import { nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, sshOptions, type HostAnswer, type NodeGitPaths, type NodeGitSettings, type ToolState } from '@kestrel/agent-contract/shared/node-git';
 import type { RunProgram } from './agents-programs.ts';
 import { installTool, toolPath, type ToolInstall } from './git-tools-install.ts';
 

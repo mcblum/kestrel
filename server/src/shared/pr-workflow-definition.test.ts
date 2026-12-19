@@ -1,10 +1,10 @@
 // The built-in pull request workflow gives exactly the step lists, labels and indents the workflow had before it was
 // a workflow: the old functions are copied here, as they were, as the reference.
 import { describe, expect, it } from 'vitest';
-import { PR_WORKFLOW, PR_STEPS, prStart } from './pr-workflow-definition.ts';
-import { workflowText, parseWorkflow, STORED } from './workflow.ts';
-import { routeProblem } from './workflow-run.ts';
-import { stepIsChild, workflowSteps, type PRWorkflowChoices } from './pr-workflow.ts';
+import { PR_WORKFLOW, PR_STEPS, prStart } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { workflowText, parseWorkflow, STORED } from '@kestrel/agent-contract/shared/workflow';
+import { routeProblem } from '@kestrel/agent-contract/shared/workflow-run';
+import { stepIsChild, workflowSteps, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
 
 type Step = 'draft' | 'review' | 'ready' | 'open' | 'ci' | 'merge' | 'manualMerge' | 'pipeline' | 'complete';
 

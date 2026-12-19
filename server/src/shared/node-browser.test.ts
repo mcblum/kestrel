@@ -12,7 +12,7 @@ import {
   pinnedBrowserDir,
   pinnedBrowserProgram,
   type BrowserPin,
-} from './node-browser.ts';
+} from '@kestrel/agent-contract/shared/node-browser';
 import {
   browserFact,
   browserStatusLine,
@@ -22,7 +22,7 @@ import {
   notAMacRefusal,
   type NodeBrowser,
   type NodeBrowserInputs,
-} from './node-browser-state.ts';
+} from '@kestrel/agent-contract/shared/node-browser-state';
 
 const PIN: BrowserPin = { playwright: '1.65.2', revision: '1255', browserVersion: '159.0.8154.6' };
 const BROWSERS = { browsers: [{ name: 'chromium', revision: '1300', browserVersion: '159.0.8154.6' }, { name: 'chromium-headless-shell', revision: '1255', browserVersion: '159.0.8154.6' }] };

@@ -8,8 +8,8 @@ import { createReadStream } from 'node:fs';
 import { link, lstat, mkdtemp, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { git, splitPaths } from '../git.ts';
-import { Refused } from '../refused.ts';
-import { ARTIFACT_VERSION_MAX_BYTES, isRemoved, keptVersions, type ArtifactRecord } from '../shared/artifacts.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { ARTIFACT_VERSION_MAX_BYTES, isRemoved, keptVersions, type ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 
 /** The kept versions of the artifacts not removed, by size then SHA-256: what a copy is checked against. */
 export type SavedCopies = ReadonlyMap<number, ReadonlySet<string>>;

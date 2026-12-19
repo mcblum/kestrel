@@ -1,9 +1,9 @@
 // The inputs' pure parts (shared/workflow-input.ts): each kind read and refused with its place, what an arrival is
 // bounded to, what a stage is given of it (as data, defused), which stages leave the computer, and the default gate.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { INPUTS_MOVED, parseWorkflow, STORED, type Workflow } from './workflow.ts';
-import { ARRIVAL_DATA_MAX, ARRIVAL_TEXT_MAX, boundedArrival, leavesComputer, OUTSIDE_GATE, readInput, whatCameInText, withOutsideGate, arrivalHoldsKey } from './workflow-input.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { INPUTS_MOVED, parseWorkflow, STORED, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { ARRIVAL_DATA_MAX, ARRIVAL_TEXT_MAX, boundedArrival, leavesComputer, OUTSIDE_GATE, readInput, whatCameInText, withOutsideGate, arrivalHoldsKey } from '@kestrel/agent-contract/shared/workflow-input';
 
 const known = { roles: [...BUILT_IN_ROLES], agents: [] };
 const parse = (def: object): Workflow => {

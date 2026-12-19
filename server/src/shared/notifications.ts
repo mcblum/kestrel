@@ -1,4 +1,4 @@
-import type { ScopeProblemNotice } from './scope-of-work.ts';
+import type { ScopeProblemNotice } from '@kestrel/agent-contract/shared/scope-of-work';
 import type { ForemanNotice } from './foreman.ts';
 import type { JobsView } from '../jobs/service.ts';
 // Desktop notifications and sounds (0.0.20, matt/kestrel#17): when a session finishes, fails or
@@ -9,24 +9,24 @@ import type { JobsView } from '../jobs/service.ts';
 // banner or not, and which sound are settings. Pure and browser-safe: what to say and when, from
 // two pushes of the workspace; showing the banner and playing the sound is the UI's
 // (ui/src/notifier.ts). Status words come from shared/status.ts, as everywhere.
-import type { Link, SessionView } from '../model.ts';
-import type { PullRequestLookup } from './details.ts';
-import { attentionBySession, attentionLine, DEFAULT_ATTENTION_PREFS, occurrenceKey, type AttentionPrefs } from './request-attention.ts';
-import type { Sourced } from './sourced.ts';
-import { UPDATED_REVIEW } from './review-reply.ts';
-import { VERIFY_FAILED_NOTE } from './verify-report.ts';
-import { isOn } from './autopilot.ts';
-import { PLATFORM_NAME, type Platform } from './platform.ts';
-import type { ReviewRequestsView } from './review-requests.ts';
-import { TIMEOUT_NOTE, statusOf, type StatusKey } from './status.ts';
-import { ticketsOn, type TicketsView } from './tickets.ts';
-import type { ValueRequestView } from './setup-values.ts';
-import { joinRequestTitle, type ConnectJoinRequest } from './connect.ts';
-import { runNotice, runTold, type RunNotice } from './workflow-run.ts';
+import type { Link, SessionView } from '@kestrel/agent-contract/model';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { attentionBySession, attentionLine, DEFAULT_ATTENTION_PREFS, occurrenceKey, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { UPDATED_REVIEW } from '@kestrel/agent-contract/shared/review-reply';
+import { VERIFY_FAILED_NOTE } from '@kestrel/agent-contract/shared/verify-report';
+import { isOn } from '@kestrel/agent-contract/shared/autopilot';
+import { PLATFORM_NAME, type Platform } from '@kestrel/agent-contract/shared/platform';
+import type { ReviewRequestsView } from '@kestrel/agent-contract/shared/review-requests';
+import { TIMEOUT_NOTE, statusOf, type StatusKey } from '@kestrel/agent-contract/shared/status';
+import { ticketsOn, type TicketsView } from '@kestrel/agent-contract/shared/tickets';
+import type { ValueRequestView } from '@kestrel/agent-contract/shared/setup-values';
+import { joinRequestTitle, type ConnectJoinRequest } from '@kestrel/agent-contract/shared/connect';
+import { runNotice, runTold, type RunNotice } from '@kestrel/agent-contract/shared/workflow-run';
 import type { MissedArrival } from './factory-computers.ts';
 import { archiveRefusedBody, archiveRefusedTitle, refusalKey } from './archive-refusal.ts';
-import { diskNoticeLines, type DiskNotice } from './disk-space.ts';
-import type { ChannelTestNotice } from './notify-channels.ts';
+import { diskNoticeLines, type DiskNotice } from '@kestrel/agent-contract/shared/disk-space';
+import type { ChannelTestNotice } from '@kestrel/agent-contract/shared/notify-channels';
 
 export type NotifyKind = 'done' | 'failed' | 'needs-you' | 'review-request' | 'ticket' | 'pull-request' | 'job' | 'disk' | 'workflow';
 export const NOTIFY_KINDS: readonly NotifyKind[] = ['needs-you', 'failed', 'done', 'pull-request', 'review-request', 'ticket', 'job', 'disk', 'workflow'];

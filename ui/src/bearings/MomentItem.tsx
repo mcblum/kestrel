@@ -5,7 +5,7 @@ import { opener } from '../route.ts';
 import { Bookmark, GitPullRequestArrow, Signpost } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import type { BearingsMomentRow } from '@kestrel/server/bearings-status';
-import type { WorkspaceState } from '@kestrel/server/model';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
 import { useSessionTint } from '../colours.ts';
 import { useApp } from '../store.ts';
 import { momentTime } from './liveView.ts';

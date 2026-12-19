@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BackgroundStopFailed } from '../types.ts';
-import { NO_ANSWER, NO_RUN, STOP_TASK_TIMEOUT_MS, stopClaudeTask, stopFailure } from './stop-task.ts';
+import { BackgroundStopFailed } from '@kestrel/agent-contract';
+import { NO_ANSWER, NO_RUN, STOP_TASK_TIMEOUT_MS, stopClaudeTask, stopFailure } from '@kestrel/provider-claude/adapter/stop-task';
 
 afterEach(() => vi.useRealTimers());
 

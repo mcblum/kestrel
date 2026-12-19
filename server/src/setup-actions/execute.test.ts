@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupListOf, type SetupAction, type SetupLine, type SetupList } from '../shared/setup-list.ts';
 import { NO_HOST } from '../shared/setup-install.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '../shared/setup-record.ts';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { executor, homePathHere, realHomePath, type ExecuteDeps } from './execute.ts';
 import { cloneableOrigin, sshBlock, sshHostWritable } from './git-steps.ts';
 import { nodeSetupFs, type RunOptions, type RunOutcome } from './io.ts';

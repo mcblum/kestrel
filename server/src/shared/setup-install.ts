@@ -4,8 +4,8 @@
 // (`os-prompt`), or is shown to paste into a terminal (`paste`). Commands are Kestrel's own, fixed here;
 // nothing from another machine's record becomes part of one except a tool's version, which is checked.
 // Pure and browser-safe.
-import type { Agent } from '../model.ts';
-import type { Platform } from './platform.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
 /** How a step runs here: as the user; through the OS's own administrator prompt; pasted by the person; a page opened. */
 export type SetupRun = 'user' | 'os-prompt' | 'paste' | 'open';

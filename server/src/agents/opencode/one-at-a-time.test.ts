@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { agentPrograms, runProgram } from '../../node-control/agents-programs.ts';
-import { LOCK_STALE_MS, opencodeDataFolder, opencodeDatabase, opencodeLocks, OpencodeBusy, startGate } from './one-at-a-time.ts';
-import { opencodeLauncher, type OpencodeServer } from './process.ts';
+import { LOCK_STALE_MS, opencodeDataFolder, opencodeDatabase, opencodeLocks, OpencodeBusy, startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
+import { opencodeLauncher, type OpencodeServer } from '@kestrel/provider-opencode/adapter/process';
 import { hermeticPath, realProgramsOn } from '../../node-control/test-path.ts';
 
 let root: string;

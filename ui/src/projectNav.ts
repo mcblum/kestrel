@@ -1,7 +1,7 @@
 // Getting to the project pages: the Create project page (and back again on Cancel), and a project's
 // Settings tab (the folder count under its title, "Add folder…" and "Agent setup…" in its menu and
 // hover card, "Add a folder" in an empty pane).
-import { OVERVIEW_PATH } from '@kestrel/server/tabs';
+import { OVERVIEW_PATH } from '@kestrel/agent-contract/shared/tabs';
 import { containerOf, projectSettings, type ProjectSection, type ProjectView } from '@kestrel/server/routes';
 import { currentRoute, openView, showLocal } from './route.ts';
 import { activeTab, tabActions, tabsView } from './tabsStore.ts';

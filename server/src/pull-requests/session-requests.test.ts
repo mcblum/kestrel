@@ -3,10 +3,10 @@
 // links the host no longer has, and a session with no branch. Sources are plain functions; nothing
 // calls gh or glab.
 import { describe, expect, it } from 'vitest';
-import type { RequestLink } from '../model.ts';
-import type { PullRequest, PullRequestLookup } from '../shared/details.ts';
-import type { HostKind } from '../shared/host-terms.ts';
-import { ready, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { RequestLink } from '@kestrel/agent-contract/model';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { ByNumberProvider } from './by-number.ts';
 import { fetchLinked, linkedRequestsFor, linksCacheKey, mergeRequests, missingLinks, NO_BRANCH, seenLinked, seenOnBranch, sessionPullRequests, type NewRequestLink, type SessionRequestSources } from './session-requests.ts';
 

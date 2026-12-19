@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeRepo } from '../test-repo.ts';
-import type { ArtifactRecord } from '../shared/artifacts.ts';
+import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 import { dropCopies, savedCopiesOf, uncommittedInWorktree } from './copies.ts';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');

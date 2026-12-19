@@ -1,19 +1,19 @@
 // The in-memory record of one live session, and the small pure helpers around it.
-import type { McpServerState } from '../shared/mcp-servers.ts';
-import type { InboxNews } from '../shared/delegation-report.ts';
+import type { McpServerState } from '@kestrel/agent-contract/shared/mcp-servers';
+import type { InboxNews } from '@kestrel/agent-contract/shared/delegation-report';
 import type { Guest, Review } from '../shared/worktree-guests.ts';
-import type { RoleRun } from '../shared/roles.ts';
-import type { UserSaid } from '../shared/user-said.ts';
+import type { RoleRun } from '@kestrel/agent-contract/shared/roles';
+import type { UserSaid } from '@kestrel/agent-contract/shared/user-said';
 import type { TryFirstRecord } from '../shared/try-first.ts';
-import type { SlashCommand } from '../shared/slash-commands.ts';
-import type { AgentEvent, AgentHandle } from '../agents/types.ts';
-import type { ChangedFile, ChatMessage, LivePatch, SessionDetail, SessionSettings } from '../model.ts';
-import { DEFAULT_PERMISSION } from '../shared/permissions.ts';
-import { applySubagent, type SubAgent } from '../shared/subagents.ts';
+import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import type { AgentEvent, AgentHandle } from '@kestrel/agent-contract';
+import type { ChangedFile, ChatMessage, LivePatch, SessionDetail, SessionSettings } from '@kestrel/agent-contract/model';
+import { DEFAULT_PERMISSION } from '@kestrel/agent-contract/shared/permissions';
+import { applySubagent, type SubAgent } from '@kestrel/agent-contract/shared/subagents';
 import type { Launch } from './workdir.ts';
-import { EMPTY_QUEUE, type QueuedMessage, type SessionQueue } from '../shared/queue.ts';
-import type { SessionUsage } from '../shared/details.ts';
-import type { ContextUsage } from '../shared/context-usage.ts';
+import { EMPTY_QUEUE, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
+import type { SessionUsage } from '@kestrel/agent-contract/shared/details';
+import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
 
 export interface Live {
   /** Set only for a live turn consisting entirely of one Autopilot run’s repair work. */
@@ -22,7 +22,7 @@ export interface Live {
   /** The Kestrel tools left out of its last start on purpose (StartOptions `omitTools`), for the tools endpoint. Live only. */
   omitTools?: readonly string[];
   messages: ChatMessage[];
-  reviewCards: import('../shared/open-cards.ts').ReviewCards;
+  reviewCards: import('@kestrel/agent-contract/shared/open-cards').ReviewCards;
   files: ChangedFile[];
   /** Why `files` could not be read from the worktree the last time it was asked; null when it was. Live only. */
   filesProblem: string | null;
@@ -137,7 +137,7 @@ export interface Live {
   recordAskers: string[];
   /** The requests (`MessageFrom.askId`) being done in the turn under way, by who asked: its report to each names them. Stored, so a restart that cuts the turn off can still say which. */
   asks?: { who: string; id: string }[];
-  parentCompletion?: import('../shared/turn-reports.ts').CompletionMode;
+  parentCompletion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode;
   /** Reports to include in the next turn that starts for another reason. */
   recordedReports: string[];
   /** How full the context window was when last measured. Live only: asked again after a restart. */

@@ -6,10 +6,10 @@ import { bindingOf, handleArrowNavKey, commandFor, browserNavCommand } from '@ke
 import { goBack, goForward } from './navHistory.ts';
 import { isMac, shortcuts } from './shortcuts.ts';
 import { openCreateProject, openProjectFolders, openProjectPage, openProjectSettings } from './projectNav.ts';
-import type { MenuAction } from '@kestrel/server/menu';
-import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestrel/server/tabs';
-import type { Project } from '@kestrel/server/model';
-import { defaultComputer } from '@kestrel/server/start-computer';
+import type { MenuAction } from '@kestrel/agent-contract/shared/menu';
+import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestrel/agent-contract/shared/tabs';
+import type { Project } from '@kestrel/agent-contract/model';
+import { defaultComputer } from '@kestrel/agent-contract/shared/start-computer';
 import { currentRoute, openSession, openView } from './route.ts';
 import { appStore, actions, act, call, openNewFollowup } from './store.ts';
 import { awayProject, notHere } from './awayProjects.ts';
@@ -21,7 +21,7 @@ import { focusSessionComposer } from './focusSessionComposer.ts';
 import { setupOpenNow } from './onboarding/data.ts';
 import { setSessionAutopilot } from './autopilotPrefs.ts';
 import { importActions } from './importRuns.ts';
-import { isPinned } from '@kestrel/server/pins';
+import { isPinned } from '@kestrel/agent-contract/shared/pins';
 
 /**
  * Show the New session screen. A plain call shows it in the tab in front (or focuses the unsent one

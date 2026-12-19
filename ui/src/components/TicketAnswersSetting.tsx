@@ -2,7 +2,7 @@
 // change its ticket (Allow always, Don't ask again), one row per kind of change and tracker, each set
 // back to Ask from its select. Selects save as they are changed. The answers are a route answer held
 // once in the store (`useResource`), asked again after a change.
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { ANSWER_SOURCE_LABEL, asTicketAnswers, TICKET_CHANGE_LABEL, type StandingAnswer, type TicketAnswer } from '@kestrel/server/ticket-changes';
 import { useResource } from '../data/resources.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';

@@ -13,7 +13,7 @@
 //   orchestrator moves or restores it, or the problem is cleared.
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { cannotStartTold, type QueuedPart, type ScopeData } from '../shared/scope-of-work.ts';
+import { cannotStartTold, type QueuedPart, type ScopeData } from '@kestrel/agent-contract/shared/scope-of-work';
 import type { ClaimFrom, ScopeBook } from './book.ts';
 
 export interface ScopeQueueDeps {

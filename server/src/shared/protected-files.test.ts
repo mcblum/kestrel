@@ -1,6 +1,6 @@
 // Kestrel's own credential store, kept from a confined session (shared/protected-files.ts).
 import { describe, expect, it } from 'vitest';
-import { commandNamesProtected, PROTECTED_FILE_NAMES, PROTECTED_REFUSAL, protectedRefusal } from './protected-files.ts';
+import { commandNamesProtected, PROTECTED_FILE_NAMES, PROTECTED_REFUSAL, protectedRefusal } from '@kestrel/agent-contract/shared/protected-files';
 
 const DATA = '/home/me/.kestrel';
 const FILES = PROTECTED_FILE_NAMES.map((n) => `${DATA}/${n}`);

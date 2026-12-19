@@ -12,9 +12,9 @@ import { destinationOf } from '../splitNavigation.ts';
 // Bulk dismiss and mark read apply to the filtered queue. Dismissing posts nothing to the tracker.
 import { memo, useMemo, useState } from 'react';
 import { CircleCheck, RefreshCw } from 'lucide-react';
-import { CATEGORY_LABEL, choicesOf, filterTickets, isFilteringTickets, NO_TICKET_FILTERS, DEFAULT_TICKET_SORT, closedElsewhere, doneHere, orderTickets, sortTickets, ticketOrder, TICKET_SORT_BY, TICKET_SORT_LABEL, ticketSortDirectionLabel, TICKET_CATEGORIES, ticketsUnderWay, type ClosedTicket, type Ticket, type TicketFilters, type TicketSort, ticketsOn } from '@kestrel/server/tickets';
+import { CATEGORY_LABEL, choicesOf, filterTickets, isFilteringTickets, NO_TICKET_FILTERS, DEFAULT_TICKET_SORT, closedElsewhere, doneHere, orderTickets, sortTickets, ticketOrder, TICKET_SORT_BY, TICKET_SORT_LABEL, ticketSortDirectionLabel, TICKET_CATEGORIES, ticketsUnderWay, type ClosedTicket, type Ticket, type TicketFilters, type TicketSort, ticketsOn } from '@kestrel/agent-contract/shared/tickets';
 import { splitStarted } from '@kestrel/server/review-filter';
-import { agoText } from '@kestrel/server/when';
+import { agoText } from '@kestrel/agent-contract/shared/when';
 import { statusText } from '../labels.ts';
 import { useRowDot, waitsClass } from '../components/useRowDot.ts';
 import { actions, appStore, useApp } from '../store.ts';

@@ -5,8 +5,8 @@
 // behind: a burst of reports during a turn is at most one push, and none when the figures stand.
 // Nothing here asks an agent or polls. The copy is also kept as one small named setting, written when
 // it is pushed, so a restart shows the last figures (with when they were reported) until newer arrive.
-import type { Agent } from './model.ts';
-import { asPlanUsageView, mergePlanUsage, sameShown, scopedUsage, type PlanUsage, type PlanUsageView } from './shared/plan-usage.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { asPlanUsageView, mergePlanUsage, sameShown, scopedUsage, type PlanUsage, type PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
 import { memorySettings, type SettingStore } from './suggestions/prefs.ts';
 
 /** An unchanged report still moves the pushed as-of time when the last push is this old, so "Reported 14:05" does not mislead. */

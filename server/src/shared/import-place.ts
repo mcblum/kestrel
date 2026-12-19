@@ -1,7 +1,7 @@
 // Where a session found outside Kestrel goes when it is imported (docs/designs/import.md, section 4,
 // "Where one goes"): the one rule, for the Import page's groups and for the import itself. Pure: the
 // server reads each folder's facts from git (import/folders.ts), this decides.
-import { isInside } from './foreign-sessions.ts';
+import { isInside } from '@kestrel/agent-contract/shared/foreign-sessions';
 
 /** What git says of one folder, as real paths. */
 export interface FolderFacts {

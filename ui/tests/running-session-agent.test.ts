@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement } from 'react';
-import { DEFAULT_CONTROLS } from '@kestrel/server/tabs';
-import { BUILT_IN_ROLES } from '@kestrel/server/roles';
+import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/shared/tabs';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 test('a running session names its agent on the Preset button, ticks it in the menu and keeps the others from being chosen', async () => {

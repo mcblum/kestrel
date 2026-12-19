@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentPart } from './agent-parts.ts';
-import type { Run, RunEnding, StageTally } from './workflow-run.ts';
+import type { Run, RunEnding, StageTally } from '@kestrel/agent-contract/shared/workflow-run';
 import { agentHeadlineText, agentResults, DAY_MS, durationText, endingOf, FEW_RUNS, headlineText, peerShareText, PEER_SHARE_MIN, periodLabel, periodRow, periodWindows, RESULTS_RUNS_MAX, runsEndedIn, stagesTable, untilOf, verificationOf, workflowResults } from './factory-results.ts';
 
 const MIN = 60_000;

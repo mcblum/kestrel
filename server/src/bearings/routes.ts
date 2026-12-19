@@ -14,7 +14,7 @@
 // The view is pushed whole to every window as `{ "type": "bearings", "view": … }` when one connects and whenever it
 // changes; never through the workspace state.
 import type { WebSocket, WebSocketServer } from 'ws';
-import { isBackfillChoice, type BackfillChoice } from '../shared/bearings-settings.ts';
+import { isBackfillChoice, type BackfillChoice } from '@kestrel/agent-host/shared/bearings-settings';
 import { BearingsRefused, type BearingsService } from './service.ts';
 
 export type BearingsAnswer = { status: number; body: unknown };

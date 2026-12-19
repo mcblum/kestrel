@@ -1,10 +1,10 @@
-// A project's Settings tab → Git (server: shared/git-defaults.ts, git-defaults/api.ts): the base
+// A project's Settings tab → Git (server: @kestrel/git-defaults, git-defaults/api.ts): the base
 // branch and the remote it is fetched from, chosen for the project, or left automatic. The choices
 // come from the repository itself. Held once in the app store through useResource; a change writes
 // back what the server stored.
-import type { Project } from '@kestrel/server/model';
-import { AUTOMATIC, DEFAULT_REMOTE, type GitChoices, type GitDefaults, type GitDefaultsByProject } from '@kestrel/server/git-defaults';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { Project } from '@kestrel/agent-contract/model';
+import { AUTOMATIC, DEFAULT_REMOTE, type GitChoices, type GitDefaults, type GitDefaultsByProject } from '@kestrel/git-defaults';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingRow } from './SettingRow.tsx';

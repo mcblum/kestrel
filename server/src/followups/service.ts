@@ -6,13 +6,13 @@
 import { randomUUID } from 'node:crypto';
 import { changeChecklist, readChecklist } from './edit.ts';
 import type { FollowupBook } from './book.ts';
-import type { WorkspaceState } from '../model.ts';
-import { stampSet } from '../shared/arrangement.ts';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { bookWithChange, bookWithNew, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
-import { sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '../shared/followups.ts';
-import type { Followup } from '../model.ts';
+import { sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/agent-host/shared/followups';
+import type { Followup } from '@kestrel/agent-contract/model';
 import type { FollowupRuns } from './runs.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 export interface FollowupSaved {
   sessionId: string;

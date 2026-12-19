@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { findIn, installDirs, programNames, spawnTarget } from './find-program.ts';
+import { findIn, installDirs, programNames, spawnTarget } from '@kestrel/agent-host/agents/find-program';
 
 describe('finding an agent’s program', () => {
   test('macOS and Linux look for the bare name; Windows for .exe and npm’s .cmd', () => {

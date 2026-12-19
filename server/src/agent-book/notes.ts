@@ -10,12 +10,12 @@
 //   computer and the page reads them from the agents' view, worked out once per change.
 import { git } from '../git.ts';
 import { knowledgeRef } from '../knowledge/repo.ts';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { localAgentProject, type AccountAgent } from '../shared/account-agents.ts';
-import { agentRepos, notesPathOf, notesPathProblem, type NotesAnswers } from '../shared/agent-notes.ts';
-import { roleNamed, type RoleDef } from '../shared/roles.ts';
+import { localAgentProject, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
+import { agentRepos, notesPathOf, notesPathProblem, type NotesAnswers } from '@kestrel/agent-contract/shared/agent-notes';
+import { roleNamed, type RoleDef } from '@kestrel/agent-contract/shared/roles';
 
 /** Whether `path` is a file at `commit` of the repository at `directory`; false for a path that leaves it, or anything git cannot say. */
 export async function notesAt(directory: string, path: string, commit = 'HEAD'): Promise<boolean> {

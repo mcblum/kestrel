@@ -1,7 +1,7 @@
 // The agent's plan windows in the composer popup and Settings → Usage.
-import type { Agent } from '@kestrel/server/model';
-import { SELECTABLE_AGENTS } from '@kestrel/server/model';
-import { isPast, levelOf, planNote, reportedText, windowText, type LimitWindow, type PlanUsage } from '@kestrel/server/plan-usage';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
+import { isPast, levelOf, planNote, reportedText, windowText, type LimitWindow, type PlanUsage } from '@kestrel/agent-contract/shared/plan-usage';
 import { AGENT_LABEL } from '../../labels.ts';
 import { useApp } from '../../store.ts';
 import { useMinuteNow } from '../../useNow.ts';

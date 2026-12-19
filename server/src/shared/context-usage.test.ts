@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from './context-usage.ts';
+import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
 
 const usage = (used: number, window: number, rows: ContextUsage['rows'] = []): ContextUsage => ({ model: 'm', usedTokens: used, windowTokens: window, rows, at: 0 });
 

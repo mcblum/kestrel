@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stampSet, type Fields } from './arrangement.ts';
+import { stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { arriving, autoOfBook, autoRemovalOn, bookScopeOf, DEFAULT_AUTO_REMOVAL, fieldsOfPolicy, idleDaysProblem, localPolicies, migrationOf, policiesOfBook, travelling } from './account-cleanup.ts';
 import { GLOBAL_POLICY, NO_CLEANUP, type CleanupPolicy } from './cleanup-policy.ts';
 

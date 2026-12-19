@@ -3,15 +3,15 @@
 // is also held in memory once read, because the Claude adapter asks for it synchronously each time
 // a run starts and at each command outside the sandbox.
 import { homedir } from 'node:os';
-import type { InputAnswer, SandboxAllowAccess } from '../agents/types.ts';
-import type { InputCard } from '../model.ts';
-import { Refused } from '../refused.ts';
-import { entryId, type FolderAccess, type InactiveEntry, type SandboxAllowEntry, type SandboxAllowView, type SandboxOffer } from '../shared/sandbox-allow.ts';
+import type { InputAnswer, SandboxAllowAccess } from '@kestrel/agent-contract';
+import type { InputCard } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { entryId, type FolderAccess, type InactiveEntry, type SandboxAllowEntry, type SandboxAllowView, type SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
-import { ALWAYS_CHILDREN, INHERIT_UNCONFIRMED } from '../shared/sandbox-inherit.ts';
-import { allowAnswer, chosenEntry, sandboxOffer } from './offer.ts';
-import type { Bounds } from './match.ts';
-import { commandEntryFromText, folderEntry, staleReason, type FolderContext } from './validate.ts';
+import { ALWAYS_CHILDREN, INHERIT_UNCONFIRMED } from '@kestrel/agent-host/shared/sandbox-inherit';
+import { allowAnswer, chosenEntry, sandboxOffer } from '@kestrel/agent-host/sandbox-allow/offer';
+import type { Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import { commandEntryFromText, folderEntry, staleReason, type FolderContext } from '@kestrel/agent-host/sandbox-allow/validate';
 
 export const SANDBOX_ALLOW_KEY = 'sandbox-allow';
 

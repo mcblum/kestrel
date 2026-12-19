@@ -3,13 +3,13 @@
 // shows an address; inputs a workflow's definition carried are moved once, and moving them again makes nothing new; an
 // input pinned to a kept-off project or holding a key never leaves the computer.
 import { describe, expect, it } from 'vitest';
-import { bookWithNewFactory, keptFactories, travellingFactories } from './account-factories.ts';
-import { NEST_ID } from './factory-ids.ts';
+import { bookWithNewFactory, keptFactories, travellingFactories } from '@kestrel/agent-contract/shared/account-factories';
+import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
 import {
   allFactoryInputs, bookWithInput, bookWithoutInput, cleanInput, factoryInputOff, factoryInputProblem, factoryInputsOf, FACTORY_INPUTS_MAX, inputWords,
   movedInputs, NEST_TAKES_NO_INPUTS, pinnedRoute, type FactoryInput, type InputContext,
-} from './factory-inputs.ts';
-import { INPUTS_OFF } from './workflow-input.ts';
+} from '@kestrel/agent-contract/shared/factory-inputs';
+import { INPUTS_OFF } from '@kestrel/agent-contract/shared/workflow-input';
 
 const APP = 'example.com/app';
 const IOS = 'example.com/ios';

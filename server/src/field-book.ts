@@ -6,7 +6,7 @@
 //
 // - Writes go one at a time, each in a transaction, so a change made here never interleaves with a pass keeping what it
 //   read from the account; and `saveBook` lays what was set here meanwhile over what the pass worked out.
-import { asStoredFields, keepFields, mergeFields, NO_FIELDS, sameFields, sameStamped, stampSet, type FieldValue, type Fields } from './shared/arrangement.ts';
+import { asStoredFields, keepFields, mergeFields, NO_FIELDS, sameFields, sameStamped, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import type { Persistence } from './persistence/types.ts';
 
 export type FieldBookDb = Pick<Persistence, 'getSetting' | 'putSetting' | 'transaction'>;

@@ -3,13 +3,13 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BUILT_IN_ROLES } from '@kestrel/server/roles';
-import { parseWorkflow } from '@kestrel/server/workflow';
-import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/server/workflow-run';
-import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/server/arrivals';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
-import { ago, arrivalShown, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
+import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
 import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
@@ -35,6 +35,15 @@ const arrival = (over: Partial<ArrivalSummary>): ArrivalSummary => ({
   id: 'a1', factory: 'f1', source: { kind: 'hook', name: 'Support inbox', label: 'Support inbox' }, firstLine: 'Checkout is slow', at: 0, updatedAt: 0,
   decision: 'routed', by: null, reason: null, routes: [{ project: 'shop', workflow: 'w1', workflowName: 'Bug report' }], runs: [], machine: 'm', ...over,
 } as ArrivalSummary);
+
+test('scheduled runs and arrivals use the schedule name even with a generic prompt', () => {
+  const input = { kind: 'schedule' as const, text: 'What arrives at Example on its schedule.', session: null, sourceName: 'Hourly checks' };
+  const run = { ...shipRun(), input };
+  assert.equal(runTitle(run), 'Hourly checks');
+  assert.equal(runTitle({ ...run, input: { ...input, sourceName: undefined } }), 'Ship');
+  assert.equal(runTitle({ ...run, input: { ...input, text: 'Check results', chain: { run: 'parent', stage: 'check', workflowName: 'Parent', depth: 1 } } }), 'Check results');
+  assert.equal(arrivalTitle(arrival({ source: { kind: 'schedule', name: input.sourceName, label: 'Every hour' }, firstLine: input.text })), 'Hourly checks');
+});
 
 test('a pull request workflow\'s run is named by its request, never by the workflow\'s name', () => {
   const pr = { input: { kind: 'session' as const, text: '', session: 's1' }, workflow: { id: 'pull-request', version: 1, name: 'Pull request workflow' }, data: { number: 401 }, lead: 's1' };

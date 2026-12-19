@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInside, isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from './foreign-sessions.ts';
+import { isInside, isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
 
 const own: KestrelOwn = { agentSessionIds: new Set(['known-1']), dataDirs: ['/data/kestrel', '/data/kestrel-dev/'] };
 

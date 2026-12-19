@@ -5,8 +5,8 @@ import {
   asQuestionPayload, foremanBlock, foremanNotices, foremanRunners, foremanTurnText, FOREMAN_PROJECTS_LISTED, noForemanReason, pairsOf, questionPayload,
   routeChoice, workflowLine, type ForemanChoices,
 } from './foreman.ts';
-import type { ArrivalRecord } from './arrivals.ts';
-import type { ModelPreset } from './who-does-what.ts';
+import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 
 const choices: ForemanChoices = {
   factory: { id: 'f1', name: 'Kestrel' },

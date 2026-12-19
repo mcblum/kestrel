@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { BEARINGS_LIMIT_TABLE, checkBearingsLimits, DEFAULT_BEARINGS_LIMITS, sanitizeBearingsLimits } from './bearings-limits.ts';
-import { addAsk, asksOn, lastDays, spendRowOf, spendSummary, type SpendRow } from './bearings-spend.ts';
-import { sanitizeBearingsSettings, sinceOf } from './bearings-settings.ts';
+import { BEARINGS_LIMIT_TABLE, checkBearingsLimits, DEFAULT_BEARINGS_LIMITS, sanitizeBearingsLimits } from '@kestrel/agent-host/shared/bearings-limits';
+import { addAsk, asksOn, lastDays, spendRowOf, spendSummary, type SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
+import { sanitizeBearingsSettings, sinceOf } from '@kestrel/agent-host/shared/bearings-settings';
 
 const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const NOON = Date.UTC(2026, 10, 30, 12);

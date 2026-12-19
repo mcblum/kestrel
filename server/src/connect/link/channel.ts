@@ -3,7 +3,7 @@
 // frame after it sealed both ways (../keys.ts). A decrypted request goes to the dispatcher's `receive`;
 // what the dispatcher sends is sealed for its device here. A `hello` that carries `join` goes to the join
 // flow (join.ts). A device not in the keyring gets a refusal in plain words and nothing else.
-import { CONNECT_PROTOCOL_VERSION, checkEnvelope, versionRefusal, type Envelope } from '../../shared/connect-ops.ts';
+import { CONNECT_PROTOCOL_VERSION, checkEnvelope, versionRefusal, type Envelope } from '@kestrel/agent-contract/shared/connect-ops';
 import { FrameCipher, helloSigned, newEphemeral, sessionKeys, signHello, type Identity } from '../keys.ts';
 
 /** How far a caller's signed hello time may be from this computer's clock. */

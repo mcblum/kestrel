@@ -3,7 +3,7 @@
 // link, and In review), and the lead finishing (a comment with a short summary). Each goes through the
 // `ticket` card and the same standing answers, once per ticket and moment (`once`), never to done. Pure.
 import { MAX_TICKET_COMMENT, type TicketChange } from '../shared/ticket-changes.ts';
-import type { RequestLink, SessionState } from '../model.ts';
+import type { RequestLink, SessionState } from '@kestrel/agent-contract/model';
 
 export interface TicketProposal {
   change: TicketChange;

@@ -3,7 +3,7 @@ import type { JobVerdict } from './job-expectations.ts';
 // Stand-ins for the identity provider and the Connect service, so tests never reach the network.
 import type { CallbackResult, LoopbackCallback } from './loopback.ts';
 import { DEVICE_CODE_EXPIRED, DEVICE_SIGN_IN_DENIED, DeviceGrantEnded, SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type DevicePoll, type IdentityProvider } from './identity.ts';
-import { isComputerKind, type DeviceKind } from '../../shared/connect.ts';
+import { isComputerKind, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
 import { ServiceRefusal, type ConnectService, type RegisteredDevice, type RelayEvents, type RelaySocket, type ServiceConfig, type ServiceMethod } from './service.ts';
 import type { StoredTokens } from './vault.ts';
 import type { PublicIdentity } from '../keys.ts';

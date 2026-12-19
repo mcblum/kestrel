@@ -5,10 +5,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { workflowStepStates, workflowViewRevision, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
-import { PR_WORKFLOW_ID } from '../shared/pr-workflow-definition.ts';
-import type { PullRequest } from '../shared/details.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { workflowStepStates, workflowViewRevision, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import type { Review } from '../shared/worktree-guests.ts';
 import type { Persistence } from '../persistence/types.ts';
 import { WorkflowsService, BUILT_IN_REFUSAL } from '../workflows/service.ts';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { accountSettingStore, ACCOUNT_SETTINGS, SettingsBook } from '../settings/book.ts';
 import { travellingSettings, type ProjectNames } from '../shared/account-settings.ts';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { SessionPresets, sessionPresetsRoute } from './api.ts';
 
 const SCOPE = 'account|github.com/acme/app';

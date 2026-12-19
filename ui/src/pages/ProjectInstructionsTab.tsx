@@ -4,8 +4,8 @@
 // the store by route (data/projectMaterial.ts). A project held on another computer of the account shows the
 // text its computers published, read only, and says where it is changed (issue 92).
 import { useEffect, useState } from 'react';
-import type { Project } from '@kestrel/server/model';
-import { instructionsCount, instructionsProblem, type InstructionsView } from '@kestrel/server/project-instructions';
+import type { Project } from '@kestrel/agent-contract/model';
+import { instructionsCount, instructionsProblem, type InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { useResource } from '../data/resources.ts';

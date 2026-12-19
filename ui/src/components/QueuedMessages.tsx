@@ -8,9 +8,9 @@
 // shows who sent it and the sender's own words (`from`, shared/notes.ts); the agent still gets Kestrel's framing.
 import { memo, useState } from 'react';
 import { Pencil, X } from 'lucide-react';
-import type { SessionQueue } from '@kestrel/server/model';
-import { heldHint } from '@kestrel/server/mid-turn';
-import { heldFromLabel, heldNotesHint } from '@kestrel/server/notes';
+import type { SessionQueue } from '@kestrel/agent-contract/model';
+import { heldHint } from '@kestrel/agent-contract/shared/mid-turn';
+import { heldFromLabel, heldNotesHint } from '@kestrel/agent-contract/shared/notes';
 import { actions } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
 import '../styles/dock-row.css';

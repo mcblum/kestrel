@@ -5,7 +5,7 @@
 import type { SessionRuntime } from './runtime.ts';
 
 import { previewDiscard } from './worktree-landing.ts';
-import { isBulkRemoval } from './shared/stale-worktrees.ts';
+import { isBulkRemoval } from '@kestrel/agent-contract/shared/stale-worktrees';
 
 const ACTIONS = ['discard-preview', 'discard'] as const;
 type Action = (typeof ACTIONS)[number];

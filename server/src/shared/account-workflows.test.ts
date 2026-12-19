@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { NO_FIELDS } from './arrangement.ts';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
+import { NO_FIELDS } from '@kestrel/agent-contract/shared/arrangement';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { arrivingWorkflows, bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, WORKFLOW_VERSIONS_KEPT, keptWorkflows, travellingWorkflows } from './account-workflows.ts';
 
 const TOKEN = `glpat-${'ABCDEFGHIJK'.repeat(2)}`;

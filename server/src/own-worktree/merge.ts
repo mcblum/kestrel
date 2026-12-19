@@ -6,9 +6,9 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitEnv, isAncestor } from '../git.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { pushSaid } from '../shared/node-push.ts';
-import { CONFLICT_FILES_MAX, gitTooOld, mergeFailed, mergeNeedsGit, parseGitVersion, partFetchFailed, partNotOnOrigin, trialWay, type TrialWay } from '../shared/own-worktree.ts';
+import { CONFLICT_FILES_MAX, gitTooOld, mergeFailed, mergeNeedsGit, parseGitVersion, partFetchFailed, partNotOnOrigin, trialWay, type TrialWay } from '@kestrel/agent-contract/shared/own-worktree';
 
 /**
  * A part's commits not yet in the branch it merges back into (`into`, a branch name); 1 when git cannot say, so the

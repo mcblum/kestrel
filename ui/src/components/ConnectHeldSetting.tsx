@@ -3,7 +3,7 @@
 // attachments are held. Switches save as they are changed; nothing here is typed. Everything shown is
 // the server's `ConnectView` from the store's `connect` slice, and the projects from the workspace.
 import { KeyRound } from 'lucide-react';
-import { type ConnectView } from '@kestrel/server/connect';
+import { type ConnectView } from '@kestrel/agent-contract/shared/connect';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { opener, openView } from '../route.ts';
 import { useHereProjects } from '../awayProjects.ts';

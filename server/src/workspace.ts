@@ -9,16 +9,16 @@ import { FactoriesBook, FactoryDraftsBook } from './factories/book.ts';
 import { Runs } from './workflows/runs.ts';
 import { Arrivals } from './workflows/arrivals.ts';
 import { isElsewherePRRun, isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
-import type { Run } from './shared/workflow-run.ts';
-import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { sameOpenCards, type OpenCards } from '@kestrel/agent-contract/shared/open-cards';
 import { CleanupBook } from './cleanup/book.ts';
 import { SessionPresets } from './session-presets/api.ts';
 import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
 import type { ProjectNames } from './shared/account-settings.ts';
 import { bookScopeOf } from './shared/account-cleanup.ts';
 import type { SettingStore } from './suggestions/prefs.ts';
-import type { DiskNotice } from './shared/disk-space.ts';
-import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from './shared/pr-workflow.ts';
+import type { DiskNotice } from '@kestrel/agent-contract/shared/disk-space';
+import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
 import { primaryWorkflow, prunedWorkflows, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
@@ -29,36 +29,36 @@ import type { FiledBefore } from './shared/import-runs.ts';
 import { archiveSessions, restoreArchivedIds, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
 import { archivedWithOf, archivedField } from './shared/account-archive.ts';
 import { withArchiveRefusals } from './shared/archive-refusal.ts';
-import { fileRefusal } from './shared/imported-sessions.ts';
-import { defaultFolder } from './shared/project-folders.ts';
-import type { ProjectSetup } from './shared/setup.ts';
+import { fileRefusal } from '@kestrel/agent-host/shared/imported-sessions';
+import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
+import type { ProjectSetup } from '@kestrel/agent-contract/shared/setup';
 import { randomUUID } from 'node:crypto';
 import { Onboarding } from './onboarding/setup.ts';
 import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
-import { addTag, parseTag, removeTag } from './shared/tags.ts';
-import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from './shared/pins.ts';
+import { addTag, parseTag, removeTag } from '@kestrel/session-tags';
+import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from '@kestrel/agent-contract/shared/pins';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
-import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from './shared/session-timeout.ts';
+import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/shared/session-timeout';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
-import { depthOf, isFoldLink, handoffChain, subtreeIds } from './tree.ts';
+import { depthOf, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/tree';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
 export const MAX_HANDOFFS_IN_A_ROW = 5;
-import { worktreeRepo } from './worktree-repo.ts';
-import { fitsGroup, joinRefusal, moveGroupRefusal } from './shared/project-groups.ts';
-import { visibleWaits } from './shared/waits.ts';
-import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from './shared/workstreams.ts';
+import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
+import { fitsGroup, joinRefusal, moveGroupRefusal } from '@kestrel/agent-contract/shared/project-groups';
+import { visibleWaits } from '@kestrel/agent-contract/shared/waits';
+import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
 import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
-import { remoteLinks } from './shared/account-workstreams.ts';
-import { stampSet } from './shared/arrangement.ts';
+import { remoteLinks } from '@kestrel/agent-contract/shared/account-workstreams';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { archivedOnAccountOf, withRemote } from './account-view.ts';
-import { archiveScope } from './shared/session-archive.ts';
-import { TIMEOUT_NOTE } from './shared/status.ts';
-import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from './shared/delegate-elsewhere.ts';
+import { archiveScope } from '@kestrel/agent-host/shared/session-archive';
+import { TIMEOUT_NOTE } from '@kestrel/agent-contract/shared/status';
+import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -71,10 +71,10 @@ import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
 import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, importedRecord, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type ImportedSession, type NewSession } from './workspace-records.ts';
 import * as settings from './workspace-settings.ts';
-import type { ReviewMark } from './shared/review-requests.ts';
-import type { AutopilotRecord } from './shared/autopilot.ts';
+import type { ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
+import type { AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
 import { readFailures, withFailures, type ImportFailure } from './shared/import-failures.ts';
-import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from './model.ts';
+import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from '@kestrel/agent-contract/model';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
 export { Refused, deriveState, withoutArchived };
@@ -1105,7 +1105,7 @@ export class Workspace {
 
   // ---- tags ---------------------------------------------------------------------------
 
-  /** Add a tag to a session (shared/tags.ts). Returns its tags. */
+  /** Add a tag to a session (@kestrel/session-tags). Returns its tags. */
   tagSession(id: string, raw: unknown): Promise<readonly string[]> {
     return this.retag(id, raw, addTag);
   }

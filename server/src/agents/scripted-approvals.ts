@@ -4,7 +4,7 @@
 // result; with "shots", each approved simulator tap is followed by a screenshot, the real
 // approve → tool line → screenshot stretch. A denial is reported and the run goes on. Fake data only.
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, InputRequest } from './types.ts';
+import type { AgentEvent, InputRequest } from '@kestrel/agent-contract';
 import { drawnPicture } from './scripted-shots.ts';
 
 const STEP_MS = 400;

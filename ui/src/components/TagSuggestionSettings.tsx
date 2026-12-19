@@ -3,7 +3,7 @@
 // Never. The list is derived from those answers, not ordered by the user, so it is sorted by name.
 import { SettingSection } from './SettingHelp.tsx';
 import { RULE_LABEL, RULE_VALUES, type RuleValue } from '@kestrel/server/tag-rules';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { changeTagPrefs, TAG_PREFS_PATH, type TagPrefsView } from '../suggestionsApi.ts';

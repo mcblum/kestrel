@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defaultName, modelLabel, splitModels } from '../../shared/model-choice.ts';
-import { modelIn } from './configured-model.ts';
-import { toOptions } from './models.ts';
+import { defaultName, modelLabel, splitModels } from '@kestrel/agent-contract/shared/model-choice';
+import { modelIn } from '@kestrel/provider-claude/adapter/configured-model';
+import { toOptions } from '@kestrel/provider-claude/adapter/models';
 
 describe('modelIn', () => {
   it('reads the model from settings, the model key before the env block', () => {

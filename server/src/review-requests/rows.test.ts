@@ -2,12 +2,12 @@
 // rows are drawn in (shared/review-requests.ts), pinned requests (shared/pinned-homes.ts), and the
 // code a review comment points at (shared/code-excerpt.ts).
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '../model.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import { excerptAround, extensionOf } from '../shared/code-excerpt.ts';
 import { sidebarHomes } from '../shared/pinned-homes.ts';
-import { visiblePins } from '../shared/pins.ts';
-import { asReviewOrder, asReviewRequestsView, inSidebarOrder, placeReview, requestStatus, reviewRowDetail, type FoundReviewRequest } from '../shared/review-requests.ts';
-import { ready } from '../shared/sourced.ts';
+import { visiblePins } from '@kestrel/agent-contract/shared/pins';
+import { asReviewOrder, asReviewRequestsView, inSidebarOrder, placeReview, requestStatus, reviewRowDetail, type FoundReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { githubRequester, gitlabRequester, withRequesters } from './requester.ts';
 import { ReviewRequestStore } from './store.ts';
 

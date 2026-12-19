@@ -3,7 +3,7 @@
 // Overview offers the same actions wherever it is right-clicked. Pure, shared with the UI; the menu
 // itself is built as for the row (ui/src/components/sidebarMenuTarget.ts, menu.ts).
 import type { View } from './routes.ts';
-import type { Tab } from './tabs.ts';
+import type { Tab } from '@kestrel/agent-contract/shared/tabs';
 
 /** A row's menu, as a row names it in `data-menu-kind` and `data-menu-id`. */
 export interface MenuRow {

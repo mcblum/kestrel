@@ -3,7 +3,7 @@
 // dialog): "Commit them first", "Create without them", "Cancel". Committing asks the session's
 // agent (commitRequest.ts); the words follow the host (@kestrel/server/commit-request).
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { HostTerms } from '@kestrel/server/host-terms';
+import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { uncommittedNotice } from '@kestrel/server/commit-request';
 import type { CommitRequest } from '../commitRequest.ts';
 

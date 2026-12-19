@@ -7,18 +7,19 @@ import { newLaunchToken } from '../security.ts';
 // route outside the factory is refused; a foreman that never calls the tool, and none that can run, leave it to the user;
 // a run is moved; a workflow is started by hand; an arrival waiting on the user outlives a restart; and one foreman
 // session takes three arrivals in turn.
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addFolder, setDefaultFolder } from '../project-store.ts';
+import { sqlitePersistence } from '../persistence/sqlite.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Intake } from '../workflows/inputs/intake.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { arrivalId, type ArrivalRecord } from '../shared/arrivals.ts';
-import { DESIGN_KIND } from '../shared/design-review.ts';
+import { arrivalId, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
 import { FOREMAN_KIND, choiceButton, ANSWER_BUTTON } from '../shared/foreman.ts';
-import type { WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, type Turn, whenQuiet } from '../test-agent.ts';
 import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
@@ -423,6 +424,120 @@ ${mode === 'login' ? `. "${profile}"
     expect(run!.history[0]!.summary).toMatch(/"priority":\s*2/);
     expect(run!.history[0]!.summary).toContain(lead!.branch);
     expect([...w.claude.turns, ...w.codex.turns, ...w.opencode.turns]).toEqual([]);
+  });
+
+  it.each([false, true])('deletes a scheduled workspace and keeps the run, with findings only for explicit failure (%s)', async failed => {
+    const w = await world(failed ? sqlitePersistence(':memory:') : memoryPersistence());
+    const saved = await w.runtime.workflows.save(null, {
+      ...oneStage('Scheduled probe'), quiet: true,
+      stages: { build: { does: { command: failed ? 'echo Finding > "$KESTREL_REPORT_FILE"; echo private-output; exit 1' : 'exit 1' },
+        to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'end', when: 'Handled', on: 'fail', ...(failed ? { as: 'failed' } : {}) }] } },
+    }, w.factory);
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: saved.id, project: DESKTOP }, null);
+    const lead = (await w.workspace.state()).sessions.find(s => s.id === run.lead)!;
+    const prepared = w.runtime.recordOf(lead.id)!;
+    expect(lead.filing.status).toBe('hidden');
+    expect(lead.worktreePath).toBeTruthy();
+    await quiet(async () => !(await w.workspace.storedDetail(lead.id)), 'scheduled workspace deleted');
+    expect(prepared.persistTimer).toBeNull();
+    expect(existsSync(lead.worktreePath!)).toBe(false);
+    const state = await w.workspace.state();
+    expect([...state.sessions, ...state.archived.sessions].some(s => s.id === lead.id)).toBe(false);
+    const [ended] = await w.runs();
+    expect(ended!.state).toBe('ended');
+    expect((await w.runtime.workflowArtifacts.ofRun(ended!)).made).toHaveLength(failed ? 1 : 0);
+    if (failed) {
+      const [record] = await w.runtime.artifacts.list();
+      const text = (await w.runtime.artifacts.read(record!, record!.versions[0]!)).toString();
+      expect(text).toContain('Finding');
+      expect(text).not.toContain('private-output');
+    }
+  });
+
+  it('reclaims a legacy scheduled checkout on boot only after all runs finish and the checkout is clean', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), stages: { build: { does: { command: 'echo ok' }, to: [{ stage: 'end' }] } },
+    }, w.factory);
+    // Older versions used the same prepareOnly lead as a hand-started command. No new purpose marker.
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'you', text: 'Probe', key: 'probe', from: 'you', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended');
+    const lead = (await w.workspace.state()).sessions.find(s => s.id === run.lead)!;
+    const [ended] = await w.runs();
+    await w.runtime.workflowRunner.boot();
+    expect(await w.workspace.storedDetail(lead.id)).toBeTruthy();
+    const scheduled = { ...ended!, input: { ...ended!.input, kind: 'schedule' as const } };
+    await w.workspace.runs.put(scheduled);
+    const child = { ...scheduled, id: 'child' };
+    await w.workspace.runs.put({ ...child, state: 'paused' });
+    await w.runtime.workflowRunner.boot();
+    expect(existsSync(lead.worktreePath!)).toBe(true);
+    await w.workspace.runs.put(child);
+    const file = join(lead.worktreePath!, 'keep.txt');
+    writeFileSync(file, 'local work');
+    await w.runtime.workflowRunner.boot();
+    expect(existsSync(file)).toBe(true);
+    expect(await w.workspace.storedDetail(lead.id)).toBeTruthy();
+    unlinkSync(file);
+    await w.runtime.workflowRunner.boot();
+    expect(existsSync(lead.worktreePath!)).toBe(false);
+    expect(await w.workspace.storedDetail(lead.id)).toBeNull();
+    expect(await w.runs()).toHaveLength(2);
+  });
+
+  it('archives a successful command-only workflow’s own prepared session when requested', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('File the workspace'), archiveOnSuccess: true,
+      stages: { build: { does: { command: 'echo ready' }, to: [{ stage: 'end', on: 'pass' }] } },
+    }, w.factory);
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'you', text: 'Probe', key: 'probe', from: 'you', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.workspace.state()).archived.sessions.some(s => s.id === run.lead), 'prepared session archived');
+    expect((await w.workspace.storedDetail(run.lead!))?.workflowLead).toBe(true);
+  });
+
+  it.each([true, false])('archives only an opted-in workflow’s own successful stage, including an input lead (%s)', async fromSession => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('File checks'), archiveOnSuccess: true, quiet: fromSession,
+    }, w.factory);
+    const caller = fromSession ? await w.runtime.start({ agent: 'claude', projectId: w.desktop.id, prompt: 'Order checks' }) : null;
+    if (caller) await w.runtime.idle(caller.id);
+    const run = caller
+      ? await w.runtime.workflowRunner.start(id, caller.id, 'Check')
+      : await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Check', key: 'check', from: 'schedule', data: {}, id: 'check' },
+          { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.workspace.state()).archived.sessions.length === 1, 'stage archived without approval');
+    const ended = await w.workspace.runs.get(run.id);
+    expect(ended?.state).toBe('ended');
+    const stage = ended!.stages.build!.session!;
+    const state = await w.workspace.state();
+    expect(state.archived.sessions.map(s => s.id)).toEqual([stage]);
+    if (caller) expect(state.sessions.some(s => s.id === caller.id)).toBe(true);
+    else expect(ended?.lead).toBe(stage);
+    await w.workspace.setArchived('session', stage, false);
+    await w.runtime.workflowRunner.boot();
+    expect((await w.workspace.state()).sessions.some(s => s.id === stage)).toBe(true);
+  });
+
+  it('keeps the agent investigation and saves its findings before deleting the scheduled lead', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), quiet: true, archiveOnSuccess: true, stages: {
+        build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'investigate', on: 'fail', when: 'Investigate' }] },
+        investigate: { does: { role: 'build' }, prompt: 'Investigate.', to: [{ stage: 'end', as: 'failed' }] },
+      },
+    }, w.factory);
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'investigation workspace released');
+    const [ended] = await w.runs();
+    const [record] = await w.runtime.artifacts.list();
+    expect((await w.runtime.artifacts.read(record!, record!.versions[0]!)).toString()).toContain('Built.');
+    expect((await w.workspace.state()).sessions.some(s => s.id === ended!.stages.investigate!.session)).toBe(true);
   });
 
   it('runs a hand-started command in a default plain folder without a turn', async () => {

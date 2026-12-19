@@ -6,7 +6,7 @@
 // sizes. The pieces themselves are plain objects of the service, uploaded exactly as they are sealed on disk; they are
 // never re-sealed, so a rotation of the account key re-seals only this record. Every id the service sees is a tag
 // (HMAC under the account's id key) of a label naming only random ids: never a name, a scope or a hash of the content.
-import { asArtifactRecord, artifactSize, keptVersions, type ArtifactRecord, type ArtifactScope } from './artifacts.ts';
+import { asArtifactRecord, artifactSize, keptVersions, type ArtifactRecord, type ArtifactScope } from '@kestrel/agent-contract/shared/artifacts';
 
 /** What artifacts may hold on Kestrel Connect for one account (section 3, decision 5): of the account's 2 GiB. */
 export const ARTIFACTS_HELD_MAX_BYTES = 1024 * 1024 * 1024;

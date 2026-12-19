@@ -4,8 +4,8 @@
 // proposed when the factory asks before every start, and room for a typed answer, which goes back to the foreman as its
 // next turn. The red × declines the arrival. Answered from the window or a phone as every card is.
 import { asQuestionPayload, ANSWER_BUTTON, choiceButton, DECLINE_BUTTON, FOREMAN_KIND, routeWords, START_PROPOSED_BUTTON, type ForemanQuestionPayload } from '../shared/foreman.ts';
-import type { ArrivalRoute } from '../shared/arrivals.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
 export interface ForemanKindDeps {

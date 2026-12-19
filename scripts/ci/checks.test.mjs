@@ -40,6 +40,35 @@ test('changed server tests run directly, provider edits include local and relate
   }
 });
 
+test('isolated library tests skip Vitest while library implementation edits check their consumers', () => {
+  const isolated = select(['packages/session-tags/src/index.test.ts']);
+  assert.deepEqual(isolated.jobs, server);
+  assert.deepEqual(isolated.vitest, []);
+  assert.equal(isolated.libraries, 'affected');
+
+  const shared = select(['packages/git-defaults/src/index.ts']);
+  assert.deepEqual(shared.jobs, [...server, ...ui]);
+  assert.deepEqual(shared.vitest, ['run']);
+  assert.equal(shared.libraries, 'affected');
+
+  const protocol = select(['packages/provider-opencode/src/translate.test.ts']);
+  assert.deepEqual(protocol.jobs, server);
+  assert.deepEqual(protocol.vitest, []);
+  assert.equal(protocol.libraries, 'affected');
+
+  assert.equal(select(['pnpm-lock.yaml']).libraries, 'all');
+});
+
+test('provider source edits run affected package tests and that provider’s server integrations', () => {
+  const path = 'packages/provider-opencode/src/adapter/index.ts';
+  const result = select([path]);
+  assert.deepEqual(result.jobs, server);
+  assert.equal(result.libraries, 'affected');
+  assert.deepEqual(result.vitest.slice(0, 3), ['related', '--run', '../' + path]);
+  assert.ok(result.vitest.includes('src/agents/opencode/v2/adapter.test.ts'));
+  assert.ok(result.vitest.slice(3).every(file => file.startsWith('src/agents/opencode/')));
+});
+
 test('an unclassified or shared input anywhere forces full verification', () => {
   for (const path of ['server/src/shared/model.ts', 'server/src/agents/claude/fixtures/a.ts',
     'server/src/test-temp.ts', 'server/vitest.config.ts', 'server/src/jobs/service.ts',

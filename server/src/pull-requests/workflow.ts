@@ -7,17 +7,17 @@
 //
 // A session may have several workflows, one per request (design/workflow-dock/): each advances on its own, and is
 // cancelled, resumed and started by its own id, never touching its siblings.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { Workspace } from '../workspace.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { actionsOnlyHost } from '../workflows/actions-host.ts';
-import { resumableStep, workflowFinished } from '../shared/pr-workflow.ts';
+import { resumableStep, workflowFinished } from '@kestrel/agent-contract/shared/pr-workflow';
 import { findWorkflow } from './workflow-records.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 import { RequestActions, type RequestActionDeps } from './request-actions.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
-import type { Run } from '../shared/workflow-run.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 export type { PRWorkflowRecord } from './pr-runs.ts';
 

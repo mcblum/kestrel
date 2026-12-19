@@ -4,9 +4,9 @@
 // fitted to the model, as a phone's start does. While it has not answered, the box's own agent stands and the model
 // is that computer's default.
 import { useEffect, useRef } from 'react';
-import type { Agent } from '@kestrel/server/model';
-import type { MenuItem } from '@kestrel/server/menu';
-import type { ComputerStatus } from '@kestrel/server/start-computer';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { ComputerStatus } from '@kestrel/agent-contract/shared/start-computer';
 import { AGENT_LABEL } from '../../labels.ts';
 import { menuOpenFrom, openFrom } from './anchor.ts';
 

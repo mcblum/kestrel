@@ -2,8 +2,8 @@
 // default. Held once in the app store through useResource, like "Keep each project's edits in its
 // own session"; a change writes back what the server stored.
 import { SettingSection } from './SettingHelp.tsx';
-import type { CommitSigningPrefs } from '@kestrel/server/commit-signing';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { CommitSigningPrefs } from '@kestrel/agent-contract/shared/commit-signing';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

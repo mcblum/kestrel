@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseNodeCleanup } from '../shared/node-commands.ts';
+import { parseNodeCleanup } from '@kestrel/agent-contract/shared/node-commands';
 import type { CleanupOutcome } from './auto.ts';
 import { artifactsLine, cleanupReport } from './node-command.ts';
 

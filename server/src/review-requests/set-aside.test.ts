@@ -2,12 +2,12 @@
 // (`isSetAside`): out of the waiting list, held apart as `approved` and marked read for good; it is
 // back by itself, read, when a review of it starts or the approval is withdrawn.
 import { describe, expect, it } from 'vitest';
-import { hasApproval, type OthersReviews } from '../shared/others-said.ts';
+import { hasApproval, type OthersReviews } from '@kestrel/agent-contract/shared/others-said';
 import { heldLists } from '../shared/connect-lists.ts';
 import { reviewNotifyEvents, DEFAULT_NOTIFY } from '../shared/notifications.ts';
-import { asReviewRequestsView, isSetAside, type ReviewRequest } from '../shared/review-requests.ts';
+import { asReviewRequestsView, isSetAside, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 import { parseViewPath, viewPath } from '../shared/routes.ts';
-import { ready } from '../shared/sourced.ts';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import type { ReviewArrivals } from './arrivals.ts';
 import { trackReviewed, type ReviewedSources } from './reviewed.ts';
 import { startRequestedReview } from './start-requested.ts';

@@ -1,4 +1,4 @@
-import type { SessionView } from '@kestrel/server/model';
+import type { SessionView } from '@kestrel/agent-contract/model';
 
 /**
  * Whether a session can be covered by another blocking card (blockingCards.tsx).

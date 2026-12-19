@@ -2,7 +2,7 @@
 // base-refresh.ts, git-settings/prefs.ts). On by default. Held once in the app store with the rest of
 // the Git settings; a change writes back what the server stored.
 import { SettingHeading } from './SettingHelp.tsx';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { GIT_SETTINGS_PATH, saveStartFromLatest, type GitSettingsView } from '../gitSettingsApi.ts';
 import { useResource } from '../data/resources.ts';
 import { act, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

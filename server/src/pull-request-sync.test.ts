@@ -3,7 +3,7 @@
 import { worktreeOwnerId } from './shared/working-tree.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PullRequestStore } from './pull-requests/store.ts';
-import { DEFAULT_AUTOPILOT_PREFS, newRecord } from './shared/autopilot.ts';
+import { DEFAULT_AUTOPILOT_PREFS, newRecord } from '@kestrel/agent-contract/shared/autopilot';
 import { CHANGING_POLL_MS } from './shared/pull-request-poll.ts';
 import { detailsSources } from './details-api.ts';
 import { memoryPersistence } from './persistence/memory.ts';

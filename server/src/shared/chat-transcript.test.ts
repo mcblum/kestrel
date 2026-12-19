@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { carriedFileName, chatMarkdown } from './chat-transcript.ts';
 
 const T = Date.parse('2026-05-02T09:00:00Z');

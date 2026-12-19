@@ -5,7 +5,7 @@
 // and gone on reload, like a scroll position.
 import { useSyncExternalStore } from 'react';
 import { canStep, currentPlace, EMPTY_HISTORY, placeOf, samePlace, step, visit, type NavHistory, type Place } from '@kestrel/server/nav-history';
-import { sideOf } from '@kestrel/server/tabs';
+import { sideOf } from '@kestrel/agent-contract/shared/tabs';
 import { appStore } from './store.ts';
 import { tabActions, tabsView, workspaceViews } from './tabsStore.ts';
 

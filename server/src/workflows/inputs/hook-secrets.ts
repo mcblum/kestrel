@@ -4,8 +4,8 @@
 // app keeps in the OS keystore, or a file only the user can read where there is none. Never the database, never an
 // agent's environment, never a log. Shown afterwards only as set or not set.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import type { ConnectStorage } from '../../shared/connect.ts';
-import { HOOK_ID } from '../../shared/workflow-input.ts';
+import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import { HOOK_ID } from '@kestrel/agent-contract/shared/workflow-input';
 import { openJson, sealJson, writeAtomically } from '../../connect/link/vault.ts';
 
 export interface HookSecrets {

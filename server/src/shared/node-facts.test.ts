@@ -1,6 +1,6 @@
 // What a worker node publishes for its page: the status facts in words, from the same value `status` prints.
 import { describe, expect, test } from 'vitest';
-import { asNodeFacts, asNodePublished, FACT_MAX, hasBrowser, nodeFactsOf } from './node-facts.ts';
+import { asNodeFacts, asNodePublished, FACT_MAX, hasBrowser, nodeFactsOf } from '@kestrel/agent-contract/shared/node-facts';
 import { NO_BROWSER, statusFor } from './node-status-fixture.ts';
 
 describe('nodeFactsOf', () => {

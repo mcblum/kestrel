@@ -7,9 +7,13 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "build-ci": "vite build"
   },
   "dependencies": {
+    "@kestrel/agent-contract": "workspace:*",
+    "@kestrel/git-defaults": "workspace:*",
+    "@kestrel/session-tags": "workspace:*",
     "@sentry/browser": "11.16.0",
     "@tanstack/react-virtual": "3.14.26",
     "@xterm/addon-fit": "^0.10.0",

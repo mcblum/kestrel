@@ -3,10 +3,10 @@
 // one entry per request (the same request linked to two sessions is one entry naming both), grouped
 // by project, with the page's filter chips and their counts. Pure and shared with the UI; the route
 // that builds it is pull-request-list-api.ts, the page ui/src/pages/PullRequestsPage.tsx.
-import type { RequestLink } from '../model.ts';
-import { isPullRequest, pullRequestStatus, type PullRequest } from './details.ts';
-import { isHostKind, type HostKind } from './host-terms.ts';
-import { activityAt } from './session-order.ts';
+import type { RequestLink } from '@kestrel/agent-contract/model';
+import { isPullRequest, pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
+import { isHostKind, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 
 /** A session a request is linked to, as the page names it. */
 export interface LinkedSession {

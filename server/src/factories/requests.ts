@@ -20,28 +20,28 @@
 //
 // No polling: a pass runs when an arrival or a run changes, through the one background runner.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { Runner, type Timers } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { arrivalId, arrivalIsMine, type ArrivalRecord } from '../shared/arrivals.ts';
-import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFactory } from '../shared/account-factories.ts';
-import { NEST_ID, NEST_NAME } from '../shared/factory-ids.ts';
-import { FACTORIES_OFF } from '../shared/factories-switch.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
+import { arrivalId, arrivalIsMine, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
+import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 import { factoryWorkOf } from '../shared/factory-computers.ts';
-import { cloneOn, projectOn } from '../shared/start-computer.ts';
-import { CHAIN_DEPTH_MAX } from '../shared/workflow-chain.ts';
-import { withExpect, withoutExpect } from '../shared/delegate-elsewhere.ts';
-import type { FactoryRequestArgs } from '../shared/connect-ops.ts';
-import type { Machine } from '../shared/machines.ts';
-import type { MachineOffersView } from '../shared/machine-offers.ts';
-import type { Project } from '../model.ts';
-import { endedFailed, type Run, type RunEvent } from '../shared/workflow-run.ts';
+import { cloneOn, projectOn } from '@kestrel/agent-contract/shared/start-computer';
+import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
+import { withExpect, withoutExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import type { FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import type { MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
+import type { Project } from '@kestrel/agent-contract/model';
+import { endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import {
   carriedText, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, noComputerRefusal, notAFactoryRefusal, originData, originOf, OWN_FACTORY_REFUSAL, projectNotThereRefusal, requestAskedLine,
   requestLabel, requestOutcomeText, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
   ARCHIVED_SESSION_REFUSAL, keptOffSessionText, RESEND_WINDOW_MS, resendExpiredRefusal, requestUncertainAnswer, SESSION_PENDING_KEY, ownProjectFactoryRefusal, purposeRefusal, sessionOfOrigin, sessionOriginRun, sessionRequestLabel, sessionRequestProblem, sessionRequestText, sessionSentKey, sessionSentOf, type SessionSent,
-} from '../shared/factory-requests.ts';
+} from '@kestrel/agent-contract/shared/factory-requests';
 
 /** What a run keeps of the requests it sent (`data.sent`): each arrival, and the stage that sent it (null: its session asked). */
 export interface SentRequest {

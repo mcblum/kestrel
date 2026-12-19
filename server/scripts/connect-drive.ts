@@ -12,7 +12,7 @@ import { SELECTABLE_AGENTS } from '../src/model.ts';
 import { memoryPersistence } from '../src/persistence/memory.ts';
 import { createProject } from '../src/project-store.ts';
 import { SessionRuntime } from '../src/runtime.ts';
-import { CONNECT_PROTOCOL_VERSION } from '../src/shared/connect-ops.ts';
+import { CONNECT_PROTOCOL_VERSION } from '@kestrel/agent-contract/shared/connect-ops';
 import { Workspace } from '../src/workspace.ts';
 
 const MAC = 'this-computer';

@@ -4,9 +4,9 @@
 // it refuses one; nothing is checked only here.
 import { SettingSection } from './SettingHelp.tsx';
 import { useState } from 'react';
-import { describeEntry, entryId, type FolderAccess, type InactiveEntry, type SandboxAllowView } from '@kestrel/server/sandbox-allow';
+import { describeEntry, entryId, type FolderAccess, type InactiveEntry, type SandboxAllowView } from '@kestrel/agent-contract/shared/sandbox-allow';
 import { INHERIT_LABEL, SANDBOX_OFF_HINT, SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

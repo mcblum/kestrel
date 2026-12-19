@@ -1,6 +1,6 @@
 // The comments a person writes on a design before sending it back (the full-screen review's sidebar): each on the whole
 // design or on one screen, kept as a typed draft for the card, and sent as one note with each comment's scope before it.
-import { DESIGN_NOTE_MAX } from '@kestrel/server/design-review';
+import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/shared/design-review';
 
 /** A saved comment: `screen` names the screen it is about, or is null for the whole design. */
 export interface DesignComment {

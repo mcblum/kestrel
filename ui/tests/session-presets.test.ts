@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement } from 'react';
-import { DEFAULT_CONTROLS } from '@kestrel/server/tabs';
+import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/shared/tabs';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 const preset = { id: 'a', name: 'Kestrel 0.4.0', projectId: 'p', folderId: null, projectAgent: null, agent: 'claude', model: 'opus', effort: '', fast: false, startBranch: 'feat/0.4.0', pinned: true, tags: ['0.4.0'] };
@@ -45,7 +45,7 @@ test('the composer’s Preset menu lists the session presets first, names the ap
 test('the Session presets list applies a row, shows it applied, folds from the caret on the question, and offers New preset when empty', async () => {
   await withDesktopDOM(async (vite, root) => {
     const { SessionPresetShelf, SessionPresetSummary, SessionPresetsCaret } = await vite.ssrLoadModule('/src/components/SessionPresets.tsx');
-    const { applySessionPreset } = await vite.ssrLoadModule('@kestrel/server/session-presets');
+    const { applySessionPreset } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/session-presets');
     const { tabsView } = await vite.ssrLoadModule('/src/tabsStore.ts');
     const picked: unknown[] = [];
     const draw = (props: Record<string, unknown>) => act(async () => {

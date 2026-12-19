@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandMenu, copyResponseMenu, forkItem, item, sidebarMenu } from './menu.ts';
+import { commandMenu, copyResponseMenu, forkItem, item, sidebarMenu } from '@kestrel/agent-contract/shared/menu';
 
 const labels = (items: { label: string }[]) => items.map((i) => i.label);
 

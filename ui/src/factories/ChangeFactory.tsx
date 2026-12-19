@@ -8,8 +8,8 @@
 import { type ReactNode } from 'react';
 import { ArrowRight, Clock3, FilePenLine, GitPullRequest, MessagesSquare } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
-import type { AgentDraft } from '@kestrel/server/account-agents';
-import { draftPhase } from '@kestrel/server/factory-draft';
+import type { AgentDraft } from '@kestrel/agent-contract/shared/account-agents';
+import { draftPhase } from '@kestrel/agent-contract/shared/factory-draft';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { askDialog } from '../components/askDialog.ts';
 import { SaveBar } from '../components/SaveBar.tsx';

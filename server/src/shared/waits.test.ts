@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Link, SessionWait } from '../model.ts';
-import { checkWait, visibleWaits, waitCycle, waitsIn, WAIT_REASON_MAX } from './waits.ts';
+import type { Link, SessionWait } from '@kestrel/agent-contract/model';
+import { checkWait, visibleWaits, waitCycle, waitsIn, WAIT_REASON_MAX } from '@kestrel/agent-contract/shared/waits';
 
 const wait = (waiterId: string, targetId: string, reason = 'r'): SessionWait => ({ workstreamId: 'w', waiterId, targetId, reason, createdAt: 1 });
 const workstream = { id: 'w', name: 'Invoices', sessionIds: ['lead', 'a', 'b', 'c'] };

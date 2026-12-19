@@ -4,9 +4,9 @@
 // unread travels too.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProject } from '../../project-store.ts';
-import { sessionDot } from '../../shared/unread.ts';
-import { workflowClosedKey, workflowSeenKey } from '../../shared/account-seen.ts';
-import { workflowRef, workflowViewRevision } from '../../shared/pr-workflow.ts';
+import { sessionDot } from '@kestrel/agent-contract/shared/unread';
+import { workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { workflowRef, workflowViewRevision } from '@kestrel/agent-contract/shared/pr-workflow';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { LinkKind, SessionView, TreeNode } from '../model.ts';
-import type { PinRef } from './pins.ts';
+import type { LinkKind, SessionView, TreeNode } from '@kestrel/agent-contract/model';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
 import { projectRowIds, sidebarHomes, type HomeSession, type SidebarHomes } from './pinned-homes.ts';
-import { tagSessionIds } from './status.ts';
+import { tagSessionIds } from '@kestrel/agent-contract/shared/status';
 
 const root = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });
 const under = (via: LinkKind) => (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via, movedFrom: null, children });

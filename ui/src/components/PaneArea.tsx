@@ -7,8 +7,8 @@
 // area, with a scroll bar that shows. A column or stacked pane that was on stays mounted,
 // out of sight, after it is turned off, so nothing in it is lost.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CONTEXT_WIDTH_LIMITS, contextCardWidth, PANE_WIDTH, paneLayout, SIM_WIDTH, type LayoutColumn, type PaneId, type StackPane } from '@kestrel/server/pane-layout';
-import { parseScope, type Scope } from '@kestrel/server/scope';
+import { CONTEXT_WIDTH_LIMITS, contextCardWidth, PANE_WIDTH, paneLayout, SIM_WIDTH, type LayoutColumn, type PaneId, type StackPane } from '@kestrel/agent-contract/shared/pane-layout';
+import { parseScope, type Scope } from '@kestrel/agent-contract/shared/scope';
 import type { PaneState } from '../paneState.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { reportPanes } from '../sidebarRail.ts';

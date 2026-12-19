@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appliesTo, entryIdOf, entryProblem, indexText, INDEX_CHARS_MAX, isStale, KNOWLEDGE_BODY_MAX, likelySecret, parseEntry, parseManifest,
   proposalBranch, renderEntry, repositoryKey, sameTopic, searchIndex, slugFor, type KnowledgeIndexEntry,
-} from './knowledge.ts';
+} from '@kestrel/agent-contract/shared/knowledge';
 
 const entry = (id: string, over: Partial<KnowledgeIndexEntry> = {}): KnowledgeIndexEntry => ({
   id, area: id.split('/')[0]!, title: `Title of ${id}`, summary: `Summary of ${id}`, scope: 'all', owner: 'platform', verified: '2026-11-01', ...over,

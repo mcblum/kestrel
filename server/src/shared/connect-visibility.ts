@@ -1,9 +1,9 @@
 // What another device of the account is shown of this computer's sessions, and what it may change: one rule, used by
 // the dispatcher (what `state.read` lists, what a phone may act on) and by a pull request workflow a phone started or
 // resumed, whose Mark session complete runs later on the desk (runtime.ts). Pure.
-import type { Session, SessionView } from '../model.ts';
-import { ASIDE_REFUSAL, COMPLETE_KEPT_OFF } from './connect-ops.ts';
-import { projectOfSession } from './project-groups.ts';
+import type { Session, SessionView } from '@kestrel/agent-contract/model';
+import { ASIDE_REFUSAL, COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/shared/connect-ops';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 
 /** Whether another device is shown a session: not a private job's run, not in a project kept off Kestrel Connect. */
 export function shownOverConnect(session: Session, projectKeptOff?: (project: string | null) => boolean): boolean {

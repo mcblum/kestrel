@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REMEMBERED, pickBetween, picksModel, rememberPick, rememberPreset, rememberSent, rememberSmart, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered } from './sticky-controls.ts';
-import { DEFAULT_CONTROLS, type Controls } from './tabs.ts';
+import { DEFAULT_REMEMBERED, pickBetween, picksModel, rememberPick, rememberPreset, rememberSent, rememberSmart, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import { DEFAULT_CONTROLS, type Controls } from '@kestrel/agent-contract/shared/tabs';
 
 const claude = { model: 'opus', effort: 'high', fast: true, permission: 'auto' as const };
 const codex = { model: 'gpt-6-luna', effort: 'low', fast: false, permission: 'edits' as const };

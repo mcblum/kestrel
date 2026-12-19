@@ -7,7 +7,7 @@
 // the one write; the view is pushed whole to every window as `{ "type": "followups", "view": … }` when one connects and
 // whenever it changes.
 import type { WebSocket, WebSocketServer } from 'ws';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { FollowupsService } from './service.ts';
 
 export type FollowupsAnswer = { status: number; body: unknown };

@@ -7,15 +7,29 @@ import { isVersion } from '../../app/release-channel.mjs';
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
 const all = [...ui, ...server, 'test-app'];
-const full = reason => ({ jobs: all, vitest: ['run'], reason });
+const full = reason => ({ jobs: all, vitest: ['run'], libraries: 'all', reason });
 
 export function select(paths) {
   const jobs = new Set();
   const sources = new Set();
   const providers = new Set();
+  let librarySource = false;
+  let libraryTests = false;
   for (const path of paths) {
     if (/^(docs\/|CLAUDE\.md$|DEVELOPMENT\.md$|README\.md$|RELEASING\.md$)/.test(path)) continue;
-    if (/^(ui\/(src|tests)\/|design\/(card-style-guide|design-review-docked|listings|factory-context)\/)/.test(path)) {
+    const providerSource = path.match(/^packages\/provider-(claude|codex|opencode)\/src\/[\w/-]+\.ts$/);
+    if (/^packages\/(session-tags|git-defaults|provider-(?:claude|codex|opencode))\/src\/[\w/-]+\.test\.ts$/.test(path)) {
+      for (const job of server) jobs.add(job);
+      libraryTests = true;
+    } else if (providerSource && !path.includes('/fixtures/')) {
+      for (const job of server) jobs.add(job);
+      providers.add(providerSource[1]);
+      sources.add('../' + path);
+      libraryTests = true;
+    } else if (/^packages\/(session-tags|git-defaults)\/src\/[\w/-]+\.ts$/.test(path)) {
+      for (const job of [...server, ...ui]) jobs.add(job);
+      librarySource = true;
+    } else if (/^(ui\/(src|tests)\/|design\/(card-style-guide|design-review-docked|listings|factory-context)\/)/.test(path)) {
       for (const job of ui) jobs.add(job);
       // These Vitest files read UI source and styles directly with readFileSync.
       if (path.startsWith('ui/src/')) {
@@ -48,8 +62,9 @@ export function select(paths) {
     if (!tests.length) return full('Missing provider tests');
     for (const test of tests) sources.add(dir + '/' + test);
   }
-  const vitest = providers.size ? ['related', '--run', ...sources] : ['run', ...sources];
-  return { jobs: [...jobs], vitest, reason: 'Affected checks' };
+  const vitest = librarySource ? ['run'] : providers.size ? ['related', '--run', ...sources] :
+    sources.size ? ['run', ...sources] : [];
+  return { jobs: [...jobs], vitest, libraries: librarySource || libraryTests ? 'affected' : 'none', reason: 'Affected checks' };
 }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
@@ -90,13 +105,22 @@ export function plan(env) {
 }
 
 if (import.meta.main) {
-  const { jobs, vitest, reason } = plan(process.env);
+  const { jobs, vitest, libraries, reason } = plan(process.env);
   const job = process.env.CI_JOB_NAME;
   console.error(reason, jobs.join(', '));
   if (process.argv[2] === '--server') {
     if (!jobs.includes('test-server')) throw new Error('Unexpected server test invocation');
-    console.log('vitest', ...vitest);
-    execFileSync('pnpm', ['--filter', '@kestrel/server', 'exec', 'vitest', ...vitest], { stdio: 'inherit' });
+    if (libraries !== 'none') {
+      execFileSync(process.execPath, ['scripts/ci/check-provider-boundaries.mjs'], { stdio: 'inherit' });
+      const targets = libraries === 'all' ? ['run-many', '-t', 'test-unit'] :
+        ['affected', '-t', 'test-unit', '--base', process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA,
+          '--head', process.env.CI_COMMIT_SHA];
+      execFileSync('pnpm', ['exec', 'nx', ...targets, '--output-style=static'], { stdio: 'inherit' });
+    }
+    if (vitest.length) {
+      console.log('vitest', ...vitest);
+      execFileSync('pnpm', ['--filter', '@kestrel/server', 'exec', 'vitest', ...vitest], { stdio: 'inherit' });
+    }
   } else {
     // Manual package jobs use the same setup but are independent of test selection.
     if (!all.includes(job) && !job?.startsWith('package-')) throw new Error('Unknown CI job: ' + job);

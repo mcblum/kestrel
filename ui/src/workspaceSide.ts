@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { WorkspaceSide } from '@kestrel/server/tabs';
+import type { WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
 
 export const WorkspaceSideContext = createContext<WorkspaceSide>('left');
 

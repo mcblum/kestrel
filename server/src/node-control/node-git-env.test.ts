@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '../shared/node-git.ts';
+import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '@kestrel/agent-contract/shared/node-git';
 import { applyNodeGitEnv, readNodeGitSettings } from './node-git-env.ts';
 
 let dataDir: string;

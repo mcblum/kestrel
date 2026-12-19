@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ModelOption } from '../agents/types.ts';
-import { defaultName, effortLabel, family, fitToModel, modelLabel, modelMenu, pickFromMenu, shownEffort, splitModels, modelNotListed, menuRows, rowIdFor } from './model-choice.ts';
+import type { ModelOption } from '@kestrel/agent-contract';
+import { defaultName, effortLabel, family, fitToModel, modelLabel, modelMenu, pickFromMenu, shownEffort, splitModels, modelNotListed, menuRows, rowIdFor } from '@kestrel/agent-contract/shared/model-choice';
 
 const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Shaped like what Claude's SDK 0.3.322 returned (agents/claude/models.ts maps it).

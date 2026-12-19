@@ -3,7 +3,7 @@
 // pointer). Typed as drafts under the page's one Save bar (unsaved.ts); the secret goes to this computer's sealed store and
 // is shown afterwards only as set or not set, with Clear. No sender is named.
 import { useState } from 'react';
-import type { HookState } from '@kestrel/server/workflow-input';
+import type { HookState } from '@kestrel/agent-contract/shared/workflow-input';
 import { useDraft } from '../unsaved.ts';
 import { setHookOptions } from './inputsData.ts';
 

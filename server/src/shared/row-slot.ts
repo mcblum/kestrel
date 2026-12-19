@@ -8,12 +8,12 @@
 //   alone; a request closed without merging shows nothing. The rail keeps one corner: the request.
 // - On hover or keyboard focus, a session that can be archived shows its Archive button instead.
 // Also says whether a row should ask the server at all.
-import type { SessionState } from '../model.ts';
+import type { SessionState } from '@kestrel/agent-contract/model';
 import { changedFilesText } from './commit-request.ts';
-import { primaryPullRequest, pullRequestStatus, type ChangeCounts, type PullRequestLookup } from './details.ts';
-import { hostTerms, requestNumber } from './host-terms.ts';
-import { attentionLabel, DEFAULT_ATTENTION_PREFS, requestAttention, type AttentionPrefs } from './request-attention.ts';
-import type { Sourced } from './sourced.ts';
+import { primaryPullRequest, pullRequestStatus, type ChangeCounts, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import { attentionLabel, DEFAULT_ATTENTION_PREFS, requestAttention, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 export type RequestTone = ReturnType<typeof pullRequestStatus>['tone'];
 /** Amber like the Changes button while files are uncommitted; its grey otherwise. */

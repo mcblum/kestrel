@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addTokens, levelOf, mergePlanUsage, planNote, readout, realTokens, reportedText, resetText, sameShown, tightestPlanWindow, tightestWindow, windowText, type LimitWindow, type PlanUsage } from './plan-usage.ts';
-import { addTurnCost, spendText } from './details.ts';
+import { addTokens, levelOf, mergePlanUsage, planNote, readout, realTokens, reportedText, resetText, sameShown, tightestPlanWindow, tightestWindow, windowText, type LimitWindow, type PlanUsage } from '@kestrel/agent-contract/shared/plan-usage';
+import { addTurnCost, spendText } from '@kestrel/agent-contract/shared/details';
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0);
 const win = (id: string, usedPercent: number | null, resetsInMin: number | null, extra: Partial<LimitWindow> = {}): LimitWindow => ({ id, label: id === 'five_hour' ? '5-hour' : 'Weekly', usedPercent, resetsAt: resetsInMin === null ? null : NOW + resetsInMin * 60_000, order: id === 'five_hour' ? 0 : 1, ...extra });

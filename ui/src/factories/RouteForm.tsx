@@ -2,7 +2,7 @@
 // and an arrival's answer share. (Change <factory> is ChangeFactory.tsx.) The choices are the factory's own projects and workflows, a workflow for one project only there, as the
 // server's `routeChoice` allows them.
 import { useMemo } from 'react';
-import { checkAnswers, unanswered, type AnswerValue } from '@kestrel/server/workflow-fields';
+import { checkAnswers, unanswered, type AnswerValue } from '@kestrel/agent-contract/shared/workflow-fields';
 import { firstMissing, missingWords, nextStageOf } from '@kestrel/server/workflow-gates';
 import { AskField } from '../components/WorkflowAskCard.tsx';
 import { answersOf, firstDraft } from '../components/gateDraft.ts';

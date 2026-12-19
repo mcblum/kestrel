@@ -3,7 +3,7 @@
 // `refreshKey` changes (the session changed). A server that does not have the route yet (the owner's
 // server predates it until he restarts) or answers with something else reads as unavailable, never
 // as an error or as zero.
-import { asSourced, type Sourced } from '@kestrel/server/sourced';
+import { asSourced, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../../data/resources.ts';
 import { RESTART_REASON } from '../../store.ts';
 

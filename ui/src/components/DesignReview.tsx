@@ -9,9 +9,9 @@
 import { memo, useLayoutEffect, useMemo } from 'react';
 import { readCardSetting, saveCardSetting } from '../cardMinimized.ts';
 import { cardKey, DRAFT_PARTS, draftAction, hasOwnDraft, openDesignKey, type DraftCard, type DraftPart } from '../designDraft.ts';
-import { DESIGN_KIND, designDraftId } from '@kestrel/server/design-review';
-import type { Suggestion } from '@kestrel/server/suggestions';
-import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/server/design-review';
+import { DESIGN_KIND, designDraftId } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/agent-contract/shared/design-review';
 import { decisionsText, designCardView, PICTURE_GONE } from '../designCard.ts';
 import { openSession } from '../route.ts';
 import { focusSessionComposer } from '../focusSessionComposer.ts';

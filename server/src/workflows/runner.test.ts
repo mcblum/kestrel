@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
 import { FakeHost } from './test-host.ts';

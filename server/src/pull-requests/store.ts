@@ -12,9 +12,9 @@
 // its target branch (`watchPipeline`, `pipeline`): asked at once, then every CHANGING_POLL_MS until it has
 // passed or failed, by the same background tick, and told to its own listeners (`onPipelineChange`).
 import { CHANGING_POLL_MS, nextPullRequestAsk } from '../shared/pull-request-poll.ts';
-import type { BasePipeline, PullRequestLookup } from '../shared/details.ts';
-import { carryConflictsSince } from '../shared/request-attention.ts';
-import { reasonOf, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { BasePipeline, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { carryConflictsSince } from '@kestrel/agent-contract/shared/request-attention';
+import { reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 type Lookup = Sourced<PullRequestLookup>;
 type Load = () => Promise<Lookup>;

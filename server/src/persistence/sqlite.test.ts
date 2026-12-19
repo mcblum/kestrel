@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
-import { newRun, runJson } from '../shared/workflow-run.ts';
-import { parseWorkflow } from '../shared/workflow.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { newRun, runJson } from '@kestrel/agent-contract/shared/workflow-run';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 
 describe('an older store', () => {
   it('backfills followups once, rolls back checklist and transcript together and reopens from the partial index', async () => {

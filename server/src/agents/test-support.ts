@@ -1,5 +1,5 @@
 // Shared by tests: a tool host that does nothing.
-import type { KestrelToolHost } from './types.ts';
+import type { KestrelToolHost } from '@kestrel/agent-contract';
 
 const refuse = async () => ({ text: 'not available in this test', isError: true });
 export const NO_TOOLS: KestrelToolHost = {

@@ -3,10 +3,10 @@
 // closed set is WORKFLOW_ACTIONS (shared/workflow.ts); this module says which of them Kestrel carries out in a run of the
 // account's workflows and as which step of the pull request workflow: each is carried out by the very code that step runs
 // in the built-in one (pull-requests/pr-actions.ts `advanceStep`), never a second implementation. Pure and browser-safe.
-import { PR_STEPS, type PRStep } from './pr-workflow-definition.ts';
-import type { PRWorkflowChoices } from './pr-workflow.ts';
-import { END, stageKind, type Workflow, type WorkflowAction } from './workflow.ts';
-import { isStepAction, STEP_LABEL } from './workflow-steps.ts';
+import { PR_STEPS, type PRStep } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import type { PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { END, stageKind, type Workflow, type WorkflowAction } from '@kestrel/agent-contract/shared/workflow';
+import { isStepAction, STEP_LABEL } from '@kestrel/agent-contract/shared/workflow-steps';
 
 /** Each request action, as the step of the pull request workflow that carries it out. */
 export const REQUEST_ACTION_STEPS: Readonly<Partial<Record<WorkflowAction, PRStep>>> = {

@@ -1,18 +1,18 @@
 // Which context menu a sidebar row gets. One place for the right-click on a row and the row's …
 // button, so the two always open the same menu (menu.ts holds the items themselves).
-import { isFoldLink, subtreeIds } from '@kestrel/server/tree';
-import { remoteWorkstreamShort } from '@kestrel/server/account-workstreams';
-import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/server/workstreams';
-import type { PinKind, WorkspaceState } from '@kestrel/server/model';
-import { sidebarMenu, type MenuTarget } from '@kestrel/server/menu';
-import { isPinned } from '@kestrel/server/pins';
-import { hostTerms } from '@kestrel/server/host-terms';
-import { fitsGroup } from '@kestrel/server/project-groups';
+import { isFoldLink, subtreeIds } from '@kestrel/agent-contract/tree';
+import { remoteWorkstreamShort } from '@kestrel/agent-contract/shared/account-workstreams';
+import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/agent-contract/shared/workstreams';
+import type { PinKind, WorkspaceState } from '@kestrel/agent-contract/model';
+import { sidebarMenu, type MenuTarget } from '@kestrel/agent-contract/shared/menu';
+import { isPinned } from '@kestrel/agent-contract/shared/pins';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
 import { awaitsContinuing } from '@kestrel/server/imported-sessions';
-import { removeBlockedShort, workstreamOf } from '@kestrel/server/workstreams';
-import type { Seen } from '@kestrel/server/unread';
+import { removeBlockedShort, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
+import type { Seen } from '@kestrel/agent-contract/shared/unread';
 import { readAlongMany, unreadAlong, unreadOf } from '@kestrel/server/read-along';
-import type { FolderApp } from '@kestrel/server/file-menu';
+import type { FolderApp } from '@kestrel/agent-contract/shared/file-menu';
 import { openSession, openView } from '../route.ts';
 import { splitItem, type OpenDestination } from '../splitNavigation.ts';
 import { tabActions } from '../tabsStore.ts';

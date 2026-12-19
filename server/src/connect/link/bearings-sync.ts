@@ -12,12 +12,12 @@
 //   over the size a record may be, is not sent.
 import type { Workspace } from '../../workspace.ts';
 import type { SessionMoments } from '../../shared/bearings.ts';
-import type { Machine } from '../../shared/machines.ts';
-import type { SpendRow } from '../../shared/bearings-spend.ts';
-import { lastDays } from '../../shared/bearings-spend.ts';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
+import { lastDays } from '@kestrel/agent-host/shared/bearings-spend';
 import { BEARINGS_LIST, bearingsLabel, settingsOfBook, SPEND_DAYS_KEPT, withOwnSpend, withoutOldSpend, withoutOwnSpend } from '../../shared/account-bearings.ts';
-import { holdsKey } from '../../shared/project-material-record.ts';
-import { projectOfSession } from '../../shared/project-groups.ts';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import { Runner } from '../../background/runner.ts';
 import type { BearingsBook } from '../../bearings/book.ts';
 import type { MomentsStore } from '../../bearings/moments-store.ts';

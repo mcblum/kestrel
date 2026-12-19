@@ -1,6 +1,6 @@
 // The Changes panel's right-click menu: what a changed file offers, a deleted one, and what picks mean.
 import { describe, expect, test } from 'vitest';
-import { absolutePath, changedFileMenu, filePick, parentOf, type FileMenuContext, defaultFolderApp, openInMenu, sanitizeOpenInPrefs } from './file-menu.ts';
+import { absolutePath, changedFileMenu, filePick, parentOf, type FileMenuContext, defaultFolderApp, openInMenu, sanitizeOpenInPrefs } from '@kestrel/agent-contract/shared/file-menu';
 
 const editors = [
   { id: 'vscode', label: 'VS Code' },

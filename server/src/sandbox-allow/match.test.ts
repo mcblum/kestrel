@@ -1,9 +1,9 @@
 // The rule for whether a command line Claude asked to run outside the sandbox is covered by the
 // always-allowed list. Conservative by design: anything unclear asks.
 import { describe, expect, it } from 'vitest';
-import type { SandboxAllowEntry } from '../shared/sandbox-allow.ts';
-import { lexCommandLine } from './command-line.ts';
-import { commandInBounds, outsidePaths, type Bounds } from './match.ts';
+import type { SandboxAllowEntry } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { lexCommandLine } from '@kestrel/agent-contract/sandbox-allow/command-line';
+import { commandInBounds, outsidePaths, type Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
 
 const bounds: Bounds = { cwd: '/w/child', home: '/Users/me', folders: ['/w/child', '/repo/.git', '/tmp', '/Users/me/.gnupg'] };
 const entries: SandboxAllowEntry[] = [

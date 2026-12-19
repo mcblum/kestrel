@@ -6,10 +6,10 @@ import { Diff, getChangeKey, Hunk, parseDiff, type FileData } from 'react-diff-v
 import 'react-diff-view/style/index.css';
 import { tooLargeToBring } from '@kestrel/server/remote-carry';
 import { useFilesElsewhere } from './HeldElsewhere.tsx';
-import type { ChangedFile, SessionDetail } from '@kestrel/server/model';
+import type { ChangedFile, SessionDetail } from '@kestrel/agent-contract/model';
 import { uncommittedCount, uncommittedFilesText } from '@kestrel/server/commit-request';
-import type { GitStatus } from '@kestrel/server/details';
-import type { Sourced } from '@kestrel/server/sourced';
+import type { GitStatus } from '@kestrel/agent-contract/shared/details';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { CommitChangesButton } from './CommitChangesButton.tsx';
 import { loadOpeners, openChangedFileMenu, type FileMenuSource } from './changedFileMenu.ts';
 import { setDiffView, useDiffView, type DiffViewType } from '../diffView.ts';

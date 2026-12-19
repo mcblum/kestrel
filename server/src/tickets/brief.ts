@@ -1,6 +1,6 @@
 // The first message of a ticket's lead session (docs/designs/tickets.md, section 6): the ticket as
 // the tracker has it, then the standing brief. One function words it, so every agent gets the same.
-import { statusWords, type Ticket, type TicketDetail } from '../shared/tickets.ts';
+import { statusWords, type Ticket, type TicketDetail } from '@kestrel/agent-contract/shared/tickets';
 
 /** Clipped so a ticket with a very long thread does not fill the agent's context. */
 const DESCRIPTION_MAX = 12_000;

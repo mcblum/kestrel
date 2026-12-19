@@ -1,10 +1,10 @@
 // `agent_learn` and the lesson card (agent-book/learn.ts, lesson-kind.ts): who may learn for whom, what is kept as having
 // taught it, the two modes, and every refusal with its reason.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, Session, WorkspaceState } from '../model.ts';
+import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { AgentsBook } from './book.ts';
 import { agentLearnTool, type AgentLearnDeps } from './learn.ts';
 import { lessonKind } from './lesson-kind.ts';

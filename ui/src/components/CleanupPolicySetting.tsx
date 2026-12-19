@@ -4,7 +4,7 @@
 // a change writes back what the server stored.
 import { GLOBAL_POLICY, NO_CLEANUP, POLICY_LABEL, policyFor, type CleanupPolicy, type PolicyByScope } from '@kestrel/server/cleanup-policy';
 import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '@kestrel/server/account-cleanup';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

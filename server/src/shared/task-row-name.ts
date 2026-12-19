@@ -3,7 +3,7 @@
 // which reads well for a plain command but cuts shell syntax in half: `for i in $(seq 1 10); do …`
 // became "for i in $(seq". When the short name would do that, the row is called by the command's
 // whole first line instead, clipped at the same length with an ellipsis. Pure.
-import { clipEnd, NAME_MAX_CHARS, taskCommand, taskName, type BackgroundTask } from './background-tasks.ts';
+import { clipEnd, NAME_MAX_CHARS, taskCommand, taskName, type BackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
 
 /** A loop or condition, a subshell or group, a function: a name from its first words means nothing. */
 const COMPOUND_START = /^(?:for|while|until|if|case|select|function|\(|\{)(?:\s|$)|^[({]/;

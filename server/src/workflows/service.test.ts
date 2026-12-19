@@ -3,8 +3,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { workflowText } from '../shared/workflow.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { workflowText } from '@kestrel/agent-contract/shared/workflow';
 import { WorkflowsBook } from './book.ts';
 import { workflowsRoute } from './routes.ts';
 import { WorkflowRunner } from './runner.ts';

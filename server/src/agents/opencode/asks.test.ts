@@ -1,10 +1,10 @@
 // The asks of one OpenCode session: a confined child's command reaching outside its folder is one card, even when
 // OpenCode asks about it twice (outside, then the command), and the switch lets it through.
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent, StartOptions } from '../types.ts';
-import { AskDesk } from './asks.ts';
-import type { OpencodeClient } from './client.ts';
-import type { OpencodeMapper } from './map.ts';
+import type { AgentEvent, StartOptions } from '@kestrel/agent-contract';
+import { AskDesk } from '@kestrel/provider-opencode/adapter/asks';
+import type { OpencodeClient } from '@kestrel/provider-opencode/adapter/client';
+import type { OpencodeMapper } from '@kestrel/provider-opencode/adapter/map';
 
 const DIR = '/var/kcheck/work';
 const LINE = "echo x > '/var/kcheck/outside/o.txt'";

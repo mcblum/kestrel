@@ -4,7 +4,7 @@
 import type { PublicIdentity } from '../keys.ts';
 import type { ServiceCall } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
-import { deviceKindOf, type DeviceKind } from '../../shared/connect.ts';
+import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
 
 /** A request to be let in, as the service carries it. */
 export interface JoinRequest {

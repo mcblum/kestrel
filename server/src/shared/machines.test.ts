@@ -1,7 +1,7 @@
 // What another machine sends is read through these parsers only (machines.ts), and the line a remote
 // conversation shows when its copy is behind and its machine did not answer.
 import { describe, expect, it } from 'vitest';
-import { asOpenCards, asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from './machines.ts';
+import { asOpenCards, asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from '@kestrel/agent-contract/shared/machines';
 
 describe('notAnsweredText', () => {
   const at = new Date(2026, 10, 25, 14, 2).getTime();
@@ -32,6 +32,11 @@ describe('what another machine sends', () => {
 describe('a remote session’s open cards', () => {
   const head = { id: 'child', title: 'Build', agent: 'codex', state: 'attention', createdAt: 1, updatedAt: 2 };
   const read = (extra: object) => asHeadRecord({ kind: 'head', machine: { id: 'worker' }, session: { ...head, ...extra } })!.head;
+
+  it('carries the scheduled workspace marker without accepting other purposes', () => {
+    expect(read({ scheduledWorkspace: true }).scheduledWorkspace).toBe(true);
+    expect(read({ scheduledWorkspace: 'yes' }).scheduledWorkspace).toBeUndefined();
+  });
 
   it('keeps only valid references and never redirects a placed card to its holder', () => {
     const openCards = {

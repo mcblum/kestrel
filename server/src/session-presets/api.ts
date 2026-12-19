@@ -4,10 +4,10 @@
 //   GET    /api/session-presets          200 { presets: SessionPreset[] }  (Unscoped ones and those whose project this computer has)
 //   PUT    /api/session-presets  { preset } 200 { presets } | 400 { error }
 //   DELETE /api/session-presets/<id>     200 { presets }
-import { folderName } from '../shared/project-folders.ts';
-import { asSessionPreset, localPresets, SESSION_PRESETS_KEY, SESSION_PRESETS_MAX, storedPresets, toStored, type PresetProject, type SessionPreset } from '../shared/session-presets.ts';
+import { folderName } from '@kestrel/agent-contract/shared/project-folders';
+import { asSessionPreset, localPresets, SESSION_PRESETS_KEY, SESSION_PRESETS_MAX, storedPresets, toStored, type PresetProject, type SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
 import type { ProjectNames } from '../shared/account-settings.ts';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import type { SettingStore } from '../suggestions/prefs.ts';
 
 export type SessionPresetsAnswer = { status: number; body: unknown };

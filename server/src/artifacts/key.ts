@@ -6,8 +6,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ConnectStorage } from '../shared/connect.ts';
-import { PROTECTED_FILES } from '../shared/protected-files.ts';
+import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
 import { openJson, sealJson, writeAtomically } from '../connect/link/vault.ts';
 
 export interface ArtifactsKey {

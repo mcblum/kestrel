@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentAdapter, AgentEvent, AgentHandle } from './agents/types.ts';
+import type { AgentAdapter, AgentEvent, AgentHandle } from '@kestrel/agent-contract';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { Workspace } from './workspace.ts';

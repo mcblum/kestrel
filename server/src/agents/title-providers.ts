@@ -1,7 +1,7 @@
 // Automatic session titles require a tool-free provider. Codex can still write an explicitly requested PR summary.
-import type { Agent } from '../model.ts';
-import { claudePullRequestText, claudeSchedule, claudeTitle } from './claude/title.ts';
-import { codexPullRequestText } from './codex/title.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { claudePullRequestText, claudeSchedule, claudeTitle } from '@kestrel/provider-claude/adapter/title';
+import { codexPullRequestText } from '@kestrel/provider-codex/adapter/title';
 import { scriptedTitle } from './scripted.ts';
 
 export interface TitleProvider {

@@ -5,14 +5,14 @@
 // (shared/claude-project-merge.ts); and Undo of exactly what a Project brought.
 import { createHash, randomUUID } from 'node:crypto';
 import type { AttachmentStore } from '../attachments/store.ts';
-import type { Attachment, ChatMessage, ImportedCard, Session } from '../model.ts';
+import type { Attachment, ChatMessage, ImportedCard, Session } from '@kestrel/agent-contract/model';
 import type { ProjectFileStore } from '../project-material/files.ts';
 import { createProject } from '../project-store.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { StoredDetail } from '../persistence/types.ts';
-import { CLAUDE_AI_ORIGIN, offeredProjects, type ClaudeChat, type ClaudeExportAnswer, type ClaudeProject } from '../shared/claude-ai-export.ts';
+import { CLAUDE_AI_ORIGIN, offeredProjects, type ClaudeChat, type ClaudeExportAnswer, type ClaudeProject } from '@kestrel/agent-contract/shared/claude-ai-export';
 import { claudeProjectMerge, newProjectName, type MergeFile, type MergePlan } from '../shared/claude-project-merge.ts';
-import { claudeChatImport, type TimedAction } from '../shared/imported-conversation.ts';
+import { claudeChatImport, type TimedAction } from '@kestrel/agent-contract/shared/imported-conversation';
 import { applyToTranscript } from '../transcript.ts';
 import type { Workspace } from '../workspace.ts';
 import { IMPORTED_CARD_ID } from './imports.ts';

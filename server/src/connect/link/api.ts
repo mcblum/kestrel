@@ -37,18 +37,18 @@
 //   GET    /api/connect/setup/sent             200 SentEntry[]: what this computer sent, by name (onboarding.md 19.14)
 //   DELETE /api/connect/setup/sent             200 { undo }: the record is emptied; the token puts it back
 //   POST   /api/connect/setup/sent/restore { token }  200 SentEntry[]: Undo of the above | 409
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { failedRemoteAction, type ActionAnswer } from '../../remote-actions.ts';
 import type { KestrelConnect } from './connect.ts';
 import type { AccountOffers } from '../../account-offers.ts';
 import type { NodeSettingsOps } from '../../node-settings/service.ts';
-import { unknownThere } from '../../shared/connect-ops.ts';
-import { isComputerKind, type ConnectDevice } from '../../shared/connect.ts';
-import { asNodePublished } from '../../shared/node-facts.ts';
-import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '../../shared/computer-settings.ts';
+import { unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
+import { isComputerKind, type ConnectDevice } from '@kestrel/agent-contract/shared/connect';
+import { asNodePublished } from '@kestrel/agent-contract/shared/node-facts';
+import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
-import { vaultId, vaultCreate, vaultChange, vaultRevision } from '../../shared/vault.ts';
+import { vaultId, vaultCreate, vaultChange, vaultRevision } from '@kestrel/agent-contract/shared/vault';
 
 export type ConnectAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;

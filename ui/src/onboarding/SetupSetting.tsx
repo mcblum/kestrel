@@ -1,6 +1,6 @@
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { useState } from 'react';
-import { reasonOf } from '@kestrel/server/sourced';
+import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
 import { openView } from '../route.ts';
 import { saveSetup } from './data.ts';
 

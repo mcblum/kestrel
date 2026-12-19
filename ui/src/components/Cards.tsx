@@ -5,7 +5,7 @@ import { memo } from 'react';
 import { showInManager } from '../platform.ts';
 import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-react';
 import { CardRow, SummaryCard, useInlineCards } from './InlineCard.tsx';
-import type { FileCard, NextStep, TodoItem } from '@kestrel/server/model';
+import type { FileCard, NextStep, TodoItem } from '@kestrel/agent-contract/model';
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
 import { CopyButton } from './CopyButton.tsx';

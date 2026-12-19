@@ -6,8 +6,8 @@ import { renameSync, realpathSync, mkdtempSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ATTACHMENT_MAX_FILE_BYTES } from '../shared/attachments.ts';
-import { checkRequestFrom, NEVER_REMOTE } from '../shared/connect-ops.ts';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
+import { checkRequestFrom, NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import { NOT_THERE, OPENS_AT_COMPUTER, TOO_LARGE } from './card-files.ts';
 import { designCard, desk, PNG, refused } from './test-card-desk.ts';
 

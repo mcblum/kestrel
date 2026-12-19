@@ -5,9 +5,9 @@ import { chmodSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Session } from '../model.ts';
+import type { Session } from '@kestrel/agent-contract/model';
 import { NodeProjectPrefsStore } from '../project-clone/prefs.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { NodePusher } from './node-push.ts';
 

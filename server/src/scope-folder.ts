@@ -3,10 +3,10 @@
 // scratch folder); a project page means the project's own folder, its main checkout; a group has
 // no folder.
 import { homedir } from 'node:os';
-import type { Project, WorkspaceState } from './model.ts';
-import { defaultFolder, folderOf, hasFolders } from './shared/project-folders.ts';
-import { parseScope } from './shared/scope.ts';
-import { isAwayProjectId } from './shared/account-projects.ts';
+import type { Project, WorkspaceState } from '@kestrel/agent-contract/model';
+import { defaultFolder, folderOf, hasFolders } from '@kestrel/agent-contract/shared/project-folders';
+import { parseScope } from '@kestrel/agent-contract/shared/scope';
+import { isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
 import { MAIN_CHECKOUT } from './shared/working-tree.ts';
 import { workingTreeIn } from './working-tree.ts';
 

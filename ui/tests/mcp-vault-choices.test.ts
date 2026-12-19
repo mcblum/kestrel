@@ -3,7 +3,7 @@
 // by this computer, and the project scope still decides what applies.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { VaultItem } from '@kestrel/server/vault';
+import type { VaultItem } from '@kestrel/agent-contract/shared/vault';
 import { mcpVaultChoices, type VaultInventory } from '../src/data/vault-choices.ts';
 
 const item = (id: string, access: string[], projects: string[] = []) => ({ id, name: id.toUpperCase(), access, projects }) as unknown as VaultItem;

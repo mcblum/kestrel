@@ -6,16 +6,16 @@
 // those shown are moved on the user's click, each only while it is still where it was shown.
 import { existsSync, realpathSync } from 'node:fs';
 import { Runner } from './background/runner.ts';
-import type { Project } from './model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import type { Persistence } from './persistence/types.ts';
 import { sep } from 'node:path';
 import { git } from './git.ts';
 import { existingFolder, FieldRefused, gitChecked, liveWorktreesIn, refuseHeld } from './project-store.ts';
 import { realDirectory } from './runtime/projects.ts';
 import { type FolderMove, type FolderMoveOffer, moveOf, movedPath, type Relocated, type RelocatedMany } from './shared/folder-moves.ts';
-import { folderName } from './shared/project-folders.ts';
+import { folderName } from '@kestrel/agent-contract/shared/project-folders';
 import { Refused, type Workspace } from './workspace.ts';
-import { worktreeRepoNamed } from './worktree-repo.ts';
+import { worktreeRepoNamed } from '@kestrel/agent-host/worktree-repo';
 
 /** Mends the worktrees at `worktrees` so they point at the repository now at `repo`. */
 export type RepairWorktrees = (repo: string, worktrees: readonly string[]) => Promise<{ repaired: number; problems: string[] }>;

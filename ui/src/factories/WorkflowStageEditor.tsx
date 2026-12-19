@@ -1,6 +1,6 @@
-import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, retargetWay, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/server/workflow';
+import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, retargetWay, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
 import { actionLabel } from '@kestrel/server/request-actions';
-import { NEST_ID } from '@kestrel/server/factory-ids';
+import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
 import { inboundWays } from './workflowEdits.ts';
 import { askDialog } from '../components/askDialog.ts';
 import { useAgents, useRoles } from './agentsData.ts';
@@ -8,7 +8,7 @@ import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { AnswerEditor, Check, ConditionEditor, Fields, Input, Pick, type Choice } from './WorkflowFields.tsx';
 import { StepFields } from './StepFields.tsx';
-import { stepSendsPrompt } from '@kestrel/server/workflow-steps';
+import { stepSendsPrompt } from '@kestrel/agent-contract/shared/workflow-steps';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { useVaultInventory } from '../data/vault.ts';
 import { StageSecrets } from './StageSecrets.tsx';

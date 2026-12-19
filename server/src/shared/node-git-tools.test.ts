@@ -14,7 +14,7 @@ import {
   toolPinsOf,
   toolPinsText,
   toolVersionFrom,
-} from './node-git-tools.ts';
+} from '@kestrel/agent-contract/shared/node-git-tools';
 
 describe('the pinned gh and glab', () => {
   test('one version each, a published archive and its checksum per architecture, carried in the bundle as written', () => {

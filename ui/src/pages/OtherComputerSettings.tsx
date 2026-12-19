@@ -5,8 +5,8 @@
 // is shown only as set.
 import { useId, useState, type ReactNode } from 'react';
 import { CloudOff } from 'lucide-react';
-import { changedOnlyAt, ENV_VALUE_MAX, type ComputerPublished, type ComputerSettingKey, type EnvRow } from '@kestrel/server/computer-settings';
-import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/server/sticky-controls';
+import { changedOnlyAt, ENV_VALUE_MAX, type ComputerPublished, type ComputerSettingKey, type EnvRow } from '@kestrel/agent-contract/shared/computer-settings';
+import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/agent-contract/shared/sticky-controls';
 import { SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';

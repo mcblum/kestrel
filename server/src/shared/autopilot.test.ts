@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { offeredRequest, isRepairRequest, ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
-import type { BasePipeline, PullRequest, PullRequestLookup } from './details.ts';
-import { DEFAULT_ATTENTION_PREFS } from './request-attention.ts';
-import type { Sourced } from './sourced.ts';
+import { offeredRequest, isRepairRequest, ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from '@kestrel/agent-contract/shared/autopilot';
+import type { BasePipeline, PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 const SHA = (n: number) => `${String(n).repeat(40)}`.slice(0, 40);
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 7, title: 'Polish the form', state: 'open', checks: 'passing', review: 'none', url: 'https://github.com/o/r/pull/7', headSha: SHA(1), baseBranch: 'main', headBranch: 'feat', readiness: 'ready', ...over }) as PullRequest;

@@ -3,7 +3,7 @@
 // list, never through a shell Kestrel adds, in a folder inside this home folder, with the step time limit,
 // standard input closed and git told never to ask. A step runs through SetupSteps.runLine, the same
 // function as the page's Run. Who may call, Bypass and the card are decided before either is reached.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { adminCommandRefusal } from '../shared/setup-agent.ts';
 import { homePathHere, LIMIT } from './execute.ts';
 import type { CommandRunner } from './io.ts';

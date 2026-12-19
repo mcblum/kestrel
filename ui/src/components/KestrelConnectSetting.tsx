@@ -6,8 +6,8 @@ import { askDialog } from './askDialog.ts';
 // slice (connectStore.ts); nothing here keeps a copy.
 import { useState } from 'react';
 import { ExternalLink, ListChecks, LogIn, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { DEVICE_KIND_NAME, DEVICE_NAME_MAX, deviceNameOf, isComputerKind, linkText, type ConnectDevice, type ConnectView } from '@kestrel/server/connect';
-import { canUpdateNow, nodeUpdateLine } from '@kestrel/server/node-update';
+import { DEVICE_KIND_NAME, DEVICE_NAME_MAX, deviceNameOf, isComputerKind, linkText, type ConnectDevice, type ConnectView } from '@kestrel/agent-contract/shared/connect';
+import { canUpdateNow, nodeUpdateLine } from '@kestrel/agent-contract/shared/node-update';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';
 import { thisComputer } from '../platform.ts';

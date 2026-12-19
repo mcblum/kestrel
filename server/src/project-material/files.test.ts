@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
 import { Workspace } from '../workspace.ts';
-import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '../shared/project-files.ts';
+import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '@kestrel/agent-contract/shared/project-files';
 import { CHANGED_ON_DISK, ProjectFileStore, projectFilesDir, REMOVED_HOLD_MS } from './files.ts';
 
 describe.each([

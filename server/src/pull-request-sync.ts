@@ -14,7 +14,7 @@
 //     A session Autopilot `kept` (a round opening a new request after a merge) is asked soon though merged.
 import { sessionLookup, type DetailsSources } from './details-api.ts';
 import { LOOKUP_CONCURRENCY, mapLimited } from './pull-request-list-api.ts';
-import type { SessionState } from './model.ts';
+import type { SessionState } from '@kestrel/agent-contract/model';
 import { keptAfterArchive } from './shared/pull-request-list.ts';
 import type { Workspace } from './workspace.ts';
 import { Runner } from './background/runner.ts';

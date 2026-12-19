@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { asNodeUpdateNote, canUpdateNow, compareVersions, HELD_NO_SERVICE, HELD_OFF, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeUpdateFacts } from './node-update.ts';
+import { asNodeUpdateNote, canUpdateNow, compareVersions, HELD_NO_SERVICE, HELD_OFF, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeUpdateFacts } from '@kestrel/agent-contract/shared/node-update';
 
 const facts = (over: Partial<NodeUpdateFacts> = {}): NodeUpdateFacts => ({ kind: 'node', version: '0.0.34', desktops: ['0.0.35'], on: true, asked: false, busy: NOT_BUSY, failed: null, service: true, updating: null, ...over });
 

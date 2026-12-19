@@ -1,7 +1,7 @@
 // Settings → Factories → Checks (docs/designs/factories.md section 5), as Design drew it: "Check a design before it is
 // built on" (the Who does what record's switch, shared with Settings → Models & roles) and "Try it before it is called
 // done" (the agents' book, so the same on every computer). Each saves as it is changed.
-import { checksDesigns, NOBODY } from '@kestrel/server/who-does-what';
+import { checksDesigns, NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { saveWhoDoesWhat, useWhoDoesWhatResource } from '../whoDoesWhat.ts';
 import { setTryFirst, useTryFirst } from './agentsData.ts';

@@ -12,19 +12,19 @@
 //
 // What a session has only one of (its review, its Autopilot) is held by one workflow at a time: another waits, and says
 // so. A session's workflows are looked at in the order they started, each after the one before has been written.
-import { Refused } from '../refused.ts';
-import type { SessionView } from '../model.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import type { Workspace } from '../workspace.ts';
-import { isWanted } from '../shared/autopilot.ts';
-import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps, workflowViewRevision, type PRWorkflowProgress } from '../shared/pr-workflow.ts';
-import type { Run, RunData, RunEvent } from '../shared/workflow-run.ts';
+import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
+import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
+import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import type { WorkflowActions } from '../workflows/runner.ts';
-import { PR_CONTROL_REFUSAL } from '../shared/pr-workflow-definition.ts';
+import { PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { isPRRun, prRecordOf, type PRWorkflowRecord } from './pr-runs.ts';
 import { CommitRequired, type PRForm } from './create.ts';
-import type { PullRequest } from '../shared/details.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import type { Review } from '../shared/worktree-guests.ts';
-import type { HostKind } from '../shared/host-terms.ts';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
 
 export interface PRActionDeps {
   workspace: Workspace;

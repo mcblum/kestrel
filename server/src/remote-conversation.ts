@@ -13,11 +13,11 @@
 //   answer (or there is no account to ask through). A finished session with a whole copy never says it.
 // - A page (`?last=` or `?before=&limit=`): from the kept copy; asked of the other computer only when the copy does
 //   not have the message the page starts from.
-import type { ChatMessage, SessionDetail, SessionSettings, SessionView } from './model.ts';
+import type { ChatMessage, SessionDetail, SessionSettings, SessionView } from '@kestrel/agent-contract/model';
 import type { RemoteRead } from './connect/link/remote-sessions.ts';
-import { PAGE_MAX } from './shared/connect-ops.ts';
-import type { Machine } from './shared/machines.ts';
-import { messageKey, pageRefusal, transcriptPage, type PageAsk } from './shared/transcript-page.ts';
+import { PAGE_MAX } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { messageKey, pageRefusal, transcriptPage, type PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
 import { EMPTY_DETAIL } from './workspace-records.ts';
 
 /** At most this many pages are read back to meet the kept copy (PAGE_MAX each). */
@@ -110,17 +110,19 @@ export class RemoteConversations {
 
   /**
    * `GET /api/sessions/:id` for a session that runs on `machine`, whole or one page. `again`: the person pressed Try
-   * again. `archived`: archived there, so its conversation is no longer held or followed.
+   * again. An archived one is read the same way: the service no longer holds its conversation, so the copy kept here
+   * may be partial or empty (account-sessions.md, "An archived session keeps a head"), and its computer, which keeps
+   * the archive, is asked for the rest.
    */
-  async detail(session: SessionView, machine: Machine, ask: PageAsk | null, again = false, archived = false): Promise<RemoteAnswer> {
+  async detail(session: SessionView, machine: Machine, ask: PageAsk | null, again = false): Promise<RemoteAnswer> {
     const kept = await this.deps.kept(session.id);
     const base = { session, ...EMPTY_DETAIL, kestrelTools: 'unknown' as const, trail: [], ...(kept.settings ? { settings: kept.settings } : {}) };
     if (ask) return this.page(session, machine, ask, kept, base);
 
     const asked = this.asked.get(session.id);
-    const laid = asked?.reached && asked.newer && asked.stamp === (kept.stamp ?? '') ? overKept(kept.messages, asked.newer) : null;
-    // Archived there: its conversation is no longer held or followed, and what is kept here is all there is to show.
-    const current = kept.current || laid !== null || archived;
+    // Nothing kept here (an archived session whose copy never arrived): what the machine sent is all there is.
+    const laid = asked?.reached && asked.newer && asked.stamp === (kept.stamp ?? '') ? (kept.messages.length === 0 ? asked.newer : overKept(kept.messages, asked.newer)) : null;
+    const current = kept.current || laid !== null;
     // Asked when the copy lacks something its head says, or a turn or card there may be ahead of the head; never while
     // that computer is still making it (`follow` asks then).
     if ((!current || mayBeAhead(session) || again) && !this.beingMade(session.id)) this.askInBackground(session.id, machine.id, kept, again);

@@ -1,6 +1,6 @@
 // Kestrel's own reading of an OpenCode command line for paths outside the session's folder. Pure.
 import { describe, expect, it } from 'vitest';
-import { commandWords, outsideCommandPaths, walkPath } from './outside-command.ts';
+import { commandWords, outsideCommandPaths, walkPath } from '@kestrel/provider-opencode/adapter/outside-command';
 
 const b = { cwd: '/work/alpha', home: '/home/me', folders: ['/work/alpha', '/tmp'] };
 const out = (line: string) => outsideCommandPaths(line, b);

@@ -2,8 +2,8 @@
 // read from the suggestion alone: the rounds, each round's claims with their screenshots (and the same claim's shot of
 // the round before, drawn as a second picture), the counts, the meta line and the buttons the server offers. Pure, so
 // the window's wiring and look (VerifyReport.tsx) stay apart from it.
-import { countsText, failedBefore, sanitizeVerifyReport, verifyCounts, verifyTitle, VERIFY_ANSWER, type VerifyCounts, type VerifyResult } from '@kestrel/server/verify-report';
-import type { Suggestion } from '@kestrel/server/suggestions';
+import { countsText, failedBefore, sanitizeVerifyReport, verifyCounts, verifyTitle, VERIFY_ANSWER, type VerifyCounts, type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { PictureRef } from './components/useBlobUrl.ts';
 
 export interface VerifyRowView {

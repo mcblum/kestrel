@@ -1,7 +1,7 @@
-import { FINAL_ACTIONS, type KestrelToolName } from '../agents/types.ts';
-import type { Agent, Session } from '../model.ts';
-import { toolsOffWhen } from '../shared/factories-switch.ts';
-import { partKind } from '../shared/roles.ts';
+import { FINAL_ACTIONS, type KestrelToolName } from '@kestrel/agent-contract';
+import type { Agent, Session } from '@kestrel/agent-contract/model';
+import { toolsOffWhen } from '@kestrel/agent-host/shared/factories-switch';
+import { partKind } from '@kestrel/agent-contract/shared/roles';
 import { SETUP_RUN_TOOLS } from '../shared/setup-agent.ts';
 import { isVerifyPart } from '../verify-reports.ts';
 import type { Live } from './record.ts';

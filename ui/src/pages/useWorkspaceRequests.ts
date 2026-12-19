@@ -7,7 +7,7 @@
 // Refresh asks every host again.
 import { useCallback, useMemo, useState } from 'react';
 import { isWorkspaceRequests, openRequestTones, type PullRequestList, type ToneCount } from '@kestrel/server/pull-request-list';
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { RESTART_REASON, useApp } from '../store.ts';
 

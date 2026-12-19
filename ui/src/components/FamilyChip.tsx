@@ -11,8 +11,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ExternalLink, ListTree, Waypoints } from 'lucide-react';
 import { familyCountText, familyDescription, type FamilyMember } from '@kestrel/server/request-family';
-import { hostTerms, requestNumber } from '@kestrel/server/host-terms';
-import type { SessionView } from '@kestrel/server/model';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { useFamily } from '../family.ts';
 import { statusText } from '../labels.ts';
 import { openSession, openView, opener } from '../route.ts';

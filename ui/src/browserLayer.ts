@@ -7,7 +7,7 @@
 // (that reloads it). Past LIVE_BROWSER_CAP pages the one used longest ago is closed; its address
 // is kept and it loads again when shown. Deleting a session, project or group closes its page.
 import { browsersToClose } from '@kestrel/server/browser-cap';
-import { parseScope } from '@kestrel/server/scope';
+import { parseScope } from '@kestrel/agent-contract/shared/scope';
 import { WebviewHost } from './browserHost.ts';
 import { browserPane } from './browserStore.ts';
 import { tabActions } from './tabsStore.ts';

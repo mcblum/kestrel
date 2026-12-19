@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { cleanWhoDoesWhat, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { cleanWhoDoesWhat, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, until, whenQuiet } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

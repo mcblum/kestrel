@@ -1,4 +1,4 @@
-// A project's Git defaults (shared/git-defaults.ts, git-defaults/*): the rules, and on real
+// A project's Git defaults (@kestrel/git-defaults, git-defaults/*): the rules, and on real
 // repositories with two remotes, which branch is the base and where a new session starts.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { gitChoices, gitDefaultsRoute } from './git-defaults/api.ts';
 import { GitDefaultsPrefs } from './git-defaults/prefs.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { gitDefaultsProblem, gitNameProblem, missingBaseNotice, sanitizeGitDefaultsByProject, withGitDefaults } from './shared/git-defaults.ts';
+import { missingBaseNotice } from '@kestrel/git-defaults';
 import { baseQuestion } from './start-base/api.ts';
 import { checkoutState, defaultBranchOf } from './start-base/check.ts';
 import { FakeAgents } from './test-agent.ts';
@@ -58,24 +58,6 @@ function twoRemotes() {
   };
   return { repo, develop: pushDevelop(), pushDevelop };
 }
-
-describe('the rules', () => {
-  it('takes names git takes, and says why it refuses the others', () => {
-    expect(gitNameProblem('', 'branch')).toBeNull();
-    expect(gitNameProblem('release/2026.11', 'branch')).toBeNull();
-    expect(gitNameProblem('-x', 'branch')).toBe('A branch name cannot start with "-".');
-    expect(gitNameProblem('my branch', 'branch')).toBe('"my branch" is not a name git accepts for a branch.');
-    expect(gitNameProblem('a..b', 'branch')).toMatch(/not a name git accepts/);
-    expect(gitNameProblem('up/stream', 'remote')).toBe('A remote name cannot contain "/".');
-    expect(gitDefaultsProblem({ baseBranch: 'develop', remote: 'upstream' })).toBeNull();
-    expect(gitDefaultsProblem({ baseBranch: 'develop' })).toBe('Send baseBranch and remote as text; empty for automatic.');
-  });
-
-  it('keeps only projects with something chosen', () => {
-    expect(sanitizeGitDefaultsByProject({ a: { baseBranch: ' develop ', remote: '' }, b: { baseBranch: '', remote: '' }, c: { baseBranch: 'bad name', remote: 'upstream' } })).toEqual({ a: { baseBranch: 'develop', remote: '' }, c: { baseBranch: '', remote: 'upstream' } });
-    expect(withGitDefaults({ a: { baseBranch: 'develop', remote: '' } }, 'a', { baseBranch: '', remote: '' })).toEqual({});
-  });
-});
 
 describe('which branch is the base', () => {
   it('is the remote’s own default when nothing is chosen, and the chosen branch and remote when they are', async () => {

@@ -3,7 +3,7 @@ import { FactoryStore } from '../../factories/store.ts';
 // store, runner, arrivals and intake on that service, its one factory (My factory) holding the inputs a test gives it.
 import { Background } from '../../background/registry.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../../shared/roles.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import type { ClaimAnswer } from '../../shared/job-step.ts';
 import { WorkflowsBook } from '../book.ts';
 import { WorkflowRunner } from '../runner.ts';
@@ -11,8 +11,8 @@ import { WorkflowsService } from '../service.ts';
 import { FakeHost } from '../test-host.ts';
 import { Runs } from '../runs.ts';
 import { Arrivals } from '../arrivals.ts';
-import { MY_FACTORY_ID } from '../../shared/factory-ids.ts';
-import type { FactoryInput, InputPin } from '../../shared/factory-inputs.ts';
+import { MY_FACTORY_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import type { FactoryInput, InputPin } from '@kestrel/agent-contract/shared/factory-inputs';
 import { Intake, type ArrivalClaims, type IntakeFactory } from './intake.ts';
 
 /** An input of My factory, as a test writes it. */

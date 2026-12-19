@@ -4,11 +4,11 @@ import { accountStorageKey } from './account-storage.ts';
 // A review of a session's work by the Review role's agent (server: shared/worktree-guests.ts,
 // delegation.ts `startReview`): where it stands, held once in the app store per session, and
 // starting one. "Don't ask again for this session" is remembered in this browser.
-import type { ReviewRequest } from '@kestrel/server/review-requests';
+import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 import type { Review } from '@kestrel/server/worktree-guests';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from './data/resources.ts';
-import type { ModelPreset } from '@kestrel/server/who-does-what';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import { currentRoute, openSession, pathFor } from './route.ts';
 import { call, messageFor, putResource, reportRefusal } from './store.ts';
 import { tabActions } from './tabsStore.ts';

@@ -2,7 +2,7 @@
 // kestrel-connect.md, "Phase 3 as built, part C, and phase 5 as built": the route table). Every
 // sealed string here is opaque to the service; nothing is opened in this file.
 import { ServiceRefusal, type ServiceMethod } from './service.ts';
-import { deviceKindOf, type DeviceKind } from '../../shared/connect.ts';
+import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
 import type { FeedPage, FeedReader, WriteLog } from './held-feed.ts';
 
 /** One call, with the token and this computer's device id already bound (connect.ts). */

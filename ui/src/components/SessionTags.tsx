@@ -5,7 +5,7 @@ import { tagColour } from '@kestrel/server/colours';
 import { tintFor, useColours } from '../colours.ts';
 import { useMemo, type KeyboardEvent } from 'react';
 import { Plus, X } from 'lucide-react';
-import { TAG_MAX, hasTag, tagCounts } from '@kestrel/server/tags';
+import { TAG_MAX, hasTag, tagCounts } from '@kestrel/session-tags';
 import { opener, openTag } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 

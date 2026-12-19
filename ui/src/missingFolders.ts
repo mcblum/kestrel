@@ -4,7 +4,7 @@
 // change Kestrel hears of. A project only another computer has is never counted (shared/folder-moves.ts).
 import { useState } from 'react';
 import type { MissingFolder } from '@kestrel/server/folder-moves';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useAskAgain } from './components/details/sources.ts';
 import { useResource } from './data/resources.ts';
 import { useApp } from './store.ts';

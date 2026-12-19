@@ -6,7 +6,7 @@ import type { FollowupRow } from '@kestrel/server/followups';
 import { pinFollowup } from '../followups/actions.ts';
 import { useApp, appStore, openNewFollowup, sessionFollowup, setEditingFollowup } from '../store.ts';
 import { setWorkflowSidebar } from './PRWorkflowCard.tsx';
-import { sessionWorkflows } from '@kestrel/server/pr-workflow';
+import { sessionWorkflows } from '@kestrel/agent-contract/shared/pr-workflow';
 
 /** The followup a closed column opens on: the first still open, else the first saved. */
 export function followupToShow(rows: readonly FollowupRow[]): FollowupRow | null {

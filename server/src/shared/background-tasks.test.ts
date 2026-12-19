@@ -1,6 +1,6 @@
 // Background work listed at the foot of a session: kind wording, first-seen times, elapsed text, truncation, readable names.
 import { describe, expect, it } from 'vitest';
-import { backgroundKind, commandName, elapsedText, looksLikeCommand, middleTruncate, NAME_MAX_CHARS, splitCommand, taskCommand, taskName, taskText, withFirstSeen, type LiveBackgroundTask } from './background-tasks.ts';
+import { backgroundKind, commandName, elapsedText, looksLikeCommand, middleTruncate, NAME_MAX_CHARS, splitCommand, taskCommand, taskName, taskText, withFirstSeen, type LiveBackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
 
 const MINUTE = 60_000;
 

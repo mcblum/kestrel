@@ -7,7 +7,7 @@
 // per run. An agent's count the parts it completed in a period, and set it beside the other agents of its role in the
 // same factory. Nothing here calls a model. Pure and browser-safe.
 import type { AgentPart } from './agent-parts.ts';
-import type { Run, RunEnding, StageTally } from './workflow-run.ts';
+import type { Run, RunEnding, StageTally } from '@kestrel/agent-contract/shared/workflow-run';
 
 export const DAY_MS = 86_400_000;
 /** The periods the select offers, in days, as drawn: the last 28 days (the default) and the last 7. */

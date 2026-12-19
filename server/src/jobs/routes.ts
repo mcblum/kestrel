@@ -1,6 +1,6 @@
 import type { TitleProvider } from '../agents/title-providers.ts';
-import { scheduleWords, upcoming } from '../shared/job-schedule.ts';
-import { Refused } from '../refused.ts';
+import { scheduleWords, upcoming } from '@kestrel/agent-contract/shared/job-schedule';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { scheduleFromWords } from './schedule-from-words.ts';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { JobsService } from './service.ts';

@@ -4,7 +4,7 @@
 // last is held by the server (`POST /api/import/parts`, import/parts.ts) under the id it answers, and the
 // last request names that id, so the whole selection is one import (one count, one toast, one Undo) or one
 // filing. Pure: the page splits, the server checks and joins.
-import type { ClaudeProjectChoice } from './claude-ai-export.ts';
+import type { ClaudeProjectChoice } from '@kestrel/agent-contract/shared/claude-ai-export';
 import { IMPORT_MAX, parseSessionRefs, refsBody, type SessionRef, type SessionRefs } from './import-runs.ts';
 
 /**

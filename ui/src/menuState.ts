@@ -1,6 +1,6 @@
 // Which context menu is open. One at a time; opened from the sidebar or a control, closed by Escape or any click.
 import { useSyncExternalStore } from 'react';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { pointRect, type Rect } from '@kestrel/server/popup-place';
 
 export interface MenuOptions {

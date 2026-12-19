@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { NO_FIELDS, stampSet, type Fields } from './arrangement.ts';
+import { NO_FIELDS, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import {
   AGENT_INSTRUCTIONS_MAX, AGENT_VERSIONS_KEPT, agentDefinitionProblem, agentOf, agentRunners, agentsOf, agentStays, agentWithdrawalKey, bookWithDefinition,
   bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithoutRole, bookWithRestored, bookWithRole, instructionsProblem, kept, LESSONS_MAX, LOCAL_AGENT_MACHINE,
   restoreProblem, roleProblem, roleRemovalProblem, rolesOf, travelling, type AgentDefinition,
   agentLearning, bookWithAgentLearning, bookWithLearning, bookWithLesson, bookWithLessonChanged, bookWithoutLessons, bookWithQuiet, learningOf, lessonProblem, lessonsFullProblem,
   lessonsOf, lessonTextProblem, newLesson, pendingLessons, pendingLessonsText,
-} from './account-agents.ts';
-import { BUILT_IN_ROLES } from './roles.ts';
+} from '@kestrel/agent-contract/shared/account-agents';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 
 const REPO = 'example.org/team/shop';
 const def = (over: Partial<AgentDefinition> = {}): AgentDefinition => ({ name: 'Shop Design', role: 'design', factory: 'f1', scope: REPO, runner: { preset: 'Design and visual work' }, fallbacks: [], servers: [], done: 'Screenshots in light and dark.', run: null, ...over });

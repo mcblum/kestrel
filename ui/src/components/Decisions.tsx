@@ -3,7 +3,7 @@ import { InteractionCard, type InteractionCardProps } from './InteractionCard.ts
 import { useState } from 'react';
 import { Check, CircleHelp, ClipboardList, ShieldCheck } from 'lucide-react';
 import { CardRow, useInlineCards } from './InlineCard.tsx';
-import type { CardQuestion, InputCard } from '@kestrel/server/model';
+import type { CardQuestion, InputCard } from '@kestrel/agent-contract/model';
 import { isAnsweredApproval } from '@kestrel/server/conversation-folds';
 import { questionReplies } from '@kestrel/server/question-replies';
 import { QuestionPairs, QuestionsAnswered } from './QuestionsAnswered.tsx';

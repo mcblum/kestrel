@@ -6,15 +6,15 @@
 // administrator, so they are only shown here, with the exact command (`kestrel node configure` offers to run it). The
 // running node needs no word of the install: the tools look for the browser at every call.
 import { homedir } from 'node:os';
-import { nodeAgentsEnv } from '../agents/kestrel-agents.ts';
-import { hostPlatform } from '../host.ts';
+import { nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
+import { hostPlatform } from '@kestrel/agent-host/host';
 import { browserLibrariesHere, installBrowser, type BrowserInstallDeps } from './browser-install.ts';
 import { browserPin, locateNodeBrowser, playwrightCli } from '../headless-browser/locate.ts';
-import { browserFolder, type BrowserPin } from '../shared/node-browser.ts';
-import { BROWSER_LIBRARIES_UNKNOWN, BROWSER_LIBRARIES_UNTIL_INSTALLED, nodeBrowserStatus, WITHOUT_BROWSER, BROWSER_CANNOT_START, type BrowserLibrariesHere, type NodeBrowserStatus } from '../shared/node-browser-state.ts';
-import type { JoinStep } from '../shared/node-commands.ts';
+import { browserFolder, type BrowserPin } from '@kestrel/agent-contract/shared/node-browser';
+import { BROWSER_LIBRARIES_UNKNOWN, BROWSER_LIBRARIES_UNTIL_INSTALLED, nodeBrowserStatus, WITHOUT_BROWSER, BROWSER_CANNOT_START, type BrowserLibrariesHere, type NodeBrowserStatus } from '@kestrel/agent-contract/shared/node-browser-state';
+import type { JoinStep } from '@kestrel/agent-contract/shared/node-commands';
 import { BROWSER_LIBRARIES_BY_HAND } from '../shared/node-configure.ts';
-import { lastLinesOf } from '../shared/node-agents.ts';
+import { lastLinesOf } from '@kestrel/agent-contract/shared/node-agents';
 import type { ChecklistIo } from './agents-checklist.ts';
 import { saidYes } from './agents-checklist.ts';
 import { runProgram } from './agents-programs.ts';

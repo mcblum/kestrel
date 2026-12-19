@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { declinedBefore } from './declined.ts';
 
 const card = (over: Partial<Suggestion>): ChatMessage =>

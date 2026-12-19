@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Copy, Ellipsis, FolderGit2, Globe, LockKeyhole, Trash2 } from 'lucide-react';
 import { JSON_SCHEMA, load } from 'js-yaml';
-import type { Sourced } from '@kestrel/server/sourced';
-import type { VaultAgentAccess, VaultItem as Item } from '@kestrel/server/vault';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { VaultAgentAccess, VaultItem as Item } from '@kestrel/agent-contract/shared/vault';
 import { blockLanguage } from '@kestrel/server/code-guess';
 import { tabForKey } from '@kestrel/server/local-tabs';
 import { VAULT_PATH as PATH, useVaultInventory, type VaultInventory as Inventory } from '../data/vault.ts';

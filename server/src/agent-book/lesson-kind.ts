@@ -2,8 +2,8 @@
 // In Ask first it asks, and never blocks: Keep, Not now, Don't ask again for this agent. In Keep, and prune Kestrel
 // presses Keep at once and leaves a line with Undo, which removes the lesson by the same action the page's Remove uses.
 // The lesson is already in the book (proposed, or kept and new) before the card is shown; the card only answers it.
-import { LESSON_FROM_LABEL, lessonWhereText, type AccountAgent, type AgentLesson } from '../shared/account-agents.ts';
-import { Refused } from '../refused.ts';
+import { LESSON_FROM_LABEL, lessonWhereText, type AccountAgent, type AgentLesson } from '@kestrel/agent-contract/shared/account-agents';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
 export const LESSON_KIND = 'lesson';

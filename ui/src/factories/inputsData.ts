@@ -5,9 +5,9 @@ import { useEffect } from 'react';
 // or not set, what was dropped and what was refused come from `GET /api/factories/:id/inputs` through `useResource`,
 // asked again when the factory changes. An address is answered once, by the action that makes or rotates it, and is never
 // held.
-import { INPUTS_OFF, type InputSwitches, type SwitchedInputKind } from '@kestrel/server/workflow-input';
+import { INPUTS_OFF, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 import type { FactoryInputsState, FactoryInputSummary } from '@kestrel/server/factories';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, useApp } from '../store.ts';
 

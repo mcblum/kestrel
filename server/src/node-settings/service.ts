@@ -15,17 +15,17 @@
 //
 // What it publishes (`published`) is what the node's offers record carries for its page: the settings, read back from
 // those stores, and the status facts (shared/node-facts.ts). `onChange` tells the offers sync when either may differ.
-import type { ModelOption } from '../agents/types.ts';
-import type { Agent } from '../model.ts';
-import { Refused } from '../refused.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import type { NodeFacts, NodePublished } from '../shared/node-facts.ts';
-import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '../shared/computer-settings.ts';
+import type { ModelOption } from '@kestrel/agent-contract';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import type { NodeFacts, NodePublished } from '@kestrel/agent-contract/shared/node-facts';
+import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '@kestrel/agent-contract/shared/computer-settings';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
-import type { ReviewSettings } from '../shared/review-settings.ts';
-import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '../shared/sticky-controls.ts';
-import type { WorktreeRow } from '../shared/stale-worktrees.ts';
-import { deskStart } from '../remote-starts/session-start.ts';
+import type { ReviewSettings } from '@kestrel/agent-contract/shared/review-settings';
+import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '@kestrel/agent-contract/shared/sticky-controls';
+import type { WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { deskStart } from '@kestrel/agent-contract/remote-starts/session-start';
 
 /** How long a restart waits after it was asked, so its answer reaches the computer that asked first. */
 export const RESTART_AFTER_MS = 500;

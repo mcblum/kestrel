@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitsGroup, joinRefusal, moveGroupRefusal, projectOfSession } from './project-groups.ts';
+import { fitsGroup, joinRefusal, moveGroupRefusal, projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 
 const names: Record<string, string> = { p1: 'Kestrel', p2: 'Wren' };
 const name = (id: string) => names[id] ?? '';

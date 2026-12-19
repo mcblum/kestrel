@@ -4,10 +4,10 @@
 // off is sent; a record from outside the keyring or under another computer's id is refused; a burst of marks is
 // one write; and with no account nothing is read or written.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionView } from '../../model.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { SeenStore } from '../../seen.ts';
-import { seenLabel, seenRecordOf, SEEN_LIST } from '../../shared/account-seen.ts';
-import type { Machine } from '../../shared/machines.ts';
+import { seenLabel, seenRecordOf, SEEN_LIST } from '@kestrel/agent-contract/shared/account-seen';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { until } from '../../test-agent.ts';
 import { sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';

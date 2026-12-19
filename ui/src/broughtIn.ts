@@ -3,10 +3,10 @@
 // choices of Settings → Git. Built again only when one of those changes, and an entry that says the
 // same thing keeps its identity, so a header or row that shows it does not re-render for nothing.
 import { broughtInByLead, type BroughtInRequests } from '@kestrel/server/brought-in-requests';
-import type { PullRequestLookup } from '@kestrel/server/details';
-import type { AttentionPrefs } from '@kestrel/server/request-attention';
-import type { Sourced } from '@kestrel/server/sourced';
-import type { WorkspaceState } from '@kestrel/server/model';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
 import { useAttentionPrefs } from './attentionPrefs.ts';
 import { useApp } from './store.ts';
 

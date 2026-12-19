@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { stdin } from 'node:process';
 import { askNode } from '../node-control/client.ts';
 import { nodeSocketPath } from '../node-control/socket-path.ts';
-import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
-import { storeOperation, type StoreOperation } from '../shared/factory-store-operations.ts';
-import { STORE_BATCH_BYTES_MAX, STORE_BATCH_MAX } from '../shared/factory-store.ts';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
+import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
+import { STORE_BATCH_BYTES_MAX, STORE_BATCH_MAX } from '@kestrel/agent-contract/shared/factory-store';
 
 export const STORE_USAGE = 'kestrel store <list [collection] [--fields a,b] [--count]|get collection id|put collection id [field=value ...]|put collection --stdin (a JSON array of {id, fields, expect?})|delete collection [id]> [--factory name]';
 export const STORE_LAUNCH_FILE = 'store-launch.json';

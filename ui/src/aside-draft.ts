@@ -1,6 +1,6 @@
 // The sidebar box's draft and its switch to another agent (AsidePane.tsx), as pure steps so they can be tested.
-import { AGENT_LABEL, type Agent } from '@kestrel/server/model';
-import { ASIDE_WORD } from '@kestrel/server/asides';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
+import { ASIDE_WORD } from '@kestrel/agent-contract/shared/asides';
 
 /** Which sidebar a box is, by its parent and key: the same when it is made again with another agent. */
 export const asideSlot = (of: { sessionId: string; key: string }): string => `aside:${of.sessionId}:${of.key}`;

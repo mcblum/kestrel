@@ -1,6 +1,6 @@
 // The words each host uses for its change requests, and the default for an unknown host.
 import { describe, expect, it } from 'vitest';
-import { hostTerms, isHostKind, requestLabel, requestNumber } from './host-terms.ts';
+import { hostTerms, isHostKind, requestLabel, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
 
 describe('hostTerms', () => {
   it('says pull request, PR and # on GitHub', () => {

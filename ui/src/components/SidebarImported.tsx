@@ -1,10 +1,10 @@
 import { memo, useMemo } from 'react';
 import { importedSidebarRows } from '@kestrel/server/imported-sessions';
-import type { SessionView } from '@kestrel/server/model';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { tildePath } from '@kestrel/server/project-search';
 import { IMPORT_NO_PROJECT } from '@kestrel/server/routes';
-import { activityAt } from '@kestrel/server/session-order';
-import { agoText } from '@kestrel/server/when';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { agoText } from '@kestrel/agent-contract/shared/when';
 import { openSession, opener, openView } from '../route.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Heading, useSectionOpen } from './SidebarHeading.tsx';

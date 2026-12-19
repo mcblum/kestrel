@@ -1,6 +1,6 @@
 // Sessions that share a worktree (shared/worktree-guests.ts, delegation.ts): a role's part done in
 // the asking session's worktree with one writer at a time, the hand-back, and a review in rounds.
-import { DESIGN_KIND } from './shared/design-review.ts';
+import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,23 +8,23 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { openCardsOf } from './shared/open-cards.ts';
-import { shownReviewEnd } from './shared/round-findings.ts';
+import { openCardsOf } from '@kestrel/agent-contract/shared/open-cards';
+import { shownReviewEnd } from '@kestrel/agent-contract/shared/round-findings';
 import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
-import { designerText } from './shared/design-work.ts';
-import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from './shared/user-said.ts';
-import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from './shared/who-does-what.ts';
+import { designerText } from '@kestrel/agent-host/shared/design-work';
+import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from '@kestrel/agent-contract/shared/user-said';
+import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import * as mergeApi from './pull-requests/merge-api.ts';
-import { NO_PUSH_GRACE_MS } from './shared/autopilot.ts';
+import { NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/shared/autopilot';
 import { headCommit } from './git.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
-import type { Agent } from './model.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { PullRequestStore } from './pull-requests/store.ts';
-import type { PullRequest } from './shared/details.ts';
-import { ready } from './shared/sourced.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];

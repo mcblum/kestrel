@@ -9,10 +9,10 @@
 //   PATCH /api/suggestion-prefs/tags  { enabled?: boolean, rule?: { key, value } }   200 { enabled, rules }
 //   GET   /api/suggestion-prefs/tickets                                        200 { answers }
 //   PATCH /api/suggestion-prefs/tickets  { change, source, answer: ask | always | never }  200 { answers }
-import { isDecisionButton } from '../shared/factory-card-run.ts';
-import { FORM_FIELDS_MAX, isAnswersShape } from '../shared/workflow-fields.ts';
-import { DESIGN_NOTE_MAX } from '../shared/design-review.ts';
-import { isPicks, isSuggestionId, isToggles } from '../shared/suggestions.ts';
+import { isDecisionButton } from '@kestrel/agent-contract/shared/factory-card-run';
+import { FORM_FIELDS_MAX, isAnswersShape } from '@kestrel/agent-contract/shared/workflow-fields';
+import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { isPicks, isSuggestionId, isToggles } from '@kestrel/agent-contract/shared/suggestions';
 import { isRuleValue, parseRuleKey, ruleRows, type TagSuggestionPrefs } from '../shared/tag-rules.ts';
 import { ANSWER_SOURCES, isTicketChange, type AnswerSource } from '../shared/ticket-changes.ts';
 import type { Suggestions } from './service.ts';

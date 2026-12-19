@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { instructionForSession, standingInstruction, standingInstructionSections, type InstructionContext } from './instruction.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { instructionForSession, standingInstruction, standingInstructionSections, type InstructionContext } from '@kestrel/agent-host/agents/instruction';
 
 const base: InstructionContext = {
   toolName: (name) => `mcp__kestrel__${name}`,
@@ -30,6 +30,7 @@ describe('standing instruction budget', () => {
     expect(first.startsWith(prefix)).toBe(true);
     expect(first).not.toMatch(/`mcp__kestrel__\w+`\(/);
     expect(first).not.toContain('ready to call');
+    expect(first).toContain('mcp__kestrel__archive_session` once with sessions');
   });
 
   it('keeps a scoped session compact with three assigned roles, a factory, tags and three titles', () => {

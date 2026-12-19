@@ -8,9 +8,9 @@
 //    MAX_TAG_SUGGESTIONS asked per session.
 // 3. Policy: the user's rule for this kind of tag (shared/tag-rules.ts) says ask, apply, or stay quiet.
 import { closestExistingTag } from '../shared/tag-match.ts';
-import { hasTag, parseTag, sameTag, tagKey } from '../shared/tags.ts';
+import { hasTag, parseTag, sameTag, tagKey } from '@kestrel/session-tags';
 import { cleanSource, isTagCategory, kindLabel, ruleFor, type TagCategory, type TagSuggestionPrefs } from '../shared/tag-rules.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 
 /** Tag suggestions a session may show as cards, in all. "Always" ones applied by a rule do not count. */
 export const MAX_TAG_SUGGESTIONS = 3;

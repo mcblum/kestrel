@@ -2,8 +2,8 @@
 // carries the reason as a refusal, which the conversation shows as text.
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent } from '../types.ts';
-import { claudeAdapter } from './index.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { claudeAdapter } from '@kestrel/provider-claude';
 
 const REASON = 'beta/README.md is in the project "Beta"; use delegate.';
 const assistant = (id: string, name: string, input: Record<string, unknown>) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } });

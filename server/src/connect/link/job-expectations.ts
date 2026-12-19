@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { JobClaims } from '../../jobs/scheduler.ts';
 import type { ClaimAnswer } from '../../shared/job-step.ts';
-import { holdsKey } from '../../shared/project-material-record.ts';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
-import { catchUpWindow } from '../../shared/job-schedule.ts';
+import { catchUpWindow } from '@kestrel/agent-contract/shared/job-schedule';
 import { sealRecord, tagOf } from '../account-key.ts';
 import type { ServiceCall } from './held-api.ts';
 import { BODY_MAX, TITLE_MAX, type PushPayload } from './push.ts';

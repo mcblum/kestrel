@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { linkText, type ConnectView } from '@kestrel/server/connect';
+import { linkText, type ConnectView } from '@kestrel/agent-contract/shared/connect';
 
 class FakeSocket {
   static current: FakeSocket;

@@ -1,7 +1,7 @@
-import type { SideAsk } from './agents/side-ask.ts';
-import type { Followup } from './model.ts';
+import type { SideAsk } from '@kestrel/agent-host/agents/side-ask';
+import type { Followup } from '@kestrel/agent-contract/model';
 
-import { FOLLOWUP_DESCRIPTION_MAX, parseFollowupItems } from './shared/followups.ts';
+import { FOLLOWUP_DESCRIPTION_MAX, parseFollowupItems } from '@kestrel/agent-host/shared/followups';
 
 export const FOLLOWUP_INSTRUCTION = [
   'Extract a checklist of concrete remaining actions explicitly recommended in the supplied assistant reply.',

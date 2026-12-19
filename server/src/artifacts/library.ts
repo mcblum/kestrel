@@ -3,7 +3,7 @@
 // remove, restore and "may be run". Every change is the store's own (artifacts/store.ts), stamped and marked owed, so it
 // travels to every computer of the account through the per-artifact record. Nothing of a name or content is logged.
 import type { IncomingMessage } from 'node:http';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import {
   ARTIFACT_VERSION_MAX_BYTES,
   ARTIFACT_WORDS,
@@ -14,7 +14,7 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactView,
-} from '../shared/artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 import { artifactRowOf, twinIds, type ArtifactLibrary, type ArtifactRow, type ArtifactScopeChoice } from '../shared/artifact-library.ts';
 import { artifactPlaceLine } from '../shared/artifact-manifest.ts';
 import type { ArtifactStore } from './store.ts';

@@ -6,9 +6,9 @@
 // Across the account the records travel as one book per computer (`agent-parts|<machine id>` in the `agent-parts`
 // list), each holding only the parts that computer ran, as fields `p|<session>` stamped when the part last changed.
 // A part of a project kept off Kestrel Connect never leaves the computer it ran on. Pure and browser-safe.
-import { keepFields, type FieldValue, type Fields } from './arrangement.ts';
-import type { RoleKind } from './roles.ts';
-import { notesFieldsOf, travellingNotes } from './agent-notes.ts';
+import { keepFields, type FieldValue, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import type { RoleKind } from '@kestrel/agent-contract/shared/roles';
+import { notesFieldsOf, travellingNotes } from '@kestrel/agent-contract/shared/agent-notes';
 
 export const AGENT_PARTS_LIST = 'agent-parts';
 export const agentPartsLabel = (machine: string): string => `agent-parts|${machine}`;

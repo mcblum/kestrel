@@ -7,9 +7,9 @@
 // control opens it again.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, MessagesSquare, X } from 'lucide-react';
-import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle } from '@kestrel/server/asides';
-import type { Agent, ChatMessage, Session, SessionSettings } from '@kestrel/server/model';
-import type { Controls } from '@kestrel/server/tabs';
+import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle } from '@kestrel/agent-contract/shared/asides';
+import type { Agent, ChatMessage, Session, SessionSettings } from '@kestrel/agent-contract/model';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 import { openAside } from '../asides.ts';
 import { asideSlot, draftKeys, switchRefusal } from '../aside-draft.ts';
 import { toasts } from '../toasts.ts';

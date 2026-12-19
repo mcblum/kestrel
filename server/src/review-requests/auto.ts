@@ -3,8 +3,8 @@
 // the list, the setting or the sessions may have changed, and starts what it names. A start that
 // is refused is not retried: its reason is put on the request (store.ts `note`) so its page says
 // why, and is tried again only when the setting changes.
-import type { ReviewRequest } from '../shared/review-requests.ts';
-import { reviewsToStart, type ReviewAutomation } from '../shared/review-settings.ts';
+import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { reviewsToStart, type ReviewAutomation } from '@kestrel/agent-contract/shared/review-settings';
 import type { ReviewRequestStore } from './store.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';

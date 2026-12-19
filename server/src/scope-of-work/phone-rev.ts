@@ -4,7 +4,7 @@
 // not a checksum of anything withheld: only the lines a phone is shown go into it. Server-only (Node's crypto); the
 // shared rules take it as an argument.
 import { createHash } from 'node:crypto';
-import { phoneShowsLine } from '../shared/scope-of-work.ts';
+import { phoneShowsLine } from '@kestrel/agent-contract/shared/scope-of-work';
 
 export function outOfScopeRev(lines: readonly string[]): string {
   return createHash('sha256').update(JSON.stringify(lines.filter(phoneShowsLine))).digest('base64url');

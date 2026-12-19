@@ -17,7 +17,7 @@ import {
   type ArtifactKind,
   type ArtifactMaker,
   type ArtifactRecord,
-} from './artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 
 /** Where an artifact belongs, as a row and the Add file page name it. */
 export interface ArtifactScopeChoice {

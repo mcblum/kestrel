@@ -3,7 +3,7 @@
 // their own in the main canvas, never a panel from the side.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Plus, Upload } from 'lucide-react';
-import { artifactNameKey, artifactNameProblem } from '@kestrel/server/artifacts';
+import { artifactNameKey, artifactNameProblem } from '@kestrel/agent-contract/shared/artifacts';
 import { scopeChoiceLabel } from '@kestrel/server/artifact-library';
 import { projectTab, type ArtifactOwner, type View } from '@kestrel/server/routes';
 import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';

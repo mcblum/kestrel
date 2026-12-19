@@ -9,7 +9,7 @@
 // Both write to a temporary file and rename, so a crash never leaves half a store.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import type { ConnectStorage } from '../../shared/connect.ts';
+import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
 
 /** The sign-in, as the identity provider gave it. */
 export interface StoredTokens {

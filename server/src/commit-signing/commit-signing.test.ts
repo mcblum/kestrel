@@ -1,7 +1,7 @@
 // Signed commits through a child's sandbox: what is detected, what is let through, and the switch.
 // git and gpgconf are fakes here: nothing reads or touches the real ~/.gnupg or git config.
 import { describe, expect, it } from 'vitest';
-import { signingAccess, sanitizeCommitSigningPrefs } from '../shared/commit-signing.ts';
+import { signingAccess, sanitizeCommitSigningPrefs } from '@kestrel/agent-contract/shared/commit-signing';
 import { commitSigningRoute } from './api.ts';
 import { detectSigning, parseGpgDirs, type DetectDeps } from './detect.ts';
 import { CommitSigning } from './prefs.ts';

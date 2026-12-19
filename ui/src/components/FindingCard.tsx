@@ -7,8 +7,8 @@
 // these waits on another, and none blocks the conversation.
 import { memo, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
-import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding } from '@kestrel/server/findings';
-import { refText } from '@kestrel/server/diff-anchors';
+import { ANSWER_MAX, BRIEF_MAX, findingAsideKey, findingSubject, FINDING_PRIORITIES, PRIORITY_LABEL, priorityMark, START_FINDING_ASIDE, type Finding } from '@kestrel/agent-contract/shared/findings';
+import { refText } from '@kestrel/agent-contract/shared/diff-anchors';
 import { actOnFinding } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { AsideStart } from './AsideStart.tsx';

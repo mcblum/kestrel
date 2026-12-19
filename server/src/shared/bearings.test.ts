@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { exchangeOpening, firstInScope, firstPastMark, mergeMoments, momentId, readableBlock, readingPlan, readInstruction, readMoments, toolLine, type Moment, type ReadingSpan } from './bearings.ts';
 
 const HEADER = { project: 'Quillpad app', session: 'Release notes', tags: [], workstream: null };

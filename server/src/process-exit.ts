@@ -2,7 +2,7 @@
 // once the server is up. A signal, or for the app its shell closing the pipe it started the server over, runs the
 // server's own timed shutdown once and then exits; the whole thing has a deadline, so a quit is never held up by
 // one agent or one connection that will not let go (shared/shutdown.ts).
-import { SHUTDOWN_DEADLINE_MS } from './shared/shutdown.ts';
+import { SHUTDOWN_DEADLINE_MS } from '@kestrel/agent-contract/shared/shutdown';
 
 export interface Stoppable {
   close(): Promise<unknown>;

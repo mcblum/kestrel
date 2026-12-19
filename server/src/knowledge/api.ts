@@ -8,7 +8,7 @@
 // The view names the registered projects that are knowledge bases (their default branch holds
 // kestrel-knowledge.json), the one in use as it was read, and why it cannot be read when it cannot.
 import { Refused } from '../workspace.ts';
-import { isFetchMinutes, KNOWLEDGE_FETCH_MINUTES, type KnowledgeSettings } from '../shared/knowledge.ts';
+import { isFetchMinutes, KNOWLEDGE_FETCH_MINUTES, type KnowledgeSettings } from '@kestrel/agent-contract/shared/knowledge';
 import type { Knowledge } from './service.ts';
 
 export type KnowledgeAnswer = { status: number; body: unknown };

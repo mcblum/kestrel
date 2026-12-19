@@ -18,7 +18,7 @@ import type { BrowserBackend } from '../browser-tools.ts';
 import { appendConsole, checkBrowserUrl, consoleLevel, NAVIGATE_WAIT_MS, NO_PAGE, type BrowserGuard, type BrowserOp, type ConsoleEntry, type NavigateResult } from '../shared/browser.ts';
 import { performOp, type PageDriver, type PagePicture } from '../shared/browser-perform.ts';
 import { refStoreKey } from '../shared/browser-scripts.ts';
-import { parseScope } from '../shared/scope.ts';
+import { parseScope } from '@kestrel/agent-contract/shared/scope';
 
 /** Pages one session may have open at once (popups included); the oldest that is not in front is closed past it. */
 export const MAX_PAGES = 4;

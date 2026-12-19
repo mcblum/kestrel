@@ -4,10 +4,10 @@
 // when its reply cannot be read, the plain text made from the commit subjects and the diff stat is
 // used. The Testing section is never the model's: it is made here from what the commits show, so
 // nothing can claim that tests ran.
-import { prTextRequest, PR_TEXT_TIMEOUT_MS, type PRMaterial } from '../agents/pr-text-request.ts';
+import { prTextRequest, PR_TEXT_TIMEOUT_MS, type PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import { providersFor, type TitleProvider } from '../agents/title-providers.ts';
-import { sleep } from '../agents/title-request.ts';
-import type { Agent } from '../model.ts';
+import { sleep } from '@kestrel/agent-host/agents/title-request';
+import type { Agent } from '@kestrel/agent-contract/model';
 
 export interface PRText {
   title: string;

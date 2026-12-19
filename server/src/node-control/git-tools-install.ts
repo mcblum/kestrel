@@ -8,9 +8,9 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { toolsBin, toolsFolder } from '../agents/kestrel-agents.ts';
-import { lastLineOf } from '../shared/node-agents.ts';
-import { toolArchOf, toolVersionFrom, type GitTool, type ToolPins } from '../shared/node-git-tools.ts';
+import { toolsBin, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
+import { lastLineOf } from '@kestrel/agent-contract/shared/node-agents';
+import { toolArchOf, toolVersionFrom, type GitTool, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
 import type { RunProgram } from './agents-programs.ts';
 
 type Env = Record<string, string | undefined>;

@@ -1,4 +1,4 @@
-import type { SetupPermissions } from '@kestrel/server/connect';
+import type { SetupPermissions } from '@kestrel/agent-contract/shared/connect';
 
 export const ACCOUNT_SETUP_CHOICES = [
   {

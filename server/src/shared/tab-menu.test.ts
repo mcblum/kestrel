@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tabMenuRow } from './tab-menu.ts';
-import type { Tab } from './tabs.ts';
+import type { Tab } from '@kestrel/agent-contract/shared/tabs';
 
 const page = (path: string): Tab => ({ id: 't', kind: 'page', path });
 

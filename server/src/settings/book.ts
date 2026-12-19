@@ -7,22 +7,22 @@
 // with the time it is taken in, and only the fields that differ from the default: a computer with the defaults writes
 // nothing, so it cannot overwrite a setting changed on another. The old keys are kept, for a downgrade, and read no more
 // (except a setting's `local` properties, which stay this computer's own).
-import { stampSet } from '../shared/arrangement.ts';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { changesOfSetting, migrationOfSetting, settingOfFields, type AccountSetting, type ProjectNames } from '../shared/account-settings.ts';
-import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
-import { DEFAULT_AUTOPILOT_PREFS } from '../shared/autopilot.ts';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
+import { DEFAULT_AUTOPILOT_PREFS } from '@kestrel/agent-contract/shared/autopilot';
 import { DEFAULT_BRANCH_PREFIX } from '../shared/branch-prefix.ts';
-import { DEFAULT_COMMANDS_KEPT } from '../shared/commands.ts';
+import { DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract/shared/commands';
 import { DEFAULT_COMPLETION_PREFS } from '../shared/completion-prefs.ts';
 import { DEFAULT_LIMITS } from '../shared/delegation-limits.ts';
-import { asKnowledgeSettings } from '../shared/knowledge.ts';
+import { asKnowledgeSettings } from '@kestrel/agent-contract/shared/knowledge';
 import { DEFAULT_PROJECT_EDIT_PREFS } from '../shared/project-edits.ts';
-import { DEFAULT_REVIEW_SETTINGS } from '../shared/review-settings.ts';
+import { DEFAULT_REVIEW_SETTINGS } from '@kestrel/agent-contract/shared/review-settings';
 import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
-import { DEFAULT_TIMEOUT_MINUTES } from '../shared/session-timeout.ts';
+import { DEFAULT_TIMEOUT_MINUTES } from '@kestrel/agent-contract/shared/session-timeout';
 import { DEFAULT_TAG_PREFS } from '../shared/tag-rules.ts';
-import { SESSION_PRESETS_KEY } from '../shared/session-presets.ts';
-import { NOBODY } from '../shared/who-does-what.ts';
+import { SESSION_PRESETS_KEY } from '@kestrel/agent-contract/shared/session-presets';
+import { NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 

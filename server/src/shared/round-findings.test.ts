@@ -1,7 +1,7 @@
 // A rounds review's findings from round to round, and the card that stays when it ends (round-findings.ts).
 import { describe, expect, it } from 'vitest';
-import type { Finding } from './findings.ts';
-import { newFindings, carryForward, checkEarlier, highestNumber, owedFindings, passedOverText, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from './round-findings.ts';
+import type { Finding } from '@kestrel/agent-contract/shared/findings';
+import { newFindings, carryForward, checkEarlier, highestNumber, owedFindings, passedOverText, earlierText, earlierUnknown, fixAllMessage, openFindings, fixLeftText, reviewEndDecided, reviewEndLine, reviewEndMark, reviewEndsOf, undecidedFindings, roundFindingsText, sanitizeReviewEnd, shownReviewEnd, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 const round1: RoundFindings = {

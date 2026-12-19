@@ -1,14 +1,14 @@
 // Details · Session: aligned facts. The agent, model and approval mode (the same values the
 // composer's pickers show, handed in from the one place they are worked out), group, tags, cost,
 // turns, and when it started and was last active.
-import type { SessionUsage } from '@kestrel/server/details';
-import { spendText } from '@kestrel/server/details';
-import type { Group, SessionView } from '@kestrel/server/model';
-import { PERMISSION_LEVELS } from '@kestrel/server/permissions';
-import type { Sourced } from '@kestrel/server/sourced';
-import type { Controls } from '@kestrel/server/tabs';
-import { finishedText } from '@kestrel/server/when';
-import { activityAt } from '@kestrel/server/session-order';
+import type { SessionUsage } from '@kestrel/agent-contract/shared/details';
+import { spendText } from '@kestrel/agent-contract/shared/details';
+import type { Group, SessionView } from '@kestrel/agent-contract/model';
+import { PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { finishedText } from '@kestrel/agent-contract/shared/when';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import { AGENT_LABEL } from '../../labels.ts';
 import { labelOfModel, useModels } from '../ComposerControls.tsx';
 import { SessionTags } from '../SessionTags.tsx';

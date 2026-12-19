@@ -1,6 +1,6 @@
 // The offers record's reading and cleaning (machine-offers.ts): what another computer sends is outside data.
 import { describe, expect, it } from 'vitest';
-import { asClone, asMachineOffersView, asOffersRecord, cleanText, HIDDEN, offersRecordOf, type RemoteStartChoices } from './machine-offers.ts';
+import { asClone, asMachineOffersView, asOffersRecord, cleanText, HIDDEN, offersRecordOf, type RemoteStartChoices } from '@kestrel/agent-contract/shared/machine-offers';
 
 const OFFERS: RemoteStartChoices = {
   here: 'your Mac',

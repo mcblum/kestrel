@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Link, SessionState } from '../model.ts';
+import type { Link, SessionState } from '@kestrel/agent-contract/model';
 import { readAlong, readAlongMany, unreadAlong, unreadOf } from './read-along.ts';
 
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({ id: `${parentId}-${childId}`, parentId, childId, kind });

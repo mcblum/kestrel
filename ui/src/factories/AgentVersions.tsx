@@ -1,7 +1,7 @@
 // An agent's Versions tab: any kept version of its instructions, read whole, and an earlier one brought back as a draft
 // (saved, it becomes the next version). Each is dated by when it was saved, where the book still says.
 import { History } from 'lucide-react';
-import type { AgentText } from '@kestrel/server/account-agents';
+import type { AgentText } from '@kestrel/agent-contract/shared/account-agents';
 
 const savedOn = (at: number | undefined): string => (at === undefined ? '' : ` · ${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`);
 

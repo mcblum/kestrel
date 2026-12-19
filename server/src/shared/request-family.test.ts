@@ -2,10 +2,10 @@
 // a session's own delegates), the lead first and the rest needs-you first, and the words, which read
 // without colour.
 import { describe, expect, it } from 'vitest';
-import type { Link } from '../model.ts';
-import type { PullRequest, PullRequestLookup } from './details.ts';
+import type { Link } from '@kestrel/agent-contract/model';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import { familyCountText, familyDescription, familyOf, type FamilySession, type FamilyState } from './request-family.ts';
-import { ready, type Sourced } from './sourced.ts';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 const pr = (number: number, fields: Partial<PullRequest> = {}): PullRequest => ({ number, title: `Request ${number}`, state: 'open', checks: 'passing', review: 'none', url: `https://github.com/o/r/pull/${number}`, ...fields });
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({ id: `${parentId}>${childId}`, parentId, childId, kind });

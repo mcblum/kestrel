@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../../test-support.ts';
-import type { AgentEvent, StartOptions } from '../../types.ts';
-import { STREAM_ENDED } from '../handle.ts';
-import { nodeLauncher, opencodeAdapter } from '../index.ts';
-import { NOT_SIGNED_IN, type Launch } from '../process.ts';
-import { FORM_NOT_SHOWN, MODELS_SETTLE_MS, v2Client } from './client.ts';
+import type { AgentEvent, StartOptions } from '@kestrel/agent-contract';
+import { STREAM_ENDED } from '@kestrel/provider-opencode/adapter/handle';
+import { nodeLauncher, opencodeAdapter } from '@kestrel/provider-opencode';
+import { NOT_SIGNED_IN, type Launch } from '@kestrel/provider-opencode/adapter/process';
+import { FORM_NOT_SHOWN, MODELS_SETTLE_MS, v2Client } from '@kestrel/provider-opencode/client';
 
 const FAKE = join(import.meta.dirname, '..', 'fixtures', 'fake-opencode2-serve.mjs');
 const servers: Awaited<ReturnType<Launch>>[] = [];

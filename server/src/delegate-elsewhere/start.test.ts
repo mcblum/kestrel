@@ -2,10 +2,10 @@
 // there, a picture that cannot go leaves the words saying where it is, and a computer from before that refuses the field
 // starts the work without it.
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
-import type { Attachment } from '../shared/attachments.ts';
-import { unknownNestedField, type ConnectOp } from '../shared/connect-ops.ts';
-import { userSaidOf } from '../shared/user-said.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
+import { unknownNestedField, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import { userSaidOf } from '@kestrel/agent-contract/shared/user-said';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { NO_USER_SAID, startThere, type StartThere } from './start.ts';
 

@@ -7,13 +7,13 @@ import type { SessionRuntime } from '../runtime.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { Workspace } from '../workspace.ts';
 import { LOCAL_JOB_MACHINE, type Job } from '../shared/account-jobs.ts';
-import type { Platform } from '../shared/platform.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import { preflightAgent, preflightCommand, preflightDisk, preflightNeed, preflightProject, preflightStarts } from '../shared/job-preflight.ts';
 import type { NodeClones } from '../connect/dispatcher.ts';
 import { checkClone } from '../project-clone/checks.ts';
-import { CLONE_DISK_MIN_BYTES, cloneTargetOf, cloningNote } from '../shared/project-clone.ts';
-import { doesNotHave } from '../shared/start-computer.ts';
+import { CLONE_DISK_MIN_BYTES, cloneTargetOf, cloningNote } from '@kestrel/agent-contract/shared/project-clone';
+import { doesNotHave } from '@kestrel/agent-contract/shared/start-computer';
 
 async function findProject(workspace: Workspace, job: Job) {
   const state = await workspace.state();

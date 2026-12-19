@@ -6,7 +6,7 @@ import { importableConfigs } from '../claude-config.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { defaultSetup, patchDefaultSetup } from '../workspace-settings.ts';
 import { Workspace } from '../workspace.ts';
-import { threadConfig } from '../agents/codex/config.ts';
+import { threadConfig } from '@kestrel/provider-codex/adapter/config';
 import { mcpServersRoute } from './api.ts';
 import { memorySecrets } from './secrets.ts';
 import { McpServerStore } from './store.ts';

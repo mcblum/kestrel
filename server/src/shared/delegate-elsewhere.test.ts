@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { depthOf } from '../tree.ts';
+import { depthOf } from '@kestrel/agent-contract/tree';
 import {
   asElsewhereRecord,
   branchLine,
@@ -36,7 +36,7 @@ import {
   type ListenerElsewhere,
   type ChildElsewhere,
   type ParentElsewhere,
-} from './delegate-elsewhere.ts';
+} from '@kestrel/agent-contract/shared/delegate-elsewhere';
 
 const MINI = { id: 'd-mini', name: 'Mac mini' };
 const NODE = { id: 'd-node', name: 'Worker node 1' };

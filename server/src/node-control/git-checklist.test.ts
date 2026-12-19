@@ -1,9 +1,9 @@
 // `kestrel node git`'s checklist, drawn as the terminal draws it, against fake programs: every line, in both modes.
 // The programs themselves (the stubs on PATH) are git-programs.test.ts; the tools' installer is git-tools-install.test.ts.
 import { describe, expect, test } from 'vitest';
-import type { JoinStep, NodeGitFacts, NodeJoinEvent } from '../shared/node-commands.ts';
-import { EMPTY_GIT_SETTINGS, nodeGitPaths, type HostAnswer, type NodeGitSettings, type ToolState } from '../shared/node-git.ts';
-import { toolPinsOf, type GitTool, type KeyUse } from '../shared/node-git-tools.ts';
+import type { JoinStep, NodeGitFacts, NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import { EMPTY_GIT_SETTINGS, nodeGitPaths, type HostAnswer, type NodeGitSettings, type ToolState } from '@kestrel/agent-contract/shared/node-git';
+import { toolPinsOf, type GitTool, type KeyUse } from '@kestrel/agent-contract/shared/node-git-tools';
 import { hostsPicked, runGitChecklist, type GitOptions } from './git-checklist.ts';
 import type { ApiAnswer, GitPrograms } from './git-programs.ts';
 import { drawJoinEvent, JOIN_DRAW_START, type JoinStyle } from './join-draw.ts';

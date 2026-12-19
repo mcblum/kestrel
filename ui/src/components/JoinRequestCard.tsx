@@ -7,7 +7,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 // (connect/link/join.ts): the six digits typed here, three tries, the second code, never on sign-in alone.
 import { useId, useState, type ReactNode } from 'react';
 import { CircleAlert, LoaderCircle, Monitor, Smartphone } from 'lucide-react';
-import { joinRequestTitle, type ConnectJoinRequest } from '@kestrel/server/connect';
+import { joinRequestTitle, type ConnectJoinRequest } from '@kestrel/agent-contract/shared/connect';
 import { connectActions } from '../connectStore.ts';
 
 /** A time of day, as a request's limit is said. */

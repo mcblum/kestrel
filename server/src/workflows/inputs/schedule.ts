@@ -12,12 +12,12 @@
 import type { Background } from '../../background/registry.ts';
 import { Runner } from '../../background/runner.ts';
 import { workflowsOf, inputSwitchesOf } from '../../shared/account-workflows.ts';
-import { factoriesOf } from '../../shared/account-factories.ts';
-import { factoryInputsOf, type FactoryInput } from '../../shared/factory-inputs.ts';
+import { factoriesOf } from '@kestrel/agent-contract/shared/account-factories';
+import { factoryInputsOf, type FactoryInput } from '@kestrel/agent-contract/shared/factory-inputs';
 import { bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobsOf, LOCAL_JOB_MACHINE, type Job, type JobFields } from '../../shared/account-jobs.ts';
-import type { Fields } from '../../shared/arrangement.ts';
-import type { Arrival, InputSwitches } from '../../shared/workflow-input.ts';
-import { scheduleWords, type JobOccurrence } from '../../shared/job-schedule.ts';
+import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
+import type { Arrival, InputSwitches } from '@kestrel/agent-contract/shared/workflow-input';
+import { scheduleWords, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
 import type { FieldBook } from '../../field-book.ts';
 
 /** How long a schedule's run has to start its run. */

@@ -8,7 +8,7 @@
 // The red ×: at a gate it declines and pauses the run there, as a design card put away does (Resume raises it again);
 // on the options card the run is never started, so it is stopped.
 import { answersOfText, asGatePayload, choiceId, CONTINUE, GATE_KIND, gateButtons } from '../shared/workflow-gates.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
 export interface GateKindDeps {

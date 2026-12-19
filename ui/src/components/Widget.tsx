@@ -2,7 +2,7 @@
 // takes the app's colours, sizes itself to its content, and can send a reply with sendPrompt().
 import { onAppearance } from '../appearance.ts';
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { WidgetCard } from '@kestrel/server/model';
+import type { WidgetCard } from '@kestrel/agent-contract/model';
 
 const MIN_HEIGHT = 40;
 const MAX_HEIGHT = 900;

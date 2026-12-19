@@ -2,7 +2,7 @@
 // every persistence provider keeps it (shaped like project-edits/prefs.ts). Writes run one after
 // another. Also answers, for a confined session about to start, what its sandbox lets through for
 // signing (detect.ts), which is nothing when the switch is off.
-import { sanitizeCommitSigningPrefs, type CommitSigningPrefs, type SigningAccess } from '../shared/commit-signing.ts';
+import { sanitizeCommitSigningPrefs, type CommitSigningPrefs, type SigningAccess } from '@kestrel/agent-contract/shared/commit-signing';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 import { detectSigning, systemDetect, type DetectDeps } from './detect.ts';
 

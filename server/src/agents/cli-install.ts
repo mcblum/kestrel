@@ -3,10 +3,10 @@ import { access, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { codexBinary, childEnv } from './codex/process.ts';
-import { claudeExecutable } from './claude/executable.ts';
-import { findOpencode } from './opencode/binary.ts';
-import { agentPinsOf, compareVersions } from '../shared/node-agent-versions.ts';
+import { codexBinary, childEnv } from '@kestrel/provider-codex/adapter/process';
+import { claudeExecutable } from '@kestrel/provider-claude/adapter/executable';
+import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
+import { agentPinsOf, compareVersions } from '@kestrel/agent-contract/shared/node-agent-versions';
 import type { UpdatableCli } from '../shared/cli-updates.ts';
 import manifest from '../../package.json' with { type: 'json' };
 

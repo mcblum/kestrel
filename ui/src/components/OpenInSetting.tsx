@@ -4,7 +4,7 @@
 // (folderApps.ts), so the button changes the moment this does.
 import { SettingSection } from './SettingHelp.tsx';
 import { thisComputer } from '../platform.ts';
-import { defaultFolderApp, PREFERRED_FOLDER_APP } from '@kestrel/server/file-menu';
+import { defaultFolderApp, PREFERRED_FOLDER_APP } from '@kestrel/agent-contract/shared/file-menu';
 import { chooseDefaultFolderApp, useFolderApps } from './folderApps.ts';
 
 const OWN_CHOICE = '';

@@ -3,10 +3,10 @@
 // session per change of those, and an answer that says the same thing keeps its identity, so the
 // header's chip does not re-render for nothing.
 import { familyOf, type Family } from '@kestrel/server/request-family';
-import type { PullRequestLookup } from '@kestrel/server/details';
-import type { AttentionPrefs } from '@kestrel/server/request-attention';
-import type { Sourced } from '@kestrel/server/sourced';
-import type { SessionView, WorkspaceState } from '@kestrel/server/model';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { useAttentionPrefs } from './attentionPrefs.ts';
 import { useApp } from './store.ts';
 

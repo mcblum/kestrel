@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryCredentials } from '../credentials.ts';
 import { LinearConnection } from '../linear-connection.ts';
 import { ASSIGNED_QUERY, COMMENT_MUTATION, CREATE_MUTATION, TEAM_QUERY, linearCategory, linearSprint, linearTicketSource, MOVE_MUTATION, STATES_QUERY, STATUS_QUERY, type LinearFetch } from './linear.ts';
-import type { Ticket } from '../../shared/tickets.ts';
+import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
 
 const ISSUE = {
   id: 'uuid-1',

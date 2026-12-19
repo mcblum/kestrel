@@ -4,9 +4,9 @@
 // writes back what the server stored.
 import { useDraft } from '../unsaved.ts';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Project } from '@kestrel/server/model';
+import type { Project } from '@kestrel/agent-contract/model';
 import { NO_SCRIPTS, scriptProblem, type ProjectScripts, type ScriptKind, type ScriptsByProject } from '@kestrel/server/project-scripts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingRow } from './SettingRow.tsx';

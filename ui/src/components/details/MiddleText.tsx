@@ -5,7 +5,7 @@
 // Both halves are in the DOM, so selecting the value and copying it copies the whole of it. The
 // whole value is the tooltip.
 import type { ClipboardEvent } from 'react';
-import { middleSplit } from '@kestrel/server/details';
+import { middleSplit } from '@kestrel/agent-contract/shared/details';
 
 /** Characters kept at the end of a branch name, and at most of a path's last segment. */
 export const BRANCH_TAIL = 10;

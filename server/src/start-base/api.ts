@@ -7,7 +7,7 @@
 //   PUT  /api/start-base        { projectId, choice: BaseChoice | null } 200 { prefs } | 400 { error }
 import type { Workspace } from '../workspace.ts';
 import { chosenFolder } from '../runtime/projects.ts';
-import { AUTOMATIC, type GitDefaults } from '../shared/git-defaults.ts';
+import { AUTOMATIC, type GitDefaults } from '@kestrel/git-defaults';
 import { isBaseChoice, type BaseQuestion } from '../shared/start-base.ts';
 import { checkoutState } from './check.ts';
 import type { StartBase } from './prefs.ts';

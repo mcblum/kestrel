@@ -10,16 +10,16 @@
 // branch the session started on (create.ts). With sample data both answer from fake.ts (no gh, no git, no model);
 // "create" adds a made-up pull request that the Details lookup then finds. One creation at a time per
 // checkout: a second press while one is on its way is refused (409), so nothing is pushed or opened twice.
-import { readPRWorkflow, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
-import { readWorkflowRemember, type WorkflowRemember } from '../shared/pr-workflow-parts.ts';
+import { readPRWorkflow, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { readWorkflowRemember, type WorkflowRemember } from '@kestrel/agent-contract/shared/pr-workflow-parts';
 import type { PRForm } from './create.ts';
-import type { GitDefaults } from '../shared/git-defaults.ts';
+import type { GitDefaults } from '@kestrel/git-defaults';
 import { syncBranch } from '../branch-sync.ts';
 import { originUrl } from '../git.ts';
 import type { TitleProvider } from '../agents/title-providers.ts';
-import { hostTerms } from '../shared/host-terms.ts';
-import { folderOf } from '../shared/project-folders.ts';
-import type { Session, SessionView } from '../model.ts';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import type { Session, SessionView } from '@kestrel/agent-contract/model';
 import type { Workspace } from '../workspace.ts';
 import { checkoutIn, type Checkout } from '../working-tree.ts';
 import { requestSideOf, sessionFinder } from '../shared/working-tree.ts';

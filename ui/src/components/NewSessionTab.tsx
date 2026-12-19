@@ -4,8 +4,8 @@
 import { useChosenFolder } from './FolderPicker.tsx';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CornerDownLeft } from 'lucide-react';
-import { fitsGroup } from '@kestrel/server/project-groups';
-import type { Controls, Tab } from '@kestrel/server/tabs';
+import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
+import type { Controls, Tab } from '@kestrel/agent-contract/shared/tabs';
 import { actions, drafts, messageFor, reportRefusal, setSentThere, useApp } from '../store.ts';
 import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
@@ -19,11 +19,11 @@ import { useAttachments } from './attachments/useAttachments.tsx';
 import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
 import { useSlashMenu } from './useSlashMenu.tsx';
 import { useResource } from '../data/resources.ts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
-import { remoteMode } from '@kestrel/server/start-computer';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { remoteMode } from '@kestrel/agent-contract/shared/start-computer';
 import { useOtherComputers } from '../startComputers.ts';
-import type { SlashCommand } from '@kestrel/server/slash-commands';
-import { applySessionPreset, clearSessionPreset, presetStartProblem, reconcilePreset, type SessionPreset } from '@kestrel/server/session-presets';
+import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import { applySessionPreset, clearSessionPreset, presetStartProblem, reconcilePreset, type SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
 import { SessionPresetShelf, SessionPresetSummary, SessionPresetsCaret, presetsInOrder, usePresetRunner, usePresetsHidden, useSessionPresets } from './SessionPresets.tsx';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 

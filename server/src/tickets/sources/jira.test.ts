@@ -5,11 +5,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { memoryCredentials, sealedCredentials } from '../credentials.ts';
 import { JiraConnection } from '../jira-connection.ts';
 import { jiraCategory, jiraSprint, jiraTicketSource, mapJiraDetail, siteHost, sprintFieldId } from './jira.ts';
-import type { Ticket } from '../../shared/tickets.ts';
+import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
 
 const SITE = 'team.atlassian.net';
 const CREDS = { site: SITE, email: 'me@example.com', token: 'secret-token' };

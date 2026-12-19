@@ -2,7 +2,7 @@
 // that session, in bursts of at most one message per interval, never through the workspace state.
 import type { WebSocket } from 'ws';
 import { mergeMessages } from './shared/merge-messages.ts';
-import type { LivePatch } from './model.ts';
+import type { LivePatch } from '@kestrel/agent-contract/model';
 
 /** How long live output is gathered before it is sent: at most one patch per session per this many ms. */
 export const LIVE_FLUSH_MS = 40;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { claudeProjectMerge, claudeVariant, INSTRUCTIONS_FILE, intoChoices, newProjectName, safeFileName, sameNameProject } from './claude-project-merge.ts';
-import { PROJECT_INSTRUCTIONS_MAX } from './project-instructions.ts';
-import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from './project-files.ts';
+import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
+import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '@kestrel/agent-contract/shared/project-files';
 
 const doc = (name: string, sha256 = name, size = 10) => ({ name, size, sha256 });
 const source = (over: Partial<Parameters<typeof claudeProjectMerge>[0]> = {}) => ({ name: 'Cafe', instructions: 'Answer briefly.', docs: [doc('suppliers.md')], ...over });

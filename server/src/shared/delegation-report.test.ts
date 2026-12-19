@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard } from './delegation-report.ts';
-import { asElsewhereRecord, REPORT_TEXT_MAX } from './delegate-elsewhere.ts';
-import { checkRequestFrom } from './connect-ops.ts';
+import { legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import { asElsewhereRecord, REPORT_TEXT_MAX } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { checkRequestFrom } from '@kestrel/agent-contract/shared/connect-ops';
 
 const header = '[Kestrel] Your delegated session "Build" (child-1) in Repo finished.';
 const title = 'Build';

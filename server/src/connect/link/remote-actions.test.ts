@@ -3,18 +3,18 @@
 // mini the matching operation of the closed list over a sealed channel. The Mac mini's dispatcher carries it out
 // through what its own routes call, with its own checks; a refusal there comes back with its reason, and an
 // unreachable Mac mini is named.
-import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from '../../shared/answers.ts';
+import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from '@kestrel/agent-contract/shared/answers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SELECTABLE_AGENTS, type Agent, type ChatMessage } from '../../model.ts';
-import { openSuggestions } from '../../shared/suggestions.ts';
+import { SELECTABLE_AGENTS, type Agent, type ChatMessage } from '@kestrel/agent-contract/model';
+import { openSuggestions } from '@kestrel/agent-contract/shared/suggestions';
 import { type Quiescent, until, whenQuiet } from '../../test-agent.ts';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject } from '../../project-store.ts';
-import { BYPASS_FROM_ELSEWHERE } from '../../shared/connect-ops.ts';
+import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
 import { account, closeDesks, laptopWindow, remoteSession, type Desk } from './two-desks.ts';
-import { remoteRunningModes } from '../../shared/start-computer.ts';
+import { remoteRunningModes } from '@kestrel/agent-contract/shared/start-computer';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];

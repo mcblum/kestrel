@@ -2,9 +2,9 @@
 // Set up this computer shows a list built from a sample laptop's record and a sample of this machine,
 // so the page can be seen without an account. Nothing here reads the machine.
 import { setupListOf, type SetupList } from './shared/setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from './shared/setup-record.ts';
-import type { Platform } from './shared/platform.ts';
-import { SETUP_ANSWERS } from './shared/setup-values.ts';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { SETUP_ANSWERS } from '@kestrel/agent-contract/shared/setup-values';
 
 const base = (id: string, name: string, platform: Platform, readAt: number): SetupRecord => ({
   v: SETUP_RECORD_VERSION,

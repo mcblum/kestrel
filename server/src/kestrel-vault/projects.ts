@@ -1,5 +1,5 @@
 import type { Workspace } from '../workspace.ts';
-import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '../shared/account-projects.ts';
+import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
 
 export interface VaultProject {
   id: string;

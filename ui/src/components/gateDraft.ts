@@ -4,9 +4,9 @@
 // the conversation shares it. It is removed when the card is answered, and swept (`staleAskDrafts`) once the run no
 // longer waits on that card: answered elsewhere, withdrawn, or the run ended. The plain card before it kept its drafts
 // in the factories' remembered choices (`kestrel.factories.gate.*`); those are swept once too.
-import type { Field } from '@kestrel/server/workflow-fields';
+import type { Field } from '@kestrel/agent-contract/shared/workflow-fields';
 import { waitingForm } from '@kestrel/server/workflow-gates';
-import type { Run } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 /** A field's value as the form holds it while it is filled in: a number is typed as text and read on sending. */
 export type Draft = Record<string, string | string[] | boolean>;

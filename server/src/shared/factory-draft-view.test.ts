@@ -1,8 +1,8 @@
 // What the review page shows of a draft (shared/factory-draft-view.ts): a workflow's stages in order with who does each,
 // a new role named by the draft, and a change's sections added, changed and removed.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { DRAFT_EXAMPLE_WORKFLOW, draftOfArgs, type FactoryDraft } from './factory-draft.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { DRAFT_EXAMPLE_WORKFLOW, draftOfArgs, type FactoryDraft } from '@kestrel/agent-contract/shared/factory-draft';
 import { draftChanges, draftWorkflowView } from './factory-draft-view.ts';
 
 const draftOf = (args: Record<string, unknown>): FactoryDraft => (draftOfArgs({ title: 'T', ...args }) as { draft: FactoryDraft }).draft;

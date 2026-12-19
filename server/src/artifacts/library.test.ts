@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { artifactName, artifactView, isRemoved, isRunnable, type ArtifactMaker } from '../shared/artifacts.ts';
+import { artifactName, artifactView, isRemoved, isRunnable, type ArtifactMaker } from '@kestrel/agent-contract/shared/artifacts';
 import type { ArtifactLibrary } from '../shared/artifact-library.ts';
 import { artifactsKey } from './key.ts';
 import { artifactLibraryRoute, artifactViewOf, type ArtifactLibraryDeps } from './library.ts';

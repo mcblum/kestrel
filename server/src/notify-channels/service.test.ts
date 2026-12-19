@@ -7,7 +7,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { AgentsBook } from '../agent-book/book.ts';
 import { agentsRoute } from '../agent-book/routes.ts';
 import { AgentsService } from '../agent-book/service.ts';
-import { bookWithChannel } from '../shared/notify-channels.ts';
+import { bookWithChannel } from '@kestrel/agent-contract/shared/notify-channels';
 import { notificationsOf, DEFAULT_NOTIFY, CHANNEL_TEST_TITLE } from '../shared/notifications.ts';
 import { channelsRoute } from './routes.ts';
 import { ChannelsService, type ChannelVault } from './service.ts';

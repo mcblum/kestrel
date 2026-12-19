@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { codexCannot, switchableServers, kestrelServersFor, mergeServers, missingValues, nextSecrets, parseServerInput, serverConfig, serverStates, serverStateText, serverView, slotOf, type McpServerDef } from './mcp-servers.ts';
+import { codexCannot, switchableServers, kestrelServersFor, mergeServers, missingValues, nextSecrets, parseServerInput, serverConfig, serverStates, serverStateText, serverView, slotOf, type McpServerDef } from '@kestrel/agent-contract/shared/mcp-servers';
 
 const TOKEN = 'n8n_live_9f8e7d6c5b4a';
 
@@ -129,7 +129,7 @@ describe('switchableServers', () => {
 
 describe('the name a server from another computer gets in the list', () => {
   test('keeps an allowed name and makes any other one allowed', async () => {
-    const { listNameOf } = await import('./mcp-servers.ts');
+    const { listNameOf } = await import('@kestrel/agent-contract/shared/mcp-servers');
     expect(listNameOf('home-assistant')).toBe('home-assistant');
     expect(listNameOf('Home Assistant')).toBe('Home-Assistant');
     expect(listNameOf('  n8n (work) / prod  ')).toBe('n8n-work-prod');

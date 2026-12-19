@@ -3,8 +3,8 @@
 // `glab mr view <n> --output json`, mapped by the same functions as the branch lookups (github.ts,
 // gitlab.ts), so a request looks the same however it was found. The host saying there is no such
 // request is `null`, apart from failing to ask. The command runner is injected: tests never call gh or glab.
-import type { PullRequest } from '../shared/details.ts';
-import { ready, reasonOf, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { execRunner, ghFailureReason, GH_FIELDS, GH_TIMEOUT_MS, mapGhItem } from './github.ts';
 import { mapGlabMergeRequest, viewArgs } from './gitlab.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason } from './glab.ts';

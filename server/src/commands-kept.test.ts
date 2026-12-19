@@ -1,7 +1,7 @@
 // "Commands kept per session" (Settings → Workflow): the store keeps that many, 0 keeps every one,
 // running commands are never dropped, the number is stored and refused with a reason when unusable.
 import { describe, expect, test } from 'vitest';
-import type { AgentEvent } from './agents/types.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { CommandsKept } from './commands-kept/prefs.ts';
 import { Commands } from './runtime/commands.ts';

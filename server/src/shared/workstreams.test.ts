@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveBlockedShort, removeBlockedShort, byWorkstreamRecency, workstreamRecency, afterUserMessage, archiveRefusal, completeRefusal, isOpenWork, leadOf, childGroupId, delegatedText, isArchived, isComplete, shownWorkstreams, splitArchived, workstreamRows, workstreamShape, delegateWorkstream, visibleWorkstreams, waitingOn, workstreamName, workstreamNotice, workstreamObjective, workstreamOf, workstreamSummary, WORKSTREAM_NAME_MAX } from './workstreams.ts';
+import { archiveBlockedShort, removeBlockedShort, byWorkstreamRecency, workstreamRecency, afterUserMessage, archiveRefusal, completeRefusal, isOpenWork, leadOf, childGroupId, delegatedText, isArchived, isComplete, shownWorkstreams, splitArchived, workstreamRows, workstreamShape, delegateWorkstream, visibleWorkstreams, waitingOn, workstreamName, workstreamNotice, workstreamObjective, workstreamOf, workstreamSummary, WORKSTREAM_NAME_MAX } from '@kestrel/agent-contract/shared/workstreams';
 
 const s = (startedIn: string | null, landedIn: string | null = null) => ({ startedIn, landedIn });
 const w = (id: string, sessionIds: string[]) => ({ id, name: id, objective: '', createdAt: 1, sessionIds });

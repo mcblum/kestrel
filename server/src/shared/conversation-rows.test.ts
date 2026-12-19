@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { longConversation } from '../seed-long.ts';
 import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from './conversation-rows.ts';
 

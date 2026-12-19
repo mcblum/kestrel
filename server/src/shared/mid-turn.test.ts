@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { heldHint, holdWhy, isSlashCommand, midTurnLabel, retriesMidTurn, type HoldCheck } from './mid-turn.ts';
-import { EMPTY_QUEUE, enqueue, hasUserMessages, requeueFront, takeLeading, type QueuedMessage } from './queue.ts';
+import { heldHint, holdWhy, isSlashCommand, midTurnLabel, retriesMidTurn, type HoldCheck } from '@kestrel/agent-contract/shared/mid-turn';
+import { EMPTY_QUEUE, enqueue, hasUserMessages, requeueFront, takeLeading, type QueuedMessage } from '@kestrel/agent-contract/shared/queue';
 
 const free: HoldCheck = { cardPending: false, changesSettings: false, slashCommand: false, heldBefore: false, canTake: true };
 

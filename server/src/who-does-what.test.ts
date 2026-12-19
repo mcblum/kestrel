@@ -1,7 +1,7 @@
 // Model presets and the "Who does what" table (shared/who-does-what.ts, who-does-what/*).
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONTROLS } from './shared/tabs.ts';
-import { isOwnModelList, waitsForModels, staysSuggested, hasStarterModel, starterModel, applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from './shared/who-does-what.ts';
+import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/shared/tabs';
+import { isOwnModelList, waitsForModels, staysSuggested, hasStarterModel, starterModel, applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import { whoDoesWhatRoute } from './who-does-what/api.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 
@@ -301,7 +301,7 @@ describe("an agent's own list of models, and a row that waits for it", () => {
 describe('naming a preset (presetNamed)', () => {
   const presets: ModelPreset[] = [{ id: 'p-1', name: 'Everyday', agent: 'claude', model: 'sonnet', effort: '', fast: false }];
   it('finds a preset by its id, else by its name ignoring case, and says which there are when none matches', async () => {
-    const { presetNamed, noSuchPreset } = await import('./shared/who-does-what.ts');
+    const { presetNamed, noSuchPreset } = await import('@kestrel/agent-contract/shared/who-does-what');
     expect(presetNamed(presets, 'p-1')?.name).toBe('Everyday');
     expect(presetNamed(presets, ' everyday ')?.id).toBe('p-1');
     expect(presetNamed(presets, 'Deep')).toBeNull();

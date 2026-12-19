@@ -2,12 +2,13 @@
 // with, commands on it skip the card, and the card offers to add the command or folder.
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent, InputRequest, OutsideInherit, SandboxAllowAccess } from '../types.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '../../shared/sandbox-inherit.ts';
-import type { SandboxAllowEntry, SandboxOffer } from '../../shared/sandbox-allow.ts';
-import { claudeAdapter } from './index.ts';
-import { sandboxBounds, shellSandbox } from './sandbox.ts';
-import type { SandboxSupport } from './sandbox-support.ts';
+import type { AgentEvent, InputRequest, OutsideInherit, SandboxAllowAccess } from '@kestrel/agent-contract';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
+import type { SandboxAllowEntry, SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { claudeAdapter } from '@kestrel/provider-claude';
+import { shellSandbox } from '@kestrel/provider-claude/adapter/sandbox';
+import { sandboxBounds } from '@kestrel/agent-host/agents/sandbox-bounds';
+import type { SandboxSupport } from '@kestrel/provider-claude/adapter/sandbox-support';
 
 const done = { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0 };
 const noRepo = () => null;

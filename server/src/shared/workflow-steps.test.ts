@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { NEST_ID } from './factory-ids.ts';
-import { localMinute, zonedMinute } from './job-schedule.ts';
-import { parseWorkflow, workflowText, WORKFLOW_FORMAT_WORDS, type WorkflowKnown } from './workflow.ts';
-import { filledText, refsIn, STEP_ACTIONS, stepAnswers, waitLine, waitUntil, WAIT_MINUTES_MAX } from './workflow-steps.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import { localMinute, zonedMinute } from '@kestrel/agent-contract/shared/job-schedule';
+import { parseWorkflow, workflowText, WORKFLOW_FORMAT_WORDS, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
+import { filledText, refsIn, STEP_ACTIONS, stepAnswers, waitLine, waitUntil, WAIT_MINUTES_MAX } from '@kestrel/agent-contract/shared/workflow-steps';
 
 const known: WorkflowKnown = { roles: BUILT_IN_ROLES, agents: [] };
 // Token-shaped strings are built in two pieces so the file itself holds none.

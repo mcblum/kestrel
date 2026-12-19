@@ -3,14 +3,14 @@
 // page; the preset Who does what gives the role when no agent fills it), its retries, its time limit, its session, where
 // it runs, and its last 30 days.
 import { memo } from 'react';
-import type { AccountAgent } from '@kestrel/server/account-agents';
-import { whoDoes } from '@kestrel/server/account-factories';
+import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
+import { whoDoes } from '@kestrel/agent-contract/shared/account-factories';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { END, isSessionStage, type WorkflowStage } from '@kestrel/server/workflow';
+import { END, isSessionStage, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
 import { flowStatus } from '@kestrel/server/run-live';
-import type { Run } from '@kestrel/server/workflow-run';
-import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/server/roles';
-import type { WhoDoesWhat } from '@kestrel/server/who-does-what';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/shared/roles';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { opener, openView } from '../route.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { useAgents, useRoles } from './agentsData.ts';

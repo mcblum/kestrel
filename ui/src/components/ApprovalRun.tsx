@@ -6,7 +6,7 @@ import { CardRow, useInlineCards } from './InlineCard.tsx';
 // which cards join one line is in @kestrel/server/conversation-folds.
 import { memo } from 'react';
 import { Ban, Check, ShieldCheck, X } from 'lucide-react';
-import type { InputCard } from '@kestrel/server/model';
+import type { InputCard } from '@kestrel/agent-contract/model';
 import { askedLine, outcomeOf, outcomeText, summarizeApprovals } from '@kestrel/server/conversation-folds';
 
 function ApprovalItem({ card }: { card: InputCard }) {

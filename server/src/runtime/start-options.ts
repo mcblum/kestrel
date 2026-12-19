@@ -1,27 +1,27 @@
 // How an agent is started or resumed, kept out of runtime.ts: the options it gets (where it works,
 // what it may do, the tools and instruction Kestrel gives it), the one-editor rule for plain
 // folders, and what a restart does to sessions that were running.
-import { ARTIFACT_TOOLS } from '../shared/artifacts.ts';
-import { openCardsOf, recoverFindingRelays } from '../shared/open-cards.ts';
-import type { WhoDoesWhat } from '../shared/who-does-what.ts';
+import { ARTIFACT_TOOLS } from '@kestrel/agent-contract/shared/artifacts';
+import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/shared/open-cards';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import type { KnowledgeBrief } from '../knowledge/service.ts';
-import { kestrelToolName } from '../agents/claude/map.ts';
-import { instructionForSession, type InstructionContext, type RolesBook } from '../agents/instruction.ts';
-import type { AgentBrief } from '../shared/agent-brief.ts';
-import type { InputRequest, StartOptions } from '../agents/types.ts';
+import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
+import { instructionForSession, type InstructionContext, type RolesBook } from '@kestrel/agent-host/agents/instruction';
+import type { AgentBrief } from '@kestrel/agent-host/shared/agent-brief';
+import type { InputRequest, StartOptions } from '@kestrel/agent-contract';
 import { userMcpServers } from '../claude-config.ts';
 import { sessionServers, starterOf } from '../mcp-servers/session.ts';
 import type { McpServerStore } from '../mcp-servers/store.ts';
-import type { DiscoveredServer } from '../shared/setup.ts';
+import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
 import type { ChildOrigin } from '../delegation.ts';
-import type { Project, ProjectFolder, Session, SessionSettings, WorkspaceState } from '../model.ts';
-import { folderName, repositoryLabel, resolveStartedFolder } from '../shared/project-folders.ts';
-import type { NotClonedRow } from '../shared/project-clone.ts';
-import { mostUsedTags } from '../shared/tags.ts';
-import { turnUnderWay } from '../shared/turns.ts';
-import { withHeld, withoutListener, type HeldReport } from '../shared/delegate-elsewhere.ts';
+import type { Project, ProjectFolder, Session, SessionSettings, WorkspaceState } from '@kestrel/agent-contract/model';
+import { folderName, repositoryLabel, resolveStartedFolder } from '@kestrel/agent-contract/shared/project-folders';
+import type { NotClonedRow } from '@kestrel/agent-contract/shared/project-clone';
+import { mostUsedTags } from '@kestrel/session-tags';
+import { turnUnderWay } from '@kestrel/agent-contract/shared/turns';
+import { withHeld, withoutListener, type HeldReport } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import { CUT_OFF_STEP, cutOffNews, survives } from '../shared/waiting-steps.ts';
-import { startLinkOf } from '../tree.ts';
+import { startLinkOf } from '@kestrel/agent-contract/tree';
 import { sessionOmissions, sessionToolsFor } from './session-tools.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';

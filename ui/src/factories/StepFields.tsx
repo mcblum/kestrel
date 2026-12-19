@@ -1,8 +1,8 @@
 // The parameters of a pre-made step (shared/workflow-steps.ts), edited with the workflow editor's own fields: a channel,
 // a ticket move or the ticket to create, a request label, a wait, a store record. Nothing of its own to look at: the
 // same labelled inputs and selects every other stage parameter uses.
-import { CREATE_SOURCES, isStepAction, TICKET_MOVES, type StepParams } from '@kestrel/server/workflow-steps';
-import type { ActionDoes } from '@kestrel/server/workflow';
+import { CREATE_SOURCES, isStepAction, TICKET_MOVES, type StepParams } from '@kestrel/agent-contract/shared/workflow-steps';
+import type { ActionDoes } from '@kestrel/agent-contract/shared/workflow';
 import { Input, Pick } from './WorkflowFields.tsx';
 
 const SOURCE_LABEL: Record<string, string> = { gitlab: 'GitLab', github: 'GitHub', jira: 'Jira', linear: 'Linear' };

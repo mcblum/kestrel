@@ -2,8 +2,8 @@
 // line's check run against this machine.
 import { describe, expect, it } from 'vitest';
 import { setupLeft, setupListOf } from './setup-list.ts';
-import { SETUP_RECORD_VERSION, splitArgs, splitRemote, splitUrl, type SetupRecord } from './setup-record.ts';
-import type { Platform } from './platform.ts';
+import { SETUP_RECORD_VERSION, splitArgs, splitRemote, splitUrl, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
 function rec(id: string, name: string, platform: Platform, extra: Partial<SetupRecord> = {}): SetupRecord {
   return { v: SETUP_RECORD_VERSION, kind: 'setup', machine: { id, name, platform }, readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null }, ssh: { hosts: [], keyFiles: [] }, mcp: [], files: [], tools: [], projects: [], problems: [], ...extra };

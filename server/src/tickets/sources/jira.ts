@@ -1,4 +1,4 @@
-import { ticketLabels } from '../../shared/tickets.ts';
+import { ticketLabels } from '@kestrel/agent-contract/shared/tickets';
 // Jira Cloud issues as tickets, over Jira's REST API with the account's email and an API token the
 // user pasted in Settings → Tickets (credentials.ts). Open issues assigned to the
 // user (`assignee = currentUser()`, not done), the sprint each is in from the board's Sprint field
@@ -6,8 +6,8 @@ import { ticketLabels } from '../../shared/tickets.ts';
 // (jira-adf.ts; a comment goes back the other way), and moving an issue
 // through one of the transitions its workflow allows now. The fetch is
 // injected: tests never reach Jira.
-import { ready, reasonOf, unavailable, type Sourced } from '../../shared/sourced.ts';
-import { criteriaOf, type Ticket, type TicketCategory, type TicketDetail, type TicketMove, type TicketSprint } from '../../shared/tickets.ts';
+import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { criteriaOf, type Ticket, type TicketCategory, type TicketDetail, type TicketMove, type TicketSprint } from '@kestrel/agent-contract/shared/tickets';
 import type { JiraCredentials } from '../credentials.ts';
 import type { TicketSource } from '../source.ts';
 import { markdownToAdf } from 'marklassian';

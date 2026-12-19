@@ -2,8 +2,8 @@
 // icon), the one the button opens with one click, and what the user chose in Settings → Workflow.
 // The server's answer (GET /api/folder-apps), held once in the app store by route; choosing a
 // default writes back what the server stored, so the button and the setting show the same thing.
-import type { FolderApp } from '@kestrel/server/file-menu';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { FolderApp } from '@kestrel/agent-contract/shared/file-menu';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { fetchResource, useResource } from '../data/resources.ts';
 import { act, appStore, call, putResource } from '../store.ts';
 

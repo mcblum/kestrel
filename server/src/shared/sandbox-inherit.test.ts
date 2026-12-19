@@ -1,6 +1,6 @@
 // The one rule for whether a session another session started may leave its sandbox without asking (issue 74).
 import { describe, expect, it } from 'vitest';
-import { childLeavesUnasked, childOffered, inheritsOutside, leavesSandboxUnasked, offersInherit } from './sandbox-inherit.ts';
+import { childLeavesUnasked, childOffered, inheritsOutside, leavesSandboxUnasked, offersInherit } from '@kestrel/agent-host/shared/sandbox-inherit';
 
 describe('leavesSandboxUnasked', () => {
   it('a session the user started is not asked in Auto or Bypass, and is in every other mode, whatever the switch', () => {

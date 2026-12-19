@@ -1,8 +1,8 @@
 // A card the user cancelled stays cancelled (design doc, "One Cancel, in the same place, on every card"): an agent that
 // proposes the same thing again (the same kind, title and text) before the user has written in the session since is
 // told so, and nothing is shown. A message the user types is a new word from them and lets it be proposed again.
-import type { ChatMessage } from '../model.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 
 /** What makes two proposals the same thing as the user reads it. */
 type Same = Pick<Suggestion, 'title' | 'detail'>;

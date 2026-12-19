@@ -3,8 +3,8 @@
 import { describe, expect, test } from 'vitest';
 import { AccountOffers } from './account-offers.ts';
 import { memoryPersistence } from './persistence/memory.ts';
-import type { HeldOffers } from './shared/machine-offers.ts';
-import type { NodePublished } from './shared/node-facts.ts';
+import type { HeldOffers } from '@kestrel/agent-contract/shared/machine-offers';
+import type { NodePublished } from '@kestrel/agent-contract/shared/node-facts';
 
 const held: HeldOffers = { machine: { id: 'node-1', name: 'Worker node 1' }, made: 1, offers: { here: 'Worker node 1', allowed: true, agents: ['claude'], presets: [], start: { agent: 'claude', model: '', effort: '', fast: false, permission: 'ask' }, providers: [], missing: [], projects: [] } };
 const node: NodePublished = {

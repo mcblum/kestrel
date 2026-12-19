@@ -4,7 +4,7 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { KestrelConnect } from '../connect/link/connect.ts';
-import { hostPlatform } from '../host.ts';
+import { hostPlatform } from '@kestrel/agent-host/host';
 import { hostFacts, hostProbe } from '../node-control/host-facts.ts';
 import { systemctl } from '../node-control/service.ts';
 import { nodeStatusInputs } from '../node-control/status-inputs.ts';
@@ -14,14 +14,14 @@ import type { ProjectMirror } from '../project-clone/mirror.ts';
 import type { NodeProjectPrefsStore } from '../project-clone/prefs.ts';
 import { quitCheckNow } from '../quit-check-now.ts';
 import type { SessionRuntime } from '../runtime.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import { nodeFactsOf } from '../shared/node-facts.ts';
-import { NODE_UNIT_NAME } from '../shared/node-service.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { nodeFactsOf } from '@kestrel/agent-contract/shared/node-facts';
+import { NODE_UNIT_NAME } from '@kestrel/agent-contract/shared/node-service';
 import type { SettingStore } from '../suggestions/prefs.ts';
-import { nodeStatusOf } from '../shared/node-status.ts';
+import { nodeStatusOf } from '@kestrel/agent-contract/shared/node-status';
 import type { Workspace } from '../workspace.ts';
 import { GLOBAL_ENV, NO_ENV } from '../shared/project-env.ts';
-import type { McpSwitch } from '../shared/computer-settings.ts';
+import type { McpSwitch } from '@kestrel/agent-contract/shared/computer-settings';
 import { NodeSettings, type ComputerExtras } from './service.ts';
 import type { FactoryWorkStore } from '../workflows/inputs/factory-work.ts';
 

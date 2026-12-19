@@ -1,6 +1,6 @@
 // When the sidebar turns into the icon rail, and which sessions the rail lists.
 import { describe, expect, it } from 'vitest';
-import { NO_PANES, PANE_WIDTH, SIM_WIDTH } from './pane-layout.ts';
+import { NO_PANES, PANE_WIDTH, SIM_WIDTH } from '@kestrel/agent-contract/shared/pane-layout';
 import { MAIN_AREA_MIN, RAIL_MAX_SESSIONS, panesMinWidth, railSessions, sidebarMode, type RailSession } from './sidebar-mode.ts';
 
 describe('sidebarMode', () => {

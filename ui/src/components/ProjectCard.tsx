@@ -4,15 +4,15 @@
 import { useMemo } from 'react';
 import { showInManager } from '../platform.ts';
 import { Folder, FolderPlus, MessageSquare, Pin, Settings } from 'lucide-react';
-import type { MenuAction } from '@kestrel/server/menu';
-import type { Project } from '@kestrel/server/model';
+import type { MenuAction } from '@kestrel/agent-contract/shared/menu';
+import type { Project } from '@kestrel/agent-contract/model';
 import { projectCardLines } from '@kestrel/server/project-card';
 import { runMenuAction } from '../commands.ts';
 import { hoverCard } from '../hoverCardState.ts';
 import { opener } from '../route.ts';
 import { openProjectPage } from '../projectNav.ts';
 import { useApp } from '../store.ts';
-import { scopeKey } from '@kestrel/server/scope';
+import { scopeKey } from '@kestrel/agent-contract/shared/scope';
 import { CardOpenIn } from './CardOpenIn.tsx';
 import { notHere } from '../awayProjects.ts';
 import { PathDetail } from './PathDetail.tsx';

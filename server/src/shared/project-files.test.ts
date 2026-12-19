@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { fileNameProblem, fileSizeProblem, filesText, filesUsage, PROJECT_FILE_MAX, PROJECT_FILES_LISTED, PROJECT_FILES_MAX, uniqueFileName } from './project-files.ts';
+import { fileNameProblem, fileSizeProblem, filesText, filesUsage, PROJECT_FILE_MAX, PROJECT_FILES_LISTED, PROJECT_FILES_MAX, uniqueFileName } from '@kestrel/agent-contract/shared/project-files';
 
 describe('project file names', () => {
   test('a plain file name is fine', () => {

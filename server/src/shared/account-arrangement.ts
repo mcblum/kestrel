@@ -21,16 +21,16 @@
 // repository no dismissal. A group of a project kept off is cleared on the account (its id alone travels, as cleared),
 // and never changed here by what the account says. Text with a key shape in it (a title, a group's name, a tag) is not
 // sent; it stays as this computer has it.
-import type { Group } from '../model.ts';
+import type { Group } from '@kestrel/agent-contract/model';
 import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from './account-archive.ts';
-import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from './account-projects.ts';
-import { BEFORE_THE_ACCOUNT, type FieldValue, type Fields, type SetAt, type Stamped } from './arrangement.ts';
+import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
+import { BEFORE_THE_ACCOUNT, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
 import { sanitizeColours, type ColourSettings } from './colours.ts';
-import type { PinRef } from './pins.ts';
-import { holdsKey } from './project-material-record.ts';
-import type { SessionOrder } from './session-order.ts';
-import { MENU_ITEMS, type MenuHidden, type MenuItem } from './sidebar.ts';
-import { parseTag, tagKey } from './tags.ts';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import type { SessionOrder } from '@kestrel/agent-contract/shared/session-order';
+import { MENU_ITEMS, type MenuHidden, type MenuItem } from '@kestrel/agent-contract/shared/sidebar';
+import { parseTag, tagKey } from '@kestrel/session-tags';
 
 /** The project id a session with none is kept off under (connect/link/held.ts's `NO_PROJECT`). */
 const NO_PROJECT = 'none';
@@ -301,7 +301,7 @@ const strings = (v: FieldValue | undefined): string[] | null => (Array.isArray(v
 const canonical = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : x));
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-/** Tags as the account has them, each a tag (shared/tags.ts), once in any case. */
+/** Tags as the account has them, each a tag (@kestrel/session-tags), once in any case. */
 export function tagsOf(v: FieldValue | undefined): string[] | null {
   if (v === null) return [];
   const list = strings(v);

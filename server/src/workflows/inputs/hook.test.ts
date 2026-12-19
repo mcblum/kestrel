@@ -4,7 +4,7 @@
 // run; two addresses of one factory each go their own way, and removing one leaves the other; the service's limit on
 // addresses is read from its config; an address pinned to a project kept off Kestrel Connect is refused, with the reason.
 // The payloads are made up: no sender is named.
-import { pinnedProject } from '../../shared/factory-inputs.ts';
+import { pinnedProject } from '@kestrel/agent-contract/shared/factory-inputs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentsBook } from '../../agent-book/book.ts';
@@ -16,9 +16,9 @@ import { FactoriesBook } from '../../factories/book.ts';
 import { factoriesRoute } from '../../factories/routes.ts';
 import { FactoriesService } from '../../factories/service.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { JOB_STAGGER_MS } from '../../shared/job-step.ts';
-import { OUTSIDE_GATE_NAME } from '../../shared/workflow-input.ts';
+import { OUTSIDE_GATE_NAME } from '@kestrel/agent-contract/shared/workflow-input';
 import { Arrivals } from '../arrivals.ts';
 import { WorkflowsBook } from '../book.ts';
 import { WorkflowRunner } from '../runner.ts';

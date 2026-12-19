@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import type { Session } from '../model.ts';
+import type { Session } from '@kestrel/agent-contract/model';
 import type { SessionMoments } from '../shared/bearings.ts';
 import { MomentsStore, readFurther } from './moments-store.ts';
 

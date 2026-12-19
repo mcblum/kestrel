@@ -1,12 +1,12 @@
 // The session record and the checks `Workspace` writes go through: new rows, inherited tags, tree limits.
-import type { ReviewMark } from './shared/review-requests.ts';
+import type { ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
 import { randomUUID } from 'node:crypto';
 import { limitMessage, type DelegationLimits } from './limits.ts';
-import { Refused } from './refused.ts';
-import { depthOf, rootOf, subtreeIds } from './tree.ts';
-import type { Agent, ImportedFrom, Link, Project, Session, SessionState } from './model.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { depthOf, rootOf, subtreeIds } from '@kestrel/agent-contract/tree';
+import type { Agent, ImportedFrom, Link, Project, Session, SessionState } from '@kestrel/agent-contract/model';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
-import type { AsideOf } from './shared/asides.ts';
+import type { AsideOf } from '@kestrel/agent-contract/shared/asides';
 
 export interface NewSession {
   jobRun?: Session['jobRun'];
@@ -32,7 +32,7 @@ export interface NewSession {
   /** A guest: the session whose worktree it works in (Session.hostId). */
   hostId?: string;
   /** Started from Set up this computer's Ask the agent (Session.purpose). */
-  purpose?: 'setup' | 'teach' | 'foreman' | 'drafting';
+  purpose?: Session['purpose'];
   /** The agent it teaches (Session.teaches). */
   teaches?: string;
   /** The factory whose foreman it is (Session.foremanOf). */

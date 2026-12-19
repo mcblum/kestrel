@@ -6,7 +6,7 @@
 // is the clock. The desk's push sender does not pass it: the service's own notice reaches the phones.
 import type { FactoryComputer, MissedArrival } from '../../shared/factory-computers.ts';
 import { MISSED_KEPT, nobodyTookWhy, type ArrivalVerdict } from '../../shared/factory-computers.ts';
-import type { ArrivalRecord } from '../../shared/arrivals.ts';
+import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
 import type { WatchedArrival } from './intake.ts';
 
 export interface MissedDeps {

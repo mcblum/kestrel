@@ -1,4 +1,4 @@
-import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from './shared/answers.ts';
+import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from '@kestrel/agent-contract/shared/answers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { request } from 'node:http';
@@ -11,9 +11,9 @@ import { ReviewRequestStore } from './review-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
 import { RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { turnFactoriesOn } from './test-factories.ts';
-import { FACTORIES_OFF } from './shared/factories-switch.ts';
+import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
 import { BODY_TOO_LARGE, createKestrelServer, type KestrelServer } from './http.ts';
-import { FORM_ANSWER_BODY_BYTES } from './shared/workflow-fields.ts';
+import { FORM_ANSWER_BODY_BYTES } from '@kestrel/agent-contract/shared/workflow-fields';
 import { memoryPersistence } from './persistence/memory.ts';
 import { Workspace } from './workspace.ts';
 import { Terminals } from './terminals.ts';

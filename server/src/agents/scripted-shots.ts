@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import type { AgentEvent } from './types.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
 
 const STEP_MS = 1200;
 const MAX_SHOTS = 60;

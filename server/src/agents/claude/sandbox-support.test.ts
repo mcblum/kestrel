@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isUnconfinedCommand, shellSandbox, unconfinedNote, unconfinedReason } from './sandbox.ts';
-import { NO_SANDBOX_ON_WINDOWS, noSandboxOnLinux, sandboxSupport } from './sandbox-support.ts';
+import { isUnconfinedCommand, shellSandbox, unconfinedNote, unconfinedReason } from '@kestrel/provider-claude/adapter/sandbox';
+import { NO_SANDBOX_ON_WINDOWS, noSandboxOnLinux, sandboxSupport } from '@kestrel/provider-claude/adapter/sandbox-support';
 
 const all = () => true;
 const none = () => false;

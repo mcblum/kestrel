@@ -3,10 +3,10 @@
 // not working, has been quiet for the quiet minutes, and may have messages past its mark (its activity is later than
 // what its reading covered). After a restart, a sleep or nothing stored at all, the same comparison finds the same
 // work. Pure.
-import type { Link, Session } from '../model.ts';
-import { isChildLink } from '../tree.ts';
-import { activityAt } from '../shared/session-order.ts';
-import { projectOfSession } from '../shared/project-groups.ts';
+import type { Link, Session } from '@kestrel/agent-contract/model';
+import { isChildLink } from '@kestrel/agent-contract/tree';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import type { MomentMark } from '../shared/bearings.ts';
 
 /** Stands for "no project" in the kept-off list (as connect/link/held.ts names it). */

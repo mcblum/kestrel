@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { workflowIssue, FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '../shared/pr-workflow.ts';
+import { workflowIssue, FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
 import type { Review } from '../shared/worktree-guests.ts';
-import type { PullRequest } from '../shared/details.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { PRWorkflow } from './workflow.ts';
 import { CompletionPrefsStore } from '../completion-prefs/prefs.ts';
 import { completionPrefsRoute } from '../completion-prefs/api.ts';

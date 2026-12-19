@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
-import { stripJsonc } from './agents/opencode/user-config.ts';
-import { configurationsIn, discoverMcpServers, type DiscoveredServer } from './shared/setup.ts';
+import { stripJsonc } from '@kestrel/provider-opencode/adapter/user-config';
+import { configurationsIn, discoverMcpServers, type DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
 
 function read<T>(path: string, parse: (text: string) => T): T | null {
   try {

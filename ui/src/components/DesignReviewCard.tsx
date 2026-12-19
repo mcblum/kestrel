@@ -2,7 +2,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDockedCardRoom } from '../dockedCardRoom.ts';
 import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon, Pencil, Plus } from 'lucide-react';
-import { previewWithTheme, variantShown } from '@kestrel/server/design-review';
+import { previewWithTheme, variantShown } from '@kestrel/agent-contract/shared/design-review';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { commentCount, commentScope, commentSummary, composeReturnNote, readComments, readEditor, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type ReviewDecisions, type ReviewScreen } from './DesignReviewFull.tsx';

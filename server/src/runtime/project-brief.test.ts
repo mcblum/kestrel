@@ -2,19 +2,19 @@
 // through the one standing instruction every provider gets, read from the project's own record.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { kestrelMcpServer } from '../agents/claude/tools.ts';
+import { kestrelMcpServer } from '@kestrel/provider-claude/adapter/tools';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Workspace } from '../workspace.ts';
-import type { Project, SessionSettings } from '../model.ts';
-import type { StartOptions } from '../agents/types.ts';
-import { codexInstruction } from '../agents/codex/config.ts';
-import { opencodeInstruction } from '../agents/opencode/config.ts';
-import { PROJECT_INSTRUCTIONS_MAX } from '../shared/project-instructions.ts';
-import { PROJECT_FILE_NAME_MAX, PROJECT_FILES_LISTED, PROJECT_FILES_READ_ONLY } from '../shared/project-files.ts';
+import type { Project, SessionSettings } from '@kestrel/agent-contract/model';
+import type { StartOptions } from '@kestrel/agent-contract';
+import { codexInstruction } from '@kestrel/provider-codex/adapter/config';
+import { opencodeInstruction } from '@kestrel/provider-opencode/adapter/config';
+import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
+import { PROJECT_FILE_NAME_MAX, PROJECT_FILES_LISTED, PROJECT_FILES_READ_ONLY } from '@kestrel/agent-contract/shared/project-files';
 import { ProjectFileStore } from '../project-material/files.ts';
 import { agentStartOptions } from './start-options.ts';
 import { projectFilesRefusal } from './agent-options.ts';

@@ -6,8 +6,8 @@
 // its kind's "not now".
 import { memo, useMemo, useState } from 'react';
 import { parseDiff } from 'react-diff-view';
-import { isCancelButton, type Suggestion } from '@kestrel/server/suggestions';
-import { LESSON_FROM_LABEL, type AgentLesson, type AgentRunner } from '@kestrel/server/account-agents';
+import { isCancelButton, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { LESSON_FROM_LABEL, type AgentLesson, type AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
 import { ANSWER_BUTTON, asQuestionPayload, choiceButton, START_PROPOSED_BUTTON } from '@kestrel/server/foreman';
 import { useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';

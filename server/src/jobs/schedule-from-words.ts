@@ -1,5 +1,5 @@
 import type { TitleProvider } from '../agents/title-providers.ts';
-import { localMinute, scheduleProblem, type JobSchedule } from '../shared/job-schedule.ts';
+import { localMinute, scheduleProblem, type JobSchedule } from '@kestrel/agent-contract/shared/job-schedule';
 
 const refusal = 'I could not turn that into a schedule. Try “every other Tuesday at 2am”.';
 const unavailable = 'A signed-in agent could not convert the schedule. Use Set by hand.';

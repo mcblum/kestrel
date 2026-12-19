@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { NODE_GROUP_COMMAND_NAMES, TOP_COMMAND_NAMES } from '../shared/node-commands.ts';
+import { NODE_GROUP_COMMAND_NAMES, TOP_COMMAND_NAMES } from '@kestrel/agent-contract/shared/node-commands';
 import { commandHelpText, nodeUsageText, overviewText, usageText } from './help.ts';
 
 /** The command words of a listing: its lines that start with two spaces and a word. */

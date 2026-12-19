@@ -1,5 +1,5 @@
-import { DESIGN_HOMES_MAX } from '../shared/design-review.ts';
-import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open-cards.ts';
+import { DESIGN_HOMES_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '@kestrel/agent-contract/shared/open-cards';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
 // stopped before its agent started (`restartUnstarted`), and one that predates this server run
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
@@ -7,32 +7,32 @@ import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open
 // runtime.ts as it was (0.0.18).
 import { startupStats } from './startup-stats.ts';
 import { agentListener, watchTurn } from './turn-watch.ts';
-import { sessionSource } from '../shared/imported-sessions.ts';
+import { sessionSource } from '@kestrel/agent-host/shared/imported-sessions';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
-import { partKind, kindWrites, sanitizeRoleRun, type RoleRun } from '../shared/roles.ts';
-import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '../shared/user-said.ts';
+import { partKind, kindWrites, sanitizeRoleRun, type RoleRun } from '@kestrel/agent-contract/shared/roles';
+import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '@kestrel/agent-contract/shared/user-said';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { failureKind, type AgentAdapter, type AgentHandle } from '../agents/types.ts';
+import { failureKind, type AgentAdapter, type AgentHandle } from '@kestrel/agent-contract';
 import type { DraftRefs } from '../attachments/store.ts';
 import type { TranscriptAction } from '../transcript.ts';
 import type { ChildOrigin } from '../delegation.ts';
 import { baseOf, type WorktreeStart } from '../git.ts';
 import { REVIEW_BRANCH_PREFIX } from '../review-requests/start.ts';
-import type { ReviewMark } from '../shared/review-requests.ts';
-import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '../shared/session-id.ts';
-import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session, type SessionSettings } from '../model.ts';
-import { attachmentsLabel } from '../shared/attachments.ts';
-import { readUsage } from '../shared/details.ts';
-import { startBranchProblem } from '../shared/git-defaults.ts';
+import type { ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
+import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '@kestrel/agent-contract/shared/session-id';
+import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session, type SessionSettings } from '@kestrel/agent-contract/model';
+import { attachmentsLabel } from '@kestrel/agent-contract/shared/attachments';
+import { readUsage } from '@kestrel/agent-contract/shared/details';
+import { startBranchProblem } from '@kestrel/git-defaults';
 import { effectiveBase, type BaseChoice } from '../shared/start-base.ts';
-import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '../shared/permissions.ts';
-import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '../shared/queue.ts';
+import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '@kestrel/agent-contract/shared/queue';
 import { titleFrom } from '../title.ts';
 import { Refused } from '../workspace.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
-import { folderOf } from '../shared/project-folders.ts';
+import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
 import { chosenFolder } from './projects.ts';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { runSetup, SetupFailed } from './project-scripts.ts';
@@ -42,7 +42,7 @@ import { Abandoned, prepareWorkdir, type CloneStart, type Launch } from './workd
 
 export interface StartRequest {
   /** Prepare the lead's workspace and leave the agent dormant. */
-  prepareOnly?: boolean;
+  prepareOnly?: boolean | 'scheduled';
   jobRun?: Session['jobRun'];
   dispatchedTimeoutMinutes?: number;
   /**
@@ -165,7 +165,7 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   const title = req.title ?? titleFrom(prompt || attachmentsLabel(given)); // files alone: titled by their names
   if (req.purpose && project) throw new Refused(req.purpose === 'drafting' ? 'A session drafting a factory starts with no project.' : 'A session from Set up this computer starts with no project.');
   if (req.clone && (project || req.purpose)) throw new Refused('A session whose project is cloned first starts with no project named.');
-  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: req.prepareOnly ? 'done' : 'running', note: req.prepareOnly ? 'Preparing workflow workspace…' : req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.purpose ? { purpose: req.purpose } : req.teaches ? { purpose: 'teach' as const, teaches: req.teaches } : req.foremanOf ? { purpose: 'foreman' as const, foremanOf: req.foremanOf } : {}), ...(req.jobRun ? { jobRun: req.jobRun } : {}), ...(req.ranBy ? { ranBy: req.ranBy } : {}) });
+  const session = await host.workspace.addSession({ id, title, agent: req.agent, startedIn: project?.id ?? null, startedFolderId: source?.id ?? null, groupId: req.groupId ?? null, state: req.prepareOnly ? 'done' : 'running', note: req.prepareOnly ? 'Preparing workflow workspace…' : req.clone?.note ?? 'Starting…', ...(req.review ? { review: req.review } : {}), ...(req.prepareOnly === 'scheduled' ? { purpose: 'scheduled-workspace' as const } : req.purpose ? { purpose: req.purpose } : req.teaches ? { purpose: 'teach' as const, teaches: req.teaches } : req.foremanOf ? { purpose: 'foreman' as const, foremanOf: req.foremanOf } : {}), ...(req.jobRun ? { jobRun: req.jobRun } : {}), ...(req.ranBy ? { ranBy: req.ranBy } : {}) });
   const settings: SessionSettings = { ...(req.dispatchedTimeoutMinutes ? { dispatchedTimeoutMinutes: req.dispatchedTimeoutMinutes } : {}), model: req.model ?? '', permission: req.foremanOf || isReadOnlyPurpose(req.purpose) ? 'readonly' : req.jobRun ? (req.permission === 'readonly' ? 'readonly' : 'auto') : req.teaches && req.permission === 'bypass' ? 'auto' : req.permission ?? DEFAULT_PERMISSION, ...(req.effort ? { effort: req.effort } : {}), ...(req.fast !== undefined ? { fast: req.fast } : {}) };
   const rec = newRecord({ settings, modelChosen: req.modelChosen === true, userSaid, ...(req.roleRun ? { roleRun: req.roleRun } : {}) }, null);
   host.records.set(id, rec);
@@ -370,7 +370,7 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('../shared/turn-reports.ts').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `start`: where its worktree begins when that is not the project's HEAD (a part in a worktree of its own: shared/own-worktree.ts).
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inCompletedSessions, stillArchiving, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
-import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/server/model';
+import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/model';
 
 const session = (id: string) => ({ id, title: id }) as SessionView;
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: children.length ? null : 'delegate', movedFrom: null, children });

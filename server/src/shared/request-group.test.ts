@@ -1,8 +1,8 @@
 // The request pill's data: which actions a request offers, when requests group, their order, the
 // group label and the strip's segments.
 import { describe, expect, it } from 'vitest';
-import type { PullRequest } from './details.ts';
-import { hostTerms } from './host-terms.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { checksAction, failedChecksMenu, groupDescription, groupLabel, groupOrder, requestActions, showsGroup, stripSegments } from './request-group.ts';
 
 const base: PullRequest = { number: 1, title: 'Base', state: 'open', checks: 'none', review: 'none', url: 'https://example.test/1' };

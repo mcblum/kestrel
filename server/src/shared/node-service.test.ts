@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { enableLingerCommand, lingeringOf, NODE_UNIT_NAME, nodeInstallPaths, serviceStateOf, serviceUnitText, UNIT_LAUNCHER, UNIT_STOP_TIMEOUT_S } from './node-service.ts';
-import { SHUTDOWN_DEADLINE_MS } from './shutdown.ts';
+import { enableLingerCommand, lingeringOf, NODE_UNIT_NAME, nodeInstallPaths, serviceStateOf, serviceUnitText, UNIT_LAUNCHER, UNIT_STOP_TIMEOUT_S } from '@kestrel/agent-contract/shared/node-service';
+import { SHUTDOWN_DEADLINE_MS } from '@kestrel/agent-contract/shared/shutdown';
 
 const directive = (text: string, key: string): string[] =>
   text

@@ -2,7 +2,7 @@
 // that you have not read, what is working, what is ready to review, and what finished recently
 // (shared/overview.ts decides the section of each session). Counts live on the headings. A
 // section's table shows a Status column only when its rows can differ (`showsStatus`).
-import { sizeText } from '@kestrel/server/stale-worktrees';
+import { sizeText } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { Archive, ArrowRight } from 'lucide-react';
 import { useWorktrees } from '../components/worktrees.ts';
 import { opener, openView } from '../route.ts';
@@ -10,13 +10,13 @@ import { useApp } from '../store.ts';
 import { openCreateProject } from '../projectNav.ts';
 import { SessionCanvas } from './SessionCanvas.tsx';
 import { type ReactNode, useMemo, useState } from 'react';
-import type { SessionView, WorkspaceState } from '@kestrel/server/model';
-import { FILTER_LABEL, emptyState, inView, overviewLine } from '@kestrel/server/status';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import { FILTER_LABEL, emptyState, inView, overviewLine } from '@kestrel/agent-contract/shared/status';
 import { overviewSections, showsStatus } from '@kestrel/server/overview';
-import { attentionBySession } from '@kestrel/server/request-attention';
+import { attentionBySession } from '@kestrel/agent-contract/shared/request-attention';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { runMenuAction } from '../commands.ts';
-import { item } from '@kestrel/server/menu';
+import { item } from '@kestrel/agent-contract/shared/menu';
 import { AttentionRow } from './AttentionRow.tsx';
 import { ActivityGarden } from './ActivityGarden.tsx';
 import { PageHeader, PageHeaderTab } from './PageHeader.tsx';

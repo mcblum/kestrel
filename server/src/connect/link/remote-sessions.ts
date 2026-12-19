@@ -7,12 +7,12 @@
 // - A push is believed only for a session this computer watches on the computer that sent it.
 // - What is watched is asked again whenever a channel to that computer opens, so a renewed link or a
 //   restarted computer carries on without a timer.
-import type { LivePatch } from '../../model.ts';
-import type { PullRequestLookup } from '../../shared/details.ts';
-import type { Sourced } from '../../shared/sourced.ts';
-import type { ConnectOp } from '../../shared/connect-ops.ts';
-import type { PageAsk } from '../../shared/transcript-page.ts';
-import { asRemotePage, asRemotePatch, type RemotePage } from '../../shared/machines.ts';
+import type { LivePatch } from '@kestrel/agent-contract/model';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import type { PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
+import { asRemotePage, asRemotePatch, type RemotePage } from '@kestrel/agent-contract/shared/machines';
 import { CALL_TIMEOUT_MS, CallFailed, CallNotSent, CallTimedOut, DeskCaller, type CallerDeps } from './caller.ts';
 
 /** What another computer said to `session.read`: a page, its refusal, or that it could not be reached. */

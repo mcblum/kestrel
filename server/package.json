@@ -94,7 +94,6 @@
     "./sidebar-fold": "./src/shared/sidebar-fold.ts",
     "./unread": "./src/shared/unread.ts",
     "./search": "./src/shared/search.ts",
-    "./tags": "./src/shared/tags.ts",
     "./tag-match": "./src/shared/tag-match.ts",
     "./workstreams": "./src/shared/workstreams.ts",
     "./completed-workstreams": "./src/shared/completed-workstreams.ts",
@@ -109,7 +108,6 @@
     "./project-scripts": "./src/shared/project-scripts.ts",
     "./project-env": "./src/shared/project-env.ts",
     "./saved-actions": "./src/shared/saved-actions.ts",
-    "./git-defaults": "./src/shared/git-defaults.ts",
     "./session-presets": "./src/shared/session-presets.ts",
     "./notifications": "./src/shared/notifications.ts",
     "./keep-awake": "./src/shared/keep-awake.ts",
@@ -274,6 +272,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@kestrel/git-defaults": "workspace:*",
+    "@kestrel/provider-opencode": "workspace:*",
+    "@kestrel/session-tags": "workspace:*",
     "@anthropic-ai/claude-agent-sdk": "0.3.322",
     "@anthropic-ai/sdk": "1.8.0",
     "@dagrejs/dagre": "1.1.5",
@@ -294,7 +295,11 @@
     "wrap-ansi": "9.0.2",
     "ws": "^8.18.0",
     "yauzl": "3.2.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@kestrel/agent-contract": "workspace:*",
+    "@kestrel/agent-host": "workspace:*",
+    "@kestrel/provider-claude": "workspace:*",
+    "@kestrel/provider-codex": "workspace:*"
   },
   "devDependencies": {
     "@types/mdast": "4.0.4",

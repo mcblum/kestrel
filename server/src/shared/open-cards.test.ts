@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import type { Suggestion } from './suggestions.ts';
-import { mirroredCards, openCardsOf, recoverFindingRelays, sameOpenCards } from './open-cards.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { mirroredCards, openCardsOf, recoverFindingRelays, sameOpenCards } from '@kestrel/agent-contract/shared/open-cards';
 
 const suggestion = (id: string, sessionId: string, extra: Partial<Suggestion> = {}): Suggestion => ({
   id, sessionId, kind: 'tag', title: 'Tag it', payload: {}, buttons: [], state: 'open', createdAt: 1, ...extra,

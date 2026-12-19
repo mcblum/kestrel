@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import {
   baseOnlyThereRefusal,
   baseRefusal,
@@ -20,7 +20,7 @@ import {
   plainFolderRefusal,
   projectFolderWord,
   unmappedRefusal,
-} from './project-clone.ts';
+} from '@kestrel/agent-contract/shared/project-clone';
 
 type Elsewhere = NonNullable<Project['elsewhere']>;
 const away = (id: string, name: string, elsewhere: Partial<Elsewhere> = {}): Project => ({

@@ -5,9 +5,9 @@
 // first. Jira's connection sits under its row. How each source stands is a route answer held once in
 // the store (`useResource`); which are on is in the pushed tickets view.
 import { useId } from 'react';
-import { ready, type Sourced } from '@kestrel/server/sourced';
-import { NO_TICKET_SETTINGS, TICKET_SOURCE_LABEL, ticketSourceOn, ticketsOn, withTicketSource, type TicketSettings, type TicketSourceStatus } from '@kestrel/server/tickets';
-import { REVIEW_PLACE_LABEL, REVIEW_PLACES, type ReviewPlace } from '@kestrel/server/review-settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { NO_TICKET_SETTINGS, TICKET_SOURCE_LABEL, ticketSourceOn, ticketsOn, withTicketSource, type TicketSettings, type TicketSourceStatus } from '@kestrel/agent-contract/shared/tickets';
+import { REVIEW_PLACE_LABEL, REVIEW_PLACES, type ReviewPlace } from '@kestrel/agent-contract/shared/review-settings';
 import { useResource } from '../data/resources.ts';
 import { actions, OLDER_SERVER, RESTART_REASON, useApp } from '../store.ts';
 import { JiraControls } from './JiraSetting.tsx';

@@ -1,7 +1,7 @@
-import { followupDescription, parseFollowupItems } from '../shared/followups.ts';
-import type { Followup, Session } from '../model.ts';
-import { turnSpans } from '../shared/turns.ts';
-import { Refused } from '../refused.ts';
+import { followupDescription, parseFollowupItems } from '@kestrel/agent-host/shared/followups';
+import type { Followup, Session } from '@kestrel/agent-contract/model';
+import { turnSpans } from '@kestrel/agent-contract/shared/turns';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SuggestionKind } from './registry.ts';
 
 export function followupKind(save: (session: Session, turn: string, checklist: Followup) => Promise<void>): SuggestionKind {

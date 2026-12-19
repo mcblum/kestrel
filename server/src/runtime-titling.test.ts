@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { titleProviders, type TitleProvider } from './agents/title-providers.ts';
-import type { AgentAdapter, AgentHandle } from './agents/types.ts';
+import type { AgentAdapter, AgentHandle } from '@kestrel/agent-contract';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { TITLE_WAIT_MS, Titler } from './runtime/titling.ts';

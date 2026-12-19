@@ -2,7 +2,7 @@
 // that holds it can still show its row below the collapsed row (and the collapsed group row it is
 // in). Pure, shared with the UI. Built on `sidebarHomes` (pinned-homes.ts), which decides where
 // everything is drawn; this only reads that answer for one session.
-import type { Group, TreeNode } from '../model.ts';
+import type { Group, TreeNode } from '@kestrel/agent-contract/model';
 import type { HomeSession, SidebarHomes } from './pinned-homes.ts';
 
 export type ActiveHome =

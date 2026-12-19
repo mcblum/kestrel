@@ -13,10 +13,10 @@
 // the card: whatever is answered, the run is told (`stepAnswered`), and Deny is its fail way. A ticket created is said with
 // its key on the card (`created`), which the run records.
 import { alreadyAtOrPast, answerSourceOf, isTicketChange, MAX_TICKET_COMMENT, standingAnswer, TICKET_CHANGE_LABEL, type TicketChange, type TicketMoveTo } from '../shared/ticket-changes.ts';
-import { CREATE_SOURCES, STEP_CARD_GONE, STEP_CARD_PAUSED, TICKET_TITLE_MAX } from '../shared/workflow-steps.ts';
-import { Refused } from '../refused.ts';
+import { CREATE_SOURCES, STEP_CARD_GONE, STEP_CARD_PAUSED, TICKET_TITLE_MAX } from '@kestrel/agent-contract/shared/workflow-steps';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { NewTicket } from '../tickets/source.ts';
-import type { Ticket } from '../shared/tickets.ts';
+import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
 import type { TicketMoved } from '../tickets/move.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 

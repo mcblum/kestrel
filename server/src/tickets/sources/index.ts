@@ -7,7 +7,7 @@ import { isGithubHost } from '../../pull-requests/choose.ts';
 import type { GlabSignInCheck } from '../../pull-requests/glab.ts';
 import type { AccountLogin } from '../../git-settings/github-login.ts';
 import { hostsOf, projectRemote, type ProjectsSource } from '../../review-requests/sync.ts';
-import type { TicketSourceStatus } from '../../shared/tickets.ts';
+import type { TicketSourceStatus } from '@kestrel/agent-contract/shared/tickets';
 import type { TicketSource } from '../source.ts';
 import { fakeTicketSource, sampleTicketCount } from './fake.ts';
 import { githubTicketSource } from './github.ts';

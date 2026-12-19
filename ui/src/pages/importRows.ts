@@ -1,11 +1,11 @@
-import type { ClaudeChatListed, ClaudeProjectListed } from '@kestrel/server/claude-ai-export';
-import { CLAUDE_AI_ORIGIN } from '@kestrel/server/claude-ai-export';
+import type { ClaudeChatListed, ClaudeProjectListed } from '@kestrel/agent-contract/shared/claude-ai-export';
+import { CLAUDE_AI_ORIGIN } from '@kestrel/agent-contract/shared/claude-ai-export';
 import type { FoundSession } from '@kestrel/server/import-runs';
 import { notContinued } from '@kestrel/server/imported-sessions';
 import { IMPORT_NO_PROJECT } from '@kestrel/server/routes';
-import type { Agent, ImportedFrom, SessionView } from '@kestrel/server/model';
+import type { Agent, ImportedFrom, SessionView } from '@kestrel/agent-contract/model';
 import { matchesText, type ReviewWithin } from '@kestrel/server/review-filter';
-import { activityAt } from '@kestrel/server/session-order';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import type { ImportSelection } from '../importPlan.ts';
 
 export type ImportListRow = {

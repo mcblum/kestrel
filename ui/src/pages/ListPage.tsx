@@ -6,9 +6,9 @@ import { localOpener, openView, showLocal } from '../route.ts';
 // search are as they were left (ProjectTabs.tsx keeps each tab's scroll).
 import { useMemo, useState } from 'react';
 import { Folder } from 'lucide-react';
-import type { WorkspaceState } from '@kestrel/server/model';
-import { item } from '@kestrel/server/menu';
-import { DEFAULT_SORT, NO_FILTERS, applyFilters, countByFilter, emptyState, hasFilters, inView, sortSessions, type Filters, type Sort, type SortKey } from '@kestrel/server/status';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
+import { item } from '@kestrel/agent-contract/shared/menu';
+import { DEFAULT_SORT, NO_FILTERS, applyFilters, countByFilter, emptyState, hasFilters, inView, sortSessions, type Filters, type Sort, type SortKey } from '@kestrel/agent-contract/shared/status';
 import { runMenuAction } from '../commands.ts';
 import { AGENT_LABEL, projectName } from '../labels.ts';
 import type { View } from '../route.ts';

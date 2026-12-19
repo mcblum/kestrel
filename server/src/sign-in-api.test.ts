@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSignIn, SignInProgress } from './agents/sign-in.ts';
+import type { AgentSignIn, SignInProgress } from '@kestrel/agent-contract/agents/sign-in';
 import { Refused } from './workspace.ts';
 import { signInRoute } from './sign-in-api.ts';
 

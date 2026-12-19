@@ -1,9 +1,9 @@
 // The sidebar row's right-hand slot: dot, or the changed-files and request icons with their tones and
 // labels, or nothing; and the Archive button offered on hover.
 import { describe, expect, it } from 'vitest';
-import type { ChangeCounts, PullRequest, PullRequestLookup } from './details.ts';
+import type { ChangeCounts, PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import { archiveLabel, asksForChanges, asksForRequest, changesIcon, offersArchive, rowSlot } from './row-slot.ts';
-import { LOADING, ready, unavailable } from './sourced.ts';
+import { LOADING, ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
 
 const open: PullRequest = { number: 12, title: 'Fix', state: 'open', checks: 'running', review: 'none', url: 'https://example.test/12' };
 const lookup = (host: PullRequestLookup['host'], ...pullRequests: PullRequest[]) => ready<PullRequestLookup>({ host, pullRequests });

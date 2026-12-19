@@ -9,12 +9,12 @@
 // Root runs them without sudo; with no sudo they are shown for an administrator and checked again on Enter. Then each
 // of the account, agents and git is the command it names, run in this terminal and drawn under its section. Every
 // step can be skipped; with no terminal nothing is asked or run, and what is left is listed with each command.
-import { nodeCommandLine, type JoinStep, type NodeJoinEvent } from '../shared/node-commands.ts';
+import { nodeCommandLine, type JoinStep, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
 import { adminCommandHere, adminPlanOf, LIBRARIES_NOT_CHECKED, NO_SUDO, SETUP_SECTIONS, setupActionText, setupStepsOf, type AdminPlan, type AdminRunner, type AdminStepId, type SandboxHere, type SetupCommand, type SetupStep, type SetupStepId } from '../shared/node-configure.ts';
-import type { NodeStatus } from '../shared/node-status.ts';
+import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
 import { STOPPED_EXIT } from './join-client.ts';
 import { confirm, type AskHint, type TrustDetail } from './worker-onboarding/ask.ts';
-import { NODE_UNIT_NAME } from '../shared/node-service.ts';
+import { NODE_UNIT_NAME } from '@kestrel/agent-contract/shared/node-service';
 
 /** What the restart runs (service.ts), as shown before the yes. */
 const RESTART_COMMAND = `systemctl --user restart ${NODE_UNIT_NAME}`;

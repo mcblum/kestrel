@@ -3,8 +3,8 @@
 // knows the database. A source lists and reads tickets, and moves one to another status when the user
 // picks it (section 8), adds a comment the user allowed (the `ticket` suggestion), and creates a ticket the user
 // allowed a workflow's create-ticket step to make (Factories design, section 15, "Pre-made steps").
-import type { Ticket, TicketDetail, TicketMove } from '../shared/tickets.ts';
-import type { Sourced } from '../shared/sourced.ts';
+import type { Ticket, TicketDetail, TicketMove } from '@kestrel/agent-contract/shared/tickets';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 export interface TicketSource {
   /** `gitlab`, `jira`, `fake`: the first part of every key it gives. */

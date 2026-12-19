@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import type { KestrelToolHost, ToolResult } from './agents/types.ts';
+import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { OutsideFolder, resolveInside } from './files.ts';
 import type { InputOutcome, InputRequest } from './sim-input.ts';
 import type { SettleOutcome } from './sim-settle.ts';

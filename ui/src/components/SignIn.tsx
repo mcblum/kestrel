@@ -4,7 +4,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 // signed in (a failed turn, Settings → Connections, first-launch setup); they all share one sign-in.
 import { useState } from 'react';
 import { ExternalLink, LogIn } from 'lucide-react';
-import type { Agent } from '@kestrel/server/model';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { useResource } from '../data/resources.ts';
 import { AGENT_LABEL } from '../labels.ts';
 import { signInActions, useSignIn } from '../signIn.ts';

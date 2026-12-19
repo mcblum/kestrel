@@ -4,7 +4,7 @@ import { hostname } from 'node:os';
 import { bundledClaudeVersion, inspectCli } from './agents/cli-install.ts';
 import { Runner } from './background/runner.ts';
 import { quitCheckNow } from './quit-check-now.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SessionRuntime } from './runtime.ts';
 import type { CompatibilityFeed, CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
 import { runsHere } from './shared/quit-check.ts';

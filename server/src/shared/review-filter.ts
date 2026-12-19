@@ -1,8 +1,8 @@
 // The Code reviews page's filters: who asked, which project, how recently it was opened, what other
 // reviewers said (Approved, `othersSaid`), and a
 // forgiving text search over what a row shows; and the order its rows are listed in. Pure and browser-safe; `now` is passed in.
-import { othersSaid, type OthersSaid } from './others-said.ts';
-import { askedBy, repositoryName, requestNumberLabel, type ReviewRequest } from './review-requests.ts';
+import { othersSaid, type OthersSaid } from '@kestrel/agent-contract/shared/others-said';
+import { askedBy, repositoryName, requestNumberLabel, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 
 /** How recently: opened within the last hour, day, week or month; `any` is no limit. */
 export type ReviewWithin = 'any' | 'hour' | 'day' | 'week' | 'month';

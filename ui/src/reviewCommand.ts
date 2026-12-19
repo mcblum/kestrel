@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@kestrel/server/model';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 
 /**
  * The command a review is running now, from its live conversation: its text, null when none is running (the latest

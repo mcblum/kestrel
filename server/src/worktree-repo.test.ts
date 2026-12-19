@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeRepo } from './test-repo.ts';
-import { gitFolders, worktreeRepo } from './worktree-repo.ts';
+import { gitFolders, worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 
 describe('the folders git writes for a checkout', () => {
   it('is its own .git for a repository', () => {

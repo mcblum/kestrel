@@ -4,10 +4,10 @@
 // no value reaches a log, the workspace, the run state, the list, the request card or the record of what was sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectDispatcher } from '../dispatcher.ts';
-import { NEVER_REMOTE } from '../../shared/connect-ops.ts';
+import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import type { SetupAction } from '../../shared/setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '../../shared/setup-record.ts';
-import { SETUP_ANSWERS, SETUP_SENT_KEY } from '../../shared/setup-values.ts';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { SETUP_ANSWERS, SETUP_SENT_KEY } from '@kestrel/agent-contract/shared/setup-values';
 import { askAgentText } from '../../shared/setup-agent.ts';
 import type { StepContext } from '../../setup-actions/steps.ts';
 import { until } from '../../test-agent.ts';

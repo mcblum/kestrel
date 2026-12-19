@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AS_OF_REFRESH_MS, PLAN_USAGE_KEY, PlanUsageStore } from './plan-usage.ts';
-import { scopedWindow, windowCountsFor, type PlanUsage } from './shared/plan-usage.ts';
+import { scopedWindow, windowCountsFor, type PlanUsage } from '@kestrel/agent-contract/shared/plan-usage';
 import { standingOf } from './shared/smart-routing.ts';
 import { memorySettings } from './suggestions/prefs.ts';
 

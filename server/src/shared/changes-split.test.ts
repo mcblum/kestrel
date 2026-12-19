@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHANGES_DIFF_MIN, CHANGES_LIST_HEIGHT, changesListDefault, changesListHeight, changesListMax, changesListTarget, clampChangesListHeight, dragChangesSplit } from './changes-split.ts';
-import { sanitizeSidebar } from './sidebar.ts';
+import { CHANGES_DIFF_MIN, CHANGES_LIST_HEIGHT, changesListDefault, changesListHeight, changesListMax, changesListTarget, clampChangesListHeight, dragChangesSplit } from '@kestrel/agent-contract/shared/changes-split';
+import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
 
 describe('the Changes pane split', () => {
   it('starts with the usual height, never more than a third of the pane', () => {

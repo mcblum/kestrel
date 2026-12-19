@@ -5,10 +5,10 @@
 // A session takes along everything under it by `delegate` (`subtreeIds`; a handoff or a fork is not under it).
 // The lead of a workstream is drawn as the workstream's row, with every session of the workstream under it, so it
 // takes those along too, and so does the workstream's own menu.
-import type { Link, SessionState, Workstream } from '../model.ts';
-import { isChildLink } from '../tree.ts';
-import { sessionDot, type Seen } from './unread.ts';
-import { leadOf } from './workstreams.ts';
+import type { Link, SessionState, Workstream } from '@kestrel/agent-contract/model';
+import { isChildLink } from '@kestrel/agent-contract/tree';
+import { sessionDot, type Seen } from '@kestrel/agent-contract/shared/unread';
+import { leadOf } from '@kestrel/agent-contract/shared/workstreams';
 
 /** What this needs of a session. */
 type Readable = { id: string; state: SessionState; updatedAt: number; lastActivityAt?: number };

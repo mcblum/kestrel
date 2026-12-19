@@ -2,7 +2,7 @@
 // asks about (shared/start-base.ts). Local git only, no fetch, so the answer comes at once; the
 // fetch happens after the choice, while the session starts (base-refresh.ts).
 import { currentBranch, git } from '../git.ts';
-import { AUTOMATIC, DEFAULT_REMOTE, type GitDefaults } from '../shared/git-defaults.ts';
+import { AUTOMATIC, DEFAULT_REMOTE, type GitDefaults } from '@kestrel/git-defaults';
 
 /** The repository's default branch and the ref to compare with: `origin/HEAD`'s branch, else main or master. Null when there is none. */
 export interface DefaultBranch {
@@ -26,7 +26,7 @@ const ask = (repo: string, args: string[]): Promise<string> => git(repo, args, {
 const exists = async (repo: string, ref: string): Promise<boolean> => (await ask(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])) !== '';
 
 /**
- * The project's base branch: the one chosen for it (shared/git-defaults.ts), else its remote's HEAD,
+ * The project's base branch: the one chosen for it (@kestrel/git-defaults), else its remote's HEAD,
  * else main or master. Null when the chosen one is nowhere, or there is no remote HEAD and no main
  * or master. Never throws.
  */

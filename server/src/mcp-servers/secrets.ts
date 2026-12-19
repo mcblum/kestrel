@@ -4,8 +4,8 @@
 // log or a crash report, never another computer. Read only to show whether a value is set, and when a
 // session starts that gets the server, to put each value into that server's own entry.
 import { existsSync, readFileSync } from 'node:fs';
-import type { ConnectStorage } from '../shared/connect.ts';
-import type { McpSecrets } from '../shared/mcp-servers.ts';
+import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import type { McpSecrets } from '@kestrel/agent-contract/shared/mcp-servers';
 import { openJson, sealJson, writeAtomically } from '../connect/link/vault.ts';
 
 export interface McpSecretStore {

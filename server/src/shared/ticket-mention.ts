@@ -2,7 +2,7 @@
 // listed ticket's key or pastes its link, the session takes it up as Work this ticket would. Matched
 // against the tickets Kestrel holds only; no tracker is asked. One pure function decides, for the
 // server and its tests alike.
-import { ticketOf, type Ticket, type TicketLink } from './tickets.ts';
+import { ticketOf, type Ticket, type TicketLink } from '@kestrel/agent-contract/shared/tickets';
 
 /** What a user's message does to the session's ticket. */
 export type MentionVerdict =

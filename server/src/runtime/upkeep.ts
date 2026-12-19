@@ -2,13 +2,13 @@
 // changed files from git, and writing what it is doing onto its row. Each is a timer per
 // session, so a burst of agent activity becomes one write.
 import { clearTurnWatch } from './turn-watch.ts';
-import type { StoredCommands } from '../shared/commands.ts';
+import type { StoredCommands } from '@kestrel/agent-contract/shared/commands';
 import { nextLandedIn } from '../filing.ts';
 import { currentWorkingTree } from '../working-tree.ts';
 import { MAIN_CHECKOUT, worktreeSharers } from '../shared/working-tree.ts';
 import { baseOf, readChanges } from '../git.ts';
-import type { ChangedFile, LivePatch } from '../model.ts';
-import { reasonOf } from '../shared/sourced.ts';
+import type { ChangedFile, LivePatch } from '@kestrel/agent-contract/model';
+import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
 import type { Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
 

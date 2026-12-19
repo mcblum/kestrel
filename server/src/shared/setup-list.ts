@@ -1,4 +1,4 @@
-import { repositoryKey } from './knowledge.ts';
+import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
 // The set-up list (docs/designs/onboarding.md, sections 3, 7 and 8): what the other machines of the
 // account have that this one lacks, built from their set-up records and this machine's own, read again
 // each time the page opens so every line's check is current. One line per thing, in seven groups, in
@@ -10,13 +10,13 @@ import { repositoryKey } from './knowledge.ts';
 // command to show (`command`), what it needs first (`needs`, from setup-needs.ts) and whether this
 // computer dismissed it (onboarding.md, section 18). The page draws these and decides nothing.
 // Pure and browser-safe.
-import { AGENT_LABEL, type Agent } from '../model.ts';
-import type { Platform } from './platform.ts';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 import { agentRecipeOf, commandText, HOMEBREW, installRecipeOf, NO_HOST, shellOf, type InstallHost, type InstallRecipe, type SetupCommand, type SetupRun } from './setup-install.ts';
 import { mcpRunnerTool, setupNeedsOf, sshHostOf } from './setup-needs.ts';
-import { listNameOf } from './mcp-servers.ts';
-import { copyOffersOf, copyStepOf, type SetupCopy } from './setup-values.ts';
-import { blankText, type HostTool, type SetupFile, type SetupFileKind, type SetupKnowledge, type SetupMcpServer, type SetupRecord, type SetupSshHost } from './setup-record.ts';
+import { listNameOf } from '@kestrel/agent-contract/shared/mcp-servers';
+import { copyOffersOf, copyStepOf, type SetupCopy } from '@kestrel/agent-contract/shared/setup-values';
+import { blankText, type HostTool, type SetupFile, type SetupFileKind, type SetupKnowledge, type SetupMcpServer, type SetupRecord, type SetupSshHost } from '@kestrel/agent-contract/shared/setup-record';
 
 export type { SetupCommand, SetupRun } from './setup-install.ts';
 

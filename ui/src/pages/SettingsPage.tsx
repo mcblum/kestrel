@@ -72,7 +72,7 @@ import { StartFromLatestSetting } from '../components/StartFromLatestSetting.tsx
 import { ConnectionList } from '../components/StatusArea.tsx';
 import { useConnections } from '../components/useAgents.ts';
 import { opener, openView, workerNodeId } from '../route.ts';
-import { START_FROM, START_FROM_LABEL } from '@kestrel/server/sticky-controls';
+import { START_FROM, START_FROM_LABEL } from '@kestrel/agent-contract/shared/sticky-controls';
 import { startingControls, startingFrom, tabActions, useTabs } from '../tabsStore.ts';
 
 function General() {

@@ -1,10 +1,10 @@
 // The one finding shape both reviews use (findings.ts), the rounds review's card (round-findings.ts)
 // and the sidebar's pure rules (asides.ts).
 import { describe, expect, it } from 'vitest';
-import { asideBrief, asideConclusion, asidePlaceholder, asideRefusal, asideTitle, checkSubject, pointSummary, sameAside, sanitizeAside } from './asides.ts';
-import { checkFindings, countLine, FINDING_IDS_MAX, findingTargetsProblem, findingAsideKey, findingSubject, START_FINDING_ASIDE, findingSummary, findingText, freshFindings, numberedFindings, openQuestion, QUESTION_MAX, type Finding } from './findings.ts';
-import { editedFindings } from './review-reply.ts';
-import { answerMessage, fixMessage, roundFindingsText, roundNotice, roundVerdict } from './round-findings.ts';
+import { asideBrief, asideConclusion, asidePlaceholder, asideRefusal, asideTitle, checkSubject, pointSummary, sameAside, sanitizeAside } from '@kestrel/agent-contract/shared/asides';
+import { checkFindings, countLine, FINDING_IDS_MAX, findingTargetsProblem, findingAsideKey, findingSubject, START_FINDING_ASIDE, findingSummary, findingText, freshFindings, numberedFindings, openQuestion, QUESTION_MAX, type Finding } from '@kestrel/agent-contract/shared/findings';
+import { editedFindings } from '@kestrel/agent-contract/shared/review-reply';
+import { answerMessage, fixMessage, roundFindingsText, roundNotice, roundVerdict } from '@kestrel/agent-contract/shared/round-findings';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'f1', brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [], ...over });
 

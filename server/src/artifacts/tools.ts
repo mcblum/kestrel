@@ -4,8 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
-import { Refused } from '../refused.ts';
+import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
+import { Refused } from '@kestrel/agent-contract/refused';
 import {
   ARTIFACT_DESCRIPTION_MAX,
   ARTIFACT_LIST_PAGE,
@@ -35,8 +35,8 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '../shared/artifacts.ts';
-import { isShared } from '../shared/artifact-links.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
+import { isShared } from '@kestrel/agent-contract/shared/artifact-links';
 import type { ArtifactStore } from './store.ts';
 
 /** What the tools need to know about the session that calls them. */

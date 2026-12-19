@@ -6,7 +6,7 @@
 // a description's words beyond its line, or anything of an artifact kept off Kestrel Connect, removed, or of a factory
 // while Factories is off. A row in which any text has a key shape is withheld whole. Read only in version 1: a phone has
 // no operation that saves, renames or removes one; it answers a held artifact's card as it answers every card. Pure.
-import { ATTACHMENT_MAX_FILE_BYTES } from './attachments.ts';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
 import {
   artifactDescription,
   artifactKind,
@@ -20,9 +20,9 @@ import {
   versionNumber,
   type ArtifactKind,
   type ArtifactRecord,
-} from './artifacts.ts';
-import { keyShapeIn } from './setup-record.ts';
-import { isShared } from './artifact-links.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
+import { keyShapeIn } from '@kestrel/agent-contract/shared/setup-record';
+import { isShared } from '@kestrel/agent-contract/shared/artifact-links';
 
 /** At most this many artifacts go to a phone: the most recently changed first. */
 export const PHONE_ARTIFACTS_MAX = 200;

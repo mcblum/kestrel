@@ -1,6 +1,6 @@
-import { AGENT_LABEL as SERVER_AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type FilingStatus, type Project, type Session, type SessionView, type TrailEntry } from '@kestrel/server/model';
-import { tagKey } from '@kestrel/server/tags';
-import { STATUS_DOT, STATUS_LABEL, statusOf, type Statused } from '@kestrel/server/status';
+import { AGENT_LABEL as SERVER_AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type FilingStatus, type Project, type Session, type SessionView, type TrailEntry } from '@kestrel/agent-contract/model';
+import { tagKey } from '@kestrel/session-tags';
+import { STATUS_DOT, STATUS_LABEL, statusOf, type Statused } from '@kestrel/agent-contract/shared/status';
 
 /** The agents the pickers offer. */
 export const AGENTS: readonly Agent[] = SELECTABLE_AGENTS;

@@ -6,7 +6,7 @@ import type { BearingsMomentRow, BearingsStatus, BearingsView } from '@kestrel/s
 import { readFileSync } from 'node:fs';
 import { BEARINGS_LIMIT_KEYS, bearingsLimitProblem, checkBearingsLimits, DEFAULT_BEARINGS_LIMITS } from '@kestrel/server/bearings-limits';
 import { ZERO_TOTALS, type SpendPeriod } from '@kestrel/server/bearings-spend';
-import type { ModelPreset } from '@kestrel/server/who-does-what';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import {
   asBearingsView,
   backfillConfirmText,

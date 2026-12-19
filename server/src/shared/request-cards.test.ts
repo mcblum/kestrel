@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Link } from '../model.ts';
+import type { Link } from '@kestrel/agent-contract/model';
 import { AUTOPILOT_KIND } from '../suggestions/autopilot-kind.ts';
 import { REQUEST_KIND } from '../suggestions/request-kind.ts';
 import { REVIEW_KIND } from '../suggestions/review-kind.ts';
-import type { PullRequest, PullRequestLookup } from './details.ts';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import { REQUEST_CARD_KINDS, cardSession, requestCardGone, requestCardHome } from './request-cards.ts';
-import { ready, type Sourced } from './sourced.ts';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({ id: `${parentId}-${childId}`, parentId, childId, kind });
 const everyone = () => true;

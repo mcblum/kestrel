@@ -18,9 +18,9 @@
 // Pinning changes nothing else: membership and order are untouched, so unpinning puts an item
 // back exactly where it was. Where an unpinned session is drawn (its group, the Sessions list or
 // its project's list, exactly one of them) is decided first, by `sessionHomes` (session-homes.ts).
-import { importedIds, inImported } from './imported-sessions.ts';
-import type { FilingStatus, Session, TreeNode, Workstream } from '../model.ts';
-import type { PinRef } from './pins.ts';
+import { importedIds, inImported } from '@kestrel/agent-host/shared/imported-sessions';
+import type { FilingStatus, Session, TreeNode, Workstream } from '@kestrel/agent-contract/model';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
 import { sessionHomes } from './session-homes.ts';
 import { workstreamHomes, type WorkstreamHomes } from './workstream-homes.ts';
 

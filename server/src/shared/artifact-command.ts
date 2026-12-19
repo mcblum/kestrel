@@ -2,7 +2,7 @@
 // script or a terminal, over the same private channels as `kestrel store` (the node's socket; the app's loopback
 // listener with its launch file). The bytes travel in the request and the answer, base64, never as a path the server
 // would open, so a command reaches nothing through Kestrel it could not reach itself. Pure.
-import { ARTIFACT_VERSION_MAX_BYTES } from './artifacts.ts';
+import { ARTIFACT_VERSION_MAX_BYTES } from '@kestrel/agent-contract/shared/artifacts';
 
 export const ARTIFACTS_USAGE = 'kestrel artifacts <list [words] | get <name> [-o file] [--version n] | put <name> <file> [--description text] | rm <name>> [--scope project|factory|account] [--project name] [--factory name] [--json]';
 

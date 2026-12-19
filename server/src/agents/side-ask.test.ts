@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import type { ModelPreset } from '../shared/who-does-what.ts';
-import { claudeSideAsk } from './claude/side-ask.ts';
-import { codexSideAsk } from './codex/side-ask.ts';
-import { ASK_AGENT, ASK_ISOLATION, ASK_TITLE, opencodeSideAsk, type AskClient } from './opencode/side-ask.ts';
-import type { LaunchOptions } from './opencode/process.ts';
-import { chooseSideAsk, CODEX_LEFT_OUT, scriptedSideAsk, SideAskFailed } from './side-ask.ts';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { claudeSideAsk } from '@kestrel/provider-claude/adapter/side-ask';
+import { codexSideAsk } from '@kestrel/provider-codex/adapter/side-ask';
+import { ASK_AGENT, ASK_ISOLATION, ASK_TITLE, opencodeSideAsk, type AskClient } from '@kestrel/provider-opencode/adapter/side-ask';
+import type { LaunchOptions } from '@kestrel/provider-opencode/adapter/process';
+import { chooseSideAsk, CODEX_LEFT_OUT, scriptedSideAsk, SideAskFailed } from '@kestrel/agent-host/agents/side-ask';
 
 const REQUEST = { instruction: 'Read it.', input: '<conversation>…</conversation>', model: '', timeoutMs: 120_000 };
 const never = () => new Promise<void>(() => undefined);

@@ -2,10 +2,10 @@ import { EventEmitter } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '../pr-text-request.ts';
-import { findCodex, type Lookup } from './binary.ts';
-import { mcpServerNames } from './quiet.ts';
-import { codexPullRequestText, type CodexTitleDeps, type TitleChild } from './title.ts';
+import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '@kestrel/agent-host/agents/pr-text-request';
+import { findCodex, type Lookup } from '@kestrel/provider-codex/adapter/binary';
+import { mcpServerNames } from '@kestrel/provider-codex/adapter/quiet';
+import { codexPullRequestText, type CodexTitleDeps, type TitleChild } from '@kestrel/provider-codex/adapter/title';
 
 const BIN = '/Users/me/.nvm/versions/node/v24.15.0/bin/codex';
 

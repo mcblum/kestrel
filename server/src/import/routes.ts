@@ -15,7 +15,7 @@
 //
 // Every body is small by construction, whatever the selection: sessions are named by agent and id only, a
 // list longer than one request's share comes in parts first, and a filing's Undo names what the server kept.
-import { parseClaudeSelection, parsePaths } from '../shared/claude-ai-export.ts';
+import { parseClaudeSelection, parsePaths } from '@kestrel/agent-contract/shared/claude-ai-export';
 import { parsePart } from '../shared/import-parts.ts';
 import { IMPORT_MAX, refsBody, UNKNOWN_SHAPE, type SessionRef } from '../shared/import-runs.ts';
 import type { Workspace } from '../workspace.ts';

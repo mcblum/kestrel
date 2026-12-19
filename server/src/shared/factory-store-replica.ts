@@ -1,6 +1,6 @@
-import { textHasKey } from './setup-record.ts';
-import { asFields, mergeFields, type Fields } from './arrangement.ts';
-import { storeName, storeRecordProblem, type StoreRecord, type StoreValue } from './factory-store.ts';
+import { textHasKey } from '@kestrel/agent-contract/shared/setup-record';
+import { asFields, mergeFields, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { storeName, storeRecordProblem, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/shared/factory-store';
 
 export interface StoreAddress {
   factory: string;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { PullRequest } from '@kestrel/server/details';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { canvasCardState, canvasRequestMarks, canvasRequestState, matchesCanvasFocus, readCanvasSize, saveCanvasSize, toggleCanvasFocus } from '../src/pages/canvas-controls.ts';
 
 function stubStorage(context: { after: (restore: () => void) => void }, storage: Pick<Storage, 'getItem' | 'setItem'>) {

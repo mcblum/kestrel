@@ -6,7 +6,7 @@ import { useDraft } from '../unsaved.ts';
 import { SettingSection } from './SettingHelp.tsx';
 import { useState } from 'react';
 import { LIMIT_KEYS, LIMIT_LABELS, LIMIT_RANGES, limitProblem, type DelegationLimits, type DelegationLimitsView, type LimitKey } from '@kestrel/server/delegation-limits';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

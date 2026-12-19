@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
-import { INPUTS_OFF } from '@kestrel/server/workflow-input';
+import { INPUTS_OFF } from '@kestrel/agent-contract/shared/workflow-input';
 import { inputDestination, inputMatches, inputSource, mainSwitchAction, switchWords, workflowChoice } from '../src/factories/inputWords.ts';
 import { inputProblem, routeOf, type InputForm } from '../src/factories/inputForm.ts';
 

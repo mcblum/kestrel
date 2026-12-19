@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnInPlace, isOpenDesignReview, isOpenNextStep, linksAtEnd, markedStarts, nextStepAtEnd } from './conversation-ends.ts';
+import { drawnInPlace, isOpenDesignReview, isOpenNextStep, linksAtEnd, markedStarts, nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
 
 const open = { next: { recap: 'Done.', ask: 'Post it?', replies: ['Post', 'Keep local'] } };
 const spent = { next: { ...open.next, done: true } };

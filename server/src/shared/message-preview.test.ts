@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { fromElsewhere, messagePreview, PREVIEW_CHARS, PREVIEW_LINES, previewOf } from './message-preview.ts';
+import { fromElsewhere, messagePreview, PREVIEW_CHARS, PREVIEW_LINES, previewOf } from '@kestrel/agent-contract/shared/message-preview';
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');

@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { scriptedSideAsk, type SideAskRequest } from '../../agents/side-ask.ts';
+import { scriptedSideAsk, type SideAskRequest } from '@kestrel/agent-host/agents/side-ask';
 import { dailyPeriod } from '../../shared/bearings-status.ts';
 import { startBearings } from '../../bearings/start.ts';
 import { createProject } from '../../project-store.ts';

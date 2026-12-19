@@ -11,13 +11,13 @@
 //   session (no parent, or started by a handoff, which is clean) keeps its own cards.
 // - When it goes: the request the card is about was merged or closed. It is withdrawn (expired, with a
 //   line saying why), never answered: nothing is pressed, nothing is posted.
-import type { Link, Workstream } from '../model.ts';
-import { childLinkOf, rootOf } from '../tree.ts';
-import type { PullRequestLookup } from './details.ts';
-import { hostTerms, isHostKind, requestNumber } from './host-terms.ts';
-import type { Sourced } from './sourced.ts';
-import type { Suggestion } from './suggestions.ts';
-import { leadOf, workstreamOf } from './workstreams.ts';
+import type { Link, Workstream } from '@kestrel/agent-contract/model';
+import { childLinkOf, rootOf } from '@kestrel/agent-contract/tree';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { leadOf, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
 
 /** The kinds of card that are about a session's pull request (each kind's own `*_KIND` constant). */
 export const REQUEST_CARD_KINDS: readonly string[] = ['pull-request', 'autopilot', 'review'];

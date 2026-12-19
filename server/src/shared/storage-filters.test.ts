@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { asStorageFilters, isFilteringStorage, NO_STORAGE_FILTERS, storageRowsShown } from './storage-filters.ts';
-import { worktreeSessionStatus, worktreeStateOf } from './stale-worktrees.ts';
+import { worktreeSessionStatus, worktreeStateOf } from '@kestrel/agent-contract/shared/stale-worktrees';
 
 const row = (id: string, over: Partial<Parameters<typeof storageRowsShown>[0][number]> = {}) => ({
   id,

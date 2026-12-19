@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { claudeAvailability, claudeFailure, claudeThrown, CLAUDE_NOT_FOUND } from './failure.ts';
-import { claudeInstalled, claudeSignInAdvice } from './sign-in.ts';
+import { claudeAvailability, claudeFailure, claudeThrown, CLAUDE_NOT_FOUND } from '@kestrel/provider-claude/adapter/failure';
+import { claudeInstalled, claudeSignInAdvice } from '@kestrel/provider-claude/adapter/sign-in';
 
 /** The advice for this computer, as `claudeFailure` words it by default. */
 const CLAUDE_SIGN_IN = `${claudeSignInAdvice(claudeInstalled())} Then send again.`;

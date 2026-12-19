@@ -1,7 +1,7 @@
 // The Artifacts library's rows and filters (shared/artifact-library.ts).
 import { describe, expect, it } from 'vitest';
 import { artifactRowOf, filterChoices, keptForLine, libraryRows, NO_ARTIFACT_FILTERS, shortMaker, twinIds, TWIN_LINE, type ArtifactRow, type ArtifactScopeChoice } from './artifact-library.ts';
-import { ARTIFACT_REMOVED_KEPT_MS, withField, type ArtifactRecord, type ArtifactVersion } from './artifacts.ts';
+import { ARTIFACT_REMOVED_KEPT_MS, withField, type ArtifactRecord, type ArtifactVersion } from '@kestrel/agent-contract/shared/artifacts';
 
 const kestrel: ArtifactScopeChoice = { key: 'project:account|example.test/kestrel', kind: 'project', name: 'Kestrel', projectId: 'p1' };
 const release: ArtifactScopeChoice = { key: 'factory:f1', kind: 'factory', name: 'Release engineering', factoryId: 'f1' };

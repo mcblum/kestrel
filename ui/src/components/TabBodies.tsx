@@ -1,5 +1,5 @@
 import { memo, useMemo, type ReactNode } from 'react';
-import type { Tab, TabsState, WorkspaceSide } from '@kestrel/server/tabs';
+import type { Tab, TabsState, WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
 import { workspaceViews } from '../tabsStore.ts';
 import { DraftTab, useKeepTabMounted } from '../unsaved.ts';
 import { WorkspaceViewContext } from '../workspaceSide.ts';

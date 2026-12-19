@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '../model.ts';
-import { activeSince, activityAt, moreRecent, orderSessions, orderTree, parseSessionOrder, recencyOf, recencyOfAll, treeRecency, type Timed } from './session-order.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
+import { activeSince, activityAt, moreRecent, orderSessions, orderTree, parseSessionOrder, recencyOf, recencyOfAll, treeRecency, type Timed } from '@kestrel/agent-contract/shared/session-order';
 
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });
 const s = (id: string, at: number | undefined, createdAt = 0, updatedAt = 0): Timed => ({ id, createdAt, updatedAt, ...(at === undefined ? {} : { lastActivityAt: at }) });

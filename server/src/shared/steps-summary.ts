@@ -1,7 +1,7 @@
 // The one line a finished series of tool steps folds to: what was done, not how many things.
 // "Ran cat /some/file and 3 other commands", "Read 4 files, ran pnpm test, edited app.ts".
 // Pure. Step texts are imperative lines from the agents' adapters ("Run pnpm test", "Read src/a.ts",
-// "Edit b.ts", "Grep pattern"; agents/claude/describe.ts); older and sample data may already be in
+// "Edit b.ts", "Grep pattern"; agents/describe-tool.ts); older and sample data may already be in
 // the past tense, which is left as it is.
 
 interface Kind {

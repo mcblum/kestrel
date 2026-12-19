@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPermutation, isPinKind, isPinned, parsePinOrder, placePin, storedPinOrder, visiblePins } from './pins.ts';
+import { isPermutation, isPinKind, isPinned, parsePinOrder, placePin, storedPinOrder, visiblePins } from '@kestrel/agent-contract/shared/pins';
 
 const ref = (kind: 'session' | 'project' | 'group', id: string) => ({ kind, id });
 

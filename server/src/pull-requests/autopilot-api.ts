@@ -2,8 +2,8 @@
 // for the session's pull request, or changes Merge when green or Watch the target branch's pipeline while it is
 // on (docs/designs/pr-autopilot.md).
 // The phone's `autopilot.set` calls `setAutopilot` too, so both go one way.
-import type { AutopilotRecord } from '../shared/autopilot.ts';
-import { Refused } from '../refused.ts';
+import type { AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { Autopilot } from './autopilot.ts';
 
 export interface AutopilotChange {

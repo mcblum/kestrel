@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { endTree, hostKind, scriptShell, terminalShell, useHostKind } from './host.ts';
-import { platformOf } from './shared/platform.ts';
+import { endTree, hostKind, scriptShell, terminalShell, useHostKind } from '@kestrel/agent-host/host';
+import { platformOf } from '@kestrel/agent-contract/shared/platform';
 
 describe('platformOf', () => {
   test('names the three platforms, and treats any other Unix as Linux', () => {

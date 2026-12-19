@@ -1,18 +1,18 @@
 // What the factory level's pages say (design/factories-studio), worked out from the store's slices: what waits on the
 // user across factories, a run's status and title, an arrival's decision in words, and the Arrivals filter. Pure and
 // browser-safe: the pages and their tests use it, and each word below means one thing on every page.
-import { answerWords } from '@kestrel/server/workflow-fields';
-import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/server/arrivals';
-import { runFactoryOf } from '@kestrel/server/account-factories';
-import { endedFailed, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
+import { answerWords } from '@kestrel/agent-contract/shared/workflow-fields';
+import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/shared/arrivals';
+import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
+import { endedFailed, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { endingOf } from '@kestrel/server/factory-results';
-import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
-import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
-import { projectOn } from '@kestrel/server/start-computer';
-import type { Project, SessionView, WorkspaceState } from '@kestrel/server/model';
-import type { PullRequestLookup } from '@kestrel/server/details';
-import type { Sourced } from '@kestrel/server/sourced';
-import { isOwnLesson, type AgentLesson } from '@kestrel/server/account-agents';
+import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/shared/pr-workflow';
+import { projectOn } from '@kestrel/agent-contract/shared/start-computer';
+import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { isOwnLesson, type AgentLesson } from '@kestrel/agent-contract/shared/account-agents';
 
 /** A run's status as its row says it: what it waits on the user for, or where it is. */
 export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Paused' | 'Stopped' | 'Failed' | 'Finished';
@@ -90,10 +90,13 @@ export type RequestLookups = ReadonlyMap<string, Sourced<PullRequestLookup>>;
 
 /**
  * What a run is called. A pull request workflow's run by its request, as the composer's card names it: the PR store's
- * title for its number, else the title it opened with, else its number, never the workflow's name. Any other run by the
- * first line of what it was given, else its workflow's name.
+ * title for its number, else the title it opened with, else its number. Scheduled runs take the saved input name
+ * because the scheduler can supply generic text. Chained runs inherit the source but have their own brief.
  */
 export function runTitle(run: Pick<Run, 'input' | 'workflow' | 'data' | 'lead'>, requests?: RequestLookups): string {
+  if (run.input.kind === 'schedule' && !run.input.chain && run.workflow.id !== PR_WORKFLOW_ID) {
+    return run.input.sourceName?.trim() || run.workflow.name;
+  }
   const given = firstLine(run.input.text);
   if (run.workflow.id !== PR_WORKFLOW_ID) return given.length > 100 ? `${given.slice(0, 99).trimEnd()}…` : given || run.workflow.name;
   const number = typeof run.data?.number === 'number' ? run.data.number : undefined;
@@ -128,7 +131,14 @@ export const SOURCE_WORDS: Record<ArrivalSourceKind, string> = {
   workflow: 'Workflow',
   factory: 'Another factory',
 };
-export const sourceLine = (a: Pick<ArrivalSummary, 'source'>): string => (a.source.kind === 'you' ? SOURCE_WORDS.you : a.source.kind === 'session' || a.source.kind === 'workflow' || a.source.kind === 'factory' ? `${SOURCE_WORDS[a.source.kind]} · ${a.source.name}` : a.source.name);
+export const arrivalTitle = (a: Pick<ArrivalSummary, 'source' | 'firstLine'>): string =>
+  a.source.kind === 'schedule' ? a.source.name.trim() || a.firstLine : a.firstLine;
+
+export function sourceLine({ source: { kind, name } }: Pick<ArrivalSummary, 'source'>): string {
+  if (kind === 'schedule' || kind === 'you') return SOURCE_WORDS[kind];
+  if (kind === 'session' || kind === 'workflow' || kind === 'factory') return `${SOURCE_WORDS[kind]} · ${name}`;
+  return name;
+}
 
 /** Under an arrival's decision: where it went (project → workflow, one per route), else the reason or the question. */
 export function decisionLine(a: Pick<ArrivalSummary, 'decision' | 'routes' | 'reason'>, projectName: (key: string) => string): string {
@@ -165,7 +175,7 @@ export interface WaitingItem {
 /** Everything waiting on the user, arrivals first (nothing can start until they are answered), then runs, each oldest first. */
 export function waitingItems(arrivals: readonly ArrivalSummary[], runs: readonly Run[], workflows: readonly { id: string; factory: string }[], factory?: string, titleOf: (run: Run) => string = runTitle): WaitingItem[] {
   const asked = arrivals.filter((a) => a.decision === 'asked' && (!factory || a.factory === factory)).sort((a, b) => a.at - b.at)
-    .map((a): WaitingItem => ({ key: `a:${a.id}`, kind: 'arrival', id: a.id, factory: a.factory, title: a.firstLine, status: 'Needs a project', at: a.updatedAt, project: null, workflow: null, stage: null, source: sourceLine(a) }));
+    .map((a): WaitingItem => ({ key: `a:${a.id}`, kind: 'arrival', id: a.id, factory: a.factory, title: arrivalTitle(a), status: 'Needs a project', at: a.updatedAt, project: null, workflow: null, stage: null, source: sourceLine(a) }));
   const waiting = runs.filter((r) => runGroup(r) === 'waiting' && r.state !== 'paused' && (!factory || runFactoryOf(r, workflows) === factory)).sort((a, b) => a.updatedAt - b.updatedAt)
     .map((r): WaitingItem => ({ key: `r:${r.id}`, kind: 'run', id: r.id, factory: runFactoryOf(r, workflows) ?? '', title: titleOf(r), status: runStatus(r), at: r.updatedAt, project: r.project, workflow: r.workflow.name, stage: runStage(r), source: null }));
   return [...asked, ...waiting];
@@ -203,7 +213,7 @@ export function arrivalShown(a: ArrivalSummary, f: ArrivalFilter, projectName: (
   if (f.project !== 'all' && !a.routes.some((r) => r.project === f.project)) return false;
   const wanted = words(f.text);
   if (wanted.length === 0) return true;
-  const hay = `${a.firstLine} ${sourceLine(a)} ${a.source.label} ${decisionLine(a, projectName)}`.toLowerCase();
+  const hay = `${arrivalTitle(a)} ${a.firstLine} ${sourceLine(a)} ${a.source.label} ${decisionLine(a, projectName)}`.toLowerCase();
   return wanted.every((w) => hay.includes(w));
 }
 

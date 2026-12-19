@@ -5,7 +5,7 @@
 // factory is made.
 import { ArrowRight, MessagesSquare, PencilRuler } from 'lucide-react';
 import type { NewFactoryWay } from '@kestrel/server/routes';
-import { draftIsOpen } from '@kestrel/server/factory-draft';
+import { draftIsOpen } from '@kestrel/agent-contract/shared/factory-draft';
 import { openView } from '../route.ts';
 import { createFactory, useFactories } from './factoryData.ts';
 import { DescribeFactory } from './DescribeFactory.tsx';

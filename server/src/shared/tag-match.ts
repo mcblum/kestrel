@@ -7,8 +7,8 @@
 // that carry a digit name something of their own (a ticket's number, a version), so "PLAT-1234" is
 // never folded into "PLAT", nor "Argus v2" into "Argus". A tag the USER types is theirs to choose:
 // only its case follows an existing tag.
-import type { ChatMessage } from '../model.ts';
-import { hasTag, parseTag, sameTag, TAG_MAX, tagKey } from './tags.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { hasTag, parseTag, sameTag, TAG_MAX, tagKey } from '@kestrel/session-tags';
 
 /** How many existing tags a tag card offers besides the suggested one. */
 export const OFFERED_TAGS = 5;

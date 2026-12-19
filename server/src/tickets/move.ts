@@ -2,9 +2,9 @@
 // user's own move from a ticket's page or chip today and the move an agent proposes later (the
 // `ticket` suggestion). The tracker's own reason comes back as a `Refused`; on success the store
 // holds the ticket's new status at once, so every window shows it before the next round of the sync.
-import { Refused } from '../refused.ts';
-import { reasonOf } from '../shared/sourced.ts';
-import { TICKETS_OFF_REASON, ticketsOn, type Ticket, type TicketMove } from '../shared/tickets.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
+import { TICKETS_OFF_REASON, ticketsOn, type Ticket, type TicketMove } from '@kestrel/agent-contract/shared/tickets';
 import type { TicketSource } from './source.ts';
 import type { TicketStore } from './store.ts';
 

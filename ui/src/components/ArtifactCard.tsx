@@ -4,8 +4,8 @@
 // save of the same artifact refreshes this card and leaves one line, `ArtifactReceiptRow`, where it happened.
 import { memo } from 'react';
 import { Check, FileText } from 'lucide-react';
-import { artifactSize, kindLabel, receiptLine, type ArtifactCard, type ArtifactReceipt } from '@kestrel/server/artifacts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { artifactSize, kindLabel, receiptLine, type ArtifactCard, type ArtifactReceipt } from '@kestrel/agent-contract/shared/artifacts';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { artifactOpener } from '../sessionView.ts';
 import { CardRow } from './InlineCard.tsx';

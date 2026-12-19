@@ -1,6 +1,6 @@
-// Where each project's Git defaults are kept (shared/git-defaults.ts): one small named setting in
+// Where each project's Git defaults are kept (@kestrel/git-defaults): one small named setting in
 // the store. Shaped like start-base/prefs.ts: writes run one after another.
-import { AUTOMATIC, sanitizeGitDefaultsByProject, withGitDefaults, type GitDefaults, type GitDefaultsByProject } from '../shared/git-defaults.ts';
+import { AUTOMATIC, sanitizeGitDefaultsByProject, withGitDefaults, type GitDefaults, type GitDefaultsByProject } from '@kestrel/git-defaults';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const GIT_DEFAULTS_KEY = 'git-defaults';

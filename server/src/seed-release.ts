@@ -15,7 +15,7 @@
 // RELEASE_TRY is the list of what to try, printed when the scene is made.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Agent, SessionState } from './model.ts';
+import type { Agent, SessionState } from '@kestrel/agent-contract/model';
 import type { Persistence } from './persistence/types.ts';
 import { ProjectFileStore } from './project-material/files.ts';
 import { SavedActionsPrefs } from './saved-actions/prefs.ts';
@@ -23,8 +23,8 @@ import { ColourPrefs } from './colours/prefs.ts';
 import { demoProjectsDir, makeDemoProjects, seedDemoExtras } from './seed-demo.ts';
 import { seedFakeWorkspace } from './seed.ts';
 import type { PaletteColour } from './shared/colours.ts';
-import { sanitizeSidebar } from './shared/sidebar.ts';
-import type { Tab } from './shared/tabs.ts';
+import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
+import type { Tab } from '@kestrel/agent-contract/shared/tabs';
 import { Workspace } from './workspace.ts';
 
 const MINUTE = 60 * 1000;

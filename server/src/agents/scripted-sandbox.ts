@@ -4,9 +4,9 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { offerOptions } from '../sandbox-allow/offer.ts';
-import type { SandboxOffer } from '../shared/sandbox-allow.ts';
-import type { InputRequest } from './types.ts';
+import { offerOptions } from '@kestrel/agent-host/sandbox-allow/offer';
+import type { SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import type { InputRequest } from '@kestrel/agent-contract';
 
 const COMMAND = 'git commit -S -m "Add the release notes"';
 

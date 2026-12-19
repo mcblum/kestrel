@@ -8,9 +8,9 @@
 // when it is opened again, so its scroll position comes back exactly.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ForwardedRef, type ReactNode, type RefObject } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
-import type { ChatMessage } from '@kestrel/server/model';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/server/conversation-rows';
-import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/server/conversation-ends';
+import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
 import { Message } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
 import { TranscriptCards } from './InlineCard.tsx';

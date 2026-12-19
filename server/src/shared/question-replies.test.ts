@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { questionLead, questionReplies } from './question-replies.ts';
 import { answersLabel } from '../runtime/record.ts';
-import type { CardQuestion } from '../model.ts';
+import type { CardQuestion } from '@kestrel/agent-contract/model';
 
 const who: CardQuestion = { question: 'Who should we write for?', options: [{ label: 'People' }, { label: 'Developers' }] };
 const which: CardQuestion = { question: 'Which example opens?', multi: true, options: [{ label: 'Returning' }, { label: 'Folding' }] };

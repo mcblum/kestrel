@@ -1,11 +1,11 @@
 // Effort, fast mode, the model list and context usage, as the Claude adapter hands them to the SDK.
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent } from '../types.ts';
-import { askContextUsage, claudeContextUsage, toContextUsage } from './context.ts';
-import { claudeAdapter } from './index.ts';
-import { toOptions } from './models.ts';
-import { baseOptions, speedOptions } from './options.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { askContextUsage, claudeContextUsage, toContextUsage } from '@kestrel/provider-claude/adapter/context';
+import { claudeAdapter } from '@kestrel/provider-claude';
+import { toOptions } from '@kestrel/provider-claude/adapter/models';
+import { baseOptions, speedOptions } from '@kestrel/provider-claude/adapter/options';
 import { speedFields } from '../../controls-api.ts';
 
 const opts = { directory: '/w', permission: 'ask' as const, instruction: 'x', tools: NO_TOOLS };

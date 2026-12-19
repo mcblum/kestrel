@@ -1,7 +1,7 @@
 // Codex's skills as what "/" offers, and a message that calls one (skills.ts, input.ts).
 import { describe, expect, it } from 'vitest';
-import { codexInput } from './input.ts';
-import { skillCommands, skillMention, skillsFrom, startsWithSlash } from './skills.ts';
+import { codexInput } from '@kestrel/provider-codex/adapter/input';
+import { skillCommands, skillMention, skillsFrom, startsWithSlash } from '@kestrel/provider-codex/adapter/skills';
 
 const answer = {
   data: [

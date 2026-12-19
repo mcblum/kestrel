@@ -1,0 +1,25 @@
+{
+  "name": "@kestrel/provider-opencode",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./config": "./src/config.ts",
+    "./transport": "./src/transport.ts",
+    ".": "./src/adapter/index.ts",
+    "./adapter/*": "./src/adapter/*.ts"
+  },
+  "scripts": {
+    "test-unit": "vitest run --maxWorkers=2"
+  },
+  "devDependencies": {
+    "vitest": "^3.0.0",
+    "@types/node": "^24.0.0"
+  },
+  "dependencies": {
+    "@kestrel/agent-contract": "workspace:*",
+    "@kestrel/agent-host": "workspace:*",
+    "@opencode-ai/sdk": "1.14.25"
+  }
+}

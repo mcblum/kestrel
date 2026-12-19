@@ -1,8 +1,8 @@
 // The rules of an imported session (shared/imported-sessions.ts): drawn under its project from the import, or
 // under IMPORTED while it has none and was neither continued nor filed (Matt, 2026-11-29), told apart from sample data by one function, listed newest first, and sent behind live sessions.
 import { describe, expect, it } from 'vitest';
-import type { ImportedFrom } from '../model.ts';
-import { awaitsContinuing, continuedForAgent, continuedLines, fileRefusal, importedIds, importedMark, importedSection, importedSidebarRows, inImported, isImported, notContinued, sendOrder, sessionSource, sourceGoneRefusal } from './imported-sessions.ts';
+import type { ImportedFrom } from '@kestrel/agent-contract/model';
+import { awaitsContinuing, continuedForAgent, continuedLines, fileRefusal, importedIds, importedMark, importedSection, importedSidebarRows, inImported, isImported, notContinued, sendOrder, sessionSource, sourceGoneRefusal } from '@kestrel/agent-host/shared/imported-sessions';
 
 const mark = (extra: Partial<ImportedFrom> = {}): ImportedFrom => ({ origin: 'Codex', id: 'src', at: 5, importId: 'imp', ...extra });
 const row = (id: string, at: number, extra: object = {}) => ({ id, title: id, createdAt: at, updatedAt: at, lastActivityAt: at, startedIn: null as string | null, ...extra });

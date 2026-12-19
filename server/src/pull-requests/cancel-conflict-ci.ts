@@ -1,6 +1,6 @@
 // Only cancel CI the host still associates with this conflicting request and commit.
 // Never cancel by branch or SHA alone: pushes, releases and other PRs can share them.
-import type { PullRequest } from '../shared/details.ts';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { execRunner } from './github.ts';
 import { gitlabReadiness, pipelineChecks } from './gitlab.ts';
 import type { MergeContext } from './merge.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { allEnded, backgroundEnded, backgroundListed, commandReturned, commandStarted, DEFAULT_COMMANDS_KEPT, MAX_COMMANDS_KEPT, commandsKeptProblem, keepRecent, plainOutput, runningCount, tail, type SessionCommand, canRetry, restoredCommands, retryMessage, RETRY_IN_BACKGROUND } from './commands.ts';
+import { allEnded, backgroundEnded, backgroundListed, commandReturned, commandStarted, DEFAULT_COMMANDS_KEPT, MAX_COMMANDS_KEPT, commandsKeptProblem, keepRecent, plainOutput, runningCount, tail, type SessionCommand, canRetry, restoredCommands, retryMessage, RETRY_IN_BACKGROUND } from '@kestrel/agent-contract/shared/commands';
 
 const NO_STOP = 'Claude can only stop this by stopping the whole turn.';
 const start = (list: readonly SessionCommand[], id: string, now = 1) => commandStarted(list, { id, description: `cmd ${id}`, command: `cmd ${id}` }, now, NO_STOP);

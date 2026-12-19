@@ -5,7 +5,7 @@
 //   GET /api/sessions/:id/context         { usage: ContextUsage | null }
 //
 // `speedFields` reads effort and fast mode from a start or reply body.
-import type { Agent } from './model.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from './runtime.ts';
 
 export type ControlsAnswer = { status: number; body?: unknown };

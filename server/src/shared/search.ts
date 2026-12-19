@@ -1,6 +1,6 @@
 // What the Search box finds: sessions, projects, groups and tags, by any of the words typed. Pure.
-import { NO_FOLDER_YET, otherFolders, projectPath } from './project-folders.ts';
-import { tagCounts } from './tags.ts';
+import { NO_FOLDER_YET, otherFolders, projectPath } from '@kestrel/agent-contract/shared/project-folders';
+import { tagCounts } from '@kestrel/session-tags';
 
 export type SearchHit =
   /** `archived`: out of the sidebar; it cannot be opened as a tab, so picking it opens Settings → Archived. */

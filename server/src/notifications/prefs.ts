@@ -1,7 +1,7 @@
 // Where Settings → Workflow → Notifications is kept (shared/notifications.ts): one small named
 // setting in the store. Shaped like start-base/prefs.ts: writes run one after another.
 import { DEFAULT_NOTIFY, sanitizeNotify, type NotifyPrefs } from '../shared/notifications.ts';
-import { DEFAULT_STORAGE_REMINDER, validStorageThreshold, type StorageReminderPrefs } from '../shared/stale-worktrees.ts';
+import { DEFAULT_STORAGE_REMINDER, validStorageThreshold, type StorageReminderPrefs } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const NOTIFY_KEY = 'notifications';

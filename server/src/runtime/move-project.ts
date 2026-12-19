@@ -5,10 +5,10 @@
 // copies the conversation to work there (`fork`, agents/types.ts), and only once both worked is the
 // session's row changed, in one write. A failed move leaves the session as it was.
 import { existsSync } from 'node:fs';
-import { AGENT_LABEL, type Project, type ProjectFolder, type Session } from '../model.ts';
-import { kindWrites, partKind } from '../shared/roles.ts';
+import { AGENT_LABEL, type Project, type ProjectFolder, type Session } from '@kestrel/agent-contract/model';
+import { kindWrites, partKind } from '@kestrel/agent-contract/shared/roles';
 import type { SessionRuntime } from '../runtime.ts';
-import { DEFAULT_PERMISSION } from '../shared/permissions.ts';
+import { DEFAULT_PERMISSION } from '@kestrel/agent-contract/shared/permissions';
 import { Refused } from '../workspace.ts';
 import type { BringUpHost } from './bring-up.ts';
 import { carryInto } from './carry-over.ts';

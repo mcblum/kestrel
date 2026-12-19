@@ -3,11 +3,11 @@
 // opens one from a base branch, never acts on a request it does not have, never merges without a merge stage.
 import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import type { PullRequest } from '../shared/details.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { baseBranchRefusal, noRequestRefusal, requestChoicesOf, requestStepOf, unsupportedAction } from '../shared/request-actions.ts';
-import { parseWorkflow, STORED, WORKFLOW_ACTIONS } from '../shared/workflow.ts';
-import { STEP_ACTIONS } from '../shared/workflow-steps.ts';
+import { parseWorkflow, STORED, WORKFLOW_ACTIONS } from '@kestrel/agent-contract/shared/workflow';
+import { STEP_ACTIONS } from '@kestrel/agent-contract/shared/workflow-steps';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { FakeHost } from '../workflows/test-host.ts';

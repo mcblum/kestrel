@@ -1,7 +1,7 @@
 // What the pages read about artifacts and workflows (docs/designs/kestrel-artifacts.md, section 10): a workflow's scripts
 // and the version its next run uses, what a run kept and made, a session's outputs, and Changes between two versions.
 // Shapes only, shared by the server's routes (artifacts/routes.ts) and the window.
-import type { ArtifactKind } from './artifacts.ts';
+import type { ArtifactKind } from '@kestrel/agent-contract/shared/artifacts';
 
 /** One script a workflow runs, as its page lists it (section 10, "On a workflow"). */
 export interface WorkflowScript {

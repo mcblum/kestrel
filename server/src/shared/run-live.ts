@@ -3,7 +3,7 @@
 // waited most, and where attempts failed most, over the last 30 days). Each is one rule here; the server works the
 // trouble spots out with the view it pushes (workflows/service.ts), once per change, and the page reads them. Pure and
 // browser-safe.
-import { endedFailed, runGroup, type Run, type RunStep } from './workflow-run.ts';
+import { endedFailed, runGroup, type Run, type RunStep } from '@kestrel/agent-contract/shared/workflow-run';
 
 /** A run's status as the workflow's page words it. */
 export type FlowStatus = 'waiting' | 'stopped' | 'paused' | 'retrying' | 'running' | 'failed' | 'finished';

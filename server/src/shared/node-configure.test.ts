@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { EMPTY_GIT_SETTINGS } from './node-git.ts';
+import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/shared/node-git';
 import { adminPlanOf, NO_SUDO, nextSetupStep, SETUP_STEPS, setupActionText, setupStepsOf, setupSummary, UNKNOWN_PACKAGE_MANAGER, type SandboxHere } from './node-configure.ts';
 import { NO_BROWSER, READY_GIT, statusFor } from './node-status-fixture.ts';
-import type { NodeStatus } from './node-status.ts';
+import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
 
 const HERE_OK: SandboxHere = { missing: [], install: 'sudo apt-get install -y bubblewrap socat' };
 const LIBRARIES = 'sudo /opt/kestrel/bin/node /opt/kestrel/playwright-core/cli.js install-deps chromium-headless-shell';

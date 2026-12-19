@@ -2,7 +2,7 @@
 // runs on carries out to match, and the field set back when that computer cannot.
 import { describe, expect, it } from 'vitest';
 import { accountArchive, agreedOf, ARCHIVE_AGREED_MAX, archiveActions, archivedField, archivedValue, archivedWithOf, archiveMeaning, keepArchivedValues, ownArchiveValue, type ArchiveFact } from './account-archive.ts';
-import { stampChanges, type Fields } from './arrangement.ts';
+import { stampChanges, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { asSetBack, keepSetBacks, setBack, setBackValue, SET_BACK_REASON_MAX, SET_BACK_WITHHELD } from './arrangement-setback.ts';
 
 const MINI = 'mini-1';

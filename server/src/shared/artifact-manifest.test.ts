@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARTIFACT_SYNC_WORDS, ARTIFACTS_HELD_MAX_BYTES, artifactPlaceLine, artifactsStorageLines, artifactsStorageRows, asHeldArtifact, asHeldArtifactState, heldBytes, keptOffWords, pieceSizes } from './artifact-manifest.ts';
-import type { ArtifactRecord } from './artifacts.ts';
+import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 
 const key = Buffer.alloc(32, 7).toString('base64');
 const version = (id: string, at: number, chunks = 1) => ({ id, at, size: 10, mediaType: 'text/plain', sha256: 'x', chunks, by: { kind: 'user' as const } });

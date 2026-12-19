@@ -2,7 +2,7 @@
 // this renderer lays out one typed event at a time so it can also be used for transcripts.
 import { stripVTControlCharacters, styleText } from 'node:util';
 import stringWidth from 'string-width';
-import type { JoinStep, NodeJoinEvent } from '../shared/node-commands.ts';
+import type { JoinStep, NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
 
 export interface JoinStyle {
   /** Disable terminal styling and use plain punctuation in prose. */

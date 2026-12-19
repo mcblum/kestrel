@@ -17,15 +17,15 @@ import { opener, openSession, wantsNewTab } from '../route.ts';
 // the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb } from 'lucide-react';
-import type { ChatMessage } from '@kestrel/server/model';
-import { inOptions, isCancelButton, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { inOptions, isCancelButton, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/agent-contract/shared/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
-import { DESIGN_KIND } from '@kestrel/server/design-review';
+import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
 import { REVIEW_OFFER_KIND } from '@kestrel/server/worktree-guests';
-import { VERIFY_KIND } from '@kestrel/server/verify-report';
+import { VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
 import { WorkflowProposalCard, LessonCard, ProposalCard, ForemanQuestionCard, WorkflowGateCard } from './FactoryCards.tsx';
 import { GATE_KIND } from '@kestrel/server/workflow-gates';
-import { CARD_KIND } from '@kestrel/server/factory-cards';
+import { CARD_KIND } from '@kestrel/agent-contract/shared/factory-cards';
 import { FactoryCardView } from './FactoryCardView.tsx';
 import { FOREMAN_KIND } from '@kestrel/server/foreman';
 import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/server/account-workflows';
@@ -34,7 +34,7 @@ import { ArtifactProposalCard } from './ArtifactProposalCard.tsx';
 
 /** A lesson an agent recorded (server agent-book/lesson-kind.ts). */
 const LESSON_KIND = 'lesson';
-import { AGENT_PROPOSAL_KIND } from '@kestrel/server/account-agents';
+import { AGENT_PROPOSAL_KIND } from '@kestrel/agent-contract/shared/account-agents';
 import { useApp, useCardSubmission } from '../store.ts';
 import { withTyped } from '@kestrel/server/tag-match';
 import { useKnownTags } from './SessionTags.tsx';

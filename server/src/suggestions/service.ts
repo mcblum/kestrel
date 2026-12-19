@@ -7,12 +7,12 @@
 // child's on the top of its tree, naming the child (`about`), and its kind acts on the child as it would
 // there. Such a card goes by itself once its request is merged or closed (`withdrawGone`), and one found
 // gone when a button is pressed leaves its line instead of acting.
-import { RENEWED_LINE, RENEWED_REFUSAL } from '../shared/design-review.ts';
+import { RENEWED_LINE, RENEWED_REFUSAL } from '@kestrel/agent-contract/shared/design-review';
 import { randomUUID } from 'node:crypto';
-import type { KestrelToolHost, ToolResult } from '../agents/types.ts';
-import type { ChatMessage } from '../model.ts';
+import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { cardSession, isPlacedCard, isRequestCard } from '../shared/request-cards.ts';
-import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
+import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';

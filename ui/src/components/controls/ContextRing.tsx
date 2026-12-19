@@ -1,11 +1,11 @@
 // One composer popup for the agent's plan and the session's spend and context window.
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import type { Agent } from '@kestrel/server/model';
-import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/server/context-usage';
-import { NEARLY_USED, planNote, readout } from '@kestrel/server/plan-usage';
-import { spendText } from '@kestrel/server/details';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import { NEARLY_USED, planNote, readout } from '@kestrel/agent-contract/shared/plan-usage';
+import { spendText } from '@kestrel/agent-contract/shared/details';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../../data/resources.ts';
 import { AGENT_LABEL } from '../../labels.ts';
 import { actions, useApp } from '../../store.ts';

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { agentBriefOf, agentText, learnText, partMayWrite, withLearnText } from './agent-brief.ts';
-import { AGENT_INSTRUCTIONS_MAX, agentOf, bookWithInstructions, bookWithNewAgent, bookWithRole, type AgentDefinition } from './account-agents.ts';
-import { NO_FIELDS } from './arrangement.ts';
-import { rolesText, standingInstruction } from '../agents/instruction.ts';
-import { rolesWith } from './roles.ts';
-import { DESIGN_ROUTING } from './design-work.ts';
+import { agentBriefOf, agentText, learnText, partMayWrite, withLearnText } from '@kestrel/agent-host/shared/agent-brief';
+import { AGENT_INSTRUCTIONS_MAX, agentOf, bookWithInstructions, bookWithNewAgent, bookWithRole, type AgentDefinition } from '@kestrel/agent-contract/shared/account-agents';
+import { NO_FIELDS } from '@kestrel/agent-contract/shared/arrangement';
+import { rolesText, standingInstruction } from '@kestrel/agent-host/agents/instruction';
+import { rolesWith } from '@kestrel/agent-contract/shared/roles';
+import { DESIGN_ROUTING } from '@kestrel/agent-host/shared/design-work';
 
 const def: AgentDefinition = { name: 'Kestrel Design', role: 'design', factory: 'f1', scope: 'all', runner: { agent: 'claude', model: 'opus', effort: 'high' }, fallbacks: [], servers: [], done: 'Screenshots in light and dark.', run: null };
 const t = (name: string) => `kestrel_${name}`;

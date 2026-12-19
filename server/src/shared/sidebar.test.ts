@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { workflowHeightIn, WORKFLOW_HEIGHT, EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
+import { workflowHeightIn, WORKFLOW_HEIGHT, EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from '@kestrel/agent-contract/shared/sidebar';
 
 const id = (x: string) => x;
 

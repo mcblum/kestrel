@@ -7,12 +7,12 @@
 //
 // Sessions imported before this existed get the marker once, when they are opened (`CompactionMarkers`): the
 // source is read again through the agent's own interface, as the import reads it, never by opening a transcript.
-import { CLAUDE_AI_ORIGIN } from '../shared/claude-ai-export.ts';
-import { summaryMarkdown, summaryTitle } from '../shared/imported-conversation.ts';
-import type { AgentAdapter } from '../agents/types.ts';
+import { CLAUDE_AI_ORIGIN } from '@kestrel/agent-contract/shared/claude-ai-export';
+import { summaryMarkdown, summaryTitle } from '@kestrel/agent-contract/shared/imported-conversation';
+import type { AgentAdapter } from '@kestrel/agent-contract';
 import type { AttachmentStore } from '../attachments/store.ts';
-import type { Agent, ChatMessage } from '../model.ts';
-import type { Attachment } from '../shared/attachments.ts';
+import type { Agent, ChatMessage } from '@kestrel/agent-contract/model';
+import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
 import { applyToTranscript, type TranscriptAction } from '../transcript.ts';
 import type { Workspace } from '../workspace.ts';
 

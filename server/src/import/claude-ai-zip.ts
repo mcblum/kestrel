@@ -7,7 +7,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import yauzl, { type Entry, type ZipFile } from 'yauzl';
-import { CONVERSATIONS_ENTRY, EXPECTED_FILES, EXPORT_ZIP, parseConversations, parseProject, PROJECT_ENTRY, PROJECTS_MAX, type ClaudeChat, type ClaudeProject } from '../shared/claude-ai-export.ts';
+import { CONVERSATIONS_ENTRY, EXPECTED_FILES, EXPORT_ZIP, parseConversations, parseProject, PROJECT_ENTRY, PROJECTS_MAX, type ClaudeChat, type ClaudeProject } from '@kestrel/agent-contract/shared/claude-ai-export';
 
 /** How much is read of an export, at most. */
 export interface ExportLimits {

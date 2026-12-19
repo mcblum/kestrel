@@ -9,10 +9,10 @@ import { mkdtemp, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitEnv } from '../git.ts';
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { createProject } from '../project-store.ts';
-import { Refused } from '../refused.ts';
-import { cloneFailedText, projectFolderWord, type ClonePlan } from '../shared/project-clone.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { cloneFailedText, projectFolderWord, type ClonePlan } from '@kestrel/agent-contract/shared/project-clone';
 import type { Workspace } from '../workspace.ts';
 
 /** Clones one repository: git's words when it fails. */

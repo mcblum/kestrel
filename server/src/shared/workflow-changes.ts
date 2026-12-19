@@ -1,7 +1,7 @@
 // What changed between two versions of a workflow, in one short line (the Definition & versions tab's list; Factories
 // design, section 15). The whole difference is the diff of their canonical texts; this names the first things that
 // changed, in the definition's order. Pure and browser-safe.
-import { END, workflowText, type Workflow, type WorkflowStage } from './workflow.ts';
+import { END, workflowText, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
 
 /** How many changes the line names before "and N more". */
 const NAMED = 2;

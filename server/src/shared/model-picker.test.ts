@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { toOptions } from '../agents/codex/models.ts';
-import type { ModelOption } from '../agents/types.ts';
+import { toOptions } from '@kestrel/provider-codex/adapter/models';
+import type { ModelOption } from '@kestrel/agent-contract';
 import { shownModelMenu, switchAgent } from './model-picker.ts';
-import { startControls, type Remembered } from './sticky-controls.ts';
-import { DEFAULT_CONTROLS, type Controls } from './tabs.ts';
+import { startControls, type Remembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import { DEFAULT_CONTROLS, type Controls } from '@kestrel/agent-contract/shared/tabs';
 
 const draft: Controls = { ...DEFAULT_CONTROLS, agent: 'codex', model: 'gpt-6.2-astra', effort: 'high', fast: true, projectId: 'p1' };
 const claudeSet = { model: 'sonnet', effort: 'medium', fast: false, permission: 'auto' as const };

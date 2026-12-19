@@ -7,7 +7,7 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { homedir } from 'node:os';
-import type { McpConfig } from '../shared/setup.ts';
+import type { McpConfig } from '@kestrel/agent-contract/shared/setup';
 
 export interface ProbeTool {
   name: string;

@@ -1,26 +1,26 @@
-import { storeRecordBytes } from './shared/factory-store.ts';
+import { storeRecordBytes } from '@kestrel/agent-contract/shared/factory-store';
 import { FactoryStore } from './factories/store.ts';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_HANDOFFS_IN_A_ROW, Refused, Workspace } from './workspace.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
-import { buildTree, rootOf, subtreeIds } from './tree.ts';
+import { buildTree, rootOf, subtreeIds } from '@kestrel/agent-contract/tree';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 import type { ImportedSession } from './workspace.ts';
-import type { ChatMessage } from './model.ts';
-import { importedIds, inImported, isImported } from './shared/imported-sessions.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { importedIds, inImported, isImported } from '@kestrel/agent-host/shared/imported-sessions';
 import { sanitizeArchived } from './shared/archive.ts';
-import { activityAt, moreRecent, recencyOf } from './shared/session-order.ts';
+import { activityAt, moreRecent, recencyOf } from '@kestrel/agent-contract/shared/session-order';
 import { McpServerStore, MCP_SERVERS_KEY } from './mcp-servers/store.ts';
-import { PROJECT_INSTRUCTIONS_MAX } from './shared/project-instructions.ts';
+import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
 import { memorySecrets } from './mcp-servers/secrets.ts';
 import { sessionServers } from './mcp-servers/session.ts';
 import { triesOf } from './shared/bearings.ts';
-import { parseWorkflow } from './shared/workflow.ts';
-import { workflowStep, newRun } from './shared/workflow-run.ts';
-import { BUILT_IN_ROLES } from './shared/roles.ts';
-import type { ArtifactRecord } from './shared/artifacts.ts';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { workflowStep, newRun } from '@kestrel/agent-contract/shared/workflow-run';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
 
 // The same behaviour must hold on every provider behind the facade.
 describe.each([

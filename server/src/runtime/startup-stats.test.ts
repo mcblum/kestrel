@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { NO_TOOLS } from '../agents/test-support.ts';
-import type { StartOptions } from '../agents/types.ts';
+import type { StartOptions } from '@kestrel/agent-contract';
 import { startupStats } from './startup-stats.ts';
 
 const options = (): StartOptions => ({

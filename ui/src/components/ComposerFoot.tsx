@@ -5,10 +5,10 @@
 // agent's next turn (QueuedMessages.tsx); a message written while it works goes into its turn instead.
 import { useEffect, useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { ChatMessage, SessionQueue, SessionView } from '@kestrel/server/model';
-import { STATUS_LABEL } from '@kestrel/server/status';
-import { activityAt } from '@kestrel/server/session-order';
-import { subtreeIds } from '@kestrel/server/tree';
+import type { ChatMessage, SessionQueue, SessionView } from '@kestrel/agent-contract/model';
+import { STATUS_LABEL } from '@kestrel/agent-contract/shared/status';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { subtreeIds } from '@kestrel/agent-contract/tree';
 import { useCardDismissal, useCardMinimized } from '../cardMinimized.ts';
 import { opener, openSession, wantsNewTab } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';

@@ -12,11 +12,11 @@
 // 2. With none, an agent that reports no plan figures (OpenCode; an API key or a cloud provider, where no plan
 //    limits apply; one that has not reported yet). It is not ranked above a plan with room, since it may bill by use.
 // 3. With none, every plan is used up: `current` when it can run, else the first that can.
-import { AGENT_LABEL, type Agent } from '../model.ts';
-import { isPast, levelOf, REPORTS_LIMITS, tightestWindow, windowCountsFor, windowText, type LimitWindow, type PlanUsage, type PlanUsageView } from './plan-usage.ts';
-import { choicesFor, type Remembered } from './sticky-controls.ts';
-import type { Controls } from './tabs.ts';
-import { DEFAULT_USAGE_BALANCE, NEARLY_USED_PERCENT, roleWord, presetSummary, runnable, runnersOf, usageBalanceOf, type ModelPreset, type Role, type RoleWord, type UsageBalance, type WhoDoesWhat } from './who-does-what.ts';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
+import { isPast, levelOf, REPORTS_LIMITS, tightestWindow, windowCountsFor, windowText, type LimitWindow, type PlanUsage, type PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
+import { choicesFor, type Remembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { DEFAULT_USAGE_BALANCE, NEARLY_USED_PERCENT, roleWord, presetSummary, runnable, runnersOf, usageBalanceOf, type ModelPreset, type Role, type RoleWord, type UsageBalance, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 
 export const SMART_LABEL = 'Smart routing';
 export const SMART_HELP = 'Picks the agent with the most of its plan left when the session starts';

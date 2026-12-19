@@ -3,19 +3,19 @@
 // Connect (connect/link/offers-sync.ts), so the two never disagree (kestrel-connect.md, "What a computer
 // offers, as built"). Every string is cleaned (shared/machine-offers.ts) before either leaves the computer.
 import { homedir, userInfo } from 'node:os';
-import type { Agent, Project } from '../model.ts';
+import type { Agent, Project } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from '../runtime.ts';
-import { cleanOffers } from '../shared/machine-offers.ts';
-import type { NodeUpdateNote } from '../shared/node-update.ts';
-import type { NodePublished } from '../shared/node-facts.ts';
-import type { ComputerPublished } from '../shared/computer-settings.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import { offeredClones } from '../shared/project-clone.ts';
-import { defaultFolder, folderName } from '../shared/project-folders.ts';
-import type { ModelPreset } from '../shared/who-does-what.ts';
+import { cleanOffers } from '@kestrel/agent-contract/shared/machine-offers';
+import type { NodeUpdateNote } from '@kestrel/agent-contract/shared/node-update';
+import type { NodePublished } from '@kestrel/agent-contract/shared/node-facts';
+import type { ComputerPublished } from '@kestrel/agent-contract/shared/computer-settings';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { offeredClones } from '@kestrel/agent-contract/shared/project-clone';
+import { defaultFolder, folderName } from '@kestrel/agent-contract/shared/project-folders';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import type { Workspace } from '../workspace.ts';
 import { remoteStartsOff } from './prefs.ts';
-import { rememberedSignature, remoteStartChoices, type AgentModels, type RemoteStartChoices, type RemoteStartProject } from './session-start.ts';
+import { rememberedSignature, remoteStartChoices, type AgentModels, type RemoteStartChoices, type RemoteStartProject } from '@kestrel/agent-contract/remote-starts/session-start';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 

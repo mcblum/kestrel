@@ -3,8 +3,8 @@
 // nothing), Accept (as is, while anything failed or was not tried) when there is something to show, and Send failure
 // to builder while a claim failed and rounds are left; the red × declines. What each answer does is the verify reports'
 // (verify-reports.ts): this kind only checks and words it. A phone answers it through `suggestion.answer`, as every card.
-import { latestRound, sanitizeVerifyReport, verifyAnswerRefusal, verifyButtons, verifyReason, verifyTitle, VERIFY_ANSWER, VERIFY_KIND } from '../shared/verify-report.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import { latestRound, sanitizeVerifyReport, verifyAnswerRefusal, verifyButtons, verifyReason, verifyTitle, VERIFY_ANSWER, VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export interface VerifyKindDeps {

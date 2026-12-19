@@ -4,9 +4,9 @@
 // again. Remove and restore are each other's Undo, the same route the other way (CLAUDE.md, "A toast says what was
 // done"); a rename shows where it was done and gets no toast. Save a copy opens the version on the server and saves the
 // ordinary file: nothing the user sees says how it is kept.
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { ArtifactLibrary, ArtifactRow } from '@kestrel/server/artifact-library';
-import type { ArtifactShareView } from '@kestrel/server/artifact-links';
+import type { ArtifactShareView } from '@kestrel/agent-contract/shared/artifact-links';
 import { act, appStore, call, fetchFile, sendBytes } from '../store.ts';
 import { askHeldAgain, fetchResource, useResource } from '../data/resources.ts';
 import { toasts } from '../toasts.ts';
@@ -32,7 +32,7 @@ export function heldRow(id: string): ArtifactRow | undefined {
 }
 
 /** Every artifact route this window holds: the library, a tab's view, a session's artifacts and outputs. */
-const isArtifactRoute = (path: string) => path.startsWith('/api/artifacts') || /^\/api\/sessions\/[^/]+\/(artifacts|outputs)/.test(path);
+const isArtifactRoute = (path: string) => path.startsWith('/api/artifacts') || /^\/api\/runs\/[^/]+\/artifacts$/.test(path) || /^\/api\/sessions\/[^/]+\/(artifacts|outputs)/.test(path);
 
 /** Something about the artifacts changed (here, or taken in from the account): ask again for what is held. */
 export function artifactsChanged(): void {

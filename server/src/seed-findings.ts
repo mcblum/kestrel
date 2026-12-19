@@ -1,5 +1,5 @@
 // Sample final-round data for the fake workspace's checkout review.
-import type { RoundFindings } from './shared/round-findings.ts';
+import type { RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
 
 export const checkoutReview: RoundFindings = {
   reviewer: 'Checkout reviewer', reviewerId: 'checkout-reviewer', at: 'checkout-verdict',

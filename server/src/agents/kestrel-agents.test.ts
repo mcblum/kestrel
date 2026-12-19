@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { findCodex } from './codex/binary.ts';
-import { agentsBin, kestrelAgentDirs, nodeAgentsEnv, toolsBin } from './kestrel-agents.ts';
-import { findOpencode } from './opencode/binary.ts';
+import { findCodex } from '@kestrel/provider-codex/adapter/binary';
+import { agentsBin, kestrelAgentDirs, nodeAgentsEnv, toolsBin } from '@kestrel/agent-host/agents/kestrel-agents';
+import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
 import { hereOf } from '../connect/link/start.ts';
 import { nodeSandbox } from '../node-control/start-node.ts';
-import { codexSignedInFrom, lastLineOf, NODE_SIGN_IN_ARGS, nodeAgentReason, opencodeSignedInFrom, versionFrom } from '../shared/node-agents.ts';
+import { codexSignedInFrom, lastLineOf, NODE_SIGN_IN_ARGS, nodeAgentReason, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/shared/node-agents';
 import { missingSandboxPackages, sandboxInstallCommand } from '../shared/node-sandbox.ts';
 
 describe('the agents’ own answers, read', () => {

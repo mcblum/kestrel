@@ -3,12 +3,15 @@ packages:
   - ui
   - app
   - spike
+  - packages/*
 allowBuilds:
   esbuild: true
   better-sqlite3: true
   node-pty: true
   electron: true
   electron-winstaller: false
+  # The platform binding comes from optional dependencies. Nx Cloud is disabled.
+  nx: false
 minimumReleaseAgeExclude:
   - electron@45.3.2
 # One @types/node for the whole workspace: the UI typechecks server files, and a second copy (pulled

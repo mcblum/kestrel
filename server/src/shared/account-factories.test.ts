@@ -1,14 +1,14 @@
 // The factories book (Factories design, section 16): its records, refusals, versions, default marks, what travels, and
 // the one rule that says who does a stage.
 import { describe, expect, it } from 'vitest';
-import { NO_FIELDS, type Fields } from './arrangement.ts';
-import { BUILT_IN_ROLES } from './roles.ts';
-import type { AccountAgent } from './account-agents.ts';
+import { NO_FIELDS, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
 import {
   adoptionOf, bookWithDefault, bookWithFactoryChange, bookWithNewFactory, bookWithoutFactory, defaultFactoryOf, defaultProblem, defaultsOf, factoriesOf,
   factoryForPart, factoryIdProblem, factoryLines, factoryOf, factoryProblem, factoryStays, factoryStoreSharing, FACTORY_CONTEXT_MAX, FACTORY_VERSIONS_KEPT, keptFactories,
   MY_FACTORY_ID, NEST_ID, NEST_REFUSAL, soleFactory, travellingFactories, projectRoleAssignments, roleAssignment, whoDoes, withNest,
-} from './account-factories.ts';
+} from '@kestrel/agent-contract/shared/account-factories';
 
 const SHOP = 'example.org/team/shop';
 const NOTES = 'example.org/team/notes';
@@ -200,7 +200,7 @@ describe('what a session is told', () => {
 
 describe('which projects a factory may cover', () => {
   it('takes a project by its repository key, and says once why one without a remote cannot be chosen', async () => {
-    const { factoryProjectChoice, NO_REPOSITORY_WORDS } = await import('./account-factories.ts');
+    const { factoryProjectChoice, NO_REPOSITORY_WORDS } = await import('@kestrel/agent-contract/shared/account-factories');
     expect(factoryProjectChoice(['example.org/team/shop'])).toEqual({ key: 'example.org/team/shop', reason: null });
     expect(factoryProjectChoice([])).toEqual({ key: null, reason: NO_REPOSITORY_WORDS });
     expect(NO_REPOSITORY_WORDS).toMatch(/Add a remote/);

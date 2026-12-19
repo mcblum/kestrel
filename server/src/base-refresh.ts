@@ -6,7 +6,7 @@
 // the session is the commit it was cut from, so the upstream's newer commits never count as the
 // session's own change. A local branch with commits of its own (ahead or diverged) is used as it is.
 // Several sessions started at once share one fetch, and a fetch that ended a moment ago is reused.
-import { AUTOMATIC, DEFAULT_REMOTE, missingBaseNotice, type GitDefaults } from './shared/git-defaults.ts';
+import { AUTOMATIC, DEFAULT_REMOTE, missingBaseNotice, type GitDefaults } from '@kestrel/git-defaults';
 import { execFile } from 'node:child_process';
 import { currentBranch, git, isAncestor, type WorktreeStart } from './git.ts';
 import { defaultBranchOf } from './start-base/check.ts';

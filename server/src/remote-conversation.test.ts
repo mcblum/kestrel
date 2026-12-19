@@ -3,10 +3,10 @@
 // ahead of it, its answer laid over the copy and sent on the live channel; "did not answer" only when the copy is
 // behind and it really did not.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, SessionView } from './model.ts';
+import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
 import { newerPart, overKept, RemoteConversations, type Kept, type ReadRemote } from './remote-conversation.ts';
 import type { RemoteRead } from './connect/link/remote-sessions.ts';
-import { transcriptPage, type PageAsk } from './shared/transcript-page.ts';
+import { transcriptPage, type PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };
 const done = { id: 's1', runsOn: MINI.id, state: 'done' } as SessionView;
@@ -125,6 +125,42 @@ describe('RemoteConversations', () => {
     await r.detail(done, MINI, null, true);
     await r.settled();
     expect(asked.at(-1)).toEqual({ fresh: true });
+  });
+
+  it('an archived session with no copy here is read from the computer that keeps its archive', async () => {
+    // Archiving there deletes its conversation from the service, so the head no longer matches what is kept here.
+    const all = conversation(5);
+    const m = machine(all);
+    const { r, published } = remote(m.read, { messages: [], current: false, readAt: null, stamp: 'archived' });
+    const first = body(await r.detail(done, MINI, null));
+    expect(first.messages).toEqual([]);
+    expect(first.remote).toEqual({ machine: MINI, current: false, reachable: true, asOf: null });
+    await r.settled();
+    expect(m.asked).toEqual([{ last: 50 }]);
+    expect(published).toEqual([all]);
+    const after = body(await r.detail(done, MINI, null));
+    expect(after.messages).toEqual(all);
+    expect(after.remote?.current).toBe(true);
+  });
+
+  it('an archived session with no copy here is read back whole, page by page, not just its newest page', async () => {
+    const all = conversation(120);
+    const m = machine(all);
+    const { r } = remote(m.read, { messages: [], current: false, readAt: null, stamp: 'archived' });
+    await r.detail(done, MINI, null);
+    await r.settled();
+    expect(m.asked).toEqual([{ last: 50 }, { before: 'm70', limit: 200 }]);
+    expect(body(await r.detail(done, MINI, null)).messages).toEqual(all);
+  });
+
+  it('an archived session whose computer is away shows the copy kept here and says it did not answer', async () => {
+    const all = conversation(3);
+    const { r } = remote(away, { messages: all, current: false, readAt: 42, stamp: 'archived' });
+    await r.detail(done, MINI, null);
+    await r.settled();
+    const after = body(await r.detail(done, MINI, null));
+    expect(after.messages).toEqual(all);
+    expect(after.remote).toEqual({ machine: MINI, current: false, reachable: false, asOf: 42 });
   });
 
   it('a session running there is asked for its newest part even when the copy matches its head', async () => {

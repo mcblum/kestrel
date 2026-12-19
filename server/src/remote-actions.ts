@@ -10,10 +10,10 @@ import { draftRefs } from './attachments/api.ts';
 import type { AttachmentStore } from './attachments/store.ts';
 import type { RemoteAnswer } from './connect/link/remote-sessions.ts';
 import { decodedSegment } from './request-fields.ts';
-import { checkRequest, SESSION_SECTIONS, type ConnectOp, type SessionSection } from './shared/connect-ops.ts';
-import { refusedThere, remoteRefusal, unreachableRefusal, type Machine } from './shared/machines.ts';
+import { checkRequest, SESSION_SECTIONS, type ConnectOp, type SessionSection } from '@kestrel/agent-contract/shared/connect-ops';
+import { refusedThere, remoteRefusal, unreachableRefusal, type Machine } from '@kestrel/agent-contract/shared/machines';
 import { tooLargeToBring } from './shared/remote-carry.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 export interface RemoteActionDeps {
   /** Asks the session's machine one operation of the list (`RemoteSessions.ask`). */

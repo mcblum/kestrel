@@ -12,11 +12,11 @@
 // drawn at all while no session has a tag.
 import { useMemo, type DragEvent, type ReactNode } from 'react';
 import { Tag } from 'lucide-react';
-import type { SessionView } from '@kestrel/server/model';
-import { arrange } from '@kestrel/server/sidebar';
-import { orderSessions } from '@kestrel/server/session-order';
-import { rowWaits, tagDots, tagSessionIds } from '@kestrel/server/status';
-import { hasTag, sameTag, tagCounts, tagKey, type TagCount } from '@kestrel/server/tags';
+import type { SessionView } from '@kestrel/agent-contract/model';
+import { arrange } from '@kestrel/agent-contract/shared/sidebar';
+import { orderSessions } from '@kestrel/agent-contract/shared/session-order';
+import { rowWaits, tagDots, tagSessionIds } from '@kestrel/agent-contract/shared/status';
+import { hasTag, sameTag, tagCounts, tagKey, type TagCount } from '@kestrel/session-tags';
 import { SESSION_MIME, TAG_MIME, tagRenameKey } from '../labels.ts';
 import { RenameInput } from './SidebarRename.tsx';
 import { useTagTint } from '../colours.ts';

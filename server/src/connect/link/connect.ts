@@ -1,12 +1,12 @@
 import { FactoryStoreSync } from './factory-store-sync.ts';
-import { linkPageOrigin } from '../../shared/artifact-links.ts';
+import { linkPageOrigin } from '@kestrel/agent-contract/shared/artifact-links';
 import { ArtifactsSync, membershipName } from './artifacts-sync.ts';
 import { HeldObjects, type BytesCall } from './held-objects.ts';
 import { HeldLinks } from './held-links.ts';
 import { keptOffWords } from '../../shared/artifact-manifest.ts';
-import type { ArtifactScope } from '../../shared/artifacts.ts';
-import type { AccountFactory } from '../../shared/account-factories.ts';
-import { factoryStoreSharing, factoryStays } from '../../shared/account-factories.ts';
+import type { ArtifactScope } from '@kestrel/agent-contract/shared/artifacts';
+import type { AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/shared/account-factories';
 import { JobExpectations } from './job-expectations.ts';
 import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
@@ -15,19 +15,19 @@ import { SettingsSync, type SettingsSource } from './settings-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
-import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, type DeviceKind, NO_PUSH } from '../../shared/connect.ts';
-import type { Envelope } from '../../shared/connect-ops.ts';
+import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, type DeviceKind, NO_PUSH } from '@kestrel/agent-contract/shared/connect';
+import type { Envelope } from '@kestrel/agent-contract/shared/connect-ops';
 import { newIdentity, publicIdentity } from '../keys.ts';
 import { DeskChannel } from './channel.ts';
 import { CALL_TIMEOUT_MS, routeFrame, type DeskCaller } from './caller.ts';
 import { remoteCalls, type RemoteSessions } from './remote-sessions.ts';
 import { AccountJoin } from './join.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SettingStore } from '../../suggestions/prefs.ts';
 import { SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
 import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sign-in.ts';
-import type { KestrelKind } from '../../shared/host-kind.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import { listenForCallback, type LoopbackCallback } from './loopback.ts';
 import { DIAL_FRESH_FOR_MS, RelayLink } from './relay-link.ts';
 import { HookLink } from './hooks.ts';
@@ -41,15 +41,15 @@ import type { QueueStore } from './held-queue.ts';
 import { accountId } from './desktop-accounts.ts';
 import type { AccountSharing, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
 import { RemoteStarts } from '../../remote-starts/prefs.ts';
-import type { SetupPermissions } from '../../shared/connect.ts';
+import type { SetupPermissions } from '@kestrel/agent-contract/shared/connect';
 import { SetupRecords } from './setup-records.ts';
-import type { PublishedGit } from '../../shared/node-commands.ts';
+import type { PublishedGit } from '@kestrel/agent-contract/shared/node-commands';
 import type { DeskOps } from '../dispatcher.ts';
 import { copyValues, type CopyDeps, type CopyReport } from '../../setup-values/copy.ts';
 import { readValues, sourceText, type ValueSources } from '../../setup-values/read.ts';
 import { ValueRequests } from '../../setup-values/requests.ts';
 import { VaultSync } from '../../kestrel-vault/sync.ts';
-import type { DiscoveredServer } from '../../shared/setup.ts';
+import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
 import { ReplicaSync } from './replica-sync.ts';
 import type { AccountReplica } from '../../account-replica.ts';
 import type { AccountProjects } from '../../account-projects.ts';
@@ -64,7 +64,7 @@ import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
 import type { OffersSource } from '../../remote-starts/offers.ts';
-import type { SetupRecord } from '../../shared/setup-record.ts';
+import type { SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 import { setupListOf, type SetupChecks, type SetupList } from '../../shared/setup-list.ts';
 import { SetupSteps, type Execute } from '../../setup-actions/steps.ts';
 import type { SetupFileRecord } from '../../shared/setup-files.ts';
@@ -166,7 +166,7 @@ export interface ConnectDeps {
     projects(): Promise<readonly { id: string; localId?: string }[]>;
     factories(): Promise<readonly AccountFactory[]>;
     /** What to fetch ahead whatever its size (artifacts-sync.ts `wanted`). */
-    wanted?(): Promise<readonly { record: import('../../shared/artifacts.ts').ArtifactRecord; version: import('../../shared/artifacts.ts').ArtifactVersion }[]>;
+    wanted?(): Promise<readonly { record: import('@kestrel/agent-contract/shared/artifacts').ArtifactRecord; version: import('@kestrel/agent-contract/shared/artifacts').ArtifactVersion }[]>;
   };
   /** What Kestrel cleans up by itself (cleanup/book.ts); with it, the clean-up settings are the account's (cleanup-sync.ts). */
   cleanup?: CleanupSource;

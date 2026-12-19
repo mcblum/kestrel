@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, test } from 'vitest';
-import { killAgentProcess, ownProcessGroup } from './process-group.ts';
+import { killAgentProcess, ownProcessGroup } from '@kestrel/agent-host/agents/process-group';
 
 test.skipIf(!ownProcessGroup)('stopping an agent whose processes have all exited but are not reaped yet does not throw', async () => {
   const child = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });

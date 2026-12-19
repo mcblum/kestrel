@@ -5,8 +5,8 @@
 // Failed checks open their own pages: one directly, several from a small menu naming each.
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ExternalLink, GitMerge, GitPullRequest } from 'lucide-react';
-import { pullRequestStatus, type PullRequest } from '@kestrel/server/details';
-import { requestNumber, type HostTerms } from '@kestrel/server/host-terms';
+import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
+import { requestNumber, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { failedChecksMenu, requestActions } from '@kestrel/server/request-group';
 import { opener } from '../route.ts';
 import { contextMenu } from '../menuState.ts';

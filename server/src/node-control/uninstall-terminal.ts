@@ -4,14 +4,14 @@
 // folder, and says what is left on purpose. Every effect is passed in, so the whole flow is tested in a folder.
 import { lstatSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { NodeCommand, NodeReply } from '../shared/node-commands.ts';
-import { NODE_UNIT_NAME, type NodeInstallPaths, type ServiceState } from '../shared/node-service.ts';
+import type { NodeCommand, NodeReply } from '@kestrel/agent-contract/shared/node-commands';
+import { NODE_UNIT_NAME, type NodeInstallPaths, type ServiceState } from '@kestrel/agent-contract/shared/node-service';
 import { agreed, confirmDataPrompt, confirmUninstallPrompt, farewellLines, type AgentSignIn, type FarewellGitKey } from '../shared/node-uninstall.ts';
-import { nodeGitPaths } from '../shared/node-git.ts';
-import { hostsWithKey, toolSignIns as toolSignInsOf } from '../shared/node-git-status.ts';
+import { nodeGitPaths } from '@kestrel/agent-contract/shared/node-git';
+import { hostsWithKey, toolSignIns as toolSignInsOf } from '@kestrel/agent-contract/shared/node-git-status';
 import { readNodeGitSettings } from './node-git-env.ts';
-import { agentsFolder, toolsFolder } from '../agents/kestrel-agents.ts';
-import { browserFolder } from '../shared/node-browser.ts';
+import { agentsFolder, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
+import { browserFolder } from '@kestrel/agent-contract/shared/node-browser';
 import type { Systemctl } from './service.ts';
 
 export interface UninstallIo {

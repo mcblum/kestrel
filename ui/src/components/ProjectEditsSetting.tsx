@@ -4,7 +4,7 @@
 import { SettingSection } from './SettingHelp.tsx';
 import { thisComputer } from '../platform.ts';
 import type { ProjectEditPrefs } from '@kestrel/server/project-edits';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

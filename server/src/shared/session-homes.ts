@@ -17,7 +17,7 @@
 // same project, is drawn under that row (it works for it, and both are listed in one place
 // anyway). Whatever else hung under a session that went to a project's list finds its own home by
 // the same rules.
-import type { TreeNode } from '../model.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import type { HomeSession } from './pinned-homes.ts';
 
 export const UNGROUPED = 'ungrouped';

@@ -10,7 +10,7 @@ import { AttachmentStore } from '../attachments/store.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { ProjectFileStore } from '../project-material/files.ts';
 import { FAILED_IMPORTS_KEPT } from '../shared/import-failures.ts';
-import { inImported } from '../shared/imported-sessions.ts';
+import { inImported } from '@kestrel/agent-host/shared/imported-sessions';
 import { Workspace } from '../workspace.ts';
 import { Imports } from './imports.ts';
 import { importRoute } from './routes.ts';

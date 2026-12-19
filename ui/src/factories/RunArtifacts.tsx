@@ -6,8 +6,8 @@
 import { memo } from 'react';
 import { ArrowUpRight, FileCode2 } from 'lucide-react';
 import type { RunArtifacts, WorkflowScript } from '@kestrel/server/artifact-views';
-import type { Run } from '@kestrel/server/workflow-run';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { openArtifact } from '../artifacts/ArtifactsLibrary.tsx';
 import { LIBRARY_SOURCE, readAt } from '../artifacts/tabChoice.ts';

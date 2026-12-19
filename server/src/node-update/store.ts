@@ -2,13 +2,13 @@
 // setting, beside the node's Projects settings (project-clone/prefs.ts): "Keep this node on my desktops' version" (on
 // by default; `followDesktopVersion` of the closed list another computer may change, shared/node-settings.ts) and the
 // version that last failed, with its reason, which is not tried again until Update now.
-import { isVersion, type FailedUpdate } from '../shared/node-update.ts';
+import { isVersion, type FailedUpdate } from '@kestrel/agent-contract/shared/node-update';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const NODE_UPDATE_KEY = 'node-update';
 
 /** "Keep this node on my desktops' version": the setting's words, wherever it is shown (one key of `NODE_SETTINGS`). */
-export { FOLLOW_LABEL } from '../shared/computer-settings.ts';
+export { FOLLOW_LABEL } from '@kestrel/agent-contract/shared/computer-settings';
 
 export interface NodeUpdatePrefs {
   /** "Keep this node on my desktops' version". */

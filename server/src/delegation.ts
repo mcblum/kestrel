@@ -1,70 +1,70 @@
 // handoff, delegate, spawn, add_project, session_status, complete_workstream and wait_for: what Kestrel's tools do, and how a session
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
-import { withLearnText } from './shared/agent-brief.ts';
-import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from './shared/own-worktree.ts';
+import { withLearnText } from '@kestrel/agent-host/shared/agent-brief';
+import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from '@kestrel/agent-contract/shared/own-worktree';
 import { MERGE_TOOL, OwnWorktreeParts } from './own-worktree/parts.ts';
 import { ownStart } from './delegate-elsewhere/carry.ts';
 import { noWorktreeTail } from './shared/working-tree.ts';
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening, designApprovedForStageText } from './shared/design-work.ts';
-import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from './shared/verify-report.ts';
+import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening, designApprovedForStageText } from '@kestrel/agent-host/shared/design-work';
+import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from '@kestrel/agent-contract/shared/verify-report';
 import { NO_TRY_FIRST, notTriedLine, tryFirstStep, type TryFirstRecord } from './shared/try-first.ts';
 import type { VerifyEnd } from './verify-reports.ts';
-import type { DesignResult } from './shared/design-review.ts';
-import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from './shared/user-said.ts';
+import type { DesignResult } from '@kestrel/agent-contract/shared/design-review';
+import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from '@kestrel/agent-contract/shared/user-said';
 import type { CarriedSaid } from './runtime/bring-up.ts';
-import { isWanted, NO_PUSH_GRACE_MS } from './shared/autopilot.ts';
-import { workflowSteps } from './shared/pr-workflow.ts';
+import { isWanted, NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/shared/autopilot';
+import { workflowSteps } from '@kestrel/agent-contract/shared/pr-workflow';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl, worktreeState } from './git.ts';
-import { hostTerms } from './shared/host-terms.ts';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
-import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from './shared/who-does-what.ts';
-import { agentRunners, localAgentProject } from './shared/account-agents.ts';
-import { defaultFactoryOf, factoryForPart, whoDoes } from './shared/account-factories.ts';
+import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { agentRunners, localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
+import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contract/shared/account-factories';
 import { NO_AGENTS, type AgentsView } from './agent-book/service.ts';
-import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from './shared/roles.ts';
+import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from '@kestrel/agent-contract/shared/roles';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
-import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from './shared/session-archive.ts';
+import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/agent-host/shared/session-archive';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
-import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from './shared/delegation-report.ts';
+import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
 import { randomUUID } from 'node:crypto';
-import { addedChange, behindText, queuedAnswer, queuedNextLine, queuedRouteGone, queuedStartLine, scopeText, scopeView, startedLine, type QueuedPart } from './shared/scope-of-work.ts';
-import { SCOPE_ACTIONS } from './shared/scope-tool.ts';
+import { addedChange, behindText, queuedAnswer, queuedNextLine, queuedRouteGone, queuedStartLine, scopeText, scopeView, startedLine, type QueuedPart } from '@kestrel/agent-contract/shared/scope-of-work';
+import { SCOPE_ACTIONS } from '@kestrel/agent-host/shared/scope-tool';
 
-import type { StageDoes } from './shared/workflow.ts';
+import type { StageDoes } from '@kestrel/agent-contract/shared/workflow';
 import { basename, isAbsolute, join } from 'node:path';
-import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from './agents/types.ts';
+import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { limitMessage } from './limits.ts';
-import { effortLabel } from './shared/model-choice.ts';
-import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from './model.ts';
+import { effortLabel } from '@kestrel/agent-contract/shared/model-choice';
+import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
-import type { MessageFrom } from './shared/notes.ts';
+import type { MessageFrom } from '@kestrel/agent-contract/shared/notes';
 import { expandHome, inspectFolder, projectWithFolder, realDirectory, registerProject, uniqueProjectName } from './runtime/projects.ts';
-import { defaultFolder, folderName, projectPath } from './shared/project-folders.ts';
+import { defaultFolder, folderName, projectPath } from '@kestrel/agent-contract/shared/project-folders';
 import { isWorking, lastAgentTextOf } from './runtime/record.ts';
-import { freshFindings, idNumber } from './shared/findings.ts';
-import { summaryProblem, verdictProblem, type ReviewVerdict } from './shared/review-reply.ts';
-import { shouldFlush, type SessionQueue } from './shared/queue.ts';
-import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from './shared/round-findings.ts';
-import type { PermissionLevel } from './shared/permissions.ts';
+import { freshFindings, idNumber } from '@kestrel/agent-contract/shared/findings';
+import { summaryProblem, verdictProblem, type ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
+import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import { matchProject, type Match } from './shared/projects.ts';
-import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from './shared/workstreams.ts';
-import { checkWait, waitsOnTarget } from './shared/waits.ts';
-import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from './shared/notes.ts';
-import { carriedOf as requestCarriedOf } from './shared/factory-requests.ts';
-import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, type ReportAs } from './shared/delegate-elsewhere.ts';
-import type { Machine } from './shared/machines.ts';
-import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from './shared/turn-reports.ts';
-import { depthOf, foldIdOf, rootOf, isFoldLink, startLinkOf, subtreeIds } from './tree.ts';
+import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
+import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/shared/waits';
+import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/shared/notes';
+import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/shared/factory-requests';
+import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
+import { depthOf, foldIdOf, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
 import { titleFrom } from './title.ts';
-import { checkAgentTitle, checkAgentTitles } from './shared/agent-title.ts';
+import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
 import { ElsewhereDelegation, type RemoteResult } from './delegate-elsewhere/delegate.ts';
@@ -805,7 +805,7 @@ export class Delegation {
     return result.ok ? { text: `Started “${title}” (${id}). Its reports will reach you automatically.` } : { isError: true, text: result.reason };
   }
 
-  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('./shared/machines.ts').Machine; projectId: string; validate: () => Promise<void> }, fromQueue?: QueuedPart): Promise<ToolResult> {
+  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('@kestrel/agent-contract/shared/machines').Machine; projectId: string; validate: () => Promise<void> }, fromQueue?: QueuedPart): Promise<ToolResult> {
     const caller = await this.session(callerId);
     if (given.length === 0) throw new Refused(limitMessage.noTasks());
     // A review task naming a session reads that session's work (issue 140): started at once, or the card for its own.
@@ -1624,66 +1624,71 @@ export class Delegation {
     return { text: result.line ?? ALREADY_COMPLETE(workstream.name) };
   }
 
-  /**
-   * archive_session: archive a session (Matt, 2026-11-24). Its own sessions without asking: itself,
-   * when its turn ends, the sessions it started, and those of a workstream it leads (`archiveScope`);
-   * any other only on the user's yes. Through the user's one archive, so its refusals hold; it never
-   * stops, deletes or restores a session.
-   */
-  private async archiveSession(callerId: string, a: { session?: string; reason?: string }): Promise<ToolResult> {
+  /** Plan the entire selection before asking. Never expand a confirmed subtree at execution time. */
+  private async archiveSession(callerId: string, a: Parameters<KestrelToolHost['archiveSession']>[0]): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const reason = (a.reason ?? '').trim().slice(0, ARCHIVE_REASON_MAX);
+    if (a.sessions !== undefined && a.session !== undefined) throw new Refused('Pass session or sessions, never both.');
+    const ids = [...new Set((a.sessions ?? [a.session ?? callerId]).map(id => id.trim()))];
+    if (!ids.length || ids.includes('')) throw new Refused('Provide at least one nonempty session ID.');
+    if (a.sessions && ids.includes(callerId)) throw new Refused('Archive this session separately when its turn ends.');
+
     const state = await this.ws.state();
-    const targetId = (a.session ?? '').trim() || callerId;
-    if (state.archived.sessions.some((s) => s.id === targetId)) throw new Refused(ALREADY_ARCHIVED);
-    const target = state.sessions.find((s) => s.id === targetId);
-    // A session another computer of the account runs: its archive is the account's (issue 123).
-    const away = target ? null : await this.away.whereRuns(targetId);
-    if (away) return this.archiveOnAccount(caller, away, reason);
-    if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
-    // What the archive would put away: the target and the sessions under it, by the archive's own plan. Whose they are
-    // is asked of all of them, the card names them, and the archive is refused if it would take more than these.
-    const plan = await this.ws.archivePlan(targetId, { refuse: false });
-    const along = plan.ids.filter((id) => id !== targetId);
-    const scope = archiveScope(callerId, targetId, plan.links, [...state.workstreams, ...state.archivedWorkstreams], along);
-    if (scope === 'self') {
+    const plans: ArchiveTarget[] = [];
+    for (const id of ids) {
+      if (state.archived.sessions.some(s => s.id === id)) throw new Refused(ALREADY_ARCHIVED);
+      const local = state.sessions.find(s => s.id === id);
+      if (local) {
+        const plan = await this.ws.archivePlan(id, { refuse: false });
+        const along = plan.ids.filter(each => each !== id);
+        const scope = archiveScope(callerId, id, plan.links, [...state.workstreams, ...state.archivedWorkstreams], along);
+        plans.push({ id, title: local.title, createdAt: local.createdAt, machine: null, scope, along, under: along.map(each => plan.titles.get(each) ?? each) });
+      } else {
+        const away = await this.away.whereRuns(id);
+        if (!away) throw new Refused(`No such session: ${id}. session_status lists the sessions you started.`);
+        if (!(await archivesOnAccount(this.ws, id))) throw new Refused(notOnAccount(away.title, away.machine.name));
+        const view = await this.ws.view();
+        if (view.archived.sessions.some(s => s.id === id)) throw new Refused(ALREADY_ARCHIVED);
+        const titles = new Map(view.sessions.map(s => [s.id, s.title]));
+        const along = subtreeIds(id, view.links).filter(each => each !== id && titles.has(each));
+        const { links, workstreams } = await this.away.relations();
+        const scope = archiveScope(callerId, id, links, workstreams, along);
+        plans.push({ id, title: away.title, createdAt: view.sessions.find(s => s.id === id)?.createdAt, machine: away.machine.name, scope, along, under: along.map(each => titles.get(each) ?? each) });
+      }
+    }
+    const included = new Set(plans.flatMap(plan => plan.along));
+    if (included.has(callerId)) throw new Refused('That archive would include this session. Archive it separately.');
+    const roots = plans.filter(plan => !included.has(plan.id));
+    const first = roots[0];
+    if (!first) throw new Refused('No independent session could be archived. Check the selection.');
+    if (first.scope === 'self') {
       this.setAfterTurn(callerId, { archive: { reason } });
       return { text: selfArchiveLater };
     }
-    if (scope === 'ask') {
-      const ask = archiveSessionAsk(target.title, reason, along.map((id) => plan.titles.get(id) ?? id));
-      if (!(await this.approve(caller, 'archive_session', ask.title, [ask.detail], 'Archive', true))) return { text: ARCHIVE_DECLINED };
+    if (roots.some(plan => plan.scope === 'ask')) {
+      const ask = roots.length === 1
+        ? archiveSessionAsk(first.title, reason, first.under)
+        : archiveBatchAsk(roots, reason);
+      if (!(await this.approve(caller, 'archive_session', ask.title, [ask.detail], 'Archive', true))) {
+        return { text: roots.length === 1 ? ARCHIVE_DECLINED : 'The user declined the batch. Nothing was archived.' };
+      }
     }
-    try {
-      await this.archiveNow(callerId, target, reason, along);
-    } catch (error) {
-      if (error instanceof Refused) throw new Refused(`${error.message} ${NOT_STOPPED}`);
-      throw error;
+    const results = [];
+    let failed = false;
+    for (const plan of roots) {
+      try {
+        await this.archiveNow(callerId, plan, reason, plan.along);
+        if (roots.length === 1) return { text: plan.machine ? archivedOnAccountTold(plan.title, plan.id, plan.machine) : archivedTold(plan.title, plan.id) };
+        results.push(`Archived “${plan.title}” (${plan.id})${plan.machine ? ' on the account for ' + plan.machine : ''}.`);
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        if (roots.length === 1) throw new Refused(`${error.message} ${NOT_STOPPED}`);
+        failed = true;
+        results.push(`Could not archive “${plan.title}” (${plan.id}). ${error.message}`);
+      }
     }
-    return { text: archivedTold(target.title, target.id) };
-  }
-
-  /**
-   * archive_session for a session another computer runs (issue 123; Matt, 2026-11-30): by the same rule, checked here
-   * (`archiveScope`, with the sessions under it in the view going along), and on the same card where the rule asks the
-   * user, the account's archive field is set, through the same line with Undo (the field set back); that computer carries
-   * it out when it next reads the account, or sets it back with the reason. A session whose archive is not the account's
-   * (its project kept off Kestrel Connect there) is refused, as before.
-   */
-  private async archiveOnAccount(caller: Session, away: { id: string; title: string; machine: { name: string } }, reason: string): Promise<ToolResult> {
-    if (!(await archivesOnAccount(this.ws, away.id))) throw new Refused(notOnAccount(away.title, away.machine.name));
-    const view = await this.ws.view();
-    if (view.archived.sessions.some((s) => s.id === away.id)) throw new Refused(ALREADY_ARCHIVED);
-    const titles = new Map(view.sessions.map((s) => [s.id, s.title]));
-    const along = subtreeIds(away.id, view.links).filter((id) => id !== away.id && titles.has(id));
-    const { links, workstreams } = await this.away.relations();
-    const scope = archiveScope(caller.id, away.id, links, workstreams, along);
-    if (scope === 'ask') {
-      const ask = archiveSessionAsk(away.title, reason, along.map((id) => titles.get(id) ?? id));
-      if (!(await this.approve(caller, 'archive_session', ask.title, [ask.detail], 'Archive', true))) return { text: ARCHIVE_DECLINED };
-    }
-    await this.archiveNow(caller.id, away, reason, along);
-    return { text: archivedOnAccountTold(away.title, away.id, away.machine.name) };
+    results.push('Every archive has Undo. Nothing was stopped or deleted.');
+    return { text: results.join('\n'), ...(failed ? { isError: true } : {}) };
   }
 
   /** Archive `target` through the user's one archive, leaving the line with Undo in `whereId`'s conversation. Throws `Refused` with the archive's own reason. */

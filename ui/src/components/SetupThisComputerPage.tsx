@@ -17,7 +17,7 @@ import { tabActions } from '../tabsStore.ts';
 import { opener, openView } from '../route.ts';
 import { asSetupList, SETUP_PATH } from '../setupList.ts';
 import { setupSteps, useSetupRuns } from '../setupSteps.ts';
-import { missingNote } from '@kestrel/server/setup-values';
+import { missingNote } from '@kestrel/agent-contract/shared/setup-values';
 import { CopyValuesButtons } from './SetupValueRequests.tsx';
 import { CodeFrame } from './CodeBlock.tsx';
 import { CopyButton } from './CopyButton.tsx';

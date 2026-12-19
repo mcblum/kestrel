@@ -6,19 +6,19 @@
 // review mark (shared/review-requests.ts), in Auto. Nothing here writes to the host but the one
 // "Reviewing" comment the user may have asked for (reviewing.ts).
 import type { WorktreeStart } from '../git.ts';
-import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session } from '../model.ts';
+import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session } from '@kestrel/agent-contract/model';
 import type { ByNumberProvider } from '../pull-requests/by-number.ts';
 import { canonicalHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
-import { hostTerms, type HostKind } from '../shared/host-terms.ts';
-import type { PermissionLevel } from '../shared/permissions.ts';
+import { hostTerms, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 
-import { repositoryKey, requestNumberLabel, reviewStartPermission, REVIEW_PERMISSION, reviewSessionTitle, type ReviewMark, type ReviewRequest } from '../shared/review-requests.ts';
-import { REVIEW_IS_LAST } from '../shared/review-reply.ts';
-import { DEFAULT_REVIEW_INSTRUCTIONS } from '../shared/review-settings.ts';
+import { repositoryKey, requestNumberLabel, reviewStartPermission, REVIEW_PERMISSION, reviewSessionTitle, type ReviewMark, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { REVIEW_IS_LAST } from '@kestrel/agent-contract/shared/review-reply';
+import { DEFAULT_REVIEW_INSTRUCTIONS } from '@kestrel/agent-contract/shared/review-settings';
 import { alreadyReviewing, type ReviewingComments } from './reviewing.ts';
-import type { ModelPreset, WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { ModelPreset, WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { routedRunners } from '../shared/smart-routing.ts';
-import type { PlanUsageView } from '../shared/plan-usage.ts';
+import type { PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
 import { Refused } from '../workspace.ts';
 
 /** Runs git in a repository and resolves with what it printed; `allowFail` resolves with '' instead of rejecting. */

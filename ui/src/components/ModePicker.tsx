@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Popup } from './Popup.tsx';
 import { opensUpward } from './usePopupPlacement.ts';
-import { PERMISSION_LEVELS, permissionHint, SKIP_PROMPTS, SKIP_PROMPTS_CONFIRM, SKIP_PROMPTS_NOTE, type PermissionLevel } from '@kestrel/server/permissions';
-import type { Agent } from '@kestrel/server/model';
+import { PERMISSION_LEVELS, permissionHint, SKIP_PROMPTS, SKIP_PROMPTS_CONFIRM, SKIP_PROMPTS_NOTE, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { Agent } from '@kestrel/agent-contract/model';
 
 const ALL = PERMISSION_LEVELS.map((m) => m.id);
 

@@ -3,11 +3,11 @@
 // the card, the pages and a phone alike. A phone draws no field yet (`PHONE_FIELD_KINDS`): a card with a field it cannot
 // draw says the run waits at the desk (`atDeskOf`), and a phone's answer with no form fills the defaults or is refused
 // naming the required field. Pure and browser-safe.
-import { END, gateChoices, picksOwnWay } from './workflow.ts';
-import { flatAnswers, openWays, type Run } from './workflow-run.ts';
-import { isAnswered, parseForm, type Answers, type AnswerValue, type Field, type FieldKind } from './workflow-fields.ts';
-import { holds, passThrough } from './workflow-conditions.ts';
-import type { SuggestionButton } from './suggestions.ts';
+import { END, gateChoices, picksOwnWay } from '@kestrel/agent-contract/shared/workflow';
+import { flatAnswers, openWays, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { isAnswered, parseForm, type Answers, type AnswerValue, type Field, type FieldKind } from '@kestrel/agent-contract/shared/workflow-fields';
+import { holds, passThrough } from '@kestrel/agent-contract/shared/workflow-conditions';
+import type { SuggestionButton } from '@kestrel/agent-contract/shared/suggestions';
 
 // The gate card itself (server workflows/gate-kind.ts): its kind, its buttons and its payload, read by the window too.
 export const GATE_KIND = 'factory-gate';

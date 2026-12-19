@@ -1,10 +1,10 @@
 // A worker node's status as the server builds it, for the tests of `kestrel node configure` (node-configure.ts, setup-flow.ts).
-import type { Agent } from '../model.ts';
-import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from './node-git.ts';
-import { gitStatusOf } from './node-git-status.ts';
-import type { Lingering } from './node-service.ts';
-import { nodeStatusOf, type NodeStatus } from './node-status.ts';
-import type { NodeBrowserStatus } from './node-browser-state.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
+import { gitStatusOf } from '@kestrel/agent-contract/shared/node-git-status';
+import type { Lingering } from '@kestrel/agent-contract/shared/node-service';
+import { nodeStatusOf, type NodeStatus } from '@kestrel/agent-contract/shared/node-status';
+import type { NodeBrowserStatus } from '@kestrel/agent-contract/shared/node-browser-state';
 
 export const READY_GIT: NodeGitSettings = {
   ...EMPTY_GIT_SETTINGS,

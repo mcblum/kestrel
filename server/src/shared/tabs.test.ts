@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { replaceSession, showDraftInPane, splitWorkspace, joinWorkspace, paneTabs, withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, backToNew, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from './tabs.ts';
+import { replaceSession, showDraftInPane, splitWorkspace, joinWorkspace, paneTabs, withScope, DEFAULT_CONTROLS, OVERVIEW_ID, OVERVIEW_PATH, activate, activateNth, backToNew, becomeSession, closeTab, initialTabs, isLastOverview, isOnlyTab, moveTab, openTarget, placement, prune, retargetActive, sanitize, scopeOfActive, setControls, type OpenTarget, type TabsState } from '@kestrel/agent-contract/shared/tabs';
 
 const ids = (s: TabsState) => s.tabs.map((t) => t.id);
 const session = (sessionId: string): OpenTarget => ({ kind: 'session', sessionId });

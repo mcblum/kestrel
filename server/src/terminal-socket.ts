@@ -22,7 +22,7 @@ import { homedir } from 'node:os';
 import type { WebSocket } from 'ws';
 import { noFolderReason } from './scope-folder.ts';
 import { runnableBlock } from './shared/code-run.ts';
-import { normalizeScopeKey, parseScope } from './shared/scope.ts';
+import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/shared/scope';
 import { waitForPreview, type PreviewWait, type ResolvedAction } from './saved-actions/run.ts';
 import type { TerminalClient, Terminals } from './terminals.ts';
 import { Refused } from './workspace.ts';

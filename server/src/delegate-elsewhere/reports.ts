@@ -5,16 +5,16 @@
 // once that computer answered. One that could not be sent stays and is sent again when that computer can next be
 // asked: when Kestrel Connect's link comes up, when heads from that computer are read (it is awake), at start, and
 // with the next report. Never on a timer. That computer delivers each report id once, so sending again is safe.
-import type { ReportBody } from '../shared/delegation-report.ts';
+import type { ReportBody } from '@kestrel/agent-contract/shared/delegation-report';
 import { randomUUID } from 'node:crypto';
 import type { Workspace } from '../workspace.ts';
-import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '../shared/delegate-elsewhere.ts';
-import type { Machine } from '../shared/machines.ts';
+import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import type { ElsewherePort } from './port.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
-import { designOut, type DesignResult, type DesignShot } from '../shared/design-review.ts';
-import type { ReportedBranch } from '../shared/own-worktree.ts';
+import { designOut, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
+import type { ReportedBranch } from '@kestrel/agent-contract/shared/own-worktree';
 
 export interface ReportsDeps {
   /** The server's background registry (workspace.background); absent in a test of this alone. */

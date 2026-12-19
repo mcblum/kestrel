@@ -4,7 +4,7 @@
 import { SettingHeading } from './SettingHelp.tsx';
 import { useRef, useState } from 'react';
 import { branchName, customPrefixProblem, resolvePrefix, type BranchPrefixChoice, type BranchPrefixSetting } from '@kestrel/server/branch-prefix';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { GIT_SETTINGS_PATH, saveBranchPrefix, type AccountLogin, type GitSettingsView } from '../gitSettingsApi.ts';
 import { useResource } from '../data/resources.ts';
 import { messageFor, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

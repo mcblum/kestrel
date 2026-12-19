@@ -3,9 +3,9 @@
 // the run ends once when the held result comes, and Stop ends everything.
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
-import type { AgentEvent } from '../types.ts';
-import { claudeAdapter } from './index.ts';
-import { InputChannel } from './input.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
+import { claudeAdapter } from '@kestrel/provider-claude';
+import { InputChannel } from '@kestrel/provider-claude/adapter/input';
 
 const options = { directory: '/w', permission: 'ask' as const, instruction: 'x', tools: NO_TOOLS };
 

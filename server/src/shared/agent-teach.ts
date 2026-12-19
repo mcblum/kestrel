@@ -4,7 +4,7 @@
 // instructions, lessons (with their keys) and file names in its standing instruction, read from the book when it starts,
 // the same for Claude, Codex and OpenCode. The page fills the New session box with `teachPrompt`; nothing is sent until
 // the user sends it. Pure and browser-safe: worded once, for the page and the server.
-import { AGENT_INSTRUCTIONS_MAX, LESSON_MAX, LESSONS_MAX, AGENT_FILES_MAX, type AccountAgent } from './account-agents.ts';
+import { AGENT_INSTRUCTIONS_MAX, LESSON_MAX, LESSONS_MAX, AGENT_FILES_MAX, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
 
 /** What a teaching session is for: working through the agent with the user, or only folding its lessons in. */
 export type TeachWork = 'teach' | 'fold';

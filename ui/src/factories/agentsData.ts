@@ -3,12 +3,12 @@
 // through the book's routes, after which the push brings the new view. The projects an agent may be scoped to are a
 // route of their own, held once through useResource.
 import type { AgentsView } from '@kestrel/server/agent-book';
-import type { AccountAgent, AgentDraft, AgentLesson, LearningMode } from '@kestrel/server/account-agents';
+import type { AccountAgent, AgentDraft, AgentLesson, LearningMode } from '@kestrel/agent-contract/shared/account-agents';
 import type { AgentScope } from '@kestrel/server/agent-book-routes';
-import type { RoleDef } from '@kestrel/server/roles';
+import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
 import type { Scorecard } from '@kestrel/server/agent-parts';
-import type { AgentNotesRow } from '@kestrel/server/agent-notes';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { AgentNotesRow } from '@kestrel/agent-contract/shared/agent-notes';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, useApp } from '../store.ts';
 

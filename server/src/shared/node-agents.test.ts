@@ -1,6 +1,6 @@
 // How a node words an agent that cannot run (node-agents.ts): one plain sentence and what to do, never the raw words.
 import { describe, expect, test } from 'vitest';
-import { isDataVersionFailure, nodeAgentReason, plainCause } from './node-agents.ts';
+import { isDataVersionFailure, nodeAgentReason, plainCause } from '@kestrel/agent-contract/shared/node-agents';
 
 describe('one plain sentence, never the raw words (2026-11-27)', () => {
   const RAW = "OpenCode could not start: OpenCode could not list its providers: DrizzleError: Failed to run the query 'CREATE TABLE `project` ( `id` text PRIMARY KEY, `worktree` text NOT NULL )'";

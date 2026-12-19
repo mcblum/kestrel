@@ -1,16 +1,16 @@
 // A worker node's settings, changed from another computer's page: each key carried out by the setting's own store, and
 // Restart refused while a turn runs. Stand-ins for every store; nothing is restarted.
 import { describe, expect, test } from 'vitest';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { NodeProjectPrefsStore } from '../project-clone/prefs.ts';
 import { RemoteStarts } from '../remote-starts/prefs.ts';
 import { ReviewPrefs } from '../review-settings/prefs.ts';
 import { NodeUpdateStore } from '../node-update/store.ts';
 import { memorySettings } from '../suggestions/prefs.ts';
-import { deskStart } from '../remote-starts/session-start.ts';
-import type { NodeFacts } from '../shared/node-facts.ts';
+import { deskStart } from '@kestrel/agent-contract/remote-starts/session-start';
+import type { NodeFacts } from '@kestrel/agent-contract/shared/node-facts';
 import { FactoryWorkStore } from '../workflows/inputs/factory-work.ts';
-import type { WorktreeRow } from '../shared/stale-worktrees.ts';
+import type { WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { NodeSettings, RESTART_AFTER_MS, type ComputerExtras, type NodeSettingsDeps } from './service.ts';
 
 /** Built at run time so the public-tree check does not see a key in the source. */

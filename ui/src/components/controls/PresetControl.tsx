@@ -6,9 +6,9 @@
 // others: Escape or a press outside closes it, arrows move, Enter chooses.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Settings2 } from 'lucide-react';
-import { AGENT_LABEL } from '@kestrel/server/model';
-import type { Controls } from '@kestrel/server/tabs';
-import { applyPreset, matchingPreset, type ModelPreset } from '@kestrel/server/who-does-what';
+import { AGENT_LABEL } from '@kestrel/agent-contract/model';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { applyPreset, matchingPreset, type ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import { openView } from '../../route.ts';
 import { pickedPreset, tabActions, useTabs } from '../../tabsStore.ts';
 import { useWhoDoesWhat } from '../../whoDoesWhat.ts';

@@ -3,7 +3,7 @@
 // presets on the same two lines, so nobody has to remember what a name stands for, then Remove and
 // Create preset (TwoLineMenu.tsx).
 import { Plus, X } from 'lucide-react';
-import type { ModelPreset } from '@kestrel/server/who-does-what';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import { TwoLineMenu, type MenuChoice } from './TwoLineMenu.tsx';
 
 interface Props {

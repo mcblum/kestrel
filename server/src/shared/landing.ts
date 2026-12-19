@@ -1,7 +1,7 @@
 // What the Remove worktree confirmation shows (worktree-landing.ts computes it; the UI's dialog
 // draws it), and the session bar menu item that opens it. Merging a session's branch locally is
 // left to the agent: ask it. Types and plain text only, so the UI can import it.
-import type { MenuItem } from './menu.ts';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 
 /** How many commits a preview lists by subject; the total is always given. */
 export const LISTED_COMMITS = 20;

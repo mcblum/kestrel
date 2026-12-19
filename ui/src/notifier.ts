@@ -5,11 +5,11 @@
 // page's own Notification fails there without a word. In a browser it is the browser's own.
 // It watches the one copy of the workspace in the app store and holds nothing of its own but the
 // previous list to compare with. A click on a banner brings the window forward and opens the session.
-import { scopeProblemNotices } from '@kestrel/server/scope-of-work';
+import { scopeProblemNotices } from '@kestrel/agent-contract/shared/scope-of-work';
 import { platform } from './platform.ts';
 import { useSyncExternalStore } from 'react';
 import { bannerProblem, DEFAULT_NOTIFY, deskOnlyEvent, NOTHING_SEEN, sanitizeNotify, notifies, notificationsOf, parseTarget, targetOf, type NotifyEvent, type NotifyPrefs, type NotifySeen } from '@kestrel/server/notifications';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { openSession, openView } from './route.ts';
 import { playSound } from './sounds.ts';
 import { heldAttentionPrefs } from './attentionPrefs.ts';
@@ -17,9 +17,9 @@ import { appStore, call, putResource, setApp } from './store.ts';
 import { withScopeColumnOpen } from './scope/column.ts';
 import { activeTab, tabsView } from './tabsStore.ts';
 import { foremanNotices } from '@kestrel/server/foreman';
-import type { ChannelsView } from '@kestrel/server/notify-channels';
+import type { ChannelsView } from '@kestrel/agent-contract/shared/notify-channels';
 import type { FactoriesView } from '@kestrel/server/factories';
-import { isBuiltInWorkflow } from '@kestrel/server/pr-workflow-definition';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { joinOverlay } from './joinOverlay.ts';
 // Registers the `setup-` socket handler, which fills the set-up value requests this watches, from the start.
 import './setupSteps.ts';

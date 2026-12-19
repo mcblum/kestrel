@@ -7,9 +7,9 @@
 // It is two parts: the marks made on this computer (`own`), which it holds on Kestrel Connect as its record
 // (connect/link/seen-sync.ts), and the other computers' records as last read (`others`). What a window is sent
 // is all of them merged, per session the later mark.
-import { asMarks, mergeMarks, pruneMarks, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from './shared/account-seen.ts';
-import { activityAt } from './shared/session-order.ts';
-import { sanitizeSeen, seenAll, type Seen } from './shared/unread.ts';
+import { asMarks, mergeMarks, pruneMarks, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { sanitizeSeen, seenAll, type Seen } from '@kestrel/agent-contract/shared/unread';
 
 /** The setting the marks made here are stored under (since 0.0.33). */
 export const SEEN_MARKS_KEY = 'seen-marks';

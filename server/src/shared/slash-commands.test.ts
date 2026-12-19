@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchSlashCommands, slashCommandsFrom, slashCompletion, slashQuery, SLASH_MENU_MAX } from './slash-commands.ts';
+import { matchSlashCommands, slashCommandsFrom, slashCompletion, slashQuery, SLASH_MENU_MAX } from '@kestrel/agent-contract/shared/slash-commands';
 
 const list = slashCommandsFrom([
   { name: 'compact', description: 'Clear history but keep a summary', argumentHint: '<instructions>' },

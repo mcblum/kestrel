@@ -1,4 +1,4 @@
-import type { Project, ProjectFolder } from '../model.ts';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
 
 // Getting a session to where its work belongs (Matt, 2026-11-20). A session with no project that
 // finds the project the work is in asks to move itself there, and keeps its conversation

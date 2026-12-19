@@ -2,8 +2,8 @@
 // session's live channel whenever it changes, and is stored with the session (`stored`, `restore`)
 // so it is there after a restart, with the end of what each command printed. Output is not pushed: the Commands pane asks for the one it shows (`output`), which for
 // Claude's background work asks the agent and for everything else reads what was collected here.
-import type { AgentEvent, AgentHandle } from '../agents/types.ts';
-import type { LivePatch } from '../model.ts';
+import type { AgentEvent, AgentHandle } from '@kestrel/agent-contract';
+import type { LivePatch } from '@kestrel/agent-contract/model';
 import {
   DEFAULT_COMMANDS_KEPT,
   keepRecent,
@@ -20,8 +20,8 @@ import {
   type CommandStatus,
   type SessionCommand,
   type StoredCommands,
-} from '../shared/commands.ts';
-import { reasonOf } from '../shared/sourced.ts';
+} from '@kestrel/agent-contract/shared/commands';
+import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
 import { isTaskOutputPath, readOutputTail, taskIdOfOutput } from './task-output-file.ts';
 import { Refused } from '../workspace.ts';
 

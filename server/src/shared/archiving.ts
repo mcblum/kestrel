@@ -4,12 +4,12 @@
 // `archiving`) and draws the sidebar from `withArchiving`; once the server's state has them archived they leave the
 // slice (`stillArchiving`). What one push of the workspace says about archives to the window that takes it is one step,
 // `archivePush`.
-import type { TreeNode, WorkspaceState } from '../model.ts';
-import { isOpenWork } from './workstreams.ts';
+import type { TreeNode, WorkspaceState } from '@kestrel/agent-contract/model';
+import { isOpenWork } from '@kestrel/agent-contract/shared/workstreams';
 import { liftOut } from './pinned-homes.ts';
-import { subtreeIds } from '../tree.ts';
+import { subtreeIds } from '@kestrel/agent-contract/tree';
 import { archiveRefusalsSince, type ArchiveRefusalNotice } from './archive-refusal.ts';
-import { archivedElsewhere } from './session-archive.ts';
+import { archivedElsewhere } from '@kestrel/agent-host/shared/session-archive';
 
 /** `nodes` without the rows of `ids` (and what hangs under them); the same array, and the same rows, where nothing went. */
 function pruned(nodes: TreeNode[], ids: ReadonlySet<string>): TreeNode[] {

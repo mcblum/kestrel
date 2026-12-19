@@ -1,8 +1,8 @@
 // What the hover card on a sidebar project row lists, as data: the session count line and one line
 // per folder (the default marked when there are several). Pure; the card draws it.
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 import { projectSessionIds, type HomeSession } from './pinned-homes.ts';
-import { defaultFolder, NO_FOLDER_YET } from './project-folders.ts';
+import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
 
 export interface CardFolder {
   id: string;

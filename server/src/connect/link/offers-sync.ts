@@ -17,9 +17,9 @@
 //   as the writer the service names. Opening it at all proves the key.
 import type { AccountOffers } from '../../account-offers.ts';
 import { offersOf, type OffersSource } from '../../remote-starts/offers.ts';
-import type { AgentModels } from '../../remote-starts/session-start.ts';
-import { asOffersRecord, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type HeldOffers } from '../../shared/machine-offers.ts';
-import type { Machine } from '../../shared/machines.ts';
+import type { AgentModels } from '@kestrel/agent-contract/remote-starts/session-start';
+import { asOffersRecord, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type HeldOffers } from '@kestrel/agent-contract/shared/machine-offers';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';

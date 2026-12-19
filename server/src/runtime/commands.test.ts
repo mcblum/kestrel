@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { AgentEvent, AgentHandle } from '../agents/types.ts';
-import type { LivePatch } from '../model.ts';
+import type { AgentEvent, AgentHandle } from '@kestrel/agent-contract';
+import type { LivePatch } from '@kestrel/agent-contract/model';
 import { Commands } from './commands.ts';
 
 function harness() {

@@ -5,7 +5,7 @@
 // server confirms a change. Escape and a click outside dismiss it without publishing.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, Globe, Link2 } from 'lucide-react';
-import type { ArtifactShareView } from '@kestrel/server/artifact-links';
+import type { ArtifactShareView } from '@kestrel/agent-contract/shared/artifact-links';
 import { endArtifactLink, shareArtifact } from '../artifacts/library.ts';
 import '../styles/artifact-share.css';
 

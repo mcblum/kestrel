@@ -2,7 +2,7 @@
 // few seconds and hands over a sample draft with `factory_draft`, so the Drafting, Review and Request changes pages can
 // be tried by hand. A first turn drafts a new factory, or a change when the request is about one; a revision adds the
 // note to what it left out, so the second pass is visibly a new one.
-import { DRAFT_EXAMPLE_WORKFLOW, type FactoryDraftArgs } from '../shared/factory-draft.ts';
+import { DRAFT_EXAMPLE_WORKFLOW, type FactoryDraftArgs } from '@kestrel/agent-contract/shared/factory-draft';
 
 /** Whether this turn is a drafting session's (its first, a revision, or asked again). */
 export const isDraftingTurn = (text: string): boolean => /hand it over with `|hand it over again, whole, with `|Hand over the whole draft with `/.test(text);

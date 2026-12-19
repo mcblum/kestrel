@@ -1,7 +1,7 @@
 // Where What's new opens after an update (docs/designs/kestrel.md, "What's new"). Apart from
 // whats-new.ts so that file needs nothing else and the release script can read it as it is.
-import { STATUS_DOT, statusOf, type Statused } from './status.ts';
-import type { Tab } from './tabs.ts';
+import { STATUS_DOT, statusOf, type Statused } from '@kestrel/agent-contract/shared/status';
+import type { Tab } from '@kestrel/agent-contract/shared/tabs';
 
 /**
  * Whether notes opening after an update come to the front. They open in a new tab just after the tab

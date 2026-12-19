@@ -1,6 +1,6 @@
 // One fake session that shows every kind of card a conversation can hold, for building and
 // checking the UI. Its pictures are expected under the data folder's media/showcase/.
-import type { ChatMessage } from './model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 
 const CHART = `<svg viewBox="0 0 520 170" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="11">
   <g stroke="var(--border)" stroke-width="1"><line x1="40" y1="20" x2="40" y2="140"/><line x1="40" y1="140" x2="500" y2="140"/><line x1="40" y1="80" x2="500" y2="80" stroke-dasharray="3 4"/></g>

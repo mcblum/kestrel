@@ -6,8 +6,8 @@
 // are remembered per card.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, CircleMinus, CircleX, ExternalLink, GalleryHorizontalEnd, ZoomIn, type LucideIcon } from 'lucide-react';
-import type { Suggestion } from '@kestrel/server/suggestions';
-import { VERIFY_ANSWER, VERIFY_RESULTS, VERIFY_RESULT_LABEL, type VerifyResult } from '@kestrel/server/verify-report';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { VERIFY_ANSWER, VERIFY_RESULTS, VERIFY_RESULT_LABEL, type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
 import { roundName, verifyCardView, type VerifyRowView } from '../verifyCard.ts';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { openSession } from '../route.ts';

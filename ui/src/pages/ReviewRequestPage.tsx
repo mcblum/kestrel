@@ -4,8 +4,8 @@
 // is still shown, saying so, with Restore in place of Dismiss.
 import { useEffect, useState, useRef } from 'react';
 import { ExternalLink, Eye, FolderPlus, RotateCcw, X } from 'lucide-react';
-import { hostTerms } from '@kestrel/server/host-terms';
-import { openedText, requestNumberLabel } from '@kestrel/server/review-requests';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { openedText, requestNumberLabel } from '@kestrel/agent-contract/shared/review-requests';
 import { Markdown } from '../components/Markdown.tsx';
 import { OthersSaidNote } from '../components/OthersSaid.tsx';
 import { openCreateProject } from '../projectNav.ts';

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
-import { BYPASS_FROM_ELSEWHERE } from './connect-ops.ts';
-import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
-import type { RemoteStartChoices } from '../remote-starts/session-start.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
+import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, statusOf, type ComputerStatus, startKeyOf } from '@kestrel/agent-contract/shared/start-computer';
+import type { RemoteStartChoices } from '@kestrel/agent-contract/remote-starts/session-start';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
 const STUDIO = { id: 'studio', name: 'Studio' };

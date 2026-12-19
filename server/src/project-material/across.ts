@@ -11,14 +11,14 @@
 //   them, else named as being there.
 // - A project held on another computer is changed only there: the views say why, and the routes refuse.
 import { join } from 'node:path';
-import type { Project } from '../model.ts';
-import { isAwayProjectId } from '../shared/account-projects.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import { isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
 import type { AccountProjects } from '../account-projects.ts';
 import type { Workspace } from '../workspace.ts';
-import { changedThereText, fileNotHereText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '../shared/project-material-record.ts';
-import { holdsKey } from '../shared/project-material-record.ts';
-import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFilesView } from '../shared/project-files.ts';
-import type { InstructionsView } from '../shared/project-instructions.ts';
+import { changedThereText, fileNotHereText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
+import type { InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
 import type { FilesHere, HeldProjectFiles } from '../connect/link/project-files-held.ts';
 import type { ProjectFileStore } from './files.ts';
 

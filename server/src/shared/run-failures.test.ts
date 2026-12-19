@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { workflowSeenKey, seenOwner, mergeMarks } from './account-seen.ts';
-import { PR_WORKFLOW_ID } from './pr-workflow-definition.ts';
+import { workflowSeenKey, seenOwner, mergeMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { failedAt, failureMarks, recentFailures, RECENT_FAILURES_MS, runSeenRef, unseenFailures } from './run-failures.ts';
-import type { Run, RunStep } from './workflow-run.ts';
+import type { Run, RunStep } from '@kestrel/agent-contract/shared/workflow-run';
 
 const step = (outcome: RunStep['outcome'], at: number): RunStep => ({ stage: 's', at, outcome, to: null, summary: '' });
 type R = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs'>>;

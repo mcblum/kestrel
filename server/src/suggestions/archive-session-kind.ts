@@ -3,8 +3,8 @@
 // to make, or the user said yes on the approval card (delegation.ts `archiveSession`). Pressing it is
 // the archive itself, through the user's one archive, so a refusal (still working, a failed archive
 // script) comes back as it is and nothing is shown. Undo restores the session.
-import { ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '../shared/session-archive.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import { ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '@kestrel/agent-host/shared/session-archive';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export { ARCHIVE_SESSION_KIND };

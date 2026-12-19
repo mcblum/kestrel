@@ -1,9 +1,9 @@
 // The starting descriptions (shared/factory-starters.ts): ten, each named, with a line and a description that fits a
 // request, and choosing one fills an empty box but waits for the person's choice over different text.
 import { describe, expect, it } from 'vitest';
-import { DRAFT_REQUEST_MAX } from './factory-draft.ts';
+import { DRAFT_REQUEST_MAX } from '@kestrel/agent-contract/shared/factory-draft';
 import { FACTORY_STARTERS, starterById, starterFill } from './factory-starters.ts';
-import { holdsKey } from './project-material-record.ts';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 
 describe('the starting descriptions', () => {
   it('are ten, each with a unique id and name, a line, and a description a request may carry', () => {

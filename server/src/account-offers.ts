@@ -5,9 +5,9 @@
 // writes it; the next reading of the feed replaces it with the node's own. It is on disk, so a
 // window has it at once at start-up, before the link is up.
 import type { Persistence } from './persistence/types.ts';
-import type { HeldOffers, MachineOffersView } from './shared/machine-offers.ts';
-import type { NodePublished } from './shared/node-facts.ts';
-import type { ComputerPublished } from './shared/computer-settings.ts';
+import type { HeldOffers, MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
+import type { NodePublished } from '@kestrel/agent-contract/shared/node-facts';
+import type { ComputerPublished } from '@kestrel/agent-contract/shared/computer-settings';
 
 const OFFERS = 'aoffers|';
 const FEED = 'feed|offers';

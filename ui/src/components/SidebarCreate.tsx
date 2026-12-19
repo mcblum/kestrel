@@ -4,7 +4,7 @@
 import type { DragEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { ALL_PINNED_LABEL, CREATE_SESSION_LABEL, type EmptyListKind } from '@kestrel/server/pinned-homes';
-import { item } from '@kestrel/server/menu';
+import { item } from '@kestrel/agent-contract/shared/menu';
 import { runMenuAction } from '../commands.ts';
 import { opener } from '../route.ts';
 

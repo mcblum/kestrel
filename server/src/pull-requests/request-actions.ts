@@ -8,12 +8,12 @@
 //
 // A run works in its lead session's worktree and on its branch: its role stages are guests there (delegation.ts
 // `startStage`), so every stage of one run shares that branch, and the request is the lead session's.
-import type { SessionView } from '../model.ts';
-import { PR_STEPS } from '../shared/pr-workflow-definition.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
+import { PR_STEPS } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { baseBranchRefusal, NEEDS_REQUEST, noRequestRefusal, requestChoicesOf, requestStepOf } from '../shared/request-actions.ts';
-import type { Run, RunData, RunEvent } from '../shared/workflow-run.ts';
-import { stageKind } from '../shared/workflow.ts';
-import type { HostKind } from '../shared/host-terms.ts';
+import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { stageKind } from '@kestrel/agent-contract/shared/workflow';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
 import type { WorkflowActions } from '../workflows/runner.ts';
 import type { PRForm } from './create.ts';
 import { advanceStep, type PRActionDeps } from './pr-actions.ts';

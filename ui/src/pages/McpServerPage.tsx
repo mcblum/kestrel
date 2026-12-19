@@ -7,7 +7,7 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // the server once and lists its tools. Remove asks first and cannot be undone: its values are deleted.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, Plus, Trash2, X } from 'lucide-react';
-import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/server/mcp-servers';
+import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
 import { fetchResource } from '../data/resources.ts';
 import { useVaultInventory } from '../data/vault.ts';
 import { mcpVaultChoices } from '../data/vault-choices.ts';

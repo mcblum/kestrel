@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import type { Agent } from '../model.ts';
-import { nodeAgentReason, type NodeAgentProblem } from '../shared/node-agents.ts';
-import type { JoinStep, NodeAgentState, NodeJoinEvent } from '../shared/node-commands.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { nodeAgentReason, type NodeAgentProblem } from '@kestrel/agent-contract/shared/node-agents';
+import type { JoinStep, NodeAgentState, NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
 import { agentsPicked, runAgentsChecklist, saidYes, type AgentsOptions, type ChecklistDeps, type SandboxFacts } from './agents-checklist.ts';
 import type { AgentFacts } from './agents-programs.ts';
 import { drawJoinEvent, JOIN_DRAW_START, type JoinStyle } from './join-draw.ts';

@@ -1,14 +1,14 @@
 // The pre-made steps carried out (step-actions.ts): each step does its one thing once per try through the part of Kestrel
 // it is given (fakes here: no network, no tracker, no host), answers the engine, and the engine moves the run.
 import { describe, expect, it, vi } from 'vitest';
-import { Refused } from '../refused.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { parseWorkflow } from '../shared/workflow.ts';
-import { endedFailed, newRun, runTold, visitOf, workflowStep, type Run, type RunEvent } from '../shared/workflow-run.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { endedFailed, newRun, runTold, visitOf, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { endingOf } from '../shared/factory-results.ts';
 import { phoneWaitOf } from '../shared/phone-workflows.ts';
 import { unseenFailures } from '../shared/run-failures.ts';
-import { REQUEST_NOTES_PER_RUN } from '../shared/workflow-steps.ts';
+import { REQUEST_NOTES_PER_RUN } from '@kestrel/agent-contract/shared/workflow-steps';
 import { attemptOf, hasStepCards, NOT_AGAIN, StepActions, StepDenied, ticketCardStand, type StepDeps, type TicketCardState } from './step-actions.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };

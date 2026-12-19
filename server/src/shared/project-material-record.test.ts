@@ -1,8 +1,8 @@
 // What of a project's instructions and files goes in its record, how another computer reads it back, and which
 // computer's instructions a session runs with (issue 92).
 import { describe, expect, it } from 'vitest';
-import { asMaterialRecord, laterInstructions, materialRecordOf, RECORD_FILES_MAX, type MaterialThere } from './project-material-record.ts';
-import type { ProjectFile } from './project-files.ts';
+import { asMaterialRecord, laterInstructions, materialRecordOf, RECORD_FILES_MAX, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
+import type { ProjectFile } from '@kestrel/agent-contract/shared/project-files';
 
 const TOKEN = 'ghp_' + 'Q7m2Lx9Vb4Nc8Rt1Zw6Yk3Pd5Hs0Jf2Ga7Ue';
 const file = (id: string, name = `${id}.md`): ProjectFile => ({ id, name, size: 10, mediaType: 'text/markdown', addedAt: 5, sha256: 'a'.repeat(64) });

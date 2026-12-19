@@ -8,7 +8,7 @@
 // A tab's shown name follows the repository's host (`documentTitle`): "PR #12" on GitHub, "MR !12" on GitLab.
 // With uncommitted changes, Create first asks in place (`pressCreate`, `confirming`), and a commit
 // made from the form may re-run the generated text only where the user typed none (`mayRegenerate`).
-import { hostTerms, requestLabel, type HostKind, type HostTerms } from './host-terms.ts';
+import { hostTerms, requestLabel, type HostKind, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { fileNameOf } from './viewable-files.ts';
 
 export type NewPullRequestMode = 'manual' | 'generated';

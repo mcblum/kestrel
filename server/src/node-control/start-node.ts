@@ -1,16 +1,16 @@
 import { nodeJobs } from '../jobs/node-command.ts';
 import { nodeCleanup } from '../cleanup/node-command.ts';
-import { sizeText } from '../shared/node-host.ts';
+import { sizeText } from '@kestrel/agent-contract/shared/node-host';
 // A worker node: Kestrel's server with no window, started through the same function as the app's (start-server.ts),
 // and the control socket the terminal talks to. Nothing here ends the process: `run.ts` does, so tests start and
 // stop a node in process.
 import { homedir } from 'node:os';
 import { computerName } from '../connect/link/start.ts';
-import { hostPlatform } from '../host.ts';
+import { hostPlatform } from '@kestrel/agent-host/host';
 import { startKestrel, type KestrelHandle, type StartOptions } from '../start-server.ts';
-import type { Agent } from '../model.ts';
-import type { NodeCleanupArgs } from '../shared/node-commands.ts';
-import { agentStatesOf, nodeStatusOf, type NodeStatus } from '../shared/node-status.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { NodeCleanupArgs } from '@kestrel/agent-contract/shared/node-commands';
+import { agentStatesOf, nodeStatusOf, type NodeStatus } from '@kestrel/agent-contract/shared/node-status';
 import { nodeStatusInputs } from './status-inputs.ts';
 import { listenControl, type ControlSocket } from './control-socket.ts';
 import { nodeSocketPath } from './socket-path.ts';

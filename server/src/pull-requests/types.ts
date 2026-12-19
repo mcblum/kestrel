@@ -2,9 +2,9 @@
 // repository's `origin` remote (choose.ts). A provider answers for one repository and one branch.
 // `HostCommands` is what creating one needs from a host (create.ts): GitHub and GitLab share the flow.
 import type { PRForm } from './create.ts';
-import type { BasePipeline, PullRequest } from '../shared/details.ts';
-import type { HostKind } from '../shared/host-terms.ts';
-import type { Sourced } from '../shared/sourced.ts';
+import type { BasePipeline, PullRequest } from '@kestrel/agent-contract/shared/details';
+import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 
 export interface PullRequestProvider {
   /** The pull requests whose head is `branch`, in any state. An empty list means none are linked. */

@@ -6,9 +6,9 @@
 // the user started (`fixMessage`); "Dismiss" leaves it; "Don't ask again" stops that reason's card, the
 // same stored choice as Settings → Git → Pull requests that need you. It withdraws itself when its
 // reason no longer holds (`settledLine`). Room is left for an "always" standing answer.
-import { fixMessage, isAttentionReason, reasonLine, type AttentionPrefs, type AttentionReason, type ReasonDetail, type RequestAttention } from '../shared/request-attention.ts';
-import { hostTerms, isHostKind, requestNumber } from '../shared/host-terms.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import { fixMessage, isAttentionReason, reasonLine, type AttentionPrefs, type AttentionReason, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/shared/request-attention';
+import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const REQUEST_KIND = 'pull-request';

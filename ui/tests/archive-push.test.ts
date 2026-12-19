@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { archivePush } from '@kestrel/server/archiving';
-import type { ArchiveRefused, SessionView, WorkspaceState } from '@kestrel/server/model';
+import type { ArchiveRefused, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import type { ArchiveRefusalNotice } from '@kestrel/server/archive-refusal';
 
 const REASON = 'A session under it is still working.';

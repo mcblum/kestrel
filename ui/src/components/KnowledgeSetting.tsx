@@ -3,8 +3,8 @@ import { ProjectChoicePicker } from './ProjectPicker.tsx';
 // registered project is the team's knowledge base, whether sessions may propose additions to it, and
 // what Kestrel read from it. The select and the switch save as they are changed. The view is a route
 // answer held once in the store (`useResource`); a change writes back what the server answered.
-import { fetchEveryText, INDEX_LINES_MAX, KNOWLEDGE_FETCH_MINUTES, KNOWLEDGE_MANIFEST, KNOWLEDGE_STALE_DAYS, PROPOSALS_PER_SESSION, type KnowledgeView } from '@kestrel/server/knowledge';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { fetchEveryText, INDEX_LINES_MAX, KNOWLEDGE_FETCH_MINUTES, KNOWLEDGE_MANIFEST, KNOWLEDGE_STALE_DAYS, PROPOSALS_PER_SESSION, type KnowledgeView } from '@kestrel/agent-contract/shared/knowledge';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

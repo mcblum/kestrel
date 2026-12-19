@@ -27,6 +27,7 @@ function readLaunch(): string {
 function kestrelLaunch(): Plugin {
   return {
     name: 'kestrel-launch',
+    apply: 'serve',
     transformIndexHtml() {
       return [{ tag: 'script', children: `window.__KESTREL__ = ${readLaunch().replace(/</g, '\\u003c')};`, injectTo: 'head-prepend' }];
     },

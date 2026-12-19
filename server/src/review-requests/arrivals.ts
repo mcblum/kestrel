@@ -9,8 +9,8 @@
 // So the store remembers which keys it has listed (`known`) and which of those were read because
 // they arrived satisfied (`quiet`). Both are kept with the app's settings, so a restart does not
 // take every request as arriving anew. Pure.
-import { isSatisfied } from '../shared/others-said.ts';
-import { withDismissed, type ReviewRequest } from '../shared/review-requests.ts';
+import { isSatisfied } from '@kestrel/agent-contract/shared/others-said';
+import { withDismissed, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 
 export interface ReviewArrivals {
   /** Every request key the store has listed. */

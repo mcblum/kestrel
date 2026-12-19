@@ -4,7 +4,7 @@
 import { memo, useRef } from 'react';
 import { Files } from 'lucide-react';
 import type { SessionOutput } from '@kestrel/server/artifact-views';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { contextMenu } from '../menuState.ts';
 import { openSessionArtifact } from '../sessionView.ts';

@@ -2,7 +2,7 @@
 // the account's (the workflows' book), saved as it is changed; then each factory with what comes into it, in words.
 // Inputs belong to a factory (shared/factory-inputs.ts); an address is made, rotated and removed on a page of its own.
 import { useShallow } from 'zustand/react/shallow';
-import { INPUT_KIND_LABEL, SWITCHED_INPUT_KINDS } from '@kestrel/server/workflow-input';
+import { INPUT_KIND_LABEL, SWITCHED_INPUT_KINDS } from '@kestrel/agent-contract/shared/workflow-input';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { useApp } from '../store.ts';
 import { setInputSwitch, useInputSwitches } from './inputsData.ts';

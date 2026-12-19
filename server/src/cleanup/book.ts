@@ -6,7 +6,7 @@
 // What this computer kept before the policy was the account's (the `cleanup-policy` setting) is taken in once
 // (`ready`), stamped with the time it is taken in, and only when it turns something on: a computer with the defaults
 // writes nothing, so it cannot overwrite switches set on another. The old setting is kept, for a downgrade.
-import { stampSet } from '../shared/arrangement.ts';
+import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { migrationOf } from '../shared/account-cleanup.ts';
 import { sanitizePolicies, type PolicyByScope } from '../shared/cleanup-policy.ts';
 import { FieldBook, type FieldBookDb } from '../field-book.ts';

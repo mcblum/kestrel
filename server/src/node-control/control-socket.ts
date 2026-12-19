@@ -5,10 +5,10 @@
 import { chmodSync, existsSync, lstatSync, unlinkSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
-import type { Agent } from '../model.ts';
-import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, NODE_STORE_REQUEST_MAX_BYTES, NODE_ARTIFACTS_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
-import type { NodeStatus } from '../shared/node-status.ts';
-import { Refused } from '../refused.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, NODE_STORE_REQUEST_MAX_BYTES, NODE_ARTIFACTS_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '@kestrel/agent-contract/shared/node-commands';
+import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { checkSocketPathLength } from './socket-path.ts';
 import { converse, type JoinRun } from './join-socket.ts';
 

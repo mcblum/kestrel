@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
-import { parseWorkflow } from '@kestrel/server/workflow';
-import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/server/workflow-run';
-import { BUILT_IN_ROLES } from '@kestrel/server/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { historyOf, waitedText } from '../src/factories/runHistory.ts';
-import { endedInFailure, traceOf } from '../src/factories/runTrace.ts';
+import { endedInFailure, stageSessions, traceOf } from '../src/factories/runTrace.ts';
 import { runMatches, runReference, runSpan, updatedText } from '../src/factories/runWords.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
@@ -52,13 +52,13 @@ test('the controls are the runner\'s routes; a gate is answered with its card\'s
   assert.match(page, /gatePayloadOf\(w, /);
   assert.match(page, /answerGate\(/);
   assert.match(page, /if \(!confirming\) return setConfirming\(true\); setConfirming\(false\); void controlRun\(w\.id, 'stop'\)/);
-  // Stop is offered for a pull request run and for one held on another computer, where nothing else can be done here.
-  assert.match(page, /\(!here \|\| onCard\) && <div className="run-controls"><StopButton run=\{w\} \/><\/div>/);
+  // Stop stays on the card even when history is hidden or the run is controlled elsewhere.
+  assert.match(page, /<StopButton run=\{w\} \/>/);
   assert.match(page, /Confirm stop/);
   assert.match(source('DefinitionTab.tsx'), /setRaw\(workflowText\(def\)\)/);
   // Another computer's run is read here and its controls replaced by where it is controlled.
   assert.match(page, /here && !onCard && <Controls/);
-  assert.match(page, /Answer and change this run on \{elsewhere\}\. Stopping it works from here\./);
+  assert.match(source('WorkflowPage.tsx'), /Runs on \{elsewhere\}/);
   assert.match(source('WorkflowPage.tsx'), /Read only here · Control on/);
   // The built-in pull request workflow: its runs are controlled from their card, and the workflow is not changed.
   assert.match(page, /const onCard = isBuiltInWorkflow\(w\.workflow\.id\)/);
@@ -156,6 +156,8 @@ test("a run's page draws its history oldest first: each visit's attempt, mark, r
     [{ type: 'report', stage: 'review', report: { outcome: 'done', to: 'build', summary: '', evidence: [] } }, 2000],
   ];
   for (const [e, t] of events) w = workflowStep(w, e, t).run;
+  assert.deepEqual(stageSessions(w), { lead: 'l', stage: 'sb', requester: null });
+  assert.equal(stageSessions({ ...w, input: { kind: 'you', session: null, text: '', data: { fromRun: 'session:caller' } } }).requester, 'caller');
   const trace = traceOf(w);
   assert.deepEqual(trace.map((e) => [e.title, e.attempt, e.tone, e.live, e.at]), [
     ['Build', 1, 'done', false, 1000],

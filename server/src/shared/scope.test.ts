@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeScopeKey, parseScope, scopeKey } from './scope.ts';
+import { normalizeScopeKey, parseScope, scopeKey } from '@kestrel/agent-contract/shared/scope';
 
 describe('scopes', () => {
   it('reads the three kinds', () => {

@@ -3,8 +3,8 @@
 // the work and, when a scheduled job started the run, that occurrence.
 import { useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { Run } from '@kestrel/server/workflow-run';
-import { sessionOfStage } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { sessionOfStage } from '@kestrel/agent-contract/shared/workflow-run';
 import { sinceResult } from '@kestrel/server/job-run-groups';
 import { PageSection } from '../components/PageSection.tsx';
 import { ReportPanel, reportHeading, SessionAccess, SinceLine, useSessionReach, type ReportTone } from '../components/RunReport.tsx';
@@ -57,6 +57,8 @@ function RunSession({ run }: { run: Run }) {
   const here = isHere(run, useMachineHere());
   const name = useMachineName(run.machine);
   const reach = useSessionReach(runSessionOf(run), { name, here }, 'No session started this run.');
+  // An idle scheduled checkout is deleted after the run. Its results remain on the run.
+  if (run.input.kind === 'schedule' && run.state === 'ended' && (reach.kind === 'none' || reach.kind === 'elsewhere')) return null;
   return <SessionAccess reach={reach} readChat={(newTab) => openView(runView(run, true), newTab)} />;
 }
 

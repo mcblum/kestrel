@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '../model.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import type { PinnedRow } from './pinned-homes.ts';
 import { orderPinned } from './pinned-order.ts';
-import type { Timed } from './session-order.ts';
+import type { Timed } from '@kestrel/agent-contract/shared/session-order';
 
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });
 const pinS = (id: string, children: TreeNode[] = []): PinnedRow => ({ kind: 'session', id, node: node(id, children) });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KESTREL_TOOLS } from './agents/types.ts';
+import { KESTREL_TOOLS } from '@kestrel/agent-contract';
 import { DEFAULT_LIMITS, DELEGATION_LIMITS_KEY, DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
 import { memorySettings } from './suggestions/prefs.ts';

@@ -19,9 +19,9 @@ import { basename } from 'node:path';
 import { OutsideFolder, resolveInside } from './files.ts';
 import type { EditorApp, FolderAppEntry } from './editors.ts';
 import { openersFor, type OpenLaunch, type Openers } from './openers.ts';
-import { FILE_MANAGER_NAME, PLATFORM_NAME, thisComputer, type Platform } from './shared/platform.ts';
+import { FILE_MANAGER_NAME, PLATFORM_NAME, thisComputer, type Platform } from '@kestrel/agent-contract/shared/platform';
 import { runsWhenOpened } from './shared/runs-when-opened.ts';
-import { DEFAULT_EDITOR_ID, defaultFolderApp, type FileOpeners, type FolderApp } from './shared/file-menu.ts';
+import { DEFAULT_EDITOR_ID, defaultFolderApp, type FileOpeners, type FolderApp } from '@kestrel/agent-contract/shared/file-menu';
 import type { OpenIn } from './open-in/prefs.ts';
 
 export type FileOpenAnswer = { status: number; body?: unknown };

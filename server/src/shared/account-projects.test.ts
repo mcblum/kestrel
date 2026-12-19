@@ -1,7 +1,7 @@
 // A project's record (account-projects.ts): what is sealed carries no absolute path, what is opened keeps
 // only what a record may hold, and the words a window shows for a project not on this computer.
 import { describe, expect, test } from 'vitest';
-import { asProjectRecord, notHereMark, notHereRefusal, notHereText, projectRecordOf } from './account-projects.ts';
+import { asProjectRecord, notHereMark, notHereRefusal, notHereText, projectRecordOf } from '@kestrel/agent-contract/shared/account-projects';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };
 

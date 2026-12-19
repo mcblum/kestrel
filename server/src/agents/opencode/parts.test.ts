@@ -1,15 +1,15 @@
 // The small pure parts of the OpenCode adapter: configuration, models, the user's files, the
 // binary, the child's environment, prompts, and how a turn ends.
 import { describe, expect, it } from 'vitest';
-import { standingInstruction } from '../instruction.ts';
-import { findOpencode } from './binary.ts';
-import { isolationEnv, opencodeInstruction, processConfig } from './config.ts';
-import { commandCalled, FILES_ONLY_TEXT, promptParts } from './input.ts';
-import { contextWindow, splitModel, toOptions } from './models.ts';
-import { childEnv } from './process.ts';
-import { toolsStatus } from './started.ts';
-import { turnEnd } from './turn-end.ts';
-import { configuredServers, stripJsonc } from './user-config.ts';
+import { standingInstruction } from '@kestrel/agent-host/agents/instruction';
+import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
+import { isolationEnv, opencodeInstruction, processConfig } from '@kestrel/provider-opencode/adapter/config';
+import { commandCalled, FILES_ONLY_TEXT, promptParts } from '@kestrel/provider-opencode/adapter/input';
+import { contextWindow, splitModel, toOptions } from '@kestrel/provider-opencode/adapter/models';
+import { childEnv } from '@kestrel/provider-opencode/adapter/process';
+import { toolsStatus } from '@kestrel/provider-opencode/adapter/started';
+import { turnEnd } from '@kestrel/provider-opencode/adapter/turn-end';
+import { configuredServers, stripJsonc } from '@kestrel/provider-opencode/adapter/user-config';
 
 describe('processConfig', () => {
   const base = { kestrel: { url: 'http://127.0.0.1:9/mcp', token: 't' }, setup: undefined, configuredServers: ['home', 'kestrel'], instructionFile: '/tmp/k/kestrel-instruction.md' };

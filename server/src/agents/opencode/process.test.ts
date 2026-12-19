@@ -2,8 +2,8 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { startGate } from './one-at-a-time.ts';
-import { launchCommand, opencodeLauncher } from './process.ts';
+import { startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
+import { launchCommand, opencodeLauncher } from '@kestrel/provider-opencode/adapter/process';
 
 it.each(['opencode server listening on', 'server listening on'])('detects OpenCode readiness from "%s"', async (banner) => {
   const url = 'http://127.0.0.1:59132';

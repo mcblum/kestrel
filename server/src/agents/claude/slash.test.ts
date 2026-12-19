@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askSlashCommands, claudeSlashCommands, leftOut, NOT_IN_KESTREL, terminalOnlyOf } from './slash.ts';
+import { askSlashCommands, claudeSlashCommands, leftOut, NOT_IN_KESTREL, terminalOnlyOf } from '@kestrel/provider-claude/adapter/slash';
 
 describe('asking Claude for its slash commands', () => {
   it('keeps what it lists, without the ones the init message marks as terminal-only', async () => {

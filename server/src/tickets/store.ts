@@ -10,9 +10,9 @@
 // `stillOpen`). Done, it is held apart in `closed`; anything else, it was reassigned and goes. The last
 // ready list of every source is saved (`held`), so a ticket that closes while Kestrel is not running
 // is found on the first answer after it starts. Kestrel never asks a tracker for old closed tickets.
-import { closedFromHere, closedHereMark, findTicket, keptClosed, NO_TICKET_SETTINGS, orderTickets, ticketSourceOn, type ClosedTicket, type Ticket, type TicketMove, type TicketSettings, type TicketDetail, type TicketLink, type TicketsView } from '../shared/tickets.ts';
-import { LOADING, type Sourced } from '../shared/sourced.ts';
-import { withDismissed } from '../shared/review-requests.ts';
+import { closedFromHere, closedHereMark, findTicket, keptClosed, NO_TICKET_SETTINGS, orderTickets, ticketSourceOn, type ClosedTicket, type Ticket, type TicketMove, type TicketSettings, type TicketDetail, type TicketLink, type TicketsView } from '@kestrel/agent-contract/shared/tickets';
+import { LOADING, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { withDismissed } from '@kestrel/agent-contract/shared/review-requests';
 
 interface SourceEntry {
   tickets: readonly Ticket[];

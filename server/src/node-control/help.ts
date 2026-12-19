@@ -2,7 +2,7 @@
 // help` the commands alone; `kestrel node` (or `kestrel node help`) the node group's; `kestrel help <command>` (or
 // `kestrel node help <command>`, or `<command> --help`) how to type one and what it does. Pure. One line per command
 // comes from the closed lists (shared/node-commands.ts); the rest is here.
-import { commandAbout, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, TOP_COMMAND_NAMES, TOP_COMMANDS } from '../shared/node-commands.ts';
+import { commandAbout, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, TOP_COMMAND_NAMES, TOP_COMMANDS } from '@kestrel/agent-contract/shared/node-commands';
 import type { HelpTopic } from './args.ts';
 
 interface CommandHelp {

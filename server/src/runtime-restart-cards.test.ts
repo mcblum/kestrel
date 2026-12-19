@@ -9,14 +9,14 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Agent, ChatMessage } from './model.ts';
+import type { Agent, ChatMessage } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { detailsSources } from './details-api.ts';
 import { sessionRoutes } from './session-routes.ts';
-import { turnFooters } from './shared/turns.ts';
+import { turnFooters } from '@kestrel/agent-contract/shared/turns';
 import { quitCheck } from './shared/quit-check.ts';
-import type { AgentAdapter, AgentEvent } from './agents/types.ts';
+import type { AgentAdapter, AgentEvent } from '@kestrel/agent-contract';
 import { Workspace } from './workspace.ts';
 
 const AGENTS: Agent[] = ['claude', 'codex', 'opencode'];

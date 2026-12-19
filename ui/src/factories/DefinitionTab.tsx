@@ -7,7 +7,7 @@ import { Diff, Hunk, parseDiff } from 'react-diff-view';
 import 'react-diff-view/style/index.css';
 import { workflowVersion } from '@kestrel/server/account-workflows';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { workflowText, type Workflow } from '@kestrel/server/workflow';
+import { workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { versionChange } from '@kestrel/server/workflow-changes';
 import { useVersionDiff, useWholeWorkflow } from './workflowPageData.ts';
 import { useRemembered } from './remembered.ts';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '../model.ts';
-import type { PinRef } from './pins.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
+import type { PinRef } from '@kestrel/agent-contract/shared/pins';
 import { emptyListKind, groupSessionCount, projectRowIds, projectSessionIds, sidebarHomes, type HomeSession } from './pinned-homes.ts';
 
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: null, movedFrom: null, children });

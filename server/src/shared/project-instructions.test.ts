@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { instructionsCount, instructionsProblem, instructionsText, PROJECT_INSTRUCTIONS_MAX } from './project-instructions.ts';
+import { instructionsCount, instructionsProblem, instructionsText, PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
 
 describe('project instructions', () => {
   test('text up to the limit is fine; more, or not text, is refused with the reason', () => {

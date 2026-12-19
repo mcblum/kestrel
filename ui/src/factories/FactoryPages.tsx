@@ -6,7 +6,7 @@ import { ArtifactsLibrary } from '../artifacts/ArtifactsLibrary.tsx';
 import { addFileOpener } from '../artifacts/ArtifactsPage.tsx';
 import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Plus, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
-import { NEST_NAME } from '@kestrel/server/factory-ids';
+import { NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { PageHeaderTab } from '../pages/PageHeader.tsx';
 import { localOpener, opener, openSession, type View } from '../route.ts';
@@ -14,7 +14,7 @@ import { useScopes } from './agentsData.ts';
 import { sendRequest, useFactory, useForemanSession, usePushedArrivals } from './factoryData.ts';
 import { Floor, Section, To } from './Floor.tsx';
 import { ProjectByKey } from './Marks.tsx';
-import { ago, runsOf, waitingItems } from './floorModel.ts';
+import { ago, arrivalTitle, runsOf, sourceLine, waitingItems } from './floorModel.ts';
 import { Queue, RunsTable } from './Queue.tsx';
 import { useRemembered } from './remembered.ts';
 import { useMinuteNow as useNow } from '../useNow.ts';
@@ -28,7 +28,7 @@ import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
 import { InputPage } from './InputPage.tsx';
 import { KIND_NAME } from './inputWords.ts';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
-import { isRunningNow } from '@kestrel/server/workflow-run';
+import { isRunningNow } from '@kestrel/agent-contract/shared/workflow-run';
 import { RunningRow } from './FactoryHome.tsx';
 import { useRunTitle } from './runTitles.ts';
 
@@ -105,7 +105,7 @@ function FactoryOverview({ f }: { f: FactorySummary }) {
           {more('teams', 'View teams')}
         </Section>
         <Section title="Latest arrival">
-          {latest ? <To view={{ ...at('arrival'), item: latest.id }}><b>{latest.firstLine}</b><small>{latest.source.kind === 'you' ? 'Direct request' : latest.source.name} · {ago(latest.at, now)}</small></To> : <p>No arrivals yet.</p>}
+          {latest ? <To view={{ ...at('arrival'), item: latest.id }}><b>{arrivalTitle(latest)}</b><small>{sourceLine(latest)} · {ago(latest.at, now)}</small></To> : <p>No arrivals yet.</p>}
           {more('arrivals', 'Arrival history')}
         </Section>
       </aside>
@@ -166,7 +166,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
   if (!f) return <Floor factory={null} crumb="Factory" title="No such factory"><p className="note">This factory is not in the account, or it was deleted.</p></Floor>;
   const arrival = section === 'arrival' ? arrivals.find((a) => a.id === view.item) : undefined;
   const editing = section === 'address' && view.item ? f.inputs.find((i) => i.id === view.item) ?? null : null;
-  const title = section === 'address' && view.item ? 'Edit input' : section === 'arrival' ? arrival?.firstLine ?? 'Arrival' : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
+  const title = section === 'address' && view.item ? 'Edit input' : section === 'arrival' ? (arrival ? arrivalTitle(arrival) : 'Arrival') : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
   const line = editing ? `${KIND_NAME[editing.kind]} · ${editing.on ? 'On' : 'Off'}` : section ? LINES[section] ?? null : f.purpose;
   const actions: ReactNode = !section
     ? f.builtIn ? <span className="num">Built in</span> : <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'change' }}>Change factory<ArrowUpRight aria-hidden /></To>

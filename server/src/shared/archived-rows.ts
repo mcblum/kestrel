@@ -2,7 +2,7 @@
 // under itself, so what was put away together is found together. Pure. A session shows once: under
 // its archived workstream, or in the flat list when it has none.
 import { matchingArchived, type ArchivedRow } from './archived-search.ts';
-import type { Workstream } from '../model.ts';
+import type { Workstream } from '@kestrel/agent-contract/model';
 
 export interface GroupableRow extends ArchivedRow {
   id: string;

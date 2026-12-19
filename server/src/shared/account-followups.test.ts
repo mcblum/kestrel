@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Followup } from '../model.ts';
-import { MAX_FIELDS, MAX_VALUE, mergeFields, type Fields } from './arrangement.ts';
+import type { Followup } from '@kestrel/agent-contract/model';
+import { MAX_FIELDS, MAX_VALUE, mergeFields, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { parseBook } from '../field-book.ts';
 import { changeChecklist } from '../followups/edit.ts';
 import {
   arriving, bookKept, bookWithChange, bookWithEntries, bookWithNew, followupIds, followupOf, followupOfField,
   headField, letGoField, MAX_FOLLOWUPS, PIN_FIELD, RECORD_BYTES, withdrawnField, withinBytesForTest, pinnedOf, placeKey, travelling, withKeys, type FollowupNames,
 } from './account-followups.ts';
-import { followupId } from './followups.ts';
+import { followupId } from '@kestrel/agent-host/shared/followups';
 import { asFieldRecord, fieldRecordOf } from '../connect/link/book-sync.ts';
 
 const list: Followup = { title: 'Release', items: [{ text: 'Merge the schema', checked: false }, { text: 'Merge the server', checked: false }, { text: 'Tag', checked: false, depth: 1, context: 'After CI' }] };

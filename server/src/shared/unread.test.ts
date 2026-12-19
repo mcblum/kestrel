@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markSeen, rowDot, sanitizeSeen, seenAll, sessionDot, summaryDot } from './unread.ts';
+import { markSeen, rowDot, sanitizeSeen, seenAll, sessionDot, summaryDot } from '@kestrel/agent-contract/shared/unread';
 
 describe('the dot beside a session', () => {
   it('is yellow while the agent waits for an answer, looked at or not', () => {

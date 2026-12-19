@@ -8,7 +8,7 @@
 //   PUT    /api/delegation-limits  DelegationLimits                                 200 view | 400 { error }
 //   DELETE /api/delegation-limits                       (back to the defaults)        200 view
 import type { DelegationLimitsPrefs } from './limits.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 export type DelegationLimitsAnswer = { status: number; body: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;

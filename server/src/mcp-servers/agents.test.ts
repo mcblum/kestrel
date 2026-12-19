@@ -1,11 +1,11 @@
 // What each agent is handed of Kestrel's MCP servers, and what each says of them for the header.
 import { describe, expect, test } from 'vitest';
-import { claudeServerStates } from '../agents/claude/map.ts';
-import { threadConfig } from '../agents/codex/config.ts';
-import { codexServerStates } from '../agents/codex/servers.ts';
-import { processConfig } from '../agents/opencode/config.ts';
-import { opencodeServerStates } from '../agents/opencode/started.ts';
-import { mergeServers, parseServerInput } from '../shared/mcp-servers.ts';
+import { claudeServerStates } from '@kestrel/provider-claude/adapter/map';
+import { threadConfig } from '@kestrel/provider-codex/adapter/config';
+import { codexServerStates } from '@kestrel/provider-codex/adapter/servers';
+import { processConfig } from '@kestrel/provider-opencode/adapter/config';
+import { opencodeServerStates } from '@kestrel/provider-opencode/adapter/started';
+import { mergeServers, parseServerInput } from '@kestrel/agent-contract/shared/mcp-servers';
 
 const TOKEN = 'n8n_live_9f8e7d6c5b4a';
 const def = (raw: object) => parseServerInput(raw, []).def;

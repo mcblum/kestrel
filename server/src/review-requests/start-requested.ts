@@ -1,9 +1,9 @@
 // The Start review button of a request the user was asked to review, for the window's route and a phone of
 // the account alike (kestrel-connect.md, "Actions"): one function, so both restore the request, mark it read
 // and start (or give back) its review the same way, with the same refusals.
-import type { Session } from '../model.ts';
-import { Refused } from '../refused.ts';
-import type { ReviewRequest } from '../shared/review-requests.ts';
+import type { Session } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 import type { StartReviewOptions } from './start.ts';
 import type { ReviewRequestStore } from './store.ts';
 

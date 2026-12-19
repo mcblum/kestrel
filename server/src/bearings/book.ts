@@ -5,9 +5,9 @@
 // What a computer had before Bearings was the account's (its settings record, the hidden bearings and dismissed
 // follow-ups in settings) is taken in once (`ready`), stamped as from before the account; the settings keys are deleted
 // in the same transaction.
-import { BEFORE_THE_ACCOUNT, stampSet, type FieldValue } from '../shared/arrangement.ts';
+import { BEFORE_THE_ACCOUNT, stampSet, type FieldValue } from '@kestrel/agent-contract/shared/arrangement';
 import { dismissField, fieldsOfSettings, hiddenOf, hideField, settingsOfBook, dismissedOf } from '../shared/account-bearings.ts';
-import { sanitizeBearingsSettings, type BearingsSettings } from '../shared/bearings-settings.ts';
+import { sanitizeBearingsSettings, type BearingsSettings } from '@kestrel/agent-host/shared/bearings-settings';
 import type { Persistence } from '../persistence/types.ts';
 import { FieldBook } from '../field-book.ts';
 import { DISMISSED_FOLLOW_UPS, HIDDEN_BEARINGS, savedIds } from './objectives.ts';

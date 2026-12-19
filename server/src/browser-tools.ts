@@ -6,7 +6,7 @@
 // Everything that comes back from a page is untrusted text: it is clipped, labelled as page content,
 // and handed to the agent. Kestrel never acts on it.
 import { keepScreenshot } from './browser-shots.ts';
-import type { KestrelToolHost, ToolResult } from './agents/types.ts';
+import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import type { BridgeOutcome } from './browser-bridge.ts';
 import { actRefusal, describeElement, parseAct, parseRead } from './shared/browser-scripts.ts';
 import {

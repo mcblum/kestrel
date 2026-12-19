@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionView } from '../model.ts';
-import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDots, workstreamDots, tagSessionIds, containerDots, rowWaits } from './status.ts';
-import { sessionDot } from './unread.ts';
+import type { SessionView } from '@kestrel/agent-contract/model';
+import { DEFAULT_SORT, NO_FILTERS, STATUS_LABEL, applyFilters, countByFilter, emptyState, filterChips, hasFilters, inView, isFailureNote, matchesFilter, overviewLine, sortSessions, statusLabel, statusOf, tagDots, workstreamDots, tagSessionIds, containerDots, rowWaits } from '@kestrel/agent-contract/shared/status';
+import { sessionDot } from '@kestrel/agent-contract/shared/unread';
 
 let n = 0;
 const s = (over: Partial<SessionView> = {}): SessionView => ({

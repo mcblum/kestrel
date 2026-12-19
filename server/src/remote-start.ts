@@ -12,11 +12,11 @@
 // from before answers with an id of its own: the head made here is taken back and one put under that id instead.
 import { randomUUID } from 'node:crypto';
 import { draftRefs } from './attachments/api.ts';
-import type { Agent, Project } from './model.ts';
+import type { Agent, Project } from '@kestrel/agent-contract/model';
 import { asked, failedRemoteAction, sendPictures, type ActionAnswer, type Body, type RemoteActionDeps } from './remote-actions.ts';
-import { BYPASS_FROM_ELSEWHERE, checkRequest } from './shared/connect-ops.ts';
-import type { AccountHead, Machine } from './shared/machines.ts';
-import { asStartChoices, cloneOn, doesNotHave, projectOn, startMayHaveHappened, type RemoteStartChoices } from './shared/start-computer.ts';
+import { BYPASS_FROM_ELSEWHERE, checkRequest } from '@kestrel/agent-contract/shared/connect-ops';
+import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
+import { asStartChoices, cloneOn, doesNotHave, projectOn, startMayHaveHappened, type RemoteStartChoices } from '@kestrel/agent-contract/shared/start-computer';
 
 /**
  * How long a start on another computer is waited for. Not the 5 s of a call (CALL_TIMEOUT_MS): that computer answers

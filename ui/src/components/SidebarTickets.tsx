@@ -9,11 +9,11 @@
 //   - Only the first few of those are listed; "Show more" opens the Tickets page, where every ticket is.
 // Not drawn while empty or while tickets are off.
 import { memo, useMemo, type ReactNode } from 'react';
-import type { TreeNode } from '@kestrel/server/model';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import type { TicketLeadRow } from '@kestrel/server/pinned-homes';
-import { hasTicketSection, orderTickets, TICKET_SECTION_LIMIT, ticketsOn, ticketsUnderWay, type Ticket } from '@kestrel/server/tickets';
-import { agoText } from '@kestrel/server/when';
-import { withinLimit } from '@kestrel/server/review-requests';
+import { hasTicketSection, orderTickets, TICKET_SECTION_LIMIT, ticketsOn, ticketsUnderWay, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { agoText } from '@kestrel/agent-contract/shared/when';
+import { withinLimit } from '@kestrel/agent-contract/shared/review-requests';
 import { openSession, openView, opener, type Route } from '../route.ts';
 import { useApp } from '../store.ts';
 import { ticketLeadIn } from '../tickets.ts';

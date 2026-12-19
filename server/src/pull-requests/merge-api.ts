@@ -1,8 +1,8 @@
-import { isWanted } from '../shared/autopilot.ts';
+import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
 import type { Workspace } from '../workspace.ts';
 import { checkoutIn } from '../working-tree.ts';
 import { worktreeOwnerId } from '../shared/working-tree.ts';
-import { folderOf } from '../shared/project-folders.ts';
+import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
 import { currentBranch, originUrl } from '../git.ts';
 import { repositoryWebUrl } from '../repository-url.ts';
 import { resolveProvider } from './choose.ts';

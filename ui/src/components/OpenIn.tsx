@@ -6,7 +6,7 @@
 // installed (@kestrel/server/file-menu, `defaultFolderApp`). The menu's items come from the one
 // place menus are defined (`openInMenu`).
 import { ChevronDown, FolderOpen } from 'lucide-react';
-import { openInMenu } from '@kestrel/server/file-menu';
+import { openInMenu } from '@kestrel/agent-contract/shared/file-menu';
 import { contextMenu } from '../menuState.ts';
 import { actions } from '../store.ts';
 import { useFolderApps } from './folderApps.ts';

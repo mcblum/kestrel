@@ -3,7 +3,7 @@
 // whichever tab shows it. A place is a session or a page by its route; an unsent New session
 // screen is not one (there is nothing to come back to once it is sent or closed). Kept for the
 // window only, like scroll position: it is not server data. Pure and browser-safe.
-import type { Tab } from './tabs.ts';
+import type { Tab } from '@kestrel/agent-contract/shared/tabs';
 
 export type Place = { kind: 'session'; sessionId: string } | { kind: 'page'; path: string };
 

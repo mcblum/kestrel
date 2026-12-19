@@ -2,23 +2,23 @@
 // (workflows/runs.ts): what the routes, the push, the tools and the runner call. The view is worked out once per
 // change of either and kept until the next, so a read never recomputes it. Every refusal is `Refused` with the reason.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { bookWithInputSwitch, inputSwitchesOf } from '../shared/account-workflows.ts';
-import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '../shared/workflow-input.ts';
+import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 import { bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, workflowVersion, isWorkflowId, LOCAL_WORKFLOW_MACHINE, MAX_WORKFLOWS, type AccountWorkflow } from '../shared/account-workflows.ts';
-import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '../shared/workflow.ts';
-import type { CardTemplate } from '../shared/factory-cards.ts';
-import { checkAnswers } from '../shared/workflow-fields.ts';
-import { startedByRefusal } from '../shared/workflow-chain.ts';
-import type { Fields } from '../shared/arrangement.ts';
-import type { Run } from '../shared/workflow-run.ts';
+import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
+import type { CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
+import { checkAnswers } from '@kestrel/agent-contract/shared/workflow-fields';
+import { startedByRefusal } from '@kestrel/agent-contract/shared/workflow-chain';
+import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { workflowLately, type WorkflowLately } from '../shared/run-live.ts';
 import { instructionsDiff } from '../agent-book/propose.ts';
 import type { WorkflowsBook } from './book.ts';
 import type { Runs } from './runs.ts';
 import type { MissedArrival } from '../shared/factory-computers.ts';
-import { BUILT_IN_REFUSAL, PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION } from '../shared/pr-workflow-definition.ts';
-import { MY_FACTORY_ID as MY_FACTORY, NEST_ID, NEST_NAME, soleFactory, workflowHomeProblem, type AccountFactory } from '../shared/account-factories.ts';
+import { BUILT_IN_REFUSAL, PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { MY_FACTORY_ID as MY_FACTORY, NEST_ID, NEST_NAME, soleFactory, workflowHomeProblem, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
 
 /**
  * The workflows built into Kestrel (the pull request workflow's, shared/pr-workflow.ts): listed with the account's, never

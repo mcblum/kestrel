@@ -5,11 +5,11 @@
 // card when it sits under that message. Folded messages and open next steps have no row of their
 // own unless a footer or the card needs their place. Pure; the drawing rules stay where they were
 // (conversation-folds.ts, turns.ts, conversation-ends.ts).
-import type { ChatMessage } from '../model.ts';
-import { drawnInPlace } from './conversation-ends.ts';
-import { messagePreview } from './message-preview.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { drawnInPlace } from '@kestrel/agent-contract/shared/conversation-ends';
+import { messagePreview } from '@kestrel/agent-contract/shared/message-preview';
 import { foldConversation, foldRoles, type Fold } from './conversation-folds.ts';
-import { turnFooters, type TurnFooter } from './turns.ts';
+import { turnFooters, type TurnFooter } from '@kestrel/agent-contract/shared/turns';
 
 /**
  * How many messages before a fold it reads besides its members: the lead text just before it, and

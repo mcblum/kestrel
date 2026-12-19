@@ -1,8 +1,8 @@
 // What Claude is sent for a message with files: a plain string without them (exactly as before),
 // image and document blocks for pictures and PDFs, a note for anything else.
 import { describe, expect, it } from 'vitest';
-import type { AgentAttachment } from '../types.ts';
-import { CLAUDE_IMAGE_MAX_BYTES, FILES_ONLY_TEXT, userContent, type ContentDeps } from './content.ts';
+import type { AgentAttachment } from '@kestrel/agent-contract';
+import { CLAUDE_IMAGE_MAX_BYTES, FILES_ONLY_TEXT, userContent, type ContentDeps } from '@kestrel/provider-claude/adapter/content';
 
 const bytes: Record<string, Buffer> = { '/a/shot.png': Buffer.from('png-bytes'), '/a/doc.pdf': Buffer.from('%PDF-1.4'), '/a/huge.png': Buffer.from('huge') };
 const deps = (downscaled: { mediaType: string; data: Buffer } | null = null): ContentDeps => ({

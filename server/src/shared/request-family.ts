@@ -8,12 +8,12 @@
 //     (tree.ts `subtreeIds`), shown on that session only. It is the lead.
 //
 // The chip counts sessions. The separate request pill supplies the header's request total.
-import { DEFAULT_HOST, type HostKind } from './host-terms.ts';
-import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from './request-attention.ts';
+import { DEFAULT_HOST, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
 import { broughtInIds, openRequestsOf, rankRequests, requestSessionOwners, type BroughtInRequest, type BroughtInSession, type Lookup } from './brought-in-requests.ts';
-import { leadOf, workstreamOf, workstreamRows } from './workstreams.ts';
-import { statusOf } from './status.ts';
-import type { Link, Session, Workstream } from '../model.ts';
+import { leadOf, workstreamOf, workstreamRows } from '@kestrel/agent-contract/shared/workstreams';
+import { statusOf } from '@kestrel/agent-contract/shared/status';
+import type { Link, Session, Workstream } from '@kestrel/agent-contract/model';
 
 export type FamilySession = BroughtInSession & Pick<Session, 'id' | 'title' | 'state' | 'note' | 'updatedAt' | 'lastActivityAt'>;
 export interface FamilyState<S extends FamilySession = FamilySession> {

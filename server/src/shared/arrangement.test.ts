@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrangementRecordOf, asArrangementRecord, asFields, BEFORE_THE_ACCOUNT, boundFields, later, MAX_CLEARED, mergeFields, sameFields, stampChanges, stampSet, type Fields } from './arrangement.ts';
+import { arrangementRecordOf, asArrangementRecord, asFields, BEFORE_THE_ACCOUNT, boundFields, later, MAX_CLEARED, mergeFields, sameFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 
 describe('the arrangement, merged per field', () => {
   it('keeps per field the later change, a value and a clear alike', () => {

@@ -3,7 +3,7 @@
 // more" row at the end brings in the next page in place. A completed workstream that holds the session in the tab in
 // front (or whose page is open) is listed wherever it falls, as CODE REVIEWS keeps the open request (`withinLimit`).
 // Open workstreams are never paged. Pure, shared with the UI.
-import { withinLimit } from './review-requests.ts';
+import { withinLimit } from '@kestrel/agent-contract/shared/review-requests';
 
 /**
  * How many completed workstreams one page lists. Ten, as the phone's sidebar pages them (Matt, 2026-11-29): five, what

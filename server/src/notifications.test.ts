@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { notificationsRoute } from './notifications/api.ts';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
 import { archiveRefusedBody, archiveRefusedTitle } from './shared/archive-refusal.ts';
-import { cannotStartText, scopeProblemNotices } from './shared/scope-of-work.ts';
+import { cannotStartText, scopeProblemNotices } from '@kestrel/agent-contract/shared/scope-of-work';
 import { deskOnlyEvent, NOTHING_SEEN, notificationsOf, silentReason, tellsSomehow, bannerProblem, DEFAULT_NOTIFY, NOTIFY_KIND_LABEL, notifies, notifyEvents, notifyProblem, parseTarget, reviewNotifyEvents, sanitizeNotify, targetOf, ticketNotifyEvents, ticketsBefore, type Looking } from './shared/notifications.ts';
 
 type S = Parameters<typeof notifyEvents>[1][number];

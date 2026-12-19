@@ -4,16 +4,16 @@
 // Moved out of runtime.ts as it was (0.0.18); the runtime keeps the methods callers use.
 import { existsSync, realpathSync } from 'node:fs';
 import { git, oneAtATime, removeWorktree } from '../git.ts';
-import type { AgentEvent } from '../agents/types.ts';
+import type { AgentEvent } from '@kestrel/agent-contract';
 import { copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { runSetup, SetupFailed } from './project-scripts.ts';
-import type { Project, ProjectFolder, Session, WorkspaceState } from '../model.ts';
-import { resolveStartedFolder } from '../shared/project-folders.ts';
-import type { BulkRemoval } from '../shared/stale-worktrees.ts';
+import type { Project, ProjectFolder, Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import { resolveStartedFolder } from '@kestrel/agent-contract/shared/project-folders';
+import type { BulkRemoval } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { IDLE_DAYS_DEFAULT } from '../shared/account-cleanup.ts';
 import type { WorktreeList } from '../worktree-cleanup.ts';
 import { deleteBranchIfMerged, discardWorktreeFolder, pruneWorktrees } from '../worktree-landing.ts';
-import { worktreeRepo } from '../worktree-repo.ts';
+import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 import { Refused } from '../workspace.ts';
 import type { RuntimeHost } from './host.ts';
 import { WorktreeLists } from './worktree-list.ts';
@@ -76,22 +76,29 @@ export class SessionWorktrees {
    * repository, so committed work can still be found there. A session that is working must be
    * stopped first.
    */
-  async deleteSession(sessionId: string): Promise<void> {
+  async deleteSession(sessionId: string, cleanOnly = false): Promise<void> {
     const { workspace, records, upkeep } = this.host;
     // An archived session can be deleted too, so look in both lists.
     const state = await workspace.state();
     const session = [...state.sessions, ...state.archived.sessions].find((s) => s.id === sessionId);
     if (!session) throw new Refused(`No such session: ${sessionId}`);
     if (session.state === 'running' || session.state === 'attention') throw new Refused(`"${session.title}" is still working. Stop it before deleting it.`);
+    const project = [...state.projects, ...state.archived.projects].find(p => p.id === session.startedIn) ?? null;
+    // Git itself refuses changed or untracked files. Leave the record intact on refusal.
+    if (cleanOnly) await this.removeCheckout(session, project, false);
     const rec = records.get(sessionId);
     if (rec) {
-      upkeep.cancelRefresh(rec);
-      upkeep.cancelNote(rec);
+      // A pending detail write after deletion would recreate the record or violate its foreign key.
+      upkeep.cancelTimers(rec);
+      if (cleanOnly) {
+        await rec.chain;
+        upkeep.cancelTimers(rec);
+      }
       await rec.handle?.close?.().catch(() => undefined);
       rec.handle = null;
       records.delete(sessionId);
     }
-    await this.removeCheckout(session, [...state.projects, ...state.archived.projects].find((p) => p.id === session.startedIn) ?? null);
+    if (!cleanOnly) await this.removeCheckout(session, project, true);
     this.host.background.forget(sessionId);
     this.host.commands.forget(sessionId);
     this.host.agents.delete(sessionId);
@@ -105,15 +112,16 @@ export class SessionWorktrees {
    * too when nothing is lost with it (`deleteBranchIfMerged`); a branch with commits of its own is
    * kept, so committed work can still be found. A failure is logged and the delete carries on.
    */
-  private async removeCheckout(session: Session, project: Project | null): Promise<void> {
+  private async removeCheckout(session: Session, project: Project | null, force: boolean): Promise<void> {
     const hadWorktree = session.worktreePath !== null || session.worktreeDiscarded === true;
     if (!hadWorktree) return;
     const repo = (session.worktreePath ? worktreeRepo(session.worktreePath) : null) ?? resolveStartedFolder(project, session)?.path;
     if (!repo || !existsSync(repo)) return;
     try {
-      if (session.worktreePath && existsSync(session.worktreePath)) await removeWorktree(repo, session.worktreePath);
+      if (session.worktreePath && existsSync(session.worktreePath)) await removeWorktree(repo, session.worktreePath, force);
       if (session.branch) await deleteBranchIfMerged(repo, session.branch);
     } catch (error) {
+      if (!force) throw error;
       console.error('[kestrel] could not clean up after', session.id, error);
     }
   }

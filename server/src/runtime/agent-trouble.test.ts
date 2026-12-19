@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { NOT_INSTALLED as CODEX_NOT_INSTALLED, NOT_SIGNED_IN as CODEX_NOT_SIGNED_IN } from '../agents/codex/process.ts';
-import { CLAUDE_NOT_FOUND } from '../agents/claude/failure.ts';
-import { NOT_INSTALLED as OPENCODE_NOT_INSTALLED, NOT_SIGNED_IN as OPENCODE_NOT_SIGNED_IN } from '../agents/opencode/process.ts';
-import type { AvailabilityAnswer } from '../agents/types.ts';
-import type { Agent } from '../model.ts';
-import { agentStatesOf } from '../shared/node-status.ts';
-import { whyHere } from '../shared/node-commands.ts';
-import { remoteStartChoices } from '../remote-starts/session-start.ts';
+import { NOT_INSTALLED as CODEX_NOT_INSTALLED, NOT_SIGNED_IN as CODEX_NOT_SIGNED_IN } from '@kestrel/provider-codex/adapter/process';
+import { CLAUDE_NOT_FOUND } from '@kestrel/provider-claude/adapter/failure';
+import { NOT_INSTALLED as OPENCODE_NOT_INSTALLED, NOT_SIGNED_IN as OPENCODE_NOT_SIGNED_IN } from '@kestrel/provider-opencode/adapter/process';
+import type { AvailabilityAnswer } from '@kestrel/agent-contract';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { agentStatesOf } from '@kestrel/agent-contract/shared/node-status';
+import { whyHere } from '@kestrel/agent-contract/shared/node-commands';
+import { remoteStartChoices } from '@kestrel/agent-contract/remote-starts/session-start';
 import { AgentTroubles, availabilityHere, failedHere, lastingTrouble } from './agent-trouble.ts';
 
 const NODE = { kind: 'node' as const, name: 'Worker node 1' };

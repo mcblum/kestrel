@@ -5,9 +5,9 @@
 // workspace, its conversation in the store's details and live slices. What this file holds is only
 // which pane shows it, given by the session page.
 import { createContext, useContext } from 'react';
-import type { Agent, Session } from '@kestrel/server/model';
-import type { AsideSubject } from '@kestrel/server/asides';
-import { reviewEndDecided, reviewEndMark, reviewEndsOf, type PendingChoices } from '@kestrel/server/round-findings';
+import type { Agent, Session } from '@kestrel/agent-contract/model';
+import type { AsideSubject } from '@kestrel/agent-contract/shared/asides';
+import { reviewEndDecided, reviewEndMark, reviewEndsOf, type PendingChoices } from '@kestrel/agent-contract/shared/round-findings';
 import { act, appStore, bringBackCard, call, putAwayCard } from './store.ts';
 import { settleMark } from './reviewLinks.ts';
 

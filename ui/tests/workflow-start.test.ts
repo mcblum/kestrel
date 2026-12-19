@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
-import type { Workflow } from '@kestrel/server/workflow';
+import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { nextStageOf } from '@kestrel/server/workflow-gates';
 import { actionLabel } from '@kestrel/server/request-actions';
 import { withDesktopDOM } from './desktop-dom.ts';

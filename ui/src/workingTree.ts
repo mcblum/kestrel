@@ -3,7 +3,7 @@
 // from the store through a selector, so a row re-renders only when its own session or its host
 // changes.
 import { useMemo } from 'react';
-import type { SessionView } from '@kestrel/server/model';
+import type { SessionView } from '@kestrel/agent-contract/model';
 import { requestSideOf, workingTreeOf, worktreeOwnerId, type TreeSession, type WorkingTreeAnswer } from '@kestrel/server/working-tree';
 import { useApp } from './store.ts';
 

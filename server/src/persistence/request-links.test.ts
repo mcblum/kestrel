@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { RequestLink } from '../model.ts';
+import type { RequestLink } from '@kestrel/agent-contract/model';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from './memory.ts';
 import { sqlitePersistence } from './sqlite.ts';

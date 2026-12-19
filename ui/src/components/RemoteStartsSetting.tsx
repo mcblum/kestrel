@@ -2,7 +2,7 @@
 // kestrel-connect.md, "Actions"; A8 in the account design). On by default. A switch saves as it is changed.
 import { SettingSection } from './SettingHelp.tsx';
 import { thisComputer } from '../platform.ts';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

@@ -1,9 +1,9 @@
 // What a head says of its session's tree and workstream, and how the copies other computers send are read and
 // merged (issue 83; shared/account-workstreams.ts).
 import { describe, expect, it } from 'vitest';
-import type { Workstream } from '../model.ts';
-import { asHeadLink, asHeadWorkstream, headLinkOf, headWorkstreamOf, remoteLinks, remoteWorkstreamRefusal, remoteWorkstreams, type HeadWorkstream } from './account-workstreams.ts';
-import { asHeadRecord } from './machines.ts';
+import type { Workstream } from '@kestrel/agent-contract/model';
+import { asHeadLink, asHeadWorkstream, headLinkOf, headWorkstreamOf, remoteLinks, remoteWorkstreamRefusal, remoteWorkstreams, type HeadWorkstream } from '@kestrel/agent-contract/shared/account-workstreams';
+import { asHeadRecord } from '@kestrel/agent-contract/shared/machines';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
 const copy = (over: Partial<HeadWorkstream> = {}): HeadWorkstream => ({ id: 'w1', name: 'Invoice export', objective: 'Ship it', createdAt: 5, sessionIds: ['lead', 'child'], status: 'active', archivedAt: null, ...over });

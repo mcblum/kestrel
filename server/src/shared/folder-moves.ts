@@ -6,7 +6,7 @@
 /** Where folders went: every path at or under `from` is now at the same place under `to`. */
 export type FolderMove = { from: string; to: string };
 
-import type { Project } from '../model.ts';
+import type { Project } from '@kestrel/agent-contract/model';
 
 /** One folder that the same move would fix, offered after the first. */
 export type FolderMoveOffer = { projectId: string; projectName: string; folderId: string; from: string; to: string };

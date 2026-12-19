@@ -5,7 +5,7 @@
 // without asking: the line waits on Replace or Keep, having written nothing. A replaced file is kept
 // under Kestrel's data folder, and Undo puts back exactly what was there.
 import { join, relative } from 'node:path';
-import type { Agent } from '../model.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { fillBlanks, type FileBlank } from '../shared/setup-files.ts';
 import type { SetupAction } from '../shared/setup-list.ts';
 import { failed, realHomePath, type ExecuteDeps } from './execute.ts';

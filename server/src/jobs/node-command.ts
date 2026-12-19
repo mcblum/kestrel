@@ -1,5 +1,5 @@
-import { Refused } from '../refused.ts';
-import type { NodeJobsArgs } from '../shared/node-commands.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { NodeJobsArgs } from '@kestrel/agent-contract/shared/node-commands';
 import type { JobsService } from './service.ts';
 
 export async function nodeJobs(service: JobsService | undefined, args: NodeJobsArgs): Promise<string> {

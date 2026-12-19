@@ -3,9 +3,9 @@ import { askDialog } from './components/askDialog.ts';
 // Kestrel Connect outside React. Its state is the store's `connect` slice (this module owns the
 // writes), filled from the server's `connect-state` push and from the answer to each action; the
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
-import type { ConnectView, SetupPermissions } from '@kestrel/server/connect';
-import type { UpdateNowAnswer } from '@kestrel/server/node-update';
-import { computerSettingsPath, computerWorktreesPath, type ComputerSettingKey, type NodeRestartAnswer } from '@kestrel/server/computer-settings';
+import type { ConnectView, SetupPermissions } from '@kestrel/agent-contract/shared/connect';
+import type { UpdateNowAnswer } from '@kestrel/agent-contract/shared/node-update';
+import { computerSettingsPath, computerWorktreesPath, type ComputerSettingKey, type NodeRestartAnswer } from '@kestrel/agent-contract/shared/computer-settings';
 import { act, appStore, call, connectSocket, setApp, useApp } from './store.ts';
 import { toasts } from './toasts.ts';
 

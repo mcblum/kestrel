@@ -4,7 +4,7 @@
 // `sentThere`; the real conversation takes its place when that computer answers.
 import { memo } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import { connectingTo } from '@kestrel/server/start-computer';
+import { connectingTo } from '@kestrel/agent-contract/shared/start-computer';
 import { appStore, setSentThere, type SentThere } from '../store.ts';
 import { WorkingFoot } from './TurnFoot.tsx';
 import { UserText } from './UserText.tsx';

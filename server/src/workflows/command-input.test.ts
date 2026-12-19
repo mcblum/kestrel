@@ -1,12 +1,12 @@
-import { runNotice } from '../shared/workflow-run.ts';
+import { runNotice } from '@kestrel/agent-contract/shared/workflow-run';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { runScript } from '../project-scripts/run.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
-import { COMMAND_INPUT_ENV as env } from '../shared/workflow-command-input.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { COMMAND_INPUT_ENV as env } from '@kestrel/agent-contract/shared/workflow-command-input';
 import { testTempDir } from '../test-temp.ts';
 import { WorkflowsBook } from './book.ts';
 import { commandScratch } from './command-files.ts';

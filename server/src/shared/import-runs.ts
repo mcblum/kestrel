@@ -1,8 +1,8 @@
 // What the Import page reads and sends (docs/designs/import.md, sections 4 and 9a): the sessions found
 // on this computer, a selection to import, and an import under way with its count. Types and the
 // checks of what the page sends; pure.
-import type { Agent } from '../model.ts';
-import type { ForeignOrigin, ForeignSession } from './foreign-sessions.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { ForeignOrigin, ForeignSession } from '@kestrel/agent-contract/shared/foreign-sessions';
 import type { ImportPlace } from './import-place.ts';
 
 /** One session found in an agent's store, as the page lists it. */

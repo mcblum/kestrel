@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteAnswer } from './connect/link/remote-sessions.ts';
 import { failedRemoteAction, mapRoute, remoteActionRoute } from './remote-actions.ts';
-import { BYPASS_FROM_ELSEWHERE } from './shared/connect-ops.ts';
+import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
 

@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { ChangedFile, ProjectChanges, ProjectFolder } from './model.ts';
+import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/model';
 import { branchName, branchSlug, shortId } from './shared/branch-prefix.ts';
-import { NO_FOLDER_YET } from './shared/project-folders.ts';
+import { NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
 import { Refused } from './workspace.ts';
 
 const run = promisify(execFile);

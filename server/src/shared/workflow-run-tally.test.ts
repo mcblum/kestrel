@@ -1,9 +1,9 @@
 // What a run records for Results (shared/factory-results.ts): each stage's working and waiting time, retries, the times it
 // needed the user, send-backs and verify claims, and when and how the run ended.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
-import { asRun, newRun, workflowStep, type Run, type RunEvent, type StageReport } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { asRun, newRun, workflowStep, type Run, type RunEvent, type StageReport } from '@kestrel/agent-contract/shared/workflow-run';
 
 const MIN = 60_000;
 const define = (raw: Record<string, unknown>): Workflow => {

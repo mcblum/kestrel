@@ -21,21 +21,21 @@
 //
 // Every pass goes through the one background runner; the arrivals are written only through their store's queue.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { arrivalId, arrivalIsMine, arrivalSummaryOf, firstLineOf, REASON_MAX, type ArrivalBy, type ArrivalRecord, type ArrivalRoute } from '../shared/arrivals.ts';
+import { arrivalId, arrivalIsMine, arrivalSummaryOf, firstLineOf, REASON_MAX, type ArrivalBy, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
 import { compactsBeforeRun } from '../shared/account-jobs.ts';
-import { NEST_ID } from '../shared/factory-ids.ts';
-import { factoryOf, type AccountFactory } from '../shared/account-factories.ts';
+import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
+import { factoryOf, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
 import {
   arrivalForForeman, foremanBlock, foremanNotices, type ForemanNotice, foremanRunners, foremanTurnText, foremanWords, FOREMAN_KIND, FOREMAN_NUDGES, FOREMAN_PURPOSE, NEVER_CHOSE, noForemanReason,
   questionPayload, routeChoice, routeWords, workflowLine, type ForemanChoices, type ForemanQuestionPayload,
 } from '../shared/foreman.ts';
-import { cannotRunNow, nextRunner, orchestratorsOf, type ModelPreset } from '../shared/who-does-what.ts';
-import { boundedArrival, ARRIVAL_TEXT_MAX } from '../shared/workflow-input.ts';
-import type { Run } from '../shared/workflow-run.ts';
-import type { Session } from '../model.ts';
+import { cannotRunNow, nextRunner, orchestratorsOf, type ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { boundedArrival, ARRIVAL_TEXT_MAX } from '@kestrel/agent-contract/shared/workflow-input';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Session } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
 

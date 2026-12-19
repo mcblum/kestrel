@@ -14,10 +14,10 @@
 //
 // A scope is `*` (every project), a project by the name every computer knows it by (`account|<repository key>`,
 // shared/account-projects.ts), or a plain folder's project id, which is this computer's own and never travels.
-import { awayIdOfRepo } from './account-projects.ts';
-import type { Fields, FieldValue } from './arrangement.ts';
+import { awayIdOfRepo } from '@kestrel/agent-contract/shared/account-projects';
+import type { Fields, FieldValue } from '@kestrel/agent-contract/shared/arrangement';
 import { GLOBAL_POLICY, type CleanupPolicy, type PolicyByScope } from './cleanup-policy.ts';
-import type { KestrelKind } from './host-kind.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 
 /** The list every computer's record is in, before tagging. */
 export const CLEANUP_LIST = 'cleanup';

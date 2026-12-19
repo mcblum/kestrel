@@ -3,7 +3,7 @@
 //
 //   GET /api/commands-kept                 200 { kept, defaultKept }
 //   PUT /api/commands-kept  { kept }       200 { kept, defaultKept } | 400 { error }
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { CommandsKept } from './prefs.ts';
 
 export type CommandsKeptAnswer = { status: number; body: unknown };

@@ -1,6 +1,6 @@
 // Window-local identity for mounted workspaces and the views their tabs own. Joining combines
 // tab strips, so two tabs for the same session can keep different documents in a single strip.
-import { paneTabs, sideOf, type TabsState, type WorkspaceSide } from '@kestrel/server/tabs';
+import { paneTabs, sideOf, type TabsState, type WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
 
 export class WorkspaceViews {
   private left = 'primary';

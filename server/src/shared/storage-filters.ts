@@ -1,7 +1,7 @@
 // Settings → Storage's worktree filters (Matt, 2026-12-18: "filter (and then select) all that are safe to remove or in
 // use or uncommitted files ... Add the session status as a filter, too"): a search, the worktree's state and where the
 // session that made it stands. One rule says which rows show; the page keeps the choices per account and computer.
-import { WORKTREE_SESSION_STATUSES, WORKTREE_STATES, worktreeStateOf, type WorktreeRow, type WorktreeSessionStatus, type WorktreeState } from './stale-worktrees.ts';
+import { WORKTREE_SESSION_STATUSES, WORKTREE_STATES, worktreeStateOf, type WorktreeRow, type WorktreeSessionStatus, type WorktreeState } from '@kestrel/agent-contract/shared/stale-worktrees';
 
 export interface StorageFilters {
   text: string;

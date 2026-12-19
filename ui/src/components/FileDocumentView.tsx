@@ -7,7 +7,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { FolderOpen, RotateCw } from 'lucide-react';
 import { fileNameOf, isFilePlace, placeLine, viewableKind, type FilePlace } from '@kestrel/server/viewable-files';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { actions, fetchFile } from '../store.ts';
 import { showInManager } from '../platform.ts';

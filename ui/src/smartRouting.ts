@@ -4,9 +4,9 @@
 import type { AgentStatus } from './labels.ts';
 import { switchAgent } from '@kestrel/server/model-picker';
 import { draftRoute } from '@kestrel/server/smart-routing';
-import type { Sourced } from '@kestrel/server/sourced';
-import type { Controls } from '@kestrel/server/tabs';
-import { NOBODY, type WhoDoesWhat } from '@kestrel/server/who-does-what';
+import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { AGENTS_PATH } from './components/useAgents.ts';
 import { appStore } from './store.ts';
 import { tabsView } from './tabsStore.ts';

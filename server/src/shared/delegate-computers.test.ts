@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
-import { COMPUTERS_LISTED_MAX, projectComputers } from './delegate-computers.ts';
-import type { MachineOffersView } from './machine-offers.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import { COMPUTERS_LISTED_MAX, projectComputers } from '@kestrel/agent-contract/shared/delegate-computers';
+import type { MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
 
 const MINI = { id: 'd-mini', name: 'Mac mini' };
 const NODE = { id: 'd-node', name: 'Worker node 1' };

@@ -4,7 +4,7 @@
 // A line is always taken from the server's own list, built again before each run; the page sends ids
 // only. What each kind of step does is the executor's (execute.ts); this decides order, needs and
 // state, and nothing here runs a command itself.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import { fullyDefined, type SetupAction, type SetupGroup, type SetupLine, type SetupList } from '../shared/setup-list.ts';
 import type { SetupFileRecord } from '../shared/setup-files.ts';

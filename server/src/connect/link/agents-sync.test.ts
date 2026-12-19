@@ -3,7 +3,7 @@
 // version of the instructions travels with the one before it, and a deletion reaches the other.
 import { afterEach, describe, expect, it } from 'vitest';
 import { bookWithNew as bookWithNewJob, jobOf } from '../../shared/account-jobs.ts';
-import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '../../shared/who-does-what.ts';
+import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { OLD_WHO_DOES_WHAT_KEY } from '../../who-does-what/book.ts';
 import { AgentsService } from '../../agent-book/service.ts';
 import { account, closeDesks } from './two-desks.ts';

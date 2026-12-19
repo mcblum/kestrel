@@ -5,7 +5,7 @@
 // the `suggest` tool (suggestions/service.ts `fromTitle`).
 import { cleanTitle } from './title.ts';
 import { cleanSource, isTagCategory } from './shared/tag-rules.ts';
-import { parseTag } from './shared/tags.ts';
+import { parseTag } from '@kestrel/session-tags';
 
 /** Tag candidates read from one reply, at most. */
 export const MAX_TITLE_TAGS = 3;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { titleFrom } from '../title.ts';
-import { AGENT_TITLE_MAX, checkAgentTitle, checkAgentTitles } from './agent-title.ts';
+import { AGENT_TITLE_MAX, checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 
 describe('the title an agent gives a session it starts', () => {
   it('is trimmed, with its spaces collapsed; none given means the brief titles it', () => {

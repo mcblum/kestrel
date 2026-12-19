@@ -2,9 +2,9 @@
 // already satisfied when it arrives is read, one that stops being satisfied becomes unread, and an
 // approval arriving later changes nothing either way.
 import { describe, expect, it } from 'vitest';
-import type { OthersReviews } from '../shared/others-said.ts';
-import type { ReviewRequest } from '../shared/review-requests.ts';
-import { ready, unavailable } from '../shared/sourced.ts';
+import type { OthersReviews } from '@kestrel/agent-contract/shared/others-said';
+import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
 import { arrive, asReviewArrivals, NO_ARRIVALS, type ReviewArrivals } from './arrivals.ts';
 import { ReviewRequestStore } from './store.ts';
 

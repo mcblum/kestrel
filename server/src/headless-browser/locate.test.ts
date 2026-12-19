@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { memorySettings } from '../suggestions/prefs.ts';
-import { browserPinText } from '../shared/node-browser.ts';
-import { nodeInstallPaths } from '../shared/node-service.ts';
+import { browserPinText } from '@kestrel/agent-contract/shared/node-browser';
+import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
 import { browserPin, locateNodeBrowser, NODE_BROWSER_KEY, NodeBrowserSetting, playwrightCli } from './locate.ts';
 
 const HOME = '/home/k';

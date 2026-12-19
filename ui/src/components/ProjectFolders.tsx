@@ -7,8 +7,8 @@
 import { SettingHeading } from './SettingHelp.tsx';
 import { showInManager } from '../platform.ts';
 import { useState } from 'react';
-import type { Project } from '@kestrel/server/model';
-import { defaultFolder, placeFolder } from '@kestrel/server/project-folders';
+import type { Project } from '@kestrel/agent-contract/model';
+import { defaultFolder, placeFolder } from '@kestrel/agent-contract/shared/project-folders';
 import { runMenuAction } from '../commands.ts';
 import type { FolderMove, FolderMoveOffer } from '@kestrel/server/folder-moves';
 import { projectCalls, relocateFolder, relocateMoved } from '../projectActions.ts';

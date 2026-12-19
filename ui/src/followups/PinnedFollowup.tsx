@@ -7,7 +7,7 @@ import { Children, useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Pin, Plus, X } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
 import { appStore, NEW_FOLLOWUP, openNewFollowup, toggleFollowupLock, useApp } from '../store.ts';
-import { FOLLOWUP_WIDTH } from '@kestrel/server/sidebar';
+import { FOLLOWUP_WIDTH } from '@kestrel/agent-contract/shared/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { tabActions } from '../tabsStore.ts';
 // The column's width is the window's own, kept with the other column widths (shared/sidebar.ts `followupWidth`).

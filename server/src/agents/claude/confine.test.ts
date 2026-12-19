@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { confinementDenial, writeOutside } from './confine.ts';
+import { confinementDenial, writeOutside } from '@kestrel/agent-host/agents/confine';
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-confine-')));
 const work = join(base, 'work');

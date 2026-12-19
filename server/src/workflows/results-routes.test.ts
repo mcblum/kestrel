@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FACTORIES_OFF } from '../shared/factories-switch.ts';
-import type { Run } from '../shared/workflow-run.ts';
-import type { Workflow } from '../shared/workflow.ts';
+import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { DAY_MS } from '../shared/factory-results.ts';
 import { BUILT_IN_RESULTS_REFUSAL, resultsRoute, type ResultsDeps } from './results-routes.ts';
 

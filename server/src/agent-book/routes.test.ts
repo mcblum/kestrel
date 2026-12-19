@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { WebSocketServer } from 'ws';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { SessionRuntime } from '../runtime.ts';
 import { FakeAgents, until } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';

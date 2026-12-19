@@ -4,7 +4,7 @@
 // A reason that is off is not looked at: no mark, no Overview line, no notification, no card. The card's
 // "Don't ask again" is the same stored choice as its switch here. The notification itself has its one
 // switch in Settings → Notifications. Switches save as they are changed.
-import { ATTENTION_REASONS, type AttentionReason } from '@kestrel/server/request-attention';
+import { ATTENTION_REASONS, type AttentionReason } from '@kestrel/agent-contract/shared/request-attention';
 import { changeAttention, useAttentionSetting } from '../attentionPrefs.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

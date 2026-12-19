@@ -1,11 +1,11 @@
 // The right-click menu on a file in a session's Changes panel. The items come from
 // @kestrel/server/file-menu; opening and showing in Finder go through the server (file-open-api.ts),
 // which runs on the same Mac, so they work in the app and in a plain browser.
-import type { ChangedFile } from '@kestrel/server/model';
-import { changedFileMenu, filePick, type FileOpeners } from '@kestrel/server/file-menu';
+import type { ChangedFile } from '@kestrel/agent-contract/model';
+import { changedFileMenu, filePick, type FileOpeners } from '@kestrel/agent-contract/shared/file-menu';
 import { runMenuAction } from '../commands.ts';
 import { contextMenu } from '../menuState.ts';
-import { ready } from '@kestrel/server/sourced';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { fetchResource } from '../data/resources.ts';
 import { act, appStore, call } from '../store.ts';
 

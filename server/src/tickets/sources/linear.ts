@@ -1,4 +1,4 @@
-import { ticketLabels } from '../../shared/tickets.ts';
+import { ticketLabels } from '@kestrel/agent-contract/shared/tickets';
 // Linear issues as tickets, over Linear's GraphQL API (https://api.linear.app/graphql) with a personal
 // API key the user pasted in Settings → Tickets (credentials.ts), sent as `Authorization: <key>` with
 // no "Bearer", as Linear documents for personal keys. Open issues assigned to the signed-in user
@@ -7,8 +7,8 @@ import { ticketLabels } from '../../shared/tickets.ts';
 // Linear cycle is the sprint; `isActive` says it is the current one. The field names were checked
 // against Linear's published SDK schema (packages/sdk/src/schema.graphql), not against a workspace.
 // The fetch is injected: tests never reach Linear.
-import { ready, reasonOf, unavailable, type Sourced } from '../../shared/sourced.ts';
-import { criteriaOf, type Ticket, type TicketCategory, type TicketDetail, type TicketMove, type TicketSprint } from '../../shared/tickets.ts';
+import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { criteriaOf, type Ticket, type TicketCategory, type TicketDetail, type TicketMove, type TicketSprint } from '@kestrel/agent-contract/shared/tickets';
 import type { TicketSource } from '../source.ts';
 
 export const LINEAR_URL = 'https://api.linear.app/graphql';

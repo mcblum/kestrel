@@ -7,11 +7,11 @@
 // Nothing in what arrived can widen the list or choose a mode or a computer: the list is the factory's own projects and
 // workflows (never The Nest's built-in ones), the mode is read-only for the foreman and Auto for the runs it starts, and
 // the computer is the one that took the arrival.
-import { checkAnswers, looseAnswers, type Field } from './workflow-fields.ts';
-import { runnerPreset, type AgentRunner } from './account-agents.ts';
-import { ARRIVAL_TEXT_MAX, whatCameInText, type ArrivalValue } from './workflow-input.ts';
-import { firstLineOf, REASON_MAX, ROUTES_MAX, type ArrivalRecord, type ArrivalRoute, type ArrivalSummary } from './arrivals.ts';
-import type { ModelPreset } from './who-does-what.ts';
+import { checkAnswers, looseAnswers, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
+import { runnerPreset, type AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
+import { ARRIVAL_TEXT_MAX, whatCameInText, type ArrivalValue } from '@kestrel/agent-contract/shared/workflow-input';
+import { firstLineOf, REASON_MAX, ROUTES_MAX, type ArrivalRecord, type ArrivalRoute, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
 
 /** A session's purpose when it is a factory's foreman (Session.purpose, Session.foremanOf). */
 export const FOREMAN_PURPOSE = 'foreman';

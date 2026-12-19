@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { excerptAround, extensionOf } from '@kestrel/server/code-excerpt';
 import type { FileContent } from '@kestrel/server/files';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { focusChange } from '../changesFocus.ts';

@@ -5,8 +5,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { routesByUsage, USAGE_ROUTING_HELP, USAGE_ROUTING_LABEL, withUsageRouting } from '@kestrel/server/smart-routing';
-import { USAGE_BALANCE_DETAIL, USAGE_BALANCE_LABEL, USAGE_BALANCES, usageBalanceOf, type UsageBalance } from '@kestrel/server/who-does-what';
-import { MAX_ROLE_INSTRUCTION, MAX_ROW, modeOfRole, ROLE_MODE_DETAIL, ROLE_MODE_LABEL, ROLE_MODES, ROLE_ROWS, ROUTING_LINE, ROW_EMPTY, ROW_HELP, ROW_LABEL, rowList, checksDesigns, UNAVAILABLE, UNAVAILABLE_LABEL, whenUnavailable, withRowList, type RoleMode, type RoleRow, type Unavailable, type WhoDoesWhat } from '@kestrel/server/who-does-what';
+import { USAGE_BALANCE_DETAIL, USAGE_BALANCE_LABEL, USAGE_BALANCES, usageBalanceOf, type UsageBalance } from '@kestrel/agent-contract/shared/who-does-what';
+import { MAX_ROLE_INSTRUCTION, MAX_ROW, modeOfRole, ROLE_MODE_DETAIL, ROLE_MODE_LABEL, ROLE_MODES, ROLE_ROWS, ROUTING_LINE, ROW_EMPTY, ROW_HELP, ROW_LABEL, rowList, checksDesigns, UNAVAILABLE, UNAVAILABLE_LABEL, whenUnavailable, withRowList, type RoleMode, type RoleRow, type Unavailable, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { PresetPicker } from './controls/PresetPicker.tsx';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { usePresetText } from './controls/usePresetText.ts';

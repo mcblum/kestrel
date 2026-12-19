@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { GitPullRequest } from 'lucide-react';
-import type { ReviewRequest } from '@kestrel/server/review-requests';
+import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
 import { startRequestedReview } from '../review.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { ReviewPermissionChoice, useReviewPermissionChoice } from './ReviewPermissionChoice.tsx';

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, digestOf, sha256Hex } from './sha256.ts';
-import { cardAtDesk, checkCardData, checkNote, parseDecision, parseTemplate, parseTemplates, resolveCard, CARD_DATA_MAX, CARD_DRAWN_MAX, type CardTemplate } from './factory-cards.ts';
+import { canonicalJson, digestOf, sha256Hex } from '@kestrel/agent-contract/shared/sha256';
+import { cardAtDesk, checkCardData, checkNote, parseDecision, parseTemplate, parseTemplates, resolveCard, CARD_DATA_MAX, CARD_DRAWN_MAX, type CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
 
 const template = (over: Record<string, unknown> = {}): CardTemplate => {
   const read = parseTemplate({

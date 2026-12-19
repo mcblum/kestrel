@@ -5,9 +5,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statfsSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import type { HostFacts } from '../shared/node-host.ts';
-import { LINGER_DIR, lingeringOf, NODE_UNIT_NAME, nodeInstallPaths, SERVICE_PROPERTIES, serviceStateOf } from '../shared/node-service.ts';
-import type { Platform } from '../shared/platform.ts';
+import type { HostFacts } from '@kestrel/agent-contract/shared/node-host';
+import { LINGER_DIR, lingeringOf, NODE_UNIT_NAME, nodeInstallPaths, SERVICE_PROPERTIES, serviceStateOf } from '@kestrel/agent-contract/shared/node-service';
+import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
 /** Runs a program to its end: its output when it exited 0, else null. Never rejects. */
 export type RunForOutput = (file: string, args: readonly string[]) => Promise<string | null>;

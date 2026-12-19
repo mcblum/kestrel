@@ -3,12 +3,12 @@
 // back into focus and every few seconds while the column is open. Held once in the app store
 // (data/resources.ts), so every view of it shows the same answer, and it changes only when it did.
 import { useEffect, useState } from 'react';
-import type { ProjectChanges as Answer } from '@kestrel/server/model';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { ProjectChanges as Answer } from '@kestrel/agent-contract/model';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { ChangesView } from './Changes.tsx';
-import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/server/project-folders';
+import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
 import { AddFolderLink } from './AddFolderLink.tsx';
 import { FolderSwitch } from './FolderSwitch.tsx';
 

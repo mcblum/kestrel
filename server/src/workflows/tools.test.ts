@@ -3,10 +3,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '../shared/roles.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
-import type { ToolResult } from '../agents/types.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { ToolResult } from '@kestrel/agent-contract';
 import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
 import { WorkflowsService } from './service.ts';

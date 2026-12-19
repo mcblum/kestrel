@@ -9,8 +9,8 @@ import type { Autopilot } from './pull-requests/autopilot.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { createProject } from './project-store.ts';
 import { SessionRuntime } from './runtime.ts';
-import { messagePreview } from './shared/message-preview.ts';
-import { typedByUser } from './shared/user-said.ts';
+import { messagePreview } from '@kestrel/agent-contract/shared/message-preview';
+import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
 import { FakeAgents, type Quiescent, whenQuiet } from './test-agent.ts';
 import { Workspace } from './workspace.ts';
 

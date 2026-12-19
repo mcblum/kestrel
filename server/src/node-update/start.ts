@@ -4,15 +4,15 @@
 // triggers are wired here too: never a timer.
 import { homedir } from 'node:os';
 import type { KestrelConnect } from '../connect/link/connect.ts';
-import { hostPlatform } from '../host.ts';
+import { hostPlatform } from '@kestrel/agent-host/host';
 import { hostFacts, hostProbe } from '../node-control/host-facts.ts';
 import { installedBundle } from '../node-control/upgrade.ts';
 import type { ProjectMirror } from '../project-clone/mirror.ts';
 import { quitCheckNow } from '../quit-check-now.ts';
 import type { NodePusher } from '../runtime/node-push.ts';
 import type { SessionRuntime } from '../runtime.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import { nodeInstallPaths } from '../shared/node-service.ts';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { Workspace } from '../workspace.ts';
 import { prepareUpdate, systemdRunner, takeOutcome, updateFiles } from './runner.ts';

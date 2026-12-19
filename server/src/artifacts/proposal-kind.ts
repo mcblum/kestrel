@@ -1,9 +1,9 @@
 // The held artifact's card (shared/artifact-proposal.ts): raised by Kestrel only, when a session that is not a stage of a
 // run saves a version of an artifact that may be run. "Use version N" is the user's word that makes it the version in
 // use; Not now keeps runs on the version in use, and the version can be chosen later from the version picker.
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { instructionsDiff, PROPOSAL_DIFF_MAX } from '../agent-book/propose.ts';
-import { artifactKind, artifactName, currentVersion, isTextKind, keptVersions, versionNumber, type ArtifactRecord, type ArtifactVersion } from '../shared/artifacts.ts';
+import { artifactKind, artifactName, currentVersion, isTextKind, keptVersions, versionNumber, type ArtifactRecord, type ArtifactVersion } from '@kestrel/agent-contract/shared/artifacts';
 import { ARTIFACT_PROPOSAL_KIND, asProposalPayload, PROPOSAL_NOT_NOW, PROPOSAL_USE, proposalAnsweredLine, proposalGone, proposalLine, type ArtifactProposalPayload } from '../shared/artifact-proposal.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 import type { ArtifactStore } from './store.ts';

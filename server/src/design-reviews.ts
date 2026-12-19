@@ -6,22 +6,22 @@
 // message, to be redrawn. The final pass offers approval and a conversation with the designer. The
 // gate and the stop read the cards themselves (shared/design-gate.ts). Storage is the cards, in their conversations,
 // through the facade like every message; nothing here is pushed in the workspace state.
-import type { Session, WorkspaceState } from './model.ts';
-import { AGENT_LABEL } from './model.ts';
+import type { Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL } from '@kestrel/agent-contract/model';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
-import type { Suggestion } from './shared/suggestions.ts';
-import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from '@kestrel/agent-contract/shared/design-review';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
-import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
+import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from '@kestrel/agent-host/shared/design-work';
 import { requestCardHome } from './shared/request-cards.ts';
-import { typedByUser } from './shared/user-said.ts';
-import { childLinkOf, rootOf } from './tree.ts';
-import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from './shared/who-does-what.ts';
-import { partKind, type RoleKind } from './shared/roles.ts';
+import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
+import { childLinkOf, rootOf } from '@kestrel/agent-contract/tree';
+import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { partKind, type RoleKind } from '@kestrel/agent-contract/shared/roles';
 import type { DelegationLimits } from './shared/delegation-limits.ts';
 import type { Live } from './runtime/record.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { AttachmentStore } from './attachments/store.ts';

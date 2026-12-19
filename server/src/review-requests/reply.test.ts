@@ -1,14 +1,14 @@
 // Replying to a review request: what `post_review` accepts (shared/review-reply.ts), the commands
 // that post it (post.ts), and when a card may be posted (reply.ts). gh and glab are never called.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, Session } from '../model.ts';
-import type { PullRequest } from '../shared/details.ts';
-import { BRIEF_MAX, draftReview, postedSummary, editedFindings, findingMark, foldComments, keptFindings, orderFindings, postable, verdictFor, type OutgoingReview, type ReviewFinding, type ReviewReply } from '../shared/review-reply.ts';
-import type { ReviewAutomation as ReviewSettings } from '../shared/review-settings.ts';
-import { ready, unavailable, type Sourced } from '../shared/sourced.ts';
+import type { ChatMessage, Session } from '@kestrel/agent-contract/model';
+import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import { BRIEF_MAX, draftReview, postedSummary, editedFindings, findingMark, foldComments, keptFindings, orderFindings, postable, verdictFor, type OutgoingReview, type ReviewFinding, type ReviewReply } from '@kestrel/agent-contract/shared/review-reply';
+import type { ReviewAutomation as ReviewSettings } from '@kestrel/agent-contract/shared/review-settings';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { ghReviewArgs, gitlabNote, glabApproveArgs, postReview } from './post.ts';
 import { ReviewReplies } from './reply.ts';
-import { anchorsFromDiff, type DiffAnchors } from '../shared/diff-anchors.ts';
+import { anchorsFromDiff, type DiffAnchors } from '@kestrel/agent-contract/shared/diff-anchors';
 
 const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);

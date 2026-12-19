@@ -1,9 +1,9 @@
 // What the agents' pages say of an agent's scope and of the roles no agent fills, from the scopes route
 // (agent-book/routes.ts `AgentScope`), the book and the factories. Pure and browser-safe: the page and its tests use it.
-import { orchestratorsOf, runnersOf, type WhoDoesWhat, type ModelPreset } from '../shared/who-does-what.ts';
-import { agentRunners, localAgentProject, type AccountAgent } from '../shared/account-agents.ts';
-import { defaultFactoryOf, whoDoes, type FactoryCover } from '../shared/account-factories.ts';
-import { partOf, presetRoleOf, type RoleDef, type RoleRun } from '../shared/roles.ts';
+import { orchestratorsOf, runnersOf, type WhoDoesWhat, type ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { agentRunners, localAgentProject, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
+import { defaultFactoryOf, whoDoes, type FactoryCover } from '@kestrel/agent-contract/shared/account-factories';
+import { partOf, presetRoleOf, type RoleDef, type RoleRun } from '@kestrel/agent-contract/shared/roles';
 
 /** A project as the agents' pages name a scope: an agent is scoped by repository key, the user reads the project's name. */
 export interface AgentScope {

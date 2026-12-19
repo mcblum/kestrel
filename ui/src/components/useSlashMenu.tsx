@@ -3,7 +3,7 @@
 // (Conversation.tsx) and the new-session box (NewSessionTab.tsx), so the two behave as one. The
 // rules (what counts as typing a command, the order of matches) are shared/slash-commands.ts.
 import { useMemo, useState, type ReactNode } from 'react';
-import { matchSlashCommands, slashCompletion, slashQuery, type SlashCommand } from '@kestrel/server/slash-commands';
+import { matchSlashCommands, slashCompletion, slashQuery, type SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
 import { SlashMenu } from './SlashMenu.tsx';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];

@@ -1,6 +1,6 @@
 // What the picture viewer says about a picture a tool returned: the tool line that took it and
 // when, instead of its stored file name (shot-<uuid>-0.jpg means nothing to anyone).
-import type { ChatMessage } from '@kestrel/server/model';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { FOLD_LOOK_BACK } from '@kestrel/server/conversation-rows';
 
 /** How far back to look for the tool line that took a picture (an approval may sit between them). A fold's row carries this many messages before it. */

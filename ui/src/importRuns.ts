@@ -3,10 +3,10 @@
 // the found list is the route's resource (`IMPORT_FOUND_PATH`), asked again when an import ends or is
 // undone. Each action says what it did in a toast, with Undo; Undo calls the same route the other way and
 // is not itself announced. The order an import is carried out in is importPlan.ts's.
-import type { ClaudeExportAnswer, ClaudeSelection } from '@kestrel/server/claude-ai-export';
-import type { ConnectView } from '@kestrel/server/connect';
+import type { ClaudeExportAnswer, ClaudeSelection } from '@kestrel/agent-contract/shared/claude-ai-export';
+import type { ConnectView } from '@kestrel/agent-contract/shared/connect';
 import type { FoundAnswer, ImportRun, SessionRef } from '@kestrel/server/import-runs';
-import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { connectActions } from './connectStore.ts';
 import { fetchResource } from './data/resources.ts';
 import { broughtIn, carryOutImport, endedRuns, fileRequest, importedText, importRequest, keepRuns, movedText, sendParted, startAnswered, startImportOnce, undoneText, type ImportDestination, type ImportSelection } from './importPlan.ts';

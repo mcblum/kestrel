@@ -5,7 +5,7 @@ import { doneCount, followupForMoment } from '@kestrel/server/followups';
 import type { BearingsMomentRow, BearingsView, DailyFeature } from '@kestrel/server/bearings-status';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { DialogShell } from '../components/DialogShell.tsx';
-import { ready } from '@kestrel/server/sourced';
+import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { briefHeadline, recapSteps, type dailyBrief, type DailyStory } from './briefOutcomes.ts';

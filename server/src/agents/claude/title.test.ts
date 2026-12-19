@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '../pr-text-request.ts';
-import { claudePullRequestText, claudeTitle, TITLE_MODEL, TITLE_TIMEOUT_MS } from './title.ts';
+import { PR_TEXT_INSTRUCTION, PR_TEXT_TIMEOUT_MS } from '@kestrel/agent-host/agents/pr-text-request';
+import { claudePullRequestText, claudeTitle, TITLE_MODEL, TITLE_TIMEOUT_MS } from '@kestrel/provider-claude/adapter/title';
 
 /** A fake `query`: yields `messages` (or never ends), records its call, and counts closes. */
 function fakeQuery(messages: unknown[] | 'never' | Error) {

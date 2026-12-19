@@ -2,11 +2,11 @@
 // folder it runs in and the variables it gets, and waiting for its preview address to answer.
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import type { Project, Session } from '../model.ts';
+import type { Project, Session } from '@kestrel/agent-contract/model';
 import { resolveEnv } from '../project-env/resolve.ts';
 import type { EnvByScope } from '../shared/project-env.ts';
 import { PREVIEW_WAIT_MS, type ActionsByProject, type SavedAction } from '../shared/saved-actions.ts';
-import { parseScope } from '../shared/scope.ts';
+import { parseScope } from '@kestrel/agent-contract/shared/scope';
 
 export type ResolvedAction = { action: SavedAction; cwd: string; env: Record<string, string> } | { refused: string };
 

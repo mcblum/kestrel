@@ -13,7 +13,7 @@ import { sqlitePersistence } from './persistence/sqlite.ts';
 import type { Persistence } from './persistence/types.ts';
 import { PullRequestStore } from './pull-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
-import { ready, unavailable } from './shared/sourced.ts';
+import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
 import { FakeAgents } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';

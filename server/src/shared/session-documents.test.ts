@@ -1,7 +1,7 @@
 // The documents inside a session: opening and closing tabs, and the New PR form's rules (one form,
 // typed text never thrown away, late answers ignored, created → the pull request's page).
 import { describe, expect, it } from 'vitest';
-import { hostTerms } from './host-terms.ts';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import {
   CREATE_PR_MENU,
   INITIAL_DOCUMENTS,

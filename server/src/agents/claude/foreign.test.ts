@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SDKSessionInfo, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
-import { Refused } from '../../refused.ts';
-import type { KestrelOwn } from '../../shared/foreign-sessions.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
 import { applyToTranscript } from '../../transcript.ts';
-import type { ChatMessage } from '../../model.ts';
-import { desktopMetaOf, desktopSessionsDir, readDesktopIndex, type DesktopMeta } from './desktop-sessions.ts';
-import { claudeForeign, type ClaudeStore } from './foreign.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { desktopMetaOf, desktopSessionsDir, readDesktopIndex, type DesktopMeta } from '@kestrel/provider-claude/adapter/desktop-sessions';
+import { claudeForeign, type ClaudeStore } from '@kestrel/provider-claude/adapter/foreign';
 import fixture from './fixtures/foreign-session.json' with { type: 'json' };
 
 const SESSIONS = fixture.sessions as SDKSessionInfo[];

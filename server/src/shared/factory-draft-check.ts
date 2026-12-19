@@ -4,17 +4,17 @@
 // Every refusal is the existing check's own words: the factory book's (`factoryProblem`), the agents' book's
 // (`roleProblem`, `agentDefinitionProblem`, `instructionsProblem`), the workflow format's (`parseWorkflow`) and the
 // inputs' (`factoryInputProblem`), each prefixed with the part it is about. Pure and browser-safe.
-import { artifactKeyProblem, artifactKind, artifactMediaType, artifactNameKey, artifactNameProblem } from './artifacts.ts';
-import { factoryProblem, MAX_FACTORIES, NO_FOREMAN, type AccountFactory, type FactoryChange } from './account-factories.ts';
-import { agentDefinitionProblem, instructionsProblem, roleProblem, startingRunner, type AccountAgent, type AgentDefinition } from './account-agents.ts';
-import { cleanInput, factoryInputProblem, type FactoryInput, type InputContext, type InputPin } from './factory-inputs.ts';
-import { holdsKey } from './project-material-record.ts';
-import { roleNamed, type RoleDef } from './roles.ts';
-import { parseWorkflow, type Workflow } from './workflow.ts';
-import type { Field } from './workflow-fields.ts';
-import type { WhoDoesWhat } from './who-does-what.ts';
-import { draftIsEmpty, type FactoryDraft } from './factory-draft.ts';
-import { CARD_TEMPLATES_MAX, parseTemplates, type CardTemplate } from './factory-cards.ts';
+import { artifactKeyProblem, artifactKind, artifactMediaType, artifactNameKey, artifactNameProblem } from '@kestrel/agent-contract/shared/artifacts';
+import { factoryProblem, MAX_FACTORIES, NO_FOREMAN, type AccountFactory, type FactoryChange } from '@kestrel/agent-contract/shared/account-factories';
+import { agentDefinitionProblem, instructionsProblem, roleProblem, startingRunner, type AccountAgent, type AgentDefinition } from '@kestrel/agent-contract/shared/account-agents';
+import { cleanInput, factoryInputProblem, type FactoryInput, type InputContext, type InputPin } from '@kestrel/agent-contract/shared/factory-inputs';
+import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { roleNamed, type RoleDef } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import type { Field } from '@kestrel/agent-contract/shared/workflow-fields';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { draftIsEmpty, type FactoryDraft } from '@kestrel/agent-contract/shared/factory-draft';
+import { CARD_TEMPLATES_MAX, parseTemplates, type CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
 
 /** The account as a draft is checked against. */
 export interface DraftWorld {

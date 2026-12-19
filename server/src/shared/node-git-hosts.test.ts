@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { fingerprintFrom, hostAnswerText, hostKeysFrom, hostsOfRepositories, sshAnswerOf, sshTestArgs, whereSigningKey, wherePasteKey } from './node-git-hosts.ts';
-import { gitStatusLines, gitStatusOf, hostsWithKey, toolSignIns } from './node-git-status.ts';
-import { gitToDoSummary } from './node-git-todo.ts';
-import { hostKindOf, toolForHost } from './node-git-tools.ts';
-import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from './node-git.ts';
+import { fingerprintFrom, hostAnswerText, hostKeysFrom, hostsOfRepositories, sshAnswerOf, sshTestArgs, whereSigningKey, wherePasteKey } from '@kestrel/agent-contract/shared/node-git-hosts';
+import { gitStatusLines, gitStatusOf, hostsWithKey, toolSignIns } from '@kestrel/agent-contract/shared/node-git-status';
+import { gitToDoSummary } from '@kestrel/agent-contract/shared/node-git-todo';
+import { hostKindOf, toolForHost } from '@kestrel/agent-contract/shared/node-git-tools';
+import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
 
 describe('the hosts of the account’s projects', () => {
   test('one each, in order, from repository keys; anything that is not a host is skipped', () => {

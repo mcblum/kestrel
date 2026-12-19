@@ -3,7 +3,7 @@
 // leaving, a removal reaching the other computer, and a version saved on one computer dropped on the other for room and
 // downloaded again when opened.
 import { afterEach, describe, expect, it } from 'vitest';
-import { artifactName, currentVersion, isRemoved, keptVersions } from '../../shared/artifacts.ts';
+import { artifactName, currentVersion, isRemoved, keptVersions } from '@kestrel/agent-contract/shared/artifacts';
 import { ARTIFACT_LABELS } from '../../shared/artifact-manifest.ts';
 import { until } from '../../test-agent.ts';
 import { tagOf } from '../account-key.ts';

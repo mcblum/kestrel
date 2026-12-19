@@ -2,7 +2,7 @@
 // (design/transcript-cards/answered). Read from what was saved and nothing else: the card's `answers` where it
 // has them, or, for a card answered before they were kept, its saved line `Question → Answer; Question → Answer`
 // read against the card's own questions. What cannot be read from either is left empty, never guessed.
-import type { CardQuestion, InputCard } from '../model.ts';
+import type { CardQuestion, InputCard } from '@kestrel/agent-contract/model';
 
 /** One question and its saved reply; `null` when nothing saved says what it was. */
 export interface QuestionReply {

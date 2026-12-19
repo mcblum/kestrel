@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cliSignIn, signInFailure, signInPage, type AgentSignIn } from './sign-in.ts';
+import { cliSignIn, signInFailure, signInPage, type AgentSignIn } from '@kestrel/agent-contract/agents/sign-in';
 
 const PAGE = 'https://sign-in.example/authorize?code=true&state=abc';
 

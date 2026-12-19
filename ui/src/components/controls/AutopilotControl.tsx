@@ -4,11 +4,11 @@
 // words say the state (`autopilotLabel`). A click on the words opens its menu: on or off, Merge when green,
 // Watch the target branch's pipeline (named by the session's request's target branch).
 import { useEffect, useRef, type MouseEvent } from 'react';
-import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/server/autopilot';
-import { resumableStep, sessionWorkflows } from '@kestrel/server/pr-workflow';
-import { primaryPullRequest } from '@kestrel/server/details';
+import { autopilotLabel, autopilotMenu, autopilotText, isWanted, offeredRequest } from '@kestrel/agent-contract/shared/autopilot';
+import { resumableStep, sessionWorkflows } from '@kestrel/agent-contract/shared/pr-workflow';
+import { primaryPullRequest } from '@kestrel/agent-contract/shared/details';
 import { contextMenu, useContextMenu } from '../../menuState.ts';
-import type { MenuItem } from '@kestrel/server/menu';
+import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
 import { opensUpward } from '../usePopupPlacement.ts';
 
 import { useApp } from '../../store.ts';

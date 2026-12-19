@@ -1,12 +1,12 @@
 // The factories' input sources as the server builds them (start-server.ts): tickets through the ticket store and its
 // sources, pull requests through the review requests the store holds, and the incoming hook through Kestrel Connect. With
 // fake data none is watched: nothing outside is read, and the hook has no service.
-import { pinnedProject } from '../../shared/factory-inputs.ts';
+import { pinnedProject } from '@kestrel/agent-contract/shared/factory-inputs';
 import { join } from 'node:path';
 import type { KestrelConnect } from '../../connect/link/connect.ts';
 import type { ReviewRequestStore } from '../../review-requests/store.ts';
 import type { SessionRuntime } from '../../runtime.ts';
-import { PROTECTED_FILES } from '../../shared/protected-files.ts';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
 import type { TicketSources } from '../../tickets/sources/index.ts';
 import type { TicketStore } from '../../tickets/store.ts';
 import type { Workspace } from '../../workspace.ts';

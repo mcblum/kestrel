@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path';
 import { askNode } from '../node-control/client.ts';
 import { nodeSocketPath } from '../node-control/socket-path.ts';
 import { STORE_LAUNCH_FILE } from '../factories/store-cli.ts';
-import { ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS } from '../shared/artifacts.ts';
+import { ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS } from '@kestrel/agent-contract/shared/artifacts';
 import { ARTIFACTS_USAGE, type ArtifactCommand, type ArtifactCommandAnswer, type ArtifactCommandRequest } from '../shared/artifact-command.ts';
-import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
 
 class Usage extends Error {}
 

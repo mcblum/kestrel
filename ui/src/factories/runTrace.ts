@@ -1,9 +1,10 @@
 // A run's history as its page draws it (design/run-trace): every visit oldest first with its mark, attempt, recorded
 // time, whole report (or that none was recorded) and where it went, then the step the run is on now. Pure.
-import type { Run, RunStep } from '@kestrel/server/workflow-run';
+import { sessionOfStage, type Run, type RunStep } from '@kestrel/agent-contract/shared/workflow-run';
 import { indentJson } from './indentJson.ts';
-import { END } from '@kestrel/server/workflow';
-import { needsYou, runStatus } from './floorModel.ts';
+import { END } from '@kestrel/agent-contract/shared/workflow';
+import { leadOf } from '../runLinks.ts';
+import { isSessionOrigin, needsYou, runStatus } from './floorModel.ts';
 import { historyOf } from './runHistory.ts';
 
 export type MarkTone = 'done' | 'failed' | 'waiting' | 'live' | 'quiet';
@@ -120,4 +121,13 @@ export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
       live,
     };
   });
+}
+
+/** A question can point to a different session without changing who leads the run. */
+export function stageSessions(run: Run) {
+  const lead = leadOf(run);
+  const origin = run.input.kind === 'you' ? run.input.data?.fromRun : null;
+  const requester = typeof origin === 'string' && isSessionOrigin(origin) ? origin.slice('session:'.length) : null;
+  const stage = run.ask?.session ?? (run.at ? sessionOfStage(run, run.at) : null);
+  return { lead, requester, stage };
 }

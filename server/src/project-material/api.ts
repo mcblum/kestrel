@@ -17,15 +17,15 @@
 //
 // What is in the instructions or a file is never logged; a refusal says what was wrong, not what was sent.
 import type { IncomingMessage } from 'node:http';
-import { formatSize } from '../shared/attachments.ts';
-import { PROJECT_FILE_MAX } from '../shared/project-files.ts';
+import { formatSize } from '@kestrel/agent-contract/shared/attachments';
+import { PROJECT_FILE_MAX } from '@kestrel/agent-contract/shared/project-files';
 import type { FileOpenAnswer } from '../file-open-api.ts';
 import type { ProjectFileStore } from './files.ts';
 import type { ProjectMaterial } from './material.ts';
 import type { AccountMaterial } from './across.ts';
-import { changedThereText, notHereFile } from '../shared/project-material-record.ts';
-import { isAwayProjectId } from '../shared/account-projects.ts';
-import { Refused } from '../refused.ts';
+import { changedThereText, notHereFile } from '@kestrel/agent-contract/shared/project-material-record';
+import { isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 export type ProjectMaterialAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;

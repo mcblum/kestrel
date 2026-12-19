@@ -4,7 +4,7 @@
 import type { DragEvent, ReactNode } from 'react';
 import { fileManager } from '../../platform.ts';
 import { FileText, ImageOff, RotateCw, X } from 'lucide-react';
-import { formatSize, middleEllipsis } from '@kestrel/server/attachments';
+import { formatSize, middleEllipsis } from '@kestrel/agent-contract/shared/attachments';
 import { useBlobUrl, type PictureRef } from '../useBlobUrl.ts';
 
 /** How tall a tile is in the composer, and in a queued message. */

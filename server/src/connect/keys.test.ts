@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, randomBytes, type KeyObject } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CONNECT_PROTOCOL_VERSION, type Envelope } from '../shared/connect-ops.ts';
+import { CONNECT_PROTOCOL_VERSION, type Envelope } from '@kestrel/agent-contract/shared/connect-ops';
 import { codesMatch, FrameCipher, helloSigned, joinCode, joinConfirmCode, joinDeclinedSigned, joinJoinedSigned, signJoinDeclined, signJoinJoined, joinCommitment, joinCommitted, joinWelcomeSigned, newEphemeral, newIdentity, publicIdentity, sessionKeys, shownCode, signHello, signJoinWelcome, typedCode, type Identity } from './keys.ts';
 
 const head = (id: string): Omit<Envelope, 'body'> => ({ v: CONNECT_PROTOCOL_VERSION, from: 'caller-1', to: 'callee-1', kind: 'request', id });

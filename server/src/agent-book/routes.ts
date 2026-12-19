@@ -25,8 +25,8 @@
 //   DELETE /api/agent-roles/:id
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { AgentScope } from './scope.ts';
-import { localAgentProject } from '../shared/account-agents.ts';
-import { Refused } from '../refused.ts';
+import { localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
+import { Refused } from '@kestrel/agent-contract/refused';
 import type { AgentsService } from './service.ts';
 
 type Answer = { status: number; body: unknown } | null;

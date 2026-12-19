@@ -5,7 +5,7 @@
 // changes its key, so `notificationsOf` tells it once per rise; at urgent the clean-up pass runs at once, whatever the
 // idle age, and the notice says what it freed or why it could not. Whoever publishes the level (the node's offers record)
 // is told of every change.
-import { diskLevelOf, diskRose, DISK_CHECK_MS, type DiskLevel, type DiskNotice } from '../shared/disk-space.ts';
+import { diskLevelOf, diskRose, DISK_CHECK_MS, type DiskLevel, type DiskNotice } from '@kestrel/agent-contract/shared/disk-space';
 import { realTimers, type Timers } from '../background/runner.ts';
 import type { CleanupOutcome } from './auto.ts';
 

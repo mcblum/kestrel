@@ -1,4 +1,4 @@
-import { filterChips, type FilterCounts, type Filters } from '@kestrel/server/status';
+import { filterChips, type FilterCounts, type Filters } from '@kestrel/agent-contract/shared/status';
 
 /**
  * The status tabs of a sessions list, with their counts. Its search is in the selection bar under them

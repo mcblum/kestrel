@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '../model.ts';
+import type { TreeNode } from '@kestrel/agent-contract/model';
 import { activeHome } from './active-home.ts';
 import { sidebarHomes } from './pinned-homes.ts';
 

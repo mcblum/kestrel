@@ -7,16 +7,16 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { DESIGN_ANSWER, DESIGN_KIND, RENEWED_REFUSAL, sanitizeDesignResult } from './shared/design-review.ts';
-import { designApprovedForStageText, REDRAW_TEXT, SHOW_WHAT_YOU_DREW } from './shared/design-work.ts';
-import { typedByUser, userSaidOf } from './shared/user-said.ts';
-import type { Suggestion } from './shared/suggestions.ts';
-import type { WhoDoesWhat } from './shared/who-does-what.ts';
+import { DESIGN_ANSWER, DESIGN_KIND, RENEWED_REFUSAL, sanitizeDesignResult } from '@kestrel/agent-contract/shared/design-review';
+import { designApprovedForStageText, REDRAW_TEXT, SHOW_WHAT_YOU_DREW } from '@kestrel/agent-host/shared/design-work';
+import { typedByUser, userSaidOf } from '@kestrel/agent-contract/shared/user-said';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, type Turn, whenQuiet } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 

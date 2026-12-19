@@ -9,11 +9,11 @@
 // says, in the subject.
 import { noWorktreeTail } from './shared/working-tree.ts';
 import { existsSync } from 'node:fs';
-import type { AgentAdapter } from './agents/types.ts';
-import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from './model.ts';
+import type { AgentAdapter } from '@kestrel/agent-contract';
+import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/model';
 import type { StoredDetail } from './persistence/types.ts';
-import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from './shared/asides.ts';
-import { forkPointOf, startersOf, turnSpans, turnUnderWay } from './shared/turns.ts';
+import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
+import { forkPointOf, startersOf, turnSpans, turnUnderWay } from '@kestrel/agent-contract/shared/turns';
 import { Refused, type NewSession, type Workspace } from './workspace.ts';
 
 /** What a caller asks for: the point, which sidebar it is, and what it is about. */
@@ -80,6 +80,14 @@ export class Asides {
   private readonly replying = new Map<string, number>();
   /** Sidebars being swapped for another agent's now: a message to one waits for nothing and is refused. */
   private readonly swapping = new Set<string>();
+  private readonly deleting = new Set<string>();
+
+  /** Use the same admission boundary as a reply, including one still preparing its first turn. */
+  async deleteIfIdle(ids: string[], remove: () => Promise<void>): Promise<void> {
+    if (ids.some(id => this.replying.has(id) || this.swapping.has(id) || this.deleting.has(id))) return;
+    for (const id of ids) this.deleting.add(id);
+    try { await remove(); } finally { for (const id of ids) this.deleting.delete(id); }
+  }
 
   constructor(private readonly deps: AsideDeps) {}
 
@@ -100,6 +108,7 @@ export class Asides {
    * being made again with another agent, and while it is on its way no swap of it starts.
    */
   async admit<T>(sessionId: string, send: () => Promise<T>): Promise<T> {
+    if (this.deleting.has(sessionId)) throw new Refused('This scheduled workspace is being deleted.');
     if (this.swapping.has(sessionId)) throw new Refused(`This ${ASIDE_WORD} is being started with another agent. Send it again in a moment.`);
     this.replying.set(sessionId, (this.replying.get(sessionId) ?? 0) + 1);
     try {

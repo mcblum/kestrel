@@ -7,9 +7,9 @@
 // so instead, with the request's mark in red and a cross, and needs no detail.
 import { memo, useEffect, useRef } from 'react';
 import { ArrowUpRight, GitPullRequest, X } from 'lucide-react';
-import { attentionLine, type RequestAttention } from '@kestrel/server/request-attention';
-import type { SessionView, WorkspaceState } from '@kestrel/server/model';
-import { rowWaits, statusOf } from '@kestrel/server/status';
+import { attentionLine, type RequestAttention } from '@kestrel/agent-contract/shared/request-attention';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import { rowWaits, statusOf } from '@kestrel/agent-contract/shared/status';
 import { dotFor, waitsClass } from '../components/useRowDot.ts';
 import { age, AGENT_LABEL, filingMark, projectName } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';

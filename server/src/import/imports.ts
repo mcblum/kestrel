@@ -5,15 +5,15 @@
 // can be stopped part-way (the ones already in stay), and Undo removes exactly what it brought in.
 // No background runner: a run lives only while it is under way, and its record after, in memory.
 import { randomUUID } from 'node:crypto';
-import type { AgentAdapter } from '../agents/types.ts';
+import type { AgentAdapter } from '@kestrel/agent-contract';
 import type { AttachmentStore } from '../attachments/store.ts';
 import type { ProjectFileStore } from '../project-material/files.ts';
-import { CLAUDE_AI_ORIGIN, type ClaudeExportAnswer, type ClaudeSelection } from '../shared/claude-ai-export.ts';
+import { CLAUDE_AI_ORIGIN, type ClaudeExportAnswer, type ClaudeSelection } from '@kestrel/agent-contract/shared/claude-ai-export';
 import type { ImportFailure } from '../shared/import-failures.ts';
-import { AGENT_LABEL, type Agent, type ChatMessage, type ImportedCard, type Session } from '../model.ts';
+import { AGENT_LABEL, type Agent, type ChatMessage, type ImportedCard, type Session } from '@kestrel/agent-contract/model';
 import type { StoredDetail } from '../persistence/types.ts';
-import { Refused } from '../refused.ts';
-import { newestFirst, type ForeignOrigin, type ForeignSession, type KestrelOwn } from '../shared/foreign-sessions.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { newestFirst, type ForeignOrigin, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
 import { placeOf, projectOfPlace, type FolderFacts } from '../shared/import-place.ts';
 import { IMPORT_MAX, type FiledBefore, type FoundAnswer, type FoundSession, type ImportRun, type SessionRef } from '../shared/import-runs.ts';
 import { applyToTranscript, type TranscriptAction } from '../transcript.ts';

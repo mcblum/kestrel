@@ -4,8 +4,8 @@
 // the factory's cards route, never typed here.
 import { ChevronDown, ChevronRight, LayoutTemplate } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
-import type { CardTemplateListing } from '@kestrel/server/factory-card-library';
-import { ready, type Sourced } from '@kestrel/server/sourced';
+import type { CardTemplateListing } from '@kestrel/agent-contract/shared/factory-card-library';
+import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { useResource } from '../data/resources.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { Section, To } from './Floor.tsx';

@@ -25,7 +25,7 @@ test('Storage draws the approved page: one computer mark, one filter toolbar, on
     Object.assign(globalThis, { WebSocket: class { close() {} send() {} } });
     const { StorageView } = await vite.ssrLoadModule('/src/components/StoragePage.tsx');
     const { putResource } = await vite.ssrLoadModule('/src/store.ts');
-    const { ready } = await vite.ssrLoadModule('@kestrel/server/sourced');
+    const { ready } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/sourced');
     const policy = { policies: {}, auto: { node: true, desktop: false, idleDays: 14 } };
     putResource('/api/cleanup-policy', ready(policy));
     globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('/api/cleanup-policy') ? Response.json(policy) : Response.json({}, { status: 404 })) as typeof fetch;

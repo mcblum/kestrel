@@ -7,7 +7,7 @@ import { asHeldArtifactState, ARTIFACT_TAG_BYTES, type ArtifactPlace, type Artif
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Persistence } from '../persistence/types.ts';
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import {
   ARTIFACT_CHUNK_BYTES,
   ARTIFACT_VERSION_MAX_BYTES,
@@ -31,11 +31,11 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '../shared/artifacts.ts';
+} from '@kestrel/agent-contract/shared/artifacts';
 import type { ArtifactsKey } from './key.ts';
 import { newContentKey, openChunk, sealChunk, unwrapContentKey, wrapContentKey } from './seal.ts';
 import { isWrappedLinkKey, unwrapLinkKey, wrapLinkKey } from './link-seal.ts';
-import { LINK_KEY, LINK_WORDS, linkField, type ArtifactLinkField, type ArtifactShareView } from '../shared/artifact-links.ts';
+import { LINK_KEY, LINK_WORDS, linkField, type ArtifactLinkField, type ArtifactShareView } from '@kestrel/agent-contract/shared/artifact-links';
 
 export type ArtifactDb = Pick<Persistence, 'listArtifacts' | 'getArtifact' | 'putArtifact' | 'artifactKey' | 'putArtifactKey' | 'deleteArtifactKeys' | 'artifactSyncStates' | 'putArtifactSyncState' | 'deleteArtifact' | 'transaction'>;
 

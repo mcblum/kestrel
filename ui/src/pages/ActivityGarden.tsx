@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, X } from 'lucide-react';
-import type { SessionView, WorkspaceState } from '@kestrel/server/model';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { activityDayKey, activityGarden } from '@kestrel/server/overview';
 import { opener, openSession } from '../route.ts';
 import './activity-garden.css';

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ModelOption } from '../agents/types.ts';
+import type { ModelOption } from '@kestrel/agent-contract';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { MODELS_TTL_MS } from './agent-info.ts';

@@ -7,7 +7,7 @@ import { git } from '../git.ts';
 import {
   entryIdOf, entryPath, KNOWLEDGE_ENTRIES_DIR, KNOWLEDGE_MANIFEST, parseEntry, parseManifest,
   type KnowledgeEntry, type KnowledgeIndexEntry, type KnowledgeManifest,
-} from '../shared/knowledge.ts';
+} from '@kestrel/agent-contract/shared/knowledge';
 
 export interface SkippedEntry {
   path: string;

@@ -2,19 +2,19 @@
 // controls under the message box, what "/" offers (before a session exists, and for one opened
 // without a list), and how full a session's context window is. Each answer that is slow to get is
 // asked once and shared. Moved out of runtime.ts as it was (0.0.18).
-import type { AgentSignIn } from '../agents/sign-in.ts';
-import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelOption } from '../agents/types.ts';
-import { AGENT_LABEL, type Agent, type Session } from '../model.ts';
-import type { KestrelKind } from '../shared/host-kind.ts';
-import { contextNote, type ContextUsage } from '../shared/context-usage.ts';
-import { DEFAULT_PERMISSION, PERMISSION_LEVELS } from '../shared/permissions.ts';
-import { defaultFolder, folderOf } from '../shared/project-folders.ts';
-import type { SlashCommand } from '../shared/slash-commands.ts';
+import type { AgentSignIn } from '@kestrel/agent-contract/agents/sign-in';
+import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelOption } from '@kestrel/agent-contract';
+import { AGENT_LABEL, type Agent, type Session } from '@kestrel/agent-contract/model';
+import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { contextNote, type ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import { DEFAULT_PERMISSION, PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
+import { defaultFolder, folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
 import { Refused } from '../workspace.ts';
 import { availabilityHere, AgentTroubles, failedHere, type AgentsWhere } from './agent-trouble.ts';
-import type { NodeAgentProblem } from '../shared/node-agents.ts';
+import type { NodeAgentProblem } from '@kestrel/agent-contract/shared/node-agents';
 import { noteContext } from './events.ts';
-import { opencodeDatabase } from '../agents/opencode/one-at-a-time.ts';
+import { opencodeDatabase } from '@kestrel/provider-opencode/adapter/one-at-a-time';
 import { homedir } from 'node:os';
 import type { RuntimeHost } from './host.ts';
 import { isWorking, type Live } from './record.ts';

@@ -1,5 +1,5 @@
-import type { WorkspaceState } from '@kestrel/server/model';
-import { STATUS_LABEL } from '@kestrel/server/status';
+import type { WorkspaceState } from '@kestrel/agent-contract/model';
+import { STATUS_LABEL } from '@kestrel/agent-contract/shared/status';
 import { containerOf } from '@kestrel/server/routes';
 import type { View } from '../route.ts';
 

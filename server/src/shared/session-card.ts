@@ -2,8 +2,8 @@
 // project-card.ts). Everything comes from what the sidebar already knows: no session is opened to
 // draw it. The row's own tooltip used to carry most of this; since the row's hover shows the
 // Archive button over its dot and icons, the card is where it is said. Pure; the card draws it.
-import { whenText } from './when.ts';
-import type { LinkKind } from '../model.ts';
+import { whenText } from '@kestrel/agent-contract/shared/when';
+import type { LinkKind } from '@kestrel/agent-contract/model';
 
 export interface SessionCardInput {
   title: string;

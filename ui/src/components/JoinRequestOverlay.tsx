@@ -5,7 +5,7 @@
 // withdrawn or runs out, because it is drawn from the store's `connect` slice, which the server pushes. On the
 // Connections page the page's own card is enough, so nothing floats there.
 import { useEffect, useRef } from 'react';
-import type { ConnectJoinRequest } from '@kestrel/server/connect';
+import type { ConnectJoinRequest } from '@kestrel/agent-contract/shared/connect';
 import type { Route } from '../route.ts';
 import { joinOverlay, usePutAside } from '../joinOverlay.ts';
 import { useApp } from '../store.ts';

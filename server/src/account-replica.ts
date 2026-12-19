@@ -5,9 +5,9 @@
 //
 // Nothing here is a session of this computer: these rows are never in `sessions`, so the runtime, the
 // bring-up code and every adapter never see them.
-import type { ChatMessage } from './model.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
 import type { Persistence } from './persistence/types.ts';
-import type { AccountChunk, AccountHead, HeadRecord, Machine } from './shared/machines.ts';
+import type { AccountChunk, AccountHead, HeadRecord, Machine } from '@kestrel/agent-contract/shared/machines';
 
 const MACHINE = 'machine|';
 const DETAIL = 'detail|';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { gateChoices, parseWorkflow, type Workflow } from './workflow.ts';
-import { workflowStep, newRun, type Run, type RunEvent } from './workflow-run.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { gateChoices, parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { workflowLately, factoryWork, flowStatus, LATELY_DAYS, troubleSpots } from './run-live.ts';
 import { versionChange } from './workflow-changes.ts';
 

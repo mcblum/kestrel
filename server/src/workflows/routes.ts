@@ -24,8 +24,8 @@
 // that computer (`run.stop`).
 import type { WebSocketServer } from 'ws';
 import { attachView } from '../agent-book/routes.ts';
-import { Refused } from '../refused.ts';
-import type { RunEvent } from '../shared/workflow-run.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import type { RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import type { WorkflowRunner } from './runner.ts';
 import type { WorkflowsService } from './service.ts';
 

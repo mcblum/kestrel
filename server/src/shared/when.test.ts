@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockTime, dayLabel, daysBetween, finishedText, shortTime, whenText } from './when.ts';
+import { clockTime, dayLabel, daysBetween, finishedText, shortTime, whenText } from '@kestrel/agent-contract/shared/when';
 
 // Local times, so the calendar day is the viewer's whatever zone the tests run in.
 const at = (y: number, m: number, d: number, h: number, min: number) => new Date(y, m - 1, d, h, min).getTime();

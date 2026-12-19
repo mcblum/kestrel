@@ -1,9 +1,9 @@
 // Asking the agent to commit: the count and its wording, whether the agent can take it, the Create
 // PR menu when changes are uncommitted (and when the agent is busy), and when the request's turn ended.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import { hostTerms } from './host-terms.ts';
-import { ready, unavailable, LOADING } from './sourced.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { ready, unavailable, LOADING } from '@kestrel/agent-contract/shared/sourced';
 import {
   AGENT_BUSY_REASON,
   changedFilesText,

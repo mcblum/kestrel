@@ -1,7 +1,7 @@
 // Details · Location: where the session runs and works. "This computer · Worktree" on one line, then
 // the folder it works in (copy, Show in Finder), then the project's main checkout, always visible when the session is in a worktree; and where its work landed when that is
 // somewhere else.
-import type { Project, ProjectFolder, SessionView } from '@kestrel/server/model';
+import type { Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/model';
 import { PathLine } from './PathValue.tsx';
 import { Line, Section } from './Rows.tsx';
 import { MAIN_CHECKOUT, type WorkingTreeAnswer } from '@kestrel/server/working-tree';

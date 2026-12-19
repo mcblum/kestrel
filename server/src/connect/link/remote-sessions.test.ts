@@ -5,7 +5,7 @@
 // the Mac mini itself is asked only for what only it has: live output while a turn runs, and what the account's copy
 // lacks for a moment after a turn (the upload lags its head).
 import { afterEach, describe, expect, it } from 'vitest';
-import { SELECTABLE_AGENTS, type ChatMessage } from '../../model.ts';
+import { SELECTABLE_AGENTS, type ChatMessage } from '@kestrel/agent-contract/model';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 

@@ -2,7 +2,7 @@
 // it runs on has it off.
 import { describe, expect, it } from 'vitest';
 import { factoryComputersOf, factoryComputersOff, factoryWorkOf, type FactoryComputer } from './factory-computers.ts';
-import { asDesktopUpdateSettings, asNodeSettings, computerSettingRefusal } from './computer-settings.ts';
+import { asDesktopUpdateSettings, asNodeSettings, computerSettingRefusal } from '@kestrel/agent-contract/shared/computer-settings';
 
 const NODE_SETTINGS = { name: 'Worker', remoteStarts: true, agent: 'claude', model: '', mode: 'ask', autoReviews: false, projects: 'every', push: true, followDesktopVersion: true };
 const rows: FactoryComputer[] = [{ id: 'dev-a', name: 'Studio', takes: false }, { id: 'dev-b', name: 'Worker', takes: false }, { id: 'dev-c', name: 'Laptop', takes: null }];

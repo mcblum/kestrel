@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { closeTab, initialTabs, openTarget, prune, splitWorkspace } from '@kestrel/server/tabs';
+import { closeTab, initialTabs, openTarget, prune, splitWorkspace } from '@kestrel/agent-contract/shared/tabs';
 import { WorkspaceViews } from '../src/workspaceViews.ts';
 
 const storage = new Map<string, string>();
@@ -75,7 +75,7 @@ test('the single workspace can recover both parked messages after joining', asyn
 
 test('fresh New Session tabs follow the last successful pin choice across reloads', async () => {
   const { tabActions, tabsView, startingControls } = await import('../src/tabsStore.ts');
-  const { storedRemembered } = await import('@kestrel/server/sticky-controls');
+  const { storedRemembered } = await import('@kestrel/agent-contract/shared/sticky-controls');
   const open = (pinned?: boolean) => {
     tabActions.openNew(pinned === undefined ? {} : { pinned }, {}, true);
     const state = tabsView().state;

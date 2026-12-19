@@ -12,7 +12,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { awakeState, DEFAULT_KEEP_AWAKE, ON_MAINS, parseLinuxPower, parsePower, sanitizeKeepAwake, UNAVAILABLE_ON_LINUX, UNAVAILABLE_ON_WINDOWS, type AwakeState, type KeepAwakePrefs, type KeepAwakeView, type Power } from '../shared/keep-awake.ts';
-import { platformOf, thisComputer, type Platform } from '../shared/platform.ts';
+import { platformOf, thisComputer, type Platform } from '@kestrel/agent-contract/shared/platform';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const KEEP_AWAKE_KEY = 'keep-awake';

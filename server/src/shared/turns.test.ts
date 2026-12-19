@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import { durationText, endTurn, markForkPoint, turnFooters, turnSpans } from './turns.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { durationText, endTurn, markForkPoint, turnFooters, turnSpans } from '@kestrel/agent-contract/shared/turns';
 
 const you = (text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: `u-${text}`, author: 'you', time: '10:00', text, ...extra });
 const agent = (text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: `a-${text}`, author: 'agent', time: '10:00', text, ...extra });

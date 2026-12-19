@@ -10,9 +10,9 @@
 // (`begin`). A title that arrives after the wait renames the session, and then its branch when
 // that is still safe (`whenTitled`, runtime/late-branch.ts).
 import { providersFor, type TitleProvider } from '../agents/title-providers.ts';
-import { sleep } from '../agents/title-request.ts';
-import type { Agent } from '../model.ts';
-import { mostUsedTags } from '../shared/tags.ts';
+import { sleep } from '@kestrel/agent-host/agents/title-request';
+import type { Agent } from '@kestrel/agent-contract/model';
+import { mostUsedTags } from '@kestrel/session-tags';
 import { titleIsEnough } from '../title.ts';
 import { parseTitleReply, type TitleReply } from '../title-reply.ts';
 import type { Workspace } from '../workspace.ts';

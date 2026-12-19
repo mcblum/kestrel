@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dataDir } from './data-dir.ts';
+import { dataDir } from '@kestrel/agent-host/data-dir';
 
 describe('where Kestrel keeps its data', () => {
   it('a build run from source uses its own folder, never the installed app\'s', () => {

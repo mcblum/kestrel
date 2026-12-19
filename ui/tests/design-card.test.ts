@@ -1,8 +1,8 @@
 // What a design card draws, read from the suggestion alone (designCard.ts; issue 145).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { designButtons, designShows, type DesignResult } from '@kestrel/server/design-review';
-import type { Suggestion } from '@kestrel/server/suggestions';
+import { designButtons, designShows, type DesignResult } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { designCardView } from '../src/designCard.ts';
 
 const result = (over: Partial<DesignResult> = {}): DesignResult => ({

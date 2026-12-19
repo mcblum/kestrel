@@ -4,12 +4,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { modelMenu, splitModels } from '../../shared/model-choice.ts';
-import { PERMISSION_LEVELS } from '../../shared/permissions.ts';
-import { toContextUsage } from './context.ts';
-import { speedParams } from './handle.ts';
-import { configuredModel, fastTiers, STANDARD_TIER, toOptions } from './models.ts';
-import { CODEX_LEVELS, codexPolicy } from './policy.ts';
+import { modelMenu, splitModels } from '@kestrel/agent-contract/shared/model-choice';
+import { PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
+import { toContextUsage } from '@kestrel/provider-codex/adapter/context';
+import { speedParams } from '@kestrel/provider-codex/adapter/handle';
+import { configuredModel, fastTiers, STANDARD_TIER, toOptions } from '@kestrel/provider-codex/adapter/models';
+import { CODEX_LEVELS, codexPolicy } from '@kestrel/provider-codex/adapter/policy';
 
 type Msg = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 const recorded = (name: string): Msg[] =>

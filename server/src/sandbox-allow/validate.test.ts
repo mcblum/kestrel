@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Refused } from '../refused.ts';
-import { commandEntry, commandEntryFromText, folderEntry, type FolderContext } from './validate.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { commandEntry, commandEntryFromText, folderEntry, type FolderContext } from '@kestrel/agent-host/sandbox-allow/validate';
 
 function machine() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-allow-')));

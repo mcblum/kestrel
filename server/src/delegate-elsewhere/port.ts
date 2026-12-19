@@ -2,8 +2,8 @@
 // caller, handed to the runtime once Connect exists (start-server.ts, and two-desks.ts in the tests). Without it no
 // other computer can be named, and the tools say so.
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import type { ConnectOp } from '../shared/connect-ops.ts';
-import type { Machine } from '../shared/machines.ts';
+import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Machine } from '@kestrel/agent-contract/shared/machines';
 
 export interface ElsewherePort {
   /** This computer as the account names it; null while it is not in an account. */

@@ -3,8 +3,8 @@
 // bounded. What goes wrong is said for a person by one function, `mailFailure`, from nodemailer's error codes and the
 // socket's, never with the password, the server's own reply or its transcript.
 import { createTransport } from 'nodemailer';
-import type { MailSecurity } from '../shared/notify-channels.ts';
-import type { ChannelTestResult } from '../shared/notify-channels.ts';
+import type { MailSecurity } from '@kestrel/agent-contract/shared/notify-channels';
+import type { ChannelTestResult } from '@kestrel/agent-contract/shared/notify-channels';
 
 /** Where and how to sign in. `password` is the Vault secret's value and goes nowhere but the transport. */
 export interface MailServer {

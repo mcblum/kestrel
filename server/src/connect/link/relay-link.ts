@@ -2,7 +2,7 @@
 // reconnects with backoff, renews its token a minute before the socket's sign-in expires (the
 // service closes it then with 4401; a new socket replaces the old with 4000), and says what state
 // it is in. Close codes and refusals are the service's (kestrel/connect, ARCHITECTURE.md).
-import type { ConnectLink } from '../../shared/connect.ts';
+import type { ConnectLink } from '@kestrel/agent-contract/shared/connect';
 import { SignInEnded } from './identity.ts';
 import { ServiceRefusal, type ConnectService, type RelaySocket } from './service.ts';
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Agent } from '../model.ts';
-import type { LimitWindow, PlanUsage, PlanUsageView } from './plan-usage.ts';
-import { DEFAULT_REMEMBERED } from './sticky-controls.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
+import type { LimitWindow, PlanUsage, PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
+import { DEFAULT_REMEMBERED } from '@kestrel/agent-contract/shared/sticky-controls';
 import { draftRoute, routedNotice, routedRunners, routesByUsage, routeText, smartRoute, standingOf, withUsageRouting } from './smart-routing.ts';
-import { cleanWhoDoesWhat, independentReviewers, pickReviewer, NOBODY, type ModelPreset, type WhoDoesWhat } from './who-does-what.ts';
+import { cleanWhoDoesWhat, independentReviewers, pickReviewer, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 
 const NOW = Date.UTC(2026, 11, 9, 12, 0);
 const win = (id: string, usedPercent: number | null, resetsInMin: number | null, extra: Partial<LimitWindow> = {}): LimitWindow => ({ id, label: id === 'five_hour' ? '5-hour' : 'Weekly', usedPercent, resetsAt: resetsInMin === null ? null : NOW + resetsInMin * 60_000, order: id === 'five_hour' ? 0 : 1, ...extra });

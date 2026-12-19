@@ -1,9 +1,9 @@
 import { saveCardMinimized } from '../cardMinimized.ts';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { RoundFindings } from '@kestrel/server/round-findings';
+import type { RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
 import { AsideContext, useAsideHost } from '../asides.ts';
-import type { ReviewReply } from '@kestrel/server/review-reply';
+import type { ReviewReply } from '@kestrel/agent-contract/shared/review-reply';
 import { ReviewReplyCard } from './ReviewReplyCard.tsx';
 import { FinalRound } from './RoundFindingsCard.tsx';
 import { opener } from '../route.ts';

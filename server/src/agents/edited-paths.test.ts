@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathsInside } from './edited-paths.ts';
+import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';
 
 describe('pathsInside', () => {
   it('makes paths relative to the working folder and drops the ones outside it', () => {

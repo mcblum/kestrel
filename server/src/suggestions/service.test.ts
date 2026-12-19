@@ -2,9 +2,9 @@
 // "x should always work on any card"): a press whose work carries on after the answer, what is left when
 // that work fails, and the x, which is never refused and never waits behind a button pressed meanwhile.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '../model.ts';
-import { suggestionMessageId, suggestionsIn, type Suggestion } from '../shared/suggestions.ts';
-import { Refused } from '../refused.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { suggestionMessageId, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { memorySettings, SuggestionPrefs } from './prefs.ts';
 import { SuggestionRegistry, type Pressed, type SuggestionKind } from './registry.ts';
 import { moveInterruptedLine, movedNotice } from '../shared/session-move.ts';

@@ -1,9 +1,9 @@
 // What the review page shows of a factory draft (shared/factory-draft.ts; design/new-factory, "review" and
 // "change-review"): each workflow's stages in order with who does each, and for a change, what it adds, changes and
 // removes, section by section. One rule for the page and its tests. Pure and browser-safe.
-import { roleNamed, type RoleDef } from './roles.ts';
-import { parseWorkflow, type StageDoes } from './workflow.ts';
-import type { FactoryDraft } from './factory-draft.ts';
+import { roleNamed, type RoleDef } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow, type StageDoes } from '@kestrel/agent-contract/shared/workflow';
+import type { FactoryDraft } from '@kestrel/agent-contract/shared/factory-draft';
 
 export interface DraftStageRow {
   id: string;

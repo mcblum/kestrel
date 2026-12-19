@@ -268,16 +268,62 @@ before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 - UI source, tests and card gallery changes run UI typechecking, UI tests, Chromium and Vite.
   UI source changes also run the two server tests that read the UI directly.
 - Changes confined to individual desktop helpers listed in the selector run the app tests.
-- Server test edits run those tests and server typechecking. Changes inside Claude, Codex or
-  OpenCode adapters also run that adapter's suite and tests Vitest relates by import.
+- Server and package test edits run those tests and server typechecking. Provider source edits
+  also run that provider's unit and integration tests and tests Vitest relates by import.
 - Mixed changes combine their checks. A valid version bump by itself adds no checks.
   Shared code, fixtures, configuration, deletions, unknown code and missing diff history
   trigger full verification. Documentation-only changes keep the existing CI path.
-- Code changes on main and beta branches run everything. Imported GitHub requests keep their
+- Code changes on main and beta release pipelines run everything. Imported GitHub requests keep their
   isolated checks without the trusted cache or browser.
 
 Run `node --test scripts/ci/checks.test.mjs` when changing the selector. Keep the browser image
 in `.gitlab-ci.yml` aligned with `playwright-core` in `server/package.json`.
+
+### Nx workspace checks
+
+Use the pnpm workspace package as the project boundary. A reusable module under
+`packages/` declares its public source entry point in `exports` and exposes its
+isolated tests as a `test-unit` script. Consumers declare a `workspace:*`
+dependency and import through the package name. Keep platform I/O and integration
+tests in the app or server that owns them.
+
+```bash
+pnpm exec nx show projects --affected --base=origin/main --head=HEAD
+pnpm exec nx affected -t test-unit --base=origin/main --head=HEAD
+pnpm exec nx run-many -t test-unit
+```
+
+CI uses Nx for these isolated tests, typechecking, and the Vite build. The MR
+selector still runs the server and browser integration checks when their inputs
+can change. Release branches select the full check set. Tests involving Electron,
+Chromium, Git subprocesses or external state run through the existing jobs.
+
+Nx stores task results locally under `.nx/`. Shared caching can be enabled
+without changing repository code. For a repo on this GitLab instance, provision
+an [Nx-compatible HTTP endpoint](https://nx.dev/docs/kb/self-hosted-caching)
+on the internal network, backed by the existing S3-compatible storage. Use a
+separate project namespace and credential for each repository and enforce
+first-write-wins on the server. Configure protected GitLab variables
+`NX_SELF_HOSTED_REMOTE_CACHE_SERVER` and `NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN`.
+The pipeline only enables remote reads and writes on protected branch pipelines.
+Keep MR credentials and protected cache namespaces separate. The Nx integration
+works without an endpoint.
+
+### Provider boundaries
+
+Session lifecycle and transcript application live in the server. Each adapter
+implements `AgentAdapter` from `@kestrel/agent-contract`. The contract also owns
+the session and tool shapes shared by adapters, the server and the UI.
+Provider-neutral process and host helpers live in `@kestrel/agent-host`.
+
+Claude, Codex and OpenCode are separate packages. Put provider-specific wire
+types, configuration and unit tests in the provider that owns them. Consumers
+import the package entry point or an exported subpath. When the launcher and
+protocol client share a type such as `OpencodeEndpoint`, define it in that
+provider. Provider packages depend on the contract and host helpers. They must
+have no dependency on the server, UI or another provider. CI verifies the Nx
+project graph with `scripts/ci/check-provider-boundaries.mjs`. Session integration
+tests stay in the server.
 
 ### Test temp folders
 

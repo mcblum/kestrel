@@ -9,13 +9,13 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import type { WhoDoesWhat } from '../shared/who-does-what.ts';
+import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, whenQuiet } from '../test-agent.ts';
 import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
-import { stageNotRunningRefusal, sessionOriginRun } from '../shared/factory-requests.ts';
+import { stageNotRunningRefusal, sessionOriginRun } from '@kestrel/agent-contract/shared/factory-requests';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 

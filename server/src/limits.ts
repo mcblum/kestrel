@@ -5,7 +5,7 @@
 // Kept as one small named setting in the store, so every persistence provider keeps it (shaped like
 // project-edits/prefs.ts). Writes run one after another, and the values are held in memory once read.
 import { checkLimits, DEFAULT_LIMITS, sanitizeLimits, type DelegationLimits, type DelegationLimitsView } from './shared/delegation-limits.ts';
-import { Refused } from './refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { memorySettings, type SettingStore } from './suggestions/prefs.ts';
 
 export { DEFAULT_LIMITS, type DelegationLimits };

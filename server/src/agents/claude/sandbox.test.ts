@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUnsandboxed, shellSandbox, UNSANDBOXED_NOTE } from './sandbox.ts';
+import { isUnsandboxed, shellSandbox, UNSANDBOXED_NOTE } from '@kestrel/provider-claude/adapter/sandbox';
 
 const child = { directory: '/data/worktrees/child', permission: 'ask' as const, confineShell: true };
 const repoOf = (path: string) => (path === '/data/worktrees/child' ? '/code/shop' : null);

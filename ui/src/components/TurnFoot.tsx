@@ -9,12 +9,12 @@ import { ThinkingMark } from './ThinkingMark.tsx';
 // Beside it, a sidebar from this point (AsideStart), on the session page.
 import { memo, useId, useMemo, useState } from 'react';
 import { Check, Copy, GitFork, ListChecks, ListTodo } from 'lucide-react';
-import { durationText } from '@kestrel/server/turns';
-import { finishedText } from '@kestrel/server/when';
+import { durationText } from '@kestrel/agent-contract/shared/turns';
+import { finishedText } from '@kestrel/agent-contract/shared/when';
 import { markdownToText } from '@kestrel/server/markdown-text';
-import { copyResponseMenu, forkItem, type MenuItem } from '@kestrel/server/menu';
-import type { Agent, Followup } from '@kestrel/server/model';
-import type { TurnFork } from '@kestrel/server/turns';
+import { copyResponseMenu, forkItem, type MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { Agent, Followup } from '@kestrel/agent-contract/model';
+import type { TurnFork } from '@kestrel/agent-contract/shared/turns';
 import { messageFor, useApp } from '../store.ts';
 import { followupId } from '@kestrel/server/followups';
 import { createFollowup } from '../followups/actions.ts';

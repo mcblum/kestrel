@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
-import { callerPlan, ownBranchPlan, type CallerFacts } from './delegate-elsewhere.ts';
-import { autoRemovalOf, type AutoFacts } from './stale-worktrees.ts';
-import { isBranchName, ownReportLine, ownWorktreeRefusal, parseGitVersion, partState, partView, partViewElsewhere, sanitizeOwnWorktree, sanitizePartElsewhere, trialWay, withReportedBranch, type OwnFacts, type OwnWorktree } from './own-worktree.ts';
-import { asElsewhereRecord, NO_ELSEWHERE, reportVerdict, withPartElsewhere, withPartsElsewhere, type ElsewhereRecord } from './delegate-elsewhere.ts';
+import { callerPlan, ownBranchPlan, type CallerFacts } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { autoRemovalOf, type AutoFacts } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { isBranchName, ownReportLine, ownWorktreeRefusal, parseGitVersion, partState, partView, partViewElsewhere, sanitizeOwnWorktree, sanitizePartElsewhere, trialWay, withReportedBranch, type OwnFacts, type OwnWorktree } from '@kestrel/agent-contract/shared/own-worktree';
+import { asElsewhereRecord, NO_ELSEWHERE, reportVerdict, withPartElsewhere, withPartsElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_WIDTH, CONTEXT_WIDTH_LIMITS, contextCardWidth, dragDivider, MAIN_MIN_WIDTH, MAIN_SQUEEZED_WIDTH, NO_PANES, PANE_WIDTH, paneLayout, sanitizeStackSizes, SIM_WIDTH, STACK_MIN_HEIGHT, stackShares, togglePane, type OpenPanes } from './pane-layout.ts';
-import { sanitizeSidebar } from './sidebar.ts';
+import { CONTEXT_WIDTH, CONTEXT_WIDTH_LIMITS, contextCardWidth, dragDivider, MAIN_MIN_WIDTH, MAIN_SQUEEZED_WIDTH, NO_PANES, PANE_WIDTH, paneLayout, sanitizeStackSizes, SIM_WIDTH, STACK_MIN_HEIGHT, stackShares, togglePane, type OpenPanes } from '@kestrel/agent-contract/shared/pane-layout';
+import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
 
 const open = (...panes: (keyof OpenPanes)[]): OpenPanes => panes.reduce<OpenPanes>((o, p) => ({ ...o, [p]: true }), NO_PANES);
 const ids = (o: OpenPanes, width = 2400) => paneLayout(o, width).columns.map((c) => c.id);

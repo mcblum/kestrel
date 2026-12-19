@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { replaceSession } from './tabs.ts';
+import { replaceSession } from '@kestrel/agent-contract/shared/tabs';
 import { canStep, currentPlace, EMPTY_HISTORY, MAX_PLACES, placeOf, step, visit, type NavHistory, type Place } from './nav-history.ts';
 
 const page = (path: string): Place => ({ kind: 'page', path });

@@ -4,7 +4,7 @@
 // and errors, and a title in one would read as a state. The colours themselves are defined once, as
 // CSS custom properties (`--palette-<name>` in ui/src/styles/colours.css); this file holds the names.
 // Pure, shared with the UI.
-import { tagKey } from './tags.ts';
+import { tagKey } from '@kestrel/session-tags';
 
 export const PALETTE = ['grey', 'brown', 'orange', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const;
 export type PaletteColour = (typeof PALETTE)[number];

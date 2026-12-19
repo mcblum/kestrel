@@ -6,9 +6,9 @@
 // moves, reassigns or edits a ticket.
 import type { TicketSource } from '../../tickets/source.ts';
 import type { TicketStore } from '../../tickets/store.ts';
-import { sourceIdOf, ticketSourceOn, type Ticket, type TicketLink } from '../../shared/tickets.ts';
-import type { Arrival, TicketInput } from '../../shared/workflow-input.ts';
-import type { Run } from '../../shared/workflow-run.ts';
+import { sourceIdOf, ticketSourceOn, type Ticket, type TicketLink } from '@kestrel/agent-contract/shared/tickets';
+import type { Arrival, TicketInput } from '@kestrel/agent-contract/shared/workflow-input';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import type { InputRef, InputSource } from './sources.ts';
 
 /** The trackers a workflow may be started from. */

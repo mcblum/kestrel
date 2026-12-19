@@ -5,7 +5,7 @@
 // another session (one under it, in its PR workflows card) it opens that session with the sidebar beside it.
 import { useState } from 'react';
 import { MessagesSquare } from 'lucide-react';
-import { OPEN_ASIDE, sameAside, START_ASIDE_HERE, type AsideSubject } from '@kestrel/server/asides';
+import { OPEN_ASIDE, sameAside, START_ASIDE_HERE, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
 import { openAside, pointKey, useAsideHost } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { presetAside } from '../paneState.ts';

@@ -13,8 +13,8 @@ import { mcpSessionOf, mcpUrl, serveSessionMcp } from './kestrel-mcp.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { sessionToken } from './security.ts';
-import { ALREADY_ARCHIVED, ARCHIVE_SESSION_KIND, archivedElsewhere, archivedLine, archiveScope, archiveSessionAsk, underCount, withUnder } from './shared/session-archive.ts';
-import { suggestionsIn } from './shared/suggestions.ts';
+import { ALREADY_ARCHIVED, ARCHIVE_SESSION_KIND, archivedElsewhere, archivedLine, archiveScope, archiveSessionAsk, underCount, withUnder } from '@kestrel/agent-host/shared/session-archive';
+import { suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
@@ -130,6 +130,68 @@ describe('archive_session', () => {
     expect(w.lines(w.lead.id).at(-1)).toMatchObject({ undo: { sessionId: other.id } });
   });
 
+  it('asks once for a mixed batch and archives nothing on decline, then leaves individual Undo lines', async () => {
+    const w = await world();
+    await w.settle();
+    const child = await w.childOf();
+    const other = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'Unrelated' });
+    await w.settle();
+    const tools = w.runtime.delegation.hostFor(w.lead.id);
+    const request = () => tools.archiveSession({ sessions: [child, other.id, child], reason: 'Finished checks' });
+    for (const optionId of ['deny', 'allow']) {
+      const reply = request();
+      await until(() => !!w.card(w.lead.id), 'one batch approval');
+      const card = w.card(w.lead.id)!;
+      expect(card.title).toBe('Archive 2 sessions?');
+      for (const part of ['Finished checks', 'Unrelated', child.slice(0, 8), other.id.slice(0, 8)]) expect(card.detail).toContain(part);
+      expect(await w.archived(child)).toBe(false);
+      await w.runtime.answer(w.lead.id, card.id, { optionId });
+      await reply;
+      expect(await w.archived(child)).toBe(optionId === 'allow');
+      expect(await w.archived(other.id)).toBe(optionId === 'allow');
+    }
+    const lines = w.lines(w.lead.id);
+    expect(lines).toHaveLength(2);
+    await w.runtime.suggestions.undo(w.lead.id, lines[0]!.id);
+    expect(await w.archived(child)).toBe(false);
+    expect(await w.archived(other.id)).toBe(true);
+  });
+
+  it('includes descendants in the approval, folds overlapping roots and refuses newly linked children', async () => {
+    const w = await world();
+    await w.settle();
+    const parent = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: SPLIT, permission: 'auto' });
+    const other = await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'Another', permission: 'auto' });
+    await w.settle();
+    const child = (await w.workspace.state()).links.find(link => link.parentId === parent.id)!.childId;
+    const reply = w.runtime.delegation.hostFor(w.lead.id).archiveSession({ sessions: [child, parent.id, other.id] });
+    await until(() => !!w.card(w.lead.id), 'batch with child');
+    const card = w.card(w.lead.id)!;
+    expect(card.title).toBe('Archive 3 sessions?');
+    expect(card.detail).toContain(child.slice(0, 8));
+    await w.runtime.reply(other.id, SPLIT);
+    await w.settle();
+    await w.runtime.answer(w.lead.id, card.id, { optionId: 'allow' });
+    expect(await reply).toMatchObject({ isError: true, text: expect.stringContaining('More sessions') });
+    expect(await w.archived(parent.id)).toBe(true);
+    expect(await w.archived(child)).toBe(true);
+    expect(await w.archived(other.id)).toBe(false);
+    expect(w.lines(w.lead.id)).toHaveLength(1);
+  });
+
+  it('rejects ambiguous, empty, self and unknown selections before acting', async () => {
+    const w = await world();
+    await w.settle();
+    const child = await w.childOf();
+    const tools = w.runtime.delegation.hostFor(w.lead.id);
+    for (const sessions of [[], [' '], [child, w.lead.id], [child, 'missing']]) {
+      expect(await tools.archiveSession({ sessions })).toMatchObject({ isError: true });
+    }
+    expect(await tools.archiveSession({ session: child, sessions: [child] })).toMatchObject({ isError: true });
+    expect(await w.archived(child)).toBe(false);
+    expect(w.card(w.lead.id)).toBeUndefined();
+  });
+
   it('is refused in the archive’s own words for a session still working, and says it stops nothing; already archived and unknown sessions are refused too', async () => {
     const w = await world();
     w.hold();
@@ -242,7 +304,7 @@ describe('archive_session over the MCP endpoint (Codex and OpenCode; Claude gets
       ).json();
     const listed = await call({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
     expect(listed.result.tools.map((t: { name: string }) => t.name)).toContain('archive_session');
-    const ran = await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'archive_session', arguments: { session: child, reason: 'merged' } } });
+    const ran = await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'archive_session', arguments: { sessions: [child, child], reason: 'merged' } } });
     expect(ran.result.content[0].text).toMatch(/^Archived “.+”/);
     expect(await w.archived(child)).toBe(true);
   });

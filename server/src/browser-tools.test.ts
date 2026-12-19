@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { standingInstruction } from './agents/instruction.ts';
-import { describeApproval, summarizeTool } from './agents/claude/describe.ts';
-import { kestrelToolName } from './agents/claude/map.ts';
-import { baseOptions } from './agents/claude/options.ts';
+import { standingInstruction } from '@kestrel/agent-host/agents/instruction';
+import { describeApproval, summarizeTool } from '@kestrel/agent-host/agents/describe-tool';
+import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
+import { baseOptions } from '@kestrel/provider-claude/adapter/options';
 import { NO_TOOLS } from './agents/test-support.ts';
-import { KESTREL_TOOLS } from './agents/types.ts';
+import { KESTREL_TOOLS } from '@kestrel/agent-contract';
 import { BrowserBridge, type BridgeTimers } from './browser-bridge.ts';
 import { BrowserTools, formatConsole } from './browser-tools.ts';
 import { NO_WINDOW } from './shared/browser.ts';

@@ -6,10 +6,10 @@
 // about once a second, and once more when it ends. The list itself comes on the live channel.
 import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { elapsedText, KIND_LABEL, taskCommand } from '@kestrel/server/background-tasks';
+import { elapsedText, KIND_LABEL, taskCommand } from '@kestrel/agent-contract/shared/background-tasks';
 import { taskRowName } from '@kestrel/server/task-row-name';
-import { ENDED_TEXT, STATUS_LABEL, type CommandOutput, type SessionCommand } from '@kestrel/server/commands';
-import { commandMenu } from '@kestrel/server/menu';
+import { ENDED_TEXT, STATUS_LABEL, type CommandOutput, type SessionCommand } from '@kestrel/agent-contract/shared/commands';
+import { commandMenu } from '@kestrel/agent-contract/shared/menu';
 import { contextMenu } from '../menuState.ts';
 import { actions, messageFor, useApp } from '../store.ts';
 import { PaneHead } from './PaneHead.tsx';

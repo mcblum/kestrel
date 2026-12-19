@@ -4,15 +4,15 @@ import { askDialog } from './components/askDialog.ts';
 // Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
 import { WorkspaceViews } from './workspaceViews.ts';
 import { guardLeave as guardDrafts } from './unsaved.ts';
-import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
-import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
-import { clampChangesListHeight } from '@kestrel/server/changes-split';
-import { tagKey } from '@kestrel/server/tags';
-import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/server/sidebar';
-import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/server/session-order';
-import type { StackWeights } from '@kestrel/server/pane-layout';
-import type { ScopeKind } from '@kestrel/server/scope';
-import { markSeen } from '@kestrel/server/unread';
+import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/agent-contract/shared/tabs';
+import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/agent-contract/shared/sticky-controls';
+import { clampChangesListHeight } from '@kestrel/agent-contract/shared/changes-split';
+import { tagKey } from '@kestrel/session-tags';
+import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/agent-contract/shared/sidebar';
+import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/agent-contract/shared/session-order';
+import type { StackWeights } from '@kestrel/agent-contract/shared/pane-layout';
+import type { ScopeKind } from '@kestrel/agent-contract/shared/scope';
+import { markSeen } from '@kestrel/agent-contract/shared/unread';
 import { actions, appStore, call, drafts, setApp, sidebarOrdersSocket, takeSessionReplacements, useApp } from './store.ts';
 
 export interface TabsView {

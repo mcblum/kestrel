@@ -4,7 +4,7 @@
 // or bottom edge (left or right for a row of tiles), whichever half the pointer is in.
 import { createContext, useEffect, useState, type DragEvent } from 'react';
 import { GROUP_MIME, PROJECT_MIME, REVIEW_MIME, SESSION_MIME } from '../labels.ts';
-import type { PinKind } from '@kestrel/server/model';
+import type { PinKind } from '@kestrel/agent-contract/model';
 
 export type Edge = 'before' | 'after' | null;
 

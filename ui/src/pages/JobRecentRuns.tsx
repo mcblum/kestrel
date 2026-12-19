@@ -6,7 +6,7 @@ import { ArrowUpRight, ChevronLeft } from 'lucide-react';
 import type { JobRunRow, JobsView } from '@kestrel/server/jobs';
 import { JOB_SUMMARY_MAX, jobOutcomeWords, quietOutcome } from '@kestrel/server/account-jobs';
 import { jobRunsShown, sinceResult } from '@kestrel/server/job-run-groups';
-import type { Run } from '@kestrel/server/workflow-run';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { Listing } from '../components/Listing.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { ArchivedChat } from '../components/ArchivedChat.tsx';
@@ -98,11 +98,10 @@ function useOwnerOf() {
 function useReachOf() {
   const archived = useApp((s) => s.workspace?.archived.sessions);
   const live = useApp((s) => s.sessionsById);
-  const computers = useApp((s) => s.jobComputers);
   const ownerOf = useOwnerOf();
   return (row: JobRunRow): SessionReach => sessionReachOf({
     archived: row.sessionId ? archived?.find((x) => x.id === row.sessionId) : undefined,
-    live: Boolean(row.sessionId && live.has(row.sessionId)), computers,
+    live: Boolean(row.sessionId && live.has(row.sessionId)),
   }, row.sessionId, ownerOf(row));
 }
 

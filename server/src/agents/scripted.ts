@@ -50,8 +50,8 @@ import { convertAsk, START_REVIEW_OPTIONS } from '../review-requests/convert.ts'
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { pathsInside } from './edited-paths.ts';
-import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, InputAnswer, KestrelToolHost, MidTurnMessage } from './types.ts';
+import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';
+import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, InputAnswer, KestrelToolHost, MidTurnMessage } from '@kestrel/agent-contract';
 import { runScriptedSuggestion } from './scripted-suggest.ts';
 import { shotsScript } from './scripted-shots.ts';
 import { runApprovals } from './scripted-approvals.ts';

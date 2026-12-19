@@ -6,10 +6,10 @@
 // are refused in words. A report card shows what a stage reported and has no decision: Done puts it away.
 //
 // The red × on a decision card pauses the run at the gate, as an ordinary gate's does: never a decision.
-import { asCardPayload, CARD_KIND } from '../shared/factory-card-payload.ts';
+import { asCardPayload, CARD_KIND } from '@kestrel/agent-contract/shared/factory-card-payload';
 import { answersOfText } from '../shared/workflow-gates.ts';
-import type { CardAnswer } from '../shared/factory-card-run.ts';
-import type { Suggestion } from '../shared/suggestions.ts';
+import type { CardAnswer } from '@kestrel/agent-contract/shared/factory-card-run';
+import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
 export interface CardKindDeps {

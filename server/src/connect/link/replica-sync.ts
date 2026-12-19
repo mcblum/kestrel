@@ -12,10 +12,10 @@
 //   only under the record id its session makes. Opening it at all proves its writer held the key.
 // - The service keeps a delete in the feed for 30 days. Having not read it for `WHOLE_AFTER_MS`, or
 //   under another key or device, this computer reads every head again and drops what is not there.
-import { keyOf, newestFirst } from '../../shared/session-order.ts';
+import { keyOf, newestFirst } from '@kestrel/agent-contract/shared/session-order';
 import type { AccountReplica } from '../../account-replica.ts';
-import type { ChatMessage } from '../../model.ts';
-import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '../../shared/machines.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '@kestrel/agent-contract/shared/machines';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';

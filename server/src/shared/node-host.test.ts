@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { bundleLine, diskLine, hostLines, lingeringLine, offlineStatusLines, serviceLine, sizeText, type HostFacts } from './node-host.ts';
+import { bundleLine, diskLine, hostLines, lingeringLine, offlineStatusLines, serviceLine, sizeText, type HostFacts } from '@kestrel/agent-contract/shared/node-host';
 
 const facts = (change: Partial<HostFacts> = {}): HostFacts => ({
   user: 'kestrel',

@@ -1,5 +1,5 @@
 import { matchProject } from '../shared/projects.ts';
-import { noSuchPreset, presetNamed } from '../shared/who-does-what.ts';
+import { noSuchPreset, presetNamed } from '@kestrel/agent-contract/shared/who-does-what';
 import { ServiceRefusal } from '../connect/link/service.ts';
 import { JobVerdicts } from '../connect/link/job-expectations.ts';
 import { commandPasses, preflight, type PreflightOptions } from './preflight.ts';
@@ -7,15 +7,15 @@ import { compactsBeforeRun, jobPermission, LOCAL_JOB_MACHINE, jobOf, jobsOf, job
 import { Runner, realTimers, type Timers } from '../background/runner.ts';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { keptJobProjects } from '../connect/link/jobs-sync.ts';
-import { Refused } from '../refused.ts';
-import { catchUpWindow, type JobOccurrence } from '../shared/job-schedule.ts';
-import { isFailureNote } from '../shared/status.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { catchUpWindow, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
+import { isFailureNote } from '@kestrel/agent-contract/shared/status';
 import type { SessionRuntime } from '../runtime.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { Workspace } from '../workspace.ts';
 import { JobSkipped, JobsScheduler } from './scheduler.ts';
 import { scheduleArrival } from '../workflows/inputs/schedule.ts';
-import type { Arrival } from '../shared/workflow-input.ts';
+import type { Arrival } from '@kestrel/agent-contract/shared/workflow-input';
 import { JobsService } from './service.ts';
 
 /** A workflow's scheduled run: its run started through the intake, which this run's claim already covers. */

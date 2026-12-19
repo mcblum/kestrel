@@ -6,18 +6,18 @@
 // over, through the injected scheduler), by Refresh, by switching on, by a backfill, or for the recap at startup and local midnight. One pass at a time, one ask
 // at a time, off the turn path. The view is computed once per change, cached, serialized once, and pushed on its own
 // channel, never through the workspace state. No moment, title or request text is ever logged.
-import type { Agent, ChatMessage, Project, WorkspaceState } from '../model.ts';
+import type { Agent, ChatMessage, Project, WorkspaceState } from '@kestrel/agent-contract/model';
 import type { Persistence } from '../persistence/types.ts';
 import type { Background, Settles } from '../background/registry.ts';
-import { chooseSideAsk, SideAskFailed, CODEX_LEFT_OUT, type SideAsk, type SideAskChoice } from '../agents/side-ask.ts';
-import type { ModelPreset } from '../shared/who-does-what.ts';
-import { AGENT_LABEL } from '../model.ts';
-import { tightestWindow, type PlanUsageView } from '../shared/plan-usage.ts';
-import { projectOfSession } from '../shared/project-groups.ts';
-import { activityAt } from '../shared/session-order.ts';
-import { checkBearingsLimits } from '../shared/bearings-limits.ts';
-import { bearingsModel, sinceOf, type BackfillChoice, type BearingsSettings } from '../shared/bearings-settings.ts';
-import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '../shared/bearings-spend.ts';
+import { chooseSideAsk, SideAskFailed, CODEX_LEFT_OUT, type SideAsk, type SideAskChoice } from '@kestrel/agent-host/agents/side-ask';
+import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { AGENT_LABEL } from '@kestrel/agent-contract/model';
+import { tightestWindow, type PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
+import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { checkBearingsLimits } from '@kestrel/agent-host/shared/bearings-limits';
+import { bearingsModel, sinceOf, type BackfillChoice, type BearingsSettings } from '@kestrel/agent-host/shared/bearings-settings';
+import { addAsk, asksOn, lastDays, localDay, SPEND_DAYS_KEPT, spendRowOf, spendSummary, type AskSpent, type SpendRow, type SpendSummary } from '@kestrel/agent-host/shared/bearings-spend';
 import { contribution, features, parseRecap, recapInput, RECAP_FIELD, RECAP_INSTRUCTION, type Contribution } from './recap.ts';
 import { READ_TIMEOUT_MS } from './reader.ts';
 import { firstInScope, firstPastMark, readingPlan, type MomentMark, type SessionMoments } from '../shared/bearings.ts';

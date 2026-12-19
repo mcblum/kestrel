@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../model.ts';
-import { defaultFolder, folderName, folderSummary, folderOf, folderParent, hasFolders, isFolderPermutation, lastUsedFolder, normalizeProject, otherFolders, placeFolder, projectPath, settledDefaultId, withSettledDefault, repositoryLabel, resolveStartedFolder } from './project-folders.ts';
+import type { Project } from '@kestrel/agent-contract/model';
+import { defaultFolder, folderName, folderSummary, folderOf, folderParent, hasFolders, isFolderPermutation, lastUsedFolder, normalizeProject, otherFolders, placeFolder, projectPath, settledDefaultId, withSettledDefault, repositoryLabel, resolveStartedFolder } from '@kestrel/agent-contract/shared/project-folders';
 
 const web = { id: 'w', path: '/c/web', isGit: true };
 const api = { id: 'a', path: '/c/api', isGit: true };

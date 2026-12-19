@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { parseWorkflow, startsOf, STORED, workflowText, type Workflow } from '@kestrel/server/workflow';
+import { parseWorkflow, startsOf, STORED, workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { drafts, messageFor } from '../store.ts';
 import { useDraft } from '../unsaved.ts';

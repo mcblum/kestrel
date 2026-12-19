@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { FACTORY_STARTERS, starterFill } from '@kestrel/server/factory-starters';
-import { NO_REPOSITORY_WORDS, factoryProjectChoice } from '@kestrel/server/account-factories';
-import { draftPhase } from '@kestrel/server/factory-draft';
+import { NO_REPOSITORY_WORDS, factoryProjectChoice } from '@kestrel/agent-contract/shared/account-factories';
+import { draftPhase } from '@kestrel/agent-contract/shared/factory-draft';
 
 const source = (file: string) => readFileSync(new URL(`../src/factories/${file}`, import.meta.url), 'utf8');
 

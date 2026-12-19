@@ -3,12 +3,12 @@
 // when it names a kept-off project or holds a key, and is dropped with its session or a week after it ended; and the
 // block says what the session needs, the request only as data.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from './roles.ts';
-import { parseWorkflow } from './workflow.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
 import {
   DRAFT_AGENTS_MAX, DRAFT_EXAMPLE_WORKFLOW, DRAFT_KEPT_MS, DRAFTS_SENT, draftIsEmpty, draftOfArgs, draftOfField, draftPhase, draftingBlock, draftKey, draftsAsFields, draftsOf,
   draftTurnText, againText, personWordsOf, reviseText, keptDrafts, travellingDrafts, type DraftRecord, type FactoryDraft,
-} from './factory-draft.ts';
+} from '@kestrel/agent-contract/shared/factory-draft';
 
 const problem = (args: unknown): string => {
   const read = draftOfArgs(args);

@@ -5,11 +5,11 @@
 // files of the same project are listed after this computer's own, read only, opened from Kestrel Connect when their
 // computer holds them there, else said to be there (issue 92). A project held on another computer is changed only there.
 import { useRef } from 'react';
-import type { Project } from '@kestrel/server/model';
-import { formatSize } from '@kestrel/server/attachments';
-import { filesUsage, PROJECT_FILE_MAX, type ElsewhereFile, type ProjectFile } from '@kestrel/server/project-files';
-import { WITHHELD_HERE } from '@kestrel/server/project-material-record';
-import { agoText } from '@kestrel/server/when';
+import type { Project } from '@kestrel/agent-contract/model';
+import { formatSize } from '@kestrel/agent-contract/shared/attachments';
+import { filesUsage, PROJECT_FILE_MAX, type ElsewhereFile, type ProjectFile } from '@kestrel/agent-contract/shared/project-files';
+import { WITHHELD_HERE } from '@kestrel/agent-contract/shared/project-material-record';
+import { agoText } from '@kestrel/agent-contract/shared/when';
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { useDropZone, type DropZoneWords } from '../components/attachments/useDropZone.tsx';
 import { useResource } from '../data/resources.ts';

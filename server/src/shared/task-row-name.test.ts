@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAME_MAX_CHARS } from './background-tasks.ts';
+import { NAME_MAX_CHARS } from '@kestrel/agent-contract/shared/background-tasks';
 import { cutInShell, taskRowName } from './task-row-name.ts';
 
 const command = (line: string) => ({ id: 't', kind: 'command' as const, description: line, command: line });

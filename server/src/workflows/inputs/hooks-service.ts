@@ -13,10 +13,10 @@
 // foreman refuse it). Every refusal says why.
 import { newHookId, newHookSecret } from '../../connect/hook-frames.ts';
 import type { HookLink } from '../../connect/link/hooks.ts';
-import { Refused } from '../../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { ServiceRefusal } from '../../connect/link/service.ts';
-import { pinOf, pinnedProject, type FactoryInput, type InputPin } from '../../shared/factory-inputs.ts';
-import type { HookInput, HookState } from '../../shared/workflow-input.ts';
+import { pinOf, pinnedProject, type FactoryInput, type InputPin } from '@kestrel/agent-contract/shared/factory-inputs';
+import type { HookInput, HookState } from '@kestrel/agent-contract/shared/workflow-input';
 import type { FactoriesService } from '../../factories/service.ts';
 import type { HookSecretStore } from './hook-secrets.ts';
 

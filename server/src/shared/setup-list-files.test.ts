@@ -2,9 +2,9 @@
 // line and its rules files one line, with the names inside; a file where a key was found, or one that
 // needs a value entered here, stays a line of its own. Presentation only: the record is unchanged.
 import { describe, expect, it } from 'vitest';
-import type { Agent } from '../model.ts';
+import type { Agent } from '@kestrel/agent-contract/model';
 import { setupListOf, type SetupLine } from './setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupFile, type SetupRecord } from './setup-record.ts';
+import { SETUP_RECORD_VERSION, type SetupFile, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
 
 function rec(id: string, name: string, files: SetupFile[] = []): SetupRecord {
   return { v: SETUP_RECORD_VERSION, kind: 'setup', machine: { id, name, platform: 'mac' }, readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null }, ssh: { hosts: [], keyFiles: [] }, mcp: [], files, tools: [], projects: [], problems: [] };

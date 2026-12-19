@@ -5,9 +5,9 @@
 //
 // It is also the book the account's sync carries (connect/link/agent-parts-sync.ts): `book` gives the rows as fields,
 // `saveBook` keeps what the pass worked out, and a fact written here asks for a pass.
-import { mergeFields, keepFields, sameFields, sameStamped, type Fields } from '../shared/arrangement.ts';
+import { mergeFields, keepFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { LOCAL_PART_MACHINE, newPart, partOfField, partsAsFields, withFact, type AgentPart, type PartFact } from '../shared/agent-parts.ts';
-import { isNotesKey, notesFieldsOf, notesKey, withOwnNotes, type NotesAnswers } from '../shared/agent-notes.ts';
+import { isNotesKey, notesFieldsOf, notesKey, withOwnNotes, type NotesAnswers } from '@kestrel/agent-contract/shared/agent-notes';
 import type { Persistence } from '../persistence/types.ts';
 
 type PartsDb = Pick<Persistence, 'getSession' | 'listAgentParts' | 'getAgentPart' | 'putAgentPart' | 'deleteAgentParts' | 'transaction' | 'getSetting' | 'putSetting'>;

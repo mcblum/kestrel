@@ -5,8 +5,8 @@
 //   DELETE /api/sessions/:id/tags/:tag                         takes it off (any case); 200 { tags }
 //   POST   /api/pins                     { kind, id, pinned }  pins (or with pinned: false unpins); 204
 //   POST   /api/pins/order               { pins: [{kind,id}] } reorders; must list every pin in sight once; 204
-import { isPinKind, MAX_PIN_ID_LENGTH, parsePinOrder } from './shared/pins.ts';
-import { parseTag } from './shared/tags.ts';
+import { isPinKind, MAX_PIN_ID_LENGTH, parsePinOrder } from '@kestrel/agent-contract/shared/pins';
+import { parseTag } from '@kestrel/session-tags';
 import type { Workspace } from './workspace.ts';
 
 export type OrganizeAnswer = { status: number; body?: unknown };

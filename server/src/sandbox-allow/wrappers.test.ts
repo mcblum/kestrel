@@ -1,10 +1,10 @@
 // Pass-through wrappers (wrappers.ts): a command put inside a known transparent proxy such as rtk
 // is judged as the command inside it; the wrapper itself never widens the list.
 import { describe, expect, it } from 'vitest';
-import type { SandboxAllowEntry } from '../shared/sandbox-allow.ts';
-import { commandInBounds, outsidePaths, type Bounds } from './match.ts';
-import { commandOffer } from './offer.ts';
-import { unwrapCommand } from './wrappers.ts';
+import type { SandboxAllowEntry } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { commandInBounds, outsidePaths, type Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import { commandOffer } from '@kestrel/agent-host/sandbox-allow/offer';
+import { unwrapCommand } from '@kestrel/agent-contract/sandbox-allow/wrappers';
 
 const bounds: Bounds = { cwd: '/w/child', home: '/Users/me', folders: ['/w/child', '/repo/.git', '/tmp'] };
 const entries: SandboxAllowEntry[] = [

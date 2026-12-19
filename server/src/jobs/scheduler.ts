@@ -1,12 +1,12 @@
-import { Refused } from '../refused.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
 import { randomUUID } from 'node:crypto';
 import type { Background } from '../background/registry.ts';
 import { realTimers, Runner, type PassContext, type Timers } from '../background/runner.ts';
-import type { Session } from '../model.ts';
+import type { Session } from '@kestrel/agent-contract/model';
 import { bookWithRun, clipJobSummary, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '../shared/account-jobs.ts';
-import { dueOccurrence, nextOccurrence, testOccurrence, type JobOccurrence } from '../shared/job-schedule.ts';
+import { dueOccurrence, nextOccurrence, testOccurrence, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
 import { JOB_STAGGER_MS, jobStep, type ClaimAnswer } from '../shared/job-step.ts';
-import { isFailureNote, TIMEOUT_NOTE } from '../shared/status.ts';
+import { isFailureNote, TIMEOUT_NOTE } from '@kestrel/agent-contract/shared/status';
 import type { JobAnnouncement, JobsBook } from './book.ts';
 
 export type JobReport = { outcome: 'ok' | 'failed'; summary: string };
