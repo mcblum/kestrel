@@ -72,6 +72,17 @@ export function commandReport(run: Run, step = run.history.at(-1)) {
   return { code, output };
 }
 
+/**
+ * What a visit reported, as a run's report shows it: a command's own report (its report file); else, for a command,
+ * whether it passed and its exit code, its output being shown with the visit and never as a headline; else its words.
+ */
+export function stepReportText(run: Run, step: RunStep): string {
+  if (step.report?.trim()) return step.report.trim();
+  const command = commandReport(run, step);
+  if (command) return command.code === '0' ? 'Command passed (exit 0).' : `Command failed (exit ${command.code}).`;
+  return step.summary.trim();
+}
+
 /** The events of a run's history, oldest first. */
 export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
   const name = (stage: string) => run.def.stages[stage]?.name ?? stage;
@@ -85,7 +96,9 @@ export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
     const command = step && commandReport(run, step);
     const last = step && step === run.history.at(-1);
     let line = text.split('\n')[0] ?? '';
-    if (command) {
+    if (command && step.report?.trim()) {
+      line = step.report.trim().split('\n')[0]!;
+    } else if (command) {
       line = last && endedInFailure(run) && run.reason?.includes(`(exit ${command.code})`)
         ? 'Command output' : `Command output · Exit code ${command.code}`;
     } else if (run.state === 'ended' && last && step.summary.trim()) {

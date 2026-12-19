@@ -25,6 +25,7 @@ import { FOLLOWUP_INSTRUCTION, readFollowup } from './followup.ts';
 import type { Agent, Followup } from './model.ts';
 import { turnFooters } from './shared/turns.ts';
 import { Refused } from './refused.ts';
+import { artifactKind, artifactName, artifactPreview, keptVersions } from './shared/artifacts.ts';
 import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { noFolderReason } from './scope-folder.ts';
@@ -120,6 +121,25 @@ async function document(workspace: Workspace, runtime: SessionRuntime, sessionId
   }
 }
 
+/** An artifact for its tab (shared/artifacts.ts `artifactView`), or one version's bytes opened (artifacts/store.ts). */
+async function artifactRoute(runtime: SessionRuntime, artifactId: string, versionId: string | null, preview = false): Promise<RouteAnswer> {
+  const record = await runtime.artifacts.get(artifactId);
+  if (!record) return { status: 404, body: { error: 'That artifact is not on this computer.' } };
+  if (versionId === null) {
+    return { status: 200, body: await runtime.artifactView(record) };
+  }
+  const version = keptVersions(record).find((v) => v.id === versionId);
+  if (!version) return { status: 404, body: { error: 'That version is no longer kept.' } };
+  try {
+    if (preview) return { status: 200, body: { text: artifactPreview(artifactKind(artifactName(record), version.mediaType), await runtime.artifacts.read(record, version)) } };
+    // HTML is drawn only in the sandboxed frame, from its text: never served as a page of Kestrel's own origin.
+    return { status: 200, type: version.mediaType === 'text/html' ? 'text/plain; charset=utf-8' : version.mediaType, bytes: await runtime.artifacts.read(record, version) };
+  } catch (error) {
+    if (error instanceof Refused) return { status: 404, body: { error: error.message } };
+    throw error;
+  }
+}
+
 /** The routes that need the agent runtime: files, the queue, commands, roles, review and fork. Null when the path is not one. */
 async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts: readonly string[], method: string, url: URL, read: () => Promise<Body>): Promise<RouteAnswer | null> {
   const id = parts[2]!;
@@ -130,6 +150,9 @@ async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts
     if (what === 'raw') return rawImage(runtime, id, url);
     if (what === 'document' || what === 'document-place') return document(workspace, runtime, id, what, url);
   }
+  // An artifact opened from the conversation in a tab of the session: what is said about it, and a version's bytes, opened.
+  if (what === 'artifacts' && sub && method === 'GET' && (parts.length === 5 || parts.length === 6)) return artifactRoute(runtime, decodedSegment(sub), parts.length === 6 ? decodedSegment(parts[5]!) : null);
+  if (what === 'artifacts' && sub && method === 'GET' && parts.length === 7 && parts[6] === 'preview') return artifactRoute(runtime, decodedSegment(sub), decodedSegment(parts[5]!), true);
   // A review of the session's work by the Review role's agent (delegation.ts `startReview`): where it stands, and
   // starting one; with who would review it, or why nobody can: whoever wrote the code does not review it.
   if (what === 'review' && parts.length === 4 && method === 'GET') return { status: 200, body: { review: runtime.delegation.reviewOf(id), ...(await runtime.workflowReviewer(id)) } };

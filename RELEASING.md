@@ -15,17 +15,21 @@ hand. What each platform has and lacks once installed is in the design doc ("Win
 
 ## What a merge does
 
-Every merge request runs the pipeline in [.gitlab-ci.yml](.gitlab-ci.yml):
+[GitLab CI](.gitlab-ci.yml) runs these checks in parallel after lint. For code changes on
+`main` and version branches, all seven must pass before publishing. Ordinary merge requests
+run the [affected checks](DEVELOPMENT.md#merge-request-checks).
 
 | Job | What it checks |
 |---|---|
-| `typecheck` | `pnpm typecheck` across the workspace |
-| `test` | `pnpm test` (the server's unit and integration tests), and every card of the gallery drawn in a headless Chromium (`ui/tests/cards-layout-browser.test.ts`) |
-| `build-ui` | the production build of the UI |
+| `typecheck-server`, `typecheck-ui` | TypeScript in each workspace |
+| `test-server` | Server unit and integration tests with Vitest |
+| `test-app` | Desktop, release scripts and CI selection |
+| `test-ui` | UI tests with Node |
+| `test-browser` | Card gallery and session scrolling in headless Chromium |
+| `build-ui` | Production Vite build after splitting out the UI typecheck |
 
-When the entire merge request changes only the stable or beta version in
-`app/package.json`, the verification and optional packaging jobs exit before installing
-dependencies. On `main`, typecheck, tests and the UI build must pass before a release can publish.
+A version-only MR skips automatic verification before installing dependencies. Manual
+package jobs still run on request. A version bump on a release branch runs all checks.
 
 On a merge request `package-linux`, `package-windows`, `package-node-x64` and `package-node-arm64` are
 there to start by hand (the play button), to try a build before merging. Nothing is published from a
@@ -473,3 +477,27 @@ app with no arguments, which would land a test copy on the real profile).
 - Opening the version-bump merge request (Shrike's `release:cut`), and a release with no new commit.
 - A CI image with wine already in it, so `package-windows` does not install it on every run.
 - Tagging the source repo, and the edge outage-cache group for the releases project.
+
+## Provider compatibility results
+
+Clean release builds record their source commit in the platform update YAML (`kestrelSource`).
+Publication carries this field from the build feed after matching the artifact hashes. The hourly
+provider workflow checks the development checkout and rotates through the distinct stable and beta
+revisions served for its own platform. It installs each release checkout's locked dependencies.
+Each release has its own provider/version claims within the existing daily model budget.
+
+The separate publication stage merges that run's verdicts into
+`compatibility/<Kestrel version>/<Node platform>-<architecture>.json` on the public releases
+project's main branch. Its pinned copy of `scripts/release/provider-compatibility.mjs` consumes
+the run-specific worker evidence on both success and failure. Update the factory tool bundle and
+workflow checksum together when the evidence format changes. The Mac publisher uses the same
+login Keychain item as the release script, or a stage-scoped `COMPATIBILITY_TOKEN` with API write
+access to the releases project. Credentials are consumed by the publisher only.
+
+The feed reports the exact versions that passed the probe, complete scripted sessions and regression
+comparison, plus the number of completed real-model scenarios. Provider and suite failures carry
+a public issue description. Skipped runs, missing evidence and infrastructure errors cannot certify
+a version or clear an issue. The newest completed verdict for each pair wins by test start time.
+Clients with feed support read their version's file at launch, periodically and on manual refresh.
+A release which has left both channels keeps its published results. Platforms without a matching
+test worker and older builds without source provenance have no inferred certification.

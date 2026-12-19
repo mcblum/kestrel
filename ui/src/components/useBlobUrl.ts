@@ -7,10 +7,11 @@ import { fetchBlob } from '../store.ts';
 /**
  * `media`: a file under the session's media folder, by name. `raw`: a path inside the session folder.
  * `attachment`: a file the user attached to a message, by its id. `local`: an object URL the page
- * already has (a picture attached in the composer, not sent yet), shown as it is. `notes`: a picture
+ * already has (a picture attached in the composer, not sent yet), shown as it is. `artifact`: a version of an
+ * artifact, `<artifact id>/<version id>`. `notes`: a picture
  * of the release notes (What's new), by name, for no session.
  */
-export type BlobKind = 'media' | 'raw' | 'attachment' | 'local' | 'notes';
+export type BlobKind = 'media' | 'raw' | 'attachment' | 'local' | 'notes' | 'artifact';
 
 export interface BlobState {
   url: string | null;
@@ -32,6 +33,8 @@ function pathFor(sessionId: string, kind: BlobKind, name: string): string {
   if (kind === 'notes') return `/api/whats-new/images/${encodeURIComponent(name)}`;
   const session = `/api/sessions/${encodeURIComponent(sessionId)}`;
   if (kind === 'attachment') return attachmentPath(sessionId, name);
+  // `artifact`: `<artifact id>/<version id>`, opened by the server (session-routes.ts).
+  if (kind === 'artifact') return `${session}/artifacts/${name.split('/').map(encodeURIComponent).join('/')}`;
   return kind === 'media' ? `${session}/media/${encodeURIComponent(name)}` : `${session}/raw?path=${encodeURIComponent(name)}`;
 }
 

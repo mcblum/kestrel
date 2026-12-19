@@ -1,7 +1,7 @@
 // The service's API for the account data key, held records and waiting messages, typed (design doc
 // kestrel-connect.md, "Phase 3 as built, part C, and phase 5 as built": the route table). Every
 // sealed string here is opaque to the service; nothing is opened in this file.
-import type { ServiceMethod } from './service.ts';
+import { ServiceRefusal, type ServiceMethod } from './service.ts';
 import { deviceKindOf, type DeviceKind } from '../../shared/connect.ts';
 import type { FeedPage, FeedReader, WriteLog } from './held-feed.ts';
 
@@ -33,6 +33,8 @@ export interface HeldRecord {
   bytes: number;
   version?: number;
   body?: string;
+  /** The change-feed list it is in, when the service says (null: in none). A write that leaves it out takes it out of its list. */
+  list?: string | null;
 }
 
 /** One line of the change feed: a record of the list that was written, or one that was deleted. */
@@ -55,6 +57,20 @@ export interface WaitingMessage {
   body: string;
 }
 
+/** One record of a batch write: what `putRecord` takes, with its id. */
+export type HeldWrite = { id: string; generation: number; session: string | null; project: string | null; list?: string | null; ifVersion?: number | null; body: string };
+/** How one record of a batch went: written, or the refusal a PUT of it alone would have answered. */
+export interface HeldWriteResult { id: string; error?: ServiceRefusal }
+/** The service's bound on one batch write. */
+export const HELD_WRITE_BATCH = 100;
+/** How long a service found without the batch route is written one by one before it is asked again (it may be upgraded). */
+export const BATCH_WRITES_RECHECK_MS = 60 * 60_000;
+/**
+ * Whether the service has the batch route, kept by the caller across the `HeldApi`s it makes (one per pass), so a
+ * service from before it is asked once an hour, not once a pass.
+ */
+export interface BatchWritesMemo { unsupportedUntil: number }
+
 export interface HeldUsage {
   bytes: number;
   limit: number;
@@ -71,7 +87,7 @@ function asRecord(raw: unknown, includeVersion = false): HeldRecord | null {
   const id = str(r.id);
   const generation = num(r.generation);
   if (!id || generation === null) return null;
-  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(includeVersion && num(r.version) !== null ? { version: r.version as number } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}) };
+  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(includeVersion && num(r.version) !== null ? { version: r.version as number } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}), ...('list' in r ? { list: str(r.list) } : {}) };
 }
 
 export class HeldApi {
@@ -80,7 +96,13 @@ export class HeldApi {
    * when it can. `writes`: where this computer's own writes are noted, so an older entry about a record it has since
    * written is not applied over it.
    */
-  constructor(private readonly call: ServiceCall, private readonly feed?: FeedReader, private readonly writes?: WriteLog) {}
+  constructor(
+    private readonly call: ServiceCall,
+    private readonly feed?: FeedReader,
+    private readonly writes?: WriteLog,
+    private readonly batchWrites: BatchWritesMemo = { unsupportedUntil: 0 },
+    private readonly now: () => number = Date.now,
+  ) {}
 
   async keys(): Promise<KeysAnswer> {
     const a = obj(await this.call('GET', '/keys'));
@@ -142,6 +164,42 @@ export class HeldApi {
     if (body.list && seq !== null) this.writes?.wrote(body.list, id, seq);
     const usage = obj(answer.usage);
     return num(usage.bytes) !== null && num(usage.limit) !== null ? { bytes: usage.bytes as number, limit: usage.limit as number } : null;
+  }
+
+  /**
+   * Many records in one call (`POST /held/records/write`, at most `HELD_WRITE_BATCH`): each written exactly as its own
+   * `putRecord`, in order, independent of the others, with a refusal per record. Null when the service is from before the
+   * route; the caller then writes them one by one.
+   */
+  async writeRecords(records: readonly HeldWrite[]): Promise<HeldWriteResult[] | null> {
+    if (this.now() < this.batchWrites.unsupportedUntil) return null;
+    const out: HeldWriteResult[] = [];
+    for (let i = 0; i < records.length; i += HELD_WRITE_BATCH) {
+      const batch = records.slice(i, i + HELD_WRITE_BATCH);
+      let answer: Record<string, unknown>;
+      try {
+        answer = obj(await this.call('POST', '/held/records/write', { records: batch }));
+      } catch (error) {
+        if (!(error instanceof ServiceRefusal) || error.status !== 404 || out.length) throw error;
+        this.batchWrites.unsupportedUntil = this.now() + BATCH_WRITES_RECHECK_MS;
+        return null;
+      }
+      const results = list(answer.results);
+      batch.forEach((record, at) => {
+        const row = obj(results[at]);
+        const error = obj(row.error);
+        if (str(row.id) !== record.id) {
+          out.push({ id: record.id, error: new ServiceRefusal(502, 'bad-answer', 'Kestrel Connect did not answer for this record.') });
+        } else if (str(error.code)) {
+          out.push({ id: record.id, error: new ServiceRefusal(409, error.code as string, str(error.message) ?? 'Kestrel Connect refused the record.') });
+        } else {
+          const seq = num(obj(row.record).seq);
+          if (record.list && seq !== null) this.writes?.wrote(record.list, record.id, seq);
+          out.push({ id: record.id });
+        }
+      });
+    }
+    return out;
   }
 
   /**

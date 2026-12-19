@@ -83,7 +83,7 @@ export function openCardsOf(messages: readonly Held[], reviewsById = reviewCards
     const end = m.reviewEnd;
     const round = m.roundFindings;
     if (end?.state === 'open') reviews.push({ reviewerId: end.reviewerId, cardId: end.card, endMark: reviewEndMark(m.id, end) });
-    else if (round?.final && !round.submitted && round.findings.some((f) => !f.dismissed && !f.fixAsked)) {
+    else if (round?.final && !round.submitted && !round.closed && round.findings.some((f) => !f.dismissed && !f.fixAsked)) {
       reviews.push({ reviewerId: round.reviewerId, cardId: m.id });
     }
   }

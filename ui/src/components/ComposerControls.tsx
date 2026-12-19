@@ -26,6 +26,7 @@ import { FolderPicker } from './FolderPicker.tsx';
 import { ProviderControl } from './controls/ProviderControl.tsx';
 import { ModelControl } from './controls/ModelControl.tsx';
 import type { ShownAgent } from '@kestrel/server/agent-book-routes';
+import type { SessionPreset } from '@kestrel/server/session-presets';
 import { PresetControl } from './controls/PresetControl.tsx';
 import { ContextRing } from './controls/ContextRing.tsx';
 import { ComputerControl } from './controls/ComputerControl.tsx';
@@ -64,6 +65,18 @@ export interface ProjectPickerOptions {
   preferredPreset?: string;
   plainPreset: (next: Controls) => Controls;
   choose: (id: string | null) => void;
+  /** New session only: the project's session presets, offered first as their own choices (shared/session-presets.ts). */
+  sessionPresets?: SessionPresetChoices;
+}
+
+/** The session presets a New session draft may apply, and the one applied. */
+export interface SessionPresetChoices {
+  list: readonly SessionPreset[];
+  active: SessionPreset | null;
+  /** Apply one to the draft; null clears the one applied. */
+  apply: (id: string | null) => void;
+  /** Its second line: who runs it and its branch. */
+  describe: (preset: SessionPreset) => string;
 }
 
 interface Props {

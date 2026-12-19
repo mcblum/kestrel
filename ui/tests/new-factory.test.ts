@@ -87,7 +87,7 @@ test('the proposal reads as a factory, keeps the note under it, and gives every 
 
 test('each change section has its editor by hand under the one Save bar, beside asking an agent', () => {
   const change = source('ChangeFactory.tsx');
-  for (const name of ['ProjectsEditor', 'AgentsEditor', 'WorkflowsEditor', 'InputsEditor', 'ForemanEditor']) assert.match(change, new RegExp(`function ${name}`));
+  for (const name of ['ProjectsEditor', 'AgentsEditor', 'WorkflowsEditor', 'ForemanEditor']) assert.match(change, new RegExp(`function ${name}`));
   assert.equal(change.match(/<SaveBar\b/g)?.length, 1);
   assert.match(change, /useSaveDraft\(/);
   assert.match(change, /Ask an agent/);

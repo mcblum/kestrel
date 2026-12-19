@@ -89,6 +89,7 @@ export function mapGlabMergeRequest(mr: Fields): PullRequest {
   return {
     ...(mergeSha ? { mergeSha } : {}),
     ...(text(mr.sha) ? { headSha: text(mr.sha) } : {}),
+    ...(text(pipeline?.sha) ? { checksSha: text(pipeline?.sha) } : {}),
     ...(pipeline && typeof pipeline.web_url === 'string' && /^https:\/\//.test(pipeline.web_url) ? { checksUrl: pipeline.web_url } : {}),
     ...(text(mr.description) !== undefined ? { body: text(mr.description) } : {}),
     ...(author !== undefined ? { author } : {}),

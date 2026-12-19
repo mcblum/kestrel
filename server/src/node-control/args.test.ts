@@ -25,7 +25,7 @@ describe('parseCliArgs: kestrel’s own commands', () => {
 
   test('anything else is an error that lists kestrel’s own commands', () => {
     const answer = parseCliArgs(['restart']);
-    expect(answer).toEqual({ action: 'error', scope: 'top', reason: '"restart" is not a kestrel command. The commands are node, store, upgrade, version, help.' });
+    expect(answer).toEqual({ action: 'error', scope: 'top', reason: '"restart" is not a kestrel command. The commands are node, store, artifacts, upgrade, version, help.' });
   });
 });
 

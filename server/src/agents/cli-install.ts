@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { codexBinary, childEnv } from './codex/process.ts';
 import { claudeExecutable } from './claude/executable.ts';
 import { findOpencode } from './opencode/binary.ts';
-import { agentPinsOf, CODEX_TESTED_VERSION, compareVersions } from '../shared/node-agent-versions.ts';
+import { agentPinsOf, compareVersions } from '../shared/node-agent-versions.ts';
 import type { UpdatableCli } from '../shared/cli-updates.ts';
 import manifest from '../../package.json' with { type: 'json' };
 
@@ -61,11 +61,11 @@ export async function inspectCli(agent: UpdatableCli, execute: RunCli = run, che
   const version = async () => {
     const output = await execute(binary, ['--version'], childEnv(process.env, binary, {}));
     const installed = output.split(/\s+/).at(-1) ?? '';
-    if (!stable.test(installed)) throw new Error('Could not verify the installed version.');
+    if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(installed)) throw new Error('Could not verify the installed version.');
     return installed;
   };
   const installed = await version();
-  const channel = await npmChannel(binary, agent, execute);
+  const channel = stable.test(installed) ? await npmChannel(binary, agent, execute) : null;
   const reason = !channel ? 'Kestrel could not verify a supported npm installation for this executable.'
     : agent === 'opencode' && compareVersions(installed, pins.opencode) > 0
       ? `This Kestrel release is paired with OpenCode ${pins.opencode}. Your installed version is newer.`
@@ -75,8 +75,7 @@ export async function inspectCli(agent: UpdatableCli, execute: RunCli = run, che
     const latest = agent === 'opencode' ? pins.opencode : JSON.parse(await execute(channel.npm, ['view', channel.pkg, 'version', '--json'], channel.env));
     if (typeof latest === 'string' && stable.test(latest) && compareVersions(latest, installed) > 0) available = latest;
   }
-  return { installed, available, reason: reason ?? (agent === 'codex' && available && compareVersions(available, CODEX_TESTED_VERSION) > 0
-    ? `This version is newer than the Codex CLI ${CODEX_TESTED_VERSION} tested with this Kestrel release.` : undefined), binary, version, install: async (target: string) => {
+  return { installed, available, reason, binary, version, install: async (target: string) => {
     if (!channel || target !== available) throw new Error('The verified update has changed. Check for updates again.');
     const current = agent === 'codex' ? codexBinary() : findOpencode();
     const confirmed = await npmChannel(binary, agent, execute);
@@ -96,7 +95,7 @@ export async function bundledClaudeVersion(execute: RunCli = run): Promise<strin
   if (!binary || !isAbsolute(binary)) return;
   try {
     const output = await execute(binary, ['--version'], childEnv(process.env, binary, {}));
-    return output.match(/^\d+\.\d+\.\d+\b/)?.[0];
+    return output.match(/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?=\s|$)/)?.[0];
   } catch {
     return undefined;
   }

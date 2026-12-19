@@ -13,6 +13,7 @@ import { detailsRefreshKey, useGitStatus, usePullRequests } from './details/sour
 import { PullRequestView } from './PullRequestView.tsx';
 import { NewPullRequestView } from './NewPullRequestView.tsx';
 import { FileDocumentView } from './FileDocumentView.tsx';
+import { ArtifactDocumentView } from './ArtifactDocumentView.tsx';
 import { useSessionDocuments, openPullRequest, reconcilePullRequests } from '../sessionView.ts';
 import { takeAwaitingLookup } from '../newPullRequest.ts';
 import { SessionDocumentTabs } from './SessionDocumentTabs.tsx';
@@ -330,6 +331,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             <div id={`${side}-${id}-${activeDocument.id}-panel`} className="pr-panel" role="tabpanel" aria-labelledby={`${side}-${id}-${activeDocument.id}-tab`}>
               {activeDocument.kind === 'pull-request' && <PullRequestView source={pullRequests} number={activeDocument.number} />}
               {activeDocument.kind === 'file' && <FileDocumentView key={activeDocument.id} sessionId={id} path={activeDocument.path} />}
+              {activeDocument.kind === 'artifact' && <ArtifactDocumentView key={activeDocument.id} sessionId={id} artifactId={activeDocument.artifactId} documentId={activeDocument.id} />}
               {activeDocument.kind === 'new-pull-request' && (
                 <NewPullRequestView sessionId={id} doc={activeDocument} terms={terms} branch={requestBranch} uncommitted={uncommittedCount(git.value) > 0} onCreated={pullRequests.refresh} />
               )}

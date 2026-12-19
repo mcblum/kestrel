@@ -142,3 +142,15 @@
 .kestrel .suggestion-chip-name { padding: 0 2px 0 8px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .suggestion-field-input { flex: 1; min-width: 110px; height: 18px; padding: 0; background: transparent; border: 0; outline: 0; font: inherit; font-size: 11px; color: var(--s-ink); }
 .kestrel .suggestion-field-input::placeholder { color: var(--s-muted); }
+
+/* A review offer's choices sit above the footer, in one quiet box (design/card-cancel/), so the footer is one row:
+   Cancel review at its left, Don't ask again and Start review at its right. */
+.kestrel .suggestion-options-body {
+  display: grid;
+  margin-block: 10px 2px;
+  padding: 5px 8px;
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+  background: var(--s-side);
+}
+.kestrel label.suggestion-toggle.suggestion-options-body { display: flex; }

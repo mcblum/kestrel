@@ -10,13 +10,13 @@ import type { inspectCli } from './agents/cli-install.ts';
 import type { SessionRuntime } from './runtime.ts';
 import type { Workspace } from './workspace.ts';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 function fixture() {
   vi.stubEnv('KESTREL_DESKTOP_ROOT', undefined);
   vi.stubEnv('KESTREL_CLAUDE_EXECUTABLE', undefined);
 
-  let stored: string | null = null;
+  const settings = new Map<string, string>();
   let installed = '0.160.0';
   let working = false;
   let held = false;
@@ -32,8 +32,8 @@ function fixture() {
       sessions: working ? [{ id: 'build', agent: 'codex', title: 'Build', state: 'running' }] : [],
       archived: { sessions: [] },
     }),
-    readSetting: async () => stored,
-    writeSetting: async (_key: string, text: string) => { stored = text; },
+    readSetting: async (key: string) => settings.get(key),
+    writeSetting: async (key: string, text: string) => { settings.set(key, text); },
   } as unknown as Workspace;
   const runtime = {
     availableAgents: () => ['codex'],
@@ -172,4 +172,22 @@ it('recovers an interrupted legacy lock and preserves a lock with a live owner',
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('retains exact release evidence offline and replaces it on a manual refresh', async () => {
+  const { make } = fixture();
+  vi.stubEnv('KESTREL_PACKAGED', '1');
+  vi.stubEnv('KESTREL_APP_VERSION', '1.2.3');
+  const row = { provider: 'codex', version: '0.172.0', status: 'passed', detail: 'Adapter checks passed.', testedAt: '2026-12-18' };
+  const feed = { schema: 1, release: '1.2.3', platform: `${process.platform}-${process.arch}`, results: [row] };
+  const request = vi.fn().mockResolvedValueOnce(Response.json(feed)).mockRejectedValueOnce(Error('offline'))
+    .mockResolvedValueOnce(Response.json({ ...feed, results: [{ ...row, status: 'issue' }] }));
+  vi.stubGlobal('fetch', request);
+  const first = make();
+  try { expect((await first.view()).compatibility).toEqual(feed); } finally { first.close(); }
+  const next = make();
+  try {
+    expect(await next.view()).toMatchObject({ compatibility: feed, compatibilityUnavailable: true });
+    expect(await next.view(true)).toMatchObject({ compatibility: { results: [{ status: 'issue' }] }, compatibilityUnavailable: false });
+  } finally { next.close(); }
 });

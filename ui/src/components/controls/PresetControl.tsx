@@ -27,15 +27,20 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   // Two presets may be the same but for their names: the one picked last is the one shown.
   const preferred = useTabs(pickedPreset);
+  const starts = projectAgents?.sessionPresets;
+  const startList = starts?.list ?? [];
+  const activeStart = starts?.active ?? null;
   const selected = projectAgents?.selected;
   const choices = projectAgents?.choices ?? [];
   // A running session keeps its agent: it is named and ticked, the others are listed and cannot be chosen.
   const kept = projectAgents?.fixed === true;
-  const assigned = !kept && (selected || projectAgents?.missing);
-  const offset = choices.length + (assigned ? 1 : 0);
+  const assigned = !kept && (selected || projectAgents?.missing || activeStart);
+  // Session presets come first, then the project's agents, then Use session defaults, then the model presets.
+  const first = startList.length;
+  const offset = first + choices.length + (assigned ? 1 : 0);
   // Its model may have been changed since: then the preset it is on now is ticked too, a fallback of its own included.
   const onRunner = kept && selected?.runner !== undefined && matchingPreset([selected.runner], value) !== undefined;
-  const current = assigned || onRunner ? undefined : presetId === undefined ? matchingPreset(presets, value, projectAgents?.preferredPreset ?? preferred) : presets.find(preset => preset.id === presetId);
+  const current = activeStart || assigned || onRunner ? undefined : presetId === undefined ? matchingPreset(presets, value, projectAgents?.preferredPreset ?? preferred) : presets.find(preset => preset.id === presetId);
   const count = offset + presets.length + 1; // every preset, then Edit presets
   /** A running session keeps its agent, so another agent's preset cannot be applied to it. */
   const locked = (preset: ModelPreset): boolean => running && preset.agent !== value.agent;
@@ -81,30 +86,43 @@ export function PresetControl({ projectAgents, value, running, presetId, onChang
         className="ctl-button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={selected ? [selected.name, ...(current ?? selected.runner ? [describe((current ?? selected.runner)!)] : [])].join(' · ') : current ? `Preset: ${current.name} (${describe(current)})` : 'Preset: pick a saved agent, model and effort'}
-        onClick={() => (open ? close(true) : (setFocus(selected ? choices.indexOf(selected) : current ? offset + presets.indexOf(current) : 0), setOpen(true)))}
+        title={activeStart ? `Session preset: ${activeStart.name} (${starts!.describe(activeStart)})` : selected ? [selected.name, ...(current ?? selected.runner ? [describe((current ?? selected.runner)!)] : [])].join(' · ') : current ? `Preset: ${current.name} (${describe(current)})` : 'Preset: pick a saved agent, model and effort'}
+        onClick={() => (open ? close(true) : (setFocus(activeStart ? startList.indexOf(activeStart) : selected ? first + choices.indexOf(selected) : current ? offset + presets.indexOf(current) : 0), setOpen(true)))}
       >
-        <span className="ctl-label">{projectAgents?.missing ? 'Agent unavailable' : selected?.name ?? current?.name ?? presetId ?? 'Preset'}</span>
+        <span className="ctl-label">{activeStart?.name ?? (projectAgents?.missing ? 'Agent unavailable' : selected?.name ?? current?.name ?? presetId ?? 'Preset')}</span>
       </button>
       {open && (
         <Popup anchor={button} align="end" className="context-menu preset-menu" role="menu" aria-label="Model presets" onKeyDown={onKeys}>
-          {choices.map((choice, i) => (
+          {startList.map((start, i) => (
+            <button key={'start:' + start.id} ref={el => void (rows.current[i] = el)} type="button"
+              role="menuitemradio" aria-checked={start.id === activeStart?.id} className="preset-row-item"
+              tabIndex={focus === i ? 0 : -1} onMouseEnter={() => setFocus(i)}
+              onClick={() => { close(true); starts?.apply(start.id === activeStart?.id ? null : start.id); }}>
+              <span className="preset-tick">{start.id === activeStart?.id && <Check aria-hidden />}</span>
+              <span className="preset-text">
+                <span className="preset-name">{start.name}</span>
+                <span className="preset-detail">{starts?.describe(start)}</span>
+              </span>
+            </button>
+          ))}
+          {first > 0 && (choices.length > 0 || presets.length > 0) && <div className="menu-sep" role="separator" />}
+          {choices.map((choice, index) => { const i = first + index; return (
             <button key={'agent:' + choice.id} ref={el => void (rows.current[i] = el)} type="button"
-              role="menuitemradio" aria-checked={choice.id === selected?.id} aria-disabled={kept && choice.id !== selected?.id}
+              role="menuitemradio" aria-checked={!activeStart && choice.id === selected?.id} aria-disabled={kept && choice.id !== selected?.id}
               className={`preset-row-item${kept && choice.id !== selected?.id ? ' locked' : ''}`}
               tabIndex={focus === i ? 0 : -1} onMouseEnter={() => setFocus(i)}
               onClick={() => { if (kept && choice.id !== selected?.id) return; close(true); projectAgents?.choose(choice.id); }}>
-              <span className="preset-tick">{choice.id === selected?.id && <Check aria-hidden />}</span>
+              <span className="preset-tick">{!activeStart && choice.id === selected?.id && <Check aria-hidden />}</span>
               <span className="preset-text">
                 <span className="preset-name">{choice.name}</span>
                 {(choice.role || choice.runner) && <span className="preset-detail">{[choice.role?.name, choice.runner && describe(choice.runner)].filter(Boolean).join(' · ')}</span>}
                 {kept && choice.id !== selected?.id && <span className="preset-detail">This session runs as {selected?.name}, and a session keeps its agent.</span>}
               </span>
             </button>
-          ))}
-          {assigned && <button ref={el => void (rows.current[choices.length] = el)} type="button" role="menuitem"
-            className="preset-row-item" tabIndex={focus === choices.length ? 0 : -1} onMouseEnter={() => setFocus(choices.length)}
-            onClick={() => { close(true); projectAgents?.choose(null); }}>
+          ); })}
+          {assigned && <button ref={el => void (rows.current[offset - 1] = el)} type="button" role="menuitem"
+            className="preset-row-item" tabIndex={focus === offset - 1 ? 0 : -1} onMouseEnter={() => setFocus(offset - 1)}
+            onClick={() => { close(true); if (activeStart) starts?.apply(null); else projectAgents?.choose(null); }}>
             <span /><span className="preset-name">Use session defaults</span>
           </button>}
           {choices.length > 0 && presets.length > 0 && <div className="menu-sep" role="separator" />}

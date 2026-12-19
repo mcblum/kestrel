@@ -75,10 +75,12 @@ describe('lessons and the learning mode', () => {
     expect((await call(service, 'api/agent-book/learning', 'PUT', { mode: 'keep' }))!.body).toEqual({ learning: 'keep' });
     expect(await service.learn(id, { text: 'Keep bulk actions near their rows.', from: { kind: 'finding' }, session: 's2', version: 1 })).toMatchObject({ outcome: 'kept', lesson: { state: 'kept', seen: false } });
     await expect(service.learn(id, { text: 'One. Two.', from: { kind: 'user' }, session: 's2', version: 1 })).rejects.toThrow(/^A lesson is one sentence/);
+    // Lessons recorded in the same millisecond are ordered by key.
+    const original = (await service.agent(id)).lessons;
     const removed = (await call(service, `api/agent-book/${id}/lessons/remove`, 'POST', { keys: [key] }))!.body as { removed: unknown[] };
     expect(removed.removed).toHaveLength(1);
     expect((await service.agent(id)).lessons).toHaveLength(1);
-    expect((await call(service, `api/agent-book/${id}/lessons/restore`, 'POST', { lessons: removed.removed }))!.body).toMatchObject({ lessons: [{}, { key }] });
+    expect((await call(service, `api/agent-book/${id}/lessons/restore`, 'POST', { lessons: removed.removed }))!.body).toMatchObject({ lessons: original });
     await expect(call(service, `api/agent-book/${id}/lessons/remove`, 'POST', { keys: ['gone'] })).rejects.toThrow('Those lessons are not there any more.');
     await expect(call(service, `api/agent-book/${id}/learning`, 'PUT', { mode: 'often' })).rejects.toThrow(/^Choose Ask first/);
     expect((await call(service, `api/agent-book/${id}/learning`, 'PUT', { mode: 'ask' }))!.body).toMatchObject({ learn: 'ask' });

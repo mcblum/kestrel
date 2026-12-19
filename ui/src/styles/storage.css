@@ -1,0 +1,79 @@
+/* Settings → Storage (design/storage, approved 2026-12-19). Widths are the page's content width: desktop shows every
+   column; under 611 px project and status move onto the branch line; under 451 px search takes a row of its own; under
+   346 px state moves into the session cell; at the narrowest the size and every filter stack inside the inset. */
+.kestrel .settings-body > .storage-page { max-width: 760px; container: storage / inline-size; }
+.kestrel .settings-body .storage-page .settings-section { max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--listing-gap); }
+.kestrel .storage-page .settings-section .settings-help { margin: 0; font-size: 11px; }
+.kestrel .storage-page .scope-heading { margin-bottom: 4px; flex-wrap: wrap; }
+.kestrel .storage-page .storage-count { color: var(--s-muted); font-size: 12px; }
+.kestrel .storage-page .disk-legend { margin-bottom: 0; row-gap: 6px; }
+.kestrel .storage-page .listing-count { font-size: 11px; font-weight: 400; color: var(--s-muted); }
+
+/* The filter toolbar: search grows, the two picks keep their words, Clear filters at the end. */
+.kestrel .storage-page .storage-filters { flex-wrap: nowrap; }
+.kestrel .storage-page .storage-filters .inbox-search { flex: 1 1 125px; min-width: 80px; }
+.kestrel .storage-page .storage-filters .secondary-button { flex: none; }
+.kestrel .storage-page .storage-filters .inbox-pick { flex: 0 1 auto; max-width: 100%; padding-inline: 10px 26px; }
+
+/* One line per worktree: nothing wraps, everything cut short ends in an ellipsis. */
+.kestrel .storage-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.kestrel .storage-table :is(td, th) { text-align: start; padding: 10px 8px; border-bottom: 1px solid var(--s-line); vertical-align: middle;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.kestrel .storage-table th { color: var(--s-muted); font-size: 11px; font-weight: 500; }
+.kestrel .storage-table td { font-size: 12px; }
+/* Beats the shared listing's narrow checkbox column, which leaves no room for the inset. */
+.kestrel .storage-page table.storage-table.listing-table tr > :is(td, th).check { width: calc(var(--listing-inset) + var(--listing-check) + 8px); padding-inline-start: var(--listing-inset); }
+.kestrel .storage-table :is(td, th).project { width: 100px; }
+.kestrel .storage-table :is(td, th).status { width: 96px; }
+.kestrel .storage-table :is(td, th).state { width: 128px; }
+.kestrel .storage-table :is(td, th).size { width: 80px; text-align: end; padding-inline-end: var(--listing-inset); }
+.kestrel .storage-table tbody tr:is(:hover, :focus-within), .kestrel .storage-table tr.selected { background: var(--s-soft); }
+.kestrel .storage-table :is(.worktree-title, .worktree-meta) { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
+.kestrel .storage-table .worktree-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; line-height: 18px; cursor: default; }
+.kestrel .storage-table button.worktree-title { cursor: pointer; }
+.kestrel .storage-table button.worktree-title:focus-visible { outline-offset: -1px; }
+.kestrel .storage-table .worktree-meta { color: var(--s-muted); font-size: 11px; }
+.kestrel .storage-table .worktree-branch { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.kestrel .storage-table :is(.worktree-where, .worktree-state-inline, .worktree-size-inline) { display: none; }
+
+/* Artifacts' rows: what it is at the left, a detail and its size at the right, on one line. */
+.kestrel .storage-fact { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; font-size: 12px; border-bottom: 1px solid var(--s-line); }
+.kestrel .storage-fact-label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kestrel .storage-fact-detail { color: var(--s-muted); white-space: nowrap; }
+.kestrel .storage-fact-size { min-width: 56px; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Artifacts' and the policy's rows: words at the left, figures or the button at the right. */
+.kestrel .storage-policy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; font-size: 12px; }
+.kestrel .storage-policy > div { flex: 1 1 120px; }
+.kestrel .storage-page .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; align-items: center; padding: 0; font-size: 12px; font-weight: 600; }
+.kestrel .storage-page .storage-threshold { width: 100%; }
+
+@container storage (max-width: 610px) {
+  .kestrel .storage-table :is(td, th):is(.project, .status) { display: none; }
+  .kestrel .storage-table .worktree-where { display: inline; }
+}
+@container storage (max-width: 450px) {
+  .kestrel .storage-page .storage-filters { flex-wrap: wrap; }
+  .kestrel .storage-page .storage-filters .inbox-search { flex-basis: 100%; }
+  .kestrel .storage-page .storage-filters .inbox-pick { flex: 1 1 auto; }
+}
+@container storage (max-width: 345px) {
+  .kestrel .storage-table :is(td, th).state { display: none; }
+  .kestrel .storage-table .worktree-state-inline { display: block; font-size: 11px; }
+  .kestrel .storage-page .disk-usage-figures { flex-wrap: wrap; }
+  .kestrel .storage-page .setting-row { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .storage-page .storage-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .kestrel .storage-page .storage-filters :is(.inbox-search, button) { grid-column: 1 / -1; }
+  .kestrel .storage-page .storage-filters .inbox-pick { width: 100%; }
+}
+@container storage (max-width: 260px) {
+  .kestrel .storage-page .storage-filters { grid-template-columns: minmax(0, 1fr); }
+}
+@container storage (max-width: 238px) {
+  .kestrel .storage-table :is(.worktree-where, .worktree-branch, .worktree-size-inline) { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .kestrel .storage-table .worktree-size-inline { font-size: 12px; }
+  .kestrel .storage-table .worktree-dot, .kestrel .storage-table :is(td, th).size { display: none; }
+  .kestrel .storage-table :is(td, th).session { padding-inline-end: var(--listing-inset); }
+  .kestrel .storage-page .scope-mark { max-width: 100%; }
+  .kestrel .storage-page .review-queue-selection { flex-wrap: wrap; }
+}

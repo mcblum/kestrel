@@ -36,11 +36,8 @@ function RequestCard({ request }: { request: ValueRequestView }) {
     }
   };
   return (
-    <InteractionCard compact="wrap" icon={<KeyRound />} title={`Setup values for ${request.from.name}`} heading={`${request.from.name} asks for values from this computer`} headingId={`value-request-${request.id}`} exitLabel="Deny setup values request" busy={busy !== null || left === 0} onExit={() => void answer(false)}
+    <InteractionCard compact="wrap" icon={<KeyRound />} title={`Setup values for ${request.from.name}`} heading={`${request.from.name} asks for values from this computer`} headingId={`value-request-${request.id}`} {...(left > 0 ? { cancel: { label: 'Cancel values request', effect: 'Refuses it: no values leave this computer.' } } : { exitLabel: 'Dismiss expired request' })} busy={busy !== null || left === 0} onExit={() => void answer(false)}
       acknowledge={left === 0} footer={left > 0 && <div className="setup-line-actions interaction-card-actions">
-        <button type="button" className="secondary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'deny'} onClick={() => void answer(false)}>
-          {busy === 'deny' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'deny' ? 'Denying…' : 'Deny'}
-        </button>
         <button type="button" className="primary-button small" disabled={busy !== null || left === 0} aria-busy={busy === 'allow'} onClick={() => void answer(true)}>
           {busy === 'allow' && <LoaderCircle className="is-running" aria-hidden />} {busy === 'allow' ? 'Sending…' : 'Allow'}
         </button>

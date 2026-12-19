@@ -63,6 +63,12 @@ export class CallFailed extends Error {}
  */
 export class CallTimedOut extends CallFailed {}
 
+/**
+ * A request that never left this computer: the channel could not be opened, this computer is not signed in, the link
+ * would not take the frame, or the relay could not carry it. Nothing was asked, so nothing can have been done there.
+ */
+export class CallNotSent extends CallFailed {}
+
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 
 export class DeskCaller {
@@ -118,14 +124,19 @@ export class DeskCaller {
    */
   async request(to: string, op: ConnectOp, args: Record<string, unknown>, opts: { timeoutMs?: number; fresh?: boolean } = {}): Promise<ConnectResponse> {
     if (opts.fresh) this.unreachable.delete(to);
-    const channel = await this.channelTo(to);
+    let channel: Channel;
+    try {
+      channel = await this.channelTo(to);
+    } catch (error) {
+      throw error instanceof CallFailed && !(error instanceof CallNotSent) ? new CallNotSent(error.message) : error;
+    }
     const me = this.deps.me();
-    if (!me) throw new CallFailed('This computer is not signed in to Kestrel Connect.');
+    if (!me) throw new CallNotSent('This computer is not signed in to Kestrel Connect.');
     const head = { v: CONNECT_PROTOCOL_VERSION, from: me.id, to, kind: 'request' as const, id: this.newId() };
     // A slow answer over an open channel does not rest the computer (see the top of this file).
     const answer = this.wait(this.waiting, head.id, to, 'did not answer in time', opts.timeoutMs, false);
     if (!this.deps.send(JSON.stringify({ ...head, body: channel.toCallee.seal(head, { op, args }) }))) {
-      this.settle(this.waiting, head.id)?.reject(new CallFailed('Kestrel Connect is not connected.'));
+      this.settle(this.waiting, head.id)?.reject(new CallNotSent('Kestrel Connect is not connected.'));
     }
     return (await answer) as ConnectResponse;
   }
@@ -220,7 +231,8 @@ export class DeskCaller {
     const waiter = this.settle(this.hellos, frameId) ?? this.settle(this.waiting, frameId);
     if (!waiter) return;
     this.unreachable.set(waiter.to, this.now());
-    waiter.reject(new CallFailed(reason));
+    // The relay did not carry it: never delivered.
+    waiter.reject(new CallNotSent(reason));
   }
 
   /** Ends a computer's channel at once: it was removed from the account. */

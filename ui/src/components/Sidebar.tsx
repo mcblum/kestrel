@@ -1,4 +1,4 @@
-import { Download } from 'lucide-react';
+import { Download, Files } from 'lucide-react';
 import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
 import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock } from 'lucide-react';
@@ -975,6 +975,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <span className="link-label">New session</span>
       </button>
     ),
+    artifacts: nav({ kind: 'artifacts' }, 'Artifacts', <Files aria-hidden />),
     jobs: <button type="button" className={`side-link${isView(route, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden />Scheduled jobs</button>,
     'pull-requests': <PullRequestsLink active={isView(route, { kind: 'pull-requests' })} />,
     'code-reviews': hasReviewLink(reviewSettings) ? <ReviewsLink active={isView(route, { kind: 'code-reviews' })} /> : null,

@@ -96,6 +96,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.refold': { parentId: 'p1', childId: 'c1', foldId: 'f1' },
   'session.detachFold': { childId: 'c1', foldId: 'f1', side: 'child' },
   'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
+  'run.stop': { run: 'run-1', reason: 'Stopped by you.' },
   'run.note': { run: 'run-1', factory: 'factory', id: 'note-1', fromId: 's1', fromTitle: 'Stage', note: 'Group these two.' },
   'session.note': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', note: 'Use the dark theme.' },
   'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
@@ -161,7 +162,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -211,7 +212,7 @@ describe('the operations', () => {
     ['tickets.move', { key: 'k1', to: '' }, /to must be non-empty/],
     ['tickets.comment', { key: 'k1', body: 'x'.repeat(20_001) }, /at most 20000/],
     ['tickets.work', { key: 'x'.repeat(301) }, /key must be a key of at most 300/],
-    ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'post' }, /action must be one of: answer, fix, dismiss, restore/],
+    ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'post' }, /action must be one of: answer, fix, dismiss, restore, close/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', action: 'answer', text: 'x'.repeat(4_001) }, /at most 4000/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', action: 'fix' }, /Name the finding with findingId/],
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingId: 'f1', findingIds: ['f2'], action: 'fix' }, /not both/],
@@ -231,6 +232,12 @@ describe('the operations', () => {
     const args = { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: [], comments: { f1: 'Keep the receipt wording.' } };
     expect(checkRequest({ op: 'findings.act', args })).toEqual({ ok: true, value: { op: 'findings.act', args } });
     expect(checkRequest({ op: 'findings.act', args: { ...args, comments: { f1: ' ' } } }).ok).toBe(false);
+  });
+
+  it('takes a close of a findings card by cardId alone, and a close of a review reply', () => {
+    expect(checkRequest({ op: 'findings.act', args: { sessionId: 's1', cardId: 'c1', action: 'close' } }).ok).toBe(true);
+    expect(checkRequest({ op: 'review.post', args: { sessionId: 's1', cardId: 'c1', close: true } }).ok).toBe(true);
+    expect(checkRequest({ op: 'review.post', args: { sessionId: 's1', cardId: 'c1', close: 'yes' } }).ok).toBe(false);
   });
 
   it('takes findingIds for a fix of several findings, and findingId alone as before', () => {

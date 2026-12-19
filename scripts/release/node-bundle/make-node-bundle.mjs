@@ -17,6 +17,7 @@
 //   node/                       Node for this architecture, the version node-runtime.json pins, from nodejs.org,
 //                               its checksum checked against the pin before it is used
 //   server/kestrel-node.mjs     the server with the kestrel-node entry, built to one JavaScript file (no tsx)
+//   server/store-command.mjs    `kestrel store` and `kestrel artifacts` alone, so a script's call never loads the server
 //   server/node_modules/node-pty                                    with a pty.node built for this architecture
 //   server/node_modules/@anthropic-ai/claude-agent-sdk-linux-<arch>  Claude Code's program, as the Agent SDK ships it
 //   server/node_modules/playwright-core                             drives the headless browser, and installs it
@@ -126,6 +127,7 @@ async function stageServer() {
   const out = join(STAGE, 'server');
   step('server (kestrel-node entry, one file)');
   await buildServer({ entry: join(root, 'server', 'src', 'node.ts'), outfile: join(out, 'kestrel-node.mjs') });
+  await buildServer({ entry: join(root, 'server', 'src', 'store-command.ts'), outfile: join(out, 'store-command.mjs') });
   writeFileSync(join(out, 'package.json'), '{ "type": "module", "private": true }\n');
   const ptyDir = findPackageDir(join(root, 'server'), 'node-pty') ?? fail('node-pty is not installed (pnpm install)');
   let builtPty = values.pty;
@@ -178,6 +180,8 @@ function smokeTest() {
   }
   execFileSync(join(STAGE, 'bin', 'kestrel-node'), ['help'], { stdio: 'ignore' });
   execFileSync(join(STAGE, 'bin', 'kestrel'), ['node', 'help'], { stdio: 'ignore' });
+  execFileSync(join(STAGE, 'bin', 'kestrel'), ['store', '--help'], { stdio: 'ignore' });
+  execFileSync(join(STAGE, 'bin', 'kestrel'), ['artifacts', '--help'], { stdio: 'ignore' });
   const script = "const pty = require(process.argv[1]); const t = pty.spawn('/bin/echo', ['pty-ok'], {}); let out = ''; t.onData((d) => (out += d)); t.onExit(() => { if (!out.includes('pty-ok')) process.exit(1); });";
   execFileSync(join(STAGE, 'node', 'bin', 'node'), ['-e', script, join(STAGE, 'server', 'node_modules', 'node-pty')], { stdio: 'inherit', timeout: 20_000 });
   step('checked: the bundle starts, and node-pty opens a terminal');

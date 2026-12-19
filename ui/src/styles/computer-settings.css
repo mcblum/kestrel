@@ -37,16 +37,6 @@
 .kestrel .disk-bar .other, .kestrel .disk-legend .other::before { background: color-mix(in srgb, var(--s-ink) 25%, transparent); }
 .kestrel .disk-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 18px; color: var(--s-muted); font-size: 11px; }
 .kestrel .disk-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 6px; border: 1px solid var(--s-line); }
-.kestrel .storage-table { width: 100%; border-collapse: collapse; }
-.kestrel .storage-table :is(td, th) { text-align: start; padding: 10px 8px; border-bottom: 1px solid var(--s-line); vertical-align: middle; }
-.kestrel .storage-table th { color: var(--s-muted); font-size: 11px; font-weight: 500; }
-.kestrel .storage-table :is(td, th):first-child { width: 20px; }
-.kestrel .storage-table :is(td, th).size { text-align: end; white-space: nowrap; }
-.kestrel .storage-table tr.selected { background: var(--s-soft); }
-.kestrel .storage-table .worktree-title { font-weight: 600; font-size: 12px; }
-.kestrel .storage-table .worktree-branch { display: block; color: var(--s-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow-wrap: anywhere; }
-.kestrel .storage-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0 22px; color: var(--s-muted); font-size: 12px; }
-.kestrel .storage-footer .storage-count { margin-inline-end: auto; }
 .kestrel .fixed-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--s-line); }
 .kestrel .fixed-row:last-child { border-bottom: 0; }
 .kestrel .fixed-row strong { font-size: 12px; }

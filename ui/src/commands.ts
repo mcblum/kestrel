@@ -17,6 +17,7 @@ import { tabActions, tabsView } from './tabsStore.ts';
 import { revealSidebar, toggleSidebarOrFloat } from './sidebarRail.ts';
 import { markCopied } from './copied.ts';
 import { focusAtEnd } from './components/messageInputDom.ts';
+import { focusSessionComposer } from './focusSessionComposer.ts';
 import { setupOpenNow } from './onboarding/data.ts';
 import { setSessionAutopilot } from './autopilotPrefs.ts';
 import { importActions } from './importRuns.ts';
@@ -72,18 +73,6 @@ function inheritedScope(): Partial<Controls> {
 /** Put the cursor in the New session message box, which may already be on screen. */
 function focusComposer(): void {
   requestAnimationFrame(() => focusAtEnd(document.querySelector<HTMLElement>('[data-focused="true"] .new-session .composer-input')));
-}
-
-/** How many frames to wait for a session just made to be drawn (about two seconds). */
-const FRAMES_TO_WAIT_FOR_SESSION = 120;
-
-/** Put the cursor in a session's message box once that session is on screen (it may arrive with the next server push). */
-function focusSessionComposer(sessionId: string, framesLeft = FRAMES_TO_WAIT_FOR_SESSION): void {
-  requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLElement>(`.session-workspace[data-session-id="${CSS.escape(sessionId)}"] .composer-dock .composer-input`);
-    if (input) focusAtEnd(input);
-    else if (framesLeft > 0) focusSessionComposer(sessionId, framesLeft - 1);
-  });
 }
 
 /** Fork a session and open the fork, ready to type in. A refusal shows its reason (store `act`). */

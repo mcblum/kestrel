@@ -13,6 +13,8 @@ export type AgentChoices = Required<Pick<Controls, 'model' | 'effort' | 'fast' |
 
 /** What new sessions start with ("New sessions start with" in Settings → General). Persisted UI state. */
 export interface Remembered {
+  /** New session's Session presets list was folded by the user; shown until then. Shared by every New session draft. */
+  presetsHidden?: boolean;
   /** The agent a new session starts on. */
   agent: Agent;
   projectId: string | null;
@@ -100,6 +102,13 @@ export function rememberSent(sent: Pick<Controls, 'agent' | 'projectId'>, r: Rem
 /** Update the New Session pin default after a successful start. */
 export const rememberStartedPin = (r: Remembered, pinned: boolean): Remembered => (r.pinned === pinned ? r : { ...r, pinned });
 
+/** Show or fold New session's Session presets list, for every New session draft. */
+export function withPresetsHidden(r: Remembered, hidden: boolean): Remembered {
+  if (Boolean(r.presetsHidden) === hidden) return r;
+  const { presetsHidden: _was, ...rest } = r;
+  return hidden ? { ...rest, presetsHidden: true } : rest;
+}
+
 /** After a preset was picked by hand: it is the one shown as chosen among presets that are otherwise the same. */
 export const rememberPreset = (r: Remembered, presetId: string): Remembered => (r.preset === presetId ? r : { ...r, preset: presetId });
 
@@ -160,7 +169,7 @@ export function storedRemembered(stored: { remembered?: unknown; lastControls?: 
       ? // A fixed start stored before it held a project keeps the project remembered then, from now on.
         { agent: r.fixed.agent, model: str(r.fixed.model), effort: str(r.fixed.effort), fast: r.fixed.fast === true, projectId: ('projectId' in r.fixed ? str(r.fixed.projectId) : str(r.projectId)) || null }
       : null;
-    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(typeof r.pinned === 'boolean' ? { pinned: r.pinned } : {}), ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(r.smart === true ? { smart: true as const } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
+    return { agent: r.agent, projectId: str(r.projectId) || null, byAgent, ...(r.presetsHidden === true ? { presetsHidden: true as const } : {}), ...(typeof r.pinned === 'boolean' ? { pinned: r.pinned } : {}), ...(str(r.preset) ? { preset: str(r.preset) } : {}), ...(r.smart === true ? { smart: true as const } : {}), ...(fixed ? { fixed, startFrom: r.startFrom === 'fixed' ? ('fixed' as const) : ('last' as const) } : {}) };
   }
   const old = stored.lastControls;
   if (!isObj(old) || !isSelectableAgent(old.agent)) return DEFAULT_REMEMBERED;

@@ -1,6 +1,6 @@
 // Autopilot's watcher (docs/designs/pr-autopilot.md): for each session with Autopilot on, it runs the one
 // step (shared/autopilot.ts) after any change of the sessions, the PR store or the choices, and every
-// LOOK_EVERY_MS for the time limits, one look at a time, and carries out what the step says: a round is a
+// LOOK_EVERY_MS as a fallback. A timed wait schedules its own look. It carries out what the step says: a round is a
 // message to the session's own agent as a turn (the same message the "needs you" cards' buttons send), a
 // merge is the Merge dialog's merge, a stop says why in the session. With Watch ticked, a merge starts a watch
 // of the target branch's pipeline, which the PR store keeps current (`watchPipeline`); a failure there is a
@@ -16,7 +16,7 @@ import { Refused } from '../refused.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner, type Timers } from '../background/runner.ts';
 
-/** How often it looks even when nothing changed: the time limits and the waits are measured on this. */
+/** Fallback when nothing changes. Timed waits also wake the runner at their deadlines. */
 export const LOOK_EVERY_MS = 30_000;
 /** A look runs this long after a change, so a burst of writes is one look. */
 export const AUTOPILOT_LOOK_MS = 300;
@@ -38,6 +38,7 @@ export interface AutopilotDeps {
   save(sessionId: string, record: AutopilotRecord | null): Promise<void>;
   /** Sends the session a message as a turn (queued behind one that runs). */
   send(sessionId: string, text: string, runId?: string): Promise<unknown>;
+  cancelConflictCI?(sessionId: string, pr: PullRequest, runId: string): Promise<number>;
   mayMerge?(sessionId: string, number: number, head: string): Promise<boolean>;
   merge(sessionId: string, pr: PullRequest, runId?: string): Promise<void | false>;
   /** A line in the session's conversation. */
@@ -289,6 +290,9 @@ export class Autopilot {
       const foreignPush = !reviewing && !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head)) : false;
       const step = autopilotStep({ record, lookup, attention, idle: isIdle(session), failed: session.state === 'interrupted' || session.stopped === true, foreignPush, reviewing, reviewStuck, ...(pipeline ? { pipeline } : {}), now: this.now() });
       if (!await this.saveCurrent(session.id, step.record, record)) continue;
+      // The runner keeps the earliest deadline across sessions. A store change can still
+      // bring it forward. A future deadline must not block quiescence or be flushed early.
+      if (step.wakeAt !== undefined) this.runner.later(step.wakeAt - this.now(), undefined, { retry: true });
       if (w && !step.record.watching) this.deps.unwatchPipeline?.(session.id);
       await this.act(session, step.act, step.record);
     }
@@ -299,6 +303,18 @@ export class Autopilot {
     if (act.type === 'round') {
       // A round fixing the target branch's pipeline waits for the request it opens: the store keeps asking.
       if (record.waiting) this.fixing.add(session.id);
+      // A failed GitHub rollup can still have other jobs running. Cancellation is best effort.
+      const pr = act.conflict;
+      if (pr?.headSha && (pr.checks === 'running' || pr.checks === 'failing') && record.runId && this.deps.cancelConflictCI) {
+        try {
+          if ((await this.deps.prefs()).cancelCiOnConflict) {
+            const count = await this.deps.cancelConflictCI(session.id, pr, record.runId);
+            if (count) this.deps.notice(session.id, 'Autopilot requested CI cancellation for the conflicting commit.', 'info');
+          }
+        } catch {
+          this.deps.notice(session.id, 'Autopilot could not cancel all checks. The conflict fix can still go ahead.', 'warning');
+        }
+      }
       await this.deps.send(session.id, act.message, record.runId);
       return;
     }

@@ -8,7 +8,7 @@ import { jsonBody } from './jobActions.ts';
 
 export function formatJobTime(at: number, zone: string) {
   return new Intl.DateTimeFormat(undefined, {
-    timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   }).format(at);
 }
 

@@ -6,9 +6,11 @@ import { Runner } from './background/runner.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { Refused } from './refused.ts';
 import type { SessionRuntime } from './runtime.ts';
-import type { CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
+import type { CompatibilityFeed, CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
 import { runsHere } from './shared/quit-check.ts';
 import type { Workspace } from './workspace.ts';
+
+import { readCompatibility, parseCompatibility } from './provider-compatibility.ts';
 
 const key = 'desktop-cli-updates';
 const installable = ['codex', 'opencode'] as const;
@@ -44,6 +46,10 @@ export class CliUpdates {
   private claudeVersion: string | undefined;
   private probing: Promise<void> | undefined;
   private lastProbe = 0;
+  private compatibility?: CompatibilityFeed;
+  private compatibilityUnavailable = false;
+  private readonly release = process.env.KESTREL_PACKAGED === '1' ? process.env.KESTREL_APP_VERSION : undefined;
+  private readonly platform = `${process.platform}-${process.arch}`;
   private readonly loaded: Promise<void>;
   private readonly runner: Runner;
   private saving = Promise.resolve();
@@ -62,6 +68,11 @@ export class CliUpdates {
   private async load() {
     const stored = await this.workspace.readSetting(key);
     const root = process.env.KESTREL_DESKTOP_ROOT;
+    if (this.release) {
+      const cache = await this.workspace.readSetting('provider-compatibility');
+      try { if (cache) this.compatibility = parseCompatibility(JSON.parse(cache), this.release, this.platform); }
+      catch { /* A different release or platform has its own feed. */ }
+    }
     if (!stored) {
       if (root) await recoverCliLock(join(root, 'cli-install.lock'), false);
       this.runner.later(0, undefined);
@@ -105,10 +116,25 @@ export class CliUpdates {
     return this.saving;
   }
 
+  private async refreshCompatibility() {
+    if (!this.release) return;
+    try {
+      const feed = await readCompatibility(this.release, this.platform,
+        process.env.KESTREL_UPDATE_FEED || 'https://starfish.nationalmachine.io/kestrel/releases/-/raw/main/');
+      if (JSON.stringify(feed) !== JSON.stringify(this.compatibility)) {
+        await this.workspace.writeSetting('provider-compatibility', JSON.stringify(feed ?? null));
+      }
+      this.compatibility = feed;
+      this.compatibilityUnavailable = false;
+    } catch {
+      this.compatibilityUnavailable = true;
+    }
+  }
+
   private refresh(force = false) {
     if (this.probing) return this.probing;
     if (!force && Date.now() - this.lastProbe < 300_000) return Promise.resolve();
-    this.probing = Promise.all([...installable.map(async (agent) => {
+    this.probing = Promise.all([this.refreshCompatibility(), ...installable.map(async (agent) => {
       if (!this.runtime.availableAgents().includes(agent) || this.receipts.get(agent)?.phase === 'installing') return;
       try {
         const found = await this.inspect(agent);
@@ -161,7 +187,7 @@ export class CliUpdates {
     if (this.claudeVersion && enabled.includes('claude')) {
       rows.push({ agent: 'claude', installed: this.claudeVersion, receipt: this.receipts.get('claude') });
     }
-    return { rows, history: this.history, startup: this.startup, modelChanges: [...this.modelChanges.values()], relaunchBlocked: blocker(), computer: hostname(), checkedAt: this.lastProbe };
+    return { rows, compatibility: this.compatibility, compatibilityUnavailable: this.compatibilityUnavailable, history: this.history, startup: this.startup, modelChanges: [...this.modelChanges.values()], relaunchBlocked: blocker(), computer: hostname(), checkedAt: this.lastProbe };
   }
 
   async action(action: unknown, agent: unknown) {

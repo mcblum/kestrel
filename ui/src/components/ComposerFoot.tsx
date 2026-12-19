@@ -19,9 +19,8 @@ import { InputCardView } from './Decisions.tsx';
 import { QueuedMessages } from './QueuedMessages.tsx';
 import { SuggestionDock } from './SuggestionCard.tsx';
 import { MirroredCardsDock, useSessionMessages } from './MirroredCards.tsx';
-import { CardSourceContext } from './InteractionCard.tsx';
 import { ReviewReplyDock } from './ReviewReplyCard.tsx';
-import { InteractionCard } from './InteractionCard.tsx';
+import { CardAttentionContext, CardSourceContext, InteractionCard } from './InteractionCard.tsx';
 
 interface Props {
   sessionId: string;
@@ -53,46 +52,80 @@ function ChildAttentionDock({ sessionId }: { sessionId: string }) {
   const sessions = useApp((state) => state.sessionsById);
   // A session whose blocking card is drawn above this message box already is not named again: that card has the trace.
   const covered = useCoveredSessions();
-  const waiting = useMemo(() => subtreeIds(sessionId, links ?? []).flatMap((id) => {
-    const session = sessions.get(id);
-    return id !== sessionId && session?.state === 'attention' && !covered.has(id) ? [session] : [];
-  }), [sessionId, links, sessions, covered]);
-  const key = JSON.stringify(['child-attention', sessionId]);
+  const { requests, notes } = useMemo(() => {
+    const requests: SessionView[] = [];
+    const notes: SessionView[] = [];
+    for (const id of subtreeIds(sessionId, links ?? [])) {
+      const child = sessions.get(id);
+      if (id === sessionId || child?.state !== 'attention' || covered.has(id)) continue;
+      // Remote conversations can have open inputs before the row lists their ids.
+      if (child.pendingInputIds?.length || child.runsOn) requests.push(child);
+      else notes.push(child);
+    }
+    return { requests, notes };
+  }, [sessionId, links, sessions, covered]);
+
+  return (
+    <div aria-live="polite">
+      {notes.length > 0 && <NeedsYou sessionId={sessionId} waiting={notes} />}
+      {requests.map(child => <ChildInputs key={child.id} sessionId={sessionId} child={child} />)}
+    </div>
+  );
+}
+
+/** A request already has its own window, source link and controls. Only text goes in the summary. */
+function ChildInputs({ sessionId, child }: { sessionId: string; child: SessionView }) {
+  const messages = useSessionMessages(child);
+  const cards = messages?.flatMap(({ input }) => input && !input.resolved &&
+    (child.runsOn || child.pendingInputIds?.includes(input.id)) ? [input] : []) ?? [];
+  if (!cards.length) return <NeedsYou sessionId={sessionId} waiting={[child]} fallbackId={child.id} />;
+
+  const source = { title: child.title, open: (e: React.MouseEvent<HTMLButtonElement>) => openChild(child, wantsNewTab(e)) };
+  return (
+    <CardAttentionContext.Provider value={true}>
+      <CardSourceContext.Provider value={source}>
+        {cards.map(card => <InputCardView key={card.id} card={card} sessionId={child.id} />)}
+      </CardSourceContext.Provider>
+    </CardAttentionContext.Provider>
+  );
+}
+
+function NeedsYou({ sessionId, waiting, fallbackId }: { sessionId: string; waiting: SessionView[]; fallbackId?: string }) {
+  const key = JSON.stringify(['child-attention', sessionId, ...(fallbackId ? [fallbackId] : [])]);
   const [minimized, setMinimized] = useCardMinimized(key);
   const [dismissed, dismiss] = useCardDismissal(key, waiting.map(child => JSON.stringify([child.id, activityAt(child), child.note])));
   const only = waiting.length === 1 ? waiting[0] : null;
   const title = STATUS_LABEL['needs-you'];
 
+  if (dismissed) return null;
   return (
-    <div aria-live="polite">
-      {waiting.length > 0 && !dismissed && (
-        <InteractionCard className="needs-you-card" title={title} compact attention exitLabel={`Dismiss ${title}`}
-          onExit={dismiss} minimized={minimized} onMinimize={setMinimized}
-          minimizedStatus={{ marker: <span className="account-attention-dot" />, title, preview: only ? only.title : `${waiting.length} sessions` }}
-          headerAction={only ? <ChildLink child={only} /> : <span className="needs-you-count">{waiting.length} sessions</span>}>
-          {only ? <ChildAsk child={only} /> : (
-            <ul className="needs-you-list" aria-label="Delegated sessions needing attention">
-              {waiting.map((child) => (
-                <li key={child.id}>
-                  <ChildLink child={child} />
-                  <ChildAsk child={child} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </InteractionCard>
+    <InteractionCard className="needs-you-card" title={title} compact attention exitLabel={`Dismiss ${title}`}
+      onExit={dismiss} minimized={minimized} onMinimize={setMinimized}
+      minimizedStatus={{ marker: <span className="account-attention-dot" />, title, preview: only ? only.title : `${waiting.length} sessions` }}
+      headerAction={only ? <ChildLink child={only} /> : <span className="needs-you-count">{waiting.length} sessions</span>}>
+      {only ? <ChildAsk child={only} /> : (
+        <ul className="needs-you-list" aria-label="Delegated sessions needing attention">
+          {waiting.map((child) => (
+            <li key={child.id}>
+              <ChildLink child={child} />
+              <ChildAsk child={child} />
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </InteractionCard>
   );
+}
+
+function openChild(child: SessionView, newTab: boolean) {
+  focusRequests.add(child.id);
+  openSession(child.id, newTab);
 }
 
 /** The waiting session's title, which opens it at the card it raised. */
 function ChildLink({ child }: { child: SessionView }) {
   return (
-    <button type="button" className="needs-you-link" title={`Open ${child.title}`} {...opener((newTab) => {
-      focusRequests.add(child.id);
-      openSession(child.id, newTab);
-    })}>
+    <button type="button" className="needs-you-link" title={`Open ${child.title}`} {...opener((newTab) => openChild(child, newTab))}>
       <span>{child.title}</span><ArrowUpRight aria-hidden />
     </button>
   );
@@ -104,15 +137,6 @@ function ChildAsk({ child }: { child: SessionView }) {
   const live = useApp((s) => s.live.get(child.id)?.messages);
   // The cached detail is dropped whenever the session changes; fetch it again then.
   useEffect(() => actions.loadDetail(child.id), [child]);
-  const messages = useSessionMessages(child, !!child.pendingInputIds?.length || !!child.runsOn);
-  const cards = messages?.flatMap(({ input }) => input && !input.resolved &&
-    (child.runsOn || child.pendingInputIds?.includes(input.id)) ? [input] : []) ?? [];
-  if (cards.length) {
-    const source = { title: child.title, open: (e: React.MouseEvent<HTMLButtonElement>) => openSession(child.id, wantsNewTab(e)) };
-    return <CardSourceContext.Provider value={source}>
-      {cards.map(card => <InputCardView key={card.id} card={card} sessionId={child.id} />)}
-    </CardSourceContext.Provider>;
-  }
   const text = excerpt(askText(openCard(detail?.messages, live), detail?.messages, child.note));
   return text
     ? <p className="needs-you-ask" title={text}>{text}</p>

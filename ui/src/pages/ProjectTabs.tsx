@@ -10,7 +10,7 @@ import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/server/route
 const TABS: readonly ProjectTab[] = PROJECT_TABS;
 /** A project only another computer of the account has: its sessions, and its instructions and files as published there (no settings here). */
 export const AWAY_TABS: readonly ProjectTab[] = ['sessions', 'instructions', 'files'];
-const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', agents: 'Agents', settings: 'Settings' };
+const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', artifacts: 'Artifacts', agents: 'Agents', settings: 'Settings' };
 export const tabId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-tab`;
 export const panelId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-panel`;
 

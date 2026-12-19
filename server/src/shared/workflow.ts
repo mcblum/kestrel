@@ -20,6 +20,7 @@ import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStag
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
 import { isStepAction, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
 import { COMMAND_SECRETS_MAX, COMMAND_SECRETS_WORDS, envNameProblem, vaultKeyProblem } from './command-secrets.ts';
+import { COMMAND_ARTIFACTS_WORDS, commandArtifactsOf } from './command-artifacts.ts';
 import { CARD_EXPIRES_MINUTES_MAX, isCardId, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from './factory-cards.ts';
 import { parseCompose, parseRequire, type CardRequire, type ComposeRule } from './factory-card-compose.ts';
 export { COMMAND_INPUT_HELP } from './workflow-command-input.ts';
@@ -74,7 +75,7 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same), limits (stages, minutes), and optionally project, on and quiet. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same), limits (stages, minutes), and optionally project, on and quiet. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
@@ -210,6 +211,8 @@ export interface WorkflowStage {
   requires?: string;
   /** A command stage's Vault secrets: each environment variable and the Vault secret key it is filled from (shared/command-secrets.ts). */
   secrets?: Record<string, string>;
+  /** A command stage's artifacts: names of the factory's, written into its private folder before it runs (shared/command-artifacts.ts). */
+  artifacts?: string[];
 }
 
 export interface WorkflowLimits {
@@ -472,7 +475,17 @@ function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowSt
     ...cardOf(value.card, where, kind),
     ...(value.requires === undefined || value.requires === null ? {} : { requires: boundedText(value.requires, `${where}.requires`, 40, true) }),
     ...secretsOf(value.secrets, where, kind),
+    ...artifactsOf(value.artifacts, where, kind),
   };
+}
+
+function artifactsOf(value: unknown, where: string, kind: StageKind): { artifacts?: string[] } {
+  if (value === undefined || value === null) return {};
+  const at = `${where}.artifacts`;
+  if (kind !== 'command') return fail(at, 'only a command stage is given artifacts; a session stage reads what it wants with artifact_read.');
+  const read = commandArtifactsOf(value);
+  if ('problem' in read) return fail(read.at === undefined ? at : `${at}.${read.at}`, read.problem);
+  return read.names.length ? { artifacts: read.names } : {};
 }
 
 function secretsOf(value: unknown, where: string, kind: StageKind): { secrets?: Record<string, string> } {
@@ -898,6 +911,7 @@ const stageOut = (s: WorkflowStage): Record<string, unknown> => ({
   ...(s.card ? { card: s.card } : {}),
   ...(s.requires ? { requires: s.requires } : {}),
   ...(s.secrets ? { secrets: s.secrets } : {}),
+  ...(s.artifacts ? { artifacts: s.artifacts } : {}),
 });
 
 /** The canonical text of a workflow: one key order, the stages in `ordered`'s order, two-space indent. */

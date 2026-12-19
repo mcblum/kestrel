@@ -12,6 +12,7 @@
 //
 // What a session has only one of (its review, its Autopilot) is held by one workflow at a time: another waits, and says
 // so. A session's workflows are looked at in the order they started, each after the one before has been written.
+import { Refused } from '../refused.ts';
 import type { SessionView } from '../model.ts';
 import type { Workspace } from '../workspace.ts';
 import { isWanted } from '../shared/autopilot.ts';
@@ -37,6 +38,8 @@ export interface PRActionDeps {
   pullRequest(id: string, number: number): PullRequest | undefined;
   autopilot(id: string, merge: boolean, watch: boolean, number: number, workflowId?: string): Promise<string | void>;
   cancelOwned?(id: string, flow: PRWorkflowRecord): Promise<void>;
+  /** A person's Stop of the run from Factories: the card's cancel (workflow.ts, `stopRun`). */
+  stopRun?(run: Run, reason: string): Promise<void>;
   /** `connectGuard`: the workflow was started or resumed over Kestrel Connect, so the device's rule applies. */
   complete(id: string, connectGuard: boolean): Promise<NonNullable<PRWorkflowProgress['completion']>>;
 }
@@ -85,6 +88,11 @@ export class PRActions implements WorkflowActions {
 
   controlRefusal(): string {
     return PR_CONTROL_REFUSAL;
+  }
+
+  async stopRun(run: Run, reason: string): Promise<void> {
+    if (!this.deps.stopRun) throw new Refused(PR_CONTROL_REFUSAL);
+    await this.deps.stopRun(run, reason);
   }
 
   /** A change that alters what the workflow shows raises its view revision by one, whoever made it. */

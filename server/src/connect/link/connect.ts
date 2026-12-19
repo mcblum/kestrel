@@ -1,4 +1,10 @@
 import { FactoryStoreSync } from './factory-store-sync.ts';
+import { linkPageOrigin } from '../../shared/artifact-links.ts';
+import { ArtifactsSync, membershipName } from './artifacts-sync.ts';
+import { HeldObjects, type BytesCall } from './held-objects.ts';
+import { HeldLinks } from './held-links.ts';
+import { keptOffWords } from '../../shared/artifact-manifest.ts';
+import type { ArtifactScope } from '../../shared/artifacts.ts';
 import type { AccountFactory } from '../../shared/account-factories.ts';
 import { factoryStoreSharing, factoryStays } from '../../shared/account-factories.ts';
 import { JobExpectations } from './job-expectations.ts';
@@ -27,7 +33,7 @@ import { DIAL_FRESH_FOR_MS, RelayLink } from './relay-link.ts';
 import { HookLink } from './hooks.ts';
 import { ServiceRefusal, type ConnectService, type ServiceMethod } from './service.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
-import { HeldApi, type ServiceCall } from './held-api.ts';
+import { HeldApi, type BatchWritesMemo, type ServiceCall } from './held-api.ts';
 import { PushApi } from './push-api.ts';
 import { PushNotices, type PushSource } from './push.ts';
 import { DEFAULT_HELD_PREFS, NO_PROJECT, HeldConversations, type HeldPrefs, type HeldSource } from './held.ts';
@@ -149,6 +155,19 @@ export interface ConnectDeps {
     factories(): Promise<readonly AccountFactory[]>;
     watch(listener: () => void): () => void;
   };
+  /**
+   * Kestrel Artifacts (artifacts/store.ts); with them, artifacts are the account's (artifacts-sync.ts). `projects`: the
+   * account's projects as an artifact's scope names them, with their ids here (kestrel-vault/projects.ts).
+   */
+  artifacts?: {
+    store: import('../../artifacts/store.ts').ArtifactStore;
+    settings: { getSetting(key: string): Promise<string | null>; putSetting(key: string, value: string): Promise<void> };
+    workspace: import('../../workspace.ts').Workspace;
+    projects(): Promise<readonly { id: string; localId?: string }[]>;
+    factories(): Promise<readonly AccountFactory[]>;
+    /** What to fetch ahead whatever its size (artifacts-sync.ts `wanted`). */
+    wanted?(): Promise<readonly { record: import('../../shared/artifacts.ts').ArtifactRecord; version: import('../../shared/artifacts.ts').ArtifactVersion }[]>;
+  };
   /** What Kestrel cleans up by itself (cleanup/book.ts); with it, the clean-up settings are the account's (cleanup-sync.ts). */
   cleanup?: CleanupSource;
   /** How Kestrel behaves (settings/book.ts); with it, those settings are the account's (settings-sync.ts). */
@@ -251,11 +270,13 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 /** The readers of the held lists' change feeds, by the name each asks the feed under (held-feed.ts). */
-type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
+type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'artifacts' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
 
 export class KestrelConnect {
   /** What the `changed` notices on this connection carried, served to the readers in place of their feed reads. */
   private readonly feed = new HeldFeed();
+  /** Whether the service has the batch write route, kept across passes (each makes its own `HeldApi`). */
+  private readonly batchWrites: BatchWritesMemo = { unsupportedUntil: 0 };
 
   readonly secretSync: VaultSync | null;
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
@@ -346,6 +367,8 @@ export class KestrelConnect {
   /** Shares the agents and the roles the user added with the account's other computers (agents-sync.ts). */
   readonly agents: AgentsSync | null;
   private readonly factoryStores: FactoryStoreSync | null;
+  /** Shares Kestrel Artifacts with the account's other computers (artifacts-sync.ts). */
+  readonly artifacts: ArtifactsSync | null;
   private readonly stopFactoryStoresWatch?: () => void;
   readonly cleanup: CleanupSync | null;
   readonly settingsSync: SettingsSync | null;
@@ -591,6 +614,28 @@ export class KestrelConnect {
       },
       keyFor: (generation) => this.keys.keyFor(generation),
     }) : null;
+    this.artifacts = deps.artifacts ? new ArtifactsSync({
+      registry: this.background,
+      store: deps.artifacts.store,
+      settings: deps.artifacts.settings,
+      account: () => !!this.data.tokens && this.isSetupFinished(),
+      device: () => this.deviceIdHere(),
+      computers: () => this.accountComputers(),
+      placement: (scope) => this.artifactPlacement(scope),
+      pagedChanges: async () => (await this.deps.service.config()).pagedChanges === true,
+      objectStore: async () => (this.deps.service.callBytes ? (await this.deps.service.config()).objects ?? null : null),
+      link: () => {
+        const key = this.keys.ready();
+        return this.link.link.state === 'connected' && this.isSetupFinished() && key ? { api: this.api('artifacts'), objects: new HeldObjects(this.callBytes(), this.call()), links: new HeldLinks(this.call()), key } : null;
+      },
+      keyFor: (generation) => this.keys.keyFor(generation),
+      publicOrigin: async () => linkPageOrigin(await this.deps.service.config()),
+      ...(deps.artifacts.wanted ? { wanted: deps.artifacts.wanted } : {}),
+    }) : null;
+    if (this.artifacts) this.onKeptOff(() => {
+      this.placed = null;
+      this.artifacts?.kick();
+    });
     this.stopFactoryStoresWatch = deps.factoryStores?.watch(() => this.factoryStores?.kick());
     if (this.factoryStores) this.onKeptOff(() => this.factoryStores?.kick());
     this.bearings = deps.bearings
@@ -808,6 +853,7 @@ export class KestrelConnect {
       jobs: this.jobs,
       agents: this.agents,
       factoryStores: this.factoryStores,
+      artifacts: this.artifacts,
       cleanup: this.cleanup,
       settings: this.settingsSync,
       bearings: this.bearings,
@@ -865,7 +911,53 @@ export class KestrelConnect {
 
   /** The service's API as this computer's device, the token renewed once when it is refused as expired. */
   private api(reader?: HeldReader): HeldApi {
-    return new HeldApi(this.call(), reader ? this.feed.reader(reader) : undefined, this.feed);
+    return new HeldApi(this.call(), reader ? this.feed.reader(reader) : undefined, this.feed, this.batchWrites);
+  }
+
+  /** A call whose body or answer is raw bytes (the object store's pieces), with the same checks as `call`. */
+  private callBytes(): BytesCall {
+    const generation = this.generation;
+    const sharing = this.sharingRevision;
+    const given = this.accountCalls;
+    const check = () => {
+      if (this.blocked || generation !== this.generation || sharing !== this.sharingRevision) throw new SignInEnded('The Connect account changed.');
+    };
+    return async (method, path, body, headers) => {
+      check();
+      if (!this.isSetupFinished()) throw new Refused('Finish setting up this account to use Connect sync.');
+      const service = this.deps.service;
+      if (!service.callBytes) throw new Refused('This Kestrel Connect service does not hold artifacts.');
+      const deviceId = await this.deviceId();
+      const result = await this.signedIn((token) => {
+        check();
+        return service.callBytes!(token, deviceId, method, path, body, headers, given.signal);
+      });
+      check();
+      return result;
+    };
+  }
+
+  /** What the placement of artifacts' scopes was worked out from, for a moment (a pass asks once per artifact). */
+  private placed: { at: number; keptOff: string[]; repoKeptOff: string[]; projects: readonly { id: string; localId?: string }[]; factories: readonly AccountFactory[] } | null = null;
+
+  /** Where an artifact of `scope` stands here: kept off (and why), and its project here, for the project's tag. */
+  private async artifactPlacement(scope: ArtifactScope): Promise<{ keptOff: string | null; project: string | null }> {
+    const source = this.deps.artifacts;
+    if (!source) return { keptOff: null, project: null };
+    const now = Date.now();
+    if (!this.placed || now - this.placed.at > 2_000) {
+      const keptOff = await this.currentKeptOff();
+      const [repoKeptOff, projects, factories] = await Promise.all([keptJobProjects(source.workspace, keptOff), source.projects(), source.factories()]);
+      this.placed = { at: now, keptOff, repoKeptOff, projects, factories };
+    }
+    const { keptOff, repoKeptOff, projects, factories } = this.placed;
+    if (scope.kind === 'account') return { keptOff: keptOff.includes(NO_PROJECT) ? keptOffWords(scope) : null, project: NO_PROJECT };
+    if (scope.kind === 'project') {
+      const local = projects.find((p) => p.id === scope.project)?.localId ?? null;
+      return { keptOff: local && keptOff.includes(local) ? keptOffWords(scope) : null, project: local };
+    }
+    const factory = factories.find((f) => f.id === scope.factory);
+    return { keptOff: factory && factoryStays(factory, { keptOff: repoKeptOff, me: this.deviceIdHere() ?? '' }) ? keptOffWords(scope) : null, project: null };
   }
 
   /** One call to the service as this computer's device (signedIn). */
@@ -951,6 +1043,7 @@ export class KestrelConnect {
     this.jobs?.kick();
     this.agents?.kick();
     this.factoryStores?.kick();
+    this.artifacts?.kick();
     this.cleanup?.kick();
     this.settingsSync?.kick();
     this.bearings?.kick();
@@ -1944,6 +2037,20 @@ export class KestrelConnect {
     return this.accountDevices.filter((d) => isComputerKind(d.kind) && d.id !== me && !this.removedHere.has(d.id) && this.keys.member(d.id) !== null).map((d) => ({ id: d.id, name: d.name }));
   }
 
+  /**
+   * The memberships of the keyring this computer holds now (each device with when it was added), its own, and where the
+   * keyring stands, or null while it holds none: the signed list artifacts' clean-up proves a membership has ended by (in
+   * a keyring it saw before, not in a newer one). Never the account's device list, which may lag a computer that joined.
+   */
+  accountComputers(): { devices: string[]; self: string | null; generation: number; version: number } | null {
+    const me = this.myDevice()?.id;
+    const at = this.isSetupFinished() ? this.keys.keyringAt() : null;
+    const entries = at ? this.keys.memberEntries() : [];
+    if (!me || !at || entries.length === 0) return null;
+    const own = entries.find((e) => e.id === me);
+    return { devices: entries.map((e) => membershipName(e.id, e.addedAt)), self: own ? membershipName(own.id, own.addedAt) : null, ...at };
+  }
+
   /** This computer's registered device on the signed-in account, or null. */
   /** This computer's id in the account, or null while it is in none (Bearings' lead, bearings/start.ts). */
   deviceIdHere(): string | null {
@@ -2072,6 +2179,7 @@ export class KestrelConnect {
     await this.agents?.close();
     this.stopFactoryStoresWatch?.();
     await this.factoryStores?.close();
+    await this.artifacts?.close();
     await this.cleanup?.close();
     await this.settingsSync?.close();
     await this.bearings?.close();

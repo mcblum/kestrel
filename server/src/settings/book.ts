@@ -21,6 +21,7 @@ import { DEFAULT_REVIEW_SETTINGS } from '../shared/review-settings.ts';
 import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
 import { DEFAULT_TIMEOUT_MINUTES } from '../shared/session-timeout.ts';
 import { DEFAULT_TAG_PREFS } from '../shared/tag-rules.ts';
+import { SESSION_PRESETS_KEY } from '../shared/session-presets.ts';
 import { NOBODY } from '../shared/who-does-what.ts';
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
@@ -46,6 +47,8 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
   { key: 'commands-kept', area: 'workflow', shape: 'value', fallback: DEFAULT_COMMANDS_KEPT },
   { key: 'tag-suggestions', area: 'workflow', shape: 'object', fallback: DEFAULT_TAG_PREFS },
   { key: 'knowledge-base', area: 'workflow', shape: 'object', fallback: asKnowledgeSettings(null), projects: { prop: 'projectId', kind: 'one' } },
+  // New session's session presets, one field per preset; a plain folder's stay on their computer.
+  { key: SESSION_PRESETS_KEY, area: 'workflow', shape: 'object', fallback: {}, scopeProp: 'project' },
   // Settings → Git: the branch prefix, start from latest, Pull requests that need you, Autopilot.
   { key: 'git', area: 'git', shape: 'object', fallback: { branchPrefix: DEFAULT_BRANCH_PREFIX, startFromLatest: true, requestAttention: DEFAULT_ATTENTION_PREFS, autopilot: DEFAULT_AUTOPILOT_PREFS } },
   // Settings → Code reviews. Whether reviews start on their own stays each computer's (`mode`): with it on the account,

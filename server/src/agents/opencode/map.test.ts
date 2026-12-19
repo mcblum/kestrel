@@ -26,9 +26,14 @@ it('keeps a Vault read value out of OpenCode transcript events', () => {
 });
 
 describe('OpencodeMapper on a recorded turn', () => {
-  const mapper = new OpencodeMapper(SESSION, '/work/demo');
+  const inputs: number[] = [];
+  const mapper = new OpencodeMapper(SESSION, '/work/demo', undefined, input => inputs.push(input));
   mapper.beginTurn();
   const out = play(mapper, recorded);
+
+  it('reports the individual inputs before summing the run', () => {
+    expect(inputs).toEqual([4096, 4096]);
+  });
 
   it("maps the Kestrel tool and the failed write, by OpenCode's call ids", () => {
     const tools = out.filter((e): e is Extract<AgentEvent, { type: 'tool' }> => e.type === 'tool');

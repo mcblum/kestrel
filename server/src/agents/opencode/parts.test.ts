@@ -1,6 +1,7 @@
 // The small pure parts of the OpenCode adapter: configuration, models, the user's files, the
 // binary, the child's environment, prompts, and how a turn ends.
 import { describe, expect, it } from 'vitest';
+import { standingInstruction } from '../instruction.ts';
 import { findOpencode } from './binary.ts';
 import { isolationEnv, opencodeInstruction, processConfig } from './config.ts';
 import { commandCalled, FILES_ONLY_TEXT, promptParts } from './input.ts';
@@ -32,8 +33,21 @@ describe('processConfig', () => {
     expect(isolationEnv({ loadSettings: true, inProject: true, mcpServers: {} })).toEqual({});
   });
 
-  it("names Kestrel's tools as OpenCode does in the standing instruction", () => {
-    expect(opencodeInstruction('Call mcp__kestrel__handoff or mcp__kestrel__ask_session.')).toBe('Call kestrel_handoff or kestrel_ask_session.');
+  it('calls OpenCode tools directly without translating user instructions', () => {
+    const instruction = standingInstruction({
+      toolName: (n) => `mcp__kestrel__${n}`,
+      workspace: { kind: 'folder' },
+      projects: [],
+      reviewingPullRequest: true,
+      project: { name: 'Shop', instructions: 'Document mcp__kestrel__handoff.', files: null },
+    });
+    const text = opencodeInstruction(instruction);
+    expect(text).toContain('Call available Kestrel tools directly');
+    expect(text).not.toContain('ToolSearch');
+    expect(text).toContain('`kestrel_handoff`');
+    expect(text).toContain('`kestrel_post_review`');
+    expect(text).toContain('Document mcp__kestrel__handoff.');
+    expect(text.split('mcp__kestrel__')).toHaveLength(2);
   });
 });
 

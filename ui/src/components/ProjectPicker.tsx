@@ -69,11 +69,14 @@ export function ProjectPicker({ value, onSelect, projects: offered, computer, cl
     directory={computer ? undefined : useDirectory} computer={computer} busy={busy} />;
 }
 
-export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun, selectedLabel }: ChoiceProps & {
+export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun, selectedLabel, searchLabel, listLabel }: ChoiceProps & {
   dialogLabel?: string;
   selectedLabel?: string;
   /** What is listed ("followup"), for the finder's search box; projects unless said. */
   noun?: string;
+  /** The search box's and the list's accessible names (ProjectChoices). */
+  searchLabel?: string;
+  listLabel?: string;
   directory?: (path: string) => Promise<string | undefined>;
   computer?: string;
   busy?: boolean;
@@ -126,7 +129,7 @@ export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project
       </button>
       {open && (
         <Popup anchor={button} className="picker-pop" role="dialog" aria-label={dialogLabel}>
-          <ProjectChoices choices={choices} selected={selectedValues ?? value} onSelect={choose} busy={busy} usePath={directory ? useDirectory : undefined} noun={noun} />
+          <ProjectChoices choices={choices} selected={selectedValues ?? value} onSelect={choose} busy={busy} usePath={directory ? useDirectory : undefined} noun={noun} searchLabel={searchLabel} listLabel={listLabel} />
           {(directory || computer) && <div className="picker-foot">
             {computer ? (
               <p className="picker-none">The projects {computer} has. Add one there to start in it.</p>

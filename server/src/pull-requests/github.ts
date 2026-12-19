@@ -122,6 +122,8 @@ export function mapGhItem(p: Record<string, unknown>): PullRequest {
     ...(named ? { failedChecks: failedChecksOf(p.statusCheckRollup) } : {}),
     ...(asked ? { changesRequested: asked } : {}),
     ...(text(p.headRefOid) ? { headSha: text(p.headRefOid) } : {}),
+    // gh returns the head commit's statusCheckRollup together with headRefOid.
+    ...(checks !== 'none' && text(p.headRefOid) ? { checksSha: text(p.headRefOid) } : {}),
     ...(typeof p.url === 'string' && /^https:\/\//.test(p.url) ? { checksUrl: `${p.url}/checks` } : {}),
     ...(text(p.body) !== undefined ? { body: text(p.body) } : {}),
     ...(login !== undefined ? { author: login } : {}),

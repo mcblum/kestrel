@@ -34,6 +34,8 @@ export const SIM_ACTIONS = ['sim_boot', 'sim_launch', 'sim_tap', 'sim_swipe', 's
 /** A read-only session may only look: list the devices and take screenshots. */
 export const SIM_WRITES = [...SIM_ACTIONS, kestrelToolName('sim_appearance')];
 const READ_ONLY_REFUSED = [...BROWSER_WRITES, ...SIM_WRITES];
+/** Plain tool names for the HTTP registry and the Claude startup check. */
+export const READ_ONLY_OMITTED: readonly string[] = READ_ONLY_REFUSED.map((name) => name.replace(/^mcp__kestrel__/, ''));
 const ASKS = [...BROWSER_ACTIONS, ...SIM_ACTIONS];
 
 export function isConnectorTool(name: string): boolean {
@@ -87,7 +89,8 @@ export function baseOptions(opts: StartOptions, env: Record<string, string | und
       // Kestrel's own tools are how a read-only session changes anything: it hands off or delegates.
       // It may open and look at pages, but not click or type on them; it may list simulators and
       // take their pictures, nothing more.
-      allowedTools: ['Read', 'Grep', 'Glob', ...TASK_LIST_TOOLS, ...ALL_KESTREL_TOOLS.filter((t) => !READ_ONLY_REFUSED.includes(t))],
+      // ToolSearch reads schemas. A subsequent call still has to pass this policy and the host's checks.
+      allowedTools: ['Read', 'Grep', 'Glob', 'ToolSearch', ...TASK_LIST_TOOLS, ...ALL_KESTREL_TOOLS.filter((t) => !READ_ONLY_REFUSED.includes(t))],
       disallowedTools: [...WRITE_TOOLS, ...READ_ONLY_REFUSED],
       additionalDirectories: opts.readableDirectories ?? [],
     };

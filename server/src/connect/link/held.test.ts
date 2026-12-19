@@ -27,6 +27,8 @@ import { REVIEWS_OFF_REASON } from '../../shared/review-settings.ts';
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket } from '../../shared/tickets.ts';
 import type { PullRequestsAnswer, ReviewsAnswer, TicketsAnswer } from '../../shared/connect-lists.ts';
 import { DEFAULT_ATTENTION_PREFS } from '../../shared/request-attention.ts';
+import { asHeadRecord } from '../../shared/machines.ts';
+import { mirroredCards, openCardsOf } from '../../shared/open-cards.ts';
 import { CHUNK_MESSAGES, DEFAULT_HELD_PREFS, HeldConversations, heldSource, NO_PROJECT, type HeldPrefs, type HeldSource } from './held.ts';
 
 const MAC = 'mac-1';
@@ -452,6 +454,65 @@ describe('what is sent, and when', () => {
     expect(head('top')).not.toHaveProperty('archivedWithContainer');
     expect(head('under-secret')).toMatchObject({ archived: true });
     expect(head('under-secret')).not.toHaveProperty('archivedWith');
+  });
+
+  it('saves a dirty conversation on shutdown even before the next upload', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const source = stubSource({ sessions: [{ id: 'child', project: 'p1', messages: msgs(1) }] });
+    const queue = memoryQueueStore();
+    const held = uploader(service, keys, source.source, { queue });
+    await held.run();
+    expect(queue.current().dirty).toEqual([]);
+    source.live('child');
+    await held.close();
+    expect(queue.current().dirty).toEqual(['child']);
+    await uploader(service, keys, source.source, { queue }).run();
+    expect(queue.current().dirty).toEqual([]);
+  });
+
+  it('shows delegated review decisions and other open cards on another desktop until settled', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const reviewer = { id: 'reviewer', project: 'p1', messages: msgs(1) };
+    const review = { reviewerId: reviewer.id, reviewer: 'Reviewer', rounds: 2 };
+    const end = { ...review, card: 'round', state: 'open' as const };
+    const finding = { id: 'f1', brief: 'Fix this', priority: 'high' as const, blocking: true, refs: [] };
+    const design = { id: 'approval', sessionId: 'child', kind: 'design', state: 'open' as const, title: 'Sign off', buttons: [], payload: {}, createdAt: 1 };
+    const base = { author: 'agent' as const, time: '', text: '' };
+    const messages: ChatMessage[] = [
+      { ...base, id: 'round', roundFindings: { ...review, round: 2, final: true, verdict: 'findings', summary: 'Read this', findings: [finding] } },
+      { ...base, id: 'end', reviewEnd: end },
+      { ...base, id: 'design', suggestion: design },
+      { ...base, id: 'next', next: { recap: 'Ready', replies: ['Go'] } },
+      { ...base, id: 'list', todos: [{ text: 'Test', status: 'pending' }] },
+    ];
+    const privateJob = { ...design, kind: 'job-action', id: 'private', payload: { privateJob: true } };
+    const child = {
+      id: 'child', project: 'p1',
+      messages: [...messages, { ...base, id: 'job', suggestion: privateJob }],
+      extra: { state: 'attention', note: 'Needs you · Review findings', pendingInputIds: ['permission'] },
+    };
+    const source = stubSource({ sessions: [child, reviewer] });
+    const held = uploader(service, keys, source.source);
+    const receiver = new Workspace(memoryPersistence());
+    const sync = async () => {
+      await held.run();
+      const record = asHeadRecord(opened(service, keys, 'head|child'))!;
+      await receiver.account.apply({ heads: [record], gone: [], members: [MAC], whole: true, mark: null });
+      return (await receiver.view()).sessions.find(s => s.id === 'child')!;
+    };
+    const remote = await sync();
+    expect(remote.openCards).toEqual(openCardsOf(messages));
+    expect(remote.pendingInputIds).toEqual(['permission']);
+    expect(mirroredCards('lead', [remote], new Set(['child'])).map(c => c.id)).toEqual(['approval', 'next', 'list']);
+    expect(opened(service, keys, `index|${MAC}`).sessions[0]).not.toHaveProperty('openCards');
+    expect(opened(service, keys, `index|${MAC}`).sessions[0]).not.toHaveProperty('pendingInputIds');
+    const settled = [messages[0]!, { ...base, id: 'end', reviewEnd: { ...end, state: 'closed' as const } }];
+    source.set([{ ...child, messages: settled, extra: {} }, reviewer]);
+    const closed = await sync();
+    expect(closed.openCards).toBeUndefined();
+    expect(closed.pendingInputIds).toBeUndefined();
   });
 
   it('says in each head how the session was started and its workstream, naming only sessions whose heads are published (issue 83)', async () => {

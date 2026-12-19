@@ -287,6 +287,8 @@ export function reviewComment(review: Review): string {
 export const sameAgentNote = (reviewer: string, agentLabel: string): string => `${reviewer} runs on ${agentLabel}, the same agent as this session. For a second opinion from another provider, point Review at another preset in Settings → Models & roles → Who does what.`;
 
 /** The card offered when an agent opened a pull request itself: the form's choices, less the one that is too late. */
+/** The review offer's suggestion kind (suggestions/review-kind.ts), named here so the window's card can tell it. */
+export const REVIEW_OFFER_KIND = 'review';
 export const REVIEW_CARD = { start: 'Start review', always: 'Always start reviews', skip: 'Not now', never: "Don't ask again" } as const;
 
 /** What an agent is told when it asks for a review of its own session's work: the question is the user's, and it is never asked twice. */

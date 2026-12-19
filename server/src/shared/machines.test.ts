@@ -1,7 +1,7 @@
 // What another machine sends is read through these parsers only (machines.ts), and the line a remote
 // conversation shows when its copy is behind and its machine did not answer.
 import { describe, expect, it } from 'vitest';
-import { asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from './machines.ts';
+import { asOpenCards, asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from './machines.ts';
 
 describe('notAnsweredText', () => {
   const at = new Date(2026, 10, 25, 14, 2).getTime();
@@ -26,6 +26,31 @@ describe('what another machine sends', () => {
     expect(asRemotePatch({ messages: [{ id: 'm1', author: 'agent', time: '', text: 'hi' }], status: 'Thinking…', files: [{ path: 'no-status' }], agentOutput: 'x', removedMessages: ['m0', 3] })).toEqual({ messages: [{ id: 'm1', author: 'agent', time: '', text: 'hi' }], status: 'Thinking…', files: [], removedMessages: ['m0'] });
     expect(asRemotePatch({ files: [] })).toEqual({ files: [] });
     expect(asRemotePatch({ agentOutput: 'x' })).toBeNull();
+  });
+});
+
+describe('a remote session’s open cards', () => {
+  const head = { id: 'child', title: 'Build', agent: 'codex', state: 'attention', createdAt: 1, updatedAt: 2 };
+  const read = (extra: object) => asHeadRecord({ kind: 'head', machine: { id: 'worker' }, session: { ...head, ...extra } })!.head;
+
+  it('keeps only valid references and never redirects a placed card to its holder', () => {
+    const openCards = {
+      suggestions: [{ id: 'tag', payload: {} }, { id: 'design', about: 'secret' }, { id: 'bad', about: 4 }],
+      reviews: [{ reviewerId: 'r', cardId: 'round', findings: [] }, { reviewerId: 'secret', cardId: 'other' }, { reviewerId: 'r2', endMark: 7 }],
+      next: [], todos: 'tasks',
+    };
+    expect(asOpenCards(openCards, new Set(['r']))).toEqual({
+      suggestions: [{ id: 'tag' }], reviews: [{ reviewerId: 'r', cardId: 'round' }], todos: 'tasks',
+    });
+    expect(read({ pendingInputIds: [false, 'ask', ''] }).pendingInputIds).toEqual(['ask']);
+  });
+
+  it('keeps archived and older heads free of decision references', () => {
+    const archived = read({ archived: true, openCards: { next: 'next' }, pendingInputIds: ['approval'] });
+    for (const row of [read({}), archived]) {
+      expect(row.openCards).toBeUndefined();
+      expect(row.pendingInputIds).toBeUndefined();
+    }
   });
 });
 

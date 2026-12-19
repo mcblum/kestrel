@@ -363,7 +363,12 @@ describe('pictures', () => {
     const ok = await raw('chart.png');
     expect(ok.status).toBe(200);
     expect(ok.headers.get('content-type')).toBe('image/png');
-    expect((await raw('logo.svg')).headers.get('content-type')).toBe('image/svg+xml');
+    const svg = await raw('logo.svg');
+    expect(svg.headers.get('content-type')).toBe('image/svg+xml');
+    // Opened directly it is a download in a sandbox, never a page of Kestrel's origin that runs script.
+    expect(svg.headers.get('content-disposition')).toBe('attachment');
+    expect(svg.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+    expect(svg.headers.get('x-content-type-options')).toBe('nosniff');
     expect((await raw('notes.txt')).status).toBe(400);
     expect((await raw(outsidePng)).status).toBe(404);
     expect((await raw('../x.png')).status).toBe(404);

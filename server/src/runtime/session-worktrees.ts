@@ -57,6 +57,7 @@ export class SessionWorktrees {
     private readonly host: WorktreesHost,
     idleDays: () => Promise<number> = async () => IDLE_DAYS_DEFAULT,
     private readonly safely: (sessionId: string, remove: () => Promise<void>) => Promise<void> = (_id, remove) => remove(),
+    uncommittedApart?: (worktree: string) => Promise<number | null>,
   ) {
     this.lists = new WorktreeLists({
       state: () => host.workspace.state(),
@@ -65,6 +66,7 @@ export class SessionWorktrees {
       checkoutOf: (id) => this.checkoutOf(id),
       discard: (id, safe) => this.discardWorktree(id, false, true, safe),
       idleDays,
+      ...(uncommittedApart ? { uncommittedApart } : {}),
     });
   }
 

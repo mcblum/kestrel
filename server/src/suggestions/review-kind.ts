@@ -7,10 +7,11 @@
 // Autopilot is turned on at once and holds until the review is over; answered any other way, Autopilot is offered on
 // its own card as before. The ticks begin as they were last answered on this card (Matt, 2026-11-30).
 import { offersReview, presetSummary, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '../shared/who-does-what.ts';
-import { REVIEW_CARD } from '../shared/worktree-guests.ts';
+import { REVIEW_CARD, REVIEW_OFFER_KIND } from '../shared/worktree-guests.ts';
 import { isHostKind } from '../shared/host-terms.ts';
 import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '../shared/autopilot.ts';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
+import type { ChatMessage } from '../model.ts';
 
 export interface ReviewKindDeps {
   who(): Promise<WhoDoesWhat>;
@@ -69,7 +70,24 @@ function doesToo(choice: AutopilotChoice, base: string | undefined): string {
   return parts.length ? `, and ${parts.join(' and ')}` : '';
 }
 
-export const REVIEW_KIND = 'review';
+export const REVIEW_KIND = REVIEW_OFFER_KIND;
+
+/**
+ * Why a review offer is not raised again after the user cancelled one (Cancel review, its × or Not now; design/card-cancel/,
+ * 2026-12-18: a cancelled card must not come back for the same work): never again for the same pull request, and, for
+ * work with no request (an agent asking), not until the user has written in the session since. Null when it may be.
+ */
+export function declinedOffer(messages: readonly Pick<ChatMessage, 'author' | 'suggestion'>[], request: { host: string; number: number } | null): string | null {
+  const at = messages.findLastIndex((m) => m.suggestion?.kind === REVIEW_KIND && m.suggestion.state === 'dismissed');
+  if (at < 0) return null;
+  const was = messages[at]!.suggestion!.payload;
+  if (request) {
+    return was.number === request.number && was.host === request.host
+      ? 'The user cancelled the review of this pull request. Do not offer it again; carry on.'
+      : null;
+  }
+  return messages.slice(at + 1).some((m) => m.author === 'you') ? null : 'The user cancelled the last review offer and has not asked for one since. Do not offer it again unless they ask; carry on.';
+}
 const WHERE = 'Settings → Models & roles → Who does what';
 
 export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
@@ -92,8 +110,10 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
       if (!preset) return { type: 'skip', text: 'Nobody the user set to review can review this work. Carry on.' };
       if (deps.reviewed(ctx.sessionId, payload.asked !== true)) return { type: 'skip', text: 'This work has already been reviewed, or is being reviewed. Carry on.' };
       if (ctx.messages.some((m) => m.suggestion?.kind === REVIEW_KIND && m.suggestion.state === 'open')) return { type: 'skip', text: 'The user has already been asked about a review. Carry on.' };
-      const reviewer = `${preset.name} (${presetSummary(preset)})`;
       const request = typeof payload.number === 'number' && isHostKind(payload.host) ? { host: payload.host, number: payload.number } : null;
+      const declined = declinedOffer(ctx.messages, request);
+      if (declined) return { type: 'skip', text: declined };
+      const reviewer = `${preset.name} (${presetSummary(preset)})`;
       // Asked here, Autopilot is one decision with the review; nothing is asked when the review starts by itself.
       const autopilot = request && !alone ? await deps.autopilotOnCard?.(ctx.sessionId) : null;
       const base = autopilot && request ? await deps.requestBase?.(ctx.sessionId, request.number) : undefined;

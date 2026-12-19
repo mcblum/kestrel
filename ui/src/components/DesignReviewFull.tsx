@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { Check, ExternalLink, MessageSquare, Minus, Pencil, Plus, Send } from 'lucide-react';
 import { noteTooLongText, strayCommentsText, commentScope, saveComment, WHOLE_DESIGN, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
+import { CardCancel } from './InteractionCard.tsx';
 import { clampSize, DragDivider } from './DragDivider.tsx';
 import { RoundsFooter, ScreenHistory, ScreenList, type RoundsModel } from './DesignRounds.tsx';
 
@@ -32,6 +33,8 @@ export interface ReviewDecisions {
   approve: () => void;
   talk: () => void;
   sendBack: (comments: readonly DesignComment[]) => void;
+  /** Cancel design review: the review is called off and the card withdrawn. Absent where it cannot be (the preview page). */
+  cancel?: () => void;
 }
 
 export interface DesignReviewSidebarProps {
@@ -278,12 +281,21 @@ export function DecisionButtons({ decisions: d, comments, className }: { decisio
   const tooLong = sendable ? (d.screenNames ? strayCommentsText(comments, d.screenNames) : null) ?? noteTooLongText(comments) : null;
   return (
     <>{tooLong && <p className="dr-too-long" role="alert">{tooLong}</p>}<div className={className}>
+      {d.cancel && <CancelReview cancel={d.cancel} busy={d.busy} />}
       {talkFirst && talk}
       {approving && <button type="button" className={talkFirst && !sendable ? 'primary-button' : 'secondary-button'} disabled={d.busy} onClick={d.approve}><Check />{d.approvalLabel}</button>}
       {!talkFirst && talk}
       {sendable && <button type="button" className="primary-button" disabled={d.busy || tooLong !== null} onClick={() => d.sendBack(comments)}><Send />Send back with comments</button>}
     </div></>
   );
+}
+
+/**
+ * Cancel design review in full screen, where there is no card shell: the same quiet underlined text button as every
+ * card's Cancel (`CardCancel`), at the left of the action row. Docked, the card's shell draws it instead.
+ */
+export function CancelReview({ cancel, busy }: { cancel: () => void; busy: boolean }) {
+  return <CardCancel label="Cancel design review" effect="Withdraws the review and tells the requesting session. A workflow waiting for design approval pauses. Nothing is approved." busy={busy} onClick={cancel} />;
 }
 
 export interface CommentFormProps {

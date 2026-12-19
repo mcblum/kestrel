@@ -26,7 +26,8 @@ import { sniffImage } from '../../attachments/naming.ts';
 import type { ConnectHeld } from '../../shared/connect.ts';
 import { projectOfSession } from '../../shared/project-groups.ts';
 import { awaitsContinuing, sendOrder } from '../../shared/imported-sessions.ts';
-import { HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '../../shared/machines.ts';
+import { openCardsOf, recoverFindingRelays } from '../../shared/open-cards.ts';
+import { asOpenCards, HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '../../shared/machines.ts';
 import { headLinkOf, headWorkstreamOf } from '../../shared/account-workstreams.ts';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
@@ -105,7 +106,8 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
     async messages(sessionId) {
       const overlay = runtime.overlay(sessionId);
       if (overlay) return overlay.messages;
-      return (await workspace.detail(sessionId))?.messages ?? null;
+      const stored = await workspace.detail(sessionId);
+      return stored ? recoverFindingRelays(stored.messages) : null;
     },
     async runProject(runId) {
       const run = await runtime.workflows.runs.get(runId).catch(() => null);
@@ -277,6 +279,7 @@ export class HeldConversations {
       deps.source.onChange(() => this.schedule(this.settleMs())),
       deps.source.onLive((sessionId) => {
         this.dirty.add(sessionId);
+        this.unsaved = true;
         this.schedule(Math.max(this.lastRunAt + this.streamMs() - this.now(), this.settleMs()));
       }),
       // A new measurement changes only the index; the pass sends it when it differs.
@@ -465,7 +468,7 @@ export class HeldConversations {
     const groupsOff = new Set((state.archived.groups ?? []).map((g) => g.id));
     const projectsOff = new Set((state.archived.projects ?? []).map((p) => p.id));
     const inContainer = new Set(archivedNow.filter((s) => (s.groupId != null && groupsOff.has(s.groupId)) || projectsOff.has(s.filing?.projectId ?? s.startedIn ?? '')).map((s) => s.id));
-    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, ...head }) => {
+    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...head }) => {
       const top = withTop.get(head.id);
       // Out of sight with its archived project or group only: said, so a field of the session never draws it back elsewhere.
       const withContainer = inContainer.has(head.id);
@@ -483,6 +486,8 @@ export class HeldConversations {
     const before = this.q.held[session.id];
     // Held before heads carried the model and mode: read once more for them (the chunks are sent only where they differ).
     const settingsKnown = before?.settings !== undefined || !this.deps.source.settings;
+    // Upgrade only conversations that have a card to show, once, using the same filtering as their chunks.
+    if (session.openCards && before?.openCards === undefined) return true;
     return !(before && before.stamp === activity(session) && !this.dirty.has(session.id) && settingsKnown);
   }
 
@@ -627,7 +632,7 @@ export class HeldConversations {
     const dropped = (before?.files ?? []).filter((f) => !files.includes(f));
     for (const id of dropped) await api.deleteRecord(id).catch(() => undefined);
     const settings = this.deps.source.settings ? await this.deps.source.settings(session.id) : undefined;
-    return { project, chunks, files, stamp: activity(session), count: messages.length, ...(settings !== undefined ? { settings } : {}) };
+    return { project, chunks, files, stamp: activity(session), count: messages.length, openCards: openCardsOf(messages) ?? null, ...(settings !== undefined ? { settings } : {}) };
   }
 
   /** Read an attachment published by another desk. Its upload settings govern which records exist. */
@@ -701,7 +706,11 @@ export class HeldConversations {
       const projectId = projectOfSession(s);
       const held = this.q.held[s.id];
       const count = held?.count ?? 0;
-      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held), ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
+      const openCards = asOpenCards(held?.openCards, published);
+      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
+        ...(openCards ? { openCards } : {}),
+        ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),
+        ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
   }
@@ -749,7 +758,7 @@ export class HeldConversations {
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
   private async uploadIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, { sessions, contexts }: HeldEntries, tag: (label: string) => string): Promise<void> {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
-    const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, ...entry }) => entry), deliveries: this.q.deliveries };
+    const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...entry }) => entry), deliveries: this.q.deliveries };
     const h = hash(JSON.stringify(content));
     if (h === this.q.indexHash) return;
     await this.put(api, key, tag(`index|${desk.id}`), { ...content, asOf: this.now() }, null, null);

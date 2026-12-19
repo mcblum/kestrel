@@ -9,7 +9,7 @@ import { rolesText, standingInstruction } from './agents/instruction.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { NOBODY, type WhoDoesWhat } from './shared/who-does-what.ts';
-import { designBriefingText, designerText } from './shared/design-work.ts';
+import { DESIGN_ROUTING, designBriefingText, designerText } from './shared/design-work.ts';
 import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
@@ -31,7 +31,7 @@ describe('what every agent is told', () => {
   it('names each role that has an agent, how to send it work, and the user’s own words', () => {
     const text = rolesText(who, t);
     expect(text).toContain('Use these settings to choose a runner only after deciding that a separate session is warranted.');
-    expect(text).toContain('quick verification directly in the current session');
+    expect(text).toContain('If the user chooses to continue here, do so without asking again.');
     expect(text).toContain('Delegate to Design only when the requested result needs a visual design decision');
     expect(text).toContain('Create a UI or mockup to explain that work only if the user asks for one.');
     expect(text).toContain('- Design (visual work: layout, styling, a component’s look): "Astra", Codex · gpt-6.2-astra · High. Pass `role: "design"`.');
@@ -46,8 +46,9 @@ describe('what every agent is told', () => {
     expect(rolesText(undefined, t)).toBe('');
   });
 
-  it('says once how to brief Design work when Design has an agent, and not otherwise', () => {
-    const count = (text: string) => text.split(designBriefingText()).length - 1;
+  it('keeps the Design trigger only for sessions with a designer and leaves the detailed brief to the tool', () => {
+    const count = (text: string) => text.split(DESIGN_ROUTING).length - 1;
+    expect(rolesText(who, t)).not.toContain(designBriefingText());
     expect(count(rolesText(who, t))).toBe(1);
     expect(count(standingInstruction({ toolName: t, projects: [], workspace: { kind: 'scratch' as const }, who }))).toBe(1);
     expect(count(rolesText({ ...who, roles: { design: null, build: null, review: 'quick' } }, t))).toBe(0);

@@ -3,8 +3,8 @@
 // Everything here is pure: the server reads and writes entries with it, and the page words the same
 // limits with it, so a file Kestrel writes always passes the check Kestrel reads with.
 //
-// The rule the sizes serve: a session is handed one line per entry that applies to its repository,
-// never a body, and at most `INDEX_LINES_MAX` lines however large the knowledge base grows.
+// The rule the sizes serve: surface a few repository-specific titles at startup. Search includes
+// shared entries and summaries. Only reading an entry returns its body.
 
 /** The file at the root of a repository that makes it a knowledge base. */
 export const KNOWLEDGE_MANIFEST = 'kestrel-knowledge.json';
@@ -17,7 +17,8 @@ export const KNOWLEDGE_SUMMARY_MAX = 160;
 /** An entry's body, in characters: about 1,500 tokens. A longer topic is two entries. */
 export const KNOWLEDGE_BODY_MAX = 6000;
 /** Index lines a session's standing instruction may carry. */
-export const INDEX_LINES_MAX = 40;
+export const INDEX_LINES_MAX = 3;
+export const INDEX_CHARS_MAX = 360;
 /** Entries one search returns. */
 export const SEARCH_RESULTS_MAX = 15;
 /** Days after which an entry nobody re-verified is read with a warning. */
@@ -175,7 +176,11 @@ export const appliesTo = (e: Pick<KnowledgeIndexEntry, 'scope'>, keys: readonly 
 function acrossAreas(entries: readonly KnowledgeIndexEntry[], n: number): KnowledgeIndexEntry[] {
   if (entries.length <= n) return [...entries];
   const byArea = new Map<string, KnowledgeIndexEntry[]>();
-  for (const e of entries) byArea.set(e.area, [...(byArea.get(e.area) ?? []), e]);
+  for (const e of entries) {
+    const group = byArea.get(e.area);
+    if (!group) byArea.set(e.area, [e]);
+    else if (group.length < n) group.push(e);
+  }
   const queues = [...byArea.values()];
   const picked = new Set<KnowledgeIndexEntry>();
   for (let round = 0; picked.size < n && queues.some((q) => q.length > round); round++) {
@@ -184,30 +189,16 @@ function acrossAreas(entries: readonly KnowledgeIndexEntry[], n: number): Knowle
   return entries.filter((e) => picked.has(e));
 }
 
-const line = (e: KnowledgeIndexEntry): string => `- ${e.id}: ${e.title}. ${e.summary}`;
-
-/**
- * The index a session is handed: the entries for its own repositories first, then the ones for
- * every repository, at most `max` lines, taken evenly across areas; what does not fit is counted
- * by area, to be found by searching. So the text has a ceiling that does not move as the knowledge base grows.
- */
-export function indexText(index: readonly KnowledgeIndexEntry[], keys: readonly string[], max: number = INDEX_LINES_MAX): string {
+/** Keep identifiers intact so every hint can be passed straight to knowledge_read. */
+export function indexText(index: readonly KnowledgeIndexEntry[], keys: readonly string[]): string {
+  if (!keys.length) return '';
   const mine = index.filter((e) => e.scope !== 'all' && appliesTo(e, keys));
-  const shared = index.filter((e) => e.scope === 'all');
-  const listedMine = acrossAreas(mine, max);
-  const listed = [...listedMine, ...acrossAreas(shared, max - listedMine.length)];
-  const shown = new Set(listed);
-  const left = [...mine, ...shared].filter((e) => !shown.has(e));
-  const elsewhere = index.length - mine.length - shared.length;
-  const out = listed.map(line);
-  if (left.length > 0) {
-    const counts = new Map<string, number>();
-    for (const e of left) counts.set(e.area, (counts.get(e.area) ?? 0) + 1);
-    const areas = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([area, n]) => `${area} (${n})`);
-    out.push(`- ${left.length} more that apply here are not listed, by area: ${areas.join(', ')}.`);
+  let text = '';
+  for (const entry of acrossAreas(mine, INDEX_LINES_MAX)) {
+    const next = `${text}${text ? '\n' : ''}- ${entry.id}: ${entry.title}`;
+    if (next.length <= INDEX_CHARS_MAX) text = next;
   }
-  if (elsewhere > 0) out.push(`- ${elsewhere} more are about other repositories.`);
-  return out.join('\n');
+  return text;
 }
 
 const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);

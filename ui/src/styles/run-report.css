@@ -36,20 +36,11 @@ a.report-link, .report-since > a, .report-back a, .report-out a, .floor a.report
 .report-back { margin-bottom: 4px; font-size: 13px; }
 .report-back a { display: inline-flex; align-items: center; gap: 4px; }
 .report-result { display: inline-flex; align-items: center; gap: 7px; }
-.run-quiet-row > td { padding: 4px 0 !important; }
-.run-quiet-group {
   display: flex; align-items: center; gap: 7px; width: 100%;
   padding: 11px 12px; border: 0; border-radius: 6px; background: var(--s-soft); color: var(--s-ink);
   font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
-.run-quiet-group:hover { background: var(--s-line); }
-.run-quiet-group time { margin-left: auto; color: var(--s-muted); }
-.run-quiet-group[aria-expanded='true'] svg { transform: rotate(90deg); }
 .job-recent-runs td small { display: block; margin-top: 3px; font-size: 12px; color: var(--s-muted); }
-.job-recent-runs a.job-run-title { color: var(--s-ink); text-decoration: none; cursor: pointer; }
-.job-recent-runs a.job-run-title:hover { text-decoration: underline; }
-.job-recent-runs a.job-run-title b { font-weight: 500; }
-.job-recent-runs .run-quiet-check > td:first-child { padding-left: 34px; }
 .archived-chat { border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); }
 .archived-chat-body { max-height: calc(100vh - 260px); min-height: 240px; overflow: auto; padding: 12px 18px; }
 .archived-chat .interaction-card-actions, .archived-chat .card-stoplights, .archived-chat .message-actions { display: none; }

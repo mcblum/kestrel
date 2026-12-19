@@ -6,7 +6,7 @@ import { parseViewPath, PROJECT_TABS, viewPath } from '@kestrel/server/routes';
 const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
 
 test('project agent pages keep their project tab, selected agent and add role in history', () => {
-  assert.deepEqual(PROJECT_TABS.slice(-3), ['files', 'agents', 'settings']);
+  assert.deepEqual(PROJECT_TABS.slice(-4), ['files', 'artifacts', 'agents', 'settings']);
   for (const path of ['#/project/wren/agents', '#/project/wren/agents/abc', '#/project/wren/agents/new/design', '#/project/wren/agents/describe', '#/project/wren/agents/choose']) {
     const view = parseViewPath(path);
     assert.equal(view.kind, 'project');

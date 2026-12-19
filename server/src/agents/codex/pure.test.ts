@@ -2,6 +2,7 @@
 // input for a message, the model list and the wire parser.
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { standingInstruction } from '../instruction.ts';
 import { codexInstruction, codexServerConfig, threadConfig } from './config.ts';
 import { codexInput, FILES_ONLY_TEXT } from './input.ts';
 import { FALLBACK_MODELS, toOptions } from './models.ts';
@@ -62,8 +63,19 @@ describe('thread config', () => {
     expect(codexServerConfig({})).toBeNull();
   });
 
-  it("rewords Claude's ToolSearch step for Codex", () => {
-    expect(codexInstruction('Before a tool, load it with ToolSearch first.')).toBe('Before a tool, look it up with your tool search first.');
+  it('directs Codex to native tool search for any deferred schema and preserves user wording', () => {
+    const instruction = standingInstruction({
+      toolName: (n) => `mcp__kestrel__${n}`,
+      workspace: { kind: 'folder' },
+      projects: [],
+      project: { name: 'Shop', instructions: 'Before a tool, load it with ToolSearch first.', files: null },
+    });
+    const text = codexInstruction(instruction);
+    expect(text).toContain('Use your native tool search');
+    expect(text).toContain('mcp__kestrel__spawn');
+    expect(text).not.toContain('ready to call');
+    expect(text).toContain('Before a tool, load it with ToolSearch first.');
+    expect(text.split('ToolSearch')).toHaveLength(2);
   });
 });
 

@@ -20,7 +20,7 @@ const HELP = (
       <code>{KNOWLEDGE_MANIFEST}</code> at its root, and reads it from the default branch of its remote, so only what has been merged reaches an agent.
     </p>
     <p className="settings-help">
-      Every session is given one line per entry that applies to the repository it works in, at most {INDEX_LINES_MAX} lines however large the knowledge base grows, and reads an entry only when it needs it. When a session learns something that is written down
+      Each session starts with up to {INDEX_LINES_MAX} titles specific to its repositories. It can search the whole knowledge base and read entries as needed. When a session learns something that is written down
       nowhere, it may propose it: you are shown the exact text on a card that never holds the work up, and on your yes Kestrel opens the pull request and, unless you switch it off below, merges it once the host says it is ready. A session proposes at most {PROPOSALS_PER_SESSION} entries.
     </p>
   </>

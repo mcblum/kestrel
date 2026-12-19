@@ -22,6 +22,13 @@ export const SEEN_LIST = 'seen';
 export const seenLabel = (machineId: string): string => `seen|${machineId}`;
 const WORKFLOW_MARK = 'pr-workflow:';
 export const workflowSeenKey = (ref: string): string => WORKFLOW_MARK + ref;
+const WORKFLOW_CLOSED_MARK = 'pr-workflow-closed:';
+/**
+ * A finished pull request workflow's card dismissed (its Dismiss or red ×): `at` is 1 while it is put away and 0 once it
+ * is shown again (its Undo), and like a session's mark the later one wins, so the card stays put away on every computer
+ * and window of the account (design doc, "One Cancel, in the same place, on every card").
+ */
+export const workflowClosedKey = (ref: string): string => WORKFLOW_CLOSED_MARK + ref;
 const SCOPE_MARK = 'scope:';
 /**
  * A Scope of Work looked at (its column open): `at` is the plan's `changedAt` then (shared/scope-of-work.ts), so a later
@@ -34,9 +41,10 @@ const isRevisionMark = (id: string): boolean => id.startsWith(WORKFLOW_MARK) || 
 /** Workflow marks share the owning session's account visibility and lifetime. */
 export function seenOwner(id: string): string {
   if (id.startsWith(SCOPE_MARK)) return id.slice(SCOPE_MARK.length);
-  if (!id.startsWith(WORKFLOW_MARK)) return id;
+  const prefix = id.startsWith(WORKFLOW_CLOSED_MARK) ? WORKFLOW_CLOSED_MARK : id.startsWith(WORKFLOW_MARK) ? WORKFLOW_MARK : null;
+  if (!prefix) return id;
   try {
-    const pair: unknown = JSON.parse(id.slice(WORKFLOW_MARK.length));
+    const pair: unknown = JSON.parse(id.slice(prefix.length));
     if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string') return pair[0];
   } catch { /* An invalid workflow key has no session owner. */ }
   return id;

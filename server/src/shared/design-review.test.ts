@@ -2,7 +2,7 @@
 // on what they have not seen), the one check on an answer, the screens it pairs, the spend in words, and what leaves
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
-import { draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from './design-review.ts';
+import { draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from './design-review.ts';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 
@@ -344,5 +344,18 @@ describe('which draft a new design card keeps', () => {
       expect(nextDraftId([c], 'home', 'd', 'new')).toBe('home.d.new');
     }
     expect(nextDraftId([card('dismissed'), card('answered', { answer: 'return', createdAt: 2 })], 'home', 'd', 'new')).toBe('home.d.new');
+  });
+});
+
+describe('isNewPass', () => {
+  const shot: DesignShot = { name: 'a.png', sessionId: 's', kind: 'raw', ref: '/a.png' };
+  it('every turn is a pass until the design is signed off', () => {
+    expect(isNewPass({ shots: [], live: null }, false)).toBe(true);
+  });
+  it('after “Looks right”, only a new screenshot or a drawing in the conversation is a pass, never a preview still open', () => {
+    expect(isNewPass({ shots: [], live: null }, true)).toBe(false);
+    expect(isNewPass({ shots: [], live: { kind: 'browser', url: 'http://localhost:5173' } }, true)).toBe(false);
+    expect(isNewPass({ shots: [shot], live: null }, true)).toBe(true);
+    expect(isNewPass({ shots: [], live: { kind: 'widget', title: 'Checkout' } }, true)).toBe(true);
   });
 });

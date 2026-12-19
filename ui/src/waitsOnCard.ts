@@ -1,8 +1,8 @@
 import type { SessionView } from '@kestrel/server/model';
 
 /**
- * Whether a session waits on one of its cards, and not on a permission or question it raised: those are answered in
- * the Needs you card itself, which quotes them (blockingCards.tsx).
+ * Whether a session can be covered by another blocking card (blockingCards.tsx).
+ * Pending permissions and questions have their own traced cards in ComposerFoot.
  */
 export const waitsOnCard = (session: Pick<SessionView, 'state' | 'pendingInputIds'> | undefined): boolean =>
   session?.state === 'attention' && !session.pendingInputIds?.length;

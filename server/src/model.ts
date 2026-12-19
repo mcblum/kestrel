@@ -600,6 +600,10 @@ export interface ChatMessage {
   todos?: TodoItem[];
   widget?: WidgetCard;
   file?: FileCard;
+  /** An artifact saved in this conversation, showing the newest version saved here (shared/artifacts.ts). Added 2026-12-18. */
+  artifact?: import('./shared/artifacts.ts').ArtifactCard;
+  /** The one line a later save of the same artifact leaves where it happened. */
+  artifactReceipt?: import('./shared/artifacts.ts').ArtifactReceipt;
   next?: NextStep;
   /** A finished review of somebody else's pull request, to be posted (shared/review-reply.ts). */
   review?: ReviewReply;

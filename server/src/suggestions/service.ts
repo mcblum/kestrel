@@ -16,6 +16,7 @@ import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
+import { declinedBefore } from './declined.ts';
 
 /** What the model reads when its suggestion is shown. */
 /** The line of a card whose work was cut off by Kestrel stopping, when its kind has nothing more exact to say. */
@@ -79,15 +80,19 @@ export class Suggestions {
       suggest: (args) => {
         const kind = this.deps.registry.get(args.kind);
         if (!('reason' in kind) && kind.kestrelOnly) return Promise.resolve({ isError: true, text: `Kestrel raises "${kind.kind}" suggestions itself; an agent cannot.` });
-        return this.suggest(sessionId, args);
+        return this.suggest(sessionId, args, true);
       },
     };
   }
 
-  /** The `suggest` tool: shown, applied by a standing rule, not shown (and why), or refused. Never throws. */
-  suggest(sessionId: string, args: Record<string, unknown>): Promise<ToolResult> {
+  /**
+   * The `suggest` tool: shown, applied by a standing rule, not shown (and why), or refused. Never throws. `byAgent`: an
+   * agent's own call, which a card the user cancelled for the same thing holds back (declined.ts); Kestrel's own
+   * proposals keep their kinds' rules.
+   */
+  suggest(sessionId: string, args: Record<string, unknown>, byAgent = false): Promise<ToolResult> {
     return this.homeFor(args.kind, sessionId)
-      .then((home) => this.serial(home, () => this.propose(home, sessionId, args)))
+      .then((home) => this.serial(home, () => this.propose(home, sessionId, args, byAgent)))
       .catch((error) => ({ isError: true, text: `Kestrel could not take the suggestion: ${message(error)}` }));
   }
 
@@ -268,14 +273,14 @@ export class Suggestions {
 
   /** A new open card in `home`'s conversation; one about another session names it first. */
   private async newSuggestion(home: string, ctx: KindContext, kind: SuggestionKind, draft: Draft): Promise<Suggestion> {
-    const suggestion: Suggestion = { id: this.newId(), sessionId: home, kind: kind.kind, ...draft, state: 'open', createdAt: this.now() };
+    const suggestion: Suggestion = { id: this.newId(), sessionId: home, kind: kind.kind, ...draft, dismiss: kind.dismiss, state: 'open', createdAt: this.now() };
     if (ctx.sessionId === home) return suggestion;
     const title = (await ctx.workspace.state()).sessions.find((s) => s.id === ctx.sessionId)?.title ?? 'another session';
     const about = `For “${title}”, a session this one started.`;
     return { ...suggestion, about: ctx.sessionId, reason: draft.reason ? `${about} ${draft.reason}` : about };
   }
 
-  private async propose(home: string, sessionId: string, args: Record<string, unknown>): Promise<ToolResult> {
+  private async propose(home: string, sessionId: string, args: Record<string, unknown>, byAgent: boolean): Promise<ToolResult> {
     const kind = this.deps.registry.get(args.kind);
     if ('reason' in kind) return { isError: true, text: kind.reason };
     const ctx = await this.context(home, sessionId);
@@ -284,6 +289,9 @@ export class Suggestions {
     const proposal = await kind.propose(ctx, payload);
     if (proposal.type === 'refuse') return { isError: true, text: proposal.reason };
     if (proposal.type === 'skip') return { text: proposal.text };
+    // Cancelled before, for the same thing, and the user has not written since: it stays cancelled (declined.ts).
+    const declined = byAgent && !proposal.apply && !proposal.replace ? declinedBefore(ctx.messages, kind.kind, proposal.draft) : null;
+    if (declined !== null) return { text: declined };
     if (proposal.replace) {
       const previous = ctx.messages.find((m) => m.suggestion?.id === proposal.replace)?.suggestion;
       if (!previous || previous.state !== 'open' || this.pressed.has(previous.id)) {

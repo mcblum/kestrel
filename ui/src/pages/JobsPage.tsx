@@ -1,6 +1,6 @@
 import { Listing } from '../components/Listing.tsx';
 import { useState } from 'react';
-import { ChevronDown, CircleAlert, Clock, Monitor, Plus, Settings } from 'lucide-react';
+import { CalendarDays, ChevronDown, CircleAlert, Clock, Monitor, Plus, Settings } from 'lucide-react';
 import type { JobsView } from '@kestrel/server/jobs';
 import { quietOutcome, isScheduledResult } from '@kestrel/server/account-jobs';
 import { askDialog } from '../components/askDialog.ts';
@@ -16,8 +16,9 @@ import { JobEditor } from './JobEditor.tsx';
 import { JobPreflightResults } from './JobPreflightResults.tsx';
 import { changeJobs, preflightJob, type PreflightResults } from './jobActions.ts';
 import { PageHeader } from './PageHeader.tsx';
+import { PageSection } from '../components/PageSection.tsx';
 import { JobTryButton, useJobTrial } from './JobTrial.tsx';
-import { JobLastRun, JobRecentRuns, JobRunPage, RunStatus } from './JobRecentRuns.tsx';
+import { JobRecentRuns, JobRunPage, RunStatus } from './JobRecentRuns.tsx';
 import '../styles/jobs.css';
 
 type Job = JobsView[number];
@@ -119,7 +120,7 @@ function JobDetail({ job }: { job: Job }) {
     setPending(false);
   }}>Run pre-flight</button>;
   return <>
-    <PageHeader title={job.def.name} line={job.projectName} actions={<>
+    <PageHeader title={job.def.name} line={`${job.projectName} · All times in ${job.zone}`} actions={<>
         <button className="secondary-button small" disabled={pending} onClick={async () => {
           setPending(true);
           await changeJobs([job.id], job.paused ? 'resume' : 'pause');
@@ -131,27 +132,27 @@ function JobDetail({ job }: { job: Job }) {
     <dl className="job-facts">
       <div>
         <dt><Clock aria-hidden /> Next run</dt>
-        <dd>
-          <strong>{nextRun(job)}</strong>
-          <small>{job.paused ? `${job.scheduleText} once enabled` : job.scheduleText} · {job.zone}</small>
-        </dd>
+        <dd><strong>{nextRun(job)}</strong></dd>
+      </div>
+      <div>
+        <dt><CalendarDays aria-hidden /> Schedule</dt>
+        <dd><strong>{job.scheduleText}</strong>{job.paused && <small>Once enabled</small>}</dd>
       </div>
       <div>
         <dt><Monitor aria-hidden /> Runs on</dt>
         <dd>
-          {job.effectiveComputers.length === 0 ? <strong>No computers in this account.</strong>
-            : <ol className="job-computers">{job.effectiveComputers.map((id, index) =>
-              <li key={id}><strong>{name(id)}</strong>{job.effectiveComputers.length > 1 && <small>{index === 0 ? 'First choice' : 'Fallback'}</small>}</li>)}</ol>}
+          <strong>{job.effectiveComputers.length === 0 ? 'No computers in this account.' : job.effectiveComputers.map(name).join(' → ')}</strong>
           {running.length > 0 && <small>Running now on {running.join(', ')}</small>}
         </dd>
       </div>
     </dl>
     {job.staysHere && computers.length > 1 && <p className="settings-help">This job stays on and runs only on this computer.</p>}
+    {/* What went wrong, said once: the rows below carry only the outcome, so the explanation (and a takeover's holders) stays here. */}
     {job.failure && <div className="job-alert"><CircleAlert aria-hidden /><p>{job.failure}</p></div>}
-    <JobLastRun job={job} runs={runs} name={name} />
     <JobRecentRuns job={job} runs={runs} name={name} />
-    <h2>Pre-flight</h2>
-    <JobPreflightResults results={preflight} computers={job.effectiveComputers} name={name} action={check} />
+    <PageSection title="Pre-flight">
+      <JobPreflightResults results={preflight} computers={job.effectiveComputers} name={name} action={check} />
+    </PageSection>
   </>;
 }
 
@@ -165,12 +166,13 @@ export function JobsPage({ view }: { view: Extract<View, { kind: 'jobs' }> }) {
   const fresh = view.id === 'new';
   const job = jobs?.find(row => row.id === view.id);
   const listed = jobs && !view.id;
+  const editing = fresh || (job && view.edit);
   // The list is Code reviews' list: the same page class, so the same row inset, gaps and selection bar.
-  return <div className={`page column inbox-page${listed ? ' review-inbox-page' : ''} jobs-page`}>
+  return <div className={`page column inbox-page${listed ? ' review-inbox-page' : ''}${editing ? ' narrow' : ''} jobs-page`}>
     {!jobs || (view.id && !fresh && !job) ? <>
       <PageHeader title="Scheduled jobs" />
       <div className="empty job-empty" role="status">{jobs ? 'This job no longer exists.' : 'Loading scheduled jobs…'}</div>
-    </> : fresh || (job && view.edit) ? <JobEditor key={view.id} job={job} />
+    </> : editing ? <JobEditor key={view.id} job={job} />
       : job && view.run ? <JobRun key={`${job.id}:${view.run}`} job={job} occurrence={view.run} chat={view.chat} />
       : job ? <JobDetail key={job.id} job={job} />
       : <JobsList jobs={jobs} />}

@@ -19,6 +19,8 @@ export interface Live {
   /** Set only for a live turn consisting entirely of one Autopilot run’s repair work. */
   autopilotTurn?: string;
   reviewTarget?: import('../review-requests/autopilot.ts').ReviewTarget;
+  /** The Kestrel tools left out of its last start on purpose (StartOptions `omitTools`), for the tools endpoint. Live only. */
+  omitTools?: readonly string[];
   messages: ChatMessage[];
   reviewCards: import('../shared/open-cards.ts').ReviewCards;
   files: ChangedFile[];

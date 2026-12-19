@@ -1,6 +1,6 @@
 // The workflows' service as the workflow's page reads it: the view carries each workflow's last 30 days, worked out with
 // the view; two kept versions are compared as a diff; restoring an earlier one saves it as the next version.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { BUILT_IN_ROLES } from '../shared/roles.ts';
@@ -63,5 +63,14 @@ describe('the workflows service for the workflow page', () => {
       .toEqual({ status: 200, body: { id, version: 2 } });
     expect(run.workflow.version).toBe(1);
     expect((await service.workflow(id)).version).toBe(2);
+  });
+
+  it('carries a Stop to the computer that runs the run, and every other control to this computer\'s runner', async () => {
+    const { service, runner } = setup();
+    const stopRun = vi.fn(async (id: string, reason?: string) => ({ id, reason }));
+    expect(await workflowsRoute(['api', 'runs', 'w9', 'stop'], 'POST', async () => ({}), service, runner, stopRun))
+      .toEqual({ status: 200, body: { id: 'w9', reason: 'Stopped by you.' } });
+    await expect(workflowsRoute(['api', 'runs', 'w9', 'pause'], 'POST', async () => ({}), service, runner, stopRun)).rejects.toThrow();
+    expect(stopRun).toHaveBeenCalledTimes(1);
   });
 });

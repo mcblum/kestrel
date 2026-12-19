@@ -91,7 +91,9 @@ export function JoinRequestCard({ request, as: Tag, titleId, minimized, onMinimi
     </button>
   );
   const title = open ? joinRequestTitle(request) : request.name;
-  const content = request.state === 'typing' ? <CodeForm request={request} problem={problem} refuse={refuse} /> : (
+  // As a card its Cancel refuses (`cancel`, the red ×'s action); on the Connections page the section keeps Not me.
+  const page = Tag === 'li';
+  const content = request.state === 'typing' ? <CodeForm request={request} problem={problem} refuse={page ? refuse : null} /> : (
     <div className="connect-join-body">
       <Detail request={request} />
       {problem}
@@ -99,7 +101,7 @@ export function JoinRequestCard({ request, as: Tag, titleId, minimized, onMinimi
   );
   const actions = request.state !== 'typing' && request.state !== 'letting-in' && (
     <div className="connect-join-request-actions interaction-card-actions">
-      {open ? refuse : (
+      {open ? (page ? refuse : null) : (
         <button type="button" className="secondary-button small" onClick={() => void connectActions.dismissRequest(request.id)}>
           {Tag === 'li' ? 'Clear request' : 'Done'}
         </button>
@@ -115,7 +117,7 @@ export function JoinRequestCard({ request, as: Tag, titleId, minimized, onMinimi
     {Tag === 'li' ? <PageSection title={title} titleId={titleId}>{content}{actions}</PageSection> : (
       <InteractionCard compact="wrap" title={title} headingId={titleId} icon={<Icon />} label="Device request"
         minimized={minimized} onMinimize={onMinimize} minimizeLabel="Put aside on this device"
-        exitLabel={open ? 'Refuse device request' : 'Dismiss device request'} busy={request.state === 'letting-in'}
+        {...(open ? { cancel: { label: 'Cancel device request', effect: 'Refuses this device: it does not join the account.' } } : { exitLabel: 'Dismiss device request' })} busy={request.state === 'letting-in'}
         footer={actions} onExit={() => void (open ? connectActions.refuseRequest(request.id) : connectActions.dismissRequest(request.id))}>
         {content}
       </InteractionCard>

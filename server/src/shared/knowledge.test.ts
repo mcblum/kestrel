@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  appliesTo, entryIdOf, entryProblem, indexText, isStale, KNOWLEDGE_BODY_MAX, likelySecret, parseEntry, parseManifest,
+  appliesTo, entryIdOf, entryProblem, indexText, INDEX_CHARS_MAX, isStale, KNOWLEDGE_BODY_MAX, likelySecret, parseEntry, parseManifest,
   proposalBranch, renderEntry, repositoryKey, sameTopic, searchIndex, slugFor, type KnowledgeIndexEntry,
 } from './knowledge.ts';
 
@@ -88,31 +88,23 @@ describe('an entry file', () => {
 
 describe('the index a session is handed', () => {
   const api = ['github.com/acme/api'];
-  it("lists the session's own repository first, then what applies everywhere, and counts the rest", () => {
+  it('shows only repo-specific titles, leaving shared entries searchable', () => {
     const index = [entry('general/oncall'), entry('api/auth', { scope: api }), entry('web/build', { scope: ['github.com/acme/web'] })];
-    expect(indexText(index, api)).toBe([
-      '- api/auth: Title of api/auth. Summary of api/auth',
-      '- general/oncall: Title of general/oncall. Summary of general/oncall',
-      '- 1 more are about other repositories.',
-    ].join('\n'));
-  });
-  it('never grows past its cap: what does not fit is counted by area', () => {
-    const index = [
-      ...Array.from({ length: 300 }, (_, i) => entry(`platform/e${i}`)),
-      ...Array.from({ length: 200 }, (_, i) => entry(`data/e${i}`)),
-    ];
-    const text = indexText(index, api, 40);
-    expect(text.split('\n')).toHaveLength(41);
-    expect(text.split('\n').at(-1)).toBe('- 460 more that apply here are not listed, by area: platform (280), data (180).');
-  });
-  it('shows every area when not everything fits, not only the ones that sort first', () => {
-    const index = ['alpha', 'beta', 'gamma'].flatMap((area) => Array.from({ length: 10 }, (_, i) => entry(`${area}/e${i}`)));
-    const lines = indexText(index, api, 6).split('\n');
-    expect(lines.slice(0, 6).map((l) => l.split(':')[0])).toEqual(['- alpha/e0', '- alpha/e1', '- beta/e0', '- beta/e1', '- gamma/e0', '- gamma/e1']);
-    expect(lines[6]).toBe('- 24 more that apply here are not listed, by area: alpha (8), beta (8), gamma (8).');
-  });
-  it('is empty for an empty knowledge base', () => {
+    expect(indexText(index, api)).toBe('- api/auth: Title of api/auth');
+    expect(indexText(index, [])).toBe('');
+    expect(indexText(index, ['github.com/acme/mobile'])).toBe('');
     expect(indexText([], api)).toBe('');
+    expect(searchIndex(index, 'oncall', api)).toEqual([index[0]]);
+  });
+  it('caps startup at three hints spread across areas', () => {
+    const index = ['alpha', 'beta', 'gamma'].flatMap((area) => Array.from({ length: 10 }, (_, i) => entry(`${area}/e${i}`, { scope: api })));
+    expect(indexText(index, api).split('\n').map((l) => l.split(':')[0])).toEqual(['- alpha/e0', '- beta/e0', '- gamma/e0']);
+  });
+  it('omits whole lines beyond the character budget without clipping an id or title', () => {
+    const index = ['a', 'b', 'c'].map((area) => entry(`${area}/${'x'.repeat(60)}`, { scope: api, title: 't'.repeat(80) }));
+    const text = indexText(index, api);
+    expect(text.length).toBeLessThanOrEqual(INDEX_CHARS_MAX);
+    expect(text).toBe(index.slice(0, 2).map(e => `- ${e.id}: ${e.title}`).join('\n'));
   });
   it('applies an entry by its scope', () => {
     expect(appliesTo(entry('a/b'), [])).toBe(true);

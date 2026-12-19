@@ -89,6 +89,20 @@ export interface WorkflowProposal {
   why: string;
 }
 
+/**
+ * The scripts a definition will run (kestrel-artifacts.md, section 8): saving it holds them, so its card names them.
+ * '' when it names none or cannot be read.
+ */
+export function scriptsLine(text: string): string {
+  try {
+    const stages = (JSON.parse(text) as { stages?: Record<string, { artifacts?: unknown }> }).stages ?? {};
+    const names = [...new Set(Object.values(stages).flatMap((s) => (Array.isArray(s.artifacts) ? s.artifacts.filter((n): n is string => typeof n === 'string') : [])))];
+    return names.length ? `It runs ${names.length === 1 ? 'the script' : 'the scripts'} ${names.join(', ')}, which no run can change.` : '';
+  } catch {
+    return '';
+  }
+}
+
 const BUTTON_SAVE = 'save';
 const BUTTON_NOT_NOW = 'deny';
 
@@ -103,7 +117,7 @@ export function workflowProposalKind(deps: { save(id: string | null, raw: unknow
         type: 'show',
         draft: {
           title: p.workflowId ? `Change the workflow ${p.name}?` : `Make the workflow ${p.name}?`,
-          reason: [p.workflowId ? `Version ${p.version}, from version ${p.base}.` : 'Version 1.', p.why].filter(Boolean).join(' '),
+          reason: [p.workflowId ? `Version ${p.version}, from version ${p.base}.` : 'Version 1.', scriptsLine(p.text), p.why].filter(Boolean).join(' '),
           detail: p.text,
           payload: { proposal: p, ...(typeof payload.diff === 'string' && payload.diff ? { diff: payload.diff } : {}) },
           buttons: [{ id: BUTTON_NOT_NOW, label: 'Not now' }, { id: BUTTON_SAVE, label: `Save as version ${p.version}`, primary: true }],

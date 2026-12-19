@@ -157,4 +157,11 @@ describe('which findings one action names (findingTargetsProblem; Matt, 2026-11-
     expect(findingTargetsProblem('fix', undefined, Array.from({ length: FINDING_IDS_MAX + 1 }, (_, i) => `f${i}`))).toBe(`findingIds must name 1 to ${FINDING_IDS_MAX} findings.`);
     expect(findingTargetsProblem('fix', undefined, 'f1')).toBe(`findingIds must name 1 to ${FINDING_IDS_MAX} findings.`);
   });
+
+  it('close names the card only: no finding, no answers or comments (Cancel review on optional findings)', () => {
+    expect(findingTargetsProblem('close', undefined, undefined)).toBeNull();
+    expect(findingTargetsProblem('close', 'f1', undefined)).toBe('Close names the card only, with cardId.');
+    expect(findingTargetsProblem('close', undefined, ['f1'])).toBe('Close names the card only, with cardId.');
+    expect(findingTargetsProblem('close', undefined, undefined, { f1: 'x' })).toBe('Close names the card only, with cardId.');
+  });
 });

@@ -2,6 +2,8 @@
 // request box, Runs, Workflows, and the dispatcher to the rest. The Nest is drawn by the same pages, as built in: no
 // foreman, inputs or changes of the user's.
 import { useEffect, useMemo, type ReactNode } from 'react';
+import { ArtifactsLibrary } from '../artifacts/ArtifactsLibrary.tsx';
+import { addFileOpener } from '../artifacts/ArtifactsPage.tsx';
 import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Plus, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/server/factories';
 import { NEST_NAME } from '@kestrel/server/factory-ids';
@@ -22,7 +24,9 @@ import { FactoryTeams } from './FactoryTeams.tsx';
 import { FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
 import { FactoryCardTemplates } from './FactoryCardTemplates.tsx';
-import { AddInputPage, ChangeFactory, DraftLink } from './ChangeFactory.tsx';
+import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
+import { InputPage } from './InputPage.tsx';
+import { KIND_NAME } from './inputWords.ts';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
 import { isRunningNow } from '@kestrel/server/workflow-run';
 import { RunningRow } from './FactoryHome.tsx';
@@ -136,7 +140,7 @@ function FactoryRuns({ f }: { f: FactorySummary }) {
 }
 
 const TITLES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
-  arrivals: 'Arrivals', runs: 'Runs', teams: 'Projects & agents', workflows: 'Workflows', context: 'Context & inputs',
+  arrivals: 'Arrivals', runs: 'Runs', teams: 'Projects & agents', workflows: 'Workflows', artifacts: 'Artifacts', context: 'Context & inputs',
   address: 'Add input', start: 'Start a workflow', move: 'Move run',
 };
 const LINES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
@@ -161,26 +165,30 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
   }, [section, view.item, remember]);
   if (!f) return <Floor factory={null} crumb="Factory" title="No such factory"><p className="note">This factory is not in the account, or it was deleted.</p></Floor>;
   const arrival = section === 'arrival' ? arrivals.find((a) => a.id === view.item) : undefined;
-  const title = section === 'arrival' ? arrival?.firstLine ?? 'Arrival' : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
-  const line = section ? LINES[section] ?? null : f.purpose;
+  const editing = section === 'address' && view.item ? f.inputs.find((i) => i.id === view.item) ?? null : null;
+  const title = section === 'address' && view.item ? 'Edit input' : section === 'arrival' ? arrival?.firstLine ?? 'Arrival' : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
+  const line = editing ? `${KIND_NAME[editing.kind]} · ${editing.on ? 'On' : 'Off'}` : section ? LINES[section] ?? null : f.purpose;
   const actions: ReactNode = !section
     ? f.builtIn ? <span className="num">Built in</span> : <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'change' }}>Change factory<ArrowUpRight aria-hidden /></To>
     : section === 'context' && !f.builtIn ? <To className="primary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}><Plus aria-hidden />Add input</To>
-    : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} /> : undefined;
+    : section === 'address' ? <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'context' }}>Back to inputs</To>
+    : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} />
+    : section === 'artifacts' && !f.builtIn ? <button type="button" className="primary-button small" {...addFileOpener({ kind: 'factory', id: f.id })}><Plus aria-hidden />Add file</button> : undefined;
   const views = section === 'change' && !f.builtIn && view.item !== 'describe' && <nav className="local-tabs" aria-label="Factory configuration">
     {(Object.keys(CHANGE_SECTIONS) as ChangeSection[]).map(item =>
       <PageHeaderTab key={item} label={CHANGE_SECTIONS[item]} selected={changing === item} aria-pressed={changing === item}
         {...localOpener({ kind: 'factories', factory: f.id, section: 'change', item })} />)}
   </nav>;
-  return <Floor views={views} factory={f} section={section} crumb={section ? title : undefined} title={title} line={line} actions={actions}>
+  return <Floor views={views} factory={f} section={section} parent={section === 'address' ? { label: 'Context & inputs', view: { kind: 'factories', factory: f.id, section: 'context' } } : undefined} crumb={section ? title : undefined} title={title} line={line} actions={actions}>
     {!section ? <FactoryOverview f={f} />
       : section === 'arrivals' ? <ArrivalsList f={f} />
       : section === 'arrival' ? <ArrivalPage f={f} id={view.item ?? ''} />
       : section === 'runs' ? <FactoryRuns f={f} />
       : section === 'teams' ? <FactoryTeams f={f} project={view.item ?? null} />
       : section === 'workflows' ? <><FactoryWorkflows f={f} /><FactoryCardTemplates f={f} /></>
+      : section === 'artifacts' ? <ArtifactsLibrary list="all" owner={{ kind: 'factory', id: f.id }} />
       : section === 'context' ? <FactoryContext f={f} />
-      : section === 'address' ? <><AddInputPage key={f.id} f={f} /><SaveBar sticky /></>
+      : section === 'address' ? <><InputPage key={`${f.id}:${view.item ?? ''}`} f={f} id={view.item ?? null} /><SaveBar sticky watch={view.item ?? ''} /></>
       : section === 'change' ? <ChangeFactory f={f} section={view.item === 'describe' ? 'describe' : changing} />
       : <RouteForm f={f} mode={section === 'move' ? 'move' : 'start'} runId={section === 'move' ? view.item ?? null : null} workflowId={section === 'start' ? view.item : undefined} />}
   </Floor>;

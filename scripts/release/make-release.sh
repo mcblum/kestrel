@@ -87,7 +87,11 @@ cp "$BUILDER_OUT/$ZIP" "$BUILDER_OUT/$ZIP.blockmap" "$BUILDER_OUT/$DMG" "$OUT/"
 # Kestrel.dmg is the permanent download link's file: a beta never has one.
 [ "$CHANNEL" = beta ] || cp "$OUT/$DMG" "$OUT/Kestrel.dmg"
 # electron-builder's DMG blockmap is stale once the DMG is stapled, and the Mac updater only uses the zip's.
-node scripts/release/write-feed.mjs --dir "$OUT" --version "$VERSION"
+source_args=()
+if [ -z "${VERSION_OVERRIDE:-}" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] && [ "$VERSION" = "$(node -p "require('./app/package.json').version")" ]; then
+  source_args=(--source "$(git rev-parse HEAD)")
+fi
+node scripts/release/write-feed.mjs ${source_args[@]+"${source_args[@]}"} --dir "$OUT" --version "$VERSION"
 
 if [ "$SKIP_NOTARIZE" != 1 ]; then
   step "Gatekeeper"

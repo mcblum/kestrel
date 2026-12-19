@@ -11,6 +11,7 @@
 import { looseAnswers, type Answers } from './workflow-fields.ts';
 import { keepFields, type Fields, type FieldValue } from './arrangement.ts';
 import { holdsKey } from './project-material-record.ts';
+import { REQUEST_ARRIVAL_KEPT_MS } from './request-receipts.ts';
 import { ARRIVAL_DATA_MAX, ARRIVAL_DATA_KEY_MAX, ARRIVAL_DATA_VALUE_MAX, ARRIVAL_FROM_MAX, ARRIVAL_KEY_MAX, ARRIVAL_TEXT_MAX, arrivalHoldsKey, type ArrivalValue, type SwitchedInputKind } from './workflow-input.ts';
 
 export const ARRIVALS_LIST = 'arrivals';
@@ -151,14 +152,23 @@ export function asArrival(raw: unknown): ArrivalRecord | null {
 // ---- the bound per factory ------------------------------------------------------------------------------------------------
 
 /** The arrivals past the factory's bound: the oldest finished ones, by id. Those waiting are never dropped. */
-export function arrivalsOverBound(list: readonly ArrivalRecord[], kept = ARRIVALS_KEPT): string[] {
+export { REQUEST_ARRIVAL_KEPT_MS };
+const isRequestArrival = (a: Pick<ArrivalRecord, 'key' | 'source'>): boolean => a.source.kind === 'factory' && a.key.startsWith('request:');
+
+/**
+ * The arrivals past each factory's bound, oldest finished first. A request's arrival still within its keep is outside the
+ * bound altogether: neither counted nor dropped, so receipts never crowd out the factory's own history. `written`, the
+ * arrival this write made, is never dropped by its own write.
+ */
+export function arrivalsOverBound(list: readonly ArrivalRecord[], kept = ARRIVALS_KEPT, now = Date.now(), written?: string): string[] {
   const byFactory = new Map<string, ArrivalRecord[]>();
   for (const a of list) byFactory.set(a.factory, [...(byFactory.get(a.factory) ?? []), a]);
   const out: string[] = [];
   for (const all of byFactory.values()) {
-    if (all.length <= kept) continue;
-    const finished = all.filter(arrivalFinished).sort((a, b) => a.at - b.at);
-    out.push(...finished.slice(0, all.length - kept).map((a) => a.id));
+    const bounded = all.filter((a) => !(isRequestArrival(a) && now - a.at < REQUEST_ARRIVAL_KEPT_MS));
+    if (bounded.length <= kept) continue;
+    const finished = bounded.filter((a) => arrivalFinished(a) && a.id !== written).sort((a, b) => a.at - b.at);
+    out.push(...finished.slice(0, bounded.length - kept).map((a) => a.id));
   }
   return out;
 }

@@ -166,7 +166,7 @@ export class WorkflowsService {
     // Read again against the other workflows of its factory: the ones its stages start (shared/workflow-chain.ts).
     const def = await this.parse(raw, { factory: home, self: id });
     const target = id ?? this.newId();
-    return this.book.change((book, now) => {
+    const saved = await this.book.change((book, now) => {
       const all = workflowsOf(book);
       const existing = id ? workflowOf(book, id) : null;
       if (id && !existing) throw new Refused('There is no such workflow.');
@@ -181,7 +181,13 @@ export class WorkflowsService {
       const next = bookWithWorkflow(book, target, existing?.head ?? { at: now, by: this.machine() }, def, now, home);
       return { book: next, answer: { id: target, version: workflowOf(next, target)!.version } };
     });
+    // Naming an artifact holds it from this save on (docs/designs/kestrel-artifacts.md, section 8).
+    await this.saved?.(home, def).catch((error: unknown) => console.error('[kestrel] could not hold the artifacts a workflow names', error instanceof Error ? error.message : String(error)));
+    return saved;
   }
+
+  /** Told after a definition is saved by the user here, with its factory: the runtime holds the artifacts it names. */
+  saved: ((factory: string, def: Workflow) => Promise<void>) | null = null;
 
   /**
    * The factory a workflow saved goes in, checked (shared/account-factories.ts `workflowHomeProblem`): the one named, else

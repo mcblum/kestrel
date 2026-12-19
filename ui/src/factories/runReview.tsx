@@ -13,14 +13,15 @@ import { useApp } from '../store.ts';
 import { jobOfWorkflow, jobRunOfRun, leadOf } from '../runLinks.ts';
 import { sinceWords } from '../pages/jobSince.ts';
 import { runStage, runStatus } from './floorModel.ts';
-import { endedInFailure } from './runTrace.ts';
+import { endedInFailure, stepReportText } from './runTrace.ts';
 import { useRunTitle } from './runTitles.ts';
 import { runSpan, clockOf, dayOf, isOpenRun } from './runWords.ts';
 import { isHere, useMachineHere, useMachineName } from './workflowPageData.ts';
 
 /** What a run reported: its last stage's words, or how it ended. */
 export function runReportOf(run: Run): string {
-  return run.history.findLast((step) => step.summary.trim())?.summary.trim() || run.reason?.trim() || '';
+  const step = run.history.findLast((s) => s.summary.trim() || s.report?.trim());
+  return (step && stepReportText(run, step)) || run.reason?.trim() || '';
 }
 
 /** The run's result: what its checks came to, as its mark says it. */

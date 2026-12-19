@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { workflowSeenKey, seenOwner, mergeMarks } from './account-seen.ts';
 import { PR_WORKFLOW_ID } from './pr-workflow-definition.ts';
-import { failedAt, failureMarks, runSeenRef, unseenFailures } from './run-failures.ts';
+import { failedAt, failureMarks, recentFailures, RECENT_FAILURES_MS, runSeenRef, unseenFailures } from './run-failures.ts';
 import type { Run, RunStep } from './workflow-run.ts';
 
 const step = (outcome: RunStep['outcome'], at: number): RunStep => ({ stage: 's', at, outcome, to: null, summary: '' });
@@ -55,5 +55,18 @@ describe('the failed runs not looked at yet', () => {
     const second = { ...first, endedAt: 5_000 };
     expect(failedAt(second)).toBe(5_000);
     expect(unseenFailures([second], { [key]: 300 })).toHaveLength(1);
+  });
+});
+
+describe('the failed runs Factory overview lists', () => {
+  const now = 200 + RECENT_FAILURES_MS;
+  it('lists failures within the window, newest first, never a pass, a stop by a person or the pull request workflow', () => {
+    const pr = { ...stoppedByFailure, id: 'p', workflow: { id: PR_WORKFLOW_ID, version: 1, name: 'Pull request' } };
+    expect(recentFailures([failedEnd, stoppedByFailure, stoppedByUser, blocked, passed, pr], now).map((r) => r.id)).toEqual(['d', 'b', 'a']);
+  });
+
+  it('leaves out an older failure unless the red count was showing it when Factories was opened', () => {
+    expect(recentFailures([failedEnd], now + 1)).toEqual([]);
+    expect(recentFailures([failedEnd], now + 1, new Set(['a'])).map((r) => r.id)).toEqual(['a']);
   });
 });

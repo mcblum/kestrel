@@ -1,6 +1,12 @@
 import { NO_TOOLS } from '../test-support.ts';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent, InputRequest } from '../types.ts';
+import { KESTREL_TOOLS, type AgentEvent, type InputRequest } from '../types.ts';
+import { FACTORY_TOOLS } from '../../shared/factories-switch.ts';
+import { kestrelToolName } from './map.ts';
+import { READ_ONLY_OMITTED } from './options.ts';
+import type { kestrelMcpServer } from './tools.ts';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +30,59 @@ function scripted(...scripts: any[][]) {
   }) as any;
   return { runQuery, calls };
 }
+
+it('reports the main request’s input including both cache components for startup diagnostics', async () => {
+  const start = { type: 'stream_event', event: { type: 'message_start', message: {
+    id: 'm', usage: { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 },
+  } } };
+  const { runQuery } = scripted([{ ...start, parent_tool_use_id: 'child' }, start, done]);
+  const inputs: unknown[] = [];
+  await new Promise<void>((resolve) => {
+    claudeAdapter(runQuery).start({ ...options, observeInput: (...counts) => inputs.push(counts) }, 'run', (event) => {
+      if (event.type === 'done' || event.type === 'failed') resolve();
+    });
+  });
+  expect(inputs).toEqual([[160, 100]]);
+});
+
+describe('the Claude SDK tool selection', () => {
+  it('exposes the required action, keeps discovery open in read-only mode and checks even deferred tools', async () => {
+    const visible = KESTREL_TOOLS.filter((name) => !READ_ONLY_OMITTED.includes(name) && !(FACTORY_TOOLS as readonly string[]).includes(name));
+    const { runQuery, calls } = scripted([{
+      type: 'system', subtype: 'init', session_id: 's', model: 'm',
+      tools: visible.filter((name) => name !== 'browser_read').map(kestrelToolName), mcp_servers: [{ name: 'kestrel', status: 'connected' }],
+    }, done]);
+    const events: AgentEvent[] = [];
+    await new Promise<void>((resolve) => {
+      claudeAdapter(runQuery).start({
+        ...options, permission: 'readonly', omitTools: FACTORY_TOOLS, sessionTools: ['job_report'],
+      }, 'run', (event) => {
+        events.push(event);
+        if (event.type === 'done' || event.type === 'failed') resolve();
+      });
+    });
+    expect(events.find((event) => event.type === 'started')).toMatchObject({ kestrelTools: 'missing', missing: ['browser_read'] });
+    expect(calls[0].allowedTools).toEqual(expect.arrayContaining(['ToolSearch', kestrelToolName('job_report'), kestrelToolName('browser_read')]));
+    expect(calls[0].disallowedTools).toEqual(expect.arrayContaining(READ_ONLY_OMITTED.map(kestrelToolName)));
+    const { instance }: ReturnType<typeof kestrelMcpServer> = calls[0].mcpServers.kestrel;
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'startup-test', version: '1' });
+    try {
+      await instance.connect(serverTransport as Parameters<typeof instance.connect>[0]);
+      await client.connect(clientTransport);
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === 'job_report')?._meta?.['anthropic/alwaysLoad']).toBe(true);
+      expect(tools.filter((t) => t._meta?.['anthropic/alwaysLoad'])).toHaveLength(9);
+      expect(tools.some((t) => t.name === 'browser_read')).toBe(true);
+      expect(tools.some((t) => t.name === 'stage_report')).toBe(false);
+      // Schema visibility grants no authority. The host still refuses this mock job's report.
+      expect((await client.callTool({ name: 'job_report', arguments: { outcome: 'ok', summary: 'Done' } })).isError).toBe(true);
+    } finally {
+      await client.close();
+      await instance.close();
+    }
+  });
+});
 
 describe('turn state', () => {
   it('is idle by the time done is emitted, so an immediate next send is a fresh turn the first cannot clobber', async () => {

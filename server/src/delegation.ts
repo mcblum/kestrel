@@ -3313,6 +3313,17 @@ export class Delegation {
   reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[]; branch?: ReportedBranch }): Promise<{ delivered: boolean; retry?: true }> {
     // What a Design part drew rides with it (design-reviews.ts): its cards are raised, or it goes on up, before the report
     // counts as delivered, so a card that could not be kept is asked for again, never lost with the report marked done.
+    // How a request to another factory went: its outcome is kept for the session that asked before the report counts as
+    // delivered (factories/requests.ts `accept`), so a failure after this never loses it.
+    const factoryCarried = a.as === 'factory' ? requestCarriedOf(a.text) : null;
+    if (factoryCarried) return this.away.receive(device, a, async (_toId, text) => {
+      const carried = requestCarriedOf(text);
+      // Kept already (`accept`, before the report was consumed): a delivery that fails now is tried again from there.
+      if (carried) await this.rt.factoryRequests.received(carried, true).catch((error: unknown) => {
+        console.error('[kestrel] could not deliver a request outcome now; it is kept and tried again', error);
+        this.rt.factoryRequests.kick();
+      });
+    }, () => this.rt.factoryRequests.accept(factoryCarried, true));
     const prepare = a.design?.length ? async () => {
       const design = this.away.designReceived(a, a.toId);
       return { design, raised: design.length > 0 ? await this.rt.designs.received(design, a.toId) : [] };
@@ -3324,7 +3335,6 @@ export class Delegation {
         if (carried) await this.rt.factoryRequests.received(carried, a.as === 'factory');
         return;
       }
-      const design = prepared?.design ?? [];
       const raised = prepared?.raised ?? [];
       // The session a Design part reports to is told to look here, at its copies of the screenshots.
       const gated = checksDesigns(await this.rt.whoDoesWhat.current());
@@ -3336,7 +3346,8 @@ export class Delegation {
       if (a.as === 'parent' && a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
       const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
       if (card && looks.length) card.metadata = [card.metadata, ...looks].join('\n');
-      const record = a.completion === 'record' && design.length === 0;
+      // A pass carried up that raised no card (signed off, nothing new) is nothing to act on: it wakes nobody.
+      const record = a.completion === 'record' && raised.length === 0;
       await this.deliver(toId, [text, ...looks].join('\n'), fromId, record, card, { as: a.as, asks: a.asks ?? [] });
       // An answer to review findings waited on this session's fix: with no turn from this report, it is looked at now.
       if (record && this.heldFor.get(toId)?.endsWith(`:${fromId}`)) await this.heldReleased(toId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', toId, error));
@@ -3419,6 +3430,15 @@ export class Delegation {
     if (fromId && heard) this.heardFrom(parentId, fromId, heard.as, heard.asks);
     if (!rec) return;
     // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
+    const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
+    if (idle) await this.drainInbox(parentId);
+  }
+
+  /** Gives a session the news already queued for it when it is idle (the second half of `deliver`); otherwise it hears on its next turn. */
+  async wakeIfIdle(parentId: string): Promise<void> {
+    const rec = this.rt.recordOf(parentId);
+    const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
+    if (!rec || !parent) return;
     const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
     if (idle) await this.drainInbox(parentId);
   }

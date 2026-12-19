@@ -21,9 +21,13 @@ export function FindingFooter({ index, count, progress, disabled, onStep, finish
   </div>;
 }
 
-export function FindingPager({ cardId, page, summary, editorial = true, onStep, controls, children, shell }: {
+/**
+ * `tools`: the finding's own commands and comment box, pinned under its text in the body; `controls`: the count and the
+ * pager, in the footer, on the row the card's one Cancel shares at its bottom left (design/card-cancel/).
+ */
+export function FindingPager({ cardId, page, summary, editorial = true, onStep, tools, controls, children, shell }: {
   cardId: string; page?: string; summary: boolean; editorial?: boolean;
-  onStep?: (direction: number) => void; controls?: ReactNode; children: ReactNode; shell: ComponentProps<typeof InteractionCard>;
+  onStep?: (direction: number) => void; tools?: ReactNode; controls?: ReactNode; children: ReactNode; shell: ComponentProps<typeof InteractionCard>;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
@@ -67,6 +71,7 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
         }}>
         {children}
       </div>
+      {tools}
     </InteractionCard>
   );
 }

@@ -71,7 +71,6 @@
 .kestrel .imported-card p:first-child { color: var(--s-ink); font-weight: 500; }
 .kestrel .imported-card code { font-size: 0.95em; }
 /* A compaction's marker: one quiet line, and the summary to open. */
-.kestrel .compacted-card p:first-child { color: var(--s-muted); font-weight: 400; }
 .kestrel .import-page .page-head-actions > :is(.primary-button, .secondary-button):disabled { opacity: .55; }
 .kestrel .import-page .page-head-actions > .primary-button:has([role="status"]) { opacity: 1; }
 .kestrel .studio-sidebar .imported-sidebar-row .review-second .import-sidebar-origin { flex: none; }

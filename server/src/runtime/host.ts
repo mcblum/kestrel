@@ -92,6 +92,8 @@ export interface RuntimeHost {
   readonly foreman: Pick<import('../factories/foreman.ts').Foreman, 'blockFor'>;
   /** Factories drafted by an agent (factories/drafts.ts): the standing block a drafting session is given. */
   readonly factoryDrafts: Pick<import('../factories/drafts.ts').FactoryDrafts, 'blockFor'>;
+  /** Includes stages starting now, before their first turn or report. */
+  isStage(sessionId: string): boolean;
   /** Each project's base branch and remote (git-defaults/prefs.ts). */
   readonly gitDefaults: GitDefaultsPrefs;
   readonly sandboxAllow: SandboxAllowList;

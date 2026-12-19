@@ -125,7 +125,8 @@
 /* Search in the selection bar, for a listing with no filter toolbar of its own (design/session-search).
    Wide: between the count and the action. Narrow: the compact search row above the bar, the same element. */
 .kestrel .listing-controls { container: listing-controls / inline-size; min-width: 0; }
-.kestrel .listing-bar .listing-count { flex: none; }
+/* The count is quiet: smaller and muted, never the bar's bold (kestrel-artifacts.md section 10, the one shared correction). */
+.kestrel .listing-bar .listing-count { flex: none; font-size: 11px; font-weight: 400; color: var(--s-muted); }
 .kestrel .listing-bar .listing-search { display: flex; flex: 0 1 190px; min-width: 120px; font-size: 12px; font-weight: 400; }
 .kestrel .listing-bar .listing-search .inbox-search { flex: 1 1 auto; }
 @container listing-controls (max-width: 559px) {

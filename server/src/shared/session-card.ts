@@ -59,11 +59,12 @@ export function sessionCardLines(input: SessionCardInput, now: number): SessionC
   };
 }
 
-const CAME_FROM: Readonly<Record<LinkKind, string>> = { handoff: 'Handed off from', delegate: 'Part of', fork: 'Forked from' };
+/** The words before the title in `cameFromText`, on their own where the title is drawn apart (a session link card). */
+export const CAME_FROM_WORDS: Readonly<Record<LinkKind, string>> = { handoff: 'Handed off from', delegate: 'Part of', fork: 'Forked from' };
 
 /**
  * How a session names the one it came from: "Handed off from X" when the work moved to it, "Part of
  * X" when X delegated it, "Forked from X" when it carries on from a copy of X's conversation. Said
  * the same way in the sidebar, the hover card and the conversation.
  */
-export const cameFromText = (kind: LinkKind, parentTitle: string): string => `${CAME_FROM[kind]} ${parentTitle}`;
+export const cameFromText = (kind: LinkKind, parentTitle: string): string => `${CAME_FROM_WORDS[kind]} ${parentTitle}`;

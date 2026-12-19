@@ -2,8 +2,11 @@
 // bounded, the factory's bound dropping the oldest finished and never one waiting, a page of the newest first, and across
 // the account only this computer's own, never one about or routed to a kept-off project or with a key in it.
 import { describe, expect, it } from 'vitest';
+import { memoryPersistence } from '../persistence/memory.ts';
+import { Arrivals } from '../workflows/arrivals.ts';
+import { RESEND_WINDOW_MS } from './factory-requests.ts';
 import {
-  ARRIVALS_KEPT, arrivalId, arrivalsAsFields, arrivalsOfFields, arrivalsOverBound, arrivalsPage, asArrival, firstLineOf, FIRST_LINE_MAX, keptArrivals,
+  ARRIVALS_KEPT, REQUEST_ARRIVAL_KEPT_MS, arrivalId, arrivalsAsFields, arrivalsOfFields, arrivalsOverBound, arrivalsPage, asArrival, firstLineOf, FIRST_LINE_MAX, keptArrivals,
   newestPerFactory, travellingArrivals, type ArrivalRecord,
 } from './arrivals.ts';
 
@@ -79,3 +82,45 @@ describe('across the account', () => {
     expect(arrivalsOfFields(travellingArrivals(arrivalsAsFields([...stays, record(5)]), privacy)).map((a) => a.id)).toEqual(['a5']);
   });
 });
+
+describe('a request\'s arrival is the receipt of its key', () => {
+  const request = (n: number, at: number): ArrivalRecord => record(n, { key: `request:k${n}`, source: { kind: 'factory', name: 'a session', input: null, label: 'the session "x"' }, at, updatedAt: at, decision: 'routed' });
+
+  it('is never dropped by the bound while a resend of it is still possible, and is once its keep is over', () => {
+    const now = 10 * REQUEST_ARRIVAL_KEPT_MS;
+    const list = [request(0, now - REQUEST_ARRIVAL_KEPT_MS + 1), ...Array.from({ length: ARRIVALS_KEPT }, (_, n) => record(n + 1, { at: now - 1_000 + n }))];
+    // Within its keep it is outside the bound: the 500 others fit, nothing goes. After it, it is the oldest and goes.
+    expect(arrivalsOverBound(list, ARRIVALS_KEPT, now)).toEqual([]);
+    expect(arrivalsOverBound(list, ARRIVALS_KEPT, now + 1)).toEqual(['a0']);
+    expect(RESEND_WINDOW_MS).toBeLessThan(REQUEST_ARRIVAL_KEPT_MS);
+  });
+
+  it('survives a full factory through the real store, inserted in the one transaction that keeps the bound', async () => {
+    let now = 10 * REQUEST_ARRIVAL_KEPT_MS;
+    const arrivals = new Arrivals(memoryPersistence(), () => now);
+    const put = (a: ArrivalRecord) => arrivals.change(a.id, () => ({ write: a, answer: null }));
+    await put(request(0, now));
+    for (let n = 1; n <= ARRIVALS_KEPT + 5; n += 1) await put(record(n, { at: now + n }));
+    // Every other finished one past the bound went; the request's arrival, a day old at most, is still there.
+    expect(await arrivals.get('a0')).not.toBeNull();
+    now += REQUEST_ARRIVAL_KEPT_MS;
+    await put(record(9_000, { at: now }));
+    expect(await arrivals.get('a0')).toBeNull();
+  });
+
+  it('neither counts toward the bound nor crowds out a new arrival: a manual one recorded routed is kept', async () => {
+    const now = 10 * REQUEST_ARRIVAL_KEPT_MS;
+    const arrivals = new Arrivals(memoryPersistence(), () => now);
+    const put = (a: ArrivalRecord) => arrivals.change(a.id, () => ({ write: a, answer: null }));
+    for (let n = 0; n < ARRIVALS_KEPT; n += 1) await put(request(n, now - 1_000 + n));
+    // The factory's own history is untouched by the receipts: a manual arrival, recorded directly as routed, stays.
+    const manual = record(10_000, { key: 'you|m1', source: { kind: 'you', name: 'You', input: null, label: 'you' }, at: now, decision: 'routed' });
+    await put(manual);
+    expect(await arrivals.get(manual.id)).not.toBeNull();
+    expect((await arrivals.list()).filter((a) => a.factory === 'shop')).toHaveLength(ARRIVALS_KEPT + 1);
+    // And the write that makes an arrival never drops it, even when everything else there waits.
+    const waiting = Array.from({ length: ARRIVALS_KEPT }, (_, n) => record(20_000 + n, { decision: 'pending', at: now - n - 1, factory: 'busy' }));
+    expect(arrivalsOverBound([...waiting, record(30_000, { factory: 'busy', at: now })], ARRIVALS_KEPT, now, 'a30000')).toEqual([]);
+  });
+});
+

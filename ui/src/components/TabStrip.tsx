@@ -1,4 +1,7 @@
-import { CalendarClock, Factory } from 'lucide-react';
+import { CalendarClock, Factory, FileText, Files } from 'lucide-react';
+import type { Sourced } from '@kestrel/server/sourced';
+import type { ArtifactLibrary } from '@kestrel/server/artifact-library';
+import { LIBRARY_PATH } from '../artifacts/library.ts';
 import { memo, useEffect, useRef, useState, type DragEvent } from 'react';
 import { Columns2, Code, Eye, GitPullRequest, Import, LayoutDashboard, Plus, Sparkles, Tag, Ticket, Waypoints, X } from 'lucide-react';
 import { MAX_TABS, type TabsState, type Tab } from '@kestrel/server/tabs';
@@ -22,7 +25,14 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
   const workspace = useApp((s) => (route ? s.workspace : null));
   const jobId = route?.view.kind === 'jobs' ? route.view.id : undefined;
   const jobName = useApp(s => jobId ? s.jobs?.find(job => job.id === jobId)?.def.name : undefined);
-  const title = jobName ? (route?.view.kind === 'jobs' && route.view.edit ? `Edit ${jobName}` : jobName) : route ? viewTitle(route.view, workspace) : tab.kind === 'new' ? 'New session' : (session?.title ?? 'Session');
+  // An artifact's tab is named by the artifact, as the library holds it (artifacts/library.ts).
+  const artifactId = route?.view.kind === 'artifact' ? route.view.id : undefined;
+  const artifactName = useApp((s) => {
+    if (!artifactId) return undefined;
+    const held = s.resources.get(LIBRARY_PATH) as Sourced<ArtifactLibrary> | undefined;
+    return held?.state === 'ready' ? held.value.artifacts.find((r) => r.id === artifactId)?.name : undefined;
+  });
+  const title = jobName ? (route?.view.kind === 'jobs' && route.view.edit ? `Edit ${jobName}` : jobName) : artifactName && route?.view.kind === 'artifact' ? (route.view.rename ? `Rename ${artifactName}` : artifactName) : route ? viewTitle(route.view, workspace) : tab.kind === 'new' ? 'New session' : (session?.title ?? 'Session');
   const row = useRowDot(session);
   // Nothing new to read: a faint ring holds the dot's place, so the title never shifts.
   const dot = row.className === 'none' ? { className: 'read', label: 'Nothing new' } : row;
@@ -75,7 +85,7 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
       }}
     >
       <button className="tab-main" tabIndex={active ? 0 : -1} onClick={handlers.onClick} title={title}>
-        {route ? route.view.kind === 'jobs' ? <CalendarClock aria-hidden /> : route.view.kind === 'factories' ? <Factory aria-hidden /> : route.view.kind === 'tag' ? <Tag aria-hidden /> : route.view.kind === 'workstream' ? <Waypoints aria-hidden /> : route.view.kind === 'pull-requests' ? <GitPullRequest aria-hidden /> : route.view.kind === 'code-reviews' || route.view.kind === 'review-request' ? <Eye aria-hidden /> : route.view.kind === 'tickets' || route.view.kind === 'ticket' ? <Ticket aria-hidden /> : route.view.kind === 'code' ? <Code aria-hidden /> : route.view.kind === 'whats-new' ? <Sparkles aria-hidden /> : route.view.kind === 'import' ? <Import aria-hidden /> : <LayoutDashboard aria-hidden /> : tab.kind === 'new' ? <Plus aria-hidden /> : <span className={`status-dot ${dot.className}`} aria-label={dot.label || undefined} />}
+        {route ? route.view.kind === 'jobs' ? <CalendarClock aria-hidden /> : route.view.kind === 'artifacts' ? <Files aria-hidden /> : route.view.kind === 'artifact' ? <FileText aria-hidden /> : route.view.kind === 'factories' ? <Factory aria-hidden /> : route.view.kind === 'tag' ? <Tag aria-hidden /> : route.view.kind === 'workstream' ? <Waypoints aria-hidden /> : route.view.kind === 'pull-requests' ? <GitPullRequest aria-hidden /> : route.view.kind === 'code-reviews' || route.view.kind === 'review-request' ? <Eye aria-hidden /> : route.view.kind === 'tickets' || route.view.kind === 'ticket' ? <Ticket aria-hidden /> : route.view.kind === 'code' ? <Code aria-hidden /> : route.view.kind === 'whats-new' ? <Sparkles aria-hidden /> : route.view.kind === 'import' ? <Import aria-hidden /> : <LayoutDashboard aria-hidden /> : tab.kind === 'new' ? <Plus aria-hidden /> : <span className={`status-dot ${dot.className}`} aria-label={dot.label || undefined} />}
         <span className="tab-title">{title}</span>
         {unsent && <span className="tab-unsent" title="Unsent message" />}
       </button>

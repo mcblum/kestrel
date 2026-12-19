@@ -100,4 +100,10 @@ describe('the disk watch', () => {
     expect(cleanupWords(outcome({ kept: [{ sessionId: 'a', reason: 'idle', why: '' }] }), sizeText)).toBe('No worktree could be removed: 1 holds work that lives nowhere else.');
     expect(cleanupWords(outcome(), sizeText)).toBe('No worktree could be removed: none is safe to remove.');
   });
+
+  it('says what it freed of artifacts first, and of worktrees only when it looked at them', () => {
+    const artifacts = { versions: 2, bytes: 3 * GB };
+    expect(cleanupWords(outcome({ artifacts }), sizeText)).toBe('Kestrel freed 3.0 GB of artifact files that are also on Kestrel Connect; they download again when opened.');
+    expect(cleanupWords(outcome({ artifacts, removed: ['a'] }), sizeText)).toMatch(/^Kestrel freed 3\.0 GB of artifact files .* Kestrel removed 1 worktree/);
+  });
 });

@@ -19,8 +19,26 @@ const links = [{ id: 'l1', kind: 'delegate', parentId: 'lead', childId: 'design'
 const part = (id: string, title: string, at: number) => ({ id, title, role: 'build', brief: `Brief of ${title}.`, project: 'app', at });
 const scopes = { scopes: [{ sessionId: 'lead', queued: [part('q1', 'Notification channels', 1), part('q2', 'Create a ticket', 2)], problems: {}, roles: { design: 'Design', own: 'Build' }, outOfScope: ['Parallel stages within a workflow'] }] };
 
+// Importing the store opens a socket. A real socket can close and retry against the next test’s fetch mock.
+async function withScopeDOM(work: Parameters<typeof withDesktopDOM>[0]) {
+  const { fetch, WebSocket } = globalThis;
+  // linkedom forwards window properties to globalThis, even across fresh DOMs.
+  const launch = Object.getOwnPropertyDescriptor(globalThis, '__KESTREL__');
+  try {
+    await withDesktopDOM(async (vite, root) => {
+      Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
+      Object.assign(globalThis, { WebSocket: class { readyState = 0; close() {} send() {} addEventListener() {} } });
+      await work(vite, root);
+    });
+  } finally {
+    Object.assign(globalThis, { fetch, WebSocket });
+    if (launch) Object.defineProperty(globalThis, '__KESTREL__', launch);
+    else Reflect.deleteProperty(globalThis, '__KESTREL__');
+  }
+}
+
 test('the block is one list: title and branch, the started parts, a divider and the queue, and what is out of scope', async () => {
-  await withDesktopDOM(async (vite, root) => {
+  await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement });
     const { ScopeOfWork } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
     const { scopeView } = await vite.ssrLoadModule('@kestrel/server/scope-of-work');
@@ -65,13 +83,11 @@ test('the block is one list: title and branch, the started parts, a divider and 
 });
 
 test('a queued part moves by its grip: Up and Down by one, a drop as far as it was dragged, through the one move route', async () => {
-  await withDesktopDOM(async (vite, root) => {
+  await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0), CSS: { escape: (s: string) => s } });
-    Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
     const { ScopeOfWork, dropIndex } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
     const { scopeView } = await vite.ssrLoadModule('@kestrel/server/scope-of-work');
     const posted: { url: string; body: unknown }[] = [];
-    const realFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init?: { body?: string }) => { posted.push({ url: String(url), body: JSON.parse(init?.body ?? 'null') }); return new Response(JSON.stringify(scopes), { status: 200 }); }) as typeof fetch;
     const three = { ...scopes.scopes[0], queued: [...scopes.scopes[0]!.queued, part('q3', 'Third', 3)] };
     await act(() => root.render(h(ScopeOfWork, { view: scopeView('lead', three, { sessions, links }) })));
@@ -91,24 +107,18 @@ test('a queued part moves by its grip: Up and Down by one, a drop as far as it w
     assert.equal(dropIndex(2, 0), 0);
     assert.equal(dropIndex(1, 1), null);
     assert.equal(dropIndex(1, 2), null);
-    globalThis.fetch = realFetch;
   });
 });
 
 test('an out-of-scope draft stays with its session, and a Save made from lines changed elsewhere keeps the text and shows them (review, 2026-12-17)', async () => {
-  await withDesktopDOM(async (vite, root) => {
+  await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0), CSS: { escape: (s: string) => s } });
-    Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
-    // The store's socket is a stand-in before anything loads it: a real one would keep reconnecting after the test.
-    const realSocket = globalThis.WebSocket;
-    Object.assign(globalThis, { WebSocket: class { readyState = 0; close() {} send() {} addEventListener() {} } });
     const { ScopeOfWork } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
     const { scopeView, OUT_OF_SCOPE_CHANGED } = await vite.ssrLoadModule('@kestrel/server/scope-of-work');
     const withLines = (lines: string[]) => ({ ...scopes.scopes[0], outOfScope: lines });
     let current = ['A'];
     let refuse = true;
     const posted: { method: string; body: unknown }[] = [];
-    const realFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
       if (init?.method === 'PUT') {
         posted.push({ method: 'PUT', body: JSON.parse(init.body ?? 'null') });
@@ -138,17 +148,12 @@ test('an out-of-scope draft stays with its session, and a Save made from lines c
     await act(async () => { button('Save').click(); await new Promise((r) => setTimeout(r, 30)); });
     assert.deepEqual(posted.at(-1)!.body, { lines: ['A'], from: ['B'] });
     assert.equal(document.querySelector('.scope-out-edit'), null);
-    globalThis.fetch = realFetch;
-    Object.assign(globalThis, { WebSocket: realSocket });
   });
 });
 
 test('the column is closed until the user opens it, from the header button or a card; the button says what is new or waiting; the choice is kept', async () => {
-  await withDesktopDOM(async (vite, root) => {
+  await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0) });
-    Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
-    const realSocket = globalThis.WebSocket;
-    Object.assign(globalThis, { WebSocket: class { readyState = 0; close() {} send() {} addEventListener() {} } });
     // linkedom keeps no focus: what was focused is recorded.
     let focused: Element | null = null;
     window.HTMLElement.prototype.focus = function (this: Element) { focused = this; };
@@ -158,7 +163,6 @@ test('the column is closed until the user opens it, from the header button or a 
     const { setApp, appStore, applyScopes } = await vite.ssrLoadModule('/src/store.ts');
     const { scopeSeenKey } = await vite.ssrLoadModule('@kestrel/server/account-seen');
     const posted: unknown[] = [];
-    const realFetch = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init?: { body?: string }) => { posted.push(JSON.parse(init?.body ?? 'null')); return new Response('{}', { status: 200 }); }) as typeof fetch;
     const Column = ({ id }: { id: string }) => (useScopeColumnShown(id) ? h(ScopeColumn, { sessionId: id }) : null);
     const receipt = { sessionId: 'lead', at: 50, changes: [{ action: 'added', subject: 'Stage editor' }, { action: 'queued', subject: 'Notification channels' }] };
@@ -177,7 +181,7 @@ test('the column is closed until the user opens it, from the header button or a 
     // The card: its rows, its count, and one Show.
     const card = document.querySelector('.scope-receipt')!;
     assert.match(card.textContent!, /Scope of Work2 changes/);
-    assert.deepEqual([...card.querySelectorAll('.scope-changes li')].map((li) => li.textContent), ['AddedStage editor', 'QueuedNotification channels']);
+    assert.deepEqual([...card.querySelectorAll('.card-changes li')].map((li) => li.textContent), ['AddedStage editor', 'QueuedNotification channels']);
     // Every change is a row, however many one operation made (review, 2026-12-17).
     const { ScopeReceiptView } = await vite.ssrLoadModule('/src/scope/ScopeReceiptCard.tsx');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -185,6 +189,11 @@ test('the column is closed until the user opens it, from the header button or a 
     const markup = renderToStaticMarkup(h(ScopeReceiptView, { receipt: { changes: many }, shown: false, toggle: () => {} }));
     assert.equal(markup.match(/<li/g)?.length, 15);
     assert.match(markup, /Line 14/);
+    // One change is one quiet line: what was done and to what, beside the type, with no second subject.
+    const single = renderToStaticMarkup(h(ScopeReceiptView, { receipt: { changes: [{ action: 'added', subject: 'Stage editor' }] }, shown: false, toggle: () => {} }));
+    assert.match(single, /card-summary-quiet/);
+    assert.match(single, /Added · Stage editor/);
+    assert.doesNotMatch(single, /<li|card-summary-subject/);
     const show = card.querySelector('button') as HTMLButtonElement;
     assert.equal(show.textContent, 'Show');
     assert.equal(show.getAttribute('aria-label'), 'Show Scope of Work');
@@ -213,8 +222,6 @@ test('the column is closed until the user opens it, from the header button or a 
     // A session with nothing delegated: no button, not a disabled one.
     await act(() => root.render(h(ScopeButton, { sessionId: 'design' })));
     assert.equal(document.querySelector('.scope-trigger'), null);
-    globalThis.fetch = realFetch;
-    Object.assign(globalThis, { WebSocket: realSocket });
   });
 });
 
@@ -246,7 +253,8 @@ test('the column stacks above the pull request workflows in the one right-hand c
   assert.match(app, /const sideColumn = workflowSidebar \|\| scopeShown;/);
   assert.match(app, /\{scopeShown && activeId && <ScopeColumn sessionId=\{activeId\} \/>\}\s*\{workflowSidebar && <WorkflowSidebar activeId=\{activeId\} \/>\}/);
   // Its button is at the end of the session bar's pane icons, after Simulator (2026-12-17, updates.md); no longer the window chrome's.
-  assert.match(source('components/SessionBar.tsx'), /after=\{<ScopeButton sessionId=\{session\.id\} \/>\}/);
+  // The Scope of Work's button first after the pane icons; a session's Outputs (kestrel-artifacts.md, section 18) after it.
+  assert.match(source('components/SessionBar.tsx'), /after=\{<><ScopeButton sessionId=\{session\.id\} \/><OutputsButton sessionId=\{session\.id\} \/><\/>\}/);
   assert.match(source('components/PaneToolbar.tsx'), /\}\)\}\s*\{after\}\s*<\/div>/);
   assert.doesNotMatch(source('components/Sidebar.tsx'), /ScopeButton/);
   assert.doesNotMatch(source('components/SidebarRail.tsx'), /ScopeButton/);

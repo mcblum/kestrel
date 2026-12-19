@@ -170,3 +170,28 @@ describe('a card whose work was under way when Kestrel stopped', () => {
     expect(kind.interrupted!(card, { startedIn: null, branch: null })).toBe(moveInterruptedLine('Docs'));
   });
 });
+
+describe('a card the user cancelled, proposed again by the agent', () => {
+  it('is not shown again until the user writes, and Kestrel’s own proposals keep their rules', async () => {
+    const w = world(slowKind({}));
+    const first = await w.raise('Tag it?');
+    await w.service.dismiss('s1', first.id);
+    const again = await w.service.suggest('s1', { kind: 'slow', title: 'Tag it?' }, true);
+    expect(again.text).toMatch(/cancelled this same suggestion/);
+    expect(suggestionsIn(w.messages())).toHaveLength(1);
+    // The card carries which button its Cancel stands for.
+    expect(w.card(first.id).dismiss).toBe('later');
+    // Kestrel's own call is not held back.
+    await w.service.suggest('s1', { kind: 'slow', title: 'Tag it?' });
+    expect(suggestionsIn(w.messages())).toHaveLength(2);
+  });
+
+  it('is shown again once the user wrote after cancelling it', async () => {
+    const w = world(slowKind({}));
+    const first = await w.raise('Tag it?');
+    await w.service.dismiss('s1', first.id);
+    w.messages().push({ id: 'u1', author: 'you', time: '', text: 'go ahead and tag it' });
+    await w.service.suggest('s1', { kind: 'slow', title: 'Tag it?' }, true);
+    expect(suggestionsIn(w.messages())).toHaveLength(2);
+  });
+});

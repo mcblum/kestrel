@@ -51,12 +51,14 @@ test('the controls are the runner\'s routes; a gate is answered with its card\'s
   // The gate is the drawn card (WorkflowAskCard.tsx), built from the run as its conversation's card is.
   assert.match(page, /gatePayloadOf\(w, /);
   assert.match(page, /answerGate\(/);
-  assert.match(page, /confirming \? run\('stop'\) : setConfirming\(true\)/);
+  assert.match(page, /if \(!confirming\) return setConfirming\(true\); setConfirming\(false\); void controlRun\(w\.id, 'stop'\)/);
+  // Stop is offered for a pull request run and for one held on another computer, where nothing else can be done here.
+  assert.match(page, /\(!here \|\| onCard\) && <div className="run-controls"><StopButton run=\{w\} \/><\/div>/);
   assert.match(page, /Confirm stop/);
   assert.match(source('DefinitionTab.tsx'), /setRaw\(workflowText\(def\)\)/);
   // Another computer's run is read here and its controls replaced by where it is controlled.
   assert.match(page, /here && !onCard && <Controls/);
-  assert.match(page, /Control this run on \{elsewhere\}/);
+  assert.match(page, /Answer and change this run on \{elsewhere\}\. Stopping it works from here\./);
   assert.match(source('WorkflowPage.tsx'), /Read only here · Control on/);
   // The built-in pull request workflow: its runs are controlled from their card, and the workflow is not changed.
   assert.match(page, /const onCard = isBuiltInWorkflow\(w\.workflow\.id\)/);
@@ -213,6 +215,35 @@ test('a failed command keeps its output out of the history heading and formats c
     assert.equal(exit(1, text).command?.output, text);
   }
   assert.equal(exit(0, 'OK').line, 'Command output · Exit code 0');
+});
+
+test('a run report reads a command by its own report file, else by whether it passed, never by its output', async () => {
+  const { stepReportText } = await import('../src/factories/runTrace.ts');
+  const { runStatus } = await import('../src/factories/floorModel.ts');
+  const parsed = parseWorkflow({
+    name: 'Compatibility',
+    stages: {
+      check: { name: 'Check', retries: 0, does: { command: 'check' }, to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'investigate', when: 'Failed', on: 'fail' }] },
+      investigate: { does: { role: 'build' }, prompt: 'Look.', retries: 0, to: [{ stage: 'end' }] },
+    },
+  }, { roles: BUILT_IN_ROLES, agents: [] });
+  assert.ok(parsed.ok);
+  const run = newRun({ id: 'r', workflow: { id: 'w', version: 1, name: 'Compatibility' }, def: parsed.workflow,
+    machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: '', session: 'l' } }, 0);
+  const started = workflowStep(run, { type: 'started' }, 1).run;
+  const exited = (code: number, report?: string) => workflowStep(started, { type: 'exit', stage: 'check', code, output: 's, and the choices"}]},"ui":{"total":496}}', ...(report ? { report } : {}) }, 2).run;
+  const passed = exited(0);
+  assert.equal(stepReportText(passed, passed.history.at(-1)!), 'Command passed (exit 0).');
+  const failed = exited(3);
+  assert.equal(stepReportText(failed, failed.history.at(-1)!), 'Command failed (exit 3).');
+  const written = exited(0, 'All 8 versions passed\nDeferred: 9');
+  assert.equal(stepReportText(written, written.history.at(-1)!), 'All 8 versions passed\nDeferred: 9');
+  assert.equal(traceOf(written)[0]!.line, 'All 8 versions passed');
+  assert.equal(runStatus(passed), 'Finished');
+  // The check failed and the investigation reached the end: the run did not pass.
+  const investigating = workflowStep(failed, { type: 'report', stage: 'investigate', report: { outcome: 'done', to: 'end', summary: 'Codex regressed.', evidence: [] } } as RunEvent, 3).run;
+  assert.equal(investigating.state, 'ended');
+  assert.equal(runStatus(investigating), 'Failed');
 });
 
 test('a stopped run is never counted as active on the stage flow', async () => {

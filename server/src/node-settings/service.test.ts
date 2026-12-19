@@ -197,7 +197,7 @@ function extras(rows: WorktreeRow[] = []) {
 }
 
 describe("a computer's settings (worker-nodes.md section 18)", () => {
-  const row = (over: Partial<WorktreeRow>): WorktreeRow => ({ sessionId: 's1', title: 'Fix login', project: 'Kestrel', path: '/home/someone/.kestrel/worktrees/a', branch: 'fix-login', bytes: 1024, reason: 'merged', uncommitted: 0, unmerged: 0, unpushed: 0, safe: true, lastActivityAt: 1, ...over });
+  const row = (over: Partial<WorktreeRow>): WorktreeRow => ({ sessionId: 's1', title: 'Fix login', project: 'Kestrel', path: '/home/someone/.kestrel/worktrees/a', branch: 'fix-login', bytes: 1024, reason: 'merged', uncommitted: 0, unmerged: 0, unpushed: 0, safe: true, lastActivityAt: 1, session: 'idle', ...over });
 
   test('publishes the keys its kind has, a secret as not shown, the fixed rows, worktrees without paths, and the disk', async () => {
     const e = extras([row({})]);

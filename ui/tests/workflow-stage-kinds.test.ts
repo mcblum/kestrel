@@ -27,7 +27,7 @@ test('a workflow stage has its own icon, says whether it waits, and links to its
 
 test('a run links to the run that started it and the runs it started', () => {
   const floor = src('factories/RunFloor.tsx');
-  assert.match(floor, /w\.input\.chain && w\.input\.chain\.run !== askedBy && <RunLink id=\{w\.input\.chain\.run\}/);
+  assert.match(floor, /w\.input\.chain && w\.input\.chain\.run !== askedBy && !isSessionOrigin\(w\.input\.chain\.run\) && <RunLink id=\{w\.input\.chain\.run\}/);
   assert.match(floor, /startedRuns\(w\)\.map/);
 });
 

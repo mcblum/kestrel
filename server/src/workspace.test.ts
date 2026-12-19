@@ -20,6 +20,7 @@ import { triesOf } from './shared/bearings.ts';
 import { parseWorkflow } from './shared/workflow.ts';
 import { workflowStep, newRun } from './shared/workflow-run.ts';
 import { BUILT_IN_ROLES } from './shared/roles.ts';
+import type { ArtifactRecord } from './shared/artifacts.ts';
 
 // The same behaviour must hold on every provider behind the facade.
 describe.each([
@@ -73,6 +74,88 @@ describe.each([
     expect(await store.delete('factory', 'tickets')).toBe(3);
     expect(await store.collections('factory')).toEqual([]);
     expect(await store.get('other', 'tickets', 'ABC-5')).not.toBeNull();
+  });
+
+  test('writes many factory records in one call, naming the refused ones and writing the rest', async () => {
+    const store = new FactoryStore(db, () => tick);
+    const first = await store.put('factory', 'tickets', 'ABC-1', { title: 'First' }, 'User');
+    const result = await store.putMany('factory', 'tickets', [
+      { id: 'ABC-1', fields: { seen: true }, expect: first.changedAt },
+      { id: 'ABC-2', fields: { title: 'Second' } },
+      { id: 'ABC-3', fields: { token: 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789' } },
+      { id: 'bad id!', fields: { title: 'Bad' } },
+      { id: 'ABC-4', fields: { title: 'Stale' }, expect: 1 },
+      { id: 'ABC-2', fields: { seen: false } },
+    ], 'Script');
+    expect(result.written.map(({ id }) => id)).toEqual(['ABC-1', 'ABC-2', 'ABC-2']);
+    expect(result.refused).toEqual([
+      { id: 'ABC-3', reason: expect.stringContaining('looks like a key') },
+      { id: 'bad id!', reason: expect.stringContaining('names') },
+      { id: 'ABC-4', reason: expect.stringContaining('changed since you read it') },
+    ]);
+    expect(await store.get('factory', 'tickets', 'ABC-1')).toMatchObject({ fields: { title: 'First', seen: true }, writer: 'Script' });
+    expect(await store.get('factory', 'tickets', 'ABC-2')).toMatchObject({ fields: { title: 'Second', seen: false } });
+    expect(await store.get('factory', 'tickets', 'ABC-3')).toBeNull();
+    expect(await db.storeUsage('factory', 'tickets')).toMatchObject({ records: 2, collectionRecords: 2 });
+    await expect(store.putMany('factory', 'tickets', [], 'Script')).rejects.toThrow('from 1 to 500');
+  });
+
+  test('a record of a batch that is not a record refuses only itself, named by its id or its place', async () => {
+    const store = new FactoryStore(db, () => tick);
+    const result = await store.putMany('factory', 'tickets', [
+      { id: 'ABC-1', fields: { title: 'Good' } },
+      { id: 'ABC-2', fields: { title: null } },
+      { id: 'ABC-3', fields: { nested: { deep: true } } },
+      { fields: { title: 'No id' } },
+      null,
+      { id: 'ABC-4', fields: { title: 'Also good' }, extra: 1 },
+      { id: 'ABC-5', fields: { tags: ['a', 'b'] } },
+    ], 'Script');
+    expect(result.written.map(({ id }) => id)).toEqual(['ABC-1', 'ABC-5']);
+    expect(result.refused).toEqual([
+      { id: 'ABC-2', reason: expect.stringContaining('fields.title') },
+      { id: 'ABC-3', reason: expect.stringContaining('fields.nested') },
+      { id: '(record 4)', reason: expect.stringContaining('Not a record: id') },
+      { id: '(record 5)', reason: expect.stringContaining('Not a record') },
+      { id: 'ABC-4', reason: expect.stringContaining('Not a record') },
+    ]);
+    expect(await db.storeUsage('factory', 'tickets')).toMatchObject({ records: 2 });
+  });
+
+  test('keeps the ids of unconfirmed sync writes per factory and epoch until they are cleared', async () => {
+    const store = new FactoryStore(db, () => tick);
+    expect(await store.unsettledWrites()).toEqual({});
+    await store.noteUnsettled('factory', undefined, ['a', 'b']);
+    await store.noteUnsettled('factory', undefined, ['b', 'c']);
+    await store.noteUnsettled('factory', 7, ['d']);
+    await store.noteUnsettled('other', 3, []);
+    await store.noteUnsettled('other', 3, ['e']);
+    expect(await store.unsettledWrites()).toEqual({ factory: [{ ids: ['a', 'b', 'c'] }, { epoch: 7, ids: ['d'] }], other: [{ epoch: 3, ids: ['e'] }] });
+    await store.clearUnsettled('factory', { epoch: undefined });
+    expect(await store.unsettledWrites()).toEqual({ factory: [{ epoch: 7, ids: ['d'] }], other: [{ epoch: 3, ids: ['e'] }] });
+    await store.clearUnsettled('factory');
+    await store.clearUnsettled('other', { epoch: 3 });
+    expect(await store.unsettledWrites()).toEqual({});
+    expect(await db.getSetting('factory-store-unsettled')).toBeNull();
+  });
+
+  test('counts and pages factory records compactly, with only the fields asked for', async () => {
+    const store = new FactoryStore(db, () => tick);
+    await store.putMany('factory', 'tickets', Array.from({ length: 5 }, (_, i) => ({ id: `T-${i}`, fields: { seen: i % 2 === 0, title: `Ticket ${i}`, body: 'x'.repeat(500) } })), 'User');
+    expect(await store.operate('factory', { op: 'list', collection: 'tickets', count: true }, 'User', 'local')).toEqual({ location: 'local', count: 5 });
+    expect(await store.operate('factory', { op: 'list', collection: 'tickets', count: true, filter: { field: 'seen', equals: true } }, 'User', 'local'))
+      .toEqual({ location: 'local', count: 3 });
+    const page = await store.operate('factory', { op: 'list', collection: 'tickets', fields: ['title'], limit: 2 }, 'User', 'local') as { records: unknown[] };
+    expect(page).toEqual({ location: 'local', records: [
+      { id: 'T-0', changedAt: expect.any(Number), fields: { title: 'Ticket 0' } },
+      { id: 'T-1', changedAt: expect.any(Number), fields: { title: 'Ticket 1' } },
+    ] });
+    expect(await store.operate('factory', { op: 'list', collection: 'tickets', fields: [], limit: 1 }, 'User', 'local'))
+      .toEqual({ location: 'local', records: [{ id: 'T-0', changedAt: expect.any(Number), fields: {} }] });
+    const synced = await store.operate('factory', { op: 'list', collection: 'tickets', fields: [], limit: 2 }, 'User', 'account');
+    expect(synced).toEqual({ location: 'account', records: expect.any(Array), notSynced: [
+      { id: 'T-0', reason: 'Waiting to sync with Kestrel Connect.' }, { id: 'T-1', reason: 'Waiting to sync with Kestrel Connect.' },
+    ] });
   });
 
   test('reads a page near the end of a 10,000-record factory collection', async () => {
@@ -1872,5 +1955,60 @@ describe.each([
       throw new Error('no');
     })).rejects.toThrow('no');
     expect(await db.listAgentParts()).toEqual([]);
+  });
+});
+
+// Kestrel Artifacts' records and wrapped keys (shared/artifacts.ts, artifacts/store.ts): the same on every provider.
+describe.each([
+  ['sqlite', () => sqlitePersistence(':memory:')],
+  ['memory', () => memoryPersistence()],
+])('artifacts on %s', (_name, makeDb) => {
+  const record = (id: string, createdAt: number): ArtifactRecord => ({
+    v: 1, id, scope: { kind: 'project', project: 'account|example.com/team/app' }, createdAt, fields: { name: [createdAt, `${id}.md`] },
+    versions: [{ id: `${id}-v1`, at: createdAt, size: 3, mediaType: 'text/markdown', sha256: 'abc', chunks: 1, by: { kind: 'user' } }], dropped: [],
+  });
+
+  test('stores records newest first, replaces one by id, and keeps wrapped keys apart', async () => {
+    const db = makeDb();
+    await db.putArtifact(record('a', 1));
+    await db.putArtifact(record('b', 2));
+    await db.putArtifact({ ...record('a', 1), dropped: ['old'] });
+    expect((await db.listArtifacts()).map((r) => r.id)).toEqual(['b', 'a']);
+    expect((await db.getArtifact('a'))?.dropped).toEqual(['old']);
+    expect(await db.getArtifact('missing')).toBeNull();
+    await db.putArtifactKey('a', 'a-v1', 'wrapped-a');
+    await db.putArtifactKey('b', 'b-v1', 'wrapped-b');
+    expect(await db.artifactKey('a-v1')).toBe('wrapped-a');
+    await db.deleteArtifactKeys(['a-v1']);
+    expect(await db.artifactKey('a-v1')).toBeNull();
+    expect(await db.artifactKey('b-v1')).toBe('wrapped-b');
+  });
+
+  test('a failed transaction keeps neither the record nor its key', async () => {
+    const db = makeDb();
+    await expect(db.transaction(async (tx) => {
+      await tx.putArtifact(record('c', 3));
+      await tx.putArtifactKey('c', 'c-v1', 'wrapped');
+      throw new Error('no');
+    })).rejects.toThrow('no');
+    expect(await db.listArtifacts()).toEqual([]);
+    expect(await db.artifactKey('c-v1')).toBeNull();
+  });
+
+  test('keeps sync states and forgets one artifact whole', async () => {
+    const db = makeDb();
+    await db.putArtifact(record('a', 1));
+    await db.putArtifact(record('b', 2));
+    await db.putArtifactKey('a', 'a-v1', 'wrapped-a');
+    await db.putArtifactKey('b', 'b-v1', 'wrapped-b');
+    await db.putArtifactSyncState('a', '{"pending":true}');
+    await db.putArtifactSyncState('a', '{"pending":false}');
+    await db.putArtifactSyncState('b', '{}');
+    expect(await db.artifactSyncStates()).toEqual([{ id: 'a', json: '{"pending":false}' }, { id: 'b', json: '{}' }]);
+    await db.deleteArtifact('a');
+    expect(await db.getArtifact('a')).toBeNull();
+    expect(await db.artifactKey('a-v1')).toBeNull();
+    expect(await db.artifactKey('b-v1')).toBe('wrapped-b');
+    expect(await db.artifactSyncStates()).toEqual([{ id: 'b', json: '{}' }]);
   });
 });

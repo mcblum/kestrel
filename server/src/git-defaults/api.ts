@@ -37,7 +37,7 @@ export async function gitDefaultsRoute(parts: readonly string[], method: string,
   if (parts[1] !== 'git-defaults') return null;
   if (parts.length === 3 && parts[2] === 'choices' && method === 'GET') {
     const project = (await workspace.state()).projects.find((p) => p.id === query.get('project'));
-    const folder = project && chosenFolder(project, null);
+    const folder = project && chosenFolder(project, query.get('folder'));
     if (!folder?.isGit) return bad('That project has no git repository.');
     const remote = query.get('remote') || (await prefs.of(project!.id)).remote || DEFAULT_REMOTE;
     const problem = gitNameProblem(remote, 'remote');

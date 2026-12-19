@@ -41,6 +41,7 @@ import type { ValueRequests } from '../setup-values/requests.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
 import { connectLists, type ConnectLists, type ListKind } from './lists.ts';
 import { phoneWorkflowsOf } from '../shared/phone-workflows.ts';
+import { phoneArtifactsOf } from '../shared/phone-artifacts.ts';
 import { deskLeadChoices } from '../remote-starts/choices.ts';
 import { remoteStartsOff } from '../remote-starts/prefs.ts';
 import { agentModels, offersNow, offersSource } from '../remote-starts/offers.ts';
@@ -209,7 +210,10 @@ export class ConnectDispatcher {
     const offWorkflows = deps.runtime.workflows.onChange(() => this.listChanged('state'));
     // A part queued, moved, removed or started in a Scope of Work: a phone's scopes follow.
     const offScopes = deps.workspace.scopes.onChange(() => this.listChanged('state'));
+    // An artifact saved, chosen or removed, here or taken in from the account: a phone's list follows.
+    const offArtifacts = deps.runtime.artifacts.onChange(() => this.listChanged('state'));
     this.unsubscribe = () => {
+      offArtifacts();
       offScopes();
       offWorkflows();
       offLive();
@@ -384,6 +388,8 @@ export class ConnectDispatcher {
         return this.deps.runtime.delegation.reportFromElsewhere(device, request.args);
       case 'run.note':
         return this.deps.runtime.takeRunNote(request.args);
+      case 'run.stop':
+        return this.deps.runtime.stopRun(request.args.run, request.args.reason);
       case 'factory.request':
         // A run on that computer asks a factory whose project is here (factories/requests.ts): recorded for its foreman.
         return this.deps.runtime.factoryRequests.take(request.args, device);
@@ -819,7 +825,8 @@ export class ConnectDispatcher {
   }
 
   /** As the review card's Post at the desk: the same edits, the same refusals (review-requests/reply.ts). */
-  private async postReview({ sessionId, cardId, verdict, summary, findings, withoutComment }: ConnectOpArgs['review.post']) {
+  private async postReview({ sessionId, cardId, verdict, summary, findings, withoutComment, close }: ConnectOpArgs['review.post']) {
+    if (close === true) return { review: this.deps.runtime.reviewReplies.close(sessionId, cardId) };
     const edit = { ...(verdict !== undefined ? { verdict } : {}), ...(summary !== undefined ? { summary } : {}), ...(findings !== undefined ? { findings } : {}), ...(withoutComment !== undefined ? { withoutComment } : {}) };
     return { review: await this.deps.runtime.reviewReplies.post(sessionId, cardId, edit) };
   }
@@ -827,6 +834,10 @@ export class ConnectDispatcher {
   /** One finding of a review card, as its route does it (finding-actions.ts): the finding as it now is; for a fix of several (`findingIds`), one message, and each as it now is. */
   private async findingAct({ sessionId, cardId, findingId, findingIds, action, text, answers, comments }: ConnectOpArgs['findings.act']) {
     await this.session(sessionId);
+    if (action === 'close') {
+      await this.deps.runtime.findingActions.close(sessionId, cardId);
+      return { closed: true };
+    }
     if (findingIds) return { findings: await this.deps.runtime.findingActions.fix(sessionId, cardId, findingIds, answers, comments) };
     return { finding: await this.deps.runtime.findingActions.act(sessionId, cardId, findingId ?? '', action, text ?? '') };
   }
@@ -919,8 +930,11 @@ export class ConnectDispatcher {
     // While Factories is switched off (shared/factories-switch.ts) a phone gets no workflows or arrivals at all.
     const workflows = this.deps.runtime.agentBook.switch.on ? phoneWorkflowsOf({ ...workflowsView, factories: factoriesView.factories, arrivals: factoriesView.arrivals, foremanCards }, keptOff) : undefined;
     const scopes = this.phoneScopes(state, scopesView);
+    // The artifacts, read only (kestrel-artifacts.md, section 11): none kept off, removed, or of a factory while Factories is off.
+    const listed = phoneArtifactsOf(await this.deps.runtime.phoneArtifacts().catch(() => []), this.deps.runtime.agentBook.switch.on);
+    const artifacts = listed.length ? { artifacts: listed } : {};
     const hasPrivateRuns = [...state.sessions, ...state.archived.sessions].some((session) => session.jobRun?.private);
-    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}) };
+    if (!hasPrivateRuns && !this.hasPrivateProjects(state)) return { ...state, pins: view.pins, seen, orders, colours, accountArchive: archive, ...artifacts, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}) };
     const keep = (session: Session) => this.shownToPhone(session);
     const hidden = new Set([...state.sessions, ...state.archived.sessions].filter((s) => !keep(s)).map((s) => s.id));
     const show = (id: string) => !hidden.has(id);
@@ -939,7 +953,7 @@ export class ConnectDispatcher {
     const workstreams = state.workstreams.filter((w) => w.sessionIds.every(show));
     const archivedWorkstreams = state.archivedWorkstreams.filter((w) => w.sessionIds.every(show));
     return {
-      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}),
+      ...state, projects, groups, sessions, links, workstreams, archivedWorkstreams, ...artifacts, ...(scopes.length ? { scopes } : {}), ...(workflows ? { workflows } : {}), ...(jobs ? { jobs } : {}),
       trees: Object.fromEntries(Object.entries(state.trees).filter(([id]) => id === 'ungrouped' || visibleGroups.has(id)).map(([id, rows]) => [id, tree(rows)])),
       waits: state.waits?.filter((w) => show(w.waiterId) && show(w.targetId) && workstreams.some((s) => s.id === w.workstreamId)),
       archived: { sessions: archivedSessions, projects: state.archived.projects.filter((p) => !keptOff(p.id)), groups: archivedGroups },

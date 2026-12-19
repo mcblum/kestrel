@@ -1,6 +1,7 @@
 // A run asking another factory for something (shared/factory-requests.ts; Factories design, section 15, "A request to
-// another factory"). One mechanism for both ways in (a request stage, carried out by workflows/chain.ts, and the
-// `factory_request` tool from a stage's session):
+// another factory"). One mechanism for every way in (a request stage, carried out by workflows/chain.ts, the
+// `factory_request` tool from a stage's session, and the same tool from an ordinary session, `sendFromSession`, whose
+// record is one durable setting per session and whose outcome is delivered once to that session, `receivedBySession`):
 //
 // - Sending (the computer the sending run runs on): checked (Factories on, a factory of the account that is neither The
 //   Nest nor the run's own, the chain's depth across factories, the run's request bound, a kept-off project never named,
@@ -20,10 +21,10 @@
 // No polling: a pass runs when an arrival or a run changes, through the one background runner.
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../refused.ts';
-import { Runner } from '../background/runner.ts';
+import { Runner, type Timers } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
 import { arrivalId, arrivalIsMine, type ArrivalRecord } from '../shared/arrivals.ts';
-import { factoriesOf, factoryOf, type AccountFactory } from '../shared/account-factories.ts';
+import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFactory } from '../shared/account-factories.ts';
 import { NEST_ID, NEST_NAME } from '../shared/factory-ids.ts';
 import { FACTORIES_OFF } from '../shared/factories-switch.ts';
 import { holdsKey } from '../shared/project-material-record.ts';
@@ -39,6 +40,7 @@ import { endedFailed, type Run, type RunEvent } from '../shared/workflow-run.ts'
 import {
   carriedText, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, noComputerRefusal, notAFactoryRefusal, originData, originOf, OWN_FACTORY_REFUSAL, projectNotThereRefusal, requestAskedLine,
   requestLabel, requestOutcomeText, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
+  ARCHIVED_SESSION_REFUSAL, keptOffSessionText, RESEND_WINDOW_MS, resendExpiredRefusal, requestUncertainAnswer, SESSION_PENDING_KEY, ownProjectFactoryRefusal, purposeRefusal, sessionOfOrigin, sessionOriginRun, sessionRequestLabel, sessionRequestProblem, sessionRequestText, sessionSentKey, sessionSentOf, type SessionSent,
 } from '../shared/factory-requests.ts';
 
 /** What a run keeps of the requests it sent (`data.sent`): each arrival, and the stage that sent it (null: its session asked). */
@@ -65,6 +67,42 @@ export interface RequestAsk {
   waits: boolean;
 }
 
+/** What a request from an ordinary session asks (no run, no stage). */
+export interface SessionAsk {
+  session: string;
+  words: string;
+  factory: string;
+  project?: string | null;
+  waits: boolean;
+}
+
+/** An ordinary session as a request reads it. */
+export interface RequestingSession {
+  id: string;
+  title: string;
+  projectName: string | null;
+  /** Its project's repository keys (none for a session with no project). */
+  keys: string[];
+  purpose?: string;
+  archived: boolean;
+  inActiveWorkflow?: boolean;
+  /** How deep the work it is part of already is: the chain depth of the nearest run whose stage started it, else 0. */
+  depth: number;
+  /** Its project is kept off Kestrel Connect: nothing of it (title, project) goes into a request. */
+  keptOff: boolean;
+}
+
+/** How sending from a session came out: taken, or not known (the taking computer did not answer in time). */
+export interface SessionSendResult {
+  arrival: string;
+  factoryName: string;
+  machine: Machine;
+  /** Set when it is not known whether it was taken: the words the session is told instead. */
+  uncertain?: string;
+  /** Whether it waits: a resend keeps the first send's, whatever the call asked. */
+  waits: boolean;
+}
+
 /** One computer of the account as the request reads it. */
 interface Taker {
   machine: Machine;
@@ -87,7 +125,10 @@ export interface FactoryRequestsDeps {
   others(): Machine[];
   offers(): Promise<MachineOffersView>;
   projects(): Promise<Project[]>;
-  ask(machine: string, args: FactoryRequestArgs): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** `late`: whether it took the request is not known (no answer in time, or the link dropped): never a refusal. */
+  ask(machine: string, args: FactoryRequestArgs): Promise<{ ok: true } | { ok: false; reason: string; late?: true }>;
+  /** Whether a repository key names a project of this account that is kept off Kestrel Connect. */
+  keyKeptOff(key: string): Promise<boolean>;
   arrivals: { list(): Promise<ArrivalRecord[]>; get(id: string): Promise<ArrivalRecord | null>; change: (id: string, fn: (held: ArrivalRecord | null) => { write: ArrivalRecord | null; answer: unknown }) => Promise<unknown>; onChange(l: () => void): () => void };
   runs: { list(): Promise<Run[]>; get(id: string): Promise<Run | null>; onChange(l: () => void): () => void };
   /** Records the arrival for the target factory's foreman (Foreman.fromFactory). */
@@ -96,15 +137,30 @@ export interface FactoryRequestsDeps {
   send(runId: string, event: RunEvent): Promise<Run | null>;
   /** A message for a session here: `wake` starts its next turn, else it is recorded in its conversation. */
   deliver(sessionId: string, text: string, wake: boolean): Promise<void>;
+  /**
+   * A message for a session here, kept in its conversation before this returns (an archived session's too, without a
+   * turn): `wake` starts its next turn when it is not archived. Answers false when there is no such session.
+   */
+  deliverKept(sessionId: string, text: string, wake: boolean): Promise<boolean>;
   /** Holds an expectation of reports about an arrival from the computer that took it, or takes it away. */
   expect(sessionId: string, arrival: string, factoryName: string, machine: Machine, on: boolean): Promise<void>;
   /** Holds a report for a session on another computer until delivered (ElsewhereReports.send). */
   report(arrival: string, to: { sessionId: string; machine: Machine; as: 'factory' | 'factory-note' }, text: string): Promise<void>;
   sessionTitle(id: string): Promise<string | null>;
+  /** An ordinary session here, or null when there is none. */
+  session(id: string): Promise<RequestingSession | null>;
+  /** The durable store a session's record is kept in (the persistence facade's settings). */
+  settings: { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> };
   /** The sessions of the runs a request caused join the asking run's lead's workstream (Workspace.joinRequestWorkstream). */
   join(leadId: string, sessionIds: readonly string[], name: string): Promise<boolean>;
   now(): number;
+  /** The runner's clock (tests give their own). */
+  timers?: Timers;
 }
+
+/** Retries of a delivery that failed: one minute, doubling, at most a quarter of an hour. */
+const RETRY_FIRST_MS = 60_000;
+const RETRY_MAX_MS = 15 * 60_000;
 
 const live = (run: Pick<Run, 'state'>): boolean => run.state === 'running' || run.state === 'waiting' || run.state === 'paused';
 
@@ -113,9 +169,11 @@ export class FactoryRequests {
   private readonly offs: (() => void)[] = [];
 
   constructor(private readonly deps: FactoryRequestsDeps) {
-    this.runner = new Runner({ name: 'factory requests', failure: 'could not tell a run how its request to another factory went', pass: () => this.pass(), registry: deps.registry });
+    this.runner = new Runner({ name: 'factory requests', failure: 'could not tell a run how its request to another factory went', pass: () => this.pass(), registry: deps.registry, ...(deps.timers ? { timers: deps.timers } : {}) });
     this.offs.push(deps.arrivals.onChange(() => this.kick()));
     this.offs.push(deps.runs.onChange(() => this.kick()));
+    // An outcome kept but not delivered before a restart is delivered now.
+    this.kick();
   }
 
   kick(): void {
@@ -148,13 +206,8 @@ export class FactoryRequests {
     const depth = (ask.run.input.chain?.depth ?? 0) + 1;
     if (depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
     if (sentOf(ask.run).length >= REQUESTS_PER_RUN) throw new Refused(tooManyRequests());
-    const words = ask.words.trim();
-    if (!words) throw new Refused('Say what you ask the factory for.');
-    if (words.length > REQUEST_TEXT_MAX) throw new Refused(`Keep the request to ${REQUEST_TEXT_MAX} characters; the factory reads the rest from its own projects.`);
-    if (holdsKey(words)) throw new Refused(KEY_REFUSAL);
-    const project = ask.project?.trim() || null;
-    if (project && !f.projects.includes(project)) throw new Refused(projectNotThereRefusal(project, f.name));
-    if (project && this.deps.keptOff().includes(project)) throw new Refused(keptOffRefusal(project));
+    const words = this.checkedWords(ask.words);
+    const project = await this.checkedProject(ask.project, f);
     const taker = await this.taker(f);
     const key = `request:${randomUUID()}`;
     const arrival = arrivalId(f.id, key);
@@ -178,6 +231,144 @@ export class FactoryRequests {
     const sent: SentRequest = { arrival, factory: f.id, factoryName: f.name, stage: ask.stage, session: ask.session, waits: ask.waits, machine: machine.id };
     await this.deps.send(ask.run.id, { type: 'note', data: { sent: [...sentOf(ask.run), sent] } });
     return { arrival, factoryName: f.name, machine };
+  }
+
+  /**
+   * Sends a request from an ordinary session (one that is no stage of a run): the same checks, the same taking and the
+   * same outcome, with the session's own bound and record instead of a run's. Refused with the reason.
+   */
+  async sendFromSession(ask: SessionAsk): Promise<SessionSendResult> {
+    if (!this.deps.on()) throw new Refused(FACTORIES_OFF);
+    const who = await this.deps.session(ask.session);
+    if (!who) throw new Refused('That session is not on this computer.');
+    if (who.purpose) throw new Refused(purposeRefusal(who.purpose));
+    if (who.archived) throw new Refused(ARCHIVED_SESSION_REFUSAL);
+    if (who.inActiveWorkflow) throw new Refused("This session belongs to an active workflow. Ask from its current stage so the request counts against the run’s limit.");
+    const f = await this.target(ask.factory, null);
+    const book = await this.deps.book();
+    const own = defaultFactoryOf(who.keys, factoriesOf(book), defaultsOf(book));
+    if (own === f.id) throw new Refused(ownProjectFactoryRefusal(f.name));
+    const depth = who.depth + 1;
+    if (depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
+    const words = this.checkedWords(ask.words);
+    const project = await this.checkedProject(ask.project, f);
+    return this.withSessionRecord(ask.session, async (sent, save) => {
+      // The same words to the same factory, sent before with no answer in time: resent under the same key, so the taking
+      // computer records it once whether or not it took it the first time.
+      const again = sent.find((s) => s.uncertain && !s.told && s.factory === f.id && s.words === words && (s.project ?? null) === project && s.key);
+      // Resent only within the window the taking computer keeps receipts for; after it, never (it may have been done).
+      if (again && this.deps.now() - again.at >= RESEND_WINDOW_MS) throw new Refused(resendExpiredRefusal(f.name));
+      if (!again) {
+        const problem = sessionRequestProblem(sent, ask.waits, this.deps.now());
+        if (problem) throw new Refused(problem);
+      }
+      // A resend goes only to the computer the first try went to: another one could record and route the same key before
+      // it ever saw the first copy. When that computer is not among the account's now, nothing is sent and it stays open.
+      let taker: 'here' | Taker;
+      if (again) {
+        if (again.machine === this.deps.machine()) taker = 'here';
+        else {
+          const pinned = this.deps.others().find((m) => m.id === again.machine);
+          if (!pinned) return { arrival: again.arrival, factoryName: f.name, machine: { id: again.machine, name: 'the computer it was sent to' }, waits: again.waits, uncertain: requestUncertainAnswer(f.name, 'The computer it was sent to', { waits: again.waits, project: again.project ?? null }) };
+          taker = { machine: pinned };
+        }
+      } else taker = await this.taker(f);
+      const key = again?.key ?? `request:${randomUUID()}`;
+      const arrival = arrivalId(f.id, key);
+      const waits = again ? again.waits : ask.waits;
+      // Nothing of a session whose project is kept off Kestrel Connect goes into the request: neither its title nor its
+      // project. Its id stays, so the outcome can find it; an id says nothing of it.
+      const args: FactoryRequestArgs = {
+        key, factory: f.id,
+        text: who.keptOff ? keptOffSessionText(words) : sessionRequestText(words, { title: who.title, session: who.id, projectName: who.projectName }),
+        ...(project ? { project } : {}), label: sessionRequestLabel(who.keptOff ? null : who.title),
+        fromFactoryName: 'a session', fromRun: sessionOriginRun(ask.session), fromWorkflow: '', fromSession: ask.session, waits, depth,
+      };
+      // Kept before it is taken: an outcome can come back before this call returns, and a record that names it is how
+      // that outcome is accepted. Taken away again only when it was surely not taken: a refusal the other computer gave,
+      // with no earlier try whose outcome is unknown.
+      const record: SessionSent = { arrival, factory: f.id, factoryName: f.name, waits, machine: taker === 'here' ? this.deps.machine() : taker.machine.id, at: again?.at ?? this.deps.now(), key, words, ...(project ? { project } : {}) };
+      const others = sent.filter((s) => s.arrival !== arrival);
+      // In flight is uncertain until an answer says otherwise: a stop before that answer leaves a record a resend
+      // finds (same key, same computer), never one it passes over to start a second request.
+      await save([...others, { ...record, uncertain: true }]);
+      const machine = taker === 'here' ? (this.deps.here() ?? { id: this.deps.machine(), name: 'this computer' }) : taker.machine;
+      if (taker === 'here') {
+        try {
+          await this.take(args, this.deps.machine());
+        } catch (error) {
+          await save(again ? sent : others);
+          throw error;
+        }
+        await save([...others, record]);
+        return { arrival, factoryName: f.name, machine, waits };
+      }
+      if (waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, true);
+      // Unknown (no answer, or the link dropped after it may have been sent) is never a refusal: asked once more under
+      // the same key, which that computer records at most once. Once any try's outcome is unknown, a later refusal does
+      // not take the record or the expectation away: the first try may have been taken.
+      let unknown = !!again;
+      let answer = await this.deps.ask(taker.machine.id, args);
+      if (!answer.ok && answer.late) {
+        unknown = true;
+        answer = await this.deps.ask(taker.machine.id, args);
+      }
+      if (answer.ok) {
+        await save([...others, record]);
+        return { arrival, factoryName: f.name, machine, waits };
+      }
+      if (answer.late || unknown) {
+        await save([...others, { ...record, uncertain: true }]);
+        return { arrival, factoryName: f.name, machine, waits, uncertain: requestUncertainAnswer(f.name, taker.machine.name, { waits, project }) };
+      }
+      if (waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, false);
+      await save(others);
+      throw new Refused(`${taker.machine.name} could not take the request: ${answer.reason}`);
+    });
+  }
+
+  private checkedWords(given: string): string {
+    const words = given.trim();
+    if (!words) throw new Refused('Say what you ask the factory for.');
+    if (words.length > REQUEST_TEXT_MAX) throw new Refused(`Keep the request to ${REQUEST_TEXT_MAX} characters; the factory reads the rest from its own projects.`);
+    if (holdsKey(words)) throw new Refused(KEY_REFUSAL);
+    return words;
+  }
+
+  private async checkedProject(given: string | null | undefined, f: AccountFactory): Promise<string | null> {
+    const project = given?.trim() || null;
+    if (project && !f.projects.includes(project)) throw new Refused(projectNotThereRefusal(project, f.name));
+    // Kept off is held by project id; a request names a repository key, so both are looked at.
+    if (project && (this.deps.keptOff().includes(project) || (await this.deps.keyKeptOff(project)))) throw new Refused(keptOffRefusal(project));
+    return project;
+  }
+
+  /** A session's record, read and written one change at a time (an outcome and a send never cross). */
+  private readonly sessionLocks = new Map<string, Promise<unknown>>();
+  private withSessionRecord<T>(sessionId: string, fn: (sent: SessionSent[], save: (next: SessionSent[]) => Promise<void>) => Promise<T>): Promise<T> {
+    const key = sessionSentKey(sessionId);
+    const before = this.sessionLocks.get(sessionId) ?? Promise.resolve();
+    const work = before.catch(() => undefined).then(async () => {
+      const raw = await this.deps.settings.get(key);
+      let sent: SessionSent[] = [];
+      try {
+        sent = raw ? sessionSentOf(JSON.parse(raw)) : [];
+      } catch {
+        sent = [];
+      }
+      return fn(sent, (next) => this.deps.settings.put(key, JSON.stringify(next)));
+    });
+    const held = work.catch(() => undefined);
+    this.sessionLocks.set(sessionId, held);
+    void held.then(() => {
+      if (this.sessionLocks.get(sessionId) === held) this.sessionLocks.delete(sessionId);
+    });
+    return work;
+  }
+
+  /** What a session has sent, as kept (for tests and the session's own view). */
+  async sentBySession(sessionId: string): Promise<SessionSent[]> {
+    return this.withSessionRecord(sessionId, async (sent) => sent);
   }
 
   /**
@@ -209,20 +400,43 @@ export class FactoryRequests {
     if (!this.deps.on()) throw new Refused(FACTORIES_OFF);
     if (a.factory === NEST_ID) throw new Refused(NEST_TAKES_NO_REQUESTS);
     if (holdsKey(a.text) || holdsKey(a.label)) throw new Refused(KEY_REFUSAL);
-    if (a.project && this.deps.keptOff().includes(a.project)) throw new Refused(keptOffRefusal(a.project));
+    if (a.project && (this.deps.keptOff().includes(a.project) || (await this.deps.keyKeptOff(a.project)))) throw new Refused(keptOffRefusal(a.project));
     if (a.depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
     const origin: RequestOrigin = { run: a.fromRun, workflowName: a.fromWorkflow, stage: a.fromStage ?? null, session: a.fromSession, machine: from, waits: a.waits, depth: a.depth };
     const source: ArrivalRecord['source'] = { kind: 'factory', name: a.fromFactoryName.slice(0, 80), input: null, label: a.label };
+    // Inserted only when its key is new, in one transaction, and kept past any resend's window (the arrival is the
+    // receipt of its key): a resend is answered with the arrival already there, and nothing is written after it.
     const recorded = await this.deps.record(a.factory, source, a.key, a.text, a.project ?? null, originData(origin));
     return { arrival: recorded.id };
   }
 
   // ---- the outcome, on the computer that took it --------------------------------------------------------------------------
 
+  /** Consecutive passes that left something owed (a kept outcome undelivered, a telling that failed): the backoff. */
+  private failedPasses = 0;
+
   private async pass(): Promise<void> {
+    let owed = false;
+    try {
+      owed = await this.passOnce();
+    } catch (error) {
+      owed = true;
+      throw error;
+    } finally {
+      // Something still owed is tried again on its own, with backoff, whatever else changes or does not.
+      if (owed) {
+        this.runner.later(Math.min(RETRY_FIRST_MS * 2 ** this.failedPasses, RETRY_MAX_MS), undefined, { retry: true });
+        this.failedPasses = Math.min(this.failedPasses + 1, 10);
+      } else this.failedPasses = 0;
+    }
+  }
+
+  /** One pass; true when something is still owed afterwards. */
+  private async passOnce(): Promise<boolean> {
+    let owed = !(await this.deliverAllPending().catch((error: unknown) => (console.error('[kestrel] could not deliver a kept request outcome', error), false)));
     const me = this.deps.machine();
     const arrivals = (await this.deps.arrivals.list()).filter((a) => a.source.kind === 'factory' && arrivalIsMine(a, me));
-    if (arrivals.length === 0) return;
+    if (arrivals.length === 0) return owed;
     const runs = await this.deps.runs.list();
     const book = await this.deps.book();
     for (const a of arrivals) {
@@ -234,17 +448,23 @@ export class FactoryRequests {
       const stand = requestStand(a, runs.map(runEnd));
       const name = factoryOf(book, a.factory)?.name ?? 'another factory';
       const base = { arrival: a.id, factoryName: name, run: origin.run, stage: origin.stage };
-      if (stand && 'outcome' in stand) {
-        await this.mark(a.id, 'told');
-        await this.tell(origin, { ...base, outcome: stand.outcome }, true).catch((error: unknown) => console.error('[kestrel] could not tell a run how its request went', a.id, error));
-      } else if (stand && 'asked' in stand && !told.toldAsked) {
-        await this.mark(a.id, 'toldAsked');
-        await this.tell(origin, { ...base, asked: stand.asked }, false).catch(() => undefined);
-      } else if (!stand && a.runs.length > 0 && a.data.toldRouted !== true) {
-        await this.mark(a.id, 'toldRouted');
-        await this.tell(origin, { ...base, routed: a.runs[0] }, false).catch(() => undefined);
-      }
+      // Told first, then marked: a telling that fails is tried again on the next pass, and one told twice (a crash between
+      // the two) is taken once on the other side (the sender's record, a report's id).
+      const tellThenMark = async (c: CarriedOutcome, final: boolean, which: 'told' | 'toldAsked' | 'toldRouted') => {
+        try {
+          await this.tell(origin, c, final);
+        } catch (error) {
+          console.error('[kestrel] could not tell a sender how its request went; it is tried again', a.id, error);
+          owed = true;
+          return;
+        }
+        await this.mark(a.id, which);
+      };
+      if (stand && 'outcome' in stand) await tellThenMark({ ...base, outcome: stand.outcome }, true, 'told');
+      else if (stand && 'asked' in stand && !told.toldAsked) await tellThenMark({ ...base, asked: stand.asked }, false, 'toldAsked');
+      else if (!stand && a.runs.length > 0 && a.data.toldRouted !== true) await tellThenMark({ ...base, routed: a.runs[0] }, false, 'toldRouted');
     }
+    return owed;
   }
 
   /** One piece of work: when the sender's run is on this computer, the routed runs' sessions join its lead's workstream. */
@@ -277,6 +497,8 @@ export class FactoryRequests {
 
   /** What came back about a request a run here sent: its waiting stage passes or fails, or its session is told. */
   async received(c: CarriedOutcome, final: boolean): Promise<void> {
+    const asker = sessionOfOrigin(c.run);
+    if (asker) return this.receivedBySession(asker, c, final);
     const run = await this.deps.runs.get(c.run);
     const sent = run ? sentOf(run).find((s) => s.arrival === c.arrival) : undefined;
     if (!run || !sent || !live(run)) return;
@@ -299,6 +521,100 @@ export class FactoryRequests {
       return;
     }
     await this.deps.deliver(sent.session, requestOutcomeText(c.factoryName, c.outcome!), true);
+  }
+
+  /**
+   * Kept before a report about a session's request counts as delivered (Delegation.reportFromElsewhere's `prepare`): the
+   * final outcome written into the session's own record, keyed by its arrival, so whatever happens after (a crash, a
+   * failed delivery) it is delivered from there. A note, or an arrival the record does not name, keeps nothing.
+   * Idempotent. Runs of this computer keep nothing here: their outcome is an event of the run.
+   */
+  async accept(c: CarriedOutcome, final: boolean): Promise<void> {
+    const asker = sessionOfOrigin(c.run);
+    if (!asker || !final || !c.outcome) return;
+    await this.withSessionRecord(asker, async (sent, save) => {
+      const mine = sent.find((s) => s.arrival === c.arrival);
+      if (!mine || mine.told || !mine.waits) return;
+      // The recovery entry first, then the outcome: a stop between the two leaves an entry with nothing to deliver
+      // (dropped by the next pass), never an outcome no pass looks for. Accepted again, the entry is made again, so a
+      // report retried after a stop between the two repairs it.
+      await this.pending(asker, true);
+      if (mine.outcome) return;
+      await save(sent.map((s) => (s.arrival === c.arrival ? { ...s, uncertain: undefined, outcome: requestOutcomeText(c.factoryName, c.outcome!) } : s)));
+    });
+  }
+
+  /**
+   * What came back about a request an ordinary session here sent: accepted only when its record names that arrival. A
+   * final outcome is kept first (`accept`) and then delivered from the record; a note that it waits on the user is said
+   * once, without a turn.
+   */
+  private async receivedBySession(sessionId: string, c: CarriedOutcome, final: boolean): Promise<void> {
+    if (final) {
+      await this.accept(c, true);
+      await this.deliverPending(sessionId);
+      return;
+    }
+    if (!c.asked) return;
+    await this.withSessionRecord(sessionId, async (sent) => {
+      const mine = sent.find((s) => s.arrival === c.arrival);
+      if (!mine || mine.told || !mine.waits) return;
+      await this.deps.deliverKept(sessionId, requestAskedLine(c.factoryName, c.asked!), false);
+    });
+  }
+
+  /**
+   * Every kept outcome of a session not yet delivered, delivered: into its conversation before it is marked told (a
+   * crash between the two delivers it once more, never not at all). An archived session gets it in its conversation with
+   * no turn, there when it is restored; a session that no longer exists drops it.
+   */
+  private async deliverPending(sessionId: string): Promise<void> {
+    await this.withSessionRecord(sessionId, async (sent, save) => {
+      let next = sent;
+      for (const s of sent) {
+        if (!s.outcome || s.told) continue;
+        await this.deps.deliverKept(sessionId, s.outcome, true);
+        next = next.map((x) => (x.arrival === s.arrival ? { ...x, told: true } : x));
+        await save(next);
+      }
+      if (!next.some((x) => x.outcome && !x.told)) await this.pending(sessionId, false);
+    });
+  }
+
+  /** Every session in the recovery list, delivered; false when any is still owed (tried again with backoff). */
+  private async deliverAllPending(): Promise<boolean> {
+    let all = true;
+    for (const id of await this.pendingSessions()) {
+      await this.deliverPending(id).catch((error: unknown) => {
+        all = false;
+        console.error('[kestrel] could not deliver a kept request outcome; it is tried again', id, error);
+      });
+    }
+    return all;
+  }
+
+  /**
+   * The recovery list. Never cut short, and never guessed: a read that fails, or a stored list that cannot be read,
+   * throws (the pass is owed and tried again, an add is refused and the report asked for again), so nothing is ever
+   * written over entries it could not see. Only nothing stored is an empty list.
+   */
+  private async pendingSessions(): Promise<string[]> {
+    const raw = await this.deps.settings.get(SESSION_PENDING_KEY);
+    if (raw === null) return [];
+    const v = JSON.parse(raw) as unknown;
+    if (!Array.isArray(v)) throw new Error('The list of factory request outcomes owed could not be read.');
+    return v.filter((x): x is string => typeof x === 'string');
+  }
+
+  private pendingChain: Promise<unknown> = Promise.resolve();
+  private pending(sessionId: string, on: boolean): Promise<void> {
+    const work = this.pendingChain.catch(() => undefined).then(async () => {
+      const held = await this.pendingSessions();
+      const next = on ? [...new Set([...held, sessionId])] : held.filter((x) => x !== sessionId);
+      if (next.length !== held.length || next.some((x, i) => x !== held[i])) await this.deps.settings.put(SESSION_PENDING_KEY, JSON.stringify(next));
+    });
+    this.pendingChain = work;
+    return work;
   }
 
   /** What a session that is a stage waits on when its turn ends: an open request it sent with wait, or null. */

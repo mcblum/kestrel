@@ -58,6 +58,12 @@ export interface ReviewReply {
   anchors?: DiffAnchors;
   /** Set once it reached the host. */
   posted?: ReviewPosted;
+  /**
+   * Cancel review on its card (design/card-cancel/, 2026-12-18): nothing was posted and the card no longer stands above
+   * the message box, here, after a reload or on another device. The card stays in the conversation and can still be
+   * opened and posted from there.
+   */
+  closed?: true;
 }
 
 export interface ReviewPosted {

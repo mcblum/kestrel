@@ -82,8 +82,8 @@ describe('what an agent is told and given', () => {
     const base = { toolName: kestrelToolName, projects: [], workspace: { kind: 'worktree' as const, branch: 'b' } };
     const on = standingInstruction(base);
     const off = standingInstruction({ ...base, factoriesOff: true });
+    for (const entry of ['factory_list', 'workflow_start', 'store_list']) expect(on).toContain(kestrelToolName(entry));
     for (const tool of FACTORY_TOOLS) {
-      expect(on).toContain(`\`${kestrelToolName(tool)}\``);
       expect(off).not.toContain(`\`${kestrelToolName(tool)}\``);
     }
     expect(off).toContain(`\`${kestrelToolName('delegate')}\``);

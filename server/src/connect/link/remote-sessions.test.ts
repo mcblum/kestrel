@@ -195,4 +195,21 @@ describe('what the caller believes', () => {
     losing = false;
     expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 })).ok).toBe(true);
   });
+
+  it('says a request that never left this computer was not sent, and one lost after it went is unknown', async () => {
+    const a = await account();
+    const session = await remoteSession(a, 'claude', 1);
+    expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 })).ok).toBe(true);
+    // Over the open channel, the answer lost: it may have been carried out there.
+    let losing = true;
+    a.relay.lose((text) => losing && text.includes(`"from":"${a.mini.id()}"`));
+    const lost = await a.laptop.desk.remote.ask(a.mini.id(), 'session.read', { sessionId: session.id, last: 1 }, { timeoutMs: 100 });
+    expect(lost).toMatchObject({ ok: false, reached: false, late: true });
+    expect(lost).not.toHaveProperty('notSent');
+    losing = false;
+    // The Mac mini off Kestrel Connect: the relay cannot carry the frame, so nothing was asked.
+    await a.mini.desk.setEnabled(false);
+    const unsent = await a.laptop.desk.remote.ask(a.mini.id(), 'session.read', { sessionId: session.id, last: 1 }, { timeoutMs: 2_000, fresh: true });
+    expect(unsent).toMatchObject({ ok: false, reached: false, notSent: true });
+  });
 });

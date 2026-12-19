@@ -127,10 +127,10 @@ export function NewPullRequestView({ sessionId, doc, terms, branch, uncommitted,
             </div>
           </div>
         </fieldset>
-        {asking && <WorkflowCard compact minimizeKey={JSON.stringify(['new-pr', sessionId, doc.id])} branch={branch} base={form.base} exitLabel="Cancel pull request creation" busy={locked}
+        {asking && <WorkflowCard compact minimizeKey={JSON.stringify(['new-pr', sessionId, doc.id])} branch={branch} base={form.base} cancel={{ label: 'Cancel pull request', effect: 'Closes this form without creating the pull request or starting its workflow.' }} busy={locked}
           onExit={() => closeSessionDocument(sessionId, doc.id)}
           footer={<fieldset disabled={locked} className="pr-wf-footer-row">
-            {!confirming && <span className="pr-wf-actions interaction-card-actions">{cancelButton}{startButton}</span>}
+            {!confirming && <span className="pr-wf-actions interaction-card-actions">{startButton}</span>}
           </fieldset>}>
           <fieldset disabled={locked}><WorkflowChoices value={choices} change={next => setEdits(draftAfterChange(edits, choices, next))} canReview={!!reviewer} reviewReason={reason} asked={plan.asked} remember={remember} setRemember={setRemember} /></fieldset>
         </WorkflowCard>}

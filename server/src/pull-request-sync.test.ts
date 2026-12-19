@@ -2,6 +2,9 @@
 // changed (or whose time has come), and forgets sessions that left. Sample data: never gh or glab.
 import { worktreeOwnerId } from './shared/working-tree.ts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PullRequestStore } from './pull-requests/store.ts';
+import { DEFAULT_AUTOPILOT_PREFS, newRecord } from './shared/autopilot.ts';
+import { CHANGING_POLL_MS } from './shared/pull-request-poll.ts';
 import { detailsSources } from './details-api.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { workspaceRequests } from './pull-request-list-api.ts';
@@ -12,15 +15,16 @@ import { Workspace } from './workspace.ts';
 let sync: PullRequestSync | null = null;
 afterEach(() => sync?.stop());
 
-async function world() {
+async function world(backgroundClock?: () => number) {
   const workspace = new Workspace(memoryPersistence());
   await seedFakeWorkspace(workspace);
   const sources = detailsSources(true);
+  if (backgroundClock) sources.store = new PullRequestStore(backgroundClock);
   let asked = 0;
   const pullRequestsFor = sources.pullRequests.pullRequestsFor;
   const linkedRequests = sources.pullRequests.linkedRequests;
   sources.pullRequests = { ...sources.pullRequests, pullRequestsFor: (repo, branch) => (asked++, pullRequestsFor(repo, branch)), linkedRequests: (repo, links) => (asked++, linkedRequests(repo, links)) };
-  sync = syncPullRequests(workspace, sources, true, () => false);
+  sync = syncPullRequests(workspace, sources, true, () => !!backgroundClock);
   await sync.check();
   return { workspace, sources, sync, asked: () => asked };
 }
@@ -36,6 +40,17 @@ describe('syncPullRequests', () => {
     const { workspace, sources } = await world();
     const ids = [...new Set((await workspace.state()).sessions.map(worktreeOwnerId))].sort();
     expect(Object.keys(sources.store.all()).sort()).toEqual(ids);
+  });
+
+  it('Autopilot does not accelerate background host queries', async () => {
+    let now = 0;
+    const { workspace, sync, asked } = await world(() => now);
+    const link = (await workspace.allRequestLinks()).find(row => row.state === 'open')!;
+    await workspace.setAutopilot(link.sessionId, newRecord(link.number, { merge: true, watch: false }, DEFAULT_AUTOPILOT_PREFS));
+    const before = asked();
+    now += CHANGING_POLL_MS - 1;
+    await sync.check();
+    expect(asked()).toBe(before);
   });
 
   it('does not ask the host again when nothing changed', async () => {

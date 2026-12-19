@@ -5,7 +5,7 @@ import { memoryPersistence } from '../../persistence/memory.ts';
 import { openRecord } from '../account-key.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { FactoryStoreSync } from './factory-store-sync.ts';
-import { HeldApi } from './held-api.ts';
+import { BATCH_WRITES_RECHECK_MS, HeldApi, type ServiceCall } from './held-api.ts';
 
 const key = { generation: 1, adk: Buffer.alloc(32, 1), idKey: Buffer.alloc(32, 2) };
 const address = { factory: 'factory', collection: 'tickets', id: 'A' };
@@ -17,13 +17,35 @@ function computer(service: FakeHeldService, device: string, factoryIds = ['facto
   service.addDevice(device, device, 'desktop');
   const writes: string[] = [];
   const feeds: string[] = [];
+  const batches: number[] = [];
   const store = new FactoryStore(db, () => clock);
-  const api = new HeldApi((method, path, body) => {
+  let puts = 0;
+  const hooks: { beforePut?: (n: number) => Promise<void> | void; beforeRead?: () => void } = {};
+  const call: ServiceCall = async (method, path, body) => {
+    if (method === 'POST' && path === '/held/records/write' && !service.beforeBatchWrites) {
+      // Each record of a batch is counted and may be refused exactly as its own PUT would be.
+      const results: unknown[] = [];
+      batches.push((body as { records: unknown[] }).records.length);
+      for (const { id, ...rest } of (body as { records: { id: string }[] }).records) {
+        writes.push(`/held/records/${encodeURIComponent(id)}`);
+        const refusal = uploadRefusal?.();
+        if (refusal) { results.push({ id, error: { code: refusal.code, message: refusal.message } }); continue; }
+        try {
+          results.push({ id, record: (await service.call(device, 'PUT', `/held/records/${encodeURIComponent(id)}`, rest) as { record: unknown }).record });
+        } catch (error) {
+          if (!(error instanceof ServiceRefusal)) throw error;
+          results.push({ id, error: { code: error.code, message: error.message } });
+        }
+      }
+      return { results };
+    }
     if (method === 'PUT') {
       writes.push(path);
+      await hooks.beforePut?.(++puts);
       const refusal = uploadRefusal?.();
       if (refusal) throw refusal;
     }
+    if (path.includes('/held/records/read')) hooks.beforeRead?.();
     if (path.startsWith('/held/changes')) {
       feeds.push(path);
       if (paged === 'rejected' && path.includes('paged=1')) throw new ServiceRefusal(400, 'bad-request', 'Unrecognized query field.');
@@ -36,10 +58,12 @@ function computer(service: FakeHeldService, device: string, factoryIds = ['facto
       }
     }
     return service.call(device, method, path, body);
-  });
-  const sync = new FactoryStoreSync({ store, registry: null, link: () => ({ api, key }), keyFor: () => key.adk, factories: async () => factoryIds, sharing: async () => sharing, device: () => device, pagedChanges: async () => paged !== undefined, now: () => clock });
+  };
+  // As in production, every pass gets an API of its own; only what the service can do is kept across them.
+  const batchWrites = { unsupportedUntil: 0 };
+  const sync = new FactoryStoreSync({ store, registry: null, link: () => ({ api: new HeldApi(call, undefined, undefined, batchWrites, () => clock), key }), keyFor: () => key.adk, factories: async () => factoryIds, sharing: async () => sharing, device: () => device, pagedChanges: async () => paged !== undefined, now: () => clock });
   runners.push(sync);
-  return { store, sync, writes, feeds, sharing, time: (at: number) => { clock = at; } };
+  return { store, sync, writes, feeds, batches, sharing, hooks, time: (at: number) => { clock = at; } };
 }
 
 function service() {
@@ -86,6 +110,157 @@ describe('per-record factory store sync', () => {
     await held.call('left', 'DELETE', `/held/records/${sibling.id}`);
     await right.sync.pass();
     expect(await right.store.get('factory', 'tickets', 'B')).toBeNull();
+  });
+
+  it.each([false, true])('uploads a hundred records in one write, reading the withdrawal marker before and after it (service from before batches, read between each few too: %s)', async (old) => {
+    const held = service();
+    held.beforeBatchWrites = old;
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    await left.sync.pass();
+    await left.store.putMany('factory', 'tickets', Array.from({ length: 150 }, (_, i) => ({ id: `A-${i}`, fields: { i } })), 'Left');
+    const mark = held.calls.length;
+    while (await left.sync.pass()) { /* Run the bounded passes explicitly. */ }
+    const calls = held.calls.slice(mark);
+    expect(held.records.size).toBe(150);
+    expect(left.batches).toEqual(old ? [] : [100, 50]);
+    // A service from before batches is asked once, answers 404, and every record then goes as its own PUT.
+    expect(calls.filter((call) => call === 'POST /held/records/write')).toHaveLength(old ? 1 : 0);
+    expect(calls.filter((call) => call.startsWith('PUT /held/records/'))).toHaveLength(150);
+    expect(calls.filter((call) => call.includes('/held/records/read')).length).toBeLessThan(old ? 40 : 20);
+    expect((await left.store.pending('factory', 200)).length).toBe(0);
+    while (await right.sync.pass()) { /* Read it all. */ }
+    expect(await right.store.count('factory', 'tickets')).toBe(150);
+  });
+
+  it('asks a service from before batches again only after the recheck time, across passes', async () => {
+    const held = service();
+    held.beforeBatchWrites = true;
+    const left = computer(held, 'left');
+    const asked = () => held.calls.filter((call) => call === 'POST /held/records/write').length;
+    for (const [at, id] of ['A', 'B', 'C'].entries()) {
+      await left.store.put('factory', 'tickets', id, { at }, 'Left');
+      await left.sync.pass();
+    }
+    expect(asked()).toBe(1);
+    held.beforeBatchWrites = false;
+    left.time(10 + BATCH_WRITES_RECHECK_MS);
+    await left.store.put('factory', 'tickets', 'D', { at: 4 }, 'Left');
+    await left.sync.pass();
+    expect(left.batches).toEqual([1]);
+    expect(held.records.size).toBe(4);
+  });
+
+  it('leaves nothing on the old list when the factory is withdrawn and restored while records go one by one', async () => {
+    const held = service();
+    held.beforeBatchWrites = true;
+    const enabled = ['factory'];
+    const left = computer(held, 'left');
+    const right = computer(held, 'right', enabled);
+    await right.sync.pass();
+    await left.sync.pass();
+    await left.store.putMany('factory', 'tickets', Array.from({ length: 20 }, (_, i) => ({ id: `A-${i}`, fields: { i } })), 'Left');
+    left.hooks.beforePut = async (n) => {
+      if (n === 2) {
+        // Another computer withdraws the factory and restores it between this computer's writes.
+        enabled.length = 0;
+        right.sharing.set('factory', { at: 20, withdrawn: true, owner: 'right' });
+        while (await right.sync.pass()) { /* The sweep. */ }
+        enabled.push('factory');
+        right.sharing.set('factory', { at: 30, withdrawn: false });
+        while (await right.sync.pass()) { /* Restored, under a new epoch. */ }
+      }
+      // One write's answer is lost on the way back: it may or may not have landed.
+      if (n === 5) throw new Error('socket hang up');
+    };
+    await left.sync.pass().catch(() => undefined);
+    left.hooks.beforePut = undefined;
+    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    // This computer reads the restore from its factory book, as it would.
+    left.sharing.set('factory', { at: 30, withdrawn: false });
+    // Nothing from the old epoch is left; the next passes write every record once under the new one.
+    while (await left.sync.pass()) { /* Upload under the new epoch. */ }
+    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(20);
+    while (await right.sync.pass()) { /* Read it. */ }
+    expect(await right.store.count('factory', 'tickets')).toBe(20);
+  });
+
+  it('deletes on its next upload what a write may have left when the service could not be asked afterwards', async () => {
+    const held = service();
+    held.beforeBatchWrites = true;
+    const enabled = ['factory'];
+    const left = computer(held, 'left');
+    const right = computer(held, 'right', enabled);
+    await right.sync.pass();
+    await left.sync.pass();
+    await left.store.putMany('factory', 'tickets', Array.from({ length: 4 }, (_, i) => ({ id: `A-${i}`, fields: { i } })), 'Left');
+    let down = false;
+    left.hooks.beforePut = async (n) => {
+      if (n === 2) {
+        // Another computer withdraws and restores the factory while these writes are under way.
+        enabled.length = 0;
+        right.sharing.set('factory', { at: 20, withdrawn: true, owner: 'right' });
+        while (await right.sync.pass()) { /* The sweep. */ }
+        enabled.push('factory');
+        right.sharing.set('factory', { at: 30, withdrawn: false });
+        while (await right.sync.pass()) { /* Restored. */ }
+      }
+      if (n === 4) {
+        // The last write's answer is lost, and then the service cannot be reached to read the marker.
+        down = true;
+        throw new Error('socket hang up');
+      }
+    };
+    left.hooks.beforeRead = () => { if (down) throw new Error('connect ECONNREFUSED'); };
+    await expect(left.sync.pass()).rejects.toThrow('ECONNREFUSED');
+    left.hooks.beforePut = left.hooks.beforeRead = undefined;
+    // The writes go together: the one held back by the restore landed on the old list after its sweep.
+    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+    left.sharing.set('factory', { at: 30, withdrawn: false });
+    await left.sync.pass();
+    while (await left.sync.pass()) { /* Upload under the new epoch. */ }
+    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(4);
+  });
+
+  it('settles the writes of earlier groups when the marker cannot be read between groups, on a pass with nothing to upload, after a restart', async () => {
+    const held = service();
+    held.beforeBatchWrites = true;
+    const enabled = ['factory'];
+    const db = memoryPersistence();
+    const left = computer(held, 'left', ['factory'], db);
+    const right = computer(held, 'right', enabled);
+    await right.sync.pass();
+    await left.sync.pass();
+    await left.store.putMany('factory', 'tickets', Array.from({ length: 12 }, (_, i) => ({ id: `A-${i}`, fields: { i } })), 'Left');
+    let down = false;
+    left.hooks.beforePut = async (n) => {
+      if (n === 2) {
+        // Another computer withdraws and restores the factory while the first group is under way.
+        enabled.length = 0;
+        right.sharing.set('factory', { at: 20, withdrawn: true, owner: 'right' });
+        while (await right.sync.pass()) { /* The sweep. */ }
+        enabled.push('factory');
+        right.sharing.set('factory', { at: 30, withdrawn: false });
+        while (await right.sync.pass()) { /* Restored. */ }
+      }
+      // The first group's writes all land; then the service cannot be reached to read the marker before the second.
+      if (n === 8) down = true;
+    };
+    left.hooks.beforeRead = () => { if (down) throw new Error('connect ECONNREFUSED'); };
+    await expect(left.sync.pass()).rejects.toThrow('ECONNREFUSED');
+    expect(left.writes).toHaveLength(8);
+    left.hooks.beforePut = left.hooks.beforeRead = undefined;
+    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+    // Kestrel restarts: a new uploader over the same database. It has not read the restore from its book yet, so it
+    // uploads nothing; the stray write still goes.
+    await left.sync.close();
+    const restarted = computer(held, 'left', ['factory'], db);
+    await restarted.sync.pass();
+    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect(await restarted.store.unsettledWrites()).toEqual({});
+    restarted.sharing.set('factory', { at: 30, withdrawn: false });
+    while (await restarted.sync.pass()) { /* Upload under the new epoch. */ }
+    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(12);
   });
 
   it('retains both writes when merging would exceed a record bound', async () => {

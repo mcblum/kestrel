@@ -36,6 +36,8 @@ export const NODE_COMMANDS = {
   // The node's part of `kestrel node uninstall`: refuse while a session has work that is not pushed, then leave the
   // account. Deleting the service and the folder is the terminal's part, once the node has stopped.
   store: { built: true, about: 'Read or write a factory store on this node.' },
+  // Kestrel Artifacts (kestrel-artifacts.md, section 4): list, get, put and rm, the bytes in the request and answer.
+  artifacts: { built: true, about: 'List, fetch, save or remove artifacts (list|get|put|rm).' },
   jobs: { built: true, about: 'List scheduled jobs, pause or resume one, or run this node’s pre-flight.' },
   // Worktrees whose work is safe elsewhere (worker-nodes.md 17.5): a dry run unless --yes, whatever the switch says.
   cleanup: { built: true, about: 'List each worktree and whether Kestrel would remove it ([--yes] [--all-safe]). Never removes work that lives nowhere else.' },
@@ -85,6 +87,7 @@ export const NODE_GROUP_COMMAND_NAMES: readonly (NodeCommand | TerminalCommand)[
 export const TOP_COMMANDS = {
   node: { about: `This computer as a worker node: set it up, run it, and see how it is (${NODE_CLI} ${NODE_GROUP} <command>).` },
   store: NODE_COMMANDS.store,
+  artifacts: NODE_COMMANDS.artifacts,
   upgrade: TERMINAL_COMMANDS.upgrade,
   version: { about: 'Print the version of Kestrel installed here.' },
   help: { about: `Say more about a command: ${NODE_CLI} help <command>.` },
@@ -167,7 +170,7 @@ export const whyHere = (state: NodeAgentState): string => (state.problem ? nodeA
  * One answer: a line of JSON. `status` carries the status; `stop` says it is stopping; `uninstall` says what it did;
  * `agents` carries what the node says about each agent.
  */
-export type NodeReply<Status = unknown> = { ok: true; command: NodeCommand; status?: Status; message?: string; agents?: NodeAgentState[]; git?: NodeGitFacts; store?: unknown } | { ok: false; reason: string };
+export type NodeReply<Status = unknown> = { ok: true; command: NodeCommand; status?: Status; message?: string; agents?: NodeAgentState[]; git?: NodeGitFacts; store?: unknown; artifacts?: unknown } | { ok: false; reason: string };
 
 /** What another computer of the account publishes about its git (its set-up record), for the node's checklist. */
 export interface PublishedGit {
@@ -213,7 +216,10 @@ export function parseRecheck(line: string): { ok: true; recheck: Agent[] } | { o
 
 /** The longest request line the socket reads: a command name is short. */
 export const NODE_REQUEST_MAX_BYTES = 1024;
-export const NODE_STORE_REQUEST_MAX_BYTES = 64 * 1024;
+/** A store request carries one record, or a batch of them (`STORE_BATCH_BYTES_MAX`, with room for the envelope). */
+export const NODE_STORE_REQUEST_MAX_BYTES = 5 * 1024 * 1024;
+/** An artifacts request carries one version's bytes, base64 (shared/artifact-command.ts `ARTIFACT_COMMAND_MAX_BYTES`). */
+export const NODE_ARTIFACTS_REQUEST_MAX_BYTES = Math.ceil((100 * 1024 * 1024) / 3) * 4 + 64 * 1024;
 
 /** A request line as a command name, or why it is not one. Never throws. */
 export function parseNodeRequest(line: string): { ok: true; command: NodeCommand } | { ok: false; reason: string } {

@@ -461,7 +461,7 @@ it('cancels an awaiting workflow before it has published or started a review', a
     await test.settle();
     expect(test.publish).not.toHaveBeenCalled();
     expect(test.startReview).not.toHaveBeenCalled();
-    expect((await test.workspace.prWorkflowRecords()).author).toMatchObject({ cancelled: true, terminal: true, awaitingStart: false });
+    expect((await test.workspace.prWorkflowRecords()).author).toMatchObject({ cancelled: true, terminal: true, awaitingStart: false, endedByUserAt: expect.any(Number) });
     expect((await test.workspace.state()).sessions[0]!.prWorkflow).toBeUndefined();
   } finally {
     await test.flow.stop();

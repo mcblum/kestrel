@@ -5,6 +5,7 @@ import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '../shared/open
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
 // the row and the first message first, then the working folder, then the agent. Moved out of
 // runtime.ts as it was (0.0.18).
+import { startupStats } from './startup-stats.ts';
 import { agentListener, watchTurn } from './turn-watch.ts';
 import { sessionSource } from '../shared/imported-sessions.ts';
 import { sanitizeGuest, sanitizeReview, type Guest } from '../shared/worktree-guests.ts';
@@ -24,6 +25,7 @@ import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } 
 import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session, type SessionSettings } from '../model.ts';
 import { attachmentsLabel } from '../shared/attachments.ts';
 import { readUsage } from '../shared/details.ts';
+import { startBranchProblem } from '../shared/git-defaults.ts';
 import { effectiveBase, type BaseChoice } from '../shared/start-base.ts';
 import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '../shared/permissions.ts';
 import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '../shared/queue.ts';
@@ -66,6 +68,8 @@ export interface StartRequest {
   draft?: DraftRefs | null;
   /** Where the worktree starts, as the user answered in the New session box; the project's remembered answer, else as today, when absent. */
   base?: BaseChoice;
+  /** A branch chosen for just this worktree. Missing branches must never fall back to HEAD. */
+  startBranch?: string;
   /** Remember `base` for the project, so it is not asked again. */
   rememberBase?: boolean;
   /** The session's title, given: none is generated, and its branch is named from this one. */
@@ -138,6 +142,20 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   // A project with no directory yet works like no project at all: a scratch folder, no worktree.
   const folder = source?.path ?? host.scratch();
 
+  // Resolve before claiming attachments or creating the session so a failed lookup leaves the draft intact.
+  let start = req.start;
+  let branchNotice;
+  if (req.startBranch !== undefined) {
+    if (!source?.isGit || !project) throw new Refused('Choose a Git repository to start from a branch.');
+    const problem = startBranchProblem(req.startBranch);
+    if (problem) throw new Refused(problem);
+    const { remote } = await host.gitDefaults.of(project.id);
+    const fresh = await host.baseRefresh.startFromDefault(source.path, { remote, baseBranch: req.startBranch });
+    if (!fresh.start) throw new Refused(`Could not find branch “${req.startBranch}” in ${project.name}. Check the branch name or choose another branch.`);
+    start = fresh.start;
+    branchNotice = fresh.notice;
+  }
+
   if (project && req.base && req.rememberBase) await host.startBase.remember(project.id, req.base);
   const base = project ? effectiveBase(req.base, await host.startBase.remembered(project.id), 'current') : undefined;
   const id = req.id === undefined ? randomUUID() : givenId(req.id, state);
@@ -155,8 +173,9 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   for (const action of req.before ?? []) host.apply(id, rec, action);
   // A prompt the user did not type (work from another computer, a review, a ticket's) is not counted as theirs (shared/user-said.ts).
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
+  if (branchNotice) host.notice(id, branchNotice.text, branchNotice.level);
   host.queue(rec, () => host.upkeep.persist(id, rec));
-  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), ...(req.start ? { start: req.start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
+  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), ...(start ? { start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
   if (req.prepareOnly) {
     try {
       const where = await launchWorkdir(host, id, launch);
@@ -196,6 +215,7 @@ function givenId(id: string, state: { sessions: readonly { id: string }[]; archi
  * it started).
  */
 async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentAdapter | undefined, asked: Launch, signal?: AbortSignal): Promise<string | null> {
+  const start = process.env.KESTREL_STARTUP_STATS === '1' ? performance.now() : null;
   let launch = asked;
   let where = launch.workdir;
   try {
@@ -236,7 +256,13 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     host.agents.set(id, launch.agent);
     rec.unstarted = { ...launch, workdir: where };
     watchTurn(host, id, rec);
-    rec.handle = adapter.start(options, [launch.context, prompt].filter(Boolean).join('\n\n'), agentListener(host, id, rec), host.attachments.forAgent(id, launch.attachments));
+    rec.omitTools = options.omitTools ?? [];
+    const stats = start === null ? null : startupStats(launch.agent, options, start);
+    const listen = agentListener(host, id, rec);
+    rec.handle = adapter.start(options, [launch.context, prompt].filter(Boolean).join('\n\n'), stats ? (event) => {
+      listen(event);
+      stats(event);
+    } : listen, host.attachments.forAgent(id, launch.attachments));
     return null;
   } catch (error) {
     rec.launching = null;

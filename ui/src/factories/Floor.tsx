@@ -4,7 +4,7 @@
 // the factories; inside a factory, its sections under "All factories". Every link is a real address that opens here,
 // or in a new tab the app's way.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { ChevronRight, Factory, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
+import { ChevronRight, Factory, FileStack, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
 import type { View } from '../route.ts';
 import { openView } from '../route.ts';
 import { linkTo } from './links.ts';
@@ -32,6 +32,7 @@ export const SECTIONS = [
   { section: 'runs', label: 'Runs', Icon: Rows3 },
   { section: 'teams', label: 'Projects & agents', Icon: Folders },
   { section: 'workflows', label: 'Workflows', Icon: Workflow },
+  { section: 'artifacts', label: 'Artifacts', Icon: FileStack },
   { section: 'context', label: 'Context & inputs', Icon: Files },
 ] as const;
 

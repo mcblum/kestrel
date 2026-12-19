@@ -17,7 +17,7 @@ import type { ChatMessage } from '@kestrel/server/model';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
-import { act, call, useApp, putAwayCard } from '../store.ts';
+import { act, bringBackCard, call, useApp, putAwayCard } from '../store.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
 import { ResultRow } from './InlineCard.tsx';
@@ -94,11 +94,21 @@ export function ReviewReplyDock({ messages, sessionId }: { messages?: readonly C
   if (offer && latest?.id === offer.cardId && latest.review?.posted?.verdict === 'request_changes') {
     return <ReviewAutopilotOffer key={offer.cardId} sessionId={sessionId} cardId={offer.cardId} />;
   }
-  if (exited || !cardId || !latest?.review || latest.review.posted || viewer?.active === cardId) return null;
-  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => setMinimized(false)} minimize={() => setMinimized(true)} exit={() => putAwayCard(key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
+  if (exited || !cardId || !latest?.review || latest.review.posted || latest.review.closed || viewer?.active === cardId) return null;
+  return <ReviewReplyCard key={cardId} review={latest.review} cardId={cardId} sessionId={sessionId} minimized={minimized} restore={() => setMinimized(false)} minimize={() => setMinimized(true)} exit={() => void closeReviewReply(sessionId, cardId, key + '.exited')} resize={viewer ? () => viewer.open(cardId) : undefined} />;
 }
 
-function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId: string }) {
+/**
+ * Cancel review: the card goes here at once and is closed at its owner (review-requests/reply.ts `close`, the route a
+ * phone's card uses), so it is not raised again after a reload or on another device; a refusal brings it back.
+ */
+async function closeReviewReply(sessionId: string, cardId: string, mark: string): Promise<void> {
+  putAwayCard(mark);
+  const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review-reply`, { method: 'POST', body: JSON.stringify({ cardId, close: true }) }).then(() => true));
+  if (done !== true) bringBackCard(mark);
+}
+
+export function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId: string }) {
   const accountDefault = useApp(s => s.workspace?.reviewAutoApprove === true);
   const [approve, setApprove] = useState(accountDefault);
   const [saving, setSaving] = useState(false);
@@ -119,9 +129,8 @@ function ReviewAutopilotOffer({ sessionId, cardId }: { sessionId: string; cardId
     setBusy(false);
   };
   return <InteractionCard compact="wrap" icon={<Plane />} title="Turn on Autopilot for this review?" label="Review submitted"
-    className="review-autopilot-offer" busy={busy} exitLabel="Skip" onExit={() => void answer(false)}
+    className="review-autopilot-offer" busy={busy} cancel={{ label: 'Cancel Autopilot', effect: 'Leaves this pull request unwatched: new commits are not reviewed here.' }} onExit={() => void answer(false)}
     footer={<div className="interaction-card-actions">
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => void answer(false)}>Skip</button>
       <button type="button" className="primary-button" disabled={busy || saving} onClick={() => void answer(true)}>
         {approve ? 'Watch and auto-approve' : 'Watch for changes'}
       </button>
@@ -272,15 +281,16 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
     setExitPrompt(null);
     leave();
   };
-  const exitDialog = exitPrompt && <DialogShell icon={<LogOut aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Exit with an unposted draft?"
+  const exitDialog = exitPrompt && <DialogShell icon={<LogOut aria-hidden />} eyebrow="PULL REQUEST REVIEW" title="Cancel with an unposted draft?"
         busy={false} closeLabel="Keep reviewing" onClose={() => setExitPrompt(null)}
-        actions={<button type="button" className="primary-button" onClick={saveAndExit}>Exit findings</button>}>
-        <p>Your edits and comments will stay in this tab. Choose Open review in the conversation to pick up where you left off.</p>
+        actions={<button type="button" className="primary-button" onClick={saveAndExit}>Cancel review</button>}>
+        <p>Nothing is posted. Your edits and comments stay in this tab: choose Open review in the conversation to pick up where you left off.</p>
         {exitPrompt === 'storage-error' && <p role="alert">Kestrel couldn’t save this draft in the tab. Keep reviewing or try exiting again.</p>}
       </DialogShell>;
   if (dismissed) return null;
   // One action row (design/review-finding/paged.html): the fix request at its left, the finding's commands at its right.
-  const controls = <>
+  // The finding's commands under its text in the body; the count and pager in the footer beside Cancel review (design/card-cancel/).
+  const tools = <>
     {findingProps && <div className="finding-toolbar">
       {current && !posted && !current.dismissed && <label className="finding-fix-choice">
         <input type="checkbox" checked={current.blocking} disabled={posting} onChange={e => changeFinding({ ...current, blocking: e.target.checked })} />
@@ -303,6 +313,8 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
         </div>
       ))}
     </div>}
+  </>;
+  const controls = <>
     <FindingFooter index={index} count={ordered.length} disabled={posting} onStep={step}
       progress={<>
         <span>{posted ? 'Posted as ' + VERDICT_POSTED[posted.verdict] : current ? `${blocking.length} ${blocking.length === 1 ? 'fix' : 'fixes'} selected · ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}` : `${included} ${included === 1 ? 'finding' : 'findings'}`}</span>
@@ -311,14 +323,15 @@ export const ReviewReplyCard = memo(function ReviewReplyCard({ review, sessionId
       finish={!posted && submitButton} />
   </>;
   return (
-    <><FindingPager cardId={cardId} page={current?.id} summary={!current} controls={controls} onStep={posting ? undefined : step}
+    <><FindingPager cardId={cardId} page={current?.id} summary={!current} tools={tools} controls={controls} onStep={posting ? undefined : step}
       shell={{
         className: "pr-review-reply", compact: 'wrap', title, heading: <Markdown text={title} sessionId={sessionId} />, label: <div className="finding-page-meta">
           <strong aria-live="polite">{current ? `Finding ${index + 1} of ${ordered.length}` : 'Review summary'}</strong>
           {current && <span className={`finding-priority ${priorityMark(current.priority).kind}`}>{priorityMark(current.priority).label}</span>}
           {current?.blocking && <span className="finding-page-status">Blocking</span>}
         </div>,
-        acknowledge: !!posted && ordered.length === 0, exitLabel: 'Exit findings', onExit: requestExit, busy: posting,
+        acknowledge: !!posted && ordered.length === 0, busy: posting, onExit: requestExit,
+        ...(posted ? { exitLabel: 'Exit findings' } : { cancel: { label: 'Cancel review', effect: 'Ends the review without posting a verdict or comments to the pull request.' } }),
         minimized: closed || !!minimized, minimizedStatus: { marker: <Eye />, title: 'Review findings' },
         minimizeLabel: 'Minimize findings', restoreLabel: 'Restore review findings',
         onMinimize: small => small ? collapse() : (restore ?? (() => setClosed(false)))(),

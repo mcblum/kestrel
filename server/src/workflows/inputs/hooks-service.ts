@@ -154,7 +154,10 @@ export class FactoryHooks {
     const signing = change.signing === undefined ? (held?.signing ?? null) : change.signing;
     if (change.signing !== undefined && !held) throw new Refused(NOT_HELD_HERE);
     if (signature && signature !== hook.spec.signature && !signing) throw new Refused("Paste the sender's signing secret, or leave the signature header out.");
-    const next = { name: change.name ?? hook.name, on: change.on ?? hook.on, pin: change.pin === undefined ? hook.pin : change.pin, collect: change.collect === undefined ? hook.collect ?? null : change.collect, spec: { kind: 'hook', id: hook.spec.id, signature, dedupe } };
+    // A pin to the same workflow and project that carries no answers keeps the ones saved (a rename must not lose them).
+    const samePin = change.pin && hook.pin && change.pin.workflow === hook.pin.workflow && change.pin.project === hook.pin.project;
+    const pin = change.pin === undefined ? hook.pin : samePin && !change.pin!.options && hook.pin!.options ? { ...change.pin!, options: hook.pin!.options } : change.pin;
+    const next = { name: change.name ?? hook.name, on: change.on ?? hook.on, pin, collect: change.collect === undefined ? hook.collect ?? null : change.collect, spec: { kind: 'hook', id: hook.spec.id, signature, dedupe } };
     if (JSON.stringify(next) !== JSON.stringify({ name: hook.name, on: hook.on, pin: hook.pin, collect: hook.collect ?? null, spec: { kind: 'hook', id: hook.spec.id, signature: hook.spec.signature, dedupe: hook.spec.dedupe } })) {
       await this.deps.factories.saveInput(factoryId, inputId, next);
     }

@@ -1,3 +1,4 @@
+import type { ArtifactDb } from './artifacts/store.ts';
 import { FactoryStore } from './factories/store.ts';
 import { JobsBook } from './jobs/book.ts';
 import { AgentParts } from './agent-book/parts.ts';
@@ -11,6 +12,7 @@ import { isElsewherePRRun, isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRec
 import type { Run } from './shared/workflow-run.ts';
 import { sameOpenCards, type OpenCards } from './shared/open-cards.ts';
 import { CleanupBook } from './cleanup/book.ts';
+import { SessionPresets } from './session-presets/api.ts';
 import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
 import type { ProjectNames } from './shared/account-settings.ts';
 import { bookScopeOf } from './shared/account-cleanup.ts';
@@ -198,12 +200,16 @@ export class Workspace {
   /** The account's factories as this computer holds them (factories/book.ts, shared/account-factories.ts). */
   readonly factories: FactoriesBook;
   readonly factoryStore: FactoryStore;
+  /** Kestrel Artifacts' records and wrapped keys, through the facade (artifacts/store.ts holds the sealed bytes). */
+  readonly artifactDb: ArtifactDb;
   /** The factories drafted by an agent, waiting for the person's approval (shared/factory-draft.ts). */
   readonly factoryDrafts: FactoryDraftsBook;
   /** What Kestrel cleans up by itself, the account's (cleanup/book.ts; worker-nodes.md 17.1). */
   readonly cleanup: CleanupBook;
   /** How Kestrel behaves, for the account (settings/book.ts; worker-nodes.md 18.6): the one copy. */
   readonly settingsBook: SettingsBook;
+  /** New session's session presets, the account's (session-presets/api.ts). */
+  readonly sessionPresets: SessionPresets;
   /** The settings table as the settings' own stores read it: the account's settings through the book. */
   readonly settings: SettingStore;
   /** Bearings' settings, the user's corrections and what each computer spent, as this computer holds them (bearings/book.ts). */
@@ -235,6 +241,7 @@ export class Workspace {
     this.settingsBook = new SettingsBook(db, clock);
     this.settings = accountSettingStore(db, this.settingsBook, () => this.projectNames());
     this.limits = new DelegationLimitsPrefs({ settings: this.settings });
+    this.sessionPresets = new SessionPresets({ settings: this.settings, names: () => this.projectNames(), projects: async () => (await this.state()).projects });
     this.reviewRounds = new ReviewRoundsPrefs({ settings: this.settings });
     this.account = new AccountReplica(db, () => this.changed());
     this.accountProjects = new AccountProjects(db, () => this.changed());
@@ -252,9 +259,10 @@ export class Workspace {
     this.workflows = new WorkflowsBook(db, clock);
     this.factories = new FactoriesBook(db, clock);
     this.factoryStore = new FactoryStore(db, clock);
+    this.artifactDb = db;
     this.factoryDrafts = new FactoryDraftsBook(db, clock);
     this.runs = new Runs(db);
-    this.arrivals = new Arrivals(db);
+    this.arrivals = new Arrivals(db, () => this.clock());
     // A workflow's change is a change of the workspace: a pull request workflow is drawn on its session.
     this.runs.onChange(() => this.changed());
     this.cleanup = new CleanupBook(db, clock);
@@ -585,6 +593,14 @@ export class Workspace {
     const session = (await this.view()).sessions.find(row => row.id === sessionId);
     const flow = session && sessionWorkflows(session).find(item => workflowRef(sessionId, item) === ref);
     if (flow && workflowViewRevision(flow) === revision) await this.seen.markWorkflow(ref, revision);
+  }
+
+  /** A finished workflow's card put away for the account, or shown again: only a workflow the session has. */
+  async closeWorkflowCard(sessionId: string, ref: string, closed: boolean): Promise<void> {
+    const session = (await this.view()).sessions.find(row => row.id === sessionId);
+    const flow = session && sessionWorkflows(session).find(item => workflowRef(sessionId, item) === ref);
+    if (!flow) throw new Refused('That workflow is not one of this session\'s.');
+    await this.seen.markWorkflowClosed(ref, closed);
   }
 
   /** A Scope of Work looked at: only a change the book holds for it, never one ahead of it. */

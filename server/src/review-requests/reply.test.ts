@@ -204,6 +204,21 @@ describe('posting a review card', () => {
     return { replies, tool, calls, notices, approvals, card: () => messages[0] };
   };
 
+  it('Cancel review closes the card for good without posting anything, and refuses a posted one', async () => {
+    const { replies, tool, calls, card } = setUp();
+    await tool({ verdict: 'comment', summary: 'Some notes.' });
+    const cardId = card()!.id!;
+    expect(replies.close('s1', cardId)).toMatchObject({ closed: true });
+    expect(card()?.review).toMatchObject({ closed: true, summary: 'Some notes.' });
+    expect(card()?.review?.posted).toBeUndefined();
+    // Closing it again changes nothing; the card stays in the conversation and can still be posted from there.
+    expect(replies.close('s1', cardId)).toMatchObject({ closed: true });
+    expect(calls).toEqual([]);
+    await replies.post('s1', cardId);
+    expect(() => replies.close('s1', cardId)).toThrow('already posted');
+    expect(() => replies.close('s1', 'nope')).toThrow('no such review');
+  });
+
   it('shows the review and posts nothing until the user does', async () => {
     const { tool, calls, card } = setUp();
     const result = await tool({ verdict: 'approve', summary: 'Good.' });

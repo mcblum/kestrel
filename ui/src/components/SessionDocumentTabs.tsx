@@ -9,7 +9,7 @@ import { X } from 'lucide-react';
 import type { HostTerms } from '@kestrel/server/host-terms';
 import { documentTitle } from '@kestrel/server/session-documents';
 import { chooseNewPullRequest } from '../newPullRequest.ts';
-import { openPullRequest, openSessionFile, closeSessionDocument, selectSessionDocument, type SessionDocuments } from '../sessionView.ts';
+import { openPullRequest, openSessionArtifact, openSessionFile, closeSessionDocument, selectSessionDocument, type SessionDocuments } from '../sessionView.ts';
 
 export function SessionDocumentTabs({ sessionId, documents, terms }: { sessionId: string; documents: SessionDocuments; terms: HostTerms }) {
   const side = useContext(WorkspaceSideContext);
@@ -26,6 +26,7 @@ export function SessionDocumentTabs({ sessionId, documents, terms }: { sessionId
         {...opener(() => selectSessionDocument(sessionId, tab.id), () => {
           openSession(sessionId);
           if (tab.kind === 'file') openSessionFile(sessionId, tab.path);
+          else if (tab.kind === 'artifact') openSessionArtifact(sessionId, tab.artifactId, tab.title);
           else if (tab.kind === 'pull-request') openPullRequest(sessionId, { number: tab.number });
           else if (tab.kind === 'new-pull-request') void chooseNewPullRequest(sessionId, tab.mode);
           else selectSessionDocument(sessionId, tab.id);

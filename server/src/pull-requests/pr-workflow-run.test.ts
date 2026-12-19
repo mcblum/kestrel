@@ -160,10 +160,65 @@ describe('the built-in pull request workflow', () => {
     expect((await tools.workflowPropose({ workflow: PR_WORKFLOW_ID, definition: JSON.stringify(built!.def) })).text).toBe(BUILT_IN_REFUSAL);
     expect((await tools.workflowStart({ workflow: 'Pull request workflow', text: 'Ship it' })).text).toContain('card above the message box');
     await expect(runner.start(PR_WORKFLOW_ID, 'author', 'Ship it')).rejects.toThrow(/card/);
-    // Its workflows are the card's: stopping or retrying one from the workflow's page is refused, naming the card.
-    await expect(runner.control('w-1', { type: 'stop', reason: 'No' })).rejects.toThrow(/card/);
+    // Its workflows are the card's: retrying or pausing one from the workflow's page is refused, naming the card.
+    await expect(runner.control('w-1', { type: 'retry' })).rejects.toThrow(/card/);
+    await expect(runner.control('w-1', { type: 'pause' })).rejects.toThrow(/card/);
     await flow.stop();
     await runner.close();
+  });
+});
+
+describe('stopping a pull request workflow from Factories', () => {
+  const setUp = async () => {
+    const workspace = new Workspace(memoryPersistence());
+    await addAuthor(workspace);
+    const service = new WorkflowsService(workspace.workflows, workspace.runs, known);
+    const host = new FakeHost();
+    const runner = new WorkflowRunner(service, host, workspace.background);
+    const test = world(workspace);
+    const cancelOwned = vi.fn(async () => {});
+    const flow = new PRWorkflow({ ...test.deps, cancelOwned, runner });
+    return { workspace, runner, flow, host, cancelOwned, close: async () => { await flow.stop(); await runner.close(); } };
+  };
+
+  it('is the card\'s cancel: the run stops and what it owned is handed back', async () => {
+    const t = await setUp();
+    try {
+      await t.workspace.setPRWorkflow('author', reviewing('w-1'));
+      const stopped = await t.runner.control('w-1', { type: 'stop', reason: 'Stopped by you.' });
+      expect(stopped).toMatchObject({ state: 'stopped' });
+      expect((await t.workspace.prWorkflowRecords()).author).toMatchObject({ id: 'w-1', cancelled: true });
+      await t.workspace.background.quiesce();
+      expect(t.cancelOwned).toHaveBeenCalled();
+      // Stopped already: a second Stop says so.
+      await expect(t.runner.control('w-1', { type: 'stop', reason: 'Again' })).rejects.toThrow('not running');
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('stops one waiting for its start options, whose card cannot be reached', async () => {
+    const t = await setUp();
+    try {
+      await t.workspace.setPRWorkflow('author', { ...reviewing('w-2'), index: 0, number: undefined, awaitingStart: true, status: 'needs your input', line: 'Choose how to open the pull request.' });
+      expect(await t.workspace.runs.get('w-2')).toMatchObject({ state: 'waiting' });
+      await t.runner.control('w-2', { type: 'stop', reason: 'Stopped by you.' });
+      expect(await t.workspace.runs.get('w-2')).toMatchObject({ state: 'stopped' });
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('is refused here for a run another computer runs', async () => {
+    const t = await setUp();
+    try {
+      await t.workspace.setPRWorkflow('author', reviewing('w-3'));
+      const run = (await t.workspace.runs.get('w-3'))!;
+      await t.workspace.runs.put({ ...run, machine: 'other' });
+      await expect(t.runner.control('w-3', { type: 'stop', reason: 'No' })).rejects.toThrow('another computer');
+    } finally {
+      await t.close();
+    }
   });
 });
 

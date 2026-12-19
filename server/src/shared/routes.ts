@@ -3,7 +3,7 @@
 import { DEFAULT_REQUEST_FILTER, isRequestFilter, type RequestFilter } from './pull-request-list.ts';
 
 /** A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. */
-export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'agents', 'settings'] as const;
+export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'artifacts', 'agents', 'settings'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 /** The sections of a project's Settings tab, in menu order; a path selects the visible section. */
 export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'actions', 'scripts', 'environment', 'agent-setup'] as const;
@@ -18,6 +18,14 @@ export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'age
 export type View =
   | { kind: 'updates' }
   | { kind: 'bearings'; threadId?: string }
+  /**
+   * The Artifacts page (kestrel-artifacts.md, section 10): All (`#/artifacts`) and Removed (`…/removed`), and Add file
+   * (`…/add`, or from a project's or factory's Artifacts tab `…/add/project/<id>` and `…/add/factory/<id>`, which it
+   * starts in and goes back to).
+   */
+  | { kind: 'artifacts'; filter?: 'removed'; add?: true; owner?: ArtifactOwner }
+  /** One artifact, opened in a tab of the top strip (`#/artifact/<id>`), and its Rename page (`…/rename`). */
+  | { kind: 'artifact'; id: string; rename?: true }
   /** A job (`#/jobs/<id>`), its editor (`…/edit`), one occurrence's report (`…/runs/<occurrence>`) and its archived chat read only (`…/chat`). */
   | { kind: 'jobs'; id?: string; edit?: true; run?: string; chat?: true }
   /**
@@ -69,6 +77,9 @@ export type View =
 
 export type ProjectView = Extract<View, { kind: 'project' }>;
 
+/** Whose Artifacts tab Add file was opened from: a project's (its id here) or a factory's. */
+export type ArtifactOwner = { kind: 'project' | 'factory'; id: string };
+
 export const OVERVIEW_VIEW: View = { kind: 'overview' };
 
 /** The Pull requests page with a filter chosen; the default filter is no filter in the path. */
@@ -90,7 +101,7 @@ function parseProject(id: string, c: string | undefined, d: string | undefined, 
   if (c === 'folders') return projectSettings(id, 'folders');
   if (c === 'settings') return projectSettings(id, isSection(d) ? d : undefined);
   if (c === 'agents') return { kind: 'project', id, tab: 'agents', ...(d ? { agent: decodeURIComponent(d) } : {}), ...(d === 'new' && e ? { role: decodeURIComponent(e) } : {}) };
-  if (c === 'instructions' || c === 'files') return projectTab(id, c);
+  if (c === 'instructions' || c === 'files' || c === 'artifacts') return projectTab(id, c);
   return { kind: 'project', id };
 }
 
@@ -98,7 +109,7 @@ function parseProject(id: string, c: string | undefined, d: string | undefined, 
 export const FACTORIES_PAGES = ['all', 'new'] as const;
 export type FactoriesPage = (typeof FACTORIES_PAGES)[number];
 /** One factory's sections (its list down the left) and the pages they open, by their path's word. */
-export const FACTORY_SECTIONS = ['arrivals', 'runs', 'teams', 'workflows', 'context', 'arrival', 'address', 'start', 'move', 'change'] as const;
+export const FACTORY_SECTIONS = ['arrivals', 'runs', 'teams', 'workflows', 'artifacts', 'context', 'arrival', 'address', 'start', 'move', 'change'] as const;
 export type FactorySection = (typeof FACTORY_SECTIONS)[number];
 /** New factory's two ways (design/new-factory): `#/factories/new/manual` and `…/describe`; `#/factories/new` is the choice. */
 export const NEW_FACTORY_WAYS = ['manual', 'describe'] as const;
@@ -137,6 +148,12 @@ export function parseViewPath(path: string): View {
   if (a === 'project' && id) return parseProject(id, c, d, e);
   if (a === 'updates') return { kind: 'updates' };
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
+  if (a === 'artifacts') {
+    if (b === 'removed') return { kind: 'artifacts', filter: 'removed' };
+    if (b === 'add') return (c === 'project' || c === 'factory') && d ? { kind: 'artifacts', add: true, owner: { kind: c, id: decodeURIComponent(d) } } : { kind: 'artifacts', add: true };
+    return { kind: 'artifacts' };
+  }
+  if (a === 'artifact' && id) return { kind: 'artifact', id, ...(c === 'rename' ? { rename: true as const } : {}) };
   if (a === 'factories') return parseWorkflows(b, c, d, e, f);
   if (a === 'jobs' && id && c === 'runs' && d) return { kind: 'jobs', id, run: decodeURIComponent(d), ...(e === 'chat' ? { chat: true as const } : {}) };
   if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };
@@ -190,6 +207,9 @@ export function viewPath(view: View): string {
     return view.tab ? `${at}/${view.tab}` : at;
   }
   if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;
+  if (view.kind === 'artifacts' && view.add) return `#/artifacts/add${view.owner ? `/${view.owner.kind}/${encodeURIComponent(view.owner.id)}` : ''}`;
+  if (view.kind === 'artifacts' && view.filter) return '#/artifacts/removed';
+  if (view.kind === 'artifact') return `#/artifact/${encodeURIComponent(view.id)}${view.rename ? '/rename' : ''}`;
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
   if (view.kind === 'project' && view.tab === 'agents' && view.agent) return `#/project/${encodeURIComponent(view.id)}/agents/${encodeURIComponent(view.agent)}${view.agent === 'new' && view.role ? `/${encodeURIComponent(view.role)}` : ''}`;
   if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
@@ -213,6 +233,7 @@ export function viewPath(view: View): string {
  */
 export function containerOf(view: View): View {
   if (view.kind === 'bearings') return { kind: 'bearings' };
+  if (view.kind === 'artifacts') return { kind: 'artifacts' };
   if (view.kind === 'factories') return { kind: 'factories' };
   if (view.kind === 'all') return { kind: 'all' };
   if (view.kind === 'pull-requests') return { kind: 'pull-requests' };

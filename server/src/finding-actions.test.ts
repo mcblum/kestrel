@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { FindingActions, type FindingActionsHost } from './finding-actions.ts';
 import type { ChatMessage } from './model.ts';
-import { recoverFindingRelays } from './shared/open-cards.ts';
+import { openCardsOf, recoverFindingRelays } from './shared/open-cards.ts';
 import type { Finding } from './shared/findings.ts';
 import type { RoundFindings } from './shared/round-findings.ts';
 
@@ -158,4 +158,33 @@ it('leaves the whole submission retryable if the child refused it', async () => 
   await submit();
   expect(c.sent[1]?.text).toContain('Please check.');
   expect(c.cardOf('a')?.findings[0]?.fixAsked).toBe(true);
+});
+
+describe('Cancel review on optional findings', () => {
+  it('closes the card at its owner, so it is no longer an open card anywhere, and sends nothing', async () => {
+    const c = conversation({ card: round('astra', [finding('f1')]) });
+    const persisted: string[] = [];
+    const actions = new FindingActions({ ...c.host, persist: async (id) => void persisted.push(id) });
+    expect(openCardsOf(c.messages())?.reviews).toEqual([{ reviewerId: 'astra', cardId: 'card' }]);
+    await actions.close('s', 'card');
+    expect(c.cardOf('card')).toMatchObject({ closed: true, findings: [{ id: 'f1' }] });
+    expect(c.cardOf('card')!.findings[0]!.dismissed).toBeUndefined();
+    expect(openCardsOf(c.messages())).toBeUndefined();
+    expect(c.sent).toEqual([]);
+    expect(persisted).toEqual(['s']);
+    // Again changes nothing; a finding action on it later keeps it closed.
+    await actions.close('s', 'card');
+    await actions.act('s', 'card', 'f1', 'dismiss');
+    expect(c.cardOf('card')!.closed).toBe(true);
+  });
+
+  it('is the card’s action, never a finding’s, and refuses a card whose review waits on its decision', async () => {
+    const c = conversation({ card: round('astra', [finding('f1')]) });
+    const actions = new FindingActions(c.host);
+    await expect(actions.act('s', 'card', 'f1', 'close')).rejects.toThrow('names the card only');
+    await expect(actions.close('s', 'missing')).rejects.toThrow('no such review card');
+    const decided = conversation({ card: round('astra', [finding('f1')]) });
+    const withEnd = { ...decided.host, messages: () => [...decided.messages(), { id: 'end', author: 'agent' as const, time: '', text: '', reviewEnd: { reviewer: 'astra', reviewerId: 'astra', rounds: 1, card: 'card', state: 'open' as const } }] };
+    await expect(new FindingActions(withEnd).close('s', 'card')).rejects.toThrow('waits on its decision');
+  });
 });

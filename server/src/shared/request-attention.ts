@@ -134,15 +134,22 @@ export const occurrenceKey = (d: Pick<ReasonDetail, 'reason' | 'occurrence'>): s
  * changes. Pure.
  */
 export function carryConflictsSince(before: Lookup, after: Sourced<PullRequestLookup>): Sourced<PullRequestLookup> {
-  if (after.state !== 'ready' || !after.value.pullRequests.some((p) => p.readiness === 'conflicts')) return after;
+  if (after.state !== 'ready') return after;
   const was = before?.state === 'ready' ? before.value.pullRequests : [];
+  let changed = false;
   const pullRequests = after.value.pullRequests.map((p) => {
-    if (p.readiness !== 'conflicts' || (p.state !== 'open' && p.state !== 'draft')) return p;
-    const earlier = was.find((w) => w.number === p.number && w.readiness === 'conflicts');
-    const since = earlier ? (earlier.conflictsSince ?? earlier.headSha) : p.headSha;
-    return since && since !== p.conflictsSince ? { ...p, conflictsSince: since } : p;
+    if (p.state !== 'open' && p.state !== 'draft') return p;
+    // The host can briefly omit mergeability while it recomputes it after a push.
+    // Keep the occurrence across those answers without reporting a conflict until confirmed.
+    if (p.readiness && p.readiness !== 'unknown' && p.readiness !== 'conflicts') return p;
+    const earlier = was.find((w) => w.number === p.number);
+    const previous = earlier?.conflictsSince ?? (earlier?.readiness === 'conflicts' ? earlier.headSha : undefined);
+    const since = previous ?? (p.readiness === 'conflicts' ? p.headSha : undefined);
+    if (!since || since === p.conflictsSince) return p;
+    changed = true;
+    return { ...p, conflictsSince: since };
   });
-  return { ...after, value: { ...after.value, pullRequests } };
+  return changed ? { ...after, value: { ...after.value, pullRequests } } : after;
 }
 
 // ---- words -----------------------------------------------------------------------------------

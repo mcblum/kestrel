@@ -61,7 +61,7 @@ export const VerifyReport = memo(function VerifyReport({ sessionId, suggestion }
         expanded={!docked}
         resize={{ label: docked ? 'Expand report' : 'Dock report', onClick: () => saveCardSetting(`verify.${suggestion.id}.dock`, docked ? '0' : '1') }}
         minimizedStatus={{ title: 'Verification', preview: latest.countsText }}
-        exitLabel="Decline report"
+        cancel={{ label: 'Cancel verification', effect: 'Declines the report and stops its rounds. A run waiting on it pauses at this stage.' }}
         onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
         busy={busy}
         footer={

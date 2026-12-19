@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, unlinkSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import type { Agent } from '../model.ts';
-import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, NODE_STORE_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
+import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_COMMANDS, NODE_REQUEST_MAX_BYTES, NODE_STORE_REQUEST_MAX_BYTES, NODE_ARTIFACTS_REQUEST_MAX_BYTES, notBuiltReason, parseNodeRequest, parseRecheck, type NodeAgentState, type NodeGitFacts, type NodeReply } from '../shared/node-commands.ts';
 import type { NodeStatus } from '../shared/node-status.ts';
 import { Refused } from '../refused.ts';
 import { checkSocketPathLength } from './socket-path.ts';
@@ -30,6 +30,8 @@ export interface ControlHandlers {
   git(): Promise<NodeGitFacts>;
   jobs?(args: NodeJobsArgs): Promise<string>;
   store?(args: unknown): Promise<unknown>;
+  /** `kestrel artifacts` (artifacts/command.ts). */
+  artifacts?(args: unknown): Promise<unknown>;
   /** The node's part of `kestrel node cleanup`: what it would remove, or (with `yes`) removed (cleanup/node-command.ts). */
   cleanup?(args: NodeCleanupArgs): Promise<string>;
 }
@@ -93,6 +95,10 @@ async function answer(line: string, handlers: ControlHandlers): Promise<{ reply:
     if (!handlers.store) return { reply: { ok: false, reason: 'The factory store is unavailable on this node.' } };
     return { reply: { ok: true, command, store: await handlers.store((JSON.parse(line) as { store?: unknown }).store) } };
   }
+  if (command === 'artifacts') {
+    if (!handlers.artifacts) return { reply: { ok: false, reason: 'The node is still starting. Try again in a moment.' } };
+    return { reply: { ok: true, command, artifacts: await handlers.artifacts((JSON.parse(line) as { artifacts?: unknown }).artifacts) } };
+  }
   if (command === 'jobs') {
     const args = parseNodeJobs((JSON.parse(line) as { jobs?: unknown }).jobs);
     if (!args) return { reply: { ok: false, reason: `Usage: ${NODE_JOBS_USAGE}` } };
@@ -115,6 +121,7 @@ async function answer(line: string, handlers: ControlHandlers): Promise<{ reply:
 
 function serve(socket: Socket, handlers: ControlHandlers): void {
   let received = '';
+  let size = 0;
   let handled = false;
   socket.setEncoding('utf8');
   socket.setTimeout(REQUEST_TIMEOUT_MS, () => socket.destroy());
@@ -122,17 +129,19 @@ function serve(socket: Socket, handlers: ControlHandlers): void {
   socket.on('data', (chunk: string) => {
     if (handled) return;
     received += chunk;
-    const max = /^\s*\{\s*"command"\s*:\s*"store"/.test(received) ? NODE_STORE_REQUEST_MAX_BYTES : NODE_REQUEST_MAX_BYTES;
-    if (Buffer.byteLength(received) > max) {
+    // Counted as it comes, never by measuring the whole again: an artifacts request may be a hundred megabytes.
+    size += Buffer.byteLength(chunk);
+    const max = /^\s*\{\s*"command"\s*:\s*"store"/.test(received.slice(0, 64)) ? NODE_STORE_REQUEST_MAX_BYTES : /^\s*\{\s*"command"\s*:\s*"artifacts"/.test(received.slice(0, 64)) ? NODE_ARTIFACTS_REQUEST_MAX_BYTES : NODE_REQUEST_MAX_BYTES;
+    if (size > max) {
       handled = true;
       return reply(socket, { ok: false, reason: 'That request is too long.' });
     }
-    const end = received.indexOf('\n');
+    const end = received.indexOf('\n', Math.max(0, received.length - chunk.length));
     if (end === -1) return;
     handled = true;
     const line = received.slice(0, end);
     const parsed = parseNodeRequest(line);
-    if (Buffer.byteLength(line) > NODE_REQUEST_MAX_BYTES && (!parsed.ok || parsed.command !== 'store')) {
+    if (Buffer.byteLength(line) > NODE_REQUEST_MAX_BYTES && (!parsed.ok || (parsed.command !== 'store' && parsed.command !== 'artifacts'))) {
       return reply(socket, { ok: false, reason: 'That request is too long.' });
     }
     if (parsed.ok && parsed.command === 'join') return converse(socket, received.slice(end + 1), handlers.join);

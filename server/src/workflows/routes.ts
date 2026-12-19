@@ -15,12 +15,13 @@
 //   POST   /api/runs/:id/retry             try the stage it is at again
 //   POST   /api/runs/:id/skip              { to? }: go on past the stage it is at
 //   POST   /api/runs/:id/pause | resume
-//   POST   /api/runs/:id/stop              { reason? }
+//   POST   /api/runs/:id/stop              { reason? }: carried to the computer that runs it
 //   POST   /api/runs/:id/answer            { stage, to?, answers?, revision?, note? }: a gate's answer, with its form's answers
 //                                                (a card gate's also names the card revision and the decision's note)
 //   POST   /api/runs/:id/options           { answers }: the options a run waits for before its first stage
 //
-// A run another computer runs is changed only there; here it is refused with the reason.
+// A run another computer runs is changed only there; here it is refused with the reason, except a Stop, which is asked of
+// that computer (`run.stop`).
 import type { WebSocketServer } from 'ws';
 import { attachView } from '../agent-book/routes.ts';
 import { Refused } from '../refused.ts';
@@ -68,7 +69,10 @@ function controlOf(name: string | undefined, body: Record<string, unknown>): Run
 /** Whether a request is a run's gate answer (`POST /api/runs/:id/answer`), which may carry a whole form. */
 export const isRunAnswer = (parts: readonly string[], method: string): boolean => method === 'POST' && parts.length === 4 && parts[1] === 'runs' && parts[3] === 'answer';
 
-export async function workflowsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, service: WorkflowsService, runner: WorkflowRunner): Promise<Answer> {
+/** A person's Stop, carried to the computer that runs the run (runtime.stopRun); without it, this computer's runner. */
+type StopRun = (id: string, reason?: string) => Promise<unknown>;
+
+export async function workflowsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, service: WorkflowsService, runner: WorkflowRunner, stopRun?: StopRun): Promise<Answer> {
   if (parts[1] === 'workflow-inputs' && parts.length === 3 && method === 'PUT') {
     await service.setSwitch(parts[2], (await body()).on);
     return { status: 200, body: (await service.view()).inputs };
@@ -80,6 +84,7 @@ export async function workflowsRoute(parts: readonly string[], method: string, b
     if (parts.length === 3 && method === 'GET') return { status: 200, body: await service.run(id) };
     if (parts.length !== 4 || method !== 'POST') return null;
     const event = controlOf(parts[3], await body());
+    if (event?.type === 'stop' && stopRun) return { status: 200, body: await stopRun(id, event.reason) };
     return event ? { status: 200, body: await runner.control(id, event) } : null;
   }
   if (parts[1] !== 'workflows') return null;

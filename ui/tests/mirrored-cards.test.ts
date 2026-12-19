@@ -46,3 +46,28 @@ test('a task list acknowledged from another session stays away until its owner w
   assert.equal(newer.split('\n').length, many.split('\n').length);
   assert.ok(!newer.split('\n').includes(mirroredCardKey(list)));
 });
+
+test('a remote next step is read again when its reference arrives before the message', async () => {
+  const { withDesktopDOM } = await import('./desktop-dom.ts');
+  const { act, createElement } = await import('react');
+  await withDesktopDOM(async (vite, root) => {
+    const { actions, setApp } = await vite.ssrLoadModule('/src/store.ts');
+    const { MirroredCardsDock } = await vite.ssrLoadModule('/src/components/MirroredCards.tsx');
+    const remote = { id: 'child', title: 'Worker', runsOn: 'worker', openCards: { next: 'prompt' } };
+    const reads: unknown[][] = [];
+    actions.loadDetail = (...args: unknown[]) => {
+      reads.push(args);
+      if (args[1]) setApp({ details: new Map([['child', { messages: [{ id: 'prompt', next: { recap: 'Ready', replies: ['Proceed'] } }] }]]) });
+    };
+    await act(() => {
+      setApp({
+        workspace: { sessions: [remote], links: [{ parentId: 'parent', childId: 'child', kind: 'delegate' }] },
+        sessionsById: new Map([['child', remote]]),
+        details: new Map([['child', { messages: [] }]]),
+      });
+      root.render(createElement(MirroredCardsDock, { sessionId: 'parent' }));
+    });
+    assert.match(document.body.textContent ?? '', /Proceed/);
+    assert.deepEqual(reads.filter(args => args[1]), [['child', true, true]]);
+  });
+});

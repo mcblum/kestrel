@@ -1,18 +1,34 @@
-import { STORE_WAITING, type StoreLocation, type StoreOperation } from '../shared/factory-store-operations.ts';
+import { STORE_WAITING, batchRecordProblem, type StoreLocation, type StoreOperation } from '../shared/factory-store-operations.ts';
 import { sameFields } from '../shared/arrangement.ts';
 import { mergeStoreItems, storeItemDeleted, storeItemRecord, storeItemStamp, storeItemWritten, type StoreAddress, type StoreCursor, type StoreFeedItem, type StoreItem, type StoredStoreItem } from '../shared/factory-store-replica.ts';
 import type { Persistence } from '../persistence/types.ts';
 import { Refused } from '../refused.ts';
 import {
-  STORE_EXPECT_PROBLEM, STORE_NAME_PROBLEM, STORE_PAGE_MAX, storeBudgetProblem, storeName, storeRecordProblem,
-  type StoreQuery, type StoreRecord, type StoreValue,
+  STORE_BATCH_MAX, STORE_EXPECT_PROBLEM, STORE_NAME_PROBLEM, STORE_PAGE_MAX, storeBudgetProblem, storeName, storeRecordProblem,
+  type StoreCountQuery, type StoreQuery, type StoreRecord, type StoreValue,
 } from '../shared/factory-store.ts';
+
+/** One record of a write: its id, the fields to set, and optionally the changedAt it was read at. */
+export interface StorePut {
+  id: string;
+  fields: Readonly<Record<string, StoreValue>>;
+  expect?: number;
+}
+
+export interface StoreBatchResult {
+  written: { id: string; changedAt: number }[];
+  refused: { id: string; reason: string }[];
+}
 
 function requireName(name: string): void {
   if (!storeName(name)) throw new Refused(STORE_NAME_PROBLEM);
 }
 
 /** Local operations. The caller resolves a factory and its access before using these. */
+const UNSETTLED_SETTING = 'factory-store-unsettled';
+/** One factory's writes not yet settled: the ids sent under each epoch. */
+export type UnsettledWrites = { epoch?: number; ids: string[] }[];
+
 export class FactoryStore {
   private readonly listeners = new Set<() => void>();
 
@@ -47,6 +63,12 @@ export class FactoryStore {
     return this.db.storeRecords(factory, collection, { ...query, limit, offset });
   }
 
+  async count(factory: string, collection: string, query: StoreCountQuery = {}): Promise<number> {
+    requireName(collection);
+    if (query.filter) requireName(query.filter.field);
+    return this.db.storeCount(factory, collection, { filter: query.filter, changedSince: query.changedSince });
+  }
+
   async get(factory: string, collection: string, id: string) {
     requireName(collection);
     requireName(id);
@@ -56,24 +78,60 @@ export class FactoryStore {
   async put(factory: string, collection: string, id: string, fields: Readonly<Record<string, StoreValue>>, writer: string, expect?: number, onCreate?: Readonly<Record<string, StoreValue>>) {
     requireName(collection);
     requireName(id);
-    const record = await this.db.transaction(async (tx) => {
-      const previous = await tx.storeRecord(factory, collection, id);
-      if (expect !== undefined && previous?.changedAt !== expect) throw new Refused(STORE_EXPECT_PROBLEM);
-      const item = await tx.storeItem(factory, collection, id);
-      const changedAt = Math.max(this.now(), (previous?.changedAt ?? 0) + 1, storeItemStamp(item?.fields ?? {}) + 1);
-      const next: StoreRecord = {
-        id, fields: { ...(previous?.fields ?? onCreate), ...fields }, madeAt: previous?.madeAt ?? changedAt, changedAt, writer,
-      };
-      const problem = storeRecordProblem(collection, next) ?? storeBudgetProblem(await tx.storeUsage(factory, collection), previous, next);
-      if (problem) throw new Refused(problem);
-      await tx.putStoreRecord(factory, collection, next);
-      const address = { factory, collection, id };
-      const baseline = item?.fields ?? (previous ? storeItemWritten(address, {}, previous, previous.fields).fields : {});
-      await tx.putStoreItem({ ...storeItemWritten(address, baseline, next, previous ? fields : next.fields), remoteId: item?.remoteId, seenAtScan: item?.seenAtScan, pending: true, reason: item?.reason ?? null });
-      return next;
-    });
+    const record = await this.db.transaction((tx) => this.putIn(tx, factory, collection, { id, fields, expect }, writer, onCreate));
     this.wrote();
     return record;
+  }
+
+  /**
+   * Many records in one transaction: each is checked as `put` checks one, against the collection as the batch has left
+   * it; a refused one is named with its reason and the rest are written.
+   */
+  async putMany(factory: string, collection: string, records: readonly unknown[], writer: string): Promise<StoreBatchResult> {
+    requireName(collection);
+    if (records.length < 1 || records.length > STORE_BATCH_MAX) throw new Refused(`Give from 1 to ${STORE_BATCH_MAX} records in one write.`);
+    const result = await this.db.transaction(async (tx) => {
+      const written: { id: string; changedAt: number }[] = [];
+      const refused: { id: string; reason: string }[] = [];
+      for (const [at, raw] of records.entries()) {
+        const problem = batchRecordProblem(raw);
+        const given = (raw as { id?: unknown } | null)?.id;
+        if (problem) {
+          refused.push({ id: typeof given === 'string' ? given : `(record ${at + 1})`, reason: problem });
+          continue;
+        }
+        const record = raw as StorePut;
+        try {
+          requireName(record.id);
+          const next = await this.putIn(tx, factory, collection, record, writer);
+          written.push({ id: next.id, changedAt: next.changedAt });
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          refused.push({ id: record.id, reason: error.message });
+        }
+      }
+      return { written, refused };
+    });
+    if (result.written.length) this.wrote();
+    return result;
+  }
+
+  /** One record's write inside the caller's transaction. Every check comes before anything is written. */
+  private async putIn(tx: Persistence, factory: string, collection: string, { id, fields, expect }: StorePut, writer: string, onCreate?: Readonly<Record<string, StoreValue>>): Promise<StoreRecord> {
+    const previous = await tx.storeRecord(factory, collection, id);
+    if (expect !== undefined && previous?.changedAt !== expect) throw new Refused(STORE_EXPECT_PROBLEM);
+    const item = await tx.storeItem(factory, collection, id);
+    const changedAt = Math.max(this.now(), (previous?.changedAt ?? 0) + 1, storeItemStamp(item?.fields ?? {}) + 1);
+    const next: StoreRecord = {
+      id, fields: { ...(previous?.fields ?? onCreate), ...fields }, madeAt: previous?.madeAt ?? changedAt, changedAt, writer,
+    };
+    const problem = storeRecordProblem(collection, next) ?? storeBudgetProblem(await tx.storeUsage(factory, collection), previous, next);
+    if (problem) throw new Refused(problem);
+    await tx.putStoreRecord(factory, collection, next);
+    const address = { factory, collection, id };
+    const baseline = item?.fields ?? (previous ? storeItemWritten(address, {}, previous, previous.fields).fields : {});
+    await tx.putStoreItem({ ...storeItemWritten(address, baseline, next, previous ? fields : next.fields), remoteId: item?.remoteId, seenAtScan: item?.seenAtScan, pending: true, reason: item?.reason ?? null });
+    return next;
   }
 
   async delete(factory: string, collection: string, id?: string) {
@@ -107,20 +165,34 @@ export class FactoryStore {
     }
     const collection = input.collection!;
     if (input.op === 'delete') return { location, deleted: await this.delete(factory, collection, input.id) };
-    const records = input.op === 'list'
-      ? await this.list(factory, collection, input)
-      : [input.op === 'put'
-        ? await this.put(factory, collection, input.id, input.fields, writer, input.expect)
-        : await this.get(factory, collection, input.id)].filter((record): record is StoreRecord => record !== null);
-    const pending = location === 'account' ? await this.db.storePendingStatus(factory, collection, records.map(({ id }) => id)) : [];
-    const reasons = new Map(pending.map(({ id, reason }) => [id, reason]));
-    const data = records.map((record) => ({
-      ...record,
-      sync: location === 'local' ? { state: 'local' }
-        : reasons.has(record.id) ? { state: 'not-synced', reason: reasons.get(record.id) ?? 'Waiting to sync with Kestrel Connect.' }
-          : { state: 'synced' },
-    }));
-    return input.op === 'list' ? { location, records: data } : { location, record: data[0] ?? null };
+    if (input.op === 'put-many') return { location, ...await this.putMany(factory, collection, input.records, writer) };
+    if (input.op === 'list' && input.count) return { location, count: await this.count(factory, collection, input) };
+    if (input.op === 'list') {
+      // A page is read by agents and scripts alike: each record is its id, changedAt and the fields asked for, and only
+      // the records not yet synced are named, once, rather than a sync state on every record.
+      const records = await this.list(factory, collection, input);
+      const notSynced = location === 'account' ? await this.notSynced(factory, collection, records.map(({ id }) => id)) : [];
+      const pick = input.fields ? new Set(input.fields) : null;
+      return {
+        location,
+        records: records.map(({ id, changedAt, fields }) => ({
+          id, changedAt, fields: pick ? Object.fromEntries(Object.entries(fields).filter(([name]) => pick.has(name))) : fields,
+        })),
+        ...(notSynced.length ? { notSynced } : {}),
+      };
+    }
+    const record = input.op === 'put'
+      ? await this.put(factory, collection, input.id, input.fields, writer, input.expect)
+      : await this.get(factory, collection, input.id);
+    if (!record) return { location, record: null };
+    const [pending] = location === 'account' ? await this.notSynced(factory, collection, [record.id]) : [];
+    const sync = location === 'local' ? { state: 'local' } : pending ? { state: 'not-synced', reason: pending.reason } : { state: 'synced' };
+    return { location, record: { ...record, sync } };
+  }
+
+  private async notSynced(factory: string, collection: string, ids: readonly string[]): Promise<{ id: string; reason: string }[]> {
+    const pending = await this.db.storePendingStatus(factory, collection, ids);
+    return pending.map(({ id, reason }) => ({ id, reason: reason ?? 'Waiting to sync with Kestrel Connect.' }));
   }
 
   item({ factory, collection, id }: StoreAddress) {
@@ -138,6 +210,40 @@ export class FactoryStore {
       if (!latest || !latest.pending) return;
       const matches = sameFields(item.fields, latest.fields);
       await tx.putStoreItem({ ...latest, remoteId: reason ? latest.remoteId : remoteId, pending: !matches || reason !== null, reason });
+    });
+  }
+
+  /**
+   * Per factory, the ids of records sent to Kestrel Connect under an epoch not yet confirmed current after the write
+   * (factory-store-sync.ts): kept here, through a restart, until the next marker read settles them.
+   */
+  async unsettledWrites(): Promise<Record<string, UnsettledWrites>> {
+    const setting = await this.db.getSetting(UNSETTLED_SETTING);
+    return setting ? JSON.parse(setting) as Record<string, UnsettledWrites> : {};
+  }
+
+  /** Adds ids sent under `epoch`; ids under another epoch are kept until settled, never dropped. */
+  async noteUnsettled(factory: string, epoch: number | undefined, ids: readonly string[]): Promise<void> {
+    if (!ids.length) return;
+    await this.db.transaction(async (tx) => {
+      const all = JSON.parse(await tx.getSetting(UNSETTLED_SETTING) ?? '{}') as Record<string, UnsettledWrites>;
+      const loose = all[factory] ?? [];
+      const at = loose.findIndex((entry) => entry.epoch === epoch);
+      const next = at < 0 ? [...loose, { epoch, ids: [...ids] }] : loose.map((entry, i) => i === at ? { epoch, ids: [...new Set([...entry.ids, ...ids])] } : entry);
+      await tx.putSetting(UNSETTLED_SETTING, JSON.stringify({ ...all, [factory]: next }));
+    });
+  }
+
+  /** Forgets a factory's unsettled ids, those under `epoch` only when given. */
+  async clearUnsettled(factory: string, epoch?: { epoch: number | undefined }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const all = JSON.parse(await tx.getSetting(UNSETTLED_SETTING) ?? '{}') as Record<string, UnsettledWrites>;
+      if (!all[factory]) return;
+      const left = epoch ? all[factory]!.filter((entry) => entry.epoch !== epoch.epoch) : [];
+      const { [factory]: _gone, ...rest } = all;
+      const next = left.length ? { ...rest, [factory]: left } : rest;
+      if (Object.keys(next).length) await tx.putSetting(UNSETTLED_SETTING, JSON.stringify(next));
+      else await tx.deleteSetting(UNSETTLED_SETTING);
     });
   }
 

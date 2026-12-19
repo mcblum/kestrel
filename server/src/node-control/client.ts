@@ -7,7 +7,7 @@ import { statusLines, type NodeStatus } from '../shared/node-status.ts';
 
 const ANSWER_TIMEOUT_MS = 10_000;
 /** Uninstalling asks git about every worktree and the service to remove the node, `agents` starts each agent to ask it, and `git` reads the other computers' records: they are given longer. */
-const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000, jobs: 30_000, cleanup: 300_000 };
+const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000, jobs: 30_000, cleanup: 300_000, artifacts: 300_000 };
 
 export const noNodeRunning = (path: string): string => `No worker node is running here: nothing answers at ${path}. Start it with "kestrel node run".`;
 
@@ -21,7 +21,7 @@ export function askNode(path: string, command: NodeCommand, recheck?: readonly A
     let received = '';
     socket.setEncoding('utf8');
     socket.setTimeout(SLOW_ANSWER_MS[command] ?? ANSWER_TIMEOUT_MS, () => (socket.destroy(), reject(new Error('The node did not answer in time.'))));
-    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command, ...(jobs && command === 'jobs' ? { jobs } : {}), ...(cleanup && command === 'cleanup' ? { cleanup } : {}), ...(command === 'store' ? { store } : {}) })}\n`));
+    socket.once('connect', () => socket.write(`${JSON.stringify(command === 'agents' && recheck ? { command, recheck } : { command, ...(jobs && command === 'jobs' ? { jobs } : {}), ...(cleanup && command === 'cleanup' ? { cleanup } : {}), ...(command === 'store' ? { store } : {}), ...(command === 'artifacts' ? { artifacts: store } : {}) })}\n`));
     socket.on('data', (chunk: string) => (received += chunk));
     socket.once('error', (error: NodeJS.ErrnoException) => reject(new Error(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? noNodeRunning(path) : `Could not reach the node at ${path}: ${error.message}`)));
     socket.once('close', () => {

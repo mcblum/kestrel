@@ -1,11 +1,12 @@
 // How an agent is started or resumed, kept out of runtime.ts: the options it gets (where it works,
 // what it may do, the tools and instruction Kestrel gives it), the one-editor rule for plain
 // folders, and what a restart does to sessions that were running.
+import { ARTIFACT_TOOLS } from '../shared/artifacts.ts';
 import { openCardsOf, recoverFindingRelays } from '../shared/open-cards.ts';
 import type { WhoDoesWhat } from '../shared/who-does-what.ts';
 import type { KnowledgeBrief } from '../knowledge/service.ts';
 import { kestrelToolName } from '../agents/claude/map.ts';
-import { standingInstruction, type InstructionContext, type RolesBook } from '../agents/instruction.ts';
+import { instructionForSession, type InstructionContext, type RolesBook } from '../agents/instruction.ts';
 import type { AgentBrief } from '../shared/agent-brief.ts';
 import type { InputRequest, StartOptions } from '../agents/types.ts';
 import { userMcpServers } from '../claude-config.ts';
@@ -21,7 +22,7 @@ import { turnUnderWay } from '../shared/turns.ts';
 import { withHeld, withoutListener, type HeldReport } from '../shared/delegate-elsewhere.ts';
 import { CUT_OFF_STEP, cutOffNews, survives } from '../shared/waiting-steps.ts';
 import { startLinkOf } from '../tree.ts';
-import { toolsOffWhen } from '../shared/factories-switch.ts';
+import { sessionOmissions, sessionToolsFor } from './session-tools.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
 import type { AccountMaterial } from '../project-material/across.ts';
@@ -35,6 +36,9 @@ export interface StartRequestParts {
   folder: ProjectFolder | null;
   settings: SessionSettings;
   origin?: ChildOrigin;
+  /** The role the session actually started with, including a reviewer in its author's worktree. */
+  part?: Pick<Live, 'guest' | 'roleRun'>;
+  stage?: boolean;
   /** The Kestrel tools this session gets (delegation, display, suggestions, browser, simulator). */
   tools: StartOptions['tools'];
   browserElement: StartOptions['browserElement'];
@@ -114,8 +118,10 @@ export async function projectBriefOf(workspace: Pick<Workspace, 'projectMaterial
 export async function agentStartOptions(workspace: Workspace, req: StartRequestParts): Promise<StartOptions> {
   const { sessionId, directory, branch, project, folder, settings, origin } = req;
   const state = await workspace.state();
-  const projects = state.projects.map((p) => ({ name: p.name, folders: p.folders.map((f) => ({ id: f.id, path: f.path, isGit: f.isGit })), defaultFolderId: p.defaultFolderId ?? null }));
-  const everyFolder = state.projects.flatMap((p) => p.folders.map((f) => f.path));
+  const session = state.sessions.find((s) => s.id === sessionId);
+  const sessionTools = sessionToolsFor(session, req.part, req.stage === true, folder === null);
+  const hideArtifacts = inSomeoneElsesReview(sessionId, state);
+  const omitTools = [...sessionOmissions(session?.agent, sessionTools, !req.factoriesOff), ...(hideArtifacts ? ARTIFACT_TOOLS : [])];
   // The project's other directories: readable, and editable under the session's mode like any path outside its folder.
   const siblings = project && folder ? project.folders.filter((f) => f.id !== folder.id) : [];
   const readOnly = settings.permission === 'readonly';
@@ -138,7 +144,8 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
     ...(settings.effort ? { effort: settings.effort } : {}),
     ...(settings.fast !== undefined ? { fast: settings.fast } : {}),
     tools: req.tools,
-    ...(req.factoriesOff ? { omitTools: toolsOffWhen(false) } : {}),
+    sessionTools,
+    ...(omitTools.length ? { omitTools } : {}),
     browserElement: req.browserElement,
     permission: settings.permission,
     // A session another session started is held to its own folder, commands included.
@@ -147,15 +154,19 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
     // one in a project with several directories may read the others.
     // Every session may read the files the user attached to its messages.
     // So may its project's files: read only, they are outside every worktree (runtime/agent-options.ts refuses an edit there).
-    readableDirectories: readableFor([...(readOnly || folder === null ? everyFolder : siblings.map((f) => f.path)), ...(brief?.files ? [brief.files.dir] : []), ...(brief?.there ?? []).map((t) => t.dir)], req.attachmentsDir),
-    instruction: standingInstruction({
+    readableDirectories: readableFor([...(readOnly || folder === null ? state.projects.flatMap((p) => p.folders.map((f) => f.path)) : siblings.map((f) => f.path)), ...(brief?.files ? [brief.files.dir] : []), ...(brief?.there ?? []).map((t) => t.dir)], req.attachmentsDir),
+    ...instructionForSession({
       toolName: kestrelToolName,
-      projects,
-      ...(req.notCloned ? { notCloned: req.notCloned } : {}),
+      // Keep path boundaries local. Only sessions without a directory need the full inventory up front.
+      projects: folder ? [] : state.projects,
+      ...(folder && project ? { localProject: project } : {}),
+      ...(!folder && req.notCloned ? { notCloned: req.notCloned } : {}),
       ...(req.nodePushes ? { nodePushes: true } : {}),
       workspace: workspaceKind,
-      jobRun: state.sessions.some(session => session.id === sessionId && session.jobRun),
-      reviewingPullRequest: state.sessions.some(session => session.id === sessionId && session.review),
+      jobRun: Boolean(session?.jobRun),
+      reviewingPullRequest: Boolean(session?.review),
+      hideArtifacts,
+      sessionTools: sessionTools.filter((name) => !omitTools.includes(name)),
       origin: origin ?? link?.kind,
       ...(req.who ? { who: req.who } : {}),
       ...(req.roles ? { roles: req.roles } : {}),
@@ -169,7 +180,7 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
       // Most used first: the instruction lists only the first few.
       existingTags: mostUsedTags(state.sessions),
       ...(project && siblings.length ? { siblings: { project: project.name, folders: siblings.map((f) => ({ name: folderName(f), path: f.path })) } } : {}),
-    }),
+    }, process.env.KESTREL_STARTUP_STATS === '1'),
   };
 }
 

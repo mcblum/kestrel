@@ -39,6 +39,18 @@ describe('githubLoginLookup', () => {
 });
 
 describe('GitPrefs', () => {
+  it('keeps the conflict CI opt-out through the settings route and later changes', async () => {
+    const settings = memorySettings();
+    const prefs = new GitPrefs({ settings, username: signedIn() });
+    const path = ['api', 'autopilot-settings'];
+    const saved = await gitSettingsRoute(path, 'PATCH', async () => ({ cancelCiOnConflict: false }), prefs);
+    expect(saved).toMatchObject({ status: 200, body: { prefs: { cancelCiOnConflict: false } } });
+    await prefs.setAutopilot({ merge: true });
+    const reloaded = new GitPrefs({ settings, username: signedIn() });
+    expect(await gitSettingsRoute(path, 'GET', async () => ({}), reloaded))
+      .toMatchObject({ status: 200, body: { prefs: { merge: true, cancelCiOnConflict: false } } });
+  });
+
   it('starts on kestrel, and keeps what is saved', async () => {
     const store = memorySettings();
     const prefs = new GitPrefs({ settings: store, username: signedIn() });

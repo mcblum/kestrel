@@ -1,31 +1,82 @@
-// The listing standard (docs/designs/listings.md) on the production pages, in light and dark, wide and narrow.
-// Run against the listings harness: `ui/node_modules/.bin/vite --config design/listings/vite.config.mjs`, then
-// KESTREL_LISTINGS_TEST_UI=http://127.0.0.1:5173/design/listings/ and KESTREL_LISTINGS_TEST_CHROMIUM=<a Chromium>.
+// The listing standard (docs/designs/listings.md) on the production pages, in light and dark, wide and narrow: every row,
+// header and selection bar keeps its content the listing inset from its background's edges. It opens the listings
+// harness (design/listings/, the production pages with offline data), which it starts itself; the public copy of the
+// source has none and skips. A new listing is covered by adding its page to the harness and its row to the list below.
+//
+// The browser is Playwright's pinned headless Chromium (install it with
+// `node server/node_modules/playwright-core/cli.js install --only-shell chromium`) or the one KESTREL_TEST_CHROMIUM
+// names. With none it is skipped and says why, except where KESTREL_REQUIRE_BROWSER_TESTS is set (CI), where it fails.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { test } from 'node:test';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const url = process.env.KESTREL_LISTINGS_TEST_UI;
-const executablePath = process.env.KESTREL_LISTINGS_TEST_CHROMIUM;
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
-const skip = !url || !executablePath;
+const required = !!process.env.KESTREL_REQUIRE_BROWSER_TESTS;
+const HARNESS = fileURLToPath(new URL('../../design/listings/vite.config.mjs', import.meta.url));
 const INSET = 12;
 const WIDE = 1100;
 const NARROW = 430;
+const WARM_UP_MS = 120_000;
+
+type Browser = { close(): Promise<void>; newPage(options: object): Promise<any> };
+
+/** The browser, or why there is none. Playwright finds its own pinned headless Chromium when none is named. */
+async function launch(): Promise<{ browser: Browser } | { missing: string }> {
+  if (!existsSync(HARNESS)) return { missing: 'The listings harness (design/listings/) is not in this copy of the source.' };
+  const named = process.env.KESTREL_TEST_CHROMIUM;
+  if (named && !existsSync(named)) return { missing: `KESTREL_TEST_CHROMIUM names ${named}, which is not there.` };
+  try {
+    return { browser: await require('playwright-core').chromium.launch(named ? { executablePath: named } : {}) };
+  } catch (error) {
+    return { missing: `No headless Chromium could be started for the listing tests (${(error as Error).message.split('\n')[0]}). Install it with: node server/node_modules/playwright-core/cli.js install --only-shell chromium (or set KESTREL_TEST_CHROMIUM).` };
+  }
+}
+
+const found = await launch();
+const browser = 'browser' in found ? found.browser : undefined;
+const skip = 'missing' in found && !required ? found.missing : false;
+let vite: { close(): Promise<void>; httpServer: { address(): AddressInfo | string | null } | null } | undefined;
+let url = '';
+
+before(async () => {
+  if (skip) return;
+  if ('missing' in found) throw new Error(found.missing);
+  const { createServer } = await import('vite');
+  const server = await createServer({ configFile: HARNESS, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
+  await server.listen();
+  vite = server;
+  url = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/design/listings/`;
+  // The first load waits for Vite to prepare the harness's dependencies, which takes longer than a test's own timeout on
+  // a cold CI runner. Load it once here so every test opens a page that is ready.
+  const tab = await browser!.newPage();
+  try {
+    await tab.goto(`${url}?page=sessions`, { timeout: WARM_UP_MS });
+    await tab.locator('.review-queue-selection').first().waitFor({ timeout: WARM_UP_MS });
+  } finally {
+    await tab.close();
+  }
+});
+
+after(async () => {
+  await browser?.close();
+  await vite?.close();
+});
 
 type Box = { x: number; y: number; width: number; height: number };
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
 
-async function open(chromium: any, page: string, theme: string, width: number) {
-  const browser = await chromium.launch({ executablePath });
-  const tab = await browser.newPage({ viewport: { width, height: 800 } });
+async function open(page: string, theme: string, width: number) {
+  const tab = await browser!.newPage({ viewport: { width, height: 800 } });
   tab.setDefaultTimeout(8_000);
   const errors: Error[] = [];
   tab.on('pageerror', (error: Error) => errors.push(error));
   await tab.goto(`${url}?page=${page}&theme=${theme}`);
   await tab.locator('.review-queue-selection').first().waitFor();
-  return { browser, tab, errors };
+  return { tab, errors, close: () => tab.close() };
 }
 
 /** Select all sits over the row checkboxes, and each end of a row keeps the inset from its background. */
@@ -58,13 +109,33 @@ async function checkInsets(tab: any, rowSelector: string, checkEnds = true) {
   assert.ok(ends.right - ends.last >= INSET - 1, `the row's last content is ${ends.right - ends.last}px from its end`);
 }
 
+/** Hovered, the row's hover background (the row's own, or a box inside it that paints one) keeps every control and
+ *  text the listing inset from its left and right edges: a select or button may never touch the hover state. */
+async function checkHovered(tab: any, rowSelector: string) {
+  const row = tab.locator(rowSelector).first();
+  await row.hover({ position: { x: 4, y: 4 } });
+  const gaps = await row.evaluate((el: Element) => {
+    const painted = (node: Element) => { const c = getComputedStyle(node).backgroundColor; return c !== 'transparent' && !/rgba\(.*, 0\)$/.test(c); };
+    const backgrounds = [el, ...el.querySelectorAll('*')].filter((node) => painted(node) && node.getBoundingClientRect().width > el.getBoundingClientRect().width * 0.9);
+    const bg = (backgrounds[0] ?? el).getBoundingClientRect();
+    let first = Infinity, last = -Infinity;
+    for (const child of el.querySelectorAll('input, svg, button, select, label')) {
+      const b = child.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      first = Math.min(first, b.left); last = Math.max(last, b.right);
+    }
+    return { left: first - bg.left, right: bg.right - last };
+  });
+  assert.ok(gaps.left >= INSET - 1, `hovered, the first control is ${gaps.left}px from the hover background's left edge`);
+  assert.ok(gaps.right >= INSET - 1, `hovered, the last control is ${gaps.right}px from the hover background's right edge`);
+}
+
 for (const theme of ['light', 'dark']) {
   for (const width of [WIDE, NARROW]) {
     const size = width === WIDE ? 'wide' : 'narrow';
 
     test(`Sessions search sits in the selection bar (${theme}, ${size})`, { skip }, async () => {
-      const { chromium } = require('playwright-core');
-      const { browser, tab, errors } = await open(chromium, 'sessions', theme, width);
+      const { tab, errors, close } = await open('sessions', theme, width);
       try {
         const bar = await tab.locator('.listing-bar').boundingBox();
         const search = tab.getByRole('textbox', { name: 'Search sessions' });
@@ -109,24 +180,29 @@ for (const theme of ['light', 'dark']) {
         await tab.locator('.stable .trow').first().waitFor();
         assert.deepEqual(errors, []);
       } finally {
-        await browser.close();
+        await close();
       }
     });
 
-    for (const [page, row] of [['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'], ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr']] as const) {
+    // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
+    const listings: [page: string, row: string, bar?: true][] = [
+      ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+    ];
+    for (const [page, row, searchInBar] of listings) {
       test(`${page} rows, header and bar share the listing inset (${theme}, ${size})`, { skip }, async () => {
-        const { chromium } = require('playwright-core');
-        const { browser, tab, errors } = await open(chromium, page, theme, width);
+        const { tab, errors, close } = await open(page, theme, width);
         try {
           await checkInsets(tab, row);
+          await checkHovered(tab, row);
           // A page with a filter toolbar keeps its search there, never in the bar.
-          assert.equal(await tab.locator('.review-queue-selection .inbox-search').count(), 0);
+          if (!searchInBar) assert.equal(await tab.locator('.review-queue-selection .inbox-search').count(), 0);
           const action = await tab.locator('.review-queue-selection .listing-action-split, .review-queue-selection > button').last().boundingBox();
           const bar = await tab.locator('.review-queue-selection').first().boundingBox();
           assert.ok(right(bar) - right(action) >= INSET - 1, `the action is ${right(bar) - right(action)}px from the bar's end`);
           assert.deepEqual(errors, []);
         } finally {
-          await browser.close();
+          await close();
         }
       });
     }

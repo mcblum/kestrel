@@ -7,6 +7,7 @@ import { asHeadLink, asHeadWorkstream, type HeadLink, type HeadWorkstream } from
 import { asReviewMark, type ReviewMark } from './review-requests.ts';
 import { isPermissionLevel } from './permissions.ts';
 import type { PullRequestState } from './details.ts';
+import type { OpenCards } from './open-cards.ts';
 
 const AGENTS: readonly Agent[] = ['claude', 'codex', 'opencode'];
 const STATES: readonly SessionState[] = ['running', 'attention', 'done', 'interrupted'];
@@ -31,6 +32,9 @@ export interface AccountHead {
   agent: Agent;
   state: SessionState;
   note: string;
+  /** References only. The cards and the actions on them belong to the session's conversation. */
+  openCards?: OpenCards;
+  pendingInputIds?: readonly string[];
   /** Its project on that machine: that machine's id for it, and its name. Null for a session with no project. */
   project: { id: string; name: string } | null;
   /** Set on a guest: the session whose worktree it works in. */
@@ -107,8 +111,34 @@ export type Whereabouts = { here: true } | { here: false; machine: Machine; onli
 
 const obj = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-const headId = (value: unknown): boolean => typeof value === 'string' && value.length > 0 && value.length <= 200;
+const headId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 200;
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+
+/** Keep only card references. A placed suggestion must never fall back to acting on the holder. */
+export function asOpenCards(raw: unknown, published?: ReadonlySet<string>): OpenCards | undefined {
+  const cards = obj(raw);
+  if (!cards) return;
+  const visible = (id: unknown): id is string => headId(id) && (!published || published.has(id));
+  const suggestions = Array.isArray(cards.suggestions) ? cards.suggestions.flatMap(value => {
+    const s = obj(value);
+    if (!s || !headId(s.id) || (s.about !== undefined && !visible(s.about))) return [];
+    return [{ id: s.id, ...(s.about ? { about: s.about } : {}) }];
+  }) : [];
+  const reviews = Array.isArray(cards.reviews) ? cards.reviews.flatMap(value => {
+    const r = obj(value);
+    if (!r || !visible(r.reviewerId) || (r.cardId !== undefined && !headId(r.cardId))) return [];
+    if (r.endMark !== undefined && (typeof r.endMark !== 'string' || !r.endMark || r.endMark.length > 800)) return [];
+    if (!r.cardId && !r.endMark) return [];
+    return [{ reviewerId: r.reviewerId, ...(r.cardId ? { cardId: r.cardId } : {}), ...(r.endMark ? { endMark: r.endMark } : {}) }];
+  }) : [];
+  const next = headId(cards.next) ? cards.next : undefined;
+  const todos = headId(cards.todos) ? cards.todos : undefined;
+  if (!suggestions.length && !reviews.length && !next && !todos) return;
+  return {
+    ...(suggestions.length ? { suggestions } : {}), ...(reviews.length ? { reviews } : {}),
+    ...(next ? { next } : {}), ...(todos ? { todos } : {}),
+  };
+}
 
 function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const r = obj(raw);
@@ -126,6 +156,8 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const job = text(jobRun?.job);
   const occurrence = text(jobRun?.occurrence);
   const review = asReviewMark(r.review);
+  const openCards = r.archived === true ? undefined : asOpenCards(r.openCards);
+  const pendingInputIds = r.archived !== true && Array.isArray(r.pendingInputIds) ? r.pendingInputIds.filter(headId) : [];
   const ran = obj(r.ranBy);
   const ranId = text(ran?.id);
   const ranVersion = ran && Number.isInteger(ran.version) && (ran.version as number) > 0 ? (ran.version as number) : null;
@@ -136,6 +168,8 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     agent: r.agent as Agent,
     state: r.state as SessionState,
     note: text(r.note) ?? '',
+    ...(openCards ? { openCards } : {}),
+    ...(pendingInputIds.length ? { pendingInputIds } : {}),
     project: p && projectId ? { id: projectId, name: text(p.name) ?? '' } : null,
     ...(job && occurrence ? { jobRun: { job, occurrence } } : {}),
     ...(ranId && ranVersion !== null ? { ranBy: { id: ranId, version: ranVersion } } : {}),

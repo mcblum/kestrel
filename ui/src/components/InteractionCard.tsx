@@ -87,6 +87,13 @@ export interface InteractionCardProps {
    * card's own options already says the same (a start_review card's Decline), so the footer does not offer it twice.
    */
   exitButton?: boolean;
+  /**
+   * The card stands for work that can be ended at its owner (design/card-cancel/, Matt 2026-12-18: "one cancel, same
+   * place, on every card"). `onExit` is then drawn once more as one quiet underlined text button at the footer's bottom
+   * left, worded `label` ("Cancel workflow"), with the card's other actions on the right of the same row; the red ×
+   * takes the same label and handler, and both are disabled while `busy`. `effect`: what it ends, in one line, its tooltip.
+   */
+  cancel?: CardCancelProps;
   busy?: boolean;
   minimized?: boolean;
   onMinimize?: (minimized: boolean) => void;
@@ -120,6 +127,34 @@ export interface InteractionCardProps {
   children?: ReactNode;
 }
 
+export interface CardCancelProps {
+  label: string;
+  effect: string;
+}
+
+/**
+ * The one Cancel of a card that stands for work: a link-styled button (`link-button`, app.css), never a bordered or
+ * filled one, so it does not compete with the card's real actions (Matt, 2026-12-18: "We want the underline link so the
+ * cancel doesn't compete with the actions"). Each shell places it; a card only says what it is and what it ends.
+ */
+export function CardCancel({ label, effect, busy, onClick }: CardCancelProps & { busy?: boolean; onClick: () => void }) {
+  return <button type="button" className="link-button card-cancel" title={effect} disabled={busy} onClick={onClick}>{label}</button>;
+}
+
+/** The footer row a card's Cancel shares with its other actions: Cancel at the bottom left, the rest on the right. */
+export function CardCancelRow({ cancel, children }: { cancel: ReactNode; children?: ReactNode }) {
+  return <div className="card-cancel-row">
+    {cancel}
+    <div className="card-cancel-actions">{children}</div>
+  </div>;
+}
+
+/** The labelled Cancel a card draws for its `onExit`, or null when it stands for no work to end. */
+export function cancelOf(props: Pick<InteractionCardProps, 'cancel' | 'onExit' | 'busy'>): ReactNode {
+  const { cancel, onExit, busy } = props;
+  return cancel && typeof onExit === 'function' ? <CardCancel {...cancel} busy={busy} onClick={onExit} /> : null;
+}
+
 /**
  * A card in the conversation draws the inline shell. A page can reuse its actions with a page heading.
  * Docked and floating windows share the control band.
@@ -135,11 +170,12 @@ export function InteractionCard(props: InteractionCardProps) {
 
 function PageInteraction({
   title, heading, headingId, headerAction, className, context, children, footerLead, footer,
-  onExit, exitButton, exitLabel, busy, acknowledge, status,
+  onExit, exitButton, exitLabel, busy, acknowledge, status, cancel: cancelling,
 }: InteractionCardProps) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
-  const cancel = onExit && exitButton !== false && (
+  const link = cancelOf({ cancel: cancelling, onExit, busy });
+  const cancel = !link && onExit && exitButton !== false && (
     <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel ?? 'Cancel'}</button>
   );
   return <PageSection title={heading ?? title} titleId={headingId} className={className} headingAction={<>
@@ -148,7 +184,8 @@ function PageInteraction({
   </>}>
     {context}
     {children}
-    {(footerLead || footer || cancel || acknowledge) && <div className="interaction-card-actions">
+    {link && <>{footerLead}<CardCancelRow cancel={link}>{footer}</CardCancelRow></>}
+    {!link && (footerLead || footer || cancel || acknowledge) && <div className="interaction-card-actions">
       {footerLead}{cancel}{footer}
       {acknowledge && <button type="button" className="secondary-button" onClick={() => {
         setDismissed(true);
@@ -160,7 +197,7 @@ function PageInteraction({
 
 /** Keep the live card mounted while minimized so its drafts, selections, and request state survive. */
 function WindowCard({
-  title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, source: from, context, className, cardRef, cardId, onClick, cancel, exitLabel: given = 'Dismiss',
   onExit, busy, minimized: held, onMinimize, minimizeLabel = `Minimize ${title}`, minimizable = true,
   restoreLabel = `Restore ${title}`, minimizedContent = title, minimizedStatus, icon, resize, expanded, attention, compact, preview, footerLead, footer, acknowledge, children,
 }: InteractionCardProps) {
@@ -182,6 +219,12 @@ function WindowCard({
   }, [minimized]);
   if (dismissed) return null;
   const band = !preview;
+  const link = cancelOf({ cancel, onExit, busy });
+  // Red × and Cancel are one action: one name, one handler, one busy state.
+  const exitLabel = link ? cancel!.label : given;
+  const done = acknowledge && <div className="interaction-card-actions">
+    <button type="button" className="secondary-button" onClick={typeof acknowledge === 'function' ? acknowledge : () => setDismissed(true)}>Done</button>
+  </div>;
   const close = onExit === null ? undefined : { label: exitLabel, onClick: busy ? undefined : onExit ?? (() => setDismissed(true)) };
   return <div ref={cardRef} onClick={onClick} data-card={cardId} className={`interaction-card${minimized ? ' interaction-card-minimized' : ''}${compact ? ' interaction-card-compact' : ''}${compact === 'wrap' ? ' interaction-card-compact-wrap' : ''}${band ? ' interaction-card-banded' : ''}${className ? ` ${className}` : ''}`} aria-busy={busy}>
     {attention && !minimized && <span className="working-trace attention-trace" aria-hidden />}
@@ -206,12 +249,9 @@ function WindowCard({
         {context && <div className="interaction-card-header-context interaction-context">{context}</div>}
       </header>}
       <div className="interaction-card-body">{children}</div>
-      {(acknowledge || (footer != null && footer !== false) || (footerLead != null && footerLead !== false)) && <footer className="interaction-card-footer">
+      {(link || acknowledge || (footer != null && footer !== false) || (footerLead != null && footerLead !== false)) && <footer className={link ? 'interaction-card-footer with-cancel' : 'interaction-card-footer'}>
         {footerLead}
-        {footer}
-        {acknowledge && <div className="interaction-card-actions">
-          <button type="button" className="secondary-button" onClick={typeof acknowledge === 'function' ? acknowledge : () => setDismissed(true)}>Done</button>
-        </div>}
+        {link ? <CardCancelRow cancel={link}>{footer}{done}</CardCancelRow> : <>{footer}{done}</>}
       </footer>}
     </div>
   </div>;

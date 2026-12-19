@@ -246,12 +246,6 @@
 .kestrel .review-end-line > span { flex: 1 1 26ch; }
 .kestrel .review-end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .kestrel .review-end-line .link-button { font-size: 11px; }
-/* A round passed between reviewer and author: one quiet line that unfolds for the record. */
-.kestrel .review-round-line { margin: 2px 0; }
-.kestrel .review-round-fold { display: inline-flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; font: inherit; font-size: 11px; color: var(--s-muted); cursor: pointer; }
-.kestrel .review-round-fold:hover { color: var(--s-ink); }
-.kestrel .review-round-fold svg { width: 12px; height: 12px; }
-.kestrel .review-round-line > .review-reply { margin-top: 6px; }
 
 /* What other reviewers said (`othersSaid`, OthersSaid.tsx): a tick and plain words in the muted grey
    of the line it ends, never a status colour. On a request row whose host says it is approved, the
@@ -557,3 +551,14 @@
 .kestrel .review-summary-card .interaction-outcome { display: block; margin-bottom: 8px; font-size: 16px; line-height: 22px; }
 .kestrel .review-summary-card .review-reply-summary { max-width: 61ch; line-height: 1.6; }
 .kestrel .review-summary-card .finding-round-context details { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--s-line); }
+
+/* Cancel shares the footer row with the pager (InteractionCard's `cancel`): the finding's tools sit under its text in the
+   body, the footer keeps the band's inset, and the pager fills the right side of the row. */
+.kestrel .finding-pager .interaction-card-body { flex-direction: column; }
+.kestrel .finding-pager .interaction-card-body > .finding-page-content { flex: 1 1 auto; }
+.kestrel .finding-pager .interaction-card-body > :not(.finding-page-content) { flex: none; }
+.kestrel .finding-pager.finding-editorial .interaction-card-footer.with-cancel { padding: 10px var(--finding-inset); border-top: 1px solid var(--s-line); }
+.kestrel .finding-pager.finding-editorial .interaction-card-footer.with-cancel .finding-navigation { padding: 0; border: 0; }
+@container (max-width: 640px) {
+  .kestrel .finding-pager.finding-editorial .interaction-card-footer.with-cancel { padding-block: 8px; }
+}

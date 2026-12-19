@@ -349,16 +349,8 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .submenu { position: fixed; }
 
 /* ---- delegation ------------------------------------------------------------------------ */
-.kestrel .lineage { display: grid; gap: 8px; margin: 6px 0 18px; }
-.kestrel .lineage-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); font-size: 11px; }
-.kestrel .lineage-row > svg { width: 14px; height: 14px; color: var(--s-accent); flex: none; }
-.kestrel .lineage-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.kestrel .lineage-text strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .lineage-text small { color: var(--s-muted); font-size: 10px; }
-.kestrel .chat-info { border-color: var(--s-line); color: var(--s-muted); font-size: 11px; background: transparent; }
-.kestrel .chat-info svg { color: var(--s-accent); }
-.kestrel .chat-note { white-space: pre-wrap; word-break: break-word; }
-.kestrel .chat-note-from { color: var(--s-ink); }
+.kestrel .lineage { display: grid; gap: 12px; margin: 8px 0 12px; max-width: 720px; }
+.kestrel .lineage > .card-summary { margin: 0; }
 /* Show all / Show less on a long message from another session (Conversation.tsx, `useFolded`): quiet, in the ink colour like every link-button, no padding of its own. */
 .kestrel .message-fold { padding: 0; justify-self: start; font-size: 11px; white-space: nowrap; }
 .kestrel .chat-message.mine .message-fold { font-size: 12px; }
@@ -531,7 +523,7 @@ body { background: light-dark(#fafbf9, #171a19); }
   --s-soft: light-dark(#eaeaea, #2c2c2d);
   --s-warm: light-dark(#f6f4ef, #272624);
 }
-.kestrel .brandmark, .kestrel .empty-bird, .kestrel .empty-icon, .kestrel .lineage-row > svg, .kestrel .chat-info svg { color: var(--s-muted); }
+.kestrel .brandmark, .kestrel .empty-bird, .kestrel .empty-icon { color: var(--s-muted); }
 .kestrel .side-link.active { color: var(--s-ink); }
 .kestrel .side-link.active > svg, .kestrel .folder-row.active .folder-name svg { color: var(--s-ink); }
 .kestrel .auto-tag, .kestrel .trail-count, .kestrel .picker-mark { color: var(--s-muted); }
@@ -1029,7 +1021,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .step-list .step-file:hover { text-decoration-color: currentColor; }
 .kestrel .lineage-from { margin: 0 0 18px; }
 /* A session started here, in the conversation where it happened: one row, spaced like a card. */
-.kestrel .lineage-inline { margin: 4px 0 10px; }
+.kestrel .lineage-inline { margin: 8px 0 12px; }
 
 /* No ring around a field that is being typed in, anywhere in the app (Matt, 2026-11-18): the caret
    already says where the typing goes. This undoes the prototype's focus outline for text fields,
@@ -1053,9 +1045,6 @@ body { background: light-dark(#fafbf9, #171a19); }
 /* What would be lost is the one thing here that is a warning: the error colour, as elsewhere. */
 .kestrel .archive-list .worktree-loss { color: var(--command-error, var(--s-red)); }
 .kestrel .node-status .node-disk-urgent { color: var(--command-error, var(--s-red)); }
-.kestrel .worktree-bulk { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; }
-.kestrel .worktree-bulk small { font-size: 11px; color: var(--s-muted); }
-.kestrel .worktree-bulk .link-button { padding: 0; font-size: 12px; }
 /* "Remove all", confirmed in place: what it loses, then the button. Not a dialog. */
 .kestrel .worktree-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-side); font-size: 12px; color: var(--s-label); }
 .kestrel .worktree-confirm p { flex: 1 1 100%; margin: 0; line-height: 1.5; }
@@ -1116,3 +1105,6 @@ body { background: light-dark(#fafbf9, #171a19); }
 }
 
 .kestrel .context-menu.project-menu { width: min(380px, 92vw); }
+/* A receipt's disclosure (design/card-style-guide/inline.md): the tool line ends with the one chevron, turned while open. */
+.kestrel details.tool-activity summary .step-chevron { opacity: .7; transform: rotate(-90deg); }
+.kestrel details.tool-activity[open] > summary .step-chevron { transform: none; }

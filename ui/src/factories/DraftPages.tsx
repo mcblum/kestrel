@@ -19,6 +19,7 @@ import { projectNameOf, useFactory, useFactoryWhole } from './factoryData.ts';
 import { Floor, To } from './Floor.tsx';
 import { useRemembered } from './remembered.ts';
 import './new-factory.css';
+import { DISCARD_DRAFT } from '../cardCancels.ts';
 
 const SECOND = 1000;
 
@@ -73,7 +74,7 @@ function SessionCard({ r }: { r: DraftRecord }) {
   const back = r.factory ? { kind: 'factories' as const, factory: r.factory } : { kind: 'factories' as const };
   const [minimized, minimize] = useMinimized(r.session, 'session');
   return <InteractionCard label="Agent session" title={r.factory ? `Draft changes to ${r.factoryName ?? 'the factory'}` : 'Draft a new factory'} minimized={minimized} onMinimize={minimize} minimizedStatus={{ title: r.factory ? 'Draft changes' : 'Factory draft', preview: status }}
-    onExit={phase === 'ended' ? null : () => void discard(r)} exitLabel="Discard draft"
+    onExit={phase === 'ended' ? null : () => void discard(r)} {...(phase === 'ended' ? {} : { cancel: DISCARD_DRAFT })}
     footer={<div className="interaction-card-actions">
       <To className={phase === 'ready' ? 'secondary-button' : 'primary-button'} view={back}>{r.factory ? 'Return to factory' : 'Return to overview'}</To>
       {phase === 'no-draft' && r.note && <button type="button" className="secondary-button" onClick={() => void askAgain(r.session)}>Ask again</button>}
@@ -170,7 +171,6 @@ function ProposalActions({ r, approve }: { r: DraftRecord; approve: () => void }
     </div>
   </div>;
   return <div className="interaction-card-actions">
-    <button type="button" className="secondary-button" onClick={() => void discard(r)}>Discard draft</button>
     <button type="button" className="secondary-button" onClick={() => setEditing('yes')}>Request changes</button>
     <button type="button" className="primary-button" onClick={approve}>{r.factory ? 'Approve and apply' : 'Approve and create'}</button>
   </div>;
@@ -202,11 +202,15 @@ function ReviewCard({ r }: { r: DraftRecord }) {
   };
   const phase = draftPhase(r);
   return <InteractionCard label={r.factory ? 'Proposed changes' : 'Proposed factory'} title={draft.title} minimized={minimized} onMinimize={minimize}
-    onExit={phase === 'ended' ? null : () => void discard(r)} exitLabel="Discard draft"
+    onExit={phase === 'ended' ? null : () => void discard(r)} {...(phase === 'ended' ? {} : { cancel: DISCARD_DRAFT })}
     footer={phase === 'ready' ? <ProposalActions r={r} approve={() => void approve()} />
       : phase === 'working' ? <div className="interaction-card-actions"><To className="secondary-button" view={{ kind: 'factories', draft: r.session }}>The agent is revising it: open the session <ArrowRight aria-hidden /></To></div>
         : undefined}>
     {r.factory ? <ChangeProposal r={r} draft={draft} /> : <NewProposal draft={draft} />}
+    {(draft.artifacts?.length ?? 0) > 0 && <Fact Icon={Terminal} label="Scripts">
+      {draft.artifacts!.map((a) => <div key={a.name}><code>{a.name}</code>{a.description ? ` · ${a.description}` : ''} · {a.content.split('\n').length} lines</div>)}
+      <div className="note">Saved as the factory's artifacts when you approve. No run can change them.</div>
+    </Fact>}
     {draft.leftOut && <Fact Icon={CircleAlert} label="Left out">{draft.leftOut}</Fact>}
   </InteractionCard>;
 }

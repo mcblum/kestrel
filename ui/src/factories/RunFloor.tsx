@@ -14,11 +14,12 @@ import { useCardMinimized } from '../cardMinimized.ts';
 import { actions } from '../store.ts';
 import { opener, openSession } from '../route.ts';
 import { RunResult } from './RunResult.tsx';
+import { RunArtifactsSection } from './RunArtifacts.tsx';
 import { RunReportSection } from './runReview.tsx';
 import { useAgent, useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
-import { askedByRun, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
+import { askedByRun, canStopRun, isSessionOrigin, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
 import { RunMark } from './RunMarks.tsx';
 import { RunTrace } from './RunTrace.tsx';
 import { commandReport, endedInFailure } from './runTrace.ts';
@@ -43,19 +44,26 @@ import { hostTerms, type HostKind } from '@kestrel/server/host-terms';
 import { VERIFY_KIND } from '@kestrel/server/verify-report';
 import { useApp } from '../store.ts';
 import type { Suggestion } from '@kestrel/server/suggestions';
+import { PAUSE_RUN } from '../cardCancels.ts';
 
 /** The card a waiting run shows, by what it waits on. */
 const CARD_LABEL: Partial<Record<RunStatus, string>> = { 'Agent question': 'Agent question', 'Design review': 'Design review', 'QA failure': 'QA failure', 'Gate': 'Gate' };
 
-function Controls({ run: w }: { run: Run }) {
+/** Stop, asked twice: the run ends where it is, on whichever computer runs it; a pull request workflow's card is cancelled. */
+function StopButton({ run: w }: { run: Run }) {
   const [confirming, setConfirming] = useState(false);
+  if (!canStopRun(w)) return null;
+  return <button type="button" className="secondary-button small" onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void controlRun(w.id, 'stop'); }}>{confirming ? 'Confirm stop' : 'Stop run'}</button>;
+}
+
+function Controls({ run: w }: { run: Run }) {
   const status = flowStatus(w);
-  const run = (control: RunControl) => { setConfirming(false); void controlRun(w.id, control); };
+  const run = (control: RunControl) => void controlRun(w.id, control);
   return <div className="run-controls">
     {status !== 'stopped' && status !== 'paused' && <button type="button" className="secondary-button small" onClick={() => run('pause')}>Pause</button>}
     <button type="button" className="secondary-button small" onClick={() => run('retry')}>Retry stage</button>
     <button type="button" className="secondary-button small" onClick={() => run('skip')}>Skip stage</button>
-    <button type="button" className="secondary-button small" onClick={() => (confirming ? run('stop') : setConfirming(true))}>{confirming ? 'Confirm stop' : 'Stop'}</button>
+    <StopButton run={w} />
   </div>;
 }
 
@@ -96,7 +104,7 @@ function QuestionCard({ run: w, session }: { run: Run; session: string }) {
   const [text, setText] = useRemembered(`ask.${w.id}.${ask.at}`, '');
   const send = async () => { if (await actions.reply(session, text.trim())) setText(''); };
   return <InteractionCard title={ask.line} label={`Agent question · ${stage}`} minimized={minimized} onMinimize={minimize}
-    exitLabel="Pause the run" onExit={() => void controlRun(w.id, 'pause')}
+    cancel={PAUSE_RUN} onExit={() => void controlRun(w.id, 'pause')}
     footer={<div className="interaction-card-actions"><button type="button" className="primary-button" disabled={!text.trim()} onClick={() => void send()}>Answer and continue</button></div>}>
     <label>Your answer<textarea value={text} rows={2} onChange={(e) => setText(e.target.value)} placeholder="Reply to the agent…" /></label>
   </InteractionCard>;
@@ -122,7 +130,7 @@ function CardElsewhere({ run: w, session, label }: { run: Run; session: string; 
   const stage = w.def.stages[ask.stage]?.name ?? ask.stage;
   const [minimized, minimize] = useCardMinimized(`factory.ask.${w.id}.${ask.at}`);
   return <InteractionCard title={ask.line} label={`${label} · ${stage}`} minimized={minimized} onMinimize={minimize}
-    exitLabel="Pause the run" onExit={() => void controlRun(w.id, 'pause')}
+    cancel={PAUSE_RUN} onExit={() => void controlRun(w.id, 'pause')}
     footer={<div className="interaction-card-actions"><button type="button" className="primary-button" {...opener((newTab) => openSession(session, newTab))}>Open its card<ArrowUpRight aria-hidden /></button></div>}>
     <p>{label === 'Design review' ? 'The design, with its screenshots, is on its card in the session that drew it.' : 'What was tried, and what failed, is on its card in the session that tried it.'}</p>
   </InteractionCard>;
@@ -205,9 +213,10 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
   const history = { shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') };
   // Decisions and controls sit beside the step the run is on, on the computer that runs it; elsewhere, where to act.
   const live = !over && <div className="trace-live">
-    {!here && <p className="note"><Monitor aria-hidden /> Control this run on {elsewhere}.</p>}
+    {!here && <p className="note"><Monitor aria-hidden /> Answer and change this run on {elsewhere}. Stopping it works from here.</p>}
     {here && !onCard && <Controls run={w} />}
     {onCard && decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : onCard && here && <p className="note">{PR_CONTROL_REFUSAL}</p>}
+    {(!here || onCard) && <div className="run-controls"><StopButton run={w} /></div>}
   </div>;
   return <div className="reading">
     {!onCard && (request.length > 100 || request.includes('\n')) && <div className="run-request">
@@ -219,7 +228,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
       {agent && <span title={agentId}><Bot aria-hidden /> {agent}</span>}
       <span className="end" />
       <To view={{ kind: 'factories', workflow: workflow.id }}>Workflow ↗</To>
-      {w.input.chain && w.input.chain.run !== askedBy && <RunLink id={w.input.chain.run} words={(name) => `Started by ${name}`} />}
+      {w.input.chain && w.input.chain.run !== askedBy && !isSessionOrigin(w.input.chain.run) && <RunLink id={w.input.chain.run} words={(name) => `Started by ${name}`} />}
       {startedRuns(w).map((id) => <RunLink key={id} id={id} words={(name) => `Started ${name}`} />)}
       {askedBy && <RunLink id={askedBy} words={(name) => `Asked by ${name}`} />}
       {sentRequests(w).map((r) => <AskedLink key={r.arrival} {...r} />)}
@@ -232,6 +241,7 @@ export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: Wo
     {!onCard && w.state === 'waiting' && w.wait && <p className="note">{w.wait.line}</p>}
     {w.notes?.map((note) => <p className="note" key={note.id}>From {note.fromTitle}: {note.text}</p>)}
     <Waiting run={w} status={status} here={here && !onCard} />
+    {!onCard && <RunArtifactsSection run={w} />}
     {!onCard && <RunVerification run={w} />}
     {!onCard && <ReportedCards run={w} />}
     {history.shown && <RunTrace run={w} live={live} />}

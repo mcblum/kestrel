@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpFromLine, History, Laptop, PanelsTopLeft, SquareTerminal, Terminal } from 'lucide-react';
 import type { CliRow, UpdatedProvider } from '@kestrel/server/cli-updates';
+import { PLATFORM_NAME, platformOf } from '@kestrel/server/platform';
 import { awaitingRelaunch, cliAction, cliNames as names, useCliUpdates } from '../cliUpdates.ts';
 import { useUpdateState } from '../components/UpdateNotice.tsx';
 import { openView } from '../route.ts';
@@ -28,6 +29,8 @@ export function UpdatesPage() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const view = value.state === 'ready' ? value.value : undefined;
+  const feed = view?.compatibility;
+  const [platform, arch] = feed?.platform.split('-') ?? [];
   const startup = view?.startup;
   useEffect(() => {
     if (startup) void cliAction('shown').catch(() => undefined);
@@ -58,33 +61,56 @@ export function UpdatesPage() {
     <button type="button" disabled={pending} className={primary ? 'primary-button' : 'secondary-button'} onClick={() => void run(action)}>{label}</button>;
   const command = (label: string, action: string, agent: UpdatedProvider, primary = false) => button(label, () => cliAction(action, agent), primary);
 
+  function compatibility(row: CliRow) {
+    const results = view?.compatibility?.results.filter((result) => result.provider === row.agent) ?? [];
+    const others = results.filter((r) => r.version !== row.installed && r.version !== row.available);
+    const verified = others.filter((r) => r.status === 'passed').map((r) => r.version);
+    return <>{[row.installed, row.available].filter(Boolean).map((version) => {
+      const result = results.find((r) => r.version === version);
+      if (!result && view?.compatibilityUnavailable && !view.compatibility) return null;
+      if (!result) return <p key={version}>{version} · Compatibility has yet to be verified for this release on this platform.</p>;
+      const date = new Date(result.testedAt).toLocaleDateString();
+      return <p key={version}><strong>{result.status === 'issue' ? 'Compatibility issue' : 'Passed compatibility checks'}</strong>
+        {' · '}{version} · {date}. {result.detail}</p>;
+    })}
+      {verified.length > 0 && <p>Also verified with this release: {verified.join(', ')}.</p>}
+      {others.filter((r) => r.status === 'issue').map((r) =>
+        <p key={r.version}>Compatibility issue with {r.version}. {r.detail}</p>)}
+    </>;
+  }
+
   function provider(row: CliRow) {
     const phase = row.receipt?.phase;
+    const updateIssue = row.available && feed?.results.some((result) =>
+      result.provider === row.agent && result.version === row.available && result.status === 'issue');
     const status = phase === 'queued' ? row.busy ?? 'Queued for installation'
       : phase === 'installing' ? 'Installing update…'
       : phase === 'checking' ? 'Checking available models…'
-      : row.receipt?.reason ?? row.reason ?? row.busy ?? (row.available ? 'Ready to update' : 'Up to date');
+      : row.receipt?.reason ?? row.reason ?? row.busy ?? (row.available ? updateIssue ? 'Update available with a known issue' : 'Ready to update' : 'Up to date');
     const action = phase === 'queued' ? command('Cancel queued update', 'cancel', row.agent)
       : phase === 'check-failed' ? command('Retry model check', 'check-models', row.agent)
       : phase === 'installing' || phase === 'checking' || !row.available ? undefined
       : row.busy ? command('Update when idle', 'queue', row.agent)
-      : command(phase === 'failed' ? 'Try again' : 'Update now', 'now', row.agent, phase !== 'failed');
+      : command(updateIssue ? 'Update anyway' : phase === 'failed' ? 'Try again' : 'Update now', 'now', row.agent, phase !== 'failed' && !updateIssue);
     return <Row key={row.agent} icon={<SquareTerminal aria-hidden />} action={action}>
       <strong>{names[row.agent]}</strong>
       <div className="cli-update-version">{row.installed}{row.available ? ` → ${row.available}` : ''}</div>
       <p>{status}</p>
+      {compatibility(row)}
     </Row>;
   }
 
   return <div className="page column cli-updates-page">
-    <PageHeader title="Updates" line={view ? <span className="cli-update-computer"><Laptop aria-hidden />{view.computer}{view.checkedAt ? <> · Checked {new Date(view.checkedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</> : null}</span> : undefined}
+    <PageHeader title="Updates" line={view ? <span className="cli-update-computer"><Laptop aria-hidden />{view.computer}{feed && platform && <> · Kestrel {feed.release} · {PLATFORM_NAME[platformOf(platform)]} {arch}</>}{view.checkedAt ? <> · Checked {new Date(view.checkedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</> : null}</span> : undefined}
       actions={view && button('Check for updates', refresh)} />
+    {view?.compatibilityUnavailable && <p role="status">Compatibility results could not be refreshed.{view.compatibility ? ' Showing the last downloaded results.' : ''}</p>}
     {error && <p role="alert">{error}</p>}
     {!view && <p>{value.state === 'loading' && window.kestrelShell?.app?.packaged ? 'Checking installed tools…' : 'CLI updates are available in the installed desktop app.'}</p>}
     {awaiting.length > 0 && <Section title="Relaunch required">
       <Row icon={<ArrowUpFromLine aria-hidden />} action={!view?.relaunchBlocked && button('Relaunch Kestrel', () => restart(), true)}>
         <strong>{awaiting.map(({ agent, receipt }) => `${names[agent]} ${receipt?.to}`).join(' and ')} installed</strong>
         <p>Relaunch Kestrel to load the updated CLI and check its models.</p>
+        {awaiting.map((row) => <div key={row.agent}>{compatibility(row)}</div>)}
         {view?.relaunchBlocked && <p>{view.relaunchBlocked}</p>}
       </Row>
     </Section>}
@@ -97,6 +123,7 @@ export function UpdatesPage() {
         <strong>{names[agent]} {receipt?.to}</strong>
         {!!receipt?.models?.length && <p>Added {receipt.models.join(', ')}</p>}
         {!!receipt?.removedModels?.length && <p>Removed {receipt.removedModels.join(', ')}</p>}
+        {agent !== 'claude' && compatibility({ agent, installed: receipt?.to ?? 'Unknown' })}
       </Row>)}
     </Section>}
     {(rows.length > 0 || claude) && <Section title="Available updates">
@@ -107,6 +134,7 @@ export function UpdatesPage() {
         <strong>Claude Code</strong>
         <div className="cli-update-version">{claude.installed}</div>
         <p>{appUpdate?.status === 'ready' ? `Kestrel ${appUpdate.version} is ready.` : 'Claude Code updates with the Kestrel app and its paired Agent SDK.'}</p>
+        {compatibility(claude)}
         {appUpdate?.status === 'ready' && view?.relaunchBlocked && <p>{view.relaunchBlocked}</p>}
       </Row>}
     </Section>}

@@ -4,7 +4,9 @@
 // cipher one has and the other lacks once made every seal fail with "Unknown cipher" (2026-11-23).
 // Connect stays off with the reason rather than failing quietly.
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { newHookKey, openHookFrame, sealHookFrame, signatureMatches } from './hook-frames.ts';
+import { artifactSealingProblem } from '../artifacts/seal.ts';
+import { linkSealingProblem } from '../artifacts/link-seal.ts';
+import { newHookKey,openHookFrame, sealHookFrame, signatureMatches } from './hook-frames.ts';
 import { newAccountKey, openSealed, sealWith, unwrapKey, wrapKey } from './account-key.ts';
 import { FrameCipher, helloSigned, joinCode, joinConfirmCode, joinJoinedSigned, signJoinJoined, joinCommitment, joinCommitted, joinWelcomeSigned, newEphemeral, newIdentity, newJoinNonce, publicIdentity, sessionKeys, signHello, signJoinWelcome } from './keys.ts';
 
@@ -50,6 +52,12 @@ export function connectCryptoProblem(): string | null {
     if (!unwrapKey(wrapKey(adk, raw, 1, 'd'), device.privateKey, 1, 'd').equals(adk)) throw new Error('a wrapped key did not unwrap');
     joiningWorks();
     hookFramesWork();
+    // Kestrel Artifacts' pieces and wrapped keys (artifacts/seal.ts).
+    const artifacts = artifactSealingProblem();
+    if (artifacts) throw new Error(artifacts);
+    // A public link's card and its wrapped key (artifacts/link-seal.ts).
+    const links = linkSealingProblem();
+    if (links) throw new Error(links);
     return null;
   } catch (error) {
     return `Kestrel Connect cannot run here: this build's cryptography failed (${message(error)}). Update Kestrel.`;

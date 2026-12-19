@@ -1,20 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { jobRunItems, sinceResult } from './job-run-groups.ts';
-import type { JobRunStatus } from './account-jobs.ts';
+import { jobRunsShown, sinceResult } from './job-run-groups.ts';
+import { jobOutcomeWords, type JobRunStatus } from './account-jobs.ts';
 
 const row = (occurrence: string, outcome: JobRunStatus, test = false) => ({ occurrence, at: Number(occurrence), outcome, test });
 
 describe('reading a job’s recent runs', () => {
-  it('groups contiguous skips in place and never groups an unknown finish, a missed, timed-out or failed check with them', () => {
-    const rows = [row('10', 'skipped'), row('9', 'skipped'), row('8', 'checked'), row('7', 'missed'), row('6', 'skipped'), row('5', 'failed'), row('4', 'skipped'), row('3', 'skipped'), row('2', 'timed-out')];
-    const items = jobRunItems(rows);
-    expect(items.map((i) => i.kind === 'quiet' ? `quiet:${i.rows.map((r) => r.occurrence).join(',')}` : i.row.occurrence))
-      .toEqual(['quiet:10,9', '8', '7', '6', '5', 'quiet:4,3', '2']);
+  it('hides only the job’s own nothing-to-do checks until they are asked for', () => {
+    const rows = [row('10', 'skipped'), row('9', 'skipped'), row('8', 'checked'), row('7', 'missed'), row('6', 'skipped'), row('5', 'failed'), row('4', 'skipped', true), row('2', 'timed-out')];
+    const hidden = jobRunsShown(rows, false);
+    expect(hidden.shown.map((r) => r.occurrence)).toEqual(['8', '7', '5', '4', '2']);
+    expect(hidden.skipped).toBe(3);
+    expect(jobRunsShown(rows, true).shown.map((r) => r.occurrence)).toEqual(['10', '9', '8', '7', '6', '5', '4', '2']);
   });
 
-  it('keeps a test run out of a group', () => {
-    const items = jobRunItems([row('3', 'skipped'), row('2', 'skipped', true), row('1', 'skipped')]);
-    expect(items.map((i) => i.kind)).toEqual(['run', 'run', 'run']);
+  it('keeps the latest skip in sight when nothing else ran, and lists nothing when there were no runs', () => {
+    expect(jobRunsShown([row('3', 'skipped'), row('2', 'skipped')], false)).toEqual({ shown: [row('3', 'skipped')], skipped: 2 });
+    expect(jobRunsShown([], false)).toEqual({ shown: [], skipped: 0 });
+  });
+
+  it('names every result from its recorded outcome alone', () => {
+    const outcomes: JobRunStatus[] = ['ok', 'failed', 'no-report', 'timed-out', 'preflight', 'missed', 'skipped', 'checked', 'running'];
+    expect(outcomes.map(jobOutcomeWords)).toEqual(['Succeeded', 'Failed', 'No report', 'Timed out', 'Pre-flight failed', 'Missed', 'Skipped', 'Finished · report unavailable', 'Running']);
   });
 
   it('says what came after the last run that did its work, schedule decisions apart, and a run under way', () => {

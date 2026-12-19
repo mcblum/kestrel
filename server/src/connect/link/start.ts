@@ -237,6 +237,14 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
       const stopSwitch = opts.runtime.agentBook.switch.onChange(listen);
       return () => { stopBook(); stopSwitch(); };
     },
+  }, artifacts: {
+    store: opts.runtime.artifacts,
+    settings: opts.settings,
+    workspace: opts.workspace,
+    projects: () => vaultProjects(opts.workspace, opts.runtime.workflows.machine()),
+    factories: () => opts.runtime.factories.own(),
+    // A computer that takes factory work fetches the scripts its workflows run ahead (kestrel-artifacts.md, section 6).
+    wanted: async () => (await opts.runtime.takesFactoryWork()) ? opts.runtime.workflowArtifacts.wanted() : [],
   }, bearings: bearingsAcrossSource(opts.workspace), offers: { source: offersSource(opts.runtime, opts.workspace, here, undefined, undefined, opts.kind, opts.version), store: opts.workspace.accountOffers, watch: offersWatch(opts.runtime, opts.workspace, opts.kind) } });
   // A workflow a device started completes only what that device may change (runtime.ts, `connectKeptOff`).
   opts.runtime.connectKeptOff = (id) => connect.projectKeptOff(id);

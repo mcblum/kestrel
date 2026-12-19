@@ -23,9 +23,12 @@ interface Props {
   autoFocus?: boolean;
   /** What is listed, for the search box and the no-match line: "project" unless said. */
   noun?: string;
+  /** The search box's and the list's accessible names, where the noun's plural is not just an added "s" ("Search branches", "Branches"). */
+  searchLabel?: string;
+  listLabel?: string;
 }
 
-export function ProjectChoices({ choices, selected, onSelect, usePath, busy, menu, autoFocus = true, noun }: Props) {
+export function ProjectChoices({ choices, selected, onSelect, usePath, busy, menu, autoFocus = true, noun, searchLabel, listLabel }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -44,7 +47,7 @@ export function ProjectChoices({ choices, selected, onSelect, usePath, busy, men
     selected: false, disabled: !!busy, pick: () => usePath(path) });
   const index = rows.findIndex(row => row.key === active);
   return <>
-    <input className="picker-search" autoFocus={autoFocus} role="combobox" aria-haspopup={menu ? "menu" : "listbox"} aria-label={noun ? `Search ${noun}s` : 'Search projects'} aria-autocomplete="list"
+    <input className="picker-search" autoFocus={autoFocus} role="combobox" aria-haspopup={menu ? "menu" : "listbox"} aria-label={searchLabel ?? (noun ? `Search ${noun}s` : 'Search projects')} aria-autocomplete="list"
       aria-expanded="true" aria-controls={id} aria-activedescendant={index >= 0 ? id + '-' + index : undefined}
       placeholder={noun ? `Find a ${noun}…` : 'Search projects…'} value={query} onChange={e => { setQuery(e.target.value); setActive(null); }}
       onKeyDown={e => {
@@ -66,7 +69,7 @@ export function ProjectChoices({ choices, selected, onSelect, usePath, busy, men
           if (row && !row.disabled) row.pick(wantsNewTab(e));
         }
       }} />
-    <div ref={list} id={id} className="picker-list project-options" role={menu ? "menu" : "listbox"} aria-multiselectable={multiple || undefined} aria-label="Projects">
+    <div ref={list} id={id} className="picker-list project-options" role={menu ? "menu" : "listbox"} aria-multiselectable={multiple || undefined} aria-label={listLabel ?? 'Projects'}>
       {rows.map((row, i) => <button key={row.key} id={id + '-' + i} type="button" role={menu ? "menuitem" : "option"} disabled={row.disabled}
         className={'picker-row' + (row.selected ? ' selected' : '')} aria-selected={menu ? undefined : row.selected}
         data-active={i === index || undefined} onPointerMove={e => { if (e.pointerType !== 'touch') setActive(row.key); }}

@@ -146,10 +146,10 @@ describe('the knowledge base a session is given', () => {
     const w = await world();
     const text = w.instructions[0]!;
     expect(text).toContain('Knowledge base (Acme platform)');
-    expect(text).toContain('- api/auth: How the API checks a token. About how the api checks a token.');
-    expect(text).toContain('- platform/deploys: How a deploy reaches production.');
+    expect(text).toContain('- api/auth: How the API checks a token');
+    expect(text).not.toContain('About how the api checks a token.');
+    expect(text).not.toContain('platform/deploys');
     expect(text).not.toContain('web/build');
-    expect(text).toContain('- 1 more are about other repositories.');
     expect(text).not.toContain('A merge builds an image');
   });
   it('says none is in use when none is chosen, and the tools refuse with the reason', async () => {
@@ -368,6 +368,21 @@ describe('checking the knowledge base for changes', () => {
     return { ...w, knowledge, fetches, pass: (minutes: number) => { now += minutes * 60_000; } };
   }
 
+  it('uses cached hints until refresh, checks the latest commit on search and drops hints when disabled', async () => {
+    const { knowledge, api, base } = await watched();
+    const first = await knowledge.briefFor(api);
+    await knowledge.refresh(base.dir);
+    expect(first?.index).toContain('api/auth');
+    write(base.dir, { 'entries/api/auth.md': entry('Rotating credentials', { scope: ['example.test/acme/api'] }) });
+    sh(base.dir, 'commit', '-qam', 'update');
+    sh(base.dir, 'push', '-q', 'origin', 'main');
+    expect(await knowledge.briefFor(api)).toEqual(first);
+    expect(await knowledge.search(api, 'rotating')).toContain('Rotating credentials');
+    expect((await knowledge.briefFor(api))?.index).toContain('Rotating credentials');
+    await knowledge.setSettings({ projectId: null });
+    expect(await knowledge.briefFor(api)).toBeNull();
+  });
+
   it('fetches again only once the chosen interval has passed', async () => {
     const w = await watched();
     expect((await w.knowledge.settings()).fetchMinutes).toBe(10);
@@ -389,6 +404,7 @@ describe('checking the knowledge base for changes', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     w.knowledge.start();
     await vi.waitFor(() => expect(w.fetches).toHaveLength(1));
+    await w.knowledge.refresh(w.base.dir); // Wait for the first round’s index refresh before advancing its timer.
     w.pass(30);
     await vi.advanceTimersByTimeAsync(30 * 60_000);
     await vi.waitFor(() => expect(w.fetches).toHaveLength(2));

@@ -21,7 +21,24 @@ export interface CliRow {
   busy?: string;
   receipt?: CliReceipt;
 }
+export interface CompatibilityResult {
+  provider: UpdatedProvider;
+  version: string;
+  status: 'passed' | 'issue';
+  testedAt: string;
+  detail: string;
+}
+
+export interface CompatibilityFeed {
+  schema: 1;
+  release: string;
+  platform: string;
+  results: CompatibilityResult[];
+}
+
 export interface CliUpdatesView {
+  compatibility?: CompatibilityFeed;
+  compatibilityUnavailable?: boolean;
   rows: CliRow[];
   history: CliReceipt[];
   startup: boolean;

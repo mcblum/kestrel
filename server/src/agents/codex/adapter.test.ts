@@ -256,8 +256,10 @@ describe('Codex adapter, against a fake app-server', () => {
   it('sends effort and the fast tier with the turn, and reports the context window when it ends', async () => {
     const t = setup('reply');
     await t.adapter.models();
-    const handle = t.adapter.start({ ...t.options, effort: 'high', fast: true }, 'hi', t.emit);
+    const inputs: unknown[] = [];
+    const handle = t.adapter.start({ ...t.options, effort: 'high', fast: true, observeInput: (...counts) => inputs.push(counts) }, 'hi', t.emit);
     const context = await t.next('context');
+    expect(inputs[0]).toEqual([990, 0]);
     expect(context.usage).toMatchObject({ model: 'fake-1', usedTokens: 1000, windowTokens: 10000 });
     await t.next('done');
     const turn = t.received().find((m) => m.method === 'turn/start');

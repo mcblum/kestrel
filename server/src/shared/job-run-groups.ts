@@ -1,6 +1,6 @@
-// How a job's recent runs are read (design/run-review): contiguous checks that found nothing to do are one group in
-// place, and what happened after the last scheduled result is said on its own line. Missed, timed-out and failed checks
-// are never grouped with them. Pure.
+// How a job's recent runs are read (design/job-pages): checks that found nothing to do are hidden until asked for, and
+// what happened after the last scheduled result is said on its own line. Missed, timed-out and failed checks are never
+// hidden with them. Pure.
 import { isExecutedRun, type JobRunStatus } from './account-jobs.ts';
 
 export { isExecutedRun };
@@ -10,26 +10,17 @@ interface Row { occurrence: string; at: number; outcome: JobRunStatus; test: boo
 /** A check whose own command said there was nothing to do. A run whose detail is unknown (`checked`) is never one. */
 export const isQuietCheck = (row: Row): boolean => !row.test && row.outcome === 'skipped';
 
-export type JobRunItem<T extends Row> = { kind: 'run'; row: T } | { kind: 'quiet'; rows: T[] };
-
-/** Newest first, as given: each stretch of two or more quiet checks becomes one group where it stands. */
-export function jobRunItems<T extends Row>(rows: readonly T[]): JobRunItem<T>[] {
-  const items: JobRunItem<T>[] = [];
-  let quiet: T[] = [];
-  const flush = () => {
-    if (quiet.length === 1) items.push({ kind: 'run', row: quiet[0]! });
-    else if (quiet.length > 1) items.push({ kind: 'quiet', rows: quiet });
-    quiet = [];
-  };
-  for (const row of rows) {
-    if (isQuietCheck(row)) { quiet.push(row); continue; }
-    flush();
-    items.push({ kind: 'run', row });
-  }
-  flush();
-  return items;
+/**
+ * Which recent runs a job's page lists (design/job-pages): every run but the checks whose own command found nothing to
+ * do, which show only while the user asked for them. When nothing else ran, the latest of them stays in sight so the
+ * list says what the job last did. Newest first, as given.
+ */
+export function jobRunsShown<T extends Row>(rows: readonly T[], showSkipped: boolean): { shown: T[]; skipped: number } {
+  const skipped = rows.filter(isQuietCheck).length;
+  if (showSkipped) return { shown: [...rows], skipped };
+  const shown = rows.filter((row) => !isQuietCheck(row));
+  return { shown: shown.length || !rows.length ? shown : [rows[0]!], skipped };
 }
-
 
 /** A schedule decision that started no work: a check nobody took, or one its pre-flight stopped. */
 export const isScheduleDecision = (row: Row): boolean => !row.test && (row.outcome === 'missed' || row.outcome === 'preflight');

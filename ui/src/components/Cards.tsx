@@ -4,7 +4,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 import { memo } from 'react';
 import { showInManager } from '../platform.ts';
 import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-react';
-import { CardRow, useInlineCards } from './InlineCard.tsx';
+import { CardRow, SummaryCard, useInlineCards } from './InlineCard.tsx';
 import type { FileCard, NextStep, TodoItem } from '@kestrel/server/model';
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -79,7 +79,7 @@ export function TaskListCard({ todos }: { todos: readonly TodoItem[] }) {
       </CardRow>
     );
   return (
-    <InteractionCard title="Task list" icon={<ListChecks />} foldKey="tasks" label={<><ListChecks aria-hidden />Tasks</>} status={{ text: `${done} of ${todos.length} done` }}>
+    <InteractionCard title="Task list" icon={<ListChecks />} foldKey="tasks" label={<><ListChecks aria-hidden />Tasks</>} status={{ text: `${done} of ${todos.length} done` }} acknowledge>
       <TodoList todos={todos} />
     </InteractionCard>
   );
@@ -101,15 +101,40 @@ export function formatBytes(bytes: number): string {
   return `${shown} ${UNITS[unit]}`;
 }
 
-/** A file the agent made, as a card: in the transcript its name is the subject and the row keeps its commands. */
+/**
+ * A file the agent made, as a card. In the transcript a file the viewer can open is a summary (design/card-style-guide/
+ * inline.md): its type and size, its name as the subject, its caption, and Open, with reveal and copy beside it and an
+ * image's thumbnail under it. One the viewer cannot open keeps its path in an expanded card.
+ */
 export function FileCardShell({ file, sessionId }: { file: FileCard; sessionId: string }) {
   const inline = useInlineCards();
   const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1];
+  if (inline && viewableKind(file.name)) return <FileSummary file={file} sessionId={sessionId} ext={ext} />;
   return (
     <InteractionCard title={file.name} icon={<FileText />} foldKey={`file:${file.path}`} label={inline ? <><FileText aria-hidden />File</> : undefined}
-      status={inline && ext ? { text: ext.toUpperCase() } : undefined}>
+      status={inline && ext ? { text: [ext.toUpperCase(), file.bytes !== undefined ? formatBytes(file.bytes) : null].filter(Boolean).join(' · ') } : undefined} acknowledge={inline}>
       <FileCardView file={file} sessionId={sessionId} />
     </InteractionCard>
+  );
+}
+
+function FileSummary({ file, sessionId, ext }: { file: FileCard; sessionId: string; ext: string | undefined }) {
+  const status = [ext?.toUpperCase(), file.bytes !== undefined ? formatBytes(file.bytes) : null].filter(Boolean).join(' · ');
+  return (
+    <SummaryCard className="file-summary" icon={<FileText aria-hidden />} type="File" status={status ? { text: status } : undefined}
+      subject={file.name} meta={file.caption}
+      action={<>
+        <button type="button" className="secondary-button" title={`Open ${file.path} in a tab`} aria-label={`Open ${file.name}`} {...fileOpener(sessionId, file.path)}>Open</button>
+        <button type="button" className="copy-button" aria-label={showInManager()} onClick={() => void actions.reveal(file.path)}>
+          <FolderOpen aria-hidden />
+        </button>
+        <CopyButton value={file.path} label="path" />
+      </>}
+      below={IMAGE_EXT.test(file.name) && (
+        <div className="thumb-row card-summary-thumbs">
+          <Thumb sessionId={sessionId} kind="raw" name={file.path} alt={file.name} quiet />
+        </div>
+      )} />
   );
 }
 

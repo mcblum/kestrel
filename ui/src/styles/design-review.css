@@ -127,3 +127,13 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
   .dr-rail-history,.dr-rail-foot,.dr-rail-screens{flex:none;max-height:none}
   .dr-rail-history .dr-timeline{overflow:visible}
 }
+/* Docked above the message box the card is held to the room the dock has for it (dockedCardRoom.ts): its stoplights and
+   its actions stay in sight, and its body scrolls on its own, as one scroll, with the screenshot sized to fit. */
+.kestrel .composer-dock .design-review:not(.interaction-card-minimized){display:flex;flex-direction:column;max-height:var(--docked-card-room,none)}
+.kestrel .composer-dock .design-review>.interaction-card-content{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.kestrel .composer-dock .design-review>.interaction-card-content>:is(.interaction-card-header,.interaction-card-footer){flex:none}
+.kestrel .composer-dock .design-review>.interaction-card-content>.interaction-card-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.kestrel .composer-dock .design-review .dr-shot{--preview-max-height:clamp(120px,calc(var(--docked-card-room,100dvh) - 340px),min(480px,50vh))}
+.kestrel .composer-dock .design-review .dr-timeline{max-height:none;overflow:visible}
+/* Full screen has no card shell: its Cancel design review (CancelReview, the shared `card-cancel` link) closes the stacked actions, at their left. */
+.kestrel .dr-rail-actions>.card-cancel{order:99;justify-self:start;min-height:30px;padding:0;font-size:12px}

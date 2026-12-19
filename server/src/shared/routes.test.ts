@@ -17,6 +17,15 @@ const every: View[] = [
   { kind: 'project', id: 'p/x', tab: 'settings' },
   { kind: 'project', id: 'p/x', tab: 'instructions' },
   { kind: 'project', id: 'p/x', tab: 'files' },
+  { kind: 'project', id: 'p/x', tab: 'artifacts' },
+  { kind: 'artifacts' },
+  { kind: 'artifacts', filter: 'removed' },
+  { kind: 'artifacts', add: true },
+  { kind: 'artifacts', add: true, owner: { kind: 'project', id: 'p/x' } },
+  { kind: 'artifacts', add: true, owner: { kind: 'factory', id: 'f 1' } },
+  { kind: 'artifact', id: 'a/1' },
+  { kind: 'artifact', id: 'a/1', rename: true },
+  { kind: 'factories', factory: 'f 1', section: 'artifacts' },
   { kind: 'project', id: 'p/x', tab: 'settings', section: 'folders' },
   { kind: 'tag', id: 'needs review' },
   { kind: 'new-project' },
@@ -67,8 +76,8 @@ describe('page routes', () => {
     expect(parseViewPath('#/project/p1/settings/nowhere')).toEqual({ kind: 'project', id: 'p1', tab: 'settings' });
   });
 
-  it("gives a project's Instructions and Files tabs a path each, and Sessions · Instructions · Files · Agents · Settings is the bar's order", () => {
-    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'agents', 'settings']);
+  it("gives a project's Instructions, Files and Artifacts tabs a path each, and Sessions · Instructions · Files · Artifacts · Agents · Settings is the bar's order", () => {
+    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'artifacts', 'agents', 'settings']);
     expect(viewPath(projectTab('p1', 'instructions'))).toBe('#/project/p1/instructions');
     expect(viewPath(projectTab('p1', 'files'))).toBe('#/project/p1/files');
     expect(projectTab('p1', 'sessions')).toEqual({ kind: 'project', id: 'p1' });
@@ -95,6 +104,15 @@ describe('page routes', () => {
   it("opens the home's old Factories tab as Factory overview, and All runs as its own page (2026-12-11)", () => {
     expect(parseViewPath('#/factories/directory')).toEqual({ kind: 'factories' });
     expect(parseViewPath('#/factories/all')).toEqual({ kind: 'factories', page: 'all' });
+  });
+
+  it('makes the Artifacts page one sidebar destination on every tab, and an artifact a tab of its own (kestrel-artifacts.md section 10)', () => {
+    expect(containerOf({ kind: 'artifacts', filter: 'removed' })).toEqual({ kind: 'artifacts' });
+    expect(containerOf({ kind: 'artifacts', add: true })).toEqual({ kind: 'artifacts' });
+    expect(selectsRow({ kind: 'artifacts', filter: 'removed' }, { kind: 'artifacts' })).toBe(true);
+    expect(selectsRow({ kind: 'artifact', id: 'a1' }, { kind: 'artifacts' })).toBe(false);
+    expect(viewPath({ kind: 'artifact', id: 'a1' })).toBe('#/artifact/a1');
+    expect(parseViewPath('#/artifacts/elsewhere')).toEqual({ kind: 'artifacts' });
   });
 
   it('reads anything unknown as the Overview', () => {

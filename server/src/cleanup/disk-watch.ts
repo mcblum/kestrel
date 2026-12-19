@@ -26,6 +26,14 @@ export interface DiskWatchDeps {
 /** What the clean-up did about a low disk, in the user's words. */
 export function cleanupWords(outcome: CleanupOutcome | null, sizeOf: (bytes: number) => string): string {
   if (!outcome) return '';
+  const fetched = outcome.artifacts?.versions
+    ? `Kestrel freed ${sizeOf(outcome.artifacts.bytes)} of artifact files that are also on Kestrel Connect; they download again when opened. `
+    : '';
+  if (fetched && !outcome.off && !outcome.removed.length && !outcome.kept.length && !outcome.failed.length) return fetched.trimEnd();
+  return fetched + worktreeWords(outcome, sizeOf);
+}
+
+function worktreeWords(outcome: CleanupOutcome, sizeOf: (bytes: number) => string): string {
   if (outcome.off) return 'Kestrel does not remove worktrees by itself on this computer (Settings → Workflow).';
   const n = outcome.removed.length;
   if (n > 0) return `Kestrel removed ${n === 1 ? '1 worktree' : `${n} worktrees`} whose work is safe elsewhere${outcome.freedBytes ? ` and freed ${sizeOf(outcome.freedBytes)}` : ''}.`;
@@ -91,7 +99,7 @@ export class DiskWatch {
     if (level === 'ok') return this.deps.publish(null);
     const outcome = level === 'urgent' ? await this.deps.urgent().catch(() => null) : null;
     // What the pass freed counts: look again so the notice says what is free now.
-    if (outcome?.removed.length) this.free = this.safeFree() ?? this.free;
+    if (outcome?.removed.length || outcome?.artifacts?.versions) this.free = this.safeFree() ?? this.free;
     this.deps.publish({ key: `${this.rises}`, machine: this.deps.machine(), level, freeBytes: this.free ?? 0, cleanup: cleanupWords(outcome, this.sizeOf) });
   }
 

@@ -9,6 +9,7 @@
 //   discovered in shared/setup.ts; every other server in config.toml is switched off for the thread.
 // - Codex plugins and apps (connectors to outside services) are off, as claude.ai connectors are
 //   for Claude, and so is the user's `notify` hook.
+import { CLAUDE_DISCOVERY } from '../instruction.ts';
 import type { Json } from './rpc.ts';
 import type { StartOptions } from '../types.ts';
 
@@ -79,5 +80,5 @@ export function threadConfig({ kestrelUrl, setup, configuredServers }: ThreadCon
  * Claude's ToolSearch step changes.
  */
 export function codexInstruction(text: string): string {
-  return text.replace(/load it with ToolSearch first/g, 'look it up with your tool search first');
+  return text.replace(CLAUDE_DISCOVERY, 'Use your native tool search to find Kestrel capabilities and look up deferred tools before calling them. Their descriptions give procedures and arguments.');
 }

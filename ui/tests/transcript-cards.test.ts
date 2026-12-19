@@ -60,10 +60,10 @@ test('the same card outside the transcript keeps its window controls and no inli
   assert.doesNotMatch(html, /Awaiting answer/);
 });
 
-test('a read-only card in the transcript has no Done or dismiss: it stays and folds instead', async () => {
+test('a read-only card in the transcript ends with Done at the right, and no dismiss (design/card-style-guide/inline.md)', async () => {
   const html = await render(true, { title: 'Import summary', acknowledge: true, children: 'body' });
-  assert.doesNotMatch(html, />Done</);
-  assert.doesNotMatch(html, /interaction-card-footer/);
+  assert.match(html, /<footer class="interaction-card-footer"><div class="interaction-card-actions"><button type="button" class="secondary-button">Done<\/button><\/div><\/footer>/);
+  assert.doesNotMatch(html, /Dismiss/);
   assert.match(html, /aria-label="Fold Import summary"/);
 });
 

@@ -6,7 +6,7 @@ import { bookWithChange, bookWithNew } from '../../shared/account-jobs.ts';
 import { createHash } from 'node:crypto';
 import { ServiceRefusal } from './service.ts';
 import { nextOccurrence } from '../../shared/job-schedule.ts';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { manualTimers } from '../../background/runner.ts';
 import type { Job } from '../../shared/account-jobs.ts';
 import { openRecord } from '../account-key.ts';
@@ -217,4 +217,33 @@ it('reads skipped only as a boolean on a finished ok verdict', async () => {
   expect(feed.get(job.id, '2')).not.toHaveProperty('skipped');
   expect(feed.get(job.id, '3')?.skipped).toBe(false);
   expect(feed.get(job.id, '4')).not.toHaveProperty('skipped');
+});
+
+it('a run that failed is settled as failed on the service, and a failure the service refuses is said in the log', async () => {
+  const clock = manualTimers(start);
+  const service = new FakeService();
+  service.held.generation = 1;
+  service.held.expectationNow = clock.now;
+  const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+  const device = await service.registerDevice('token', 'Worker');
+  const claims = new JobExpectations(() => ({ key, device: device.id, name: device.name, call: (method, path, body) => service.call('token', device.id, method, path, body) }), clock.now);
+  const feed = new JobVerdicts(claims, clock.now);
+  expect(await claims.claim(occ, job)).toBe('yours');
+  await claims.report(occ, 'failed', 'Two suites failed.', job);
+  await feed.read();
+  expect(feed.get(job.id, occ.id)).toMatchObject({ state: 'failed', holder: device.id });
+
+  const later = { at: start + 3_600_000, id: String(start / 60_000 + 60) };
+  expect(await claims.claim(later, job)).toBe('yours');
+  service.held.generation = 2;
+  const logged: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => { logged.push(line); });
+  try {
+    await claims.report(later, 'no-report', 'The run ended without reporting.', job);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(logged).toEqual([expect.stringContaining('Kestrel Connect did not take the result of "Build"')]);
+  await feed.read();
+  expect(feed.get(job.id, later.id)).toMatchObject({ state: 'held' });
 });

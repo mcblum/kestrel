@@ -26,7 +26,7 @@ export interface CarriedChat {
 
 /** One message as a section of the file, or null for what is not anyone speaking (cards, Kestrel's notices). */
 function section(m: ChatMessage, attachmentText: (m: ChatMessage, index: number) => string | null, at: number | null): string | null {
-  if (m.notice || m.imported || m.compacted || m.started || m.scope || m.review || m.widget || m.file || m.input) return null;
+  if (m.notice || m.imported || m.compacted || m.started || m.scope || m.review || m.widget || m.file || m.artifact || m.artifactReceipt || m.input) return null;
   const parts: string[] = [];
   if (m.text.trim()) parts.push(m.text.trim());
   (m.attachments ?? []).forEach((a, i) => {

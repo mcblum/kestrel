@@ -72,6 +72,11 @@ describe('gh pr list output', () => {
     const [mapped] = mapGhPullRequests(JSON.stringify([{ number: 1, title: 't', state: 'OPEN', url: 'https://github.com/o/r/pull/1', mergeStateStatus: 'CLEAN', mergeable: 'MERGEABLE' }]));
     expect(mapped!.readiness).toBe('ready');
   });
+  it('identifies the head covered by the rollup only when checks are present', () => {
+    const headRefOid = 'a'.repeat(40);
+    expect(mapGhItem({ headRefOid, statusCheckRollup: [{ state: 'SUCCESS' }] })).toMatchObject({ checks: 'passing', checksSha: headRefOid });
+    expect(mapGhItem({ headRefOid, statusCheckRollup: [] }).checksSha).toBeUndefined();
+  });
   it('treats a pending status context as running and no checks as none', () => {
     expect(checksOf([{ __typename: 'StatusContext', state: 'PENDING' }])).toBe('running');
     expect(checksOf(null)).toBe('none');

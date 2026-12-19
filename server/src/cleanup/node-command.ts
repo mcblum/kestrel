@@ -37,13 +37,27 @@ export function cleanupReport(outcome: CleanupOutcome, args: NodeCleanupArgs, ro
 
 export interface NodeCleanupDeps {
   cleanup: AutoCleanup;
+  /** What the low-disk pass would drop of artifacts first (a dry run, kestrel-artifacts.md section 9); absent: nothing said. */
+  artifacts?(): Promise<{ versions: number; bytes: number }>;
   rows(): Promise<readonly Row[]>;
   titleOf(sessionId: string): string;
   sizeOf(bytes: number): string;
   now(): number;
 }
 
+/**
+ * The artifacts line: the local pieces the low-disk pass may drop first, because Kestrel Connect holds them and they
+ * download again when wanted. Only that pass drops them (when the disk is very low); this command only says so. Pure.
+ */
+export function artifactsLine(would: { versions: number; bytes: number } | null, sizeOf: (bytes: number) => string): string | null {
+  if (!would?.versions) return null;
+  const count = would.versions === 1 ? '1 artifact version' : `${would.versions} artifact versions`;
+  return `Artifacts: ${count} (${sizeOf(would.bytes)}) here are also on Kestrel Connect. When the disk is very low Kestrel drops these first and downloads them again when they are opened; nothing that is only here is dropped.`;
+}
+
 export async function nodeCleanup(deps: NodeCleanupDeps, args: NodeCleanupArgs): Promise<string> {
   const outcome = await deps.cleanup.now({ ignoreIdle: args.allSafe, force: true, untilFree: false, dryRun: !args.yes });
-  return cleanupReport(outcome, args, await deps.rows(), deps.titleOf, deps.sizeOf, deps.now());
+  const report = cleanupReport(outcome, args, await deps.rows(), deps.titleOf, deps.sizeOf, deps.now());
+  const line = artifactsLine(deps.artifacts ? await deps.artifacts().catch(() => null) : null, deps.sizeOf);
+  return line ? `${report}\n${line}` : report;
 }

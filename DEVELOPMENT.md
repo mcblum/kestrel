@@ -217,6 +217,28 @@ To start again from clean fake data, run with `KESTREL_FAKE=1` and delete
 | `KESTREL_NODE_PORT` | `4318` | The worker node's loopback port (`pnpm --filter @kestrel/server kestrel-node`); `0` takes any free one |
 | `KESTREL_CRASH_DSN` | none | A test address for crash reports. A checkout never reports without it; with it, it reports there as `development` |
 | `KESTREL_TEST_CRASH_REPORT` | off | `1` sends one crash report from the server at launch and prints whether it left |
+| `KESTREL_STARTUP_STATS` | off | `1` logs one local `[kestrel-startup]` JSON line at the end of a new session’s first run |
+
+### Comparing startup costs
+
+Start the server with `KESTREL_STARTUP_STATS=1`. Group the log lines by provider and compare
+the same task, model, role, permission mode and project setup on each revision. Keep cold and
+warm runs separate. Include scratch, ordinary edits, delegation, review, verification, scheduled
+jobs and workflows. Check both successful discovery and refusals under read-only or disabled
+features. A faster launch that misses a required action is a regression.
+
+- Times are milliseconds from the start of workspace preparation. `launchMs` ends at adapter
+  launch, `readyMs` at its startup event, `firstTextMs` at the first nonblank assistant message,
+  `firstToolMs` at the first tool other than discovery, and `runMs` at completion or failure.
+  `lookups` counts explicit tool search events. Provider-internal searches may be invisible.
+- `instructionChars` and `sections` measure generated text before provider-specific translation
+  in UTF-16 code units. Section counts exclude separators. `firstInput` includes cached tokens
+  and `firstCached` is the cache-read subset. Compare with `runInput` and `runOutput` across
+  the whole first run to spot work shifted into extra requests.
+- `activeMcpTokens` and `deferredMcpTokens` are end-of-run estimates across all MCP servers
+  when the adapter reports those categories. Missing fields mean unavailable. The diagnostics
+  record no prompts, tool arguments, paths or session identifiers. An adapter that never emits
+  a terminal event produces no line.
 
 ## Test
 
@@ -235,6 +257,27 @@ pnpm --filter @kestrel/ui build
 The server's tests run in as many Vitest workers as the CPUs and memory the process may really use: one per CPU less
 one on a laptop, and in a CI pod the cgroup's CPU quota and memory limit rather than the node's CPU count
 (`server/src/test-workers.ts`; on CI the count is printed as `Test workers: …`).
+
+### Merge request checks
+
+Each verification job runs `scripts/ci/checks.mjs` before installing dependencies. The job log
+shows the decision for the entire MR diff against `CI_MERGE_REQUEST_DIFF_BASE_SHA`. A skipped
+job still starts a runner and restores its cache. To force all checks, add the `full-ci` label
+before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
+
+- UI source, tests and card gallery changes run UI typechecking, UI tests, Chromium and Vite.
+  UI source changes also run the two server tests that read the UI directly.
+- Changes confined to individual desktop helpers listed in the selector run the app tests.
+- Server test edits run those tests and server typechecking. Changes inside Claude, Codex or
+  OpenCode adapters also run that adapter's suite and tests Vitest relates by import.
+- Mixed changes combine their checks. A valid version bump by itself adds no checks.
+  Shared code, fixtures, configuration, deletions, unknown code and missing diff history
+  trigger full verification. Documentation-only changes keep the existing CI path.
+- Code changes on main and beta branches run everything. Imported GitHub requests keep their
+  isolated checks without the trusted cache or browser.
+
+Run `node --test scripts/ci/checks.test.mjs` when changing the selector. Keep the browser image
+in `.gitlab-ci.yml` aligned with `playwright-core` in `server/package.json`.
 
 ### Test temp folders
 

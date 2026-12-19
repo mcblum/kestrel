@@ -15,6 +15,7 @@
 //   (checked on opencode 1.14.25: `app.agents` lists them last).
 // - The standing instruction: a file OpenCode adds to every agent's system prompt (`instructions`).
 // - Sharing and self-update are off.
+import { CLAUDE_DISCOVERY, SESSION_CONTEXT } from '../instruction.ts';
 import { BROWSER_ACTIONS, SIM_ACTIONS } from '../claude/options.ts';
 import type { StartOptions } from '../types.ts';
 
@@ -111,9 +112,10 @@ export function isolationEnv(setup: Setup): Record<string, string> {
 
 /** Kestrel's standing instruction names tools as Claude does (`mcp__kestrel__handoff`); OpenCode calls them `kestrel_handoff`, and has no ToolSearch step. */
 export function opencodeInstruction(text: string): string {
-  return opencodeToolNames(text)
-    .replace(/The browser and simulator tools may not have their schema loaded yet: for one of those, load it with ToolSearch first, then call it\. The rest are ready to call:/g, 'All of them are ready to call:')
-    .replace(/load it with ToolSearch first/g, 'call it directly');
+  const boundary = text.indexOf(SESSION_CONTEXT);
+  const guide = boundary < 0 ? text : text.slice(0, boundary);
+  const context = boundary < 0 ? '' : text.slice(boundary);
+  return opencodeToolNames(guide.replace(CLAUDE_DISCOVERY, 'Call available Kestrel tools directly. Their descriptions give procedures and arguments.')) + context;
 }
 
 /** Any Kestrel tool name in Claude's spelling, in OpenCode's (refusal reasons name tools too). */

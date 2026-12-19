@@ -15,6 +15,10 @@ export interface ServiceConfig {
   /** How many incoming hooks the service keeps for one account (`hooksPerAccount`), when it says. */
   hooksPerAccount?: number;
   pagedChanges?: boolean;
+  /** The service keeps held objects (Kestrel Artifacts' sealed pieces): `config held.objects`. */
+  objects?: { maxBytes: number; idsPerRequest: number };
+  /** The service keeps public links to artifacts (`config held.links`), and the origin their pages are served from. */
+  links?: { publicOrigin: string | null };
 }
 
 export interface RegisteredDevice {
@@ -46,6 +50,11 @@ export interface ConnectService {
    * up before its time limit: the account changed, and nothing waits for an answer nobody will use.
    */
   call(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown>;
+  /**
+   * One call whose request or answer is raw bytes: the object store's sealed pieces (`/held/objects/:id`). The bytes
+   * answered, null for 204, or throws `ServiceRefusal`. A service without it holds no artifacts' pieces.
+   */
+  callBytes?(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: Buffer, headers?: Record<string, string>, signal?: AbortSignal): Promise<Buffer | null>;
   /** Removes a device from the account (`DELETE /api/v1/devices/:id`). */
   removeDevice(accessToken: string, deviceId: string): Promise<void>;
   /** Opens the relay socket; the caller watches it through `RelayEvents`. */
@@ -99,13 +108,17 @@ export class HttpConnectService implements ConnectService {
     this.found ??= (async () => {
       const res = await this.fetcher(`${this.baseUrl}/api/v1/config`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw await refusalOf(res);
-      const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown } };
+      const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown; objects?: { maxBytes?: unknown; idsPerRequest?: unknown }; links?: { publicOrigin?: unknown } } };
       if (typeof body.oidc?.issuer !== 'string' || typeof body.relay?.path !== 'string' || !body.relay.path.startsWith('/')) throw new Error('The Kestrel Connect service did not say how to sign in.');
       this.relayPath = body.relay.path;
       const hooksPath = typeof body.hooks?.path === 'string' && /^\/[A-Za-z0-9_/-]*$/.test(body.hooks.path) ? body.hooks.path : undefined;
       const perAccount = body.hooksPerAccount ?? body.hooks?.hooksPerAccount;
       const hooksPerAccount = typeof perAccount === 'number' && Number.isInteger(perAccount) && perAccount >= 0 ? perAccount : undefined;
-      return { issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}) };
+      const objects = body.held?.objects;
+      const heldObjects = objects && typeof objects.maxBytes === 'number' && objects.maxBytes > 0 ? { maxBytes: objects.maxBytes, idsPerRequest: typeof objects.idsPerRequest === 'number' && objects.idsPerRequest > 0 ? objects.idsPerRequest : 100 } : undefined;
+      const links = body.held?.links;
+      const publicOrigin = typeof links?.publicOrigin === 'string' && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(links.publicOrigin) ? links.publicOrigin : null;
+      return { ...(links && typeof links === 'object' ? { links: { publicOrigin } } : {}), issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}), ...(heldObjects ? { objects: heldObjects } : {}) };
     })();
     this.found.catch(() => (this.found = null));
     return this.found;
@@ -130,6 +143,12 @@ export class HttpConnectService implements ConnectService {
     const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), ...(attention ? { redirect: 'error' } : {}), signal: within(attention ? TIMEOUT_MS : CALL_TIMEOUT_MS, signal) });
     if (!res.ok) throw await refusalOf(res);
     return res.status === 204 ? null : res.json();
+  }
+
+  async callBytes(accessToken: string, deviceId: string, method: ServiceMethod, path: string, body?: Buffer, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<Buffer | null> {
+    const res = await this.fetcher(`${this.baseUrl}/api/v1${path}`, { method, headers: { ...headers, Authorization: `Bearer ${accessToken}`, 'Kestrel-Device': deviceId }, ...(body !== undefined ? { body: new Uint8Array(body) } : {}), signal: within(CALL_TIMEOUT_MS, signal) });
+    if (!res.ok) throw await refusalOf(res);
+    return res.status === 204 ? null : Buffer.from(await res.arrayBuffer());
   }
 
   async removeDevice(accessToken: string, deviceId: string): Promise<void> {

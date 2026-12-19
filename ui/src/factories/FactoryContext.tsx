@@ -1,102 +1,204 @@
-// A factory's Context & inputs (design/factories-studio 30, 10) and webhook management. The factory's
-// instructions and files, its foreman, and every input in words; an address opened shows whether it is set on this
-// computer, its signature and de-duplication options (drafts under the page's one Save bar), Replace webhook URL and Remove
-// address. An address itself is shown once, on the card that made or rotated it, and is never kept: not in the store,
-// not remembered.
-import { useState } from 'react';
-import { ArrowUpRight, Bot, ChevronDown, ChevronRight, Files, Radio } from 'lucide-react';
-import type { FactorySummary } from '@kestrel/server/factories';
-import { scheduleWords } from '@kestrel/server/job-schedule';
-import type { HookState } from '@kestrel/server/workflow-input';
-import { HOOK_DROP_WORDS } from '@kestrel/server/workflow-input';
+// A factory's Context & inputs (design/factory-context, approved by Matt 2026-12-19). First the inputs as a Listing
+// (docs/designs/listings.md): multiselect with Shift-range and select-all over the rows shown, search in the selection
+// bar, and Turn off / Turn on / Remove as one split action; each row says the input's name with its kind and details,
+// where it goes (and what kind of destination that is), its On/Off switch and Edit. Name, destination and Edit open the
+// input on its own page (InputPage.tsx). Direct requests are said after the list. Then, separated by rules, the factory's
+// instructions (an excerpt, Show all and Edit), its context files and its foreman, each with its action in the header.
+// Search, selection, Show all and which editor is open are remembered per account and factory.
+import { useMemo, useState, type ReactNode } from 'react';
+import type { FactoryInputSummary, FactorySummary } from '@kestrel/server/factories';
+import { Files } from 'lucide-react';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { askDialog } from '../components/askDialog.ts';
+import { Listing } from '../components/Listing.tsx';
+import { ListingActionButton } from '../components/ListingActionButton.tsx';
+import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { opener, openSession, openView } from '../route.ts';
-import { useForemanSession } from './factoryData.ts';
-import { Section, To } from './Floor.tsx';
-import { HookOptions } from './HookOptions.tsx';
-import { useInputSwitches, removeInput, rotateHook, useFactoryInputList, useFactoryInputs, type HookMade } from './inputsData.ts';
+import { useDraft } from '../unsaved.ts';
+import { useWhoDoesWhat } from '../whoDoesWhat.ts';
+import { useScopes } from './agentsData.ts';
+import { useChangeDraft } from './changeDraft.ts';
+import { changeFactory, projectNameOf, useForemanSession } from './factoryData.ts';
+import { Section } from './Floor.tsx';
+import { inputDestination, inputMatches, inputSource, mainSwitchAction, switchWords } from './inputWords.ts';
+import { removeInput, setInputOn, useFactoryInputList, useFactoryInputs, useInputSwitches } from './inputsData.ts';
+import { selectionKey, useRemembered } from './remembered.ts';
+import { runnerLabel } from './runners.ts';
 import { useWorkflows } from './workflowsData.ts';
-import { useRemembered } from './remembered.ts';
+import './factory-context.css';
 
 /** What the foreman does before it starts work, as the factory's setting says. */
 export const ASKS_WORDS = { unsure: 'Ask before starting when the destination is unclear.', always: 'Ask before every start.' } as const;
+/** The same, as the foreman's summary says it. */
+const ASKS_SAID = { unsure: 'Asks before starting when the destination is unclear.', always: 'Asks before every start.' } as const;
 
-function AddressSettings({ f, hook, dropped, refresh }: { f: FactorySummary; hook: HookState & { input: string; name: string; collect?: string }; dropped: [string, number | undefined][]; refresh: () => Promise<void> }) {
-  const [made, setMade] = useState<HookMade | null>(null);
-  const rotate = async () => {
-    if (!(await askDialog(`A new webhook URL for ${hook.name} replaces the one senders use now, which stops working at once.`, 'Replace webhook URL'))) return;
-    const answer = await rotateHook(f.id, hook.input);
-    if (answer) setMade(answer);
-    await refresh();
+/** The factory's instructions as a preview: the first paragraph (CSS clamps it to four lines). */
+export const firstParagraph = (text: string): string => text.split(/\n\s*\n/)[0] ?? '';
+/** Instructions are bounded by the factories' book. */
+const INSTRUCTIONS_MAX = 8000;
+
+const editView = (f: FactorySummary, input?: string) => ({ kind: 'factories' as const, factory: f.id, section: 'address' as const, ...(input ? { item: input } : {}) });
+
+function InputsListing({ f }: { f: FactorySummary }) {
+  const switches = useInputSwitches();
+  const workflows = useWorkflows();
+  const scopes = useScopes();
+  const list = useFactoryInputList(f.id);
+  const { state } = useFactoryInputs(f.id, list);
+  const [query, setQuery] = useRemembered(`context.${f.id}.search`, '');
+  const [busy, setBusy] = useState(false);
+  const rows = useMemo(() => list.map((input) => {
+    const status = state?.inputs.find((x) => x.id === input.id);
+    const hook = state?.hooks.find((h) => h.input === input.id);
+    const source = inputSource(input, status, hook?.waiting);
+    const where = inputDestination(input, workflows, (key) => projectNameOf(key, scopes));
+    return { input, source, where, words: [input.name, source, where.name, where.kind] };
+  }), [list, state, workflows, scopes]);
+  const shown = useMemo(() => rows.filter((r) => inputMatches(r.words, query)), [rows, query]);
+  const ids = useMemo(() => shown.map((r) => r.input.id), [shown]);
+  const selection = useListingSelection(ids, selectionKey(`context.${f.id}.inputs`));
+  const checked = shown.filter((r) => selection.picked.has(r.input.id)).map((r) => r.input);
+  const main = mainSwitchAction(checked);
+  const run = async (targets: readonly FactoryInputSummary[], action: string) => {
+    if (!targets.length) return;
+    if (action === 'Remove') {
+      const hooks = targets.some((i) => i.kind === 'hook') ? ' Their webhook URLs stop working at once.' : '';
+      if (!(await askDialog(`${targets.map((i) => i.name).join(', ')} ${targets.length === 1 ? 'is' : 'are'} removed: nothing more arrives through ${targets.length === 1 ? 'it' : 'them'}.${hooks} This cannot be undone.`, targets.length === 1 ? 'Remove input' : 'Remove inputs'))) return;
+    }
+    setBusy(true);
+    try {
+      for (const input of targets) {
+        if (action === 'Remove') await removeInput(f.id, input.id);
+        else if ((action === 'Turn on') !== input.on) await setInputOn(f.id, input, action === 'Turn on');
+      }
+      if (action === 'Remove') selection.selectShown(targets.map((i) => i.id), false);
+    } finally {
+      setBusy(false);
+    }
   };
-  const remove = async () => {
-    if (!(await askDialog(`${hook.name} is removed and its webhook URL stops working at once. This cannot be undone.`, 'Remove webhook'))) return;
-    await removeInput(f.id, hook.input);
-    openView({ kind: 'factories', factory: f.id, section: 'context' });
-  };
-  return <div className="address-settings">
-    <p className="note">{hook.address ? 'The webhook URL is set on this computer.' : 'The webhook URL is not set on this computer.'}{hook.waiting ? ` ${hook.waiting} waiting.` : ''}</p>
-    {made && <CopyOnce name={hook.name} address={made.address} done={() => setMade(null)} />}
-    {hook.address && <HookOptions factory={f.id} input={hook.input} name={hook.name} hook={hook} saved={refresh} />}
-    {dropped.length > 0 && <p className="note">Dropped here: {dropped.map(([why, n]) => `${n} ${HOOK_DROP_WORDS[why] ?? why}`).join(', ')}.</p>}
-    <div className="team-actions">
-      <button type="button" className="secondary-button small" onClick={() => void rotate()}>Replace webhook URL</button>
-      <button type="button" className="secondary-button small" onClick={() => void remove()}>Remove webhook</button>
-    </div>
+  return <div className="directory">
+    {list.length > 0 && <ListingControls selection={selection} label="Select all inputs shown" search={{ label: 'Search inputs', value: query, onChange: setQuery }}>
+      <ListingActionButton label={main} disabled={busy || !checked.length} onClick={() => void run(checked, main)}
+        menu={{
+          label: 'More actions', disabled: busy || !checked.length,
+          items: (['Turn on', 'Turn off', 'Remove'] as const).filter((a) => a !== main).map((id) => ({ id, label: id })),
+          onPick: (item) => void run(checked, item.id),
+        }} />
+    </ListingControls>}
+    <Listing layout="list">
+      {shown.map(({ input, source, where }) => {
+        const picked = selection.picked.has(input.id);
+        const sw = switchWords(input, switches);
+        return <li key={input.id}>
+          <div className={`inbox-row entry${picked ? ' chosen' : ''}`} onClick={(e) => rowClick(e, input.id, { checked: picked, toggle: selection.toggle })}>
+            <ListingCheckbox id={input.id} label={input.name} checked={picked} toggle={selection.toggle} />
+            <button type="button" className="openrow" aria-label={`Edit ${input.name}`}
+              onClick={(e) => { if (e.shiftKey) rangeClick(e, input.id, selection.toggle); else openView(editView(f, input.id), e.metaKey || e.ctrlKey); }}>
+              <span className="identity">{input.name}<small>{source}</small></span>
+              <span className="target">{where.name}<small>{where.kind}</small></span>
+            </button>
+            <div className="tools">
+              <label className="tag-rule-switch">
+                <input type="checkbox" role="switch" aria-label={`${input.name} on`} checked={sw.on} disabled={busy}
+                  onChange={(e) => void run([input], e.target.checked ? 'Turn on' : 'Turn off')} />
+                <span>{sw.state}{sw.note && <small>{sw.note}</small>}</span>
+              </label>
+              <button type="button" className="secondary-button small" onClick={(e) => openView(editView(f, input.id), e.metaKey || e.ctrlKey)}>Edit</button>
+            </div>
+          </div>
+        </li>;
+      })}
+    </Listing>
+    {!shown.length && <small>{list.length ? 'No inputs match.' : 'No inputs yet. Add one to start work on a schedule, from tickets, pull requests or a webhook.'}</small>}
+    {state && state.refused.length > 0 && <small>Lately refused: {state.refused.at(-1)!.words}</small>}
+  </div>;
+}
+
+/** A section with its heading and summary on the left and its actions on the right (Storage's Automatic removal row). */
+function InfoRow({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+  return <div className="fixed-row">
+    <Section title={title}>{children}</Section>
+    {actions && <div className="row-commands">{actions}</div>}
+  </div>;
+}
+
+/** An inline editor's draft under the page's one Save bar: closes the editor when saved or discarded. */
+function useInlineDraft(what: string, changed: boolean, problem: string | null, save: () => Promise<boolean>, close: () => void) {
+  return useDraft({ what, changed, persistent: true, problem: changed ? problem : null, discard: close, save, saved: close });
+}
+
+function InstructionsEditor({ f, close }: { f: FactorySummary; close: () => void }) {
+  const [text, setText] = useChangeDraft(f.id, 'instructions', f.context, f.version);
+  const anchor = useInlineDraft(`${f.name}'s instructions`, text !== f.context, text.length > INSTRUCTIONS_MAX ? `Keep the instructions within ${INSTRUCTIONS_MAX.toLocaleString()} characters.` : null,
+    async () => !!(await changeFactory(f.id, { context: text })), () => { setText(f.context); close(); });
+  return <div className="editor">
+    <span ref={anchor} className="draft-anchor" />
+    <label>Factory instructions<textarea className="form-control" rows={12} maxLength={INSTRUCTIONS_MAX} value={text} onChange={(e) => setText(e.target.value)} /></label>
+    <small>{text.length.toLocaleString()} of {INSTRUCTIONS_MAX.toLocaleString()} characters</small>
+  </div>;
+}
+
+function ForemanEditor({ f, close }: { f: FactorySummary; close: () => void }) {
+  const stored = { instructions: f.foreman.instructions, asks: f.settings.foremanAsks };
+  const [form, setForm] = useChangeDraft(f.id, 'foreman', stored, f.version);
+  const anchor = useInlineDraft(`${f.name}'s foreman`, form.instructions !== stored.instructions || form.asks !== stored.asks, null,
+    async () => !!(await changeFactory(f.id, { foreman: { ...f.foreman, instructions: form.instructions }, settings: { ...f.settings, foremanAsks: form.asks } })), () => { setForm(stored); close(); });
+  return <div className="editor">
+    <span ref={anchor} className="draft-anchor" />
+    <label>Before it starts work<select className="form-control" value={form.asks} onChange={(e) => setForm({ ...form, asks: e.target.value as typeof form.asks })}>{Object.entries(ASKS_WORDS).map(([k, words]) => <option key={k} value={k}>{words}</option>)}</select></label>
+    <label>Routing instructions<textarea className="form-control" rows={5} value={form.instructions} placeholder="How the foreman routes what comes in, and when it asks you." onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></label>
+  </div>;
+}
+
+function ContextSettings({ f, open, setOpen }: { f: FactorySummary; open: string; setOpen: (id: string) => void }) {
+  const who = useWhoDoesWhat();
+  const session = useForemanSession(f.id);
+  const [more, setMore] = useRemembered(`context.${f.id}.more`, '0');
+  const close = () => setOpen('');
+  const edit = (id: string, subject: string) => <button type="button" className="secondary-button small" aria-label={`Edit ${subject}`} disabled={!!open} onClick={() => setOpen(id)}>Edit</button>;
+  const expanded = more === '1';
+  const preview = firstParagraph(f.context);
+  const long = preview !== f.context || preview.length > 300;
+  const runner = f.foreman.runner ? runnerLabel(who, f.foreman.runner) : 'Orchestrate preset';
+  const fallbacks = f.foreman.fallbacks.map((r) => runnerLabel(who, r));
+  return <div className="context-settings">
+    <InfoRow title="Factory instructions" actions={!f.builtIn && open !== 'instructions' && <>
+      {long && <button type="button" className="secondary-button small" aria-expanded={expanded} aria-controls={`instructions-${f.id}`} onClick={() => setMore(expanded ? '0' : '1')}>{expanded ? 'Show less' : 'Show all'}</button>}
+      {edit('instructions', 'instructions')}
+    </>}>
+      {open === 'instructions' && !f.builtIn ? <InstructionsEditor f={f} close={close} />
+        : <div id={`instructions-${f.id}`} className="prose"><p className={expanded ? undefined : 'preview'}>{(expanded ? f.context : preview) || (f.builtIn ? 'Built into Kestrel.' : 'No instructions yet.')}</p></div>}
+    </InfoRow>
+    <InfoRow title="Context files">
+      {f.files.length ? f.files.map((file) => <div className="context-file" key={file.name}><Files aria-hidden /><code>{file.name}</code></div>)
+        : <small>{f.builtIn ? 'None.' : 'No files yet.'}</small>}
+    </InfoRow>
+    <InfoRow title="Foreman" actions={!f.builtIn && open !== 'foreman' && <>
+      {session && <button type="button" className="secondary-button small" {...opener((newTab) => openSession(session, newTab))}>Open session</button>}
+      {edit('foreman', 'foreman')}
+    </>}>
+      {f.builtIn ? <small>The Nest has no foreman.</small>
+        : open === 'foreman' ? <ForemanEditor f={f} close={close} />
+        : <div className="prose">
+          <div>{runner}{fallbacks.length > 0 && ` · Falls back to ${fallbacks.join(', then ')}`}</div>
+          <small>{ASKS_SAID[f.settings.foremanAsks]}</small>
+          {f.foreman.instructions && <p>{f.foreman.instructions}</p>}
+        </div>}
+    </InfoRow>
   </div>;
 }
 
 export function FactoryContext({ f }: { f: FactorySummary }) {
-  const session = useForemanSession(f.id);
-  const switches = useInputSwitches();
-  const workflows = useWorkflows();
-  const list = useFactoryInputList(f.id);
-  const { state, refresh } = useFactoryInputs(f.id, list);
   const [open, setOpen] = useRemembered(`context.${f.id}.open`, '');
-  const change = !f.builtIn && <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'change' }}>Change<ArrowUpRight aria-hidden /></To>;
-  return <div className="context-grid">
-    <div>
-      <Section title="Factory instructions" action={change}>
-        <p style={{ whiteSpace: 'pre-wrap' }}>{f.context || (f.builtIn ? 'Built into Kestrel.' : 'No instructions yet.')}</p>
-      </Section>
-      <Section title="Context files">
-        {f.files.map((file) => <div className="line" key={file.name}><Files aria-hidden /><code>{file.name}</code></div>)}
-        {f.files.length === 0 && <p className="note">{f.builtIn ? 'None.' : 'No files yet.'}</p>}
-      </Section>
-      <Section title="Foreman">
-        {f.builtIn ? <p className="note">The Nest has no foreman.</p> : <>
-          {session ? <a role="link" tabIndex={0} {...opener((newTab) => openSession(session, newTab))}><Bot aria-hidden /> {f.name} foreman ↗</a> : <span><Bot aria-hidden /> {f.name} foreman</span>}
-          <p className="note">{ASKS_WORDS[f.settings.foremanAsks]}</p>
-        </>}
-      </Section>
-    </div>
-    <Section title="Inputs" count={f.inputs.length + (f.builtIn ? 0 : 1)} action={f.inputs.some(i => i.kind !== 'hook') && <To view={{ kind: 'factories', factory: f.id, section: 'change', item: 'inputs' }}>Edit inputs ↗</To>}>
-      {!f.builtIn && <p className="note">Schedules, tickets, pull requests and webhooks can start a workflow directly or go to the foreman.</p>}
-      {!f.builtIn && <div className="line"><Radio aria-hidden /><div><b>Direct requests</b><small>Typed on the overview</small></div></div>}
-      {f.inputs.map((i) => {
-        const hook = i.kind === 'hook' ? state?.hooks.find((h) => h.input === i.id) : undefined;
-        const shown = hook && open === i.id;
-        const status = state?.inputs.find((x) => x.id === i.id);
-        const collected = status?.collected;
-        const dropped = Object.entries(status?.dropped ?? {}).filter(([, n]) => (n ?? 0) > 0);
-        const source = i.spec?.kind === 'schedule' ? `${scheduleWords(i.spec.schedule)} · ${i.spec.schedule.zone}`
-          : i.kind === 'hook' ? 'Webhook' : !i.spec ? i.words : i.spec.kind === 'ticket'
-            ? [i.spec.source === 'jira' ? 'Jira' : i.spec.source === 'linear' ? 'Linear' : 'Tickets', i.spec.assigned && 'Assigned to you', i.spec.label].filter(Boolean).join(' · ')
-            : 'Pull request reviews';
-        const destination = i.pin ? workflows.find(w => w.id === i.pin?.workflow)?.def.name ?? 'Missing workflow'
-          : i.collect ? `Collection · ${i.collect}` : 'Foreman';
-        const row = <><Radio aria-hidden /><div><b>{i.name}</b><small>{source} → {destination}{i.pin?.project && ` · ${i.pin.project}`}{!i.on ? ' · switched off' : !switches[i.kind] ? ' · off in Settings' : ''}{collected === null ? ' · Waiting for store sync' : collected && ` · ${collected.count} collected`}{collected?.lastAt && ` · Last ${new Date(collected.lastAt).toLocaleString()}`}</small></div>{hook && (shown ? <ChevronDown className="end" aria-hidden /> : <ChevronRight className="end" aria-hidden />)}</>;
-        return <div key={i.id}>
-          {hook ? <button type="button" className="line input-row" aria-expanded={shown} onClick={() => setOpen(shown ? '' : i.id)}>{row}</button> : <div className="line">{row}</div>}
-          {shown && <AddressSettings f={f} hook={hook} dropped={dropped} refresh={refresh} />}
-        </div>;
-      })}
-      {f.builtIn && <p className="note">The Nest takes no inputs.</p>}
-      {state && state.refused.length > 0 && <p className="note">Lately refused: {state.refused.at(-1)!.words}</p>}
-    </Section>
-    <SaveBar watch={open} />
+  return <div className="context-body">
+    {f.builtIn ? <Section title="Inputs"><small>The Nest takes no inputs.</small></Section>
+      : <Section title="Inputs" count={f.inputs.length}>
+        <InputsListing f={f} />
+        <small className="direct">Direct requests from Overview always go to the foreman.</small>
+      </Section>}
+    <ContextSettings f={f} open={open} setOpen={setOpen} />
+    <SaveBar sticky watch={open} />
   </div>;
 }
 

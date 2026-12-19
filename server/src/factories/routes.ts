@@ -16,6 +16,7 @@ import type { StoreCollectedSummary } from '../shared/factory-store.ts';
 //                                                    address or a secret), what was dropped at each and refused lately
 //   POST   /api/factories/:id/inputs                 { name, on?, pin?, spec } → the input: a schedule, tickets or pull requests
 //   PUT    /api/factories/:id/inputs/:input          { name, on?, pin?, spec }: one changed; an address changes by its own route
+//   PATCH  /api/factories/:id/inputs/:input          { on }: only its switch, on the input as it is now (an address too)
 //   DELETE /api/factories/:id/inputs/:input          one removed; an address is removed from Kestrel Connect too
 //   POST   /api/factories/:id/hooks                  { name, on?, pin?, signature?, dedupe?, signing? } → { input, address }:
 //                                                    a new address, answered once
@@ -70,7 +71,10 @@ const secretOf = (v: unknown): string | null => (typeof v === 'string' && v.trim
 const pinOf = (v: unknown): InputPin | null => {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  return typeof o.workflow === 'string' ? { workflow: o.workflow, project: typeof o.project === 'string' ? o.project : null } : null;
+  if (typeof o.workflow !== 'string') return null;
+  // Saved answers travel with the pin; checked against the workflow's options when the input is saved.
+  const options = o.options && typeof o.options === 'object' && !Array.isArray(o.options) ? { options: o.options as InputPin['options'] } : {};
+  return { workflow: o.workflow, project: typeof o.project === 'string' ? o.project : null, ...options };
 };
 /** An address's options as typed: a field left out is unchanged, an empty one is cleared. */
 const hookOptionsOf = (b: Record<string, unknown>): HookOptions => ({
@@ -108,6 +112,13 @@ async function inputsRoute(parts: readonly string[], method: string, body: () =>
     }
     if (parts.length !== 5 || !inputId) return null;
     const existing = (await service.inputs(id)).find((i) => i.id === inputId);
+    if (method === 'PATCH') {
+      // Only the switch: the input as it is now, nothing else read from the window or checked again.
+      const b = await body();
+      if (typeof b.on !== 'boolean') throw new Refused('Say whether the input is on.');
+      // An address's switch is its input's too, so the same write serves it.
+      return { status: 200, body: await service.setInputOn(id, inputId, b.on) };
+    }
     if (method === 'PUT') {
       if (existing?.spec.kind === 'hook') throw new Refused('Change an address by its own route.');
       return { status: 200, body: await service.saveInput(id, inputId, await body()) };

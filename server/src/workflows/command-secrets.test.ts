@@ -69,6 +69,22 @@ describe('Vault secrets on a command stage', () => {
     expect(record).toContain('[API_KEY hidden]');
   });
 
+  it.skipIf(windows)('blanks a value from the report file too, even one that ends past what is kept of it', async () => {
+    const { run } = await setup({
+      commandSecrets: async () => ({ API_KEY: VALUE }),
+      runCommand: async (cwd, _command, timeoutMs, vars, signal) => {
+        // The value starts just before the read limit (16 KiB) and runs past it.
+        const script = `{ head -c 16380 /dev/zero | tr '\\0' x; printf '%s' "$API_KEY"; } > "$KESTREL_REPORT_FILE"`;
+        const out = await runScript({ kind: 'setup', script, cwd, vars, timeoutMs, signal });
+        return { code: out.status === 'ok' ? 0 : 1, output: out.tail };
+      },
+    });
+    const finished = await run();
+    const record = JSON.stringify(finished);
+    expect(record).not.toContain(VALUE.slice(0, 4));
+    expect(finished.history.at(-1)?.report).toBeTruthy();
+  });
+
   it('stops the stage with the reason when this computer cannot read a secret, and never runs the command', async () => {
     let ran = false;
     const { run } = await setup({

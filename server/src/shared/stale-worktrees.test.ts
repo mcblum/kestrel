@@ -6,7 +6,7 @@ const STALE_AFTER_DAYS = 14;
 const DAY = 24 * 60 * 60 * 1000;
 const now = 100 * DAY;
 const facts = (over = {}) => ({ state: 'done' as const, merged: false, archived: false, lastActivityAt: now - 2 * DAY, ...over });
-const row = (over: Partial<WorktreeRow> = {}): WorktreeRow => ({ sessionId: 's', title: 'A', project: 'P', path: '/w', branch: 'b', bytes: 1024 ** 2, reason: null, uncommitted: 0, unmerged: 0, unpushed: 0, safe: false, lastActivityAt: now, ...over });
+const row = (over: Partial<WorktreeRow> = {}): WorktreeRow => ({ sessionId: 's', title: 'A', project: 'P', path: '/w', branch: 'b', bytes: 1024 ** 2, reason: null, uncommitted: 0, unmerged: 0, unpushed: 0, safe: false, lastActivityAt: now, session: 'idle', ...over });
 
 describe('which worktrees are suggested for cleanup', () => {
   test('a merged pull request, an archived session, or two weeks without activity', () => {

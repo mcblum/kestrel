@@ -56,7 +56,9 @@ export type SessionDocument =
   | NewPullRequestDocument
   | { id: string; kind: 'pull-request'; number: number; title: string }
   /** A file Kestrel shows itself (shared/viewable-files.ts): `path` as it was given, absolute or from the session's folder. */
-  | { id: string; kind: 'file'; path: string; title: string };
+  | { id: string; kind: 'file'; path: string; title: string }
+  /** An artifact (shared/artifacts.ts), opened from its card: drawn by version, never by a path on disk. */
+  | { id: string; kind: 'artifact'; artifactId: string; title: string };
 
 export interface SessionDocuments {
   tabs: readonly SessionDocument[];
@@ -96,6 +98,9 @@ export const pullRequestDocument = (number: number): SessionDocument => ({ id: `
 
 /** A file's tab: one per path, named for the file, so opening the same file again selects its tab. */
 export const fileDocument = (path: string): SessionDocument => ({ id: `file:${path}`, kind: 'file', path, title: fileNameOf(path) });
+
+/** An artifact's tab: one per artifact, named by the artifact, so opening it again selects its tab. */
+export const artifactDocument = (artifactId: string, name: string): SessionDocument => ({ id: `artifact:${artifactId}`, kind: 'artifact', artifactId, title: name });
 
 export function newPullRequestOf(state: SessionDocuments): NewPullRequestDocument | undefined {
   return state.tabs.find((t): t is NewPullRequestDocument => t.kind === 'new-pull-request');

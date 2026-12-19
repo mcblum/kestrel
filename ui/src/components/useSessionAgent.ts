@@ -11,17 +11,27 @@ import type { ProjectPickerOptions } from './ComposerControls.tsx';
 import { useApp } from '../store.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 
+// Resolve saved agents against the same project and factory rules as the composer.
+export function useSessionChoices() {
+  const book = useAgentsView();
+  const homes = useApp(s => s.factories);
+  const scopes = useScopes();
+  const who = useWhoDoesWhat();
+  const choicesFor = (projectId: string | null) => {
+    const scope = scopes.find(p => p.projectId === projectId);
+    const factory = scope && book?.factories && homes ? defaultFactoryOf(scope.keys, homes.factories, homes.defaults) : null;
+    return book && scope ? sessionAgents(scope, factory, book.agents, book.roles, who.presets) : [];
+  };
+  return { book, who, choicesFor };
+}
+
 // Overlay the runner on the draft. Changing project or declining the suggestion restores
 // the user's original settings, even if the agent and preset use different providers.
 export function useSessionAgent(draft: Controls, change: (next: Controls) => void) {
-  const book = useAgentsView();
-  const homes = useApp(s => s.factories);
-  const who = useWhoDoesWhat();
+  const { book, who, choicesFor } = useSessionChoices();
   const suggest = who.suggestOrchestrator !== false;
-  const scope = useScopes().find(p => p.projectId === draft.projectId);
-  const factory = scope && book?.factories && homes ? defaultFactoryOf(scope.keys, homes.factories, homes.defaults) : null;
   const eligible = !draft.machine && !draft.teaches && !draft.purpose;
-  const choices = eligible && book && scope ? sessionAgents(scope, factory, book.agents, book.roles, who.presets) : [];
+  const choices = eligible ? choicesFor(draft.projectId) : [];
   const role = eligible && draft.projectAgent === undefined && book?.roles.find(r => r.id === draft.projectRole);
   const match = role ? destinationRole(role, choices, who) : undefined;
   // Only an assigned role can fall back to a preset. Suggestions require an agent.

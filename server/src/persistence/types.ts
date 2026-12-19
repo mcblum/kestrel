@@ -1,5 +1,5 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import type { StoreCollectedSummary, StoreCollection, StoreQuery, StoreRecord, StoreUsage } from '../shared/factory-store.ts';
+import type { StoreCollectedSummary, StoreCollection, StoreCountQuery, StoreQuery, StoreRecord, StoreUsage } from '../shared/factory-store.ts';
 import type { FollowupEntry } from '../shared/followups.ts';
 // The persistence facade. Everything above this file (workspace logic, HTTP, adapters) talks to
 // `Persistence` and never to a database. A cloud version swaps the provider, not the callers.
@@ -27,6 +27,7 @@ import type { SpendRow } from '../shared/bearings-spend.ts';
 import type { AgentPart } from '../shared/agent-parts.ts';
 import type { Run } from '../shared/workflow-run.ts';
 import type { ArrivalRecord } from '../shared/arrivals.ts';
+import type { ArtifactRecord } from '../shared/artifacts.ts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** A prepared workflow lead can take its first turn even after a server restart. */
@@ -280,9 +281,28 @@ export interface Persistence {
   putArrival(arrival: ArrivalRecord): Promise<void>;
   deleteArrivals(ids: readonly string[]): Promise<void>;
 
+  // Artifacts (shared/artifacts.ts): what is said about each, and each version's content key wrapped under this
+  // computer's artifacts key. Never the bytes, which are sealed files beside the database (artifacts/store.ts).
+
+  /** Every artifact held, removed ones included, the newest first. */
+  listArtifacts(): Promise<ArtifactRecord[]>;
+  getArtifact(id: string): Promise<ArtifactRecord | null>;
+  /** Stores the record, replacing the one with its id. */
+  putArtifact(record: ArtifactRecord): Promise<void>;
+  /** A version's content key, wrapped (artifacts/seal.ts), or null when this computer has none. */
+  artifactKey(versionId: string): Promise<string | null>;
+  putArtifactKey(artifactId: string, versionId: string, wrapped: string): Promise<void>;
+  deleteArtifactKeys(versionIds: readonly string[]): Promise<void>;
+  /** Where each artifact stands with Kestrel Connect (connect/link/artifacts-sync.ts), as its JSON; never a key. */
+  artifactSyncStates(): Promise<{ id: string; json: string }[]>;
+  putArtifactSyncState(id: string, json: string): Promise<void>;
+  /** Forgets an artifact here: its record, its wrapped keys and its sync state (one read from another computer and gone there). */
+  deleteArtifact(id: string): Promise<void>;
+
   storeCollections(factory: string): Promise<StoreCollection[]>;
   storeCollected(factory: string): Promise<StoreCollectedSummary[]>;
   storeRecords(factory: string, collection: string, query: StoreQuery): Promise<StoreRecord[]>;
+  storeCount(factory: string, collection: string, query: StoreCountQuery): Promise<number>;
   storeRecord(factory: string, collection: string, id: string): Promise<StoreRecord | null>;
   storeUsage(factory: string, collection: string): Promise<StoreUsage>;
   putStoreRecord(factory: string, collection: string, record: StoreRecord): Promise<void>;
@@ -403,9 +423,19 @@ export interface LocalDriver {
   putArrival(arrival: ArrivalRecord): void;
   deleteArrivals(ids: readonly string[]): void;
 
+  listArtifacts(): ArtifactRecord[];
+  getArtifact(id: string): ArtifactRecord | null;
+  putArtifact(record: ArtifactRecord): void;
+  artifactKey(versionId: string): string | null;
+  putArtifactKey(artifactId: string, versionId: string, wrapped: string): void;
+  deleteArtifactKeys(versionIds: readonly string[]): void;
+  artifactSyncStates(): { id: string; json: string }[];
+  putArtifactSyncState(id: string, json: string): void;
+  deleteArtifact(id: string): void;
   storeCollections(factory: string): StoreCollection[];
   storeCollected(factory: string): StoreCollectedSummary[];
   storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[];
+  storeCount(factory: string, collection: string, query: StoreCountQuery): number;
   storeRecord(factory: string, collection: string, id: string): StoreRecord | null;
   storeUsage(factory: string, collection: string): StoreUsage;
   putStoreRecord(factory: string, collection: string, record: StoreRecord): void;

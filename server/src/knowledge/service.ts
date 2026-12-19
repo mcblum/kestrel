@@ -1,7 +1,7 @@
 // The knowledge base in use (design doc: docs/designs/knowledge.md): which registered project it
 // is, its index as last read, and what agents ask of it. One copy: the index is read once per
-// commit of the default branch and held; a session start or a tool call costs a ref lookup, never
-// a re-read. Opening a pull request for a proposal is propose.ts.
+// commit of the default branch and held; warm starts can use cached hints while tool calls check the current ref.
+// Opening a pull request for a proposal is propose.ts.
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGitFetch } from '../base-refresh.ts';
@@ -25,7 +25,7 @@ const FETCH_TIMEOUT_MS = 20_000;
 /** What the standing instruction says of the knowledge base, for one session. */
 export interface KnowledgeBrief {
   name: string;
-  /** The index lines for the session's repositories; '' for an empty knowledge base. */
+  /** A few titles scoped to the session’s repositories. Empty when none match. */
   index: string;
 }
 
@@ -147,18 +147,26 @@ export class Knowledge {
   }
 
   /** The knowledge base in use, read at the commit its default branch is at; null when none is in use or it cannot be read. */
-  async base(): Promise<Base | null> {
+  async base(allowCached = false): Promise<Base | null> {
     const { projectId } = await this.settings();
     if (!projectId) return null;
     const project = (await this.projects()).find((p) => p.id === projectId);
     const repo = project ? this.repoOf(project) : null;
     if (!project || !repo) return null;
+    // Recheck the selected project and folder even when a warm session can reuse hints.
+    if (allowCached && this.cache?.repo === repo) return { project, repo, read: this.cache.read };
     const ref = await knowledgeRef(repo);
-    if (!ref) return null;
+    if (!ref) {
+      if (this.cache?.repo === repo) this.cache = null;
+      return null;
+    }
     const commit = (await git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { allowFail: true })).trim();
     if (this.cache?.repo === repo && this.cache.read.commit === commit) return { project, repo, read: this.cache.read };
     const read = await readKnowledge(repo, ref);
-    if (!read) return null;
+    if (!read) {
+      if (this.cache?.repo === repo) this.cache = null;
+      return null;
+    }
     this.cache = { repo, read };
     return { project, repo, read };
   }
@@ -168,7 +176,11 @@ export class Knowledge {
     const reuseMs = (await this.settings()).fetchMinutes * 60_000;
     const recent = this.fetched?.repo === repo && this.now() - this.fetched.at < reuseMs;
     if (recent && !force) return this.fetched!.work;
-    const work = this.fetch(repo).catch(() => undefined);
+    // Refresh the hints after the fetch, off the session startup path. Search and reads
+    // independently check the current commit even during a pending or failed refresh.
+    const work = this.fetch(repo).then(async () => {
+      if (this.cache?.repo === repo) await this.base();
+    }).catch(() => undefined);
     this.fetched = { repo, at: this.now(), work };
     return work;
   }
@@ -217,9 +229,10 @@ export class Knowledge {
 
   /** What a session in `project` is told at its start; null when no knowledge base is in use. Starts a fetch for next time and does not wait for it. */
   async briefFor(project: Project | null): Promise<KnowledgeBrief | null> {
-    const base = await this.base();
+    const base = await this.base(true);
     if (!base) return null;
-    void this.refresh(base.repo);
+    void this.refresh(base.repo).catch(() => undefined);
+    if (!base.read.index.some(e => e.scope !== 'all')) return { name: base.read.manifest.name, index: '' };
     return { name: base.read.manifest.name, index: indexText(base.read.index, await this.repositoryKeys(project)) };
   }
 

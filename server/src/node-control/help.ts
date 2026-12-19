@@ -40,6 +40,7 @@ const HELP: Record<Exclude<HelpTopic, 'node'>, CommandHelp> = {
     more: 'Installs the headless Chromium the browser tools drive on this node (browser_navigate and the rest), at the version this Kestrel was built with, into ~/.kestrel/browser, with Playwright’s own installer: never globally, never with sudo. First it checks the system libraries the browser needs; only an administrator can install those, so it shows the exact command (kestrel node configure offers to run it). --yes installs without asking. To drive another Chromium instead, set the node’s Browser setting to its path.',
   },
   store: { usage: 'store <list|get|put|delete> [--factory name]', more: 'Prints JSON. A command stage already knows its factory. Use --stdin to pass fields as a JSON object.' },
+  artifacts: { usage: 'artifacts <list [words]|get <name> [-o file]|put <name> <file>|rm <name>> [--scope project|factory|account] [--project name] [--factory name] [--json]', more: 'Lists, fetches, saves or removes artifacts: the files Kestrel keeps for good, versioned and encrypted. A command stage already knows its factory and run, and reads what its run kept at the version it started with. get without -o writes the file to standard output. Exits 0, 1 when it is not there, 2 when refused.' },
   jobs: {
     usage: 'node jobs [pause|resume|preflight <name>]',
     more: 'Lists the next run, computers and last outcome for each job. Pause or resume a named job, or check how it would run on this node. Quote a name containing spaces.',

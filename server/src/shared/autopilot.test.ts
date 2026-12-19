@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { offeredRequest, isRepairRequest, ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
+import { offeredRequest, isRepairRequest, ALWAYS_WARNING, AUTOPILOT_DISENGAGED, CONTROLS_YOURS, asRecord, autopilotMenu, autopilotText, carriedOver, isAtWork, isDisengagedLine, autopilotLabel, autopilotStep, CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, NO_PUSH_GRACE_MS, REVIEW_STUCK_GRACE_MS, newRecord, recordFor, sanitizeAutopilotPrefs, type AutopilotRecord, type StepInput } from './autopilot.ts';
 import type { BasePipeline, PullRequest, PullRequestLookup } from './details.ts';
 import { DEFAULT_ATTENTION_PREFS } from './request-attention.ts';
 import type { Sourced } from './sourced.ts';
@@ -14,8 +14,15 @@ const start = (merge = false, rounds = 3, watch = false): AutopilotRecord => ({ 
 const step = (record: AutopilotRecord, p: PullRequest, over: Partial<StepInput> = {}) => autopilotStep({ record, lookup: lookup(p), attention: DEFAULT_ATTENTION_PREFS, idle: true, failed: false, now: T0, ...over });
 
 describe('settings', () => {
+  test('conflict CI cancellation defaults on for existing settings and accepts a boolean opt-out', () => {
+    expect(sanitizeAutopilotPrefs({ merge: true }).cancelCiOnConflict).toBe(true);
+    expect(sanitizeAutopilotPrefs({ cancelCiOnConflict: false }).cancelCiOnConflict).toBe(false);
+    expect(checkAutopilotChange({ cancelCiOnConflict: false })).toEqual({ ok: true, change: { cancelCiOnConflict: false } });
+    expect(checkAutopilotChange({ cancelCiOnConflict: 'yes' }).ok).toBe(false);
+  });
+
   test('defaults: offered, never always, 3 rounds of an hour', () => {
-    expect(sanitizeAutopilotPrefs(undefined)).toEqual({ offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false });
+    expect(sanitizeAutopilotPrefs(undefined)).toEqual({ offer: true, always: false, merge: false, cancelCiOnConflict: true, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false });
     expect(sanitizeAutopilotPrefs({ rounds: 99, roundMinutes: 5 })).toMatchObject({ rounds: 3, roundMinutes: 60 });
     // Stored before the watch existed: watch off, its limit the default.
     expect(sanitizeAutopilotPrefs({ offer: true, always: false, merge: true, rounds: 2, roundMinutes: 30 })).toMatchObject({ merge: true, watch: false, watchMinutes: 60 });
@@ -66,6 +73,67 @@ describe('a round', () => {
     expect(act.type === 'round' && act.message).toContain('https://ci/lint');
     expect(record.round).toMatchObject({ startedAt: T0, head: SHA(1), failed: ['lint'] });
     expect(record.rounds).toBe(1);
+  });
+
+  test('a new conflict starts a round during CI, only once and only when free to act', () => {
+    const p = pr({ checks: 'running', readiness: 'conflicts' });
+    expect(step(start(), p, { idle: false }).act.type).toBe('none');
+    expect(step(start(), p, { reviewing: true }).act.type).toBe('none');
+    const first = step(start(), p);
+    expect(first.act).toMatchObject({ type: 'round', round: 1 });
+    expect(step(first.record, p).act.type).toBe('none');
+    const pushed = pr({ ...p, headSha: SHA(2), conflictsSince: SHA(1) });
+    expect(step(first.record, pushed).act.type).toBe('none');
+    expect(step(start(), pr({ checks: 'running', review: 'changes-requested' })).act.type).toBe('none');
+  });
+
+  test('a fresh conflict after a fix does not wait for CI or repeat a stale failure', () => {
+    const first = step(start(), failing(1)).record;
+    expect(step(first, pr({ headSha: SHA(2), checks: 'running', readiness: 'conflicts' })).act.type).toBe('round');
+    const next = step(first, { ...failing(2), readiness: 'conflicts' });
+    expect(next.act).toMatchObject({ type: 'round', round: 2 });
+    expect(next.record.round?.failed).toEqual([]);
+  });
+
+  test('GitHub allows late checks to register before acting on a passing or failing rollup', () => {
+    const fresh = { ...start(true), head: { sha: SHA(1), at: T0 } };
+    const green = pr({ checksSha: SHA(1) });
+    const failed = { ...failing(1), checksSha: SHA(1) };
+    const deadline = T0 + GITHUB_CHECKS_MIN_MS;
+    for (const p of [green, failed]) {
+      expect(step(fresh, p, { now: T0 + 5000 })).toMatchObject({ act: { type: 'none' }, wakeAt: deadline });
+      expect(step(fresh, p, { now: deadline - 1 }).act.type).toBe('none');
+    }
+    expect(step(fresh, green, { now: deadline }).act.type).toBe('merge');
+    expect(step(fresh, failed, { now: deadline }).act.type).toBe('round');
+    expect(step(fresh, { ...green, checks: 'running' }, { now: deadline }).act.type).toBe('none');
+    expect(step(fresh, { ...green, checks: 'none' }, { now: deadline }).wakeAt).toBe(T0 + CHECKS_SETTLE_MS);
+    expect(step(fresh, { ...green, checksSha: SHA(2) }, { now: deadline }).wakeAt).toBe(T0 + CHECKS_SETTLE_MS);
+    expect(step(fresh, { ...green, readiness: 'blocked' }, { now: deadline }).act.type).toBe('none');
+    expect(step(fresh, green, { now: deadline, reviewing: true }).act.type).toBe('none');
+    expect(step({ ...fresh, merge: false }, green, { now: deadline }).act.type).toBe('green');
+  });
+
+  test('after a push exact results settle immediately on GitLab and at the minimum on GitHub', () => {
+    const fix = step(start(true), failing(1)).record;
+    const green = pr({ headSha: SHA(2), checksSha: SHA(2) });
+    const failed = { ...failing(2, ['test']), checksSha: SHA(2) };
+    for (const [p, action] of [[green, 'merge'], [failed, 'round']] as const) {
+      const gitlab = step(fix, p, { lookup: { state: 'ready', value: { host: 'gitlab', pullRequests: [p] } } });
+      expect(gitlab.act.type).toBe(action);
+      const github = step(fix, p);
+      expect(github.wakeAt).toBe(T0 + GITHUB_CHECKS_MIN_MS);
+      expect(github.act.type).toBe('none');
+      expect(step(github.record, p, { now: github.wakeAt }).act.type).toBe(action);
+    }
+    const stale = step(fix, { ...failed, checksSha: SHA(1) });
+    expect(stale.wakeAt).toBe(T0 + CHECKS_SETTLE_MS);
+  });
+
+  test('even if the conflict marker is lost a conflict fix gets the full wait after pushing', () => {
+    const first = step(start(), pr({ readiness: 'conflicts' }));
+    const next = step(first.record, pr({ headSha: SHA(2), readiness: 'conflicts', checks: 'running' }));
+    expect(next).toMatchObject({ act: { type: 'none' }, wakeAt: T0 + CHECKS_SETTLE_MS, record: { rounds: 1 } });
   });
 
   test('conflicts and requested changes are rounds too, all reasons in one message', () => {

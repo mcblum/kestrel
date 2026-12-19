@@ -35,6 +35,13 @@ describe('openCardsOf', () => {
     expect(openCardsOf([...messages, msg('second', { reviewEnd: { ...second, state: 'closed' } })])?.reviews?.map((r) => r.reviewerId)).toEqual(['r1']);
   });
 
+  it('leaves out final findings the user closed (Cancel review on optional findings), however many stay open', () => {
+    const round = { reviewer: 'R', reviewerId: 'r1', round: 1, rounds: 1, verdict: 'clean' as const, summary: '', final: true as const,
+      findings: [{ id: 'f1', brief: 'One.', priority: 'low' as const, blocking: false, refs: [] }] };
+    expect(openCardsOf([msg('card', { roundFindings: round })])?.reviews).toEqual([{ reviewerId: 'r1', cardId: 'card' }]);
+    expect(openCardsOf([msg('card', { roundFindings: { ...round, closed: true } })])).toBeUndefined();
+  });
+
   it('compares by what it says', () => {
     expect(sameOpenCards({ suggestions: [{ id: 'a' }] }, { suggestions: [{ id: 'a' }] })).toBe(true);
     expect(sameOpenCards({ suggestions: [{ id: 'a' }] }, { suggestions: [{ id: 'a', about: 'b' }] })).toBe(false);

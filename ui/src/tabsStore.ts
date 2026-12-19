@@ -5,7 +5,7 @@ import { askDialog } from './components/askDialog.ts';
 import { WorkspaceViews } from './workspaceViews.ts';
 import { guardLeave as guardDrafts } from './unsaved.ts';
 import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/server/tabs';
-import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
+import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/server/sticky-controls';
 import { clampChangesListHeight } from '@kestrel/server/changes-split';
 import { tagKey } from '@kestrel/server/tags';
 import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/server/sidebar';
@@ -363,6 +363,10 @@ export const tabActions = {
   },
   closeActive: () => tabActions.close(tabsView().state.activeId),
   move: (id: string, toIndex: number) => apply(moveTab(tabsView().state, id, toIndex)),
+  /** Fold or show New session's Session presets list: one choice for every New session draft, kept across restarts. */
+  setPresetsHidden(hidden: boolean) {
+    update({ remembered: withPresetsHidden(tabsView().remembered, hidden) });
+  },
   setControls: (id: string, controls: Controls) => apply(setControls(tabsView().state, id, controls)),
   /**
    * A session this page just made another way (a fork) is about to be opened: keep its tab until

@@ -52,3 +52,43 @@ test('a job is disabled and enabled in the words the user reads', () => {
   assert.doesNotMatch(source('JobsPage.tsx') + source('jobActions.ts'), /'Pause'|'Resume'|'Paused'|'Resumed'|Pause selected|Resume selected/);
 });
 
+
+test('a job’s recent runs are one Listing whose results are named from the recorded outcome alone', () => {
+  const source = (file: string) => readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8');
+  const runs = source('JobRecentRuns.tsx');
+  const list = runs.slice(runs.indexOf('export function JobRecentRuns'), runs.indexOf('/** Several selected runs'));
+  for (const control of ['ListingCheckbox', 'ListingControls', 'useListingSelection', 'rangeClick', 'rowClick', 'ListingActionButton', "search={{ label: 'Search runs'"]) assert.ok(list.includes(control), control);
+  // Skipped checks are hidden by the one rule, behind a switch kept per account and job.
+  assert.match(list, /jobRunsShown\(runs, showSkipped\)/);
+  assert.match(runs, /accountStorageKey\(`kestrel\.jobs\.\$\{job\}\.skipped`\)/);
+  // The label is the outcome's words; the agent's summary is searched and shown only behind View report.
+  assert.match(list, /<ResultMark run=\{row\} \/>/);
+  assert.match(runs, /jobOutcomeWords\(run\.outcome\)/);
+  assert.doesNotMatch(list, /reportParts|reportHeading|useOccurrenceWords/);
+  assert.doesNotMatch(runs, /Blocked before launch|Setup failed|Work failed/);
+  // The time zone is said once, in the page's subtitle.
+  assert.doesNotMatch(list, /job\.zone\}<\/span>|Started · \{job\.zone\}/);
+  assert.match(source('JobsPage.tsx'), /line=\{`\$\{job\.projectName\} · All times in \$\{job\.zone\}`\}/);
+  // What went wrong is said once, above the list, whether or not the failed run is a row: a row carries only its outcome.
+  assert.match(source('JobsPage.tsx'), /\{job\.failure && <div className="job-alert">/);
+  // Session links: only where a session can be opened from here, and several selected ones open once each.
+  assert.match(list, /\{reachable\(reach\) && <button/);
+  assert.match(list, /new Map\(reaches\.filter/);
+});
+
+test('the job editor pairs name and project, keeps the prompt compact, and no longer lists runs', () => {
+  const editor = readFileSync(new URL('../src/pages/JobEditor.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(editor, /JobRecentRuns/);
+  assert.match(editor, /className="job-identity"/);
+  assert.match(editor, /aria-expanded=\{expanded\}/);
+  assert.match(editor, /\$\{tabKey\}\.prompt-expanded/);
+  // Try job from here says the run started and opens its session, since the editor no longer lists runs.
+  assert.match(editor, /const tried = trial\.rows\(\[\]\)\[0\]/);
+  assert.match(editor, /openSession\(tried\.sessionId!\)/);
+});
+
+test('several selected runs’ reports are one report route', () => {
+  const view = parseViewPath('#/jobs/j/runs/29123%2C29122');
+  assert.deepEqual(view, { kind: 'jobs', id: 'j', run: '29123,29122' });
+  assert.equal(viewPath(view), '#/jobs/j/runs/29123%2C29122');
+});

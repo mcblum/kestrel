@@ -26,11 +26,14 @@ import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } fr
 //   handles stops at an action stage with the reason.
 // - Every step is read and written in one transaction (`Runs.change`), so a write made meanwhile by anyone else is
 //   never lost; a module may add its own bookkeeping to what is written (`written`).
+import { randomBytes } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearCommandScratch, writeCommandFiles } from './command-files.ts';
 import { commandInputOf } from '../shared/workflow-command-input.ts';
+import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '../shared/command-artifacts.ts';
+import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
 import { redactSecrets } from '../shared/command-secrets.ts';
 import { unsupportedAction } from '../shared/request-actions.ts';
 import { FACTORIES_OFF } from '../shared/factories-switch.ts';
@@ -39,7 +42,7 @@ import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '../shared/workflow-run.ts';
 import { exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '../shared/workflow.ts';
-import { notAStageRefusal } from '../shared/factory-requests.ts';
+import { stageNotRunningRefusal } from '../shared/factory-requests.ts';
 import type { FactoryRequests } from '../factories/requests.ts';
 import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '../shared/workflow-chain.ts';
 import { ChainActions } from './chain.ts';
@@ -65,6 +68,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** What a command's output adds to its stage's line. */
 const OUTPUT_KEPT = 1_500;
+/** How much of a command's report file is read; the engine keeps at most `SUMMARY_MAX` characters of it. */
+const REPORT_READ_MAX = 16_384;
 
 /** What a verify stage handed over with `verify_report`, as the runner reads it (verify-reports.ts `take`). */
 export interface HandedClaims {
@@ -117,6 +122,13 @@ export interface WorkflowHost {
    * project; refused with the reason when one cannot be read. Absent where there is no Vault: such a stage is refused.
    */
   commandSecrets?(run: Run, secrets: Record<string, string>): Promise<Record<string, string>>;
+  /** The version in use of every artifact the run's definition names, by name: written on the run when it starts. */
+  pinArtifacts?(run: Run): Promise<Record<string, PinnedArtifact>>;
+  /**
+   * Writes a command stage's artifacts, at the run's versions, into `folder` (executable when may be run), fetching from
+   * Kestrel Connect what this computer lacks; refused, naming the artifact and the computer, when one cannot be supplied.
+   */
+  commandArtifacts?(run: Run, names: readonly string[], folder: string): Promise<void>;
   /** Raise a gate's card (its open ways and form, from the run); take down a run's open gate cards with a line. */
   raiseGate(run: Run, stage: string): Promise<void>;
   /** Raise the card asking the person for the options a run waits for before its first stage. */
@@ -174,6 +186,12 @@ export interface WorkflowActions {
   written?(before: Run, after: Run): Run;
   /** Why one of its runs is not changed from the workflow's page or its routes, or null when it may be. */
   controlRefusal?(run: Run): string | null;
+  /**
+   * How a person's Stop of one of its runs is carried out, when it is its own (the pull request workflow's cancel, which
+   * also hands back what the run owned). Taken before `controlRefusal`, so a run stuck where its card cannot be reached
+   * can still be stopped from Factories.
+   */
+  stopRun?(run: Run, reason: string): Promise<void>;
 }
 
 /** `fresh`: a run not stored yet, which its first event (`started`) stores already stepped, in the one write. */
@@ -194,6 +212,8 @@ export class WorkflowRunner {
   private scratchReady?: Promise<void>;
   private readonly commandInputs = new Map<string, { remove: () => Promise<void>; abort: AbortController }>();
   private readonly commands = new Set<Promise<void>>();
+  /** The command running now for each `KESTREL_COMMAND_TOKEN`, forgotten when it exits. */
+  private readonly commandTokens = new Map<string, { run: string; stage: string }>();
   private newId: () => string = () => crypto.randomUUID();
   private readonly modules: WorkflowActions[] = [];
   private readonly actions: Runner;
@@ -393,17 +413,23 @@ export class WorkflowRunner {
    * Requests to other factories (factories/requests.ts), set where the runtime is built: a request stage's sending, what
    * a stage's session waits on when its turn ends, and the tool's sending.
    */
-  requests: Pick<FactoryRequests, 'send' | 'awaitingOf'> | null = null;
+  requests: Pick<FactoryRequests, 'send' | 'awaitingOf' | 'sendFromSession'> | null = null;
 
   /**
-   * `factory_request` from a session: only one that is a stage of a run here under way (shared/factory-requests.ts says
-   * why); the request goes from that run, as asked mid-work by that session. Refused with the reason.
+   * `factory_request` from a session. A stage of a run here under way asks from that run, as asked mid-work by that
+   * session (its run waits, and it is counted against the run). Any other session asks for itself (shared/factory-
+   * requests.ts, "a request from an ordinary session"): its own bound, and the outcome comes back to it. A stage of a run
+   * that is not running now is refused. Refused with the reason.
    */
-  async requestFrom(sessionId: string, ask: { factory: string; words: string; project?: string | null; waits: boolean }): Promise<{ arrival: string; factoryName: string; machine: { id: string; name: string }; run: Run }> {
+  async requestFrom(sessionId: string, ask: { factory: string; words: string; project?: string | null; waits: boolean }): Promise<{ arrival: string; factoryName: string; machine: { id: string; name: string }; run: Run | null; uncertain?: string; waits?: boolean }> {
     if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
-    const found = await this.stageOf(sessionId);
-    if (!found || found.run.state !== 'running') throw new Refused(notAStageRefusal);
     if (!this.requests) throw new Refused('Requests to other factories are not wired on this computer.');
+    const found = await this.stageOf(sessionId);
+    if (found && found.run.state !== 'running') throw new Refused(stageNotRunningRefusal);
+    // A stage's session of a run still under way that is not at its stage now (the run waits on it, or moved on) asks
+    // from nowhere: never for itself, which would slip past the run's own bound.
+    if (!found && (await this.service.runs.list()).some((r) => runIsMine(r, this.host.machine()) && (r.state === 'running' || r.state === 'waiting' || r.state === 'paused') && Object.values(r.stages).some((st) => st.session === sessionId))) throw new Refused(stageNotRunningRefusal);
+    if (!found) return { ...(await this.requests.sendFromSession({ session: sessionId, ...ask })), run: null };
     const sent = await this.requests.send({ run: found.run, stage: null, session: sessionId, ...ask });
     return { ...sent, run: found.run };
   }
@@ -425,7 +451,14 @@ export class WorkflowRunner {
    */
   async control(id: string, event: RunEvent): Promise<Run> {
     const run = await this.service.runs.get(id);
-    const held = run ? this.moduleFor(run)?.controlRefusal?.(run) : null;
+    const module = run ? this.moduleFor(run) : null;
+    if (run && event.type === 'stop' && module?.stopRun) {
+      if (!runIsMine(run, this.host.machine())) throw new Refused('That run is on another computer of the account; change it there.');
+      if (run.state === 'ended' || run.state === 'stopped') throw new Refused('The run is not running.');
+      await module.stopRun(run, event.reason);
+      return (await this.service.runs.get(id)) ?? run;
+    }
+    const held = module?.controlRefusal?.(run!) ?? null;
     if (held) throw new Refused(held);
     return new Promise((resolve, reject) => {
       this.queue.push({
@@ -589,7 +622,12 @@ export class WorkflowRunner {
    * never as a run that has not started, so a restart finds either no run (its arrival starts it again) or one the
    * boot's rules pick up.
    */
-  private begin(run: Run, event: RunEvent): Promise<void> {
+  private async begin(run: Run, event: RunEvent): Promise<void> {
+    // The scripts it runs are the versions in use now: a script changed mid-run changes the next run (section 8).
+    if (this.host.pinArtifacts && Object.values(run.def.stages).some((s) => s.artifacts?.length)) {
+      const pins = await this.host.pinArtifacts(run);
+      if (Object.keys(pins).length) run = { ...run, artifacts: pins };
+    }
     this.queue.push({ run: run.id, event, fresh: run });
     return this.runner.run();
   }
@@ -802,19 +840,42 @@ export class WorkflowRunner {
       this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
       return;
     }
+    // The artifacts it names, at the run's versions, into its private folder: one that cannot be supplied stops the
+    // stage before the command runs, naming it and the computer (section 8). The command never runs without one.
+    const artifacts = run.def.stages[stage]?.artifacts ?? [];
+    if (artifacts.length) {
+      try {
+        if (!this.host.commandArtifacts) throw new Refused(artifactsUnavailable.noStore);
+        const folder = join(files.folder, ARTIFACTS_FOLDER);
+        await this.host.commandArtifacts(run, artifacts, folder);
+        files.vars[COMMAND_INPUT_ENV.artifactsDir] = folder;
+      } catch (error) {
+        await files.remove().catch(() => undefined);
+        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+        return;
+      }
+    }
+    const token = randomBytes(24).toString('base64url');
+    this.commandTokens.set(token, { run: run.id, stage });
+    files.vars[COMMAND_INPUT_ENV.commandToken] = token;
     const abort = new AbortController();
     this.commandInputs.set(run.id, { remove: files.remove, abort });
     const work = this.host
       .runCommand(cwd, command, minutes * MINUTE, { ...files.vars, ...secrets }, abort.signal, secrets)
+      .finally(() => this.commandTokens.delete(token))
       .catch((error: unknown) => ({ code: 126, output: messageOf(error) }))
       .then(async ({ code, output: printed }) => {
         // Nothing the command printed carries a secret's value into the run, its history or a notification: the host
         // blanks the output as printed; this pass covers what it added and a host that did not.
         const output = redactSecrets(printed, secrets);
         if (abort.signal.aborted) return;
+        // The command's own report, blanked the same way as its output: read far enough past the kept length that a
+        // value starting inside it is whole when blanked, then cut.
+        const longest = Math.max(0, ...Object.values(secrets).map((v) => Buffer.byteLength(v)));
+        const written = redactSecrets(await files.readReport(REPORT_READ_MAX + longest), secrets).slice(0, REPORT_READ_MAX).trim();
         await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
         if (abort.signal.aborted) return;
-        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, output: output.slice(-OUTPUT_KEPT) }, commandSignal: abort.signal });
+        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}) }, commandSignal: abort.signal });
         await this.runner.run();
         if (this.commandInputs.get(run.id)?.abort === abort) this.commandInputs.delete(run.id);
       });
@@ -883,9 +944,16 @@ export class WorkflowRunner {
     return found ? (found.run.inFactory?.id ?? null) : undefined;
   }
 
-  async storeStageOf(sessionId: string): Promise<{ factory: string | null; writer: string; run: string; lead: string | null } | null> {
+  /** The run and stage of the command a `KESTREL_COMMAND_TOKEN` was made for, while it runs; null otherwise. */
+  async commandOf(token: string): Promise<{ run: Run; stage: string } | null> {
+    const found = typeof token === 'string' && token ? this.commandTokens.get(token) : undefined;
+    const run = found ? await this.service.runs.get(found.run) : null;
+    return run && found ? { run, stage: found.stage } : null;
+  }
+
+  async storeStageOf(sessionId: string): Promise<{ factory: string | null; writer: string; run: string; stage: string; lead: string | null } | null> {
     const found = await this.stageOf(sessionId);
-    return found ? { factory: found.run.inFactory?.id ?? null, writer: `Run ${found.run.id} stage ${found.id}`, run: found.run.id, lead: found.run.lead } : null;
+    return found ? { factory: found.run.inFactory?.id ?? null, writer: `Run ${found.run.id} stage ${found.id}`, run: found.run.id, stage: found.id, lead: found.run.lead } : null;
   }
 
   private async stageOf(sessionId: string): Promise<{ run: Run; id: string; stage: WorkflowStage } | null> {

@@ -72,6 +72,8 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     agent: head.agent,
     state: head.state,
     note: head.note,
+    ...(head.openCards ? { openCards: head.openCards } : {}),
+    ...(head.pendingInputIds ? { pendingInputIds: head.pendingInputIds } : {}),
     startedIn: projectId,
     startedFolderId: null,
     landedIn: head.filing === 'landed' ? projectId : null,

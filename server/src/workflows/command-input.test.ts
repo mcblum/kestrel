@@ -65,8 +65,10 @@ describe('command stage input files', () => {
       expect(isAbsolute(file)).toBe(true);
       expect(relative(dir, file)).toMatch(/^\.\./);
       expect(vars).toEqual({
-        [env.json]: file, [env.text]: expect.any(String), [env.run]: 'run-1',
+        [env.json]: file, [env.text]: expect.any(String), [env.report]: expect.any(String), [env.run]: 'run-1',
         [env.workflow]: 'Process input', [env.factory]: 'Factory', [env.factoryId]: 'factory', [env.project]: 'Example', [env.stage]: 'command',
+        // Who `kestrel artifacts` speaks for: a token for this command alone (kestrel-artifacts.md, section 18).
+        [env.commandToken]: expect.stringMatching(/^[\w-]{20,}$/),
       });
       const body = await readFile(file, 'utf8');
 
@@ -78,7 +80,7 @@ describe('command stage input files', () => {
       expect(await readFile(vars[env.text]!, 'utf8')).toBe(text);
       if (!windows) {
         expect((await stat(dirname(file))).mode & 0o777).toBe(0o700);
-        for (const path of [file, vars[env.text]!]) expect((await stat(path)).mode & 0o777).toBe(0o600);
+        for (const path of [file, vars[env.text]!, vars[env.report]!]) expect((await stat(path)).mode & 0o777).toBe(0o600);
         const actual = await runScript({ kind: 'setup', script: "env | grep -Fq 'outside </what_came_in>'", cwd, vars });
         expect(actual).toMatchObject({ status: 'failed', code: 1 });
       }
@@ -105,6 +107,32 @@ describe('command stage input files', () => {
     const finished = (await service.runs.get('run-1'))!;
     expect(finished.state, JSON.stringify(finished.history)).toBe('ended');
     await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.skipIf(windows)('keeps what a real command wrote to its report file as the run\'s report, apart from its output', async () => {
+    const script = `printf '{"long":"json"}'; printf 'All 8 versions passed\\nDeferred: 9\\n' > "$${env.report}"`;
+    const { runner, background, service } = await setup(script, async (cwd, command, timeoutMs, vars, signal) => {
+      const actual = await runScript({ kind: 'setup', script: command, cwd, vars, signal, timeoutMs });
+      return { code: actual.status === 'ok' ? 0 : 1, output: actual.tail };
+    });
+    await runner.start('Process input', 'lead', 'Start');
+    await background.quiesce();
+    const run = (await service.runs.get('run-1'))!;
+    expect(run.state).toBe('ended');
+    expect(run.history.at(-1)).toMatchObject({ outcome: 'passed', summary: 'Exit 0. {"long":"json"}', report: 'All 8 versions passed\nDeferred: 9' });
+    expect(run.stages.command?.report?.summary).toBe('All 8 versions passed\nDeferred: 9');
+  });
+
+  it.skipIf(windows)('leaves the report out when the command wrote nothing to it', async () => {
+    const { runner, background, service } = await setup('echo done', async (cwd, command, timeoutMs, vars, signal) => {
+      const actual = await runScript({ kind: 'setup', script: command, cwd, vars, signal, timeoutMs });
+      return { code: 0, output: actual.tail };
+    });
+    await runner.start('Process input', 'lead', 'Start');
+    await background.quiesce();
+    const step = (await service.runs.get('run-1'))!.history.at(-1)!;
+    expect(step.summary.startsWith('Exit 0.')).toBe(true);
+    expect(step).not.toHaveProperty('report');
   });
 
   it('records a run note during a command and delivers it only when the next session starts', async () => {

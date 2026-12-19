@@ -76,6 +76,15 @@ describe('the period row and the headline', () => {
     expect(endingOf({ state: 'running', at: 'build', history: [] })).toBeNull();
   });
 
+  it('reads a run that reached the end past a stage whose last visit failed as failed, and one tried again until it passed as done', () => {
+    const step = (stage: string, outcome: 'exited' | 'passed' | 'done' | 'failed', to: string | null) => ({ stage, at: 0, outcome, to, summary: '' });
+    const ended = { state: 'ended' as const, at: null };
+    expect(endingOf({ ...ended, history: [step('check', 'exited', 'investigate'), step('investigate', 'done', 'end')] })).toBe('failed');
+    expect(endingOf({ ...ended, history: [step('check', 'exited', 'check'), step('check', 'passed', 'end')] })).toBe('done');
+    expect(endingOf({ ...ended, history: [step('check', 'passed', 'end')] })).toBe('done');
+    expect(endingOf({ ...ended, endedAs: 'failed', history: [step('check', 'passed', 'end')] })).toBe('failed');
+  });
+
   it('gives a rate and its change from FEW_RUNS runs, the counts below', () => {
     const at = (days: number) => UNTIL - days * DAY_MS;
     const now = [...Array.from({ length: 9 }, () => run({ ended: at(1) })), run({ ended: at(1), as: 'failed' })];

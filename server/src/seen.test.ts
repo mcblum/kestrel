@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SEEN_ACCOUNT_KEY, SEEN_KEY, SEEN_MARKS_KEY, SeenStore } from './seen.ts';
 import { Workspace } from './workspace.ts';
+import { workflowClosedKey } from './shared/account-seen.ts';
 
 type Active = { id: string; updatedAt: number; lastActivityAt?: number };
 
@@ -109,6 +110,25 @@ describe('the seen record', () => {
     expect(await s.seen.takeAccount({}, [])).toEqual({ s1: 10 });
     await s.seen.takeAccount({ mini: { r1: [30, 900] } }, ['mini']);
     expect(await s.seen.forgetAccount()).toEqual({ s1: 10 });
+  });
+
+  it("keeps a finished workflow's card put away for the account, the later of put away and shown again winning", async () => {
+    const s = store({ stored: { [SEEN_MARKS_KEY]: '{}' } });
+    const ref = JSON.stringify(['s1', 'wf1']);
+    const key = workflowClosedKey(ref);
+    expect((await s.seen.markWorkflowClosed(ref, true))[key]).toBe(1);
+    // Put away twice: nothing new to send.
+    const before = await s.seen.ownMarks();
+    s.tick(1500);
+    await s.seen.markWorkflowClosed(ref, true);
+    expect(await s.seen.ownMarks()).toEqual(before);
+    // Shown again on the Mac mini later: shown here too.
+    expect((await s.seen.takeAccount({ mini: { [key]: [0, 2000] } }, ['mini']))[key]).toBe(0);
+    // Put away here after that: put away everywhere.
+    s.tick(3000);
+    expect((await s.seen.markWorkflowClosed(ref, true))[key]).toBe(1);
+    // Its session gone, the mark goes with it.
+    expect(Object.keys(await s.seen.prune(new Set(['s2'])))).not.toContain(key);
   });
 
   it('drops its own marks of sessions that are nowhere', async () => {

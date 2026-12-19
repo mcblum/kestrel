@@ -54,7 +54,7 @@ export interface SidebarPrefs {
 }
 
 /** The rows of the sidebar's top menu, in the order Kestrel ships them (Matt, 2026-11-22: they can be dragged into another). */
-export const MENU_ITEMS = ['overview', 'bearings', 'new-session', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates'] as const;
+export const MENU_ITEMS = ['overview', 'bearings', 'new-session', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates'] as const;
 export type MenuItem = (typeof MENU_ITEMS)[number];
 export type MenuHidden = Partial<Record<MenuItem, boolean>>;
 export const isMenuItem = (id: string): id is MenuItem => (MENU_ITEMS as readonly string[]).includes(id);

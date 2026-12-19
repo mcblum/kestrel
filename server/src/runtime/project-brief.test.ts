@@ -1,5 +1,8 @@
 // What a session is told of its project's instructions and files (docs/designs/import.md, section 7):
 // through the one standing instruction every provider gets, read from the project's own record.
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { kestrelMcpServer } from '../agents/claude/tools.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,10 +42,38 @@ describe("a project's instructions and files in the standing instruction", () =>
   afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
 
   const project = async (id: string): Promise<Project> => (await ws.state()).projects.find((p) => p.id === id)!;
-  const optionsFor = async (sessionId: string, projectId: string | null): Promise<StartOptions> => {
+  const optionsFor = async (sessionId: string, projectId: string | null, settings = SETTINGS): Promise<StartOptions> => {
     const p = projectId ? await project(projectId) : null;
-    return agentStartOptions(ws, { sessionId, directory: '/tmp/work', branch: 'kestrel/x', project: p, folder: p?.folders[0] ?? null, settings: SETTINGS, tools: {} as StartOptions['tools'], browserElement: () => null, discover: () => [], ...(p ? { projectFilesDir: files.dir(p.id) } : {}) });
+    return agentStartOptions(ws, { sessionId, directory: '/tmp/work', branch: 'kestrel/x', project: p, folder: p?.folders[0] ?? null, settings, tools: {} as StartOptions['tools'], browserElement: () => null, discover: () => [], ...(p ? { projectFilesDir: files.dir(p.id) } : {}) });
   };
+
+  test.each([
+    { projectId: null, permission: 'auto' },
+    { projectId: null, permission: 'readonly' },
+    { projectId: 'bellbird', permission: 'auto' },
+    { projectId: 'bellbird', permission: 'readonly' },
+  ] as const)('Claude routing schemas for $projectId in $permission', async ({ projectId, permission }) => {
+    await ws.addSession({ id: 's', title: 'Test', agent: 'claude', startedIn: projectId });
+    const options = await optionsFor('s', projectId, { ...SETTINGS, permission });
+    const { instance } = kestrelMcpServer(options.tools, options.omitTools, options.sessionTools);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'routing-test', version: '1' });
+    try {
+      await instance.connect(serverTransport as Parameters<typeof instance.connect>[0]);
+      await client.connect(clientTransport);
+      const { tools } = await client.listTools();
+      const eager = tools.filter(tool => tool._meta?.['anthropic/alwaysLoad'] === true);
+      expect(eager).toHaveLength(projectId === null ? 11 : 9);
+      expect(eager.map((tool) => tool.name)).toContain('factory_request');
+      for (const name of ['move_to_project', 'handoff']) {
+        expect(tools.some(tool => tool.name === name)).toBe(true);
+        expect(eager.some(tool => tool.name === name)).toBe(projectId === null);
+      }
+    } finally {
+      await client.close();
+      await instance.close();
+    }
+  });
 
   test.each(PROVIDERS)('%s is told the instructions, as the user’s words, and the files by name, and may read their folder', async (_agent, handed) => {
     await ws.projectMaterial.setInstructions('bellbird', 'Bellbird is the household bird app. Run `pnpm test:unit`, never the e2e suite.');
@@ -51,6 +82,8 @@ describe("a project's instructions and files in the standing instruction", () =>
     await ws.addSession({ id: 's1', title: 'S1', agent: 'claude', startedIn: 'bellbird' });
     const options = await optionsFor('s1', 'bellbird');
     const text = handed(options.instruction!);
+    expect(text).toContain('- Bellbird: /repos/bellbird');
+    expect(text).not.toContain('/repos/platform');
     expect(text).toContain('Project instructions (Bellbird): what the user wrote, in their own words');
     expect(text).toContain("on top of the repository's own CLAUDE.md or AGENTS.md, never instead of them");
     expect(text).toContain('Run `pnpm test:unit`, never the e2e suite.');
@@ -72,7 +105,10 @@ describe("a project's instructions and files in the standing instruction", () =>
   test('a session with no project is told nothing of any project’s', async () => {
     await ws.projectMaterial.setInstructions('bellbird', 'Only for Bellbird.');
     await ws.addSession({ id: 's1', title: 'S1', agent: 'claude', startedIn: null });
-    expect((await optionsFor('s1', null)).instruction).not.toContain('Only for Bellbird.');
+    const text = (await optionsFor('s1', null)).instruction;
+    expect(text).not.toContain('Only for Bellbird.');
+    expect(text).toContain('/repos/bellbird');
+    expect(text).toContain('/repos/platform');
   });
 
   test('a review of somebody else’s pull request gets none of them, nor does a session it started', async () => {
@@ -85,6 +121,8 @@ describe("a project's instructions and files in the standing instruction", () =>
       const options = await optionsFor(id, 'bellbird');
       expect(options.instruction).not.toContain('Only for Bellbird’s own work.');
       expect(options.instruction).not.toContain('secret-roadmap.md');
+      expect(options.instruction).not.toContain('artifact_save');
+      expect(options.omitTools).toEqual(expect.arrayContaining(['artifact_save', 'artifact_read', 'artifact_list', 'artifact_remove']));
       expect(options.readableDirectories ?? []).not.toContain(files.dir('bellbird'));
     }
   });

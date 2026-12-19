@@ -55,6 +55,8 @@ export interface DeskOptions {
   /** Carries the settings book (settings-sync.ts). */
   accountSettings?: boolean;
   accountVault?: boolean;
+  /** Carries Kestrel Artifacts (artifacts-sync.ts). */
+  artifacts?: boolean;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -95,6 +97,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     ...(opts.agents ? { agents: workspace } : {}),
     ...(opts.cleanup ? { cleanup: cleanupSource(workspace, runtime.cleanupPrefs) } : {}),
     ...(opts.accountSettings ? { accountSettings: settingsSource(workspace) } : {}),
+    ...(opts.artifacts ? { artifacts: { store: runtime.artifacts, settings, workspace, projects: () => vaultProjects(workspace, runtime.workflows.machine()), factories: () => runtime.factories.own() } } : {}),
     bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),

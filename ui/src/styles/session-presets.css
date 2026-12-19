@@ -1,0 +1,56 @@
+/* New session's session presets (design/session-presets/, approved): a caret on the question, the list under it, the editor in its
+   place and the summary above the message box. Grey chrome; tags keep their own colours. */
+/* The question and the list are one block, centred a little above the middle of the space over the message box. The
+   space under it grows a little faster than the space over it; both keep a margin, and a block too tall scrolls. */
+.kestrel .new-session-space.has-presets { display: flex; flex-direction: column; overflow: auto; padding: 28px 8px 24px; }
+.kestrel .new-session-space.has-presets::before { content: ''; flex: 1 1 0; }
+.kestrel .new-session-space.has-presets::after { content: ''; flex: 1.25 1 0; }
+.kestrel .new-session-block { flex: none; width: min(100%, 600px); margin-inline: auto; font-size: 13px; color: var(--s-ink); overflow-wrap: anywhere; }
+.kestrel .new-session-center h1 { text-align: center; }
+.kestrel .new-session-center h1.has-caret { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.kestrel .new-session-center .new-session-note { text-align: center; }
+.kestrel .sp-caret { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--s-muted); cursor: pointer; }
+.kestrel .sp-caret:hover { background: color-mix(in srgb, var(--s-ink) 5%, transparent); color: var(--s-ink); }
+.kestrel .sp-caret svg { transition: transform 120ms ease; }
+.kestrel .sp-caret[aria-expanded='true'] svg { transform: rotate(180deg); }
+.kestrel :is(.sp-shelf, .sp-editor) { margin-top: 22px; }
+.kestrel :is(.sp-shelf, .sp-editor, .sp-confirmation) strong { font-weight: 550; }
+.kestrel :is(.sp-shelf-foot, .sp-from, .sp-name, .sp-modify, .sp-details, .sp-confirmation, .sp-tag-line, .sp-editor-foot, .sp-pin-choice) { display: flex; align-items: center; gap: 8px; }
+.kestrel .sp-shelf-foot { margin-top: 10px; }
+.kestrel :is(.sp-modify, .sp-pick) { border: 0; background: none; color: inherit; border-radius: 7px; cursor: pointer; font: inherit; }
+.kestrel .sp-empty { margin: 0; padding: 4px 8px; font-size: 12px; }
+.kestrel .sp-entry { position: relative; padding-block: 4px; border-top: 1px solid var(--s-line); }
+.kestrel .sp-entry:last-child { border-bottom: 1px solid var(--s-line); }
+.kestrel .sp-pick { display: grid; align-items: center; width: 100%; grid-template-columns: minmax(0, 1fr) fit-content(39%); gap: 14px; padding: 12px 50px 12px 14px; text-align: left; line-height: 19px; }
+.kestrel :is(.sp-name, .sp-details, .sp-tag-line) { flex-wrap: wrap; gap: 6px; }
+.kestrel :is(.sp-name svg, .sp-sub, .sp-from, .sp-modify, .sp-details) { font-size: 12px; color: var(--s-muted); }
+.kestrel :is(.sp-sub, .sp-applied) { display: block; margin-top: 3px; }
+.kestrel .sp-base { text-align: right; }
+.kestrel .sp-base .sp-from { justify-content: flex-end; }
+.kestrel .sp-from svg { flex: none; }
+.kestrel .sp-applied { font-size: 11px; color: var(--s-muted); }
+.kestrel .sp-modify { position: absolute; top: 50%; right: 7px; transform: translateY(-50%); padding: 7px; }
+.kestrel :is(.sp-pick, .sp-modify):hover { background: color-mix(in srgb, var(--s-ink) 5%, transparent); }
+.kestrel .sp-pick[aria-pressed='true'] { background: color-mix(in srgb, var(--s-ink) 8%, transparent); }
+.kestrel :is(.sp-pick[aria-pressed='true'] .sp-from, .sp-details strong) { color: var(--s-ink); }
+.kestrel :is(.sp-shelf, .sp-confirmation, .sp-editor) .tag-chip { max-width: 100%; }
+.kestrel .sp-tag-text { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kestrel .tag-chip:has(button) .sp-tag-text { padding-right: 2px; }
+.kestrel .sp-editor { display: grid; gap: 16px; font-size: 12px; grid-template-columns: minmax(0, 1fr); }
+.kestrel .sp-editor-title { font-size: 13px; }
+.kestrel .sp-editor label, .kestrel .sp-field { display: grid; gap: 6px; }
+.kestrel .sp-editor label input:not([type='checkbox']), .kestrel .sp-editor select { min-width: 0; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-bg); color: inherit; padding: 8px; font: inherit; }
+.kestrel .sp-editor .sp-pin-choice { display: flex; }
+.kestrel .sp-editor .sp-pin-choice input { margin: 0; accent-color: var(--s-ink); }
+.kestrel .sp-tag-line { margin-top: 2px; }
+.kestrel .sp-editor-foot { justify-content: flex-end; flex-wrap: wrap; }
+.kestrel .sp-editor-foot .sp-delete { margin-right: auto; }
+.kestrel .sp-problem { font-size: 12px; color: var(--s-ink); padding-left: 7px; border-left: 2px solid var(--s-amber); }
+.kestrel .sp-confirmation { width: 100%; margin-bottom: 6px; padding-inline: 14px; align-items: flex-end; justify-content: space-between; overflow-wrap: anywhere; }
+.kestrel .sp-confirmation button { flex: none; }
+.kestrel .sp-details .sp-from { gap: 5px; margin-right: 8px; }
+@container (max-width: 570px) {
+  .kestrel .sp-pick { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .kestrel .sp-base { text-align: left; }
+  .kestrel .sp-base .sp-from { justify-content: flex-start; }
+}

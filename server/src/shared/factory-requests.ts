@@ -1,19 +1,105 @@
 // A run asking another factory for something and, if it chooses, waiting for the outcome (Matt, 2026-12-12: "So the
 // Products factory starts working on something, sees it needs a new DNS entry ... would that now start in the products
 // factory and then send a request to the infrastructure factory?" Yes; Factories design, section 15, "A request to
-// another factory"). Two ways in, one mechanism: a stage `{ "factory": <id or name> }` in a definition, or the tool
-// `factory_request` from a session that is a stage of a run. Either way the request becomes an arrival of the target
+// another factory"). Three ways in, one mechanism: a stage `{ "factory": <id or name> }` in a definition, the tool
+// `factory_request` from a session that is a stage of a run (asked for that run), or the same tool from any other session
+// (asked for that session, with its own bound and record; "a request from an ordinary session" below). Either way the request becomes an arrival of the target
 // factory (source `factory`, naming the run, stage and session it came from), given to that factory's foreman like
 // anything unpinned, and decided entirely by that factory's own rules. The outcome comes back once.
 //
 // This module holds the bounds, the words (each worded once), what an arrival's request came from, the one rule for
 // what its outcome is, and the outcome's shape as it crosses between computers. Pure and browser-safe.
 import type { ArrivalRecord } from './arrivals.ts';
+import { REQUEST_ARRIVAL_KEPT_MS } from './request-receipts.ts';
 import type { ArrivalValue } from './workflow-input.ts';
 import { CHAIN_DEPTH_MAX } from './workflow-chain.ts';
 
 /** Requests one run may send to other factories, over its whole life (both ways in counted together). */
 export const REQUESTS_PER_RUN = 5;
+/** Requests one ordinary session (no stage of a run) may send to other factories, over its whole life. */
+export const REQUESTS_PER_SESSION = 5;
+/** Of those, how many may still be open (not yet told how they ended) at once. */
+export const OPEN_REQUESTS_PER_SESSION = 2;
+
+// ---- a request from an ordinary session -----------------------------------------------------------------------------
+//
+// A session that is no stage of a run asks too (the request "from a session"): the arrival's origin names no run, so its
+// `run` is the session's own key, `session:<id>`, which every computer from before reads as a run it does not have and
+// tells by `session.report` all the same. The sender's side keeps what it sent in one durable record per session.
+
+const SESSION_ORIGIN = 'session:';
+/** The origin key of a request an ordinary session sent. */
+export const sessionOriginRun = (sessionId: string): string => `${SESSION_ORIGIN}${sessionId}`;
+/** The session an origin key names, when it is a session's, else null. */
+export const sessionOfOrigin = (run: string): string | null => (run.startsWith(SESSION_ORIGIN) && run.length > SESSION_ORIGIN.length ? run.slice(SESSION_ORIGIN.length) : null);
+
+/** What an ordinary session keeps of a request it sent: the arrival, where it went, and whether it was told how it ended. */
+export interface SessionSent {
+  arrival: string;
+  factory: string;
+  factoryName: string;
+  waits: boolean;
+  machine: string;
+  at: number;
+  /** The key it was sent under, and what was asked: asked again with the same words, it is resent under the same key. */
+  key?: string;
+  words?: string;
+  project?: string;
+  /** The taking computer did not answer in time: it may or may not have taken it (its report is still accepted). */
+  uncertain?: boolean;
+  /** The final outcome as the session is to be told it, kept before it is delivered (so it survives a crash or restart). */
+  outcome?: string;
+  /** Delivered into the session's conversation: never told twice. */
+  told?: boolean;
+}
+
+/** A session's record, checked: anything malformed is left out. Bounded by REQUESTS_PER_SESSION. */
+export function sessionSentOf(raw: unknown): SessionSent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SessionSent[] = [];
+  for (const v of raw.slice(0, REQUESTS_PER_SESSION)) {
+    if (typeof v !== 'object' || v === null) continue;
+    const r = v as Record<string, unknown>;
+    if (typeof r.arrival !== 'string' || typeof r.factory !== 'string' || typeof r.machine !== 'string') continue;
+    const str = (k: string, max: number) => (typeof r[k] === 'string' ? { [k]: (r[k] as string).slice(0, max) } : {});
+    out.push({
+      arrival: r.arrival, factory: r.factory, factoryName: String(r.factoryName ?? '').slice(0, 80), waits: r.waits === true, machine: r.machine, at: typeof r.at === 'number' ? r.at : 0,
+      ...str('key', 200), ...str('words', REQUEST_TEXT_MAX), ...str('project', 200), ...str('outcome', REQUEST_SUMMARY_MAX + 200),
+      ...(r.uncertain === true ? { uncertain: true } : {}), ...(r.told === true ? { told: true } : {}),
+    } as SessionSent);
+  }
+  return out;
+}
+
+/** The settings key listing the sessions holding an outcome not yet delivered (looked at on start and every pass). */
+export const SESSION_PENDING_KEY = 'factory-requests|pending';
+
+/** The settings key of a session's record (through the persistence facade). */
+export const sessionSentKey = (sessionId: string): string => `factory-requests|${sessionId}`;
+
+/** A missing reply stops using a waiting slot after one day. A late outcome still arrives. */
+export const SESSION_REQUEST_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a request whose outcome is unknown may be resent under its key: a day from when it was first sent. After that
+ * it is never resent (it may have been done). The computer that took it keeps its arrival, which is the receipt of its
+ * key, at least twice as long whatever the factory's bound (`REQUEST_ARRIVAL_KEPT_MS` in shared/arrivals.ts), so a resend
+ * inside the window always finds it. The arrival is inserted once, in one transaction (`Foreman.fromFactory`): there is
+ * no second write a stop or a failure could leave undone.
+ */
+export const RESEND_WINDOW_MS = SESSION_REQUEST_WAIT_MS;
+export const RECEIPT_KEEP_MS = REQUEST_ARRIVAL_KEPT_MS;
+
+/** Why a request whose outcome is unknown can no longer be resent. */
+export const resendExpiredRefusal = (factoryName: string): string =>
+  `This request went to the factory "${factoryName}" more than a day ago with no answer, so it is not resent: it may have been done there. Ask the user whether to send it again as a new request (with other words, it is one).`;
+
+/** Why an ordinary session may not send another request now (one it would wait for, with `waits`), or null. */
+export function sessionRequestProblem(sent: readonly SessionSent[], waits: boolean, now: number): string | null {
+  if (sent.length >= REQUESTS_PER_SESSION) return `This session already sent ${REQUESTS_PER_SESSION} requests to other factories, the most one session may. Carry on with what you have, or ask the user.`;
+  if (waits && sent.filter((s) => s.waits && !s.told && now - s.at < SESSION_REQUEST_WAIT_MS).length >= OPEN_REQUESTS_PER_SESSION) return `This session already waits on ${OPEN_REQUESTS_PER_SESSION} requests to other factories. Wait for one to come back before you ask again.`;
+  return null;
+}
 /** How much of the routed runs' ends the outcome carries back. */
 export const REQUEST_SUMMARY_MAX = 1_500;
 /** How much of the request itself (the words handed over) the tool takes. */
@@ -113,6 +199,20 @@ export function requestStand(a: Pick<ArrivalRecord, 'decision' | 'reason' | 'run
 export const requestText = (words: string, from: { workflowName: string; run: string; factoryName: string }): string =>
   `${words.trim()}\n\nAsked by the run "${from.workflowName}" (${from.run}) of the factory "${from.factoryName}".`;
 
+/** The same for a request from an ordinary session: the session and its project, never a run. */
+export const sessionRequestText = (words: string, from: { title: string; session: string; projectName: string | null }): string =>
+  `${words.trim()}\n\nAsked by the session "${from.title.slice(0, 80)}" (${from.session})${from.projectName ? ` in the project ${from.projectName.slice(0, 80)}` : ''}.`;
+
+/** Where a request from an ordinary session came from, as the arrival names it. */
+export const sessionRequestLabel = (title: string | null): string => (title === null ? 'a session of a project kept off Kestrel Connect' : `the session "${title.slice(0, 60)}"`);
+
+/** What a request says of a session whose project is kept off Kestrel Connect: neither its title nor its project. */
+export const keptOffSessionText = (words: string): string => `${words.trim()}\n\nAsked by a session of a project kept off Kestrel Connect.`;
+
+/** What `factory_request` answers when the taking computer did not answer in time: nothing is known either way. */
+export const requestUncertainAnswer = (factoryName: string, machineName: string, original: { waits: boolean; project: string | null }): string =>
+  `${machineName} did not answer, so it is not known whether the factory "${factoryName}" took your request. ${original.waits ? 'If it did, its outcome still comes back to you.' : 'It was sent without wait, so you are told nothing more either way.'} To try again within a day without asking twice, call factory_request again with exactly the same factory and words${original.project ? ` and project ${original.project}` : ''}: it is resent under the same key${original.waits ? '' : ', still without wait'}.`;
+
 /** Where the request came from, as the arrival names it. */
 export const requestLabel = (o: Pick<RequestOrigin, 'run' | 'workflowName' | 'stage'>, stageName: string | null, sessionTitle: string | null): string =>
   `${o.stage ? `the stage "${(stageName ?? o.stage).slice(0, 60)}"` : `the session "${(sessionTitle ?? 'a stage').slice(0, 60)}"`} of the run "${o.workflowName.slice(0, 60)}" (${o.run})`;
@@ -138,10 +238,17 @@ export const requestStageLine = (factoryName: string, o: RequestOutcome): string
 export const requestHandedLine = (factoryName: string): string => `Asked the factory "${factoryName}"; this run does not wait for it.`;
 
 /** What `factory_request` answers the session that sent it. */
-export const requestToolAnswer = (factoryName: string, machineName: string, waits: boolean): string =>
+export const requestToolAnswer = (factoryName: string, machineName: string, waits: boolean, fromSession = false): string =>
   waits
-    ? `Asked the factory "${factoryName}" (taken on ${machineName}). End your turn now: the run waits, and the outcome comes back to you as a message that starts your next turn.`
+    ? `Asked the factory "${factoryName}" (taken on ${machineName}). End your turn now: ${fromSession ? 'the' : 'the run waits, and the'} outcome comes back to you as a message that starts your next turn.`
     : `Asked the factory "${factoryName}" (taken on ${machineName}). Carry on: you are told nothing more about it.`;
+
+/**
+ * What `factory_request` answers, from what sending came to: the words for an unknown outcome when there are any, else the
+ * answer for the request as it was taken (its own wait mode: a resend keeps the first send's, whatever the call asked).
+ */
+export const factoryRequestReply = (sent: { factoryName: string; machine: { name: string }; run: unknown; uncertain?: string; waits?: boolean }, askedWait: boolean): string =>
+  sent.uncertain ?? requestToolAnswer(sent.factoryName, sent.machine.name, sent.waits ?? askedWait, sent.run === null);
 
 // Refusals, each worded once.
 export const NEST_TAKES_NO_REQUESTS = 'The Nest takes no requests: nothing arrives there. Ask one of your own factories.';
@@ -153,7 +260,15 @@ export const requestTooDeep = (): string =>
   `This request would start work ${CHAIN_DEPTH_MAX + 1} runs deep: runs started by other runs, across factories too, go at most ${CHAIN_DEPTH_MAX} deep. Two factories asking each other in a circle stop here.`;
 export const keptOffRefusal = (project: string): string => `${project} is kept off Kestrel Connect, so it is never named to another factory.`;
 export const KEY_REFUSAL = 'The request looks like it holds a secret (a key or a token). Never send one: name where it is kept instead.';
-export const notAStageRefusal = 'factory_request is only for a session that is a stage of a run (a workflow\'s stage). Anywhere else, delegate as usual.';
+/** A session that is a stage of a run that is not running now (waiting, paused): it asks when its run is under way again. */
+export const stageNotRunningRefusal = 'This session is not the active stage of its workflow run. Ask from the current stage while the run is under way.';
+/** Sessions with a purpose of their own (a foreman, a draft, set-up, teaching) never ask another factory. */
+export const purposeRefusal = (purpose: string): string => `A ${purpose} session does not send requests to other factories: it ${purpose === 'foreman' ? 'routes with foreman_route' : 'hands over through its own tool'}.`;
+/** A session put away (archived) sends nothing. */
+export const ARCHIVED_SESSION_REFUSAL = 'This session is archived, so it sends no requests. Restore it first.';
+/** The factory that looks after the session's own project is not "another" factory. */
+export const ownProjectFactoryRefusal = (factoryName: string): string =>
+  `The factory "${factoryName}" looks after this session's own project: start one of its workflows with workflow_start instead.`;
 export const projectNotThereRefusal = (project: string, factoryName: string): string => `${project} is not a project of the factory "${factoryName}".`;
 export const noComputerRefusal = (factoryName: string): string =>
   `No computer of the account that takes factory work has a project of the factory "${factoryName}", so nobody can take the request. Clone one of its projects on a computer that takes factory work, or ask in its own factory page.`;

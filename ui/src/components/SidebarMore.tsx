@@ -11,12 +11,12 @@ import { useOpenRequestTones } from '../pages/useWorkspaceRequests.ts';
 import './sidebar-more.css';
 
 const labels: Record<MenuItem, string> = {
-  overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', jobs: 'Scheduled jobs',
+  overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', artifacts: 'Artifacts', jobs: 'Scheduled jobs',
   'pull-requests': 'Pull requests', 'code-reviews': 'Code reviews', factories: 'Factories', tickets: 'Tickets', updates: 'Updates',
 };
 
 export function UpdateCount({ count }: { count: number }) {
-  return count > 0 ? <span className="link-count sidebar-update-count" aria-label={`${count} CLI updates`}>{count}</span> : null;
+  return count > 0 ? <span className="link-count sidebar-update-count" aria-label={`${count} update notices`}>{count}</span> : null;
 }
 
 export function useSidebarUpdateCount() {

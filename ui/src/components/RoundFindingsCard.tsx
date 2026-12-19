@@ -3,12 +3,13 @@ import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
 import type { MinimizedStatus } from './InteractionCard.tsx';
 import { memo, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { ExternalLink, Eye, GitPullRequest } from 'lucide-react';
+import { ResultRow, SummaryCard } from './InlineCard.tsx';
 import { ANSWER_MAX, priorityMark } from '@kestrel/server/findings';
 import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/server/round-findings';
 import { askToFixFindings } from '../asides.ts';
-import { OPEN_REVIEW, openReview, optionalReviewMark, reviewEndActions } from '../reviewLinks.ts';
-import { putAwayCard, useApp } from '../store.ts';
+import { OPEN_REVIEW, closeOptionalFindings, openReview, reviewEndActions } from '../reviewLinks.ts';
+import { useApp } from '../store.ts';
 import { opener } from '../route.ts';
 import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -30,23 +31,17 @@ export function OpenReviewButton({ reviewerId, at, cardId, standard }: { reviewe
 }
 
 /**
- * A round the reviewer and the author passed between them, before the findings were final: one quiet
- * line that unfolds to what was handed over, for the record. Nothing on it asks anything of the user.
+ * A round the reviewer and the author passed between them, before the findings were final: a summary
+ * (design/card-style-guide/inline.md) naming the round and what was handed over, Open the review, and the findings
+ * behind the chevron for the record. Nothing on it asks anything of the user.
  */
 function PassedRound({ round, sessionId, cardId }: Props) {
-  const [open, setOpen] = useState(false);
   const kept = round.findings.filter((f) => !f.dismissed).length;
   return (
-    <div className="review-round-line">
-      <div className="suggestion-line">
-        <button type="button" className="review-round-fold" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-          {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-          Round {round.round} of {round.rounds}: {round.reviewer} passed {kept === 1 ? '1 finding' : `${kept} findings`} to the author
-        </button>
-        <OpenReviewButton cardId={cardId} reviewerId={round.reviewerId} {...(round.at ? { at: round.at } : {})} />
-      </div>
-      {open && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly />}
-    </div>
+    <SummaryCard className="review-round-line" icon={<GitPullRequest aria-hidden />} type={round.reviewer} status={{ text: `Round ${round.round} of ${round.rounds}` }}
+      subject={`${kept === 1 ? '1 finding' : `${kept} findings`} passed to the author`} foldKey={`round:${cardId}`} detailLabel="Show the findings of this round"
+      action={<OpenReviewButton standard cardId={cardId} reviewerId={round.reviewerId} {...(round.at ? { at: round.at } : {})} />}
+      detail={<FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly />} />
   );
 }
 
@@ -55,10 +50,11 @@ export const RoundFindingsCard = memo(function RoundFindingsCard(props: Props) {
   if (!props.round.final) return <PassedRound {...props} />;
   // The end message supplies the compact row, even when the dock has been minimized.
   if (hasEnd) return null;
-  return <div className="suggestion-line review-end-line">
-    <span>Review by {props.round.reviewer}</span>
-    <OpenReviewButton cardId={props.cardId} reviewerId={props.round.reviewerId} {...(props.round.at ? { at: props.round.at } : {})} />
-  </div>;
+  return <ResultRow className="review-end-line">
+    <Eye aria-hidden />
+    <span className="card-row-summary">Review by {props.round.reviewer}</span>
+    <span className="card-row-actions"><OpenReviewButton cardId={props.cardId} reviewerId={props.round.reviewerId} {...(props.round.at ? { at: props.round.at } : {})} /></span>
+  </ResultRow>;
 });
 
 // Conversation rows are virtualized. Keep unsent choices when the card scrolls out of view.
@@ -134,7 +130,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
 
       setDraft({ index: SUMMARY_PAGE, selected: new Set(), answers: {}, comments: {} });
       drafts.delete(key);
-      if (dock?.end.card !== cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
+      // Optional findings have no ending to close: the card itself is closed at its owner, so it does not come back.
+      if (dock?.end.card !== cardId && !readOnly) await closeOptionalFindings(sessionId, cardId);
       onSubmitted?.();
       try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
     } finally {
@@ -149,8 +146,9 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   const verdict = round.verdict === 'clean' ? (round.earlier?.length ? 'Nothing left to change' : 'Nothing must change') : 'Changes recommended';
   const viewer = useReviewLightbox();
   const review = { onExpand: viewer && !expanded ? () => viewer.open(cardId) : undefined, reviewerId: round.reviewerId, ...(round.at ? { at: round.at } : {}) };
-  const controls = <>
-    {/* One action row (design/review-finding/paged.html): the fix request at its left, the finding's commands at its right. */}
+  // One action row (design/review-finding/paged.html): the fix request at its left, the finding's commands at its right;
+  // in the body under the finding, the count and pager in the footer beside the card's Cancel (design/card-cancel/).
+  const tools = <>
     {current && <>
       <div className="finding-toolbar">
         {!current.dismissed && !current.fixAsked && (
@@ -172,6 +170,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
         <FindingActionRow key={current.id} kind="rounds" actionsInFooter finding={current} number={numberOf.get(current.id)} sessionId={sessionId} cardId={cardId} review={expanded ? undefined : review} disabled={busy} />
       </div>
     </>}
+  </>;
+  const controls = <>
     <FindingFooter index={index} count={shown.length} disabled={busy} onStep={direction => update({ index: index + direction })}
       secondary={!current && !expanded ? <OpenReviewButton {...review} standard /> : undefined}
       progress={<>
@@ -187,7 +187,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
   return (
     <FindingPager cardId={cardId} page={current?.id} summary={!current && !readOnly} editorial={!readOnly}
       onStep={!busy && !readOnly ? (step) => update({ index: Math.max(SUMMARY_PAGE, Math.min(shown.length - 1, index + step)) }) : undefined}
-      controls={!readOnly ? controls : null}
+      tools={!readOnly ? tools : null} controls={!readOnly ? controls : null}
       shell={{
         className: !readOnly && !current ? 'review-summary-card' : undefined,
         compact: readOnly ? undefined : 'wrap',
@@ -202,7 +202,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
             current.since !== undefined ? `Open since round ${current.since}` : round.round > 1 && 'New this round',
           ].filter(Boolean).join(' · ')}</span>
         </div>,
-        exitLabel: exit ? 'Exit findings' : undefined, onExit: exit, busy,
+        cancel: exit && { label: 'Cancel review', effect: 'Ends this review without sending your responses or requesting fixes. Existing findings stay in the conversation.' }, onExit: exit, busy,
         minimizeLabel: 'Minimize findings', restoreLabel: 'Restore findings',
         acknowledge: readOnly, minimized, minimizedStatus, onMinimize: onMinimize ?? (putAway && (() => putAway())),
         expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },

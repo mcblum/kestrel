@@ -51,7 +51,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const start = async (path = nodeSocketPath(dir), extra: { store?: (args: unknown) => Promise<unknown> } = {}) => (control = await listenControl(path, { status: async () => status, stop: () => void stops++, join: noJoin, uninstall: noUninstall, agents: noAgents, git: noGit, ...extra }));
+const start = async (path = nodeSocketPath(dir), extra: { store?: (args: unknown) => Promise<unknown>; artifacts?: (args: unknown) => Promise<unknown> } = {}) => (control = await listenControl(path, { status: async () => status, stop: () => void stops++, join: noJoin, uninstall: noUninstall, agents: noAgents, git: noGit, ...extra }));
 
 /** One raw line out, everything the node says back. */
 const raw = (path: string, line: string): Promise<string> =>
@@ -134,11 +134,34 @@ describe('the control socket', () => {
     expect(store).toHaveBeenCalledOnce();
   });
 
+  test('the store socket takes a batch of 500 full records in one request', async () => {
+    const store = vi.fn(async (operation: unknown) => operation);
+    const { path } = await start(undefined, { store });
+    const records = Array.from({ length: 500 }, (_, i) => ({ id: `R-${i}`, fields: { text: 'a'.repeat(7000) } }));
+    const operation = { input: { op: 'put-many', collection: 'tickets', records } };
+    expect(await askNode(path, 'store', undefined, undefined, operation)).toMatchObject({ ok: true, command: 'store' });
+    expect(store).toHaveBeenCalledOnce();
+  });
+
+  test('the private socket takes an artifacts request carrying a version\'s bytes, and answers with bytes', async () => {
+    const artifacts = vi.fn(async (request: unknown) => ({ name: 'big.bin', version: 1, kind: 'File', bytes: (request as { input: { bytes: string } }).input.bytes }));
+    const { path } = await start(undefined, { artifacts });
+    const bytes = Buffer.alloc(3 * 1024 * 1024, 7).toString('base64');
+    const request = { input: { op: 'put', name: 'big.bin', bytes } };
+    const reply = await askNode(path, 'artifacts', undefined, undefined, request);
+    expect(reply).toMatchObject({ ok: true, command: 'artifacts', artifacts: { name: 'big.bin', bytes } });
+    expect(artifacts).toHaveBeenCalledOnce();
+    // Without its handler (the node still starting), it says so.
+    await control!.close();
+    const bare = await start();
+    expect(await askNode(bare.path, 'artifacts', undefined, undefined, request)).toEqual({ ok: false, reason: 'The node is still starting. Try again in a moment.' });
+  });
+
   test('an unknown command is refused, saying which commands there are', async () => {
     const { path } = await start();
     const reply = JSON.parse(await raw(path, '{"command":"shell"}\n'));
     expect(reply).toMatchObject({ ok: false });
-    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, store, jobs, cleanup, uninstall.');
+    expect(reply.reason).toBe('"shell" is not a command the node answers. The commands are status, stop, join, agents, git, store, artifacts, jobs, cleanup, uninstall.');
   });
 
   test('a request that is not JSON, or too long, is refused and never reaches a command', async () => {

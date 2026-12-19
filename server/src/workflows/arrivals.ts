@@ -15,7 +15,7 @@ export class Arrivals {
   private readonly ownListeners = new Set<() => void>();
   private cached: Promise<ArrivalRecord[]> | null = null;
 
-  constructor(private readonly db: ArrivalsDb) {}
+  constructor(private readonly db: ArrivalsDb, private readonly now: () => number = Date.now) {}
 
   /** Every arrival held, the newest first: read once per change and shared, so never changed by a reader. */
   list(): Promise<ArrivalRecord[]> {
@@ -40,7 +40,7 @@ export class Arrivals {
         answer = result.answer;
         if (!result.write) return;
         await tx.putArrival(result.write);
-        const over = arrivalsOverBound((await tx.listArrivals()).filter((a) => a.factory === result.write!.factory));
+        const over = arrivalsOverBound((await tx.listArrivals()).filter((a) => a.factory === result.write!.factory), undefined, this.now(), result.write.id);
         if (over.length > 0) await tx.deleteArrivals(over);
         wrote = true;
       });

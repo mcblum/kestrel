@@ -156,7 +156,7 @@ export class FakeService implements ConnectService {
   }
 
   async config(): Promise<ServiceConfig> {
-    return { issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}) };
+    return { issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}), ...(this.held.holdsObjects ? { objects: { maxBytes: this.held.objectBytes, idsPerRequest: 100 } } : {}), ...(this.held.holdsLinks ? { links: { publicOrigin: 'https://share.example.test' } } : {}) };
   }
 
   origin(): string {
@@ -178,6 +178,13 @@ export class FakeService implements ConnectService {
     const answer = await this.held.call(deviceId, method, path, body);
     this.tell();
     return answer;
+  }
+
+  /** A call whose request or answer is raw bytes: the object store's pieces. */
+  async callBytes(token: string, deviceId: string, method: ServiceMethod, path: string, body?: Buffer): Promise<Buffer | null> {
+    this.check(token, `${method} ${path}`);
+    this.requests.push({ deviceId, method, path });
+    return this.held.callBytes(deviceId, method, path, body);
   }
 
   /**
@@ -286,6 +293,28 @@ export class FakeHeldService {
   tombstones = new Map<string, { list: string; seq: number }>();
   messages = new Map<string, { id: string; from: string; to: string; generation: number; body: string; bytes: number; createdAt: number }>();
   limit = 512 * 1024 * 1024;
+  /**
+   * The plain object store (kestrel-connect.md, "Artifacts held on Kestrel Connect"): bytes as given, never opened, by
+   * opaque id, with the project's tag. Not in the change feed. Counts in the account's usage.
+   */
+  objects = new Map<string, { bytes: Buffer; project: string | null; writer: string }>();
+  /** Every object call: `METHOD id`. */
+  objectCalls: string[] = [];
+  /** The largest object (`LIMIT_OBJECT_BYTES`): one sealed piece. */
+  objectBytes = 4 * 1024 * 1024 + 16;
+  /** The service has the object store (`config held.objects`); false is a service from before it. */
+  holdsObjects = true;
+  /**
+   * Public links to artifacts (kestrel-artifacts.md, section 15): the sealed card as given, the object ids it may serve,
+   * its expiry, the project's tag and the revision. Never opened.
+   */
+  links = new Map<string, { card: Buffer; objects: string[]; expiresAt: number | null; project: string | null; revision: string }>();
+  /** Every link call: `METHOD id`. */
+  linkCalls: string[] = [];
+  /** Live links an account may have (`config held.links.perAccount`). */
+  linksPerAccount = 100;
+  /** The service's public links (`config held.links`); false is a service from before them. */
+  holdsLinks = true;
   /** Phones' push tokens and sealed choices (phase 6). */
   push = new Map<string, { token: string | null; generation: number | null; prefs: string | null }>();
   /** What was handed to Apple: one entry per device a push went to. */
@@ -297,6 +326,8 @@ export class FakeHeldService {
   down = false;
   /** A service from before the change feed: a record with a list is a request it does not know, and it has no feed. */
   beforeFeed = false;
+  /** A service from before `POST /held/records/write`: it answers 404 and writers put records one at a time. */
+  beforeBatchWrites = false;
   /** The service takes renames (`PATCH /devices/:id`); false is a service from before that route. */
   renames = true;
 
@@ -341,7 +372,28 @@ export class FakeHeldService {
     let n = 0;
     for (const r of this.records.values()) n += r.bytes;
     for (const m of this.messages.values()) n += m.bytes;
+    for (const o of this.objects.values()) n += o.bytes.length;
     return n;
+  }
+
+  /** Each record exactly as its own PUT, in order, independent of the others (Kestrel Connect's batch write). */
+  private async writeMany(deviceId: string, b: Row): Promise<unknown> {
+    if (this.beforeBatchWrites) this.refuse(404, 'not-found', 'No such route.');
+    const records = b.records as Row[];
+    if (!Array.isArray(records) || records.length > 100) this.refuse(413, 'write-too-big', 'At most 100 records in one write.');
+    const results: unknown[] = [];
+    for (const { id, ...body } of records) {
+      const mark = this.calls.length;
+      try {
+        const answer = await this.call(deviceId, 'PUT', `/held/records/${encodeURIComponent(id as string)}`, body) as { record: unknown };
+        results.push({ id, record: answer.record });
+      } catch (error) {
+        if (!(error instanceof ServiceRefusal)) throw error;
+        results.push({ id, error: { code: error.code, message: error.message } });
+      }
+      this.calls.splice(mark);
+    }
+    return { results, usage: { bytes: this.used(), limit: this.limit } };
   }
 
   private refuse(status: number, code: string, reason: string): never {
@@ -417,6 +469,13 @@ export class FakeHeldService {
       if (old.state !== 'held') this.refuse(409, 'done', 'This expectation has ended.');
       if (body.outcome === 'ok' && Object.keys(body).some((key) => key !== 'outcome' && (this.legacyReports || key !== 'skipped'))) this.refuse(400, 'bad-request', 'Unrecognized key in report.');
       if (body.outcome === 'ok' && 'skipped' in body && typeof body.skipped !== 'boolean') this.refuse(400, 'bad-request', 'skipped must be a boolean.');
+      // As the service: a failure is a strict object with the key generation its notice is sealed under, and that
+      // generation must still be the account's.
+      if (body.outcome === 'failed') {
+        if (Object.keys(body).some((key) => !['outcome', 'retry', 'generation', 'notice'].includes(key))) this.refuse(400, 'bad-request', 'Unrecognized key in report.');
+        if (typeof body.generation !== 'number' || typeof body.notice !== 'string') this.refuse(400, 'bad-request', 'A failure carries its generation and notice.');
+        if (body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
+      }
       if (body.outcome === 'failed' && typeof body.notice === 'string') this.expectationPushes.push(body.notice);
       const { skipped: _was, ...rest } = old;
       return this.writeExpectation(id, { ...rest, state: body.outcome === 'ok' ? 'ok' : 'failed', retry: (body.retry as boolean | undefined) ?? old.retry,
@@ -519,6 +578,72 @@ export class FakeHeldService {
     return this.refuse(404, 'not-found', 'No such route.');
   }
 
+  /** `PUT`, `GET` and `DELETE /held/links/:id`, as the service answers a device of the account. */
+  private linkCall(method: string, id: string, b: Row): unknown {
+    if (!this.holdsLinks) this.refuse(404, 'not-found', 'No such route.');
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) this.refuse(404, 'unknown-link', 'No such link.');
+    this.linkCalls.push(`${method} ${id}`);
+    const live = (l: { expiresAt: number | null } | undefined) => !!l && (l.expiresAt === null || l.expiresAt > Date.now());
+    if (method === 'GET') {
+      const link = this.links.get(id);
+      if (!live(link)) this.refuse(404, 'unknown-link', 'No such link.');
+      return { link: { id, revision: link!.revision, expiresAt: link!.expiresAt } };
+    }
+    if (method === 'DELETE') {
+      if (!this.links.delete(id)) this.refuse(404, 'unknown-link', 'No such link.');
+      return null;
+    }
+    const objects = Array.isArray(b.objects) ? (b.objects as unknown[]).filter((o): o is string => typeof o === 'string') : [];
+    if (typeof b.card !== 'string' || typeof b.revision !== 'string') this.refuse(400, 'bad-request', 'A link needs its card and revision.');
+    if (objects.some((o) => !this.objects.has(o))) this.refuse(409, 'unknown-object', 'A link may serve only objects your account holds.');
+    if (!this.links.has(id) && this.links.size >= this.linksPerAccount) this.refuse(413, 'links-full', `Your account has ${this.linksPerAccount} public links, the most it may have. End one first.`);
+    this.links.set(id, { card: Buffer.from(b.card as string, 'base64'), objects, expiresAt: typeof b.expiresAt === 'number' ? b.expiresAt : null, project: typeof b.project === 'string' ? b.project : null, revision: b.revision as string });
+    return { link: { id, revision: b.revision } };
+  }
+
+  /** `GET /public/links/:id`: the sealed card, as anyone with the address is answered; null for the one 404. */
+  publicCard(id: string): Buffer | null {
+    const link = this.links.get(id);
+    return link && (link.expiresAt === null || link.expiresAt > Date.now()) ? Buffer.from(link.card) : null;
+  }
+
+  /** `GET /public/links/:id/objects/:objectId`: raw bytes, only for an id the link lists; null for the one 404. */
+  publicObject(id: string, objectId: string): Buffer | null {
+    const link = this.links.get(id);
+    if (!link || (link.expiresAt !== null && link.expiresAt <= Date.now()) || !link.objects.includes(objectId)) return null;
+    const held = this.objects.get(objectId);
+    return held ? Buffer.from(held.bytes) : null;
+  }
+
+  /** `PUT`, `GET` and `DELETE /held/objects/:id`: the body and the answer are the object's raw bytes. */
+  async callBytes(deviceId: string, method: string, path: string, body?: Buffer): Promise<Buffer | null> {
+    this.calls.push(`${method} ${path}`);
+    if (this.down) throw new Error('fetch failed');
+    if (!this.devices.has(deviceId)) this.refuse(403, 'unknown-device', 'No device on your account has that id.');
+    const [route, query = ''] = path.split('?');
+    const parts = (route ?? '').split('/').filter(Boolean).map(decodeURIComponent);
+    if (!this.holdsObjects || parts[0] !== 'held' || parts[1] !== 'objects' || parts.length !== 3) this.refuse(404, 'not-found', 'No such route.');
+    const id = parts[2] as string;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) this.refuse(404, 'unknown-object', 'No such object.');
+    this.objectCalls.push(`${method} ${id}`);
+    if (method === 'PUT') {
+      const bytes = body ?? Buffer.alloc(0);
+      if (bytes.length === 0) this.refuse(400, 'bad-request', 'An object needs a body.');
+      if (bytes.length > this.objectBytes) this.refuse(413, 'object-too-big', `That object is ${bytes.length} bytes; one is at most ${this.objectBytes}.`);
+      if (this.used() - (this.objects.get(id)?.bytes.length ?? 0) + bytes.length > this.limit) this.refuse(413, 'held-full', 'Your account holds as much as it can. Delete some held conversations.');
+      this.objects.set(id, { bytes: Buffer.from(bytes), project: new URLSearchParams(query).get('project'), writer: deviceId });
+      return Buffer.from(JSON.stringify({ object: { id, bytes: bytes.length }, usage: { bytes: this.used(), limit: this.limit } }));
+    }
+    const held = this.objects.get(id);
+    if (!held) this.refuse(404, 'unknown-object', 'No such object.');
+    if (method === 'GET') return Buffer.from(held.bytes);
+    if (method === 'DELETE') {
+      this.objects.delete(id);
+      return null;
+    }
+    return this.refuse(405, 'bad-method', 'Not allowed.');
+  }
+
   async call(deviceId: string, method: string, path: string, body?: unknown): Promise<unknown> {
     this.calls.push(`${method} ${path}`);
     if (this.down) throw new Error('fetch failed');
@@ -529,8 +654,9 @@ export class FakeHeldService {
     const parts = (route ?? '').split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] === 'expectations') return this.expectationCall(deviceId, method, parts, params, b);
     if (parts[0] === 'hooks') return this.hookCall(deviceId, method, parts, params, b);
+    if (method === 'POST' && path === '/held/records/write') return this.writeMany(deviceId, b);
     const id = parts[2];
-    const key = parts[0] === 'held' && id && id !== 'inbox' && id !== 'read' ? `${method} /held/${parts[1]}/:id` : parts[0] === 'join' && parts[1] ? `${method} /join/:id` : `${method} /${parts.join('/')}`;
+    const key = parts[0] === 'held' && id && id !== 'inbox' && id !== 'read' && id !== 'exists' && !(parts[1] === 'objects' && id === 'delete') ? `${method} /held/${parts[1]}/:id` : parts[0] === 'join' && parts[1] ? `${method} /join/:id` : `${method} /${parts.join('/')}`;
     if (method === 'PATCH' && parts[0] === 'devices' && parts.length === 2) return this.rename(deviceId, parts[1] as string, b.name);
     switch (key) {
       case 'GET /devices':
@@ -644,6 +770,23 @@ export class FakeHeldService {
         const gone = since === 0 ? [] : [...this.tombstones].filter(([, t]) => t.list === list && t.seq > since).map(([id, t]) => ({ id, seq: t.seq, version: null, writer: null, deleted: true }));
         return { changes: [...written, ...gone].sort((a, b) => a.seq - b.seq), next: Math.max(this.seq, since), more: false };
       }
+      case 'POST /held/objects/exists': {
+        const ids = [...new Set((b.ids as string[]) ?? [])];
+        if (ids.length < 1 || ids.length > 100) this.refuse(400, 'bad-request', 'Name at most 100 objects at a time.');
+        const view = (id: string) => ({ id, session: null, project: this.objects.get(id)!.project, bytes: this.objects.get(id)!.bytes.length, updatedAt: new Date(0).toISOString() });
+        return { objects: ids.filter((i) => this.objects.has(i)).map(view), missing: ids.filter((i) => !this.objects.has(i)) };
+      }
+      case 'POST /held/objects/delete': {
+        const ids = [...new Set((b.ids as string[]) ?? [])];
+        if (ids.length < 1 || ids.length > 100) this.refuse(400, 'bad-request', 'Name at most 100 objects at a time.');
+        const deleted = ids.filter((i) => this.objects.has(i));
+        const bytes = deleted.reduce((n, i) => n + this.objects.get(i)!.bytes.length, 0);
+        for (const i of deleted) {
+          this.objects.delete(i);
+          this.objectCalls.push(`DELETE ${i}`);
+        }
+        return { deleted, missing: ids.filter((i) => !deleted.includes(i)), bytes };
+      }
       case 'GET /held/records': {
         const below = Number(params.get('below'));
         return { records: [...this.records.values()].filter((r) => r.generation < below).slice(0, Number(params.get('limit') ?? 100)) };
@@ -667,8 +810,14 @@ export class FakeHeldService {
             deleted += 1;
           }
         }
+        if (project) for (const [id, o] of this.objects) if (o.project === project) this.objects.delete(id);
+        if (project) for (const [id, l] of this.links) if (l.project === project) this.links.delete(id);
         return { deleted, bytes: 0 };
       }
+      case 'PUT /held/links/:id':
+      case 'GET /held/links/:id':
+      case 'DELETE /held/links/:id':
+        return this.linkCall(method, parts[2] as string, b);
       case 'GET /held/usage':
         return { bytes: this.used(), limit: this.limit, records: this.records.size, messages: this.messages.size };
       case 'GET /held/messages/inbox':

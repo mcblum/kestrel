@@ -4,6 +4,7 @@
 // Every refusal is the existing check's own words: the factory book's (`factoryProblem`), the agents' book's
 // (`roleProblem`, `agentDefinitionProblem`, `instructionsProblem`), the workflow format's (`parseWorkflow`) and the
 // inputs' (`factoryInputProblem`), each prefixed with the part it is about. Pure and browser-safe.
+import { artifactKeyProblem, artifactKind, artifactMediaType, artifactNameKey, artifactNameProblem } from './artifacts.ts';
 import { factoryProblem, MAX_FACTORIES, NO_FOREMAN, type AccountFactory, type FactoryChange } from './account-factories.ts';
 import { agentDefinitionProblem, instructionsProblem, roleProblem, startingRunner, type AccountAgent, type AgentDefinition } from './account-agents.ts';
 import { cleanInput, factoryInputProblem, type FactoryInput, type InputContext, type InputPin } from './factory-inputs.ts';
@@ -75,6 +76,8 @@ export interface DraftPlan {
   removeCards: string[];
   /** Incoming addresses, made after the books are written, each answered once. */
   hooks: DraftHook[];
+  /** Scripts saved as the factory's artifacts, held and current, in the same transaction (kestrel-artifacts.md, section 8). */
+  artifacts: { name: string; content: string; description?: string }[];
 }
 
 class Refusal extends Error {}
@@ -268,14 +271,31 @@ export function draftPlan(draft: FactoryDraft, target: AccountFactory | null, wo
     const workflows = workflowsPart(draft, target, world, ids, home, roles, agents.agents, agents.removed, cards.library);
     strandedProblem(target, world, f.projects, agents.agents, agents.removed, workflows.workflows, workflows.removed);
     const inputs = inputsPart(draft, target, world, ids, home, workflows.workflows, workflows.removed, now);
+    const artifacts = artifactsPart(draft);
     return {
       ok: true,
-      plan: { factoryId: f.id, isNew: !target, factory: f.change, roles: added, agents: agents.agents, removeAgents: agents.removed, workflows: workflows.workflows, removeWorkflows: workflows.removed, inputs: inputs.inputs, removeInputs: inputs.removed, cards: cards.cards, removeCards: cards.removed, hooks: inputs.hooks },
+      plan: { factoryId: f.id, isNew: !target, factory: f.change, roles: added, agents: agents.agents, removeAgents: agents.removed, workflows: workflows.workflows, removeWorkflows: workflows.removed, inputs: inputs.inputs, removeInputs: inputs.removed, cards: cards.cards, removeCards: cards.removed, hooks: inputs.hooks, artifacts },
     };
   } catch (error) {
     if (error instanceof Refusal) return { ok: false, problem: error.message };
     throw error;
   }
+}
+
+/** The draft's scripts, each checked as a save is: its name, and no key in its text (Secrets go in Kestrel Vault). */
+function artifactsPart(draft: FactoryDraft): DraftPlan['artifacts'] {
+  const seen = new Set<string>();
+  return (draft.artifacts ?? []).map((a) => {
+    const problem = artifactNameProblem(a.name);
+    if (problem) refuse(`The artifact "${a.name}": ${problem}`);
+    const key = artifactNameKey(a.name);
+    if (seen.has(key)) refuse(`The artifact "${a.name}" is in the draft twice.`);
+    seen.add(key);
+    const bytes = new TextEncoder().encode(a.content);
+    const keyProblem = artifactKeyProblem(artifactKind(a.name, artifactMediaType(a.name, bytes)), bytes);
+    if (keyProblem) refuse(`The artifact "${a.name}": ${keyProblem}`);
+    return { name: a.name.trim(), content: a.content, ...(a.description ? { description: a.description } : {}) };
+  });
 }
 
 /** Why the draft cannot be accepted or applied now, or null. */

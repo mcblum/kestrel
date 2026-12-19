@@ -85,3 +85,17 @@ export function findWorkflow(list: readonly PRWorkflowRecord[] | undefined, work
   if (typeof number === 'number') return list.findLast(flow => flow.number === number);
   return primaryWorkflow(list);
 }
+
+/**
+ * When the user ended the newest workflow of `branch` (Cancel workflow on a running one, or before its Start), when that
+ * is how it ended; else null. While it stands, offer_pr_workflow does not raise the card again for the same branch until
+ * the user has written in the session since (design/card-cancel/, 2026-12-18: a cancelled card must not come back).
+ */
+export function endedByUserAt(list: readonly PRWorkflowRecord[] | undefined, branch: string): number | null {
+  const last = list?.findLast((flow) => flow.branch === branch);
+  return last && (last.cancelled || last.skipped) && last.endedByUserAt !== undefined ? last.endedByUserAt : null;
+}
+
+/** Whether the user wrote in the conversation after `at` (a message of theirs sent since). */
+export const writtenSince = (messages: readonly { author: string; sentAt?: number | undefined }[], at: number): boolean =>
+  messages.some((m) => m.author === 'you' && (m.sentAt ?? 0) > at);

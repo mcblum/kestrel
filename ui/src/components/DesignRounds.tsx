@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, MessageSquare, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { commentScope, noteTooLongText, strayCommentsText, WHOLE_DESIGN, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { screenStatus, unsentScopes, type PrimaryAction } from '../designRounds.ts';
-import { CommentForm, type ReviewScreen } from './DesignReviewFull.tsx';
+import { CancelReview, CommentForm, type ReviewScreen } from './DesignReviewFull.tsx';
 
 export interface RoundsVersion {
   pass: number;
@@ -59,6 +59,8 @@ export interface RoundsModel {
   looksRight: () => void;
   talk: () => void;
   talkLabel: string;
+  /** Cancel design review (DesignReviewFull.tsx, `CancelReview`); absent where it cannot be. */
+  cancel?: () => void;
   approvalLabel: string;
   canApprove: boolean;
   /** The screens a comment may be on, for the editor's scope. */
@@ -158,6 +160,7 @@ export function RoundsFooter({ m, actionsClass, scopeId, autoFocus }: { m: Round
     {m.editor && m.deciding
       ? <CommentForm screens={m.screens} comments={m.comments} setComments={m.setComments} editor={m.editor} setEditor={m.setEditor} openEditor={m.openEditor} scopeId={scopeId} autoFocus={autoFocus ?? true} disabled={m.busy} />
       : <>{blocked && <p className="dr-too-long" role="alert">{blocked}</p>}<div className={actionsClass}>
+          {m.cancel && <CancelReview cancel={m.cancel} busy={m.busy} />}
           <button type="button" className="secondary-button" onClick={m.talk}><MessageSquare aria-hidden />{m.talkLabel}</button>
           {m.deciding && m.latest && m.current?.state === 'approved' && m.drawings.length > 1 && <button type="button" className="secondary-button" disabled={m.busy} onClick={m.reopenScreen}>Reopen screen</button>}
           {m.deciding && <Primary m={m} blocked={blocked !== null} />}

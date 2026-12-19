@@ -9,7 +9,7 @@ import { addTokens, realTokens, type TurnTokens } from '../../shared/plan-usage.
 import type { TodoItem } from '../../model.ts';
 import { clip, type ElementLookup } from '../claude/describe.ts';
 import { pathsInside } from '../edited-paths.ts';
-import { vaultReadDetail, type AgentEvent } from '../types.ts';
+import { vaultReadDetail, type AgentEvent, type StartOptions } from '../types.ts';
 import { editedPaths, kestrelCall, summarize } from './tools.ts';
 
 type Obj = Record<string, unknown>;
@@ -74,6 +74,7 @@ export class OpencodeMapper {
     readonly sessionID: string,
     private readonly cwd: string,
     private readonly element?: ElementLookup,
+    private readonly observeInput?: StartOptions['observeInput'],
   ) {
     this.root = cwd;
   }
@@ -275,6 +276,7 @@ export class OpencodeMapper {
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
     const cost = n(part.cost);
     const step = realTokens({ input: n(tokens.input) + n(cache.read) + n(cache.write), output: n(tokens.output) + n(tokens.reasoning) });
+    if (step) this.observeInput?.(step.input, cache.read);
     this.usage = { costUsd: this.usage.costUsd + cost, tokens: addTokens(this.usage.tokens, step), contextTokens: n(tokens.input) + n(cache.read) + n(cache.write) + n(tokens.output) || this.usage.contextTokens };
     return [];
   }

@@ -4,7 +4,7 @@ import { jobFieldsOf, jobModeWords, jobProblem, type JobFields } from '@kestrel/
 import type { JobsView } from '@kestrel/server/jobs';
 import { accountStorageKey } from '../account-storage.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
-import { openView } from '../route.ts';
+import { openSession, openView } from '../route.ts';
 import { act, call, useApp } from '../store.ts';
 import { useDraft } from '../unsaved.ts';
 import { DEFAULT_CONTROLS } from '@kestrel/server/tabs';
@@ -16,7 +16,6 @@ import { useCapabilities } from '../components/controls/useCapabilities.ts';
 import { startDrag, useReorderTarget } from '../components/sidebarDrag.ts';
 import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { JobTryButton, useJobTrial } from './JobTrial.tsx';
-import { JobRecentRuns } from './JobRecentRuns.tsx';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { JobScheduleFields, initialJobSchedule } from './JobScheduleFields.tsx';
 import { JobPreflightResults } from './JobPreflightResults.tsx';
@@ -45,6 +44,11 @@ export function JobEditor({ job }: { job?: Job }) {
   const [results, setResults] = useState<PreflightResults | null>(null);
   const [checking, setChecking] = useState(false);
   const [unread, setUnread] = useState<string | null>(null);
+  // The prompt opens compact; Expand grows the same field in place, so the cursor and scroll stay where they were.
+  // Kept per account and job, like the tab.
+  const expandKey = `${tabKey}.prompt-expanded`;
+  const [expanded, setExpandedState] = useState(() => localStorage.getItem(expandKey) === '1');
+  const setExpanded = (next: boolean) => { localStorage.setItem(expandKey, next ? '1' : '0'); setExpandedState(next); };
   const { def, on } = fields;
   const preset = presets.find(item => item.id === def.preset);
   const controls = { ...DEFAULT_CONTROLS, agent: def.agent ?? 'codex', model: def.model ?? '' };
@@ -107,6 +111,8 @@ export function JobEditor({ job }: { job?: Job }) {
     if (answer) setResults(answer);
     setChecking(false);
   }}>Run pre-flight</button>;
+  // The run Try job started from here: said under the header, with its session once it has one (history is the job page's).
+  const tried = trial.rows([])[0];
   const run = async (machine: string) => {
     const id = await trial.run(machine, async () => changed ? save(false) : job?.id ?? null);
     if (!job && id) setAdded(id);
@@ -125,14 +131,24 @@ export function JobEditor({ job }: { job?: Job }) {
         }} />)}</div>} />
       <div className="job-settings-body">
         <span className="draft-anchor" ref={anchor} />
+        {tried && <div className="job-trial-status" role="status">
+          <span>{tried.sessionId ? `Test run started on ${name(tried.computer ?? '')}.` : `Starting a test run on ${name(tried.computer ?? '')}…`}</span>
+          {tried.sessionId && <button type="button" className="secondary-button small" onClick={() => openSession(tried.sessionId!)}>Open session</button>}
+        </div>}
         {tab === 'Definition' && <>
-          <label>Name<input className="form-control" value={def.name} onChange={e => define({ name: e.target.value })} /></label>
-          <label>Project<select className="form-control" aria-label="Project" value={def.project} onChange={e => define({ project: e.target.value })}>
-            <option value="">Choose a project</option>
-            {def.project && !selectedProject && <option value={def.project}>{job?.projectName ?? def.project}</option>}
-            {projects?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-          </select></label>
-          <label>Prompt<textarea className="form-control" rows={6} value={def.prompt} onChange={e => define({ prompt: e.target.value })} /></label>
+          <div className="job-identity">
+            <label>Name<input className="form-control" value={def.name} onChange={e => define({ name: e.target.value })} /></label>
+            <label>Project<select className="form-control" aria-label="Project" value={def.project} onChange={e => define({ project: e.target.value })}>
+              <option value="">Choose a project</option>
+              {def.project && !selectedProject && <option value={def.project}>{job?.projectName ?? def.project}</option>}
+              {projects?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select></label>
+          </div>
+          <div className="job-prompt-head">
+            <label htmlFor="job-prompt">Prompt</label>
+            <button type="button" className="secondary-button small" aria-expanded={expanded} aria-controls="job-prompt" onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse' : 'Expand'}</button>
+          </div>
+          <textarea id="job-prompt" className={`form-control job-prompt${expanded ? ' expanded' : ''}`} rows={8} value={def.prompt} onChange={e => define({ prompt: e.target.value })} />
           <div className="ctl-set">
             <ProviderControl value={model.agent} fixed={false} autoFallback={false} onChange={agent => define({ preset: undefined, agent, model: '' })} />
             <span className="ctl-right">
@@ -192,7 +208,6 @@ export function JobEditor({ job }: { job?: Job }) {
           <JobPreflightResults results={results} computers={preflightComputers} name={name} action={check} />
         </>}
       </div>
-      {job && <JobRecentRuns job={job} runs={trial.rows(job.runRows)} name={name} />}
       <SaveBar sticky />
   </>;
 }

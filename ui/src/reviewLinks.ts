@@ -20,8 +20,23 @@ export const OPEN_REVIEW = 'Open the review';
 /** What the one button that asks for the chosen findings to be fixed says, on the review-end card and a round's card. */
 export const askToFixLabel = (chosen: number): string => (chosen === 0 ? 'Ask to fix the chosen' : `Ask to fix ${chosen === 1 ? 'the chosen one' : `these ${chosen}`}`);
 
-/** Window-local dismissal for optional findings, which have no review-end record to close. */
+/**
+ * Optional findings (a final rounds card no review-end card decides), put away in this window at once while the server
+ * marks the card closed (`closeOptionalFindings`); the saved mark keeps it gone after a reload and on other devices.
+ */
 export const optionalReviewMark = (sessionId: string, cardId: string) => JSON.stringify(['optional-review', sessionId, cardId]);
+
+/**
+ * Cancel review, or Done, on optional findings: put away here at once, then closed at its owner (finding-actions.ts
+ * `close`, the same route a phone's card uses) so it is never raised again; a refusal brings it back.
+ */
+export async function closeOptionalFindings(sessionId: string, cardId: string): Promise<boolean> {
+  const mark = optionalReviewMark(sessionId, cardId);
+  putAwayCard(mark);
+  const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, action: 'close' }) }).then(() => true));
+  if (done !== true) bringBackCard(mark);
+  return done === true;
+}
 
 type EndAction = 'fix' | 'close' | 'cancel' | 'reopen';
 
@@ -109,8 +124,7 @@ export const reviewEndActions = {
 export async function cancelRoundFindings(sessionId: string, cardId: string): Promise<boolean> {
   const end = reviewEndsOf(appStore.get().details.get(sessionId)?.messages ?? [], cardId)[0];
   if (end) return reviewEndActions.cancel(sessionId, end.id, end.end);
-  putAwayCard(optionalReviewMark(sessionId, cardId));
-  return true;
+  return closeOptionalFindings(sessionId, cardId);
 }
 
 export const roundMinimizedKey = (sessionId: string, cardId: string) => JSON.stringify(['minimized-round', sessionId, cardId]);

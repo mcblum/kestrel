@@ -1,7 +1,7 @@
 // The account's record of what was seen (account-seen.ts): per session, the later mark wins, whichever computer
 // made it, and marking unread is a mark like any other.
 import { describe, expect, it } from 'vitest';
-import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, scopeSeenKey, seenRecordOf, workflowSeenKey, type SeenMark } from './account-seen.ts';
+import { asMarks, asSeenRecord, laterMark, MAX_MARKS, mergeMarks, pruneMarks, seenOfMarks, scopeSeenKey, seenRecordOf, workflowClosedKey, workflowSeenKey, type SeenMark } from './account-seen.ts';
 
 describe('merging what was seen', () => {
   it('takes the later mark, whichever record it is in', () => {
@@ -41,6 +41,16 @@ describe('merging what was seen', () => {
     expect(mergeMarks([stale, current])).toEqual(current);
     expect(pruneMarks(current, new Set(['s1']))).toBe(current);
     expect(pruneMarks(current, new Set(['s2']))).toEqual({});
+  });
+
+  it("keeps the later of a workflow card's put away and shown again, owned by its session", () => {
+    const key = workflowClosedKey(JSON.stringify(['s1', 'wf1']));
+    const away = { [key]: [1, 100] as SeenMark };
+    const shown = { [key]: [0, 200] as SeenMark };
+    expect(mergeMarks([away, shown])).toEqual(shown);
+    expect(mergeMarks([shown, { [key]: [1, 300] as SeenMark }])).toEqual({ [key]: [1, 300] });
+    expect(pruneMarks(away, new Set(['s1']))).toBe(away);
+    expect(pruneMarks(away, new Set(['s2']))).toEqual({});
   });
 
   it('keeps the latest Scope of Work change seen on any computer, owned by its session', () => {

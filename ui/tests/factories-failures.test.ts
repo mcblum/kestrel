@@ -22,7 +22,7 @@ test('opening any Factories page marks the failures it counts as looked at, on t
 });
 
 test('a run that ended as failed has its own status, mark and filter', () => {
-  assert.match(src('factories/floorModel.ts'), /if \(endedFailed\(run\)\) return 'Failed';/);
+  assert.match(src('factories/floorModel.ts'), /if \(endedFailed\(run\) \|\| \(run\.state === 'ended' && endingOf\(run\) === 'failed'\)\) return 'Failed';/);
   assert.match(src('factories/RunMarks.tsx'), /status === 'Failed'\) return <ToneMark tone="failed"/);
   assert.ok((RUN_FILTERS as readonly string[]).includes('Failed'));
 });

@@ -39,7 +39,11 @@ export function useUpdateNavigation() {
   useEffect(() => {
     if (!shell()) return;
     window.addEventListener('focus', refreshUpdates);
-    return () => window.removeEventListener('focus', refreshUpdates);
+    const timer = window.setInterval(refreshUpdates, 30 * 60_000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshUpdates);
+    };
   }, []);
   useEffect(() => {
     if (loaded && startup) openView({ kind: 'updates' });
@@ -47,7 +51,8 @@ export function useUpdateNavigation() {
 }
 
 export function updateCount(view: CliUpdatesView | undefined) {
-  return view?.rows.filter(({ available, receipt }) => available || (receipt && receipt.phase !== 'done')).length ?? 0;
+  return view?.rows.filter(({ agent, installed, available, receipt }) => available || (receipt && receipt.phase !== 'done')
+    || view.compatibility?.results.some((r) => r.provider === agent && r.version === installed && r.status === 'issue')).length ?? 0;
 }
 
 export async function cliAction(action: string, agent?: UpdatedProvider) {

@@ -15,6 +15,7 @@ import { REVIEWS_OFF_REASON, type ReviewMode } from './review-settings.ts';
 import type { ReviewRequestsView } from './review-requests.ts';
 import type { Seen } from './unread.ts';
 import type { PhoneWorkflows } from './phone-workflows.ts';
+import type { PhoneArtifact } from './phone-artifacts.ts';
 import { ticketsOn, ticketSourcesOff, TICKETS_OFF_REASON, type TicketsView } from './tickets.ts';
 
 export type ReviewsAnswer = { on: false; reason: string } | { on: true; view: ReviewRequestsView };
@@ -42,6 +43,8 @@ export type StateAnswer = WorkspaceState & {
   workflows?: PhoneWorkflows;
   /** The Scopes of Work as a phone draws them (`phoneScopesOf`): bounded, each brief only its first part. Absent from a desk older than them. */
   scopes?: PhoneScope[];
+  /** The artifacts as a phone lists them (`phoneArtifactsOf`): bounded and read only. Absent when there are none, and from a desk older than them. */
+  artifacts?: PhoneArtifact[];
 };
 
 export function reviewsAnswer(view: ReviewRequestsView, mode: ReviewMode): ReviewsAnswer {

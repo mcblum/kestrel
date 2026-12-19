@@ -11,7 +11,7 @@ describe('kestrel’s help', () => {
     const lines = text.split('\n');
     expect(lines.slice(0, 4)).toEqual(['Kestrel', 'Worker node 1 (Kestrel 0.0.35): set up.', '', 'Usage: kestrel <command>']);
     expect(listed(text)).toEqual([...TOP_COMMAND_NAMES, ...NODE_GROUP_COMMAND_NAMES, 'run']);
-    expect(TOP_COMMAND_NAMES).toEqual(['node', 'store', 'upgrade', 'version', 'help']);
+    expect(TOP_COMMAND_NAMES).toEqual(['node', 'store', 'artifacts', 'upgrade', 'version', 'help']);
     expect(lines).toContain('Worker node commands (kestrel node <command>):');
     expect(lines).toContain('  upgrade    Install the newest version of this node’s channel (or the version given), as the install command does.');
     expect(lines).toContain('  configure  Set this node up, one step at a time: what needs an administrator, your account, the agents and git.');

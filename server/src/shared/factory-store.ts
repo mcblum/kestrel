@@ -9,6 +9,10 @@ export const STORE_FIELDS_MAX = 40;
 export const STORE_VALUE_MAX = 2_000;
 export const STORE_RECORD_BYTES_MAX = 8 * 1024;
 export const STORE_PAGE_MAX = 200;
+/** Records one write may carry (`put-many`): all checked, the valid ones written in one transaction. */
+export const STORE_BATCH_MAX = 500;
+/** The most a batch's JSON may be, from a script's standard input or over a socket. */
+export const STORE_BATCH_BYTES_MAX = 4 * 1024 * 1024;
 export { STORE_NAME_MAX, storeName } from './factory-store-names.ts';
 export const STORE_LIST_MAX = 40;
 
@@ -94,6 +98,9 @@ export interface StoreQuery {
   offset: number;
   limit: number;
 }
+
+/** What a count matches on: the list's filter and changedSince, nothing about order or pages. */
+export type StoreCountQuery = Pick<StoreQuery, 'filter' | 'changedSince'>;
 
 export interface StoreCollection {
   name: string;

@@ -19,6 +19,7 @@ import { ago, arrivalShown, arrivalStatus, decisionLine, mergedArrivals, NO_ARRI
 import { Choices, useChoices } from './RouteForm.tsx';
 import { useRemembered } from './remembered.ts';
 import { useMinuteNow as useNow } from '../useNow.ts';
+import { DECLINE_ARRIVAL } from '../cardCancels.ts';
 
 /** The foreman card's question, as drawn; the arrival's own reason, when it has another, is said under it. */
 const ASK_TITLE = 'Which project should take this?';
@@ -87,9 +88,8 @@ function AnswerCard({ f, a }: { f: FactorySummary; a: ArrivalSummary }) {
   const w = valid.some((x) => x.id === workflow) ? workflow : valid[0]?.id ?? '';
   const decline = () => void answerArrival(f.id, a.id, { decline: true });
   return <InteractionCard label={`${f.name} foreman`} title={ASK_TITLE}
-    minimized={mini === 'yes'} onMinimize={(m) => setMini(m ? 'yes' : '')} exitLabel="Decline" onExit={decline}
+    minimized={mini === 'yes'} onMinimize={(m) => setMini(m ? 'yes' : '')} cancel={DECLINE_ARRIVAL} onExit={decline}
     footer={<div className="interaction-card-actions">
-      <button type="button" className="secondary-button" onClick={decline}>Decline</button>
       {text.trim()
         ? <button type="button" className="primary-button" onClick={() => void answerArrival(f.id, a.id, { text: text.trim() }).then((r) => { if (r) setText(''); })}>Send to the foreman</button>
         : <button type="button" className="primary-button" disabled={!p || !w} onClick={() => void answerArrival(f.id, a.id, { project: p, workflow: w })}>Route request</button>}

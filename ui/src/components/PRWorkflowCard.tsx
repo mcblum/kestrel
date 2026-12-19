@@ -1,4 +1,4 @@
-import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
+import { readCardSetting, saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { workflowMinimizedKey, workflowResized } from '../workflowFindings.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import type { ComponentProps } from 'react';
@@ -27,6 +27,8 @@ import { ReviewEndDock, WorkflowReviewActivity } from './ReviewEndCard.tsx';
 import { useReview } from '../review.ts';
 import { listTitles } from '../workflowTitles.ts';
 import './pr-workflow.css';
+import { workflowClosedKey } from '@kestrel/server/account-seen';
+import type { Seen } from '@kestrel/server/unread';
 
 /** How each order reads on the card (design/card-source/): a name, and what it does under it. */
 const routes = {
@@ -83,8 +85,40 @@ function sidebarFlow(session: SessionView, flows: ReadonlyMap<string, string>): 
 export function showWorkflowCard(sessionId: string): void {
   // Whichever of the session's cards was closed (`workflowCardKey`: one per request).
   const closed = JSON.stringify(['pr-workflow', sessionId, 'closed']).slice(0, -1);
-  for (const key of appStore.get().putAway) if (key.startsWith(closed)) bringBackCard(key);
+  for (const key of appStore.get().putAway) if (key.startsWith(closed)) {
+    bringBackCard(key);
+    saveCardSetting(key, '');
+  }
 }
+
+/** What Cancel workflow says it ends, as its tooltip: before Start, and while the workflow runs. */
+const CANCEL_PLAN = 'Ends this workflow before it starts. Nothing is opened or reviewed; Undo brings the card back.';
+const CANCEL_RUNNING = 'Stops the remaining steps, including its review and Autopilot. Completed work stays intact.';
+
+/**
+ * A finished workflow's card, put away: at once here, and for the whole account in its seen record
+ * (`workflowClosedKey`), so no window, computer or phone of it raises the card again (it stays the session's last
+ * workflow until its request merges). Cancelled and skipped ones are gone at their owner (`visibleWorkflows` on the
+ * server) and need nothing here. A refused mark brings the card back.
+ */
+function putAwayFinished(key: string, sessionId: string, ref: string): void {
+  putAwayCard(key);
+  void act(async () => {
+    try {
+      await call('/api/seen', { method: 'POST', body: JSON.stringify({ workflowClosed: { sessionId, ref, closed: true } }) });
+    } catch (error) {
+      bringBackCard(key);
+      throw error;
+    }
+  });
+}
+
+/**
+ * Whether a workflow's card was put away: here, by the account's seen record, or (put away before the mark was the
+ * account's) in this window's storage.
+ */
+export const workflowCardClosed = (putAway: ReadonlySet<string>, key: string, seen: Seen | null, ref: string): boolean =>
+  putAway.has(key) || seen?.[workflowClosedKey(ref)] === 1 || readCardSetting(key, '') === '1';
 
 type WorkflowShell = Omit<ComponentProps<typeof InteractionCard>, 'title'> & {
   minimizeKey: string; initiallyMinimized?: boolean;
@@ -282,7 +316,9 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
       else setBusy(false);
     }
   };
-  return <WorkflowCard {...shell} footer={<PlanActions progress={progress} busy={busy} loading={loading} submit={submit} />}>
+  // Before Start, Cancel workflow skips it (with Undo on the toast), as Skip PR workflow did: nothing was started to stop.
+  return <WorkflowCard {...shell} busy={busy} onExit={() => void submit(true)} cancel={{ label: 'Cancel workflow', effect: CANCEL_PLAN }}
+    footer={<PlanActions progress={progress} busy={busy} loading={loading} submit={submit} />}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
         asked={asked} remember={remember} setRemember={setRemember} />
@@ -290,13 +326,12 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
   </WorkflowCard>;
 }
 
-function PlanActions({ progress, busy, loading, submit }: {
+function PlanActions({ busy, loading, submit }: {
   progress: PRWorkflowProgress; busy?: boolean; loading?: boolean; submit?: (skip: boolean) => void;
 }) {
   return (
     <fieldset disabled={busy} className="pr-wf-footer-row">
       <span className="pr-wf-actions interaction-card-actions">
-        <button type="button" className="secondary-button" onClick={() => submit?.(true)}>{progress.existing ? 'Skip PR workflow' : 'Cancel request'}</button>
         <button type="button" className="primary-button" disabled={loading} onClick={() => submit?.(false)}>Start workflow</button>
       </span>
     </fieldset>
@@ -386,13 +421,13 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     const present = new Set(workspace.sessions.map(session => session.id));
     const home = (id: string) => requestCardHome(id, workspace.links, workspace.workstreams, x => present.has(x)) === sessionId;
     const listed = (session: SessionView): DockWorkflow[] => sessionWorkflows(session)
-      .filter(flow => workflowCardShown(flow, putAway.has(workflowCardKey(session.id, flow))))
+      .filter(flow => workflowCardShown(flow, workflowCardClosed(putAway, workflowCardKey(session.id, flow), viewed, workflowRef(session.id, flow))))
       .map(flow => ({ ref: workflowRef(session.id, flow), sessionId: session.id, sessionTitle: session.title, progress: flow }));
     const family = new Set(subtreeIds(sessionId, workspace.links));
     const here = workspace.sessions.filter(session => family.has(session.id) || home(session.id));
     // The session's own first, then those of the sessions under it (Matt, 2026-12-07).
     return [...here.filter(session => session.id === sessionId), ...here.filter(session => session.id !== sessionId)].flatMap(listed);
-  }, [workspace, putAway, sessionId]);
+  }, [workspace, putAway, viewed, sessionId]);
   // Surface a waiting request temporarily. Only a user pick changes the saved workflow.
   const attention = dockAttention(entries);
   const attentionKey = `pr-workflows.picked-at.${sessionId}`;
@@ -440,7 +475,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const key = workflowCardKey(session.id, progress);
   const finished = workflowFinished(progress);
   const request = requestOf(pullRequests.get(session.id), progress.number);
-  const close = () => finished ? putAwayCard(key) : void cancelWorkflow(session.id, progress.id);
+  const close = () => finished ? putAwayFinished(key, session.id, selected.ref) : void cancelWorkflow(session.id, progress.id);
   const backToDetail = () => {
     setChoosing(false);
     requestAnimationFrame(() => chooser.current?.focus());
@@ -513,7 +548,8 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     source: elsewhere ? { title: session.title, open: e => openSession(session.id, wantsNewTab(e)) } : undefined,
     title: several ? 'Pull request workflows' : 'Pull request workflow',
     minimizeKey: workflowMinimizedKey(sessionId), minimized, onMinimize: setMinimized,
-    exitLabel: finished ? 'Dismiss finished workflow' : `Cancel the workflow of ${request?.title ?? progress.title ?? session.title}`, onExit: close,
+    // One Cancel, bottom left, the red × the same (design/card-cancel/); a finished one has nothing left to end.
+    ...(finished ? { exitLabel: 'Dismiss finished workflow' } : { cancel: { label: 'Cancel workflow', effect: CANCEL_RUNNING } }), onExit: close,
     resize: { label: 'Open selected workflow in sidebar', icon: PanelRight, onClick: () => setWorkflowSidebar(true, { id: session.id, front: sessionId, workflowId: progress.id }) },
     cardRef, compact: true, className: 'pr-wfd-card', headerAction: counts,
     label: <><span className="pr-wfd-label-full">{several ? 'Pull request workflows' : 'Pull request workflow'}</span><span className="pr-wfd-label-short">{several ? 'PR workflows' : 'PR workflow'}</span></>, heading: heading(selected),

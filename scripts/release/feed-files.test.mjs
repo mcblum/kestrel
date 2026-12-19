@@ -91,3 +91,17 @@ test('version.mjs gives the shell scripts the same rule', () => {
   assert.equal(cli('newer', '0.0.32-beta.9', '0.0.32').status, 1);
   assert.equal(cli('channel', '1.2').status, 2);
 });
+
+test('publication carries the build revision only for the same release artifact bytes', () => {
+  const source = 'a'.repeat(40);
+  const dir = writeFeeds('1.2.3', ['--source', source]);
+  const path = join(dir, 'published.yml');
+  const publish = () => {
+    const result = spawnSync(process.execPath, [join(here, 'write-feed.mjs'), '--dir', dir, '--version', '1.2.3', '--out', path]);
+    assert.equal(result.status, 0);
+    return readFileSync(path, 'utf8');
+  };
+  assert.match(publish(), new RegExp('^kestrelSource: ' + source + '$', 'm'));
+  writeFileSync(join(dir, feedFiles('mac', 'arm64', '1.2.3').files[0]), 'another build');
+  assert.doesNotMatch(publish(), /kestrelSource/);
+});

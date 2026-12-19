@@ -20,13 +20,13 @@
 // URL + ".blockmap": electron-updater derives it (and the previous version's, by replacing the
 // version string in that URL) for differential downloads, and falls back to a full download.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { feedFiles } from './feed-files.mjs';
 
-const { values } = parseArgs({ options: { dir: { type: 'string' }, version: { type: 'string' }, platform: { type: 'string', default: 'mac' }, arch: { type: 'string' }, base: { type: 'string' }, out: { type: 'string' } } });
+const { values } = parseArgs({ options: { dir: { type: 'string' }, version: { type: 'string' }, platform: { type: 'string', default: 'mac' }, arch: { type: 'string' }, base: { type: 'string' }, out: { type: 'string' }, source: { type: 'string' } } });
 const { dir, version, platform } = values;
 if (!dir || !version || !['mac', 'win', 'linux'].includes(platform)) {
   console.error('usage: write-feed.mjs --dir <release dir> --version <x.y.z> [--platform mac|win|linux] [--arch x64|arm64] [--base <absolute url ending in />] [--out <file>]');
@@ -61,8 +61,23 @@ async function entry(name) {
 }
 
 const files = await Promise.all(names.files.map(entry));
+// A later publish (including a retry from another checkout) can carry provenance
+// only from the build feed for these exact artifact bytes.
+let source = values.source;
+if (values.out && !source) {
+  const built = join(dir, names.feed);
+  if (existsSync(built)) {
+    const original = readFileSync(built, 'utf8');
+    if (original.split('\n').includes(`version: ${version}`) &&
+      files.every((file) => original.split('\n').includes(`    sha512: ${file.sha512}`))) {
+      source = /^kestrelSource: ([0-9a-f]{40})$/m.exec(original)?.[1];
+    }
+  }
+}
+if (source && !/^[0-9a-f]{40}$/.test(source)) throw Error('Invalid build revision');
 const yml = [
   `version: ${version}`,
+  ...(source ? [`kestrelSource: ${source}`] : []),
   'files:',
   ...files.flatMap((f) => [`  - url: ${f.url}`, `    sha512: ${f.sha512}`, `    size: ${f.size}`]),
   `path: ${files[0].url}`,

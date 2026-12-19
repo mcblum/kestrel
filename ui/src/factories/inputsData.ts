@@ -45,7 +45,7 @@ export interface HookMade {
 export interface HookChange {
   name?: string;
   on?: boolean;
-  pin?: { workflow: string; project: string | null } | null;
+  pin?: { workflow: string; project: string | null; options?: Record<string, unknown> } | null;
   signature?: string;
   dedupe?: string;
   signing?: string | null;
@@ -56,3 +56,8 @@ export const makeHook = (factory: string, opts: HookChange & { name: string }): 
 export const rotateHook = (factory: string, input: string): Promise<HookMade | undefined> => act(() => call<HookMade>(factoryPath(factory, `hooks/${encodeURIComponent(input)}/rotate`), json('POST', {})));
 export const setHookOptions = (factory: string, input: string, change: HookChange): Promise<unknown> => act(() => call(factoryPath(factory, `hooks/${encodeURIComponent(input)}`), json('PUT', change)));
 export const removeInput = (factory: string, input: string): Promise<unknown> => act(() => call(factoryPath(factory, `inputs/${encodeURIComponent(input)}`), { method: 'DELETE' }));
+
+/** Turns one input on or off, and changes nothing else about it, as it is on the server now. */
+export function setInputOn(factory: string, input: Pick<FactoryInputSummary, 'id'>, on: boolean): Promise<unknown> {
+  return act(() => call(factoryPath(factory, `inputs/${encodeURIComponent(input.id)}`), json('PATCH', { on })));
+}

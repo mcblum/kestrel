@@ -52,7 +52,7 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
       <PageCards>{isDelegationRequest(card) ? (
         <DelegationRequest key={card.id} card={card} disabled={!!submission} onAnswer={(answer) => void pick(answer)} />
       ) : (
-        <InteractionCard key={card.id} title={card.title} icon={<ShieldCheck />} exitLabel="Cancel approval" acknowledge={card.options.length === 0} busy={!!submission} onExit={() => void pick({ cancelled: true })}
+        <InteractionCard key={card.id} title={card.title} icon={<ShieldCheck />} cancel={{ label: 'Cancel approval', effect: 'Declines the approval; nothing is run.' }} acknowledge={card.options.length === 0} busy={!!submission} onExit={() => void pick({ cancelled: true })}
           footer={<CardOptions buttons card={card} onPick={(optionId, confirm) => void pick({ optionId, ...confirm })} pendingId={submission?.optionId ?? null} disabled={!!submission} />}>
           <CommandDetail text={card.detail} />
         </InteractionCard>

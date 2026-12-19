@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
 import { parseWorkflow, STORED, workflowText } from '@kestrel/server/workflow';
-import { decisionLabel, listingControl, runDecisionOwner, runStatus } from '../src/factories/floorModel.ts';
+import { askedByRun, decisionLabel, isSessionOrigin, listingControl, runDecisionOwner, runStatus } from '../src/factories/floorModel.ts';
 import { newRun, type Run } from '@kestrel/server/workflow-run';
 import { PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
 import { workflowCardKey, type PRWorkflowProgress } from '@kestrel/server/pr-workflow';
@@ -250,4 +250,10 @@ test('a twenty-stage workflow survives visual and raw round trips, with route in
   assert.match(invalid.problem, /there is no stage "inserted"/);
   removed.stages.s1!.to[0] = { ...removed.stages.s1!.to[0]!, stage: 's2' };
   assert.ok(parseWorkflow(workflowText(removed), STORED).ok);
+});
+
+test('a run asked for by an ordinary session links no run, and a run origin still links its run', () => {
+  assert.equal(isSessionOrigin('session:abc'), true);
+  assert.equal(askedByRun({ input: { kind: 'factory', text: '', session: null, data: { fromRun: 'session:abc' } } } as never), null);
+  assert.equal(askedByRun({ input: { kind: 'factory', text: '', session: null, data: { fromRun: 'run-1' } } } as never), 'run-1');
 });

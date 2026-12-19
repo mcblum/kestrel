@@ -7,7 +7,7 @@
 // a run paused at it says Resume. Red pauses the run at a gate, or cancels a start; yellow folds it to one row; green
 // widens it. Every state's look is in design/workflow-inputs/screens.
 import { memo, useMemo, type ReactNode } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Workflow } from 'lucide-react';
 import { asGatePayload, firstMissing, gateButtons, missingWords, nextStageOf, stageNameOf, START_OPTIONS, type GatePayload } from '@kestrel/server/workflow-gates';
 import { checkAnswers, unanswered, valueProblem, type AnswerValue, type Field } from '@kestrel/server/workflow-fields';
 import { picksOwnWay } from '@kestrel/server/workflow';
@@ -19,11 +19,12 @@ import { suggestionActions } from '../suggestionsApi.ts';
 import { useRunTitle } from '../factories/runTitles.ts';
 import { useRemembered } from '../factories/remembered.ts';
 import { InteractionCard } from './InteractionCard.tsx';
-import { CardHost } from './InlineCard.tsx';
+import { SummaryCard } from './InlineCard.tsx';
 import { answersOf, askDraftId, firstDraft, type Draft } from './gateDraft.ts';
 import { clearAskDraft, useAskDraft } from './askDrafts.ts';
 import { answerShown } from '../factories/floorModel.ts';
 import '../styles/workflow-ask.css';
+import { NOT_STARTED, PAUSE_RUN } from '../cardCancels.ts';
 
 /** From this many fields a form says how many it has above them (the long form). */
 const COUNT_FROM = 8;
@@ -135,7 +136,7 @@ export function AskCard({ gate, run, docked, busy = false, onAnswer, onExit }: C
     headerAction={<Signal text={busy ? 'Sending…' : 'Waiting on you'} waiting={!busy} />} context={context} busy={busy}
     minimized={minimized} onMinimize={minimize}
     minimizedStatus={{ marker: <span className="wa-dot" />, title: gate.stageName, preview: [run ? titleOf(run) : gate.workflow, draft.kept ? 'Draft saved' : null].filter(Boolean).join(' · ') }}
-    exitLabel={gate.options ? 'Cancel before start' : 'Pause this run'} onExit={onExit}
+    cancel={gate.options ? NOT_STARTED : PAUSE_RUN} onExit={onExit}
     resize={{ label: wide === '1' ? 'Reduce card' : 'Enlarge card', onClick: () => setWide(wide === '1' ? '0' : '1') }} expanded={wide === '1'}
     footer={<div className="wa-foot">
       {lead && <span className="wa-foot-next"><ArrowRight aria-hidden /> {lead}</span>}
@@ -238,11 +239,21 @@ export const GateSuggestionReceipt = memo(function GateSuggestionReceipt({ sugge
     ? run.history.find((h) => h.stage === gate.stage && h.outcome === 'answered' && h.at >= suggestion.createdAt)
     : undefined;
   if (!run || !step) return <>{fallback}</>;
-  return <CardHost.Provider value={WINDOW_HOST}>
-    <div className="wa-receipt">
-      <GateReceipt run={run} step={step} docked history={{ shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') }} />
-      {shown === '1' && historyOf(run)}
-    </div>
-  </CardHost.Provider>;
+  return <div className="wa-receipt">
+    <GateSummary run={run} step={step} history={{ shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') }} />
+    {shown === '1' && historyOf(run)}
+  </div>;
 });
-const WINDOW_HOST = { inline: false };
+
+/**
+ * An answered gate in the conversation, as a summary (design/card-style-guide/inline.md): the workflow and stage,
+ * Recorded, what was chosen, by whom, when and where the run went, the answers as a change list, and the run's
+ * history on request.
+ */
+export function GateSummary({ run, step, history }: { run: Run; step: RunStep; history: HistoryToggle }) {
+  const receipt = receiptOf(run, step);
+  const stageName = run.def.stages[step.stage]?.name ?? step.stage;
+  return <SummaryCard className="gate-summary" icon={<Workflow aria-hidden />} type={`${run.def.name} · ${stageName}`} status={{ text: 'Recorded' }}
+    subject={receipt.title} meta={`${byLine(step.at)}${receipt.next ? ` · Next step is ${receipt.next}` : ''}`} rows={receipt.rows}
+    action={<button type="button" className="secondary-button" aria-expanded={history.shown} onClick={history.toggle}>{history.shown ? 'Hide run history' : 'View run history'}</button>} />;
+}

@@ -87,6 +87,30 @@ export interface WorktreeRow {
   /** Removing it loses nothing (`removableInBulk`): suggested, no uncommitted file, nothing unpushed. */
   safe: boolean;
   lastActivityAt: number;
+  /** Where the session that made it stands (`worktreeSessionStatus`). */
+  session: WorktreeSessionStatus;
+}
+
+/** Where the session that made a worktree stands, as Settings → Storage shows and filters it. */
+export type WorktreeSessionStatus = 'working' | 'waiting' | 'idle' | 'complete' | 'archived';
+
+export const WORKTREE_SESSION_STATUSES: readonly WorktreeSessionStatus[] = ['working', 'waiting', 'idle', 'complete', 'archived'];
+
+export const SESSION_STATUS_TEXT: Readonly<Record<WorktreeSessionStatus, string>> = {
+  working: 'Working',
+  waiting: 'Waiting on you',
+  idle: 'Idle',
+  complete: 'Complete',
+  archived: 'Archived',
+};
+
+/** Archived wins, then marked complete; otherwise what it is doing now. */
+export function worktreeSessionStatus(facts: Pick<WorktreeFacts, 'state' | 'complete' | 'archived'>): WorktreeSessionStatus {
+  if (facts.archived) return 'archived';
+  if (facts.complete) return 'complete';
+  if (facts.state === 'running') return 'working';
+  if (facts.state === 'attention') return 'waiting';
+  return 'idle';
 }
 
 export function reasonText(reason: StaleReason, now: number, lastActivityAt: number): string {
@@ -159,11 +183,28 @@ export function keptChoiceReason(row: Pick<WorktreeRow, 'reason' | 'uncommitted'
 
 /** A worktree's state in Settings → Storage's table (worker-nodes.md 18.3): what its row says, in a word or two. */
 export function worktreeStateText(row: Pick<WorktreeRow, 'reason' | 'uncommitted' | 'unpushed' | 'safe'>): string {
-  if (row.safe) return 'Safe to remove';
-  if (!(row.uncommitted >= 0)) return 'Not known';
-  if (row.uncommitted > 0) return 'Uncommitted files';
-  if (row.unpushed !== 0) return 'Unpushed commits';
-  return 'In use';
+  return WORKTREE_STATE_TEXT[worktreeStateOf(row)];
+}
+
+/** A worktree's state as a key, which the table's filter chooses by. */
+export type WorktreeState = 'safe' | 'in-use' | 'uncommitted' | 'unpushed' | 'unknown';
+
+export const WORKTREE_STATES: readonly WorktreeState[] = ['safe', 'in-use', 'uncommitted', 'unpushed', 'unknown'];
+
+export const WORKTREE_STATE_TEXT: Readonly<Record<WorktreeState, string>> = {
+  safe: 'Safe to remove',
+  'in-use': 'In use',
+  uncommitted: 'Uncommitted files',
+  unpushed: 'Unpushed commits',
+  unknown: 'Not known',
+};
+
+export function worktreeStateOf(row: Pick<WorktreeRow, 'uncommitted' | 'unpushed' | 'safe'>): WorktreeState {
+  if (row.safe) return 'safe';
+  if (!(row.uncommitted >= 0)) return 'unknown';
+  if (row.uncommitted > 0) return 'uncommitted';
+  if (row.unpushed !== 0) return 'unpushed';
+  return 'in-use';
 }
 
 /**

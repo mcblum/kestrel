@@ -47,6 +47,11 @@ export interface AccountSetting {
   /** Properties that are a computer's own: kept in its settings table, never fields. */
   local?: readonly string[];
   projects?: ProjectProp;
+  /**
+   * Each property's value is an object naming a project by scope under this name (the session presets' `project`): it
+   * leaves this computer only when that scope does. Null there names no project (an Unscoped preset), which travels.
+   */
+  scopeProp?: string;
 }
 
 /** A project's scope from its local id, or null for one that is gone; and the local ids a scope names here. */
@@ -185,6 +190,10 @@ function travels(entries: readonly AccountSetting[], field: string, value: Field
   const cut = field.indexOf(AT);
   if (cut > 0) return scopeTravels(field.slice(cut + AT.length), keptOff);
   if (entry.projects?.kind === 'one' && field === settingField(entry, entry.projects.prop) && typeof value === 'string' && !scopeTravels(value, keptOff)) return false;
+  if (entry.scopeProp && value !== null) {
+    const scope = obj(value)?.[entry.scopeProp];
+    if (scope !== null && (typeof scope !== 'string' || !scopeTravels(scope, keptOff))) return false;
+  }
   return value === null || keyShapeIn(JSON.stringify(value)) === null;
 }
 

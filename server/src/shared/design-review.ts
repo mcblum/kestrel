@@ -15,10 +15,10 @@ import { keyShapeIn } from './setup-record.ts';
 export const DESIGN_KIND = 'design';
 
 /** The answers a design card can have; `later` is its x (not a button). */
-export const DESIGN_ANSWER = { approve: 'approve', sendBack: 'return', talk: 'talk', later: 'later', screen: 'screen' } as const;
+export const DESIGN_ANSWER = { approve: 'approve', sendBack: 'return', talk: 'talk', later: 'later', screen: 'screen', cancel: 'cancel' } as const;
 export type DesignAnswerId = (typeof DESIGN_ANSWER)[keyof typeof DESIGN_ANSWER];
 
-export const DESIGN_LABEL = { approve: 'Looks right', sendBack: 'Send back with a note', talk: 'Talk to the designer' } as const;
+export const DESIGN_LABEL = { approve: 'Looks right', sendBack: 'Send back with a note', talk: 'Talk to the designer', cancel: 'Cancel design review' } as const;
 
 /** The line an open design card is left with when a newer pass of the same design replaces it. */
 export const RENEWED_LINE = 'Renewed: a newer pass of this design is below';
@@ -184,6 +184,14 @@ export function showingText(r: Pick<DesignResult, 'shots' | 'live' | 'noScreen' 
 export type DesignShows = 'screenshots' | 'live' | 'nothing';
 
 export const designShows = (r: Pick<DesignResult, 'shots' | 'live'>): DesignShows => (r.shots.length > 0 ? 'screenshots' : r.live ? 'live' : 'nothing');
+
+/**
+ * Whether a Design part's turn ends a pass that gets a card. Until its design is signed off, every turn does. After
+ * "Looks right", only something handed over anew (a screenshot, or a drawing in its conversation) is a pass: a turn that
+ * only talks, commits or pushes raises no card, so the approved drawings never come back as a new pass to approve
+ * again. A browser preview still open from before is nothing handed over anew.
+ */
+export const isNewPass = (r: Pick<DesignResult, 'shots' | 'live'>, signedOff: boolean): boolean => !signedOff || r.shots.length > 0 || r.live?.kind === 'widget';
 
 /**
  * The answers depend on what the card can show. Once the redraw allowance is used, the card offers chat

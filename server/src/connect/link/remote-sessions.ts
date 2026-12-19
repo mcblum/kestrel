@@ -13,7 +13,7 @@ import type { Sourced } from '../../shared/sourced.ts';
 import type { ConnectOp } from '../../shared/connect-ops.ts';
 import type { PageAsk } from '../../shared/transcript-page.ts';
 import { asRemotePage, asRemotePatch, type RemotePage } from '../../shared/machines.ts';
-import { CALL_TIMEOUT_MS, CallFailed, CallTimedOut, DeskCaller, type CallerDeps } from './caller.ts';
+import { CALL_TIMEOUT_MS, CallFailed, CallNotSent, CallTimedOut, DeskCaller, type CallerDeps } from './caller.ts';
 
 /** What another computer said to `session.read`: a page, its refusal, or that it could not be reached. */
 export type RemoteRead = { ok: true; page: RemotePage } | { ok: false; reached: boolean; reason: string };
@@ -22,7 +22,7 @@ export type RemoteRead = { ok: true; page: RemotePage } | { ok: false; reached: 
  * What another computer said to a request: its answer, its refusal (`reached`), or that it could not be reached.
  * `late`: the request went to it and no answer came in time, so it may still have been carried out there.
  */
-export type RemoteAnswer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string; late?: true };
+export type RemoteAnswer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string; late?: true; notSent?: true };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -65,6 +65,8 @@ export class RemoteSessions {
       return answer.ok ? answer : { ok: false, reached: true, reason: answer.reason };
     } catch (error) {
       if (error instanceof CallTimedOut) return { ok: false, reached: false, reason: error.message, late: true };
+      // Never left this computer: known not done there.
+      if (error instanceof CallNotSent) return { ok: false, reached: false, reason: error.message, notSent: true };
       if (error instanceof CallFailed) return { ok: false, reached: false, reason: error.message };
       throw error;
     }

@@ -29,6 +29,7 @@ import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
 import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
+import { ArtifactsLibrary } from '../artifacts/ArtifactsLibrary.tsx';
 import { projectTabOf } from '@kestrel/server/routes';
 import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
 import { notHere } from '../awayProjects.ts';
@@ -36,7 +37,7 @@ import '../styles/away-projects.css';
 
 const sessionCount = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
-export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'updates' } | { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
+export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'updates' } | { kind: 'artifacts' } | { kind: 'artifact' } | { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
   const [filters, setFilters] = useState<Filters>(() => view.kind === 'all' && view.filter ? { ...NO_FILTERS, status: view.filter } : NO_FILTERS);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const inScope = useMemo(() => workspace.sessions.filter((s) => inView(s, view)), [workspace.sessions, view]);
@@ -94,6 +95,9 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   // On the Agents tab's landing page the header's action makes an agent, through the same chooser as the empty tile.
   const agentsLanding = !!project && !elsewhere && view.kind === 'project' && tab === 'agents' && !view.agent;
   const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
+  // A project's Artifacts tab: the library with this project fixed, Add file at the head in place of New session.
+  const artifactsTab = !!project && !elsewhere && tab === 'artifacts';
+  const addFile = (newTab: boolean) => project && openView({ kind: 'artifacts', add: true, owner: { kind: 'project', id: project.id } }, newTab);
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
       <PageHeader
@@ -102,8 +106,8 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
           <button className={`local-tab${view.kind === 'unscoped' ? ' selected' : ''}`} {...localOpener({ kind: 'unscoped' })}>Sessions</button>
         </>}
         title={title}
-        onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : newSession}
-        newLabel={agentsLanding ? 'New agent' : undefined}
+        onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : artifactsTab ? addFile : newSession}
+        newLabel={agentsLanding ? 'New agent' : artifactsTab ? 'Add file' : undefined}
         newId={agentsLanding ? NEW_AGENT_ID : undefined}
         line={line}
         menu={menu}
@@ -126,6 +130,11 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
               <ProjectFilesTab project={project} />
             </ProjectPanel>
           )}
+          {tab === 'artifacts' && (
+            <ProjectPanel projectId={project.id} tab="artifacts" shown>
+              <ArtifactsLibrary list="all" owner={{ kind: 'project', id: project.id }} />
+            </ProjectPanel>
+          )}
           {tab === 'agents' && view.kind === 'project' && <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>}
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
@@ -136,8 +145,8 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
       ) : elsewhere ? (
         // Held on another computer: its instructions and files as published there, read only (issue 92).
         <>
-          <ProjectTabs projectId={elsewhere.id} tab={tab === 'settings' ? 'sessions' : tab} tabs={AWAY_TABS} />
-          <ProjectPanel projectId={elsewhere.id} tab="sessions" shown={tab === 'sessions' || tab === 'settings'}>
+          <ProjectTabs projectId={elsewhere.id} tab={tab === 'settings' || tab === 'artifacts' || tab === 'agents' ? 'sessions' : tab} tabs={AWAY_TABS} />
+          <ProjectPanel projectId={elsewhere.id} tab="sessions" shown={tab === 'sessions' || tab === 'settings' || tab === 'artifacts' || tab === 'agents'}>
             <ProjectElsewhereAdd project={elsewhere} />
             {sessions}
           </ProjectPanel>

@@ -1,5 +1,6 @@
 import { InteractionCard } from './InteractionCard.tsx';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useDockedCardRoom } from '../dockedCardRoom.ts';
 import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon, Pencil, Plus } from 'lucide-react';
 import { previewWithTheme, variantShown } from '@kestrel/server/design-review';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
@@ -40,6 +41,8 @@ interface Props {
   finalPass?: boolean;
   /** The x at the top right of an open card: puts it away unanswered and does nothing else (Matt, 2026-12-06). */
   onClose?: () => void;
+  /** Cancel design review: calls the review off, so the card is withdrawn and holds nothing back. */
+  onCancel?: () => void;
   /** Names this card, so the screen and appearance picked on it are kept across navigation and reloads. */
   stateKey?: string;
   /** The appearance shown until one is picked on the card (Settings → Workflow → Design review). */
@@ -69,6 +72,7 @@ function useKept(key: string | undefined, initial: string) {
 }
 
 export function DesignReviewCard(p: Props) {
+  const docked = useRef<HTMLDivElement>(null);
   // The screen picked, by its name, so a renewed card that adds or drops drawings keeps the same one on show (a number is a
   // choice kept before, by place).
   const [kept, keepScreen] = useKept(p.stateKey && `${p.stateKey}.screen`, '');
@@ -108,7 +112,10 @@ export function DesignReviewCard(p: Props) {
   const [keptVersion, keepVersion] = useKept(p.stateKey && `${p.stateKey}.version`, '');
   const [approvedOpen, openApproved] = useKept(p.stateKey && `${p.stateKey}.approvedOpen`, '');
   const roundsOn = !!p.drawings?.length && !p.finalPass && !p.paused;
+  // Drawn screen by screen, the card is RoundsCard's, which keeps its own room.
+  useDockedCardRoom(docked, roundsOn);
   const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
+  const cancel = !p.answer && p.onCancel ? p.onCancel : undefined;
   const outcome = p.answer && <Outcome answer={p.answer} approvalLabel={approvalLabel} />;
   const decisions: ReviewDecisions = {
     approvalLabel,
@@ -124,6 +131,7 @@ export function DesignReviewCard(p: Props) {
     approve: () => p.onAnswer({ kind: 'approved' }),
     talk,
     sendBack: (list: readonly DesignComment[]) => p.onAnswer({ kind: 'returned', note: composeReturnNote(list), comments: list }),
+    ...(cancel ? { cancel } : {}),
   };
   const setComments = (list: readonly DesignComment[]) => keepComments(JSON.stringify(list));
   const setEditor = (e: CommentEditor | null) => keepEditor(e ? JSON.stringify(e) : '');
@@ -131,15 +139,17 @@ export function DesignReviewCard(p: Props) {
   const commenting = !p.answer && !p.finalPass && !p.paused;
   const busy = !!p.submissionStatus;
   const m: RoundsModel | null = roundsOn ? roundsModel({
-    p, screen, chosen, comments, editor, setComments, setEditor, openEditor, busy, approvalLabel, talk, outcome,
+    p, screen, chosen, comments, editor, setComments, setEditor, openEditor, busy, approvalLabel, talk, cancel, outcome,
     keptVersion, keepVersion, approvedOpen: approvedOpen === '1', openApproved: (open) => openApproved(open ? '1' : ''),
     selectName: (name) => { keepScreen(name); keepVersion(''); },
   }) : null;
   if (m && screen) return <RoundsCard p={p} m={m} index={index} select={(i) => { keepScreen(p.screens[i]?.name ?? ''); keepVersion(''); }} chosen={chosen} choose={choose}
     large={large} enlarge={enlarge} ratio={ratio} decisions={decisions} />;
-  return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={busy} foldKey="design-review"
+  // Docked, Cancel design review is the shell's one Cancel at the footer's bottom left, and the red × the same.
+  const { cancel: _inShell, ...dockedDecisions } = decisions;
+  return <InteractionCard cardRef={docked} compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
-    acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
+    acknowledge={!!p.answer} {...cancelShell(cancel, p.answer ? undefined : p.onClose)}
       footer={<div className="dr-footer">
         {outcome ? outcome : <>
           {p.paused && <p>{pausedText(p.passes)}</p>}
@@ -147,7 +157,7 @@ export function DesignReviewCard(p: Props) {
           {editor && commenting
             ? <CommentForm screens={p.screens} comments={comments} setComments={setComments} editor={editor} setEditor={setEditor} openEditor={openEditor}
                 scopeId="dr-docked-comment-scope" autoFocus={!large} disabled={busy} />
-            : <DecisionButtons decisions={decisions} comments={commenting ? comments : []} className="dr-actions interaction-card-actions" />}
+            : <DecisionButtons decisions={dockedDecisions} comments={commenting ? comments : []} className="dr-actions interaction-card-actions" />}
         </>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
       </div>}>
     <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div>
@@ -201,6 +211,17 @@ function Outcome({ answer, approvalLabel }: { answer: DesignAnswer; approvalLabe
   </div>;
 }
 
+/**
+ * The docked card's red × and its one Cancel (design/card-cancel/): while the review can be called off, both cancel it
+ * at its owner (`DESIGN_ANSWER.cancel`: withdrawn, holds no Build, the starter told, a workflow stage paused), so the
+ * card is not raised again for this work. Where it cannot be (answered, or the preview page) the × only closes it.
+ */
+function cancelShell(cancel: (() => void) | undefined, close: (() => void) | undefined) {
+  return cancel
+    ? { cancel: { label: 'Cancel design review', effect: 'Withdraws the review and tells the requesting session. A workflow waiting for design approval pauses. Nothing is approved.' }, onExit: cancel }
+    : { exitLabel: 'Close design review', onExit: close };
+}
+
 interface RoundsInput {
   p: Props;
   screen: ReviewScreen | undefined;
@@ -213,6 +234,7 @@ interface RoundsInput {
   busy: boolean;
   approvalLabel: string;
   talk: () => void;
+  cancel: (() => void) | undefined;
   outcome: ReactNode;
   keptVersion: string;
   keepVersion: (v: string) => void;
@@ -260,6 +282,7 @@ function roundsModel(r: RoundsInput): RoundsModel {
     looksRight: () => p.onAnswer({ kind: 'approved' }),
     talk: r.talk,
     talkLabel: 'Talk to the designer',
+    ...(r.cancel ? { cancel: r.cancel } : {}),
     approvalLabel: r.approvalLabel,
     canApprove: p.canApprove !== false,
     screens: p.screens,
@@ -270,6 +293,8 @@ function roundsModel(r: RoundsInput): RoundsModel {
 /** The docked card reviewed screen by screen: progress beside the credit, the version on show, its history, the decisions. */
 function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio, decisions }: { p: Props; m: RoundsModel; index: number; select: (i: number) => void; chosen: string; choose: (label: string) => void;
   large: boolean; enlarge: (open: boolean) => void; ratio: number | null; decisions: ReviewDecisions }) {
+  const docked = useRef<HTMLDivElement>(null);
+  useDockedCardRoom(docked);
   const screen = p.screens[index]!;
   const first = p.first ?? 'light';
   const versionVariants = p.drawings?.find((d) => d.key === m.current?.key)?.versions.find((v) => v.pass === m.version?.pass)?.variants ?? screen.variants;
@@ -279,12 +304,13 @@ function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio
   </div>;
   const busy = !!p.submissionStatus;
   const approvalLabel = decisions.approvalLabel;
-  return <InteractionCard compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review dr-rounds" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} exitLabel="Close design review" busy={busy} foldKey="design-review"
+  const { cancel, ...dockedRounds } = m;
+  return <InteractionCard cardRef={docked} compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review dr-rounds" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
-    acknowledge={!!p.answer} onExit={p.answer ? undefined : p.onClose}
+    acknowledge={!!p.answer} {...cancelShell(p.answer ? undefined : cancel, p.answer ? undefined : p.onClose)}
     footer={<div className="dr-footer">
       {!p.answer && p.notice && <p className="dr-too-long" role="alert">{p.notice}</p>}
-      <RoundsFooter m={m} actionsClass="dr-actions interaction-card-actions" scopeId="dr-docked-comment-scope" autoFocus={!large} />
+      <RoundsFooter m={dockedRounds} actionsClass="dr-actions interaction-card-actions" scopeId="dr-docked-comment-scope" autoFocus={!large} />
       {p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
     </div>}>
     <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`} · {progressText(m.drawings)}</span></div>

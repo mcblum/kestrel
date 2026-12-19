@@ -1,3 +1,4 @@
+import { WorkflowScripts } from './RunArtifacts.tsx';
 import { Fragment, memo, useCallback, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, CornerUpLeft, Pencil, Plus } from 'lucide-react';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
@@ -84,6 +85,8 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
         })}</div>}
         {'command' in stage.does && secretRowsOf(stage).length > 0 && <div className="wf-routes"><strong>Vault secrets</strong>
           {secretRowsOf(stage).map(([env, key], i) => <div className="wf-route" key={i}><code>{env}</code><span>from {key || 'no key chosen'}</span></div>)}</div>}
+        {'command' in stage.does && (stage.artifacts?.length ?? 0) > 0 && <div className="wf-routes"><strong>Artifacts</strong>
+          {stage.artifacts!.map((name) => <div className="wf-route" key={name}><code>{name}</code><span>in $KESTREL_ARTIFACTS_DIR</span></div>)}</div>}
       </>}
       {here.length > 0 && <div className="wf-tools">
         {here.map(run => <To key={run.id} className={`wf-run ${flowStatus(run)}`} view={{ kind: 'factories', workflow, run: run.id }}>{runTitle(run)} · v{run.workflow.version}</To>)}
@@ -199,6 +202,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
         <Fields fields={def.options ?? []} set={options => set({ ...def, options: options.length ? options : undefined })} />
       </div>}
     </div>
+    <WorkflowScripts workflowId={workflow.id} stagesWithArtifacts={Object.values(workflow.def.stages).some((s) => (s.artifacts?.length ?? 0) > 0)} />
     <div className="wf-section"><h2>Stages <em>{entries.length}</em></h2><div className="wf-tools">
       {work.open.length > 0 && <button type="button" className="secondary-button small" aria-expanded={!!showRuns} onClick={() => setShowRuns(showRuns ? '' : 'open')}>{openRunsLabel(work.counts)}</button>}
       <select aria-label="Jump to stage" value="" onChange={e => follow(e.target.value)}><option value="">Jump to stage…</option>{choices.map(([id, label], i) => <option key={id} value={id}>{i + 1}. {label}</option>)}</select>

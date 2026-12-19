@@ -68,6 +68,8 @@ export interface PullRequest {
   url: string;
   checksUrl?: string;
   headSha?: string;
+  /** Commit the host's checks cover, when known. A merged-results pipeline can have its own SHA. */
+  checksSha?: string;
   body?: string;
   author?: string;
   headBranch?: string;
@@ -75,7 +77,7 @@ export interface PullRequest {
   /** Absent means the host said nothing: the same as `unknown`. */
   readiness?: MergeReadiness;
   /**
-   * While `readiness` is conflicts: the head commit it was first seen conflicting at, kept by the PR
+   * The first head seen conflicting, retained across unknown readiness after a push by the PR
    * store (pull-requests/store.ts, `carryConflictsSince`) until it stops conflicting, so a push that
    * leaves it conflicted is the same conflict, not a new one. Not from the host.
    */
@@ -160,7 +162,7 @@ const PR_STATES: readonly string[] = ['draft', 'open', 'merged', 'closed'];
 const CHECKS: readonly string[] = ['passing', 'failing', 'running', 'none'];
 const REVIEWS: readonly string[] = ['approved', 'changes-requested', 'review-required', 'none'];
 const READINESS: readonly string[] = ['ready', 'conflicts', 'behind', 'blocked', 'unknown'];
-const TEXT_FIELDS = ['body', 'author', 'headBranch', 'baseBranch', 'checksUrl', 'headSha', 'conflictsSince'] as const;
+const TEXT_FIELDS = ['body', 'author', 'headBranch', 'baseBranch', 'checksUrl', 'headSha', 'checksSha', 'conflictsSince'] as const;
 
 const isFailedCheck = (v: unknown): v is FailedCheck => {
   const c = v as FailedCheck | null;

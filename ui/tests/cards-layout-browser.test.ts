@@ -43,6 +43,9 @@ async function expectedIn(view: string): Promise<{ name: string; card: boolean }
   const { dock, inline } = await import(new URL('../../design/card-style-guide/specimens.ts', import.meta.url).href) as { dock: { name: string }[]; inline: { name: string }[] };
   const listed = (view === 'Composer' ? dock : inline).map((item) => item.name);
   for (const name of [...REVIEW_SPECIMENS, 'Suggestion']) assert.ok(listed.includes(name), `the gallery's ${view} view lists “${name}”`);
+  if (view === 'Composer') {
+    for (const name of ['Child approval', 'Needs you', 'Concurrent requests']) assert.ok(listed.includes(name), `missing ${name}`);
+  }
   return listed.map((name) => ({ name, card: !NO_SHELL[view]!.includes(name) }));
 }
 
@@ -73,13 +76,25 @@ function cardProblems(expected: { name: string; card: boolean }[]): string[] {
     const spec = document.getElementById(name.toLowerCase().replaceAll(' ', '-'));
     if (!spec || !shown(spec)) { problems.push(`${name}: the gallery does not draw this specimen`); continue; }
     if (!/^Production component/.test(spec.querySelector('.example-origin')?.textContent ?? '')) problems.push(`${name}: is drawn as a design fixture, not the production component`);
+    const inputCounts: Record<string, number> = { 'Child approval': 1, 'Needs you': 1, 'Concurrent requests': 5 };
+    if (name in inputCounts) {
+      const requests = [...spec.querySelectorAll('.interaction-card:not(.needs-you-card)')].filter(shown);
+      if (requests.length !== inputCounts[name] || requests.some(request =>
+        !request.querySelector(':scope > .attention-trace') || !request.querySelector('.interaction-card-source') ||
+        !request.querySelector('[data-pending-card]'))) {
+        problems.push(`${name}: expected ${inputCounts[name]} separate pending cards with their own source and trace`);
+      }
+      if (spec.querySelectorAll('.needs-you-card').length !== (name === 'Needs you' ? 1 : 0)) {
+        problems.push(`${name}: only plain text requests belong in the summary`);
+      }
+    }
     if (card) {
       const box = [...spec.querySelectorAll('.interaction-card')].find(shown)?.getBoundingClientRect();
       if (!box) problems.push(`${name}: draws no card`);
       else if (box.width < 200 || box.height < 30) problems.push(`${name}: its card is ${Math.round(box.width)}px by ${Math.round(box.height)}px`);
     } else if (![...spec.children].some((child) => !child.matches('header, .example-origin, details.original, .rule') && shown(child))) problems.push(`${name}: draws nothing`);
   }
-  const cards = [...document.querySelectorAll('.interaction-card')].filter((card) => !card.parentElement?.closest('.interaction-card') && shown(card));
+  const cards = [...document.querySelectorAll('.interaction-card')].filter(shown);
   for (const card of cards) {
     const name = `${card.closest('.spec')?.querySelector('h2')?.textContent ?? '?'} card`;
     const bounds = card.getBoundingClientRect();
@@ -150,6 +165,27 @@ after(async () => {
   await vite?.close();
 });
 
+// Include folded and minimized content. Opening it must never reveal a second shell.
+async function checkNesting(tab: any) {
+  const nested = await tab.locator('.interaction-card .interaction-card').evaluateAll((cards: Element[]) =>
+    cards.map(card => card.closest('.spec')?.id ?? card.className));
+  assert.deepEqual(nested, [], 'cards must never contain other cards');
+}
+
+for (const view of ['Overview', 'Page sections', 'Sidebar', 'Exceptions']) {
+  test(`${view} has no nested cards`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await tab.goto(`${origin}/design/card-style-guide/?${new URLSearchParams({ view })}`);
+      await tab.locator('nav [aria-current]').filter({ hasText: view }).waitFor();
+      await tab.evaluate(() => document.fonts.ready);
+      await checkNesting(tab);
+    } finally {
+      await tab.close();
+    }
+  });
+}
+
 for (const view of VIEWS) {
   for (const theme of ['light', 'dark']) {
     for (const width of WIDTHS) {
@@ -161,6 +197,7 @@ for (const view of VIEWS) {
           await tab.goto(`${origin}/design/card-style-guide/?${new URLSearchParams({ view, theme })}`, { timeout: 90_000 });
           await tab.locator('.spec .interaction-card').first().waitFor({ timeout: 90_000 });
           await tab.evaluate(() => document.fonts.ready);
+          await checkNesting(tab);
           assert.deepEqual(await tab.evaluate(cardProblems, await expectedIn(view)), []);
           assert.deepEqual(errors.map((e) => e.message), []);
         } finally {
@@ -176,30 +213,45 @@ const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
 const middle = (b: Box) => b.y + b.height / 2;
 
-/** The review question's parts, each required to be there with a size: a missing or flattened one fails here. */
+/** The review question's parts, each required to be there with a size: a missing or flattened one fails here. Its choices are
+ *  a box in the body; the footer is one row, Cancel review at the left and Don't ask again and Start review at the right
+ *  (design/card-cancel/). */
 async function reviewParts(card: any, autopilot: boolean) {
-  const footer = card.locator('.suggestion-footer');
+  const footer = card.locator('.interaction-card-footer');
   const box = async (locator: any, what: string): Promise<Box> => {
     assert.equal(await locator.count(), 1, `${what} is drawn once`);
     const found = await locator.boundingBox();
     assert.ok(found && found.width >= 10 && found.height >= 10, `${what} has a size`);
     return found;
   };
+  const choices = card.locator('.suggestion-options-body');
   const labels = ['Ask me before fixing findings', ...(autopilot ? ['Then hand it to Autopilot', 'Merge it when it is green', 'Watch the main pipeline after merging'] : [])];
   const options: Box[] = [];
   for (const label of labels) {
-    options.push(await box(footer.getByText(label, { exact: true }), `“${label}”`));
-    await box(footer.getByRole('checkbox', { name: label, exact: true }), `the checkbox of “${label}”`);
+    options.push(await box(choices.getByText(label, { exact: true }), `“${label}”`));
+    await box(choices.getByRole('checkbox', { name: label, exact: true }), `the checkbox of “${label}”`);
   }
+  assert.equal(await footer.getByRole('button', { name: 'Not now', exact: true }).count(), 0, 'Not now is Cancel review now');
   return {
     footer: await box(footer, 'the footer'),
-    group: await box(footer.locator('.suggestion-button-group.has-choices'), 'the outlined group'),
+    choices: await box(choices, 'the box of choices'),
     start: await box(footer.getByRole('button', { name: 'Start review', exact: true }), 'Start review'),
     caret: await box(footer.locator('.suggestion-caret'), 'Start review’s menu'),
-    notNow: await box(footer.getByRole('button', { name: 'Not now', exact: true }), 'Not now'),
+    cancel: await box(footer.locator('.card-cancel'), 'Cancel review'),
     never: await box(footer.getByRole('button', { name: "Don't ask again", exact: true }), 'Don’t ask again'),
     options,
   };
+}
+
+/** What holds at every width: the choices above the footer, then one row with Cancel at the left and the affirmative last. */
+function oneRow(at: Awaited<ReturnType<typeof reviewParts>>) {
+  assert.ok(bottom(at.choices) <= at.footer.y + 1, 'the choices sit above the footer');
+  for (const option of at.options) assert.ok(option.x >= at.choices.x && right(option) <= right(at.choices) && option.y >= at.choices.y && bottom(option) <= bottom(at.choices), 'each option is inside the box');
+  for (let i = 1; i < at.options.length; i++) assert.ok(at.options[i]!.y >= bottom(at.options[i - 1]!) - 1, 'the options read down, one to a line');
+  assert.ok(at.cancel.x < at.never.x && right(at.never) <= at.caret.x && at.caret.x < at.start.x, 'Cancel review, Don’t ask again, then Start review: the affirmative action last');
+  assert.ok(Math.abs(bottom(at.cancel) - bottom(at.start)) < 4 && Math.abs(middle(at.never) - middle(at.start)) < 2, 'Cancel, Don’t ask again and Start review share one row');
+  assert.ok(at.cancel.x - at.footer.x < 24, 'Cancel review is at the footer’s left');
+  assert.ok(right(at.footer) - right(at.start) < 24, 'Start review ends at the footer’s right');
 }
 
 for (const view of VIEWS) {
@@ -214,7 +266,7 @@ for (const view of VIEWS) {
       return { tab, card };
     };
 
-    test(`${name} in ${view}, at the message box's width: every action on one row, the options beside Start review`, { skip, timeout: 120_000 }, async () => {
+    test(`${name} in ${view}, at the message box's width: the choices above one row of actions`, { skip, timeout: 120_000 }, async () => {
       const { tab, card } = await open(1280);
       try {
         // The gallery's column is narrower than the app's message box; the card is given the width it has there.
@@ -222,42 +274,27 @@ for (const view of VIEWS) {
           for (const box of [el.closest<HTMLElement>('.spec')!, el]) box.style.cssText = 'width: 800px; max-width: none';
         });
         const at = await reviewParts(card, autopilot);
-        for (const option of at.options) {
-          assert.ok(option.height < 24, `an option is ${option.height}px tall: one line`);
-          assert.ok(option.x >= at.group.x && right(option) <= at.start.x && option.y >= at.group.y && bottom(option) <= bottom(at.group), 'each option is inside the group, before Start review');
-        }
-        for (let i = 1; i < at.options.length; i++) assert.ok(at.options[i]!.y >= bottom(at.options[i - 1]!) - 1, 'the options read down, one to a line');
-        assert.ok(at.caret.x < at.start.x && right(at.start) <= right(at.group) && Math.abs(middle(at.caret) - middle(at.start)) < 2, 'Start review and its menu are one button, at the group’s end');
-        assert.ok(Math.abs(middle(at.start) - middle(at.group)) < 2, 'Start review is centred on its options');
-        assert.ok(at.notNow.x < at.never.x && right(at.never) <= at.group.x, 'Not now, Don’t ask again, then the group: the affirmative action last');
-        assert.ok(Math.abs(middle(at.notNow) - middle(at.never)) < 2, 'the quiet buttons share a line');
-        // Beside the group, at its foot: level with its last row, never above or below it.
-        assert.ok(at.notNow.y >= at.group.y - 1 && bottom(at.notNow) <= bottom(at.group) + 1, 'the quiet buttons sit beside the group, not on a line of their own');
-        assert.ok(bottom(at.group) - bottom(at.notNow) <= 8, 'the quiet buttons sit at the group’s foot');
-        assert.ok(right(at.group) <= right(at.footer) + 1 && right(at.footer) - right(at.group) < 4, 'the group ends at the footer’s right edge');
-        assert.ok((await card.boundingBox()).height < (autopilot ? 300 : 240), 'the card is as tall as its content');
+        for (const option of at.options) assert.ok(option.height < 24, `an option is ${option.height}px tall: one line`);
+        oneRow(at);
+        assert.ok((await card.boundingBox()).height < (autopilot ? 340 : 260), 'the card is as tall as its content');
         assert.deepEqual(await tab.evaluate(cardProblems, []), []);
       } finally {
         await tab.close();
       }
     });
 
-    test(`${name} in ${view}, narrow: the quiet buttons on a line above the group, which fills the card`, { skip, timeout: 120_000 }, async () => {
+    test(`${name} in ${view}, narrow: still one row of actions under the choices`, { skip, timeout: 120_000 }, async () => {
       const { tab, card } = await open(420);
       try {
         await card.evaluate((el: HTMLElement) => {
           for (const box of [el.closest<HTMLElement>('.spec')!, el]) box.style.cssText = 'width: 380px; max-width: none; min-width: 0';
         });
         const at = await reviewParts(card, autopilot);
-        assert.ok(Math.abs(middle(at.notNow) - middle(at.never)) < 2 && at.notNow.x < at.never.x, 'the quiet buttons share a line');
-        assert.ok(bottom(at.never) <= at.group.y, 'the group is on its own line below them');
-        assert.ok(at.group.width >= at.footer.width - 4, `the group is ${at.group.width}px wide in a ${at.footer.width}px footer`);
         for (const option of at.options) {
           // Its width is the font's to say (a short label is under 120px in Linux's fallback font): what it may not be is a column of letters.
           assert.ok(option.width >= 60 && option.height <= 40, `an option is ${option.width}px by ${option.height}px: words on a line or two, not letters`);
-          assert.ok(option.x >= at.group.x && right(option) <= right(at.group), 'each option is inside the group');
         }
-        assert.ok(at.start.x >= at.group.x && right(at.start) <= right(at.group) && at.start.y >= at.group.y && bottom(at.start) <= bottom(at.group), 'Start review is inside the group');
+        oneRow(at);
         assert.deepEqual(await tab.evaluate(cardProblems, []), []);
       } finally {
         await tab.close();

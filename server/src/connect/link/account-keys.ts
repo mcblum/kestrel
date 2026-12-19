@@ -9,7 +9,7 @@ import { keyringSigned, newAccountKey, openRecord, openSealed, recoveryKey, reco
 import { publicIdentity, type Identity, type PublicIdentity } from '../keys.ts';
 import { Refused } from '../../refused.ts';
 import type { DeviceKind, ConnectKeys } from '../../shared/connect.ts';
-import type { HeldApi, KeysAnswer } from './held-api.ts';
+import type { HeldApi, HeldRecord, KeysAnswer } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
 
 export interface KeyringDevice {
@@ -135,6 +135,16 @@ export class AccountKeys {
     }
     const kept = this.deps.trust()?.devices.find((d) => d.id === deviceId);
     return kept?.kind ? { kind: kept.kind, name: kept.name ?? '' } : null;
+  }
+
+  /** Where the current keyring stands: its generation, then its version within it; null with none. */
+  keyringAt(): { generation: number; version: number } | null {
+    return this.current ? { generation: this.current.generation, version: this.current.keyringVersion } : null;
+  }
+
+  /** The devices of the current keyring with when each was added (a device let in again has a new entry). */
+  memberEntries(): { id: string; addedAt: number }[] {
+    return this.current?.keyring.devices.map((d) => ({ id: d.id, addedAt: d.addedAt })) ?? [];
   }
 
   /** The ids of the devices in the current keyring. */
@@ -443,8 +453,7 @@ export class AccountKeys {
       for (const record of batch) {
         if (this.current !== current) return done;
         try {
-          const plain = openSealed(this.keyFor(record.generation), record.body ?? '', 'record', record.id, record.generation);
-          await api.putRecord(record.id, { generation: current.generation, session: record.session, project: record.project, body: sealWith(current.adk, 'record', record.id, current.generation, plain) });
+          await resealRecord(api, record, current, (generation) => this.keyFor(generation));
         } catch (error) {
           if (error instanceof ServiceRefusal) throw error;
           // A record nothing can open is no use to anyone: deleted.
@@ -503,4 +512,15 @@ export class AccountKeys {
     const self = publicIdentity(me.identity);
     await this.grant({ id: me.id, name: me.name, kind: me.kind ?? 'desktop', keys: self }, true);
   }
+}
+
+/**
+ * One held record sealed again under the current key, kept in the change-feed list it is in: a write that leaves the
+ * list out takes the record out of it, and every other computer would read that as the record being deleted (an
+ * artifact whose pieces are not there would be forgotten). Its body is opened and sealed, nothing else; an artifact's
+ * pieces, which are objects and not records, are never touched by a rotation.
+ */
+export async function resealRecord(api: Pick<HeldApi, 'putRecord'>, record: HeldRecord, current: { generation: number; adk: Buffer }, keyFor: (generation: number) => Buffer): Promise<void> {
+  const plain = openSealed(keyFor(record.generation), record.body ?? '', 'record', record.id, record.generation);
+  await api.putRecord(record.id, { generation: current.generation, session: record.session, project: record.project, ...(record.list ? { list: record.list } : {}), body: sealWith(current.adk, 'record', record.id, current.generation, plain) });
 }

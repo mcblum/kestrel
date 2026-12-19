@@ -4,7 +4,7 @@ import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_TOOLS } from './agents/test-support.ts';
-import { KESTREL_TOOLS, loadsWithSession, type KestrelToolHost } from './agents/types.ts';
+import { KESTREL_TOOLS, type KestrelToolHost } from './agents/types.ts';
 import { mcpSessionOf, mcpUrl, READ_ONLY_OMITTED, serveSessionMcp } from './kestrel-mcp.ts';
 import { sessionToken } from './security.ts';
 import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from './shared/factories-switch.ts';
@@ -112,16 +112,16 @@ describe('session MCP endpoint', () => {
     expect(task.required ?? []).not.toContain('brief');
   });
 
-  it('marks the session tools as always loaded, and leaves the browser and simulator tools to be looked up', async () => {
+  it('requires an explicit decision to add an eager schema or exceed the default MCP budget', async () => {
     const port = await serve();
     const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();
-    const loaded = (name: string) => listed.result.tools.find((t: { name: string }) => t.name === name)?._meta?.['anthropic/alwaysLoad'] === true;
-    const always = KESTREL_TOOLS.filter(loaded);
-    expect(always).toEqual(KESTREL_TOOLS.filter(loadsWithSession));
-    expect(always).toContain('spawn');
-    expect(always).toContain('next_step');
-    expect(always).not.toContain('browser_read');
-    expect(always).not.toContain('sim_tap');
+    const tools: { name: string; _meta?: Record<string, unknown> }[] = listed.result.tools;
+    const always = tools.filter((tool) => tool._meta?.['anthropic/alwaysLoad'] === true);
+    expect(always.map((tool) => tool.name).sort()).toEqual([
+      'ask_session', 'delegate', 'knowledge_search', 'list_projects', 'next_step', 'offer_pr_workflow', 'send_file', 'spawn',
+    ]);
+    // Compact JSON is a stable size check, separate from the provider's own token estimate.
+    expect(Buffer.byteLength(JSON.stringify(always))).toBeLessThanOrEqual(15_000);
   });
 
   it('leaves out the tools a read-only session may not use', async () => {

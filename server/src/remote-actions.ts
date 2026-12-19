@@ -135,7 +135,7 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
     case 'review-autopilot':
       return { op: 'review.watch', args: { sessionId, ...given(body, ['on', 'cardId', 'autoApprove']) }, shape: asIs };
     case 'review-reply':
-      return { op: 'review.post', args: { sessionId, ...given(body, ['cardId', 'verdict', 'summary', 'findings', 'withoutComment']) }, shape: (result) => ({ status: 200, body: field(result, 'review') }) };
+      return { op: 'review.post', args: { sessionId, ...given(body, ['cardId', 'verdict', 'summary', 'findings', 'withoutComment', 'close']) }, shape: (result) => ({ status: 200, body: field(result, 'review') }) };
     case 'findings':
       return { op: 'findings.act', args: { sessionId, ...given(body, ['cardId', 'findingId', 'findingIds', 'action', 'text', 'answers', 'comments']) }, shape: asIs };
     case 'review-end':

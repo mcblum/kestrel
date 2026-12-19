@@ -98,7 +98,11 @@ if [ "$TARGET" = linux ]; then
   deb_arch="${ARCH/x64/amd64}"
   cp "$BUILDER_OUT/Kestrel-$VERSION-$deb_arch.deb" "$OUT/"
 fi
-node scripts/release/write-feed.mjs --dir "$OUT" --version "$VERSION" --platform "$FEED_PLATFORM" --arch "$ARCH"
+source_args=()
+if [ -z "${VERSION_OVERRIDE:-}" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] && [ "$VERSION" = "$(node -p "require('./app/package.json').version")" ]; then
+  source_args=(--source "$(git rev-parse HEAD)")
+fi
+node scripts/release/write-feed.mjs ${source_args[@]+"${source_args[@]}"} --dir "$OUT" --version "$VERSION" --platform "$FEED_PLATFORM" --arch "$ARCH"
 
 step "Kestrel $VERSION for $TARGET"
 ( cd "$OUT" && ls -lh | sed 1d | awk '{print "    " $5 "\t" $9}' )

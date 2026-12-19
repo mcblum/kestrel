@@ -50,3 +50,24 @@ export function failureMarks(runs: readonly FailedRun[], ids: readonly string[])
     return ref !== null && revision !== null ? [{ ref, revision }] : [];
   });
 }
+
+/** How far back Factory overview lists failed runs. */
+export const RECENT_FAILURES_MS = 7 * 24 * 60 * 60 * 1000;
+/** At most this many failed runs are listed on Factory overview; the rest are under All runs, filtered to Failed. */
+export const RECENT_FAILURES_MAX = 10;
+
+/**
+ * The failed runs Factory overview lists (Matt, 2026-12-18: "when I click on factories the failed workflows should be
+ * listed on the overview page"): the account's own workflows' runs that failed within `RECENT_FAILURES_MS`, and any in
+ * `kept` (those the red count showed when Factories was opened, which opening marks looked at) however old; newest first.
+ */
+export function recentFailures<R extends FailedRun>(runs: readonly R[], now: number, kept: ReadonlySet<string> = new Set()): R[] {
+  return runs
+    .flatMap((run) => {
+      if (isBuiltInWorkflow(run.workflow.id)) return [];
+      const at = failedAt(run);
+      return at !== null && (kept.has(run.id) || now - at <= RECENT_FAILURES_MS) ? [{ run, at }] : [];
+    })
+    .sort((a, b) => b.at - a.at || a.run.id.localeCompare(b.run.id))
+    .map((x) => x.run);
+}

@@ -73,11 +73,14 @@ export async function startNode(options: NodeOptions): Promise<NodeHandle> {
     const state = await server.workspace.state();
     const titles = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s.title]));
     const runtime = server.runtime;
-    return nodeCleanup({ cleanup: runtime.autoCleanup, rows: async () => (await runtime.worktrees(true)).rows, titleOf: (id) => titles.get(id) ?? id, sizeOf: sizeText, now: () => Date.now() }, args);
+    return nodeCleanup({ cleanup: runtime.autoCleanup, artifacts: () => runtime.artifacts.dropFetchable({ enough: () => false, dryRun: true }), rows: async () => (await runtime.worktrees(true)).rows, titleOf: (id) => titles.get(id) ?? id, sizeOf: sizeText, now: () => Date.now() }, args);
   };
   const control = await listenControl(nodeSocketPath(options.dataDir), { status, join, uninstall, agents, git, jobs: (args) => nodeJobs(server?.runtime.jobActions, args), cleanup, store: (args) => {
     if (!server) throw new Error('The node is still starting.');
     return server.runtime.factoryStoreCommand(args);
+  }, artifacts: (args) => {
+    if (!server) throw new Error('The node is still starting.');
+    return server.runtime.artifactCommands.handle(args);
   }, stop: () => (options.onStop ?? (() => void close()))() });
   try {
     // No UI origins, no launch file: nothing is a window. The protected store is the file only the user can read.

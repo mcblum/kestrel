@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseNodeCleanup } from '../shared/node-commands.ts';
 import type { CleanupOutcome } from './auto.ts';
-import { cleanupReport } from './node-command.ts';
+import { artifactsLine, cleanupReport } from './node-command.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
@@ -37,5 +37,11 @@ describe('kestrel node cleanup', () => {
     expect(parseNodeCleanup({ yes: true, allSafe: false })).toEqual({ yes: true, allSafe: false });
     expect(parseNodeCleanup({ yes: 'yes', allSafe: false })).toBeNull();
     expect(parseNodeCleanup(['--nope'])).toBeNull();
+  });
+
+  test('says which artifact files the low-disk pass would drop first, and nothing when there are none', () => {
+    expect(artifactsLine({ versions: 2, bytes: 4096 }, size)).toBe('Artifacts: 2 artifact versions (4096 B) here are also on Kestrel Connect. When the disk is very low Kestrel drops these first and downloads them again when they are opened; nothing that is only here is dropped.');
+    expect(artifactsLine({ versions: 0, bytes: 0 }, size)).toBeNull();
+    expect(artifactsLine(null, size)).toBeNull();
   });
 });

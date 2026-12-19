@@ -2,17 +2,31 @@
 // top, the session it came from (CameFrom); where it happened, each session it started (StartedHere);
 // at the end, only older ones with no such mark that are still going (Lineage).
 // It never opens anything by itself; the button follows the usual click rules.
-import { memo, useMemo } from 'react';
-import type { ChatMessage, StartedSession } from '@kestrel/server/model';
+import { memo, useMemo, type ReactNode } from 'react';
+import type { ChatMessage, SessionView, StartedSession } from '@kestrel/server/model';
 import { linksAtEnd, markedStarts } from '@kestrel/server/conversation-ends';
 import { ArrowLeft, ArrowRight, GitFork, Workflow } from 'lucide-react';
-import { cameFromText } from '@kestrel/server/session-card';
+import { CAME_FROM_WORDS } from '@kestrel/server/session-card';
 import { AGENT_LABEL, dotClass, statusText } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { opener, openSession } from '../route.ts';
+import { SummaryCard } from './InlineCard.tsx';
 
 // A fork is never marked in the conversation it came from, and never listed at its end (linksAtEnd); 'fork' is here for the type.
 const STARTED_TEXT: Record<StartedSession['kind'], string> = { handoff: 'Handed off to', delegate: 'Delegated to', spawn: 'Started', fork: 'Forked as' };
+
+/**
+ * A session link as a summary (design/card-style-guide/inline.md), kept to two lines: what happened and how it
+ * stands now, with where it is (and, for a delegate, its agent) on that first line; the session's title under it;
+ * and Open.
+ */
+function SessionLink({ icon, type, session, project, agentName, label }: { icon: ReactNode; type: string; session: SessionView; project: string | undefined; agentName?: string; label: string }) {
+  return (
+    <SummaryCard className="session-link" role="note" icon={icon} type={type} subject={session.title}
+      status={{ mark: <span className={`status-dot inline ${dotClass(session)}`} aria-hidden />, text: <span>{statusText(session)}<span className="session-link-where"> · {project ?? 'No project'}{agentName && <> · {agentName}</>}</span></span> }}
+      action={<button className="secondary-button" aria-label={`Open ${label}`} {...opener((newTab) => openSession(session.id, newTab))}>Open</button>} />
+  );
+}
 
 /** One session this one started: what happened, where it is and how it stands now, and a button to open it. */
 const StartedRow = memo(function StartedRow({ sessionId, kind }: StartedSession) {
@@ -21,22 +35,8 @@ const StartedRow = memo(function StartedRow({ sessionId, kind }: StartedSession)
   const agentName = useApp((s) => child?.ranBy ? s.agents?.agents.find((agent) => agent.id === child.ranBy?.id)?.def.name : undefined);
   // Deleted since: the row has nothing left to open or report.
   if (!child) return null;
-  return (
-    <div className="lineage-row">
-      {kind === 'handoff' ? <ArrowRight aria-hidden /> : <Workflow aria-hidden />}
-      <span className="lineage-text">
-        <strong>
-          {STARTED_TEXT[kind]} {child.title}
-        </strong>
-        <small>
-          in {project ?? 'no project'}{kind === 'delegate' && <> · {agentName ?? AGENT_LABEL[child.agent]}</>} · <span className={`status-dot inline ${dotClass(child)}`} /> {statusText(child)}
-        </small>
-      </span>
-      <button className="secondary-button" {...opener((newTab) => openSession(child.id, newTab))}>
-        Open
-      </button>
-    </div>
-  );
+  return <SessionLink icon={kind === 'handoff' ? <ArrowRight aria-hidden /> : <Workflow aria-hidden />} type={STARTED_TEXT[kind]} session={child} project={project}
+    agentName={kind === 'delegate' ? agentName ?? AGENT_LABEL[child.agent] : undefined} label={child.title} />;
 });
 
 /** A session this one started, in the conversation at the point it started it (`ChatMessage.started`). */
@@ -76,18 +76,8 @@ export const CameFrom = memo(function CameFrom({ sessionId }: { sessionId: strin
   if (!link || !parent) return null;
   return (
     <div className="lineage lineage-from" aria-label="The session this one came from">
-      <div className="lineage-row">
-        {link.kind === 'handoff' ? <ArrowLeft aria-hidden /> : link.kind === 'fork' ? <GitFork aria-hidden /> : <Workflow aria-hidden />}
-        <span className="lineage-text">
-          <strong>{cameFromText(link.kind, parent.title)}</strong>
-          <small>
-            in {project ?? 'no project'} · <span className={`status-dot inline ${dotClass(parent)}`} /> {statusText(parent)}
-          </small>
-        </span>
-        <button className="secondary-button" {...opener((newTab) => openSession(parent.id, newTab))}>
-          Open
-        </button>
-      </div>
+      <SessionLink icon={link.kind === 'handoff' ? <ArrowLeft aria-hidden /> : link.kind === 'fork' ? <GitFork aria-hidden /> : <Workflow aria-hidden />}
+        type={CAME_FROM_WORDS[link.kind]} session={parent} project={project} label={parent.title} />
     </div>
   );
 });

@@ -71,3 +71,11 @@ export interface GitChoices {
 
 /** What a session is told when the project's chosen base branch is not there to start from. */
 export const missingBaseNotice = (branch: string, remote: string): string => `This project's base branch is set to ${branch}, but there is no ${branch} on ${remote} or locally. Started from the checkout as it is. Change it on the project's Settings tab under Git.`;
+
+/** An explicit worktree base must name a branch, never a revision or the remote's HEAD alias. */
+export function startBranchProblem(name: string): string | null {
+  if (!name || name === 'HEAD' || name.includes(':') || name.split('/').some(part => part.startsWith('.') || part.endsWith('.lock'))) {
+    return 'Enter a branch name such as feat/0.4.0.';
+  }
+  return gitNameProblem(name, 'branch');
+}

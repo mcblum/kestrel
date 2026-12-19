@@ -503,6 +503,10 @@ export class CodexHandle implements AgentHandle {
     if (typeof params.threadId === 'string' && this.threadId && params.threadId !== this.threadId) return;
     if (method === 'turn/started' && isObj(params.turn) && !this.turnId) this.turnId = str(params.turn.id) || null;
     if (method === 'thread/tokenUsage/updated') {
+      if (this.opts.observeInput && isObj(params.tokenUsage) && isObj(params.tokenUsage.last)) {
+        const last = params.tokenUsage.last;
+        if (typeof last.inputTokens === 'number') this.opts.observeInput(last.inputTokens, last.cachedInputTokens);
+      }
       this.runTokens = addRequestTokens(this.runTokens, params.tokenUsage);
       return void (this.usage = params.tokenUsage);
     }

@@ -86,6 +86,11 @@ function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; v
   const holder = useApp((state) => state.sessionsById.get(card.holder));
   const messages = useSessionMessages(holder ?? { id: card.holder }, !!holder);
   const message = messages?.find((m) => (card.kind === 'suggestion' ? m.suggestion?.id === card.id : m.id === card.id));
+  // The remote head can arrive before the chunk it refers to. Retry once after the first read.
+  const missing = !!holder?.runsOn && !!messages && !message;
+  useEffect(() => {
+    if (missing) actions.loadDetail(card.holder, true, true);
+  }, [missing, card.holder, card.id]);
   // In the owner's own view the card names nobody; elsewhere it names the owner and opens it.
   const source = card.owner === viewing ? null : { title: ownerTitle, open: (e: MouseEvent<HTMLButtonElement>) => openSession(card.owner, wantsNewTab(e)) };
   const drawn = (() => {

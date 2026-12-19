@@ -39,6 +39,15 @@ export const arrivalExpectationId = (key: Buffer, workflow: string, arrival: str
 export const noticeId = (id: string, cause: JobNoticeCause, holder: string) =>
   createHash('sha256').update(`job|${id}|${cause}|${holder}`).digest().subarray(0, 16).toString('base64url');
 
+/**
+ * A result the service did not take. Said in the log, never thrown: the run's own record keeps its result, and the
+ * service's verdict then expires with the run's limit.
+ */
+function unreported(name: string, error: unknown): void {
+  const why = error instanceof Error ? error.message : String(error);
+  console.error(`[kestrel] Kestrel Connect did not take the result of "${name}": ${why}`);
+}
+
 export class JobExpectations implements JobClaims {
   constructor(readonly link: () => Link | null, private readonly now: () => number) {}
 
@@ -94,7 +103,9 @@ export class JobExpectations implements JobClaims {
     const link = this.link();
     if (!link) return;
     const id = arrivalExpectationId(link.key.idKey, workflow, key);
-    await link.call('POST', `/expectations/${id}/report`, outcome === 'ok' ? { outcome: 'ok' } : { outcome: 'failed', retry: true, ...(quiet ? {} : { notice: this.notice(link, id, name, 'failed', summary) }) }).catch(() => {});
+    await link.call('POST', `/expectations/${id}/report`, outcome === 'ok' ? { outcome: 'ok' }
+      : { outcome: 'failed', retry: true, ...(quiet ? {} : { generation: link.key.generation, notice: this.notice(link, id, name, 'failed', summary) }) })
+      .catch((error: unknown) => unreported(name, error));
   }
 
   /** The one claim: an atomic PUT on the service, its refusals read as a job's are. */
@@ -122,13 +133,16 @@ export class JobExpectations implements JobClaims {
       // then the plain report, so the run is still settled there (its verdict then carries no detail).
       await link.call('POST', path, { outcome: 'ok', skipped: outcome === 'skipped' }).catch(async (error) => {
         if (error instanceof ServiceRefusal && error.status === 400 && error.code === 'bad-request') await link.call('POST', path, { outcome: 'ok' });
-      }).catch(() => {});
+        else throw error;
+      }).catch((error: unknown) => unreported(job.def.name, error));
       return;
     }
     await link.call('POST', path, {
       outcome: 'failed', retry: !occ.id.startsWith('t-') && (outcome === 'preflight' || job.def.retryElsewhere === true),
-      notice: this.notice(link, id, job.def.name, 'failed', summary),
-    }).catch(() => {});
+      // The service takes a failure only with the key generation its notice is sealed under; without it the report was
+      // refused and the run read as timed out once its limit passed.
+      generation: link.key.generation, notice: this.notice(link, id, job.def.name, 'failed', summary),
+    }).catch((error: unknown) => unreported(job.def.name, error));
   }
 
   async announceNext(...[occ, job]: Parameters<JobClaims['announceNext']>) {

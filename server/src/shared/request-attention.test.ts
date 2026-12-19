@@ -306,11 +306,21 @@ describe('the fact', () => {
     expect(requestAttention(first)?.reasons[0]?.occurrence).toBe(SHA);
     const pushed = carryConflictsSince(first, lookup([conflicted({ headSha: SHA2 })]));
     expect(requestAttention(pushed)?.reasons[0]?.occurrence).toBe(SHA);
-    const cleared = carryConflictsSince(pushed, lookup([pr({ checks: 'passing', failedChecks: undefined, headSha: SHA2 })]));
+    const cleared = carryConflictsSince(pushed, lookup([pr({ checks: 'passing', failedChecks: undefined, headSha: SHA2, readiness: 'ready' })]));
     const again = carryConflictsSince(cleared, lookup([conflicted({ headSha: SHA2 })]));
     expect(requestAttention(again)?.reasons[0]?.occurrence).toBe(SHA2);
-    const answer = lookup([pr()]);
+    const answer = lookup([pr({ readiness: 'ready' })]);
     expect(carryConflictsSince(first, answer)).toBe(answer);
+  });
+
+  it('missing and unknown readiness preserve the occurrence without reporting conflicts', () => {
+    const first = carryConflictsSince(undefined, lookup([conflicted()]));
+    const missing = carryConflictsSince(first, lookup([conflicted({ headSha: SHA2, readiness: undefined })]));
+    const unknown = carryConflictsSince(missing, lookup([conflicted({ headSha: SHA2, readiness: 'unknown' })]));
+    expect(requestAttention(missing)).toBeNull();
+    expect(requestAttention(unknown)).toBeNull();
+    const still = carryConflictsSince(unknown, lookup([conflicted({ headSha: SHA2 })]));
+    expect(requestAttention(still)?.reasons[0]?.occurrence).toBe(SHA);
   });
 
   it('the store keeps that commit across its own refreshes', async () => {
@@ -439,7 +449,7 @@ describe('the notification', () => {
       now([idle()], { s1: answer(clean) }),
       now([idle()], { s1: answer(lookup([conflicted()])) }),
       now([idle()], { s1: answer(lookup([conflicted({ headSha: SHA2 })])) }), // a push that leaves it conflicted
-      now([idle()], { s1: answer(lookup([pr({ checks: 'passing', failedChecks: undefined, headSha: SHA2 })])) }),
+      now([idle()], { s1: answer(lookup([pr({ checks: 'passing', failedChecks: undefined, headSha: SHA2, readiness: 'ready' })])) }),
       now([idle()], { s1: answer(lookup([conflicted({ headSha: SHA2 })])) }),
     ])).toEqual([[], ['s1: Merge conflicts on #431 with main'], [], [], ['s1: Merge conflicts on #431 with main']]);
   });

@@ -8,7 +8,7 @@ import type { InputRequest } from './agents/types.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
 import { REPORT_MAX, reportOf } from './delegation.ts';
 import type { PermissionLevel } from './shared/permissions.ts';
-import { PROTECTED_REFUSAL } from './shared/protected-files.ts';
+import { PROTECTED_FILES, PROTECTED_REFUSAL } from './shared/protected-files.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
@@ -731,29 +731,17 @@ describe('stopping a workstream', () => {
 });
 
 describe('the standing instruction and the connected check', () => {
-  it('names every tool exactly and tells a no-project session that edits outside its folder follow its mode', async () => {
+  it('routes a scratch session through the project inventory and distinguishes delegation from handoff', async () => {
     const w = await world();
     await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'x' });
     await w.settle();
     const text = w.agents.starts[0]!.options.instruction;
-    for (const t of ['list_projects', 'add_project', 'handoff', 'delegate', 'spawn', 'session_status']) expect(text).toContain(`mcp__kestrel__${t}`);
-    expect(text).toMatch(/Any git repository on this computer can become a project/);
-    // Which one to use goes by who carries on, not by how many projects: asked to delegate, an agent delegates, even to one project.
-    expect(text).toMatch(/mcp__kestrel__delegate`\(tasks, name\?, objective\?\): work for ONE OR MORE sessions/);
-    expect(text).toMatch(/when the user asks you to delegate/);
-    expect(text).toMatch(/follow-ups on a delegated branch, call `mcp__kestrel__ask_session` with the session that did the work, even after it finishes/i);
-    expect(text).toContain('If that session is archived, restore it first with `mcp__kestrel__restore_session`');
-    expect(text).toMatch(/when the user asks to open a PR for delegated changes, ask that session to prepare and offer its PR workflow/i);
-    expect(text).toContain('Handle straightforward changes and quick verification in the current session.');
-    expect(text).toMatch(/mcp__kestrel__handoff`\(project, summary\): the whole task MOVES to another project/);
-    expect(text).toMatch(/you will not hear back/);
-    // Where a change is made: outside every project, the session edits it; inside another project, it delegates.
-    expect(text).toMatch(/a file that is in NO registered project .* you edit yourself, from here/);
-    expect(text).toMatch(/A file inside ANOTHER registered project is not edited from here.*Otherwise call `mcp__kestrel__delegate`/);
-    expect(text).toMatch(/you tell the user the outcome here, where they asked/);
+    for (const t of ['list_projects', 'add_project', 'move_to_project', 'handoff', 'delegate', 'spawn', 'session_status']) expect(text).toContain(`mcp__kestrel__${t}`);
+    expect(text).toContain('Also delegate when asked');
+    expect(text).toContain('Report the result here');
+    expect(text).toContain('Stop after handoff');
     expect(text).toMatch(/has no project\. You are in a scratch folder/);
-    expect(text).toMatch(/An edit to a path outside your folder follows this session's permission mode/);
-    expect(text).not.toMatch(/registered project is refused/);
+    expect(text).toContain("An edit to a path outside your folder follows this session's permission mode");
     expect(text).toContain('repoA');
     expect(text).toContain('repoB');
   });
@@ -1011,7 +999,7 @@ describe('a signed commit in a child (0.0.18)', () => {
     await w.settle();
     const [parent, child] = w.agents.starts;
     const secrets = child!.options.protectedFiles!;
-    expect(secrets.map((f) => basename(f)).sort()).toEqual(['connect.json', 'connect.sealed', 'hooks.json', 'hooks.sealed', 'mcp-servers.json', 'mcp-servers.sealed', 'trackers.json', 'trackers.sealed', 'vault-shares.json', 'vault-shares.sealed']);
+    expect(secrets.map((f) => basename(f)).sort()).toEqual([PROTECTED_FILES.artifactsPlain, PROTECTED_FILES.artifactsSealed, 'connect.json', 'connect.sealed', 'hooks.json', 'hooks.sealed', 'mcp-servers.json', 'mcp-servers.sealed', 'trackers.json', 'trackers.sealed', 'vault-shares.json', 'vault-shares.sealed']);
     expect(secrets.every((f) => dirname(f) === w.data)).toBe(true);
     expect(await child!.options.intercept!({ tool: 'Read', input: { file_path: join(w.data, 'trackers.json') } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });
     expect(await child!.options.intercept!({ tool: 'Bash', input: { command: `cat ${join(w.data, 'connect.sealed')}` } })).toEqual({ allow: false, message: PROTECTED_REFUSAL });

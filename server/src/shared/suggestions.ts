@@ -126,6 +126,12 @@ export interface Suggestion {
   /** What the model proposed, as the kind validated it. */
   payload: Record<string, unknown>;
   buttons: SuggestionButton[];
+  /**
+   * The button the card's one Cancel and its red × stand for (the kind's "not now"): drawn as that Cancel, never among
+   * the buttons (design doc, "One Cancel, in the same place, on every card"). Absent from older cards: `cancelButton`
+   * falls back to a button labelled Not now.
+   */
+  dismiss?: string;
   state: SuggestionState;
   /** The button pressed, when answered or dismissed. */
   answer?: string;
@@ -189,3 +195,8 @@ export const isSuggestionId = (value: unknown): value is string => typeof value 
 const MAX_TOGGLES = 10;
 /** The `toggles` of an answer as a request may send them: a short list of ids. Which may be ticked is the button's to say. */
 export const isToggles = (value: unknown): value is string[] => Array.isArray(value) && value.length <= MAX_TOGGLES && value.every(isSuggestionId);
+
+/** Whether `button` is the card's Cancel (its kind's "not now", `Suggestion.dismiss`), which is drawn as the one Cancel. */
+export function isCancelButton(suggestion: Pick<Suggestion, 'dismiss'>, button: Pick<SuggestionButton, 'id' | 'label'>): boolean {
+  return suggestion.dismiss !== undefined ? button.id === suggestion.dismiss : button.label === 'Not now';
+}

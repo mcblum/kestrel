@@ -1,0 +1,269 @@
+/* Kestrel Artifacts: the conversation card and the document tab, as drawn (design/artifacts/, cards.css and the
+   rendered report of drawing.css). Grey chrome; the tab is the session document surface (file-document.css). */
+
+/* The card's subject is the name, which opens the artifact. */
+.kestrel .artifact-name {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.artifact-name:hover {
+  text-decoration: underline;
+}
+.artifact-name:focus-visible {
+  outline: 2px solid var(--s-focus, var(--s-ink));
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.artifact-preview {
+  min-width: 0;
+}
+/* A preview is the start of the document, at the card's size: its headings are bold text, as drawn. */
+.kestrel .artifact-preview :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  line-height: inherit;
+}
+.kestrel .artifact-preview-code {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+.artifact-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 6px;
+  border: 1px solid var(--s-line);
+}
+
+/* The document tab: one compact header, the document taking the page, its facts in a footer under it. */
+.kestrel .artifact-reader {
+  height: 100%;
+}
+.artifact-reader .file-document-head {
+  flex-wrap: wrap;
+}
+.artifact-reader .file-document-name {
+  min-width: 0;
+  max-width: calc(100% - 120px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.artifact-reader .artifact-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.kestrel .artifact-version-picker {
+  font: inherit;
+  font-size: 13px;
+  color: var(--s-ink);
+  background: var(--s-bg);
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  min-height: 28px;
+}
+.artifact-reader .artifact-body {
+  max-width: 800px;
+  margin: 0 auto;
+}
+.artifact-reader .artifact-body > .artifact-full-picture {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.artifact-reader .artifact-body .widget-card {
+  margin: 0;
+}
+.artifact-reader footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: var(--space-section, 24px);
+  padding-top: var(--space-block, 12px);
+  border-top: 1px solid var(--s-line);
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.kestrel .artifact-reader footer .artifact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: var(--s-ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.artifact-reader footer .artifact-link svg {
+  width: 14px;
+  height: 14px;
+}
+.artifact-reader footer .artifact-link:hover {
+  text-decoration: underline;
+}
+/* Where it stands, in one quiet line when something is unusual (kestrel-artifacts.md section 10): its own row. */
+.artifact-reader footer .artifact-place {
+  flex-basis: 100%;
+}
+
+/* A held artifact's waiting version (ArtifactProposalCard), as the Script update specimen draws it: what runs use, then
+   the exact change in one bordered diff, or both versions' sizes and hashes for a file that is not text. */
+.artifact-proposal {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.artifact-proposal > p {
+  margin: 0;
+}
+.kestrel .artifact-diff {
+  font-size: 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.artifact-diff .diff-code {
+  overflow-wrap: anywhere;
+}
+.kestrel .artifact-bytes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.artifact-bytes dt {
+  color: var(--s-muted);
+}
+.artifact-bytes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A held artifact's waiting version in its tab (the review drawing): one bordered band, the amber mark the one colour. */
+.kestrel .artifact-awaiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px var(--file-document-inset, 16px) 0;
+  padding: 12px 14px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  background: var(--s-bg);
+}
+.artifact-awaiting > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.artifact-awaiting b {
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.artifact-awaiting span:not(.interaction-card-actions):not(.artifact-awaiting-dot) {
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.artifact-awaiting-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--s-amber);
+  flex: none;
+}
+.artifact-awaiting .interaction-card-actions {
+  margin: 0;
+}
+
+/* A workflow's scripts and a run's artifacts (the Workflows and Runs drawings): a heading, then one line each, the name
+   with its version, opening the artifact. */
+.kestrel .run-artifacts {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.run-artifacts h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.run-artifacts ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kestrel .run-artifact,
+.kestrel .run-artifact .artifact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.run-artifact svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.kestrel .run-artifact .artifact-link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.run-artifact .artifact-link:hover span {
+  text-decoration: underline;
+}
+
+/* Changes: what the version read is compared with, chosen above the comparison (the report drawing's "Compare with"). */
+.artifact-reader .artifact-compare {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: var(--space-block, 12px);
+  font-size: 12px;
+  color: var(--s-label);
+}
+
+/* An artifact in a tab of the top strip: the document surface fills the page, as in a session's strip. */
+.kestrel .artifact-tab-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.kestrel .artifact-tab-page > .artifact-reader {
+  flex: 1;
+  min-height: 0;
+}

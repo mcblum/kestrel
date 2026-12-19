@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { plan, select } from './checks.mjs';
+
+const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
+const server = ['typecheck-server', 'test-server'];
+const all = [...ui, ...server, 'test-app'];
+
+test('UI, browser gallery and desktop checks compose across a whole MR', () => {
+  for (const path of ['ui/tests/layout.test.ts',
+    'design/card-style-guide/example.tsx', 'design/design-review-docked/vite.config.mjs', 'design/listings/drawing.tsx', 'design/factory-context/fixtures.ts']) {
+    assert.deepEqual(select([path]).jobs, ui);
+  }
+  assert.deepEqual(select(['app/menu-template.mjs']).jobs, ['test-app']);
+  assert.deepEqual(select(['ui/src/store.ts', 'app/edit-menu.mjs', 'README.md']).jobs, [...ui, 'test-server', 'test-app']);
+});
+
+test('UI sources include the server tests that read UI files directly', () => {
+  const result = select(['ui/src/styles/app.css', 'ui/src/store.ts']);
+  assert.deepEqual(result.jobs, [...ui, 'test-server']);
+  assert.deepEqual(result.vitest, ['run', 'src/appearance.test.ts', 'src/shared/brought-in-requests.test.ts']);
+});
+
+test('changed server tests run directly, provider edits include local and related tests', () => {
+  const changed = 'server/src/jobs/service.test.ts';
+  assert.deepEqual(select([changed]).vitest, ['run', 'src/jobs/service.test.ts']);
+  for (const provider of ['claude', 'codex', 'opencode']) {
+    const dir = 'src/agents/' + provider;
+    const { jobs, vitest } = select(['server/' + dir + '/index.ts', changed]);
+    assert.deepEqual(jobs, server);
+    assert.deepEqual(vitest.slice(0, 2), ['related', '--run']);
+    assert.ok(vitest.includes(dir + '/index.ts'));
+    assert.ok(vitest.includes(dir + '/adapter.test.ts'));
+    assert.ok(vitest.includes('src/jobs/service.test.ts'));
+  }
+});
+
+test('an unclassified or shared input anywhere forces full verification', () => {
+  for (const path of ['server/src/shared/model.ts', 'server/src/agents/claude/fixtures/a.ts',
+    'server/src/test-temp.ts', 'server/vitest.config.ts', 'server/src/jobs/service.ts',
+    'ui/vite.config.ts', 'pnpm-lock.yaml', 'whats-new/notes.md', 'scripts/ci/checks.mjs', 'unknown']) {
+    const result = select(['ui/src/store.ts', path]);
+    assert.deepEqual(result.jobs, all);
+    assert.deepEqual(result.vitest, ['run']);
+  }
+});
+
+test('main, beta, imported, manual, forced and incomplete comparisons run all checks', () => {
+  for (const vars of [{ CI_PIPELINE_SOURCE: 'push' }, { CI_PIPELINE_SOURCE: 'web' },
+    { CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'github-pr/1' }, { CI_JOB_MANUAL: 'true' },
+    { KESTREL_FULL_CI: '1' }, { CI_MERGE_REQUEST_LABELS: 'fix,full-ci,release' }]) {
+    assert.equal(plan({ CI_PIPELINE_SOURCE: 'merge_request_event', ...vars }).reason, 'Full verification');
+  }
+  assert.deepEqual(plan({ CI_PIPELINE_SOURCE: 'merge_request_event' }).jobs, all);
+});
+
+test('compare the complete MR, including version edits, moves and unavailable history', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ci-checks-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '--no-gpg-sign', '-qm', 'change');
+    return git('rev-parse', 'HEAD');
+  };
+  mkdirSync(join(cwd, 'app'));
+  mkdirSync(join(cwd, 'ui/src'), { recursive: true });
+  const manifest = fields => writeFileSync(join(cwd, 'app/package.json'), JSON.stringify(fields));
+  manifest({ version: '1.0.0' });
+  const base = commit();
+  const script = fileURLToPath(new URL('./checks.mjs', import.meta.url));
+  function decision(head, job, from = base) {
+    const env = { ...process.env, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
+      CI_MERGE_REQUEST_DIFF_BASE_SHA: from, CI_COMMIT_SHA: head, CI_JOB_MANUAL: 'false',
+      CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '' };
+    return execFileSync(process.execPath, [script], { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
+  }
+  manifest({ version: '1.0.1-beta.1' });
+  const bump = commit();
+  assert.equal(decision(bump, 'test-ui'), 'skip');
+  writeFileSync(join(cwd, 'ui/src/a.ts'), '');
+  const mixed = commit();
+  assert.equal(decision(mixed, 'test-ui'), 'run');
+  assert.equal(decision(mixed, 'test-server'), 'run');
+  assert.equal(decision(mixed, 'typecheck-server'), 'skip');
+  assert.equal(decision(mixed, 'typecheck-server', '1'.repeat(40)), 'run');
+  renameSync(join(cwd, 'ui/src/a.ts'), join(cwd, 'ui/src/b.ts'));
+  assert.equal(decision(commit(), 'typecheck-server', mixed), 'run');
+  manifest({ version: '1.0.1', dependencies: {} });
+  assert.equal(decision(commit(), 'typecheck-server'), 'run');
+});

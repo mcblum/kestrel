@@ -201,7 +201,8 @@ export interface ConnectOpArgs {
   'design.shotRead': { sessionId: string; suggestionId: string; index: number };
   'design.approved': { sessionId: string; designerId: string; title: string; finalPass: boolean };
   /** Checked by ReviewReplies.post, as the desk's are: the same edits and the same refusals. */
-  'review.post': { sessionId: string; cardId: string; verdict?: unknown; summary?: unknown; findings?: unknown; withoutComment?: unknown };
+  /** `close`: Cancel review on the card, which ends it without posting anything (`ReviewReplies.close`). */
+  'review.post': { sessionId: string; cardId: string; verdict?: unknown; summary?: unknown; findings?: unknown; withoutComment?: unknown; close?: boolean };
   /** A suggestion card in the conversation (a tag, a ticket change, a move, a review offer): one of its buttons, its x, or Undo on the line it left. */
   /** `picks`: what was chosen on a card that offers names to choose (`Suggestion.picks`: a tag card's tags). Left out, the card's own choice is taken. */
   /** `toggles`: the ticked choices of the pressed button's `toggles` (Autopilot's offer). Left out, the button's older single `toggle` applies. */
@@ -339,6 +340,7 @@ export interface ConnectOpArgs {
   'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('./turn-reports.ts').CompletionMode; askId?: string };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
   'run.note': import('./notes.ts').RunNoteRequest;
+  'run.stop': { run: string; reason?: string };
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
   /**
    * Desk only (`wait_for` across computers): the session `fromId` on the asking computer waits on `toId` here and is told
@@ -727,9 +729,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'review.post': {
     mapsTo: 'POST /api/sessions/:id/review-reply',
-    fields: ['sessionId', 'cardId', 'verdict', 'summary', 'findings', 'withoutComment'],
+    fields: ['sessionId', 'cardId', 'verdict', 'summary', 'findings', 'withoutComment', 'close'],
     // The edits are passed on as they came: ReviewReplies.post checks them, for the desk and a phone alike.
-    check: (a) => all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), verdict: { ok: true, value: a.verdict }, summary: { ok: true, value: a.summary }, findings: { ok: true, value: a.findings }, withoutComment: { ok: true, value: a.withoutComment } }),
+    check: (a) => all({ sessionId: id(a, 'sessionId'), cardId: id(a, 'cardId'), verdict: { ok: true, value: a.verdict }, summary: { ok: true, value: a.summary }, findings: { ok: true, value: a.findings }, withoutComment: { ok: true, value: a.withoutComment }, close: optional(a, 'close', flag) }),
   },
   // A suggestion card is in the chat window, so a phone answers it as the desk does (Matt, 2026-11-22: "if it's
   // in the chat window, the phone can interact with it"). Each calls what the suggestion route calls, for
@@ -942,6 +944,13 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     who: 'desk', never: 'between-sessions',
     fields: ['run', 'factory', 'id', 'fromId', 'fromTitle', 'note'],
     check: (a) => all({ run: id(a, 'run'), factory: id(a, 'factory'), id: id(a, 'id'), fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), note: text(NOTE_MAX)(a, 'note') }),
+  },
+  // Matt, 2026-12-18: a run held on another computer ("Read only here") could not be stopped from here at all.
+  'run.stop': {
+    mapsTo: 'POST /api/runs/:id/stop on the computer that runs it (WorkflowRunner.control, a stop)',
+    who: 'desk', never: 'between-sessions',
+    fields: ['run', 'reason'],
+    check: (a) => all({ run: id(a, 'run'), reason: optional(a, 'reason', text(500)) }),
   },
   'session.note': {
     mapsTo: 'what send_note does for a session here (Delegation.noteFrom), from a session on the asking computer',

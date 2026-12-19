@@ -13,6 +13,7 @@ import { Background } from '../../background/registry.ts';
 import { FakeHeldService } from '../../connect/link/connect-fakes.ts';
 import { HookLink } from '../../connect/link/hooks.ts';
 import { FactoriesBook } from '../../factories/book.ts';
+import { factoriesRoute } from '../../factories/routes.ts';
 import { FactoriesService } from '../../factories/service.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { Refused } from '../../refused.ts';
@@ -80,7 +81,7 @@ describe('an incoming hook', () => {
     const agents = new AgentsService(new AgentsBook(db), () => `${id}-a${++n}`);
     const service = new WorkflowsService(new WorkflowsBook(db, () => clock.t), new Runs(db), async () => ({ roles: (await agents.view()).roles, agents: [] }), () => `${id}-x${++n}`);
     service.machine = () => id;
-    const factories = new FactoriesService(new FactoriesBook(db), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }, { projectId: 'p2', name: 'Other', keys: [OTHER] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
+    const factories = new FactoriesService(new FactoriesBook(db, () => clock.t), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }, { projectId: 'p2', name: 'Other', keys: [OTHER] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
     const runner = new WorkflowRunner(service, host, background, () => `${id}-w${++n}`);
     const arrivals = new Arrivals(db);
     const intake = new Intake({
@@ -337,11 +338,12 @@ describe('an incoming hook', () => {
   it('a factory has many addresses, each its own; one frame per address goes its own way, and removing one leaves the other', async () => {
     const { a, id, input, hook, secret } = await two();
     const { id: other } = await a.service.save(null, { ...shipping, name: 'Other' }, 'shop');
+    clock.t += 1; // Inputs created in the same millisecond are ordered by name.
     const second = await a.hooks.create('shop', { name: 'Billing', pin: { workflow: other, project: null } });
     await expect(a.hooks.create('shop', { name: 'billing' })).rejects.toThrow('Billing');
     const states = await a.hooks.state('shop');
     expect(states.map((h) => h.name)).toEqual(['Errors', 'Billing']);
-    const hook2 = states[1]!.id;
+    const hook2 = states.find((h) => h.input === second.input)!.id;
     expect(hook2).not.toBe(hook);
     held.receive(hook, secret, json, body('i-1'), clock.t);
     held.receive(hook2, secretOf(second.address), json, body('i-1'), clock.t);
@@ -394,5 +396,37 @@ describe('an incoming hook', () => {
     expect(held.frames.size).toBe(0);
     expect(await a.secrets.read()).toEqual({});
     expect(await a.factories.inputs('shop')).toEqual([]);
+  });
+  /** The inputs' routes as the server answers them, for one desk. */
+  const route = (d: ReturnType<typeof desk>, parts: string[], method: string, b: Record<string, unknown>) =>
+    factoriesRoute(['api', 'factories', ...parts], method, async () => b, d.factories, { hooks: d.hooks, counts: () => ({ dropped: {} }) as never, notes: () => [] });
+
+  it('keeps an address\'s saved answers when it is renamed through the route with the same pin, and takes new ones checked', async () => {
+    const a = desk('dev-a', 'Studio');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const { id } = await a.service.save(null, { ...shipping, options: [{ id: 'area', label: 'Area', kind: 'text', required: true }] }, 'shop');
+    const made = await a.hooks.create('shop', { name: 'Errors', pin: { workflow: id, project: null, options: { area: 'checkout' } } });
+    // The window sends the pin it shows, without the answers: they stay.
+    await route(a, ['shop', 'hooks', made.input], 'PUT', { name: 'Checkout errors', pin: { workflow: id, project: null } });
+    expect((await a.factories.inputs('shop'))[0]).toMatchObject({ name: 'Checkout errors', pin: { workflow: id, options: { area: 'checkout' } } });
+    // Answers the route is given travel with the pin.
+    await route(a, ['shop', 'hooks', made.input], 'PUT', { pin: { workflow: id, project: null, options: { area: 'billing' } } });
+    expect((await a.factories.inputs('shop'))[0]!.pin?.options).toEqual({ area: 'billing' });
+  });
+
+  it('switches an input on or off by the route alone: its other fields as they are now, even when its workflow was deleted', async () => {
+    const a = desk('dev-a', 'Studio');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const { id } = await a.service.save(null, shipping, 'shop');
+    const spec = { kind: 'schedule', schedule: { rule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0', zone: 'Europe/London', from: '2026-12-11T09:00' }, text: 'Look.' };
+    const input = await a.factories.saveInput('shop', null, { name: 'Nightly', on: true, pin: { workflow: id, project: null }, spec });
+    // Another window renames it meanwhile: the switch keeps that.
+    await a.factories.saveInput('shop', input.id, { name: 'Nightly look', on: true, pin: { workflow: id, project: null }, spec });
+    await route(a, ['shop', 'inputs', input.id], 'PATCH', { on: false });
+    expect((await a.factories.inputs('shop'))[0]).toMatchObject({ name: 'Nightly look', on: false });
+    await a.service.delete(id);
+    await route(a, ['shop', 'inputs', input.id], 'PATCH', { on: true });
+    expect((await a.factories.inputs('shop'))[0]).toMatchObject({ on: true, pin: { workflow: id } });
+    await expect(route(a, ['shop', 'inputs', input.id], 'PATCH', {})).rejects.toThrow('Say whether the input is on.');
   });
 });

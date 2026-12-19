@@ -139,6 +139,31 @@ describe('a new session in a checkout off its default branch', () => {
     return { workspace, runtime, project, headOf, ...checkout };
   }
 
+  it('cuts a new worktree from a named remote branch without changing the checkout or defaults', async () => {
+    const { runtime, project, headOf, workspace, repo, feature, pushNewer } = await world();
+    const tip = pushNewer(1);
+    git(repo, 'push', '-q', 'origin', 'production:feat/0.4.0');
+    const wanted = git(repo, 'rev-parse', 'production');
+    git(repo, 'update-ref', '-d', 'refs/remotes/origin/feat/0.4.0');
+    await runtime.startBase.remember(project.id, 'current');
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Fix it', startBranch: 'feat/0.4.0' });
+    expect(await headOf(session.id)).toBe(wanted);
+    const row = (await workspace.state()).sessions.find(s => s.id === session.id)!;
+    expect(git(row.worktreePath!, 'config', '--get', `branch.${row.branch}.kestrelbaseref`)).toBe('feat/0.4.0');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(feature);
+    expect(await runtime.startBase.remembered(project.id)).toBe('current');
+    expect(await runtime.gitDefaults.of(project.id)).toEqual({ baseBranch: '', remote: '' });
+    expect(wanted).not.toBe(tip);
+  });
+
+  it('refuses invalid or missing branches before the session exists', async () => {
+    const { runtime, project, workspace } = await world();
+    for (const startBranch of ['missing', 'HEAD', 'main~1', 'x:y', '']) {
+      await expect(runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Fix it', startBranch })).rejects.toThrow(/branch/);
+    }
+    expect((await workspace.state()).sessions).toHaveLength(0);
+  });
+
   it('starts from the default branch or the checkout, as answered', async () => {
     const { runtime, project, headOf, feature, pushNewer } = await world();
     const newest = pushNewer(1);

@@ -497,8 +497,17 @@ export class FactoriesService {
    * proposal cards' saves would write them. The plan was worked out against the books as they are; a new factory whose
    * name was taken meanwhile is refused here too. Its incoming addresses are made after, by the caller.
    */
+  /**
+   * Saves a draft's scripts as the factory's artifacts, held and current, inside the draft's transaction
+   * (artifacts/store.ts `saveIn`); set where the runtime is built. Each save's `discard` undoes its pieces if the
+   * transaction does not commit, and `told` says it once it has.
+   */
+  draftArtifacts: ((tx: Parameters<Parameters<FactoriesBook['change']>[0]>[2], factory: string, artifacts: DraftPlan['artifacts']) => Promise<{ discard: () => void; told: () => void }[]>) | null = null;
+
   async applyDraft(plan: DraftPlan): Promise<{ id: string }> {
     const tell: (() => void)[] = [];
+    const scripts: { discard: () => void; told: () => void }[] = [];
+    if (plan.artifacts.length && !this.draftArtifacts) throw new Refused('The draft carries scripts, and Kestrel Artifacts is unavailable here.');
     const answer = await this.book.change(async (book, now, tx) => {
       let next = book;
       if (plan.isNew) {
@@ -529,9 +538,15 @@ export class FactoriesService {
         for (const w of plan.workflows) b = bookWithWorkflow(b, w.id, workflowOf(b, w.id)?.head ?? { at: now, by: this.machine() }, w.def, now, plan.factoryId);
         return b;
       }));
+      // The scripts the workflows run, in the same transaction: held and current (kestrel-artifacts.md, section 8).
+      if (plan.artifacts.length) scripts.push(...await this.draftArtifacts!(tx, plan.factoryId, plan.artifacts));
       return { book: next, answer: { id: plan.factoryId } };
+    }).catch((error: unknown) => {
+      for (const s of scripts) s.discard();
+      throw error;
     });
     for (const told of tell) told();
+    for (const s of scripts) s.told();
     return answer;
   }
 
@@ -590,6 +605,20 @@ export class FactoriesService {
       const existing = inputId ? factoryInputsOf(book, factoryId).find((i) => i.id === inputId) : undefined;
       if (inputId && !existing) throw new Refused('There is no such input.');
       const input = cleanInput(raw, { id: existing?.id ?? makeId ?? `in-${this.newId().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)}`, factory: factoryId, at: existing?.at ?? now }, ctx.workflows);
+      return { book: bookWithInput(book, input, now), answer: input };
+    });
+  }
+
+  /**
+   * One input switched on or off, as it is in the book at that moment: no other field is taken from the caller or checked
+   * again, so a switch never restores an older destination and still works when its workflow was deleted.
+   */
+  setInputOn(factoryId: string, inputId: string, on: boolean): Promise<FactoryInput> {
+    return this.book.change((book, now) => {
+      const existing = isInputId(inputId) ? factoryInputsOf(book, factoryId).find((i) => i.id === inputId) : undefined;
+      if (!existing) throw new Refused('There is no such input.');
+      if (existing.on === on) return { book, answer: existing };
+      const input = { ...existing, on };
       return { book: bookWithInput(book, input, now), answer: input };
     });
   }

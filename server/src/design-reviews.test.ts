@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { DESIGN_KIND, RENEWED_REFUSAL, sanitizeDesignResult } from './shared/design-review.ts';
+import { DESIGN_ANSWER, DESIGN_KIND, RENEWED_REFUSAL, sanitizeDesignResult } from './shared/design-review.ts';
 import { designApprovedForStageText, REDRAW_TEXT, SHOW_WHAT_YOU_DREW } from './shared/design-work.ts';
 import { typedByUser, userSaidOf } from './shared/user-said.ts';
 import type { Suggestion } from './shared/suggestions.ts';
@@ -130,6 +130,30 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(w.runtime.recordOf(designer.id)!.queue.items).toEqual([]);
   });
 
+  it('after “Looks right”, a designer turn that hands over nothing new raises no card; a new drawing does', async () => {
+    const w = await world();
+    const { hostId, designer, card } = await withDesign(w);
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.opencode.starts.length === 1, 'the queued Build part starts');
+    const signed = card().id;
+    // The user talks to the designer ("did you push?", "push it"): turns with no screenshot, as many as they like.
+    w.codex.script = (turn) => draws(turn, false);
+    for (const [n, text] of [[2, 'Did you push?'], [3, 'Push it to the feature branch.']] as const) {
+      await w.runtime.reply(designer.id, text, {}, {});
+      await quiet(() => w.codex.turns.length === n && w.runtime.recordOf(designer.id)?.queue.items.length === 0, `designer turn ${n}`);
+      await whenQuiet(() => true, 'settled', ...quiets);
+      expect(w.cards(hostId).filter((c) => c.state === 'open')).toEqual([]);
+      expect(card()).toMatchObject({ id: signed, state: 'answered', answer: 'approve' });
+    }
+    // A real redraw after sign-off is a new pass, and gets its card.
+    w.codex.script = (turn) => draws(turn, true);
+    await w.runtime.reply(designer.id, 'Make the button bigger.', {}, {});
+    await quiet(() => w.cards(hostId).some((c) => c.state === 'open'), 'the new pass’s card');
+    expect(card().id).not.toBe(signed);
+    expect((card().payload.shots as { name: string }[]).map((s) => s.name)).toContain('checkout-4-light.png');
+  });
+
   it('resumes the orchestrator and starts Build after approving a stored card following a restart', async () => {
     const w = await world();
     const { hostId, designer, card } = await withDesign(w);
@@ -226,6 +250,20 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(await w.runtime.archiveSession(designer.id)).toBeNull();
     await quiet(() => card().state === 'expired', 'the card withdrawn');
     expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
+  });
+
+  it('is released when the user cancels the design review: the card is withdrawn and the host is told', async () => {
+    const w = await world();
+    const { host, hostId, card } = await withDesign(w);
+    expect(await w.runtime.designs.refusal(hostId, 'build')).not.toBeNull();
+    const shown = card();
+    // Cancel is no button of the card's list, yet every open card takes it.
+    expect(shown.buttons.map((b) => b.id)).not.toContain(DESIGN_ANSWER.cancel);
+    await w.runtime.suggestions.answer(hostId, shown.id, DESIGN_ANSWER.cancel);
+    await w.runtime.suggestions.idle();
+    expect(card()).toMatchObject({ state: 'dismissed', answer: DESIGN_ANSWER.cancel, line: 'Design review cancelled: nothing waits on it', payload: expect.objectContaining({ withdrawn: true, cancelled: true }) });
+    expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
+    await quiet(() => host.texts.some((t) => t.includes('The user cancelled the design review of')), 'the host hears it was cancelled');
   });
 
   it('publishes each of two feedback-driven redraws live and only offers approval and chat on the final pass', async () => {
@@ -632,6 +670,25 @@ describe('one decision per drawing (design/workflow-inputs, "Design · select dr
     expect(card()).toMatchObject({ id: first.id, state: 'open' });
     await w.runtime.designs.received([{ ...again, through: 'a-later-message' }], hostId);
     expect(w.cards(hostId)).toHaveLength(2);
+  });
+
+  it('a pass carried in from another computer after “Looks right” raises no card unless it hands over something new', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    const signed = card();
+    const carried = sanitizeDesignResult(signed.payload)!;
+    await approveScreens(w, hostId, card);
+    await w.runtime.suggestions.answer(hostId, signed.id, 'approve');
+    await w.runtime.suggestions.idle();
+    expect(card()).toMatchObject({ id: signed.id, state: 'answered', answer: 'approve' });
+    // The designer's computer cannot know it was signed off here: it sends every pass up, and this computer decides.
+    const talked = await w.runtime.designs.received([{ ...carried, shots: [], live: null, through: 'a-turn-that-only-pushed' }], hostId);
+    expect(talked).toEqual([]);
+    expect(w.cards(hostId)).toHaveLength(1);
+    const redrawn = await w.runtime.designs.received([{ ...carried, live: { kind: 'widget', title: 'Checkout' }, shots: [], through: 'a-new-drawing' }], hostId);
+    expect(redrawn).toHaveLength(1);
+    expect(w.cards(hostId)).toHaveLength(2);
+    expect(card()).toMatchObject({ state: 'open' });
   });
 
   it('an approval that fails after a newer pass arrived leaves the newer card the one to answer, with only the screens approved one by one approved', async () => {

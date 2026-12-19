@@ -5,25 +5,25 @@ import { askNode } from '../node-control/client.ts';
 import { nodeSocketPath } from '../node-control/socket-path.ts';
 import { COMMAND_INPUT_ENV } from '../shared/workflow-command-input.ts';
 import { storeOperation, type StoreOperation } from '../shared/factory-store-operations.ts';
+import { STORE_BATCH_BYTES_MAX, STORE_BATCH_MAX } from '../shared/factory-store.ts';
 
-export const STORE_USAGE = 'kestrel store <list [collection]|get collection id|put collection id [field=value ...]|delete collection [id]> [--factory name]';
+export const STORE_USAGE = 'kestrel store <list [collection] [--fields a,b] [--count]|get collection id|put collection id [field=value ...]|put collection --stdin (a JSON array of {id, fields, expect?})|delete collection [id]> [--factory name]';
 export const STORE_LAUNCH_FILE = 'store-launch.json';
 
 function jsonValue(text: string): unknown {
   try { return JSON.parse(text); } catch { return text; }
 }
 
-async function readFields(): Promise<unknown> {
+async function readStdin(source: AsyncIterable<string | Buffer>): Promise<unknown> {
   let text = '';
-  stdin.setEncoding('utf8');
-  for await (const chunk of stdin) {
+  for await (const chunk of source) {
     text += chunk;
-    if (Buffer.byteLength(text) > 64 * 1024) throw new Error('The JSON input is too large for a record.');
+    if (Buffer.byteLength(text) > STORE_BATCH_BYTES_MAX) throw new Error(`The JSON input is larger than ${STORE_BATCH_BYTES_MAX / (1024 * 1024)} MB.`);
   }
   return JSON.parse(text);
 }
 
-async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise<StoreOperation> {
+async function request(args: readonly string[], env: NodeJS.ProcessEnv, source: AsyncIterable<string | Buffer>): Promise<StoreOperation> {
   const [op, ...rest] = args;
   if (!op) throw new Error(STORE_USAGE);
   const positional: string[] = [];
@@ -34,6 +34,7 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise
     if (word === '--json') continue;
     if (word === '--descending') { flags.descending = true; continue; }
     if (word === '--stdin') { fromStdin = true; continue; }
+    if (word === '--count') { flags.count = true; continue; }
     if (!word.startsWith('--')) { positional.push(word); continue; }
     const value = rest[++i];
     if (value === undefined) throw new Error(`Give a value after ${word}.`);
@@ -44,6 +45,7 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise
       case '--offset': flags.offset = Number(value); break;
       case '--expect': flags.expect = Number(value); break;
       case '--changed-since': flags.changedSince = Number(value); break;
+      case '--fields': flags.fields = value ? value.split(',').map((name) => name.trim()).filter(Boolean) : []; break;
       case '--set': flags.filter = { field: value, set: true }; break;
       case '--not-set': flags.filter = { field: value, set: false }; break;
       case '--where': {
@@ -63,7 +65,13 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv): Promise
   }
   delete flags.factory;
   if ((op === 'list' && id !== undefined) || (op !== 'put' && entries.length) || (op !== 'put' && fromStdin)) throw new Error(STORE_USAGE);
-  const fields = op === 'put' ? fromStdin ? await readFields() : Object.fromEntries(entries.map((entry) => {
+  if (op === 'put' && fromStdin && id === undefined) {
+    // Many records in one call: a JSON array of {id, fields, expect?}, written in one transaction.
+    const parsed = storeOperation.safeParse({ op: 'put-many', factory, collection, records: await readStdin(source) });
+    if (!parsed.success) throw new Error(`Give a JSON array of 1 to ${STORE_BATCH_MAX} records, each {"id": "...", "fields": {...}} with an optional "expect".`);
+    return parsed.data;
+  }
+  const fields = op === 'put' ? fromStdin ? await readStdin(source) : Object.fromEntries(entries.map((entry) => {
     const at = entry.indexOf('=');
     if (at < 1) throw new Error('Give field=value for each field, or use --stdin for a JSON object.');
     return [entry.slice(0, at), jsonValue(entry.slice(at + 1))];
@@ -88,7 +96,7 @@ async function desktop(dataDir: string, input: StoreOperation, writer: string): 
   try {
     response = await fetch(`http://127.0.0.1:${launch.port}/api/factories/store-command`, {
       method: 'POST', headers: { authorization: `Bearer ${launch.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ input, writer }), signal: AbortSignal.timeout(10_000), redirect: 'error',
+      body: JSON.stringify({ input, writer }), signal: AbortSignal.timeout(60_000), redirect: 'error',
     });
   } catch {
     throw new Error('Kestrel is not running here or did not answer.');
@@ -98,11 +106,11 @@ async function desktop(dataDir: string, input: StoreOperation, writer: string): 
   return result;
 }
 
-export async function storeCli(args: readonly string[], context: { dataDir: string; node: boolean; env?: NodeJS.ProcessEnv }): Promise<number> {
+export async function storeCli(args: readonly string[], context: { dataDir: string; node: boolean; env?: NodeJS.ProcessEnv; input?: AsyncIterable<string | Buffer> }): Promise<number> {
   try {
     if (args.length === 1 && ['--help', '-h'].includes(args[0]!)) { console.log(STORE_USAGE); return 0; }
     const env = context.env ?? process.env;
-    const input = await request(args, env);
+    const input = await request(args, env, context.input ?? stdin.setEncoding('utf8'));
     const run = env[COMMAND_INPUT_ENV.run];
     const stage = env[COMMAND_INPUT_ENV.stage];
     const writer = run && stage ? `Run ${run} command ${stage}` : 'Command';
@@ -113,8 +121,8 @@ export async function storeCli(args: readonly string[], context: { dataDir: stri
       })
       : await desktop(context.dataDir, input, writer);
     console.log(JSON.stringify(result));
-    const answer = result as { record?: unknown; deleted?: number };
-    return answer.record === null || answer.deleted === 0 ? 1 : 0;
+    const answer = result as { record?: unknown; deleted?: number; refused?: unknown[] };
+    return answer.record === null || answer.deleted === 0 || (answer.refused?.length ?? 0) > 0 ? 1 : 0;
   } catch (error) {
     console.error(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
     return 2;

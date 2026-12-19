@@ -73,16 +73,16 @@ test('outside the transcript the pairs are the window card’s body', async () =
 test('a pending question’s footer reads: typed answer, Cancel, Submit, in markup (tab) order', async () => {
   const pending = { ...base, questions: [{ question: 'Which one?', options: [{ label: 'A' }] }] };
   const inline = await render(pending);
-  const footer = /<footer class="interaction-card-footer">(.*?)<\/footer>/s.exec(inline)![1]!;
+  const footer = /<footer class="interaction-card-footer[^"]*">(.*?)<\/footer>/s.exec(inline)![1]!;
   const at = (s: string) => footer.indexOf(s);
   assert.ok(at('aria-label="Type another answer"') >= 0);
   assert.ok(at('aria-label="Type another answer"') < at('>Cancel request<'));
   assert.ok(at('>Cancel request<') < at('>Submit<'));
   assert.doesNotMatch(footer, />Send</);
-  // The window shell cancels with its red stoplight; its footer is the typed answer, then Submit.
-  const windowed = /<footer class="interaction-card-footer">(.*?)<\/footer>/s.exec(await render(pending, false))![1]!;
-  assert.ok(windowed.indexOf('Type another answer') < windowed.indexOf('>Submit<'));
-  assert.doesNotMatch(windowed, /Cancel request/);
+  // The window shell draws the same one Cancel at its footer's bottom left, beside its red stoplight.
+  const windowed = /<footer class="interaction-card-footer[^"]*">(.*?)<\/footer>/s.exec(await render(pending, false))![1]!;
+  assert.ok(windowed.indexOf('Type another answer') < windowed.indexOf('>Cancel request<'));
+  assert.ok(windowed.indexOf('>Cancel request<') < windowed.indexOf('>Submit<'));
 });
 
 test('a pending question form keeps each typed answer with its question, then Cancel and Submit', async () => {

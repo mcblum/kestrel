@@ -129,6 +129,8 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       const computer = rt.computerName || 'this computer';
       return resolveSecrets(named, credentials, computer, project);
     },
+    pinArtifacts: (run) => rt.workflowArtifacts.pin(run),
+    commandArtifacts: (run, names, folder) => rt.workflowArtifacts.supply(run, names, folder),
     runCommand: async (cwd, command, timeoutMs, vars, signal, secrets) => {
       const bin = rt.factoryStoreBin;
       const platform = hostPlatform();

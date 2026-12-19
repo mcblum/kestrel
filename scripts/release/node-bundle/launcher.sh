@@ -16,4 +16,13 @@ KESTREL_APP_VERSION="$(cat -- "$root/VERSION")"
 KESTREL_CLAUDE_EXECUTABLE="$root/server/node_modules/@anthropic-ai/claude-agent-sdk-linux-@ARCH@/claude"
 KESTREL_STORE_BIN="$root/bin"
 export KESTREL_STORE_BIN PATH KESTREL_PACKAGED KESTREL_APP_VERSION KESTREL_CLAUDE_EXECUTABLE
+# `kestrel store` and `kestrel artifacts` are a script's one call per read or write: they run the small store entry,
+# never the whole server, and ask the running node over its socket (server/src/store-command.ts).
+case "${1:-}" in
+  store|artifacts)
+    KESTREL_STORE_HOST=node
+    export KESTREL_STORE_HOST
+    exec "$root/node/bin/node" "$root/server/store-command.mjs" "$@"
+    ;;
+esac
 exec "$root/node/bin/node" "$root/server/kestrel-node.mjs" "$@"

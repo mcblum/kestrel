@@ -21,6 +21,8 @@ export interface AutopilotPrefs {
   always: boolean;
   /** "Merge when green" ticked when it is offered, and what Always uses. */
   merge: boolean;
+  /** Cancel CI for the conflicting commit when starting its fix. */
+  cancelCiOnConflict: boolean;
   /** Rounds before it stops. */
   rounds: number;
   /** How long one round may take, from its message until the checks on what it pushed have reported. */
@@ -36,7 +38,7 @@ export interface AutopilotPrefs {
   afterReview: boolean;
 }
 
-export const DEFAULT_AUTOPILOT_PREFS: AutopilotPrefs = { offer: true, always: false, merge: false, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false };
+export const DEFAULT_AUTOPILOT_PREFS: AutopilotPrefs = { offer: true, always: false, merge: false, cancelCiOnConflict: true, rounds: 3, roundMinutes: 60, watch: false, watchMinutes: 60, afterReview: false };
 
 /** What the user chose beside Autopilot itself: Merge when green, and Watch the target branch's pipeline after merging. */
 export interface AutopilotChoice {
@@ -64,6 +66,7 @@ export function sanitizeAutopilotPrefs(raw: unknown): AutopilotPrefs {
     offer: typeof v.offer === 'boolean' ? v.offer : d.offer,
     always: typeof v.always === 'boolean' ? v.always : d.always,
     merge: typeof v.merge === 'boolean' ? v.merge : d.merge,
+    cancelCiOnConflict: typeof v.cancelCiOnConflict === 'boolean' ? v.cancelCiOnConflict : d.cancelCiOnConflict,
     rounds: whole(v.rounds, ROUNDS_MIN, ROUNDS_MAX, d.rounds),
     roundMinutes: whole(v.roundMinutes, ROUND_MINUTES_MIN, ROUND_MINUTES_MAX, d.roundMinutes),
     watch: typeof v.watch === 'boolean' ? v.watch : d.watch,
@@ -79,7 +82,7 @@ export function checkAutopilotChange(raw: unknown): { ok: true; change: Partial<
   const change: Partial<AutopilotPrefs> = {};
   for (const key of Object.keys(v)) {
     const value = v[key];
-    if (key === 'offer' || key === 'always' || key === 'merge' || key === 'watch' || key === 'afterReview') {
+    if (key === 'offer' || key === 'always' || key === 'merge' || key === 'watch' || key === 'afterReview' || key === 'cancelCiOnConflict') {
       if (typeof value !== 'boolean') return { ok: false, reason: `${key} must be true or false.` };
       change[key] = value;
     } else if (key === 'rounds') {
@@ -281,6 +284,8 @@ export const NO_PUSH_GRACE_MS = 2 * 60_000;
 export const REVIEW_STUCK_GRACE_MS = 2 * 60_000;
 /** After a new commit is seen, this long for its checks to start before it is taken as clean. */
 export const CHECKS_SETTLE_MS = 90_000;
+/** GitHub can report a partial rollup before other checks register on the same commit. */
+export const GITHUB_CHECKS_MIN_MS = 30_000;
 
 export interface StepInput {
   record: AutopilotRecord;
@@ -306,7 +311,7 @@ export interface StepInput {
 
 export type AutopilotAct =
   | { type: 'none' }
-  | { type: 'round'; message: string; round: number }
+  | { type: 'round'; message: string; round: number; conflict?: PullRequest }
   | { type: 'merge'; pr: PullRequest }
   | { type: 'green'; line: string }
   | { type: 'stop'; stop: AutopilotStop }
@@ -318,6 +323,8 @@ export type AutopilotAct =
 export interface Step {
   record: AutopilotRecord;
   act: AutopilotAct;
+  /** Reconsider the stored answer at this time even if the host reports no further change. */
+  wakeAt?: number;
 }
 
 type Where = { host: HostKind; number: number };
@@ -390,7 +397,7 @@ export function autopilotStep(input: StepInput): Step {
     const since = record.reviewStuckSince ?? now;
     if (now - since >= REVIEW_STUCK_GRACE_MS) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the review of this work stopped before it finished`);
     const held = heldStep(record, input, pr, head).record;
-    return { record: held.reviewStuckSince === since ? held : { ...held, reviewStuckSince: since }, act: NONE };
+    return { record: held.reviewStuckSince === since ? held : { ...held, reviewStuckSince: since }, act: NONE, wakeAt: since + REVIEW_STUCK_GRACE_MS };
   }
   if (record.reviewStuckSince !== undefined) {
     const { reviewStuckSince: _moved, ...rest } = record;
@@ -398,20 +405,35 @@ export function autopilotStep(input: StepInput): Step {
   }
   if (input.reviewing) return heldStep(record, input, pr, head);
 
+  // A GitLab pipeline identifies its own commit. GitHub's rollup can gain late checks.
+  // Unconfirmed results (including the previous commit's pipeline) retain the full grace.
+  const exact = !!head && pr.checksSha === head && (pr.checks === 'failing' || (pr.checks === 'passing' && pr.readiness === 'ready'));
+  const grace = !exact ? CHECKS_SETTLE_MS : input.lookup.value.host === 'github' ? GITHUB_CHECKS_MIN_MS : 0;
+  const settleAt = record.head ? record.head.at + grace : now;
+  const settled = now >= settleAt;
+  const attention = requestAttention(input.lookup, input.attention);
+  const holds = attention && attention.number === pr.number ? attention.reasons : [];
+  // CI cannot resolve a conflict. Only a new occurrence may interrupt the wait after a push:
+  // give the host time to clear a conflict the agent just worked on.
+  const conflict = holds.find(d => d.reason === 'conflicts');
+  const newConflict = conflict && !record.handled.includes(occurrenceKey(conflict));
   const round = record.round;
   if (round) {
-    if (now - round.startedAt > record.roundMinutes * 60_000) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: round ${record.rounds} went over its time limit of ${minutesText(record.roundMinutes)}`);
-    if (!input.idle) return { record, act: NONE };
+    const limit = round.startedAt + record.roundMinutes * 60_000;
+    if (now >= limit) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: round ${record.rounds} went over its time limit of ${minutesText(record.roundMinutes)}`);
+    if (!input.idle) return { record, act: NONE, wakeAt: limit };
     if (input.failed) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the agent's turn in round ${record.rounds} failed or was stopped`);
     const idleSince = round.idleSince ?? now;
+    const waiting = round.idleSince === idleSince ? record : { ...record, round: { ...round, idleSince } };
     if (head === round.head) {
       if (now - idleSince >= NO_PUSH_GRACE_MS) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the agent pushed nothing in round ${record.rounds}`);
-      return { record: { ...record, round: { ...round, idleSince } }, act: NONE };
+      return { record: waiting, act: NONE, wakeAt: Math.min(limit, idleSince + NO_PUSH_GRACE_MS) };
     }
-    // Pushed: the round lasts until the checks on what it pushed have reported, under the same time limit. A
-    // failure is waited out too: just after a push a host may still answer with the last commit's failed checks.
-    const settling = pr.checks === 'running' || (record.head !== undefined && now - record.head.at < CHECKS_SETTLE_MS);
-    if (settling) return { record: { ...record, round: { ...round, idleSince } }, act: NONE };
+    const fixingConflict = round.keys?.some(key => key.startsWith('conflicts\n'));
+    if (!newConflict || fixingConflict) {
+      if (!settled) return { record: waiting, act: NONE, wakeAt: Math.min(limit, settleAt) };
+      if (pr.checks === 'running' && !conflict) return { record: waiting, act: NONE, wakeAt: limit };
+    }
     const { round: _done, ...rest } = record;
     record = { ...rest, lastFailed: round.failed };
   } else if (moved && input.foreignPush) {
@@ -419,30 +441,29 @@ export function autopilotStep(input: StepInput): Step {
   }
 
   if (!input.idle) return { record, act: NONE };
-  if (pr.checks === 'running') return { record, act: NONE };
-  const settled = !record.head || now - record.head.at >= CHECKS_SETTLE_MS;
-  const attention = requestAttention(input.lookup, input.attention);
-  const holds = attention && attention.number === pr.number ? attention.reasons : [];
+  if (pr.checks === 'running' && !conflict) return { record, act: NONE };
 
   if (holds.length > 0) {
     // A conflict that outlived a round is the same occurrence: the round did not resolve it.
-    const unresolved = holds.find((d) => d.reason === 'conflicts' && record.handled.includes(occurrenceKey(d)));
-    if (unresolved) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the merge conflicts are still there after round ${record.rounds}`);
-    const fresh = holds.filter((d) => !record.handled.includes(occurrenceKey(d)));
+    if (conflict && !newConflict) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the merge conflicts are still there after round ${record.rounds}`);
+    // A conflict can proceed independently of an early or stale failure.
+    const waitForFailure = !settled && (round !== undefined || exact) && pr.checks === 'failing';
+    if (waitForFailure && !newConflict) return { record, act: NONE, wakeAt: settleAt };
+    const fresh = holds.filter((d) => !record.handled.includes(occurrenceKey(d)) && !(waitForFailure && d.reason === 'checks-failed'));
     // A review asking still, after its round: waiting on the reviewer, not on the agent.
     if (fresh.length === 0) return { record, act: NONE };
-    const failedNow = failedNames(pr);
+    const failedNow = waitForFailure ? [] : failedNames(pr);
     if (fresh.some((d) => d.reason === 'checks-failed') && sameList(failedNow, record.lastFailed ?? [])) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where}: the same checks failed again after round ${record.rounds} (${failedNow.join(', ')})`);
     if (record.rounds >= record.maxRounds) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${where} after ${record.rounds} ${record.rounds === 1 ? 'round' : 'rounds'}: ${attentionLine({ host: attention!.host, number: pr.number, reasons: fresh }).replace(/^./, (c) => c.toLowerCase())}`);
     const n = record.rounds + 1;
     const { reasons: _all, ...request } = attention!;
     return {
       record: { ...record, rounds: n, handled: [...record.handled, ...fresh.map(occurrenceKey)].slice(-50), round: { startedAt: now, head, failed: failedNow, keys: fresh.map(occurrenceKey) } },
-      act: { type: 'round', message: roundMessage(request, fresh, n, record.maxRounds), round: n },
+      act: { type: 'round', message: roundMessage(request, fresh, n, record.maxRounds), round: n, ...(newConflict ? { conflict: pr } : {}) },
     };
   }
 
-  if (!settled) return { record, act: NONE };
+  if (!settled) return { record, act: NONE, wakeAt: settleAt };
   if (mustCatchUp(pr)) {
     // Behind a base the host requires it to be level with: a round merges the base in. Once per head commit.
     const key = `behind\n${head}`;
@@ -509,9 +530,10 @@ function watchStep(input: StepInput, record: AutopilotRecord, w: AutopilotWatch)
   const name = pipelineName(w.base);
   if (p?.checks === 'passing') return ended({ ...record, pipelineResult: 'passed' }, now, `${capital(name)} passed after ${w.request}`, `Autopilot: ${name} passed after ${w.request}.`);
   if (p?.checks === 'failing') return pipelineFailedStep(input, record, w, p);
-  if (now - w.since > record.watchMinutes * 60_000) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${capital(name)} after ${w.request} did not finish within ${minutesText(record.watchMinutes)}`);
+  const limit = w.since + record.watchMinutes * 60_000;
+  if (now >= limit) return stopped(record, now, `${AUTOPILOT_DISENGAGED} ${capital(name)} after ${w.request} did not finish within ${minutesText(record.watchMinutes)}`);
   if (p?.checks === 'none' && now - w.since >= CHECKS_SETTLE_MS) return ended({ ...record, pipelineResult: 'none' }, now, `No pipeline ran on ${branchName(w.base)} after ${w.request}`, `Autopilot: no pipeline ran on ${branchName(w.base)} after ${w.request}, so there was nothing to watch.`);
-  return { record, act: NONE };
+  return { record, act: NONE, wakeAt: p?.checks === 'none' ? Math.min(limit, w.since + CHECKS_SETTLE_MS) : limit };
 }
 
 /** The watched pipeline failed: a round that fixes it in a new request, unless the same jobs failed last time or no rounds are left. */
@@ -536,12 +558,14 @@ function pipelineFailedStep(input: StepInput, record: AutopilotRecord, w: Autopi
 function fixWaitStep(input: StepInput, record: AutopilotRecord, round: AutopilotRound): Step {
   const { now } = input;
   const fixing = `fixing ${pipelineName(record.fixing?.base ?? '')}${record.fixing ? ` after ${record.fixing.request}` : ''}`;
-  if (now - round.startedAt > record.roundMinutes * 60_000) return stopped(record, now, `${AUTOPILOT_DISENGAGED} Round ${record.rounds}, ${fixing}, went over its time limit of ${minutesText(record.roundMinutes)}`);
-  if (!input.idle) return { record, act: NONE };
+  const limit = round.startedAt + record.roundMinutes * 60_000;
+  if (now >= limit) return stopped(record, now, `${AUTOPILOT_DISENGAGED} Round ${record.rounds}, ${fixing}, went over its time limit of ${minutesText(record.roundMinutes)}`);
+  if (!input.idle) return { record, act: NONE, wakeAt: limit };
   if (input.failed) return stopped(record, now, `${AUTOPILOT_DISENGAGED} The agent's turn in round ${record.rounds}, ${fixing}, failed or was stopped`);
   const idleSince = round.idleSince ?? now;
   if (now - idleSince >= NO_PUSH_GRACE_MS) return stopped(record, now, `${AUTOPILOT_DISENGAGED} The agent opened no request to fix ${pipelineName(record.fixing?.base ?? '')}${record.fixing ? ` after ${record.fixing.request}` : ''} in round ${record.rounds}`);
-  return round.idleSince === idleSince ? { record, act: NONE } : { record: { ...record, round: { ...round, idleSince } }, act: NONE };
+  const waiting = round.idleSince === idleSince ? record : { ...record, round: { ...round, idleSince } };
+  return { record: waiting, act: NONE, wakeAt: Math.min(limit, idleSince + NO_PUSH_GRACE_MS) };
 }
 
 const PIPELINE_LOG_HINT: Record<HostKind, string> = {

@@ -62,7 +62,8 @@ export const QUESTION_MAX = 600;
 export const ANSWER_MAX = 4_000;
 
 /** What the user does to one finding on a card (finding-actions.ts): the window's buttons and a phone's `findings.act`. */
-export const FINDING_ACTIONS = ['answer', 'fix', 'dismiss', 'restore'] as const;
+/** `close` is the card's, not a finding's: Cancel review on a final rounds card no review-end card decides (`FindingActions.close`). */
+export const FINDING_ACTIONS = ['answer', 'fix', 'dismiss', 'restore', 'close'] as const;
 export type FindingAction = (typeof FINDING_ACTIONS)[number];
 /** As many findings as one Ask to fix names (a phone's `findings.act` and `reviewEnd.act`, and their routes). */
 export const FINDING_IDS_MAX = 50;
@@ -79,6 +80,7 @@ export function validFindingAnswers(value: unknown): value is Record<string, str
 }
 
 export function findingTargetsProblem(action: FindingAction, findingId: unknown, findingIds: unknown, answers?: unknown, comments?: unknown): string | null {
+  if (action === 'close') return findingId === undefined && findingIds === undefined && answers === undefined && comments === undefined ? null : 'Close names the card only, with cardId.';
   if (comments !== undefined && (!validFindingAnswers(comments) || findingIds === undefined)) return 'Provide comments with a batch of findings.';
   if (answers !== undefined && (!validFindingAnswers(answers) || findingIds === undefined)) return 'Provide answers with a batch of findings.';
   if (findingIds === undefined) return findingId === undefined ? 'Name the finding with findingId.' : null;

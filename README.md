@@ -7,61 +7,66 @@
 <p align="center"><strong>One workspace for your coding agents.</strong></p>
 
 <p align="center">
-  Claude Code, Codex, and OpenCode. Your tasks, projects, tickets, and code reviews. One place to follow the work.
+  Run Claude Code, Codex, and OpenCode on <strong>macOS, Windows, and Linux</strong>.<br />
+  Give agents a task, follow their work across repositories, and review changes in one place.
 </p>
 
 <p align="center">
-  <a href="https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel.dmg"><strong>Download for Mac</strong></a>
-  · <a href="https://kestrelapp.ai">Website</a>
-  · <a href="https://kestrelapp.ai/docs/">Docs</a>
+  <a href="#download-kestrel"><strong>Download Kestrel</strong></a>
   · <a href="#get-started">Get started</a>
+  · <a href="https://kestrelapp.ai/docs/">Docs</a>
   · <a href="DEVELOPMENT.md">Build from source</a>
+  · <a href="https://kestrelapp.ai">Website</a>
 </p>
-
-<p align="center"><sub>Apple Silicon · Signed &amp; notarized · Automatic updates · Open source</sub></p>
 
 ![Kestrel showing a checkout fix across App, API, and Docs, with two code reviews in the sidebar and a decision waiting for your input.](Brand/screenshots/workspace.jpg)
 
-<p align="center"><sub>An example workspace: one checkout fix, three connected sessions, and one decision for you.</sub></p>
-
-## Follow the task, across repositories
+## One task across three repositories
 
 > “Checkout takes four seconds. Find out why and fix it. I don’t know which repo it’s in.”
 
-Ask once. The app session investigates the frontend, delegates the pricing fix to a session in the API project, and asks a Docs session to update the reference. Each works with its own project’s instructions, tools, and environment.
+Start in the app project. The agent traces the delay to a pricing request, asks an agent in the API project to fix it, and brings in a Docs session to update the reference. Each session uses its own project’s instructions, tools, and environment.
 
-A **workstream** keeps those conversations connected. Follow the whole task, see what is still running, and step in when an agent needs your judgment.
+Kestrel links the three sessions in a **workstream**. You can see what’s running, answer a question that’s holding up the fix, and review each change in context.
 
-## A workspace for the whole job
+## Download Kestrel
 
-- **Run your coding agents together.** Use your existing Claude Code, Codex, and OpenCode accounts. Git sessions get their own worktrees and branches, and project instructions and files travel with the work.
-- **Keep active work in view.** Split the workspace into two panes, group pinned sessions, and see how sessions connect in **Overview → Visualizer**. Bearings summarizes recent outcomes and open work. Save a follow-up checklist and start individual items or run the list as linked sessions.
-- **Review and ship.** Inspect diffs, open a terminal or browser beside the conversation, and manage GitHub and GitLab pull requests. See review requests assigned to you, review findings before posting them, and choose when review happens in a PR workflow. Autopilot can follow CI through merge with the workflow choices you approve.
-- **Start from a ticket or shared knowledge.** See assigned tickets from GitHub, GitLab, Jira Cloud, or Linear. Give sessions a shared knowledge repository and approve proposed additions before Kestrel opens a pull request.
-- **Bring your earlier conversations.** Import sessions from Claude Code, Claude Desktop, Codex, and OpenCode, plus chats and Projects from a claude.ai export. Continue a conversation or ask an agent to file it.
-- **Work across devices with optional Kestrel Connect.** Follow sessions and answer prompts from another computer or your phone. Use a Linux worker node to run sessions and delegated work while your Mac is away. Switch between Connect accounts from the sidebar. Connect encrypts conversation data between your devices.
+Choose the latest stable build for your computer.
+
+| Platform | Download | Installation |
+| --- | --- | --- |
+| macOS · Apple Silicon | [Disk image (.dmg)][mac] | Open the disk image and drag Kestrel to Applications. The app is signed and notarized. |
+| Windows · x64 | [Installer (.exe)][windows] | Run the installer. Windows SmartScreen may show a warning because the installer is unsigned. |
+| Linux · x64 (Ubuntu or Debian) | [Debian package (.deb)][deb] | Open the package with your software installer. Install a newer package to update. |
+| Linux · x64 (portable) | [AppImage][appimage] | Make the file executable and run it. Requires FUSE 2 and unprivileged user namespaces. |
+
+[mac]: https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel.dmg
+[windows]: https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel-Setup.exe
+[deb]: https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel-amd64.deb
+[appimage]: https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel.AppImage
 
 ## Get started
 
-1. **[Download Kestrel for Mac](https://starfish.nationalmachine.io/kestrel/releases/-/releases/permalink/latest/downloads/Kestrel.dmg)** and move it to Applications.
-2. **Have an agent ready.** Claude needs no install: Kestrel includes Claude Code, and first-launch setup can sign you in (signing in to the Claude desktop app alone is not enough). Codex CLI and OpenCode are installed separately; Kestrel can sign Codex in too. First-launch setup checks what is available.
-3. **Add a project and start a session.** Describe what you want to accomplish. Kestrel keeps the conversation and its working copy together.
+1. **Choose an agent.** Kestrel includes Claude Code and can sign you in during setup. If you prefer Codex CLI or OpenCode, install it separately. Kestrel detects installed agents and can also sign you in to Codex.
+2. **Add a project.** Choose a local repository and start a session. Kestrel gives each Git session its own branch and worktree so you can run tasks in parallel.
+3. **Describe the outcome.** Try “Trace the checkout request and show me where it spends the most time.” Review the agent’s findings, ask for a fix, and inspect the diff alongside the conversation.
 
-For GitHub or GitLab pull requests, also sign in with `gh` or `glab`. Kestrel requires a Mac with Apple Silicon and checks for app updates automatically.
+To work with pull requests, sign in with `gh` for GitHub or `glab` for GitLab. The [Kestrel docs](https://kestrelapp.ai/docs/) cover setup and workflows.
 
-See the **[Kestrel docs](https://kestrelapp.ai/docs/)** for setup and workflow guides.
+## From ticket to merge
 
-## What's new
-
-**[Stable 0.0.38](whats-new/0.0.38.md)** brings Kestrel to macOS, Windows, and Linux. Review Autopilot can follow requested fixes through approval, and Bearings helps you pick up unfinished work.
+- **Start with a ticket.** Open assigned issues from GitHub, GitLab, Jira Cloud, or Linear, or pick up an earlier conversation imported from Claude Code, Claude Desktop, Codex, OpenCode, or a claude.ai export.
+- **Keep track of parallel work.** View two sessions side by side or see how they connect in **Overview → Visualizer**. When you return, **Bearings** summarizes what changed and what needs your attention.
+- **Review and ship.** Check diffs, run commands in the terminal, or test the app in a browser beside the conversation. Review findings before posting them. Autopilot can monitor CI and merge a pull request under the rules you approve.
+- **Work across devices.** With optional Kestrel Connect, follow sessions and answer prompts from another computer or your phone. A Linux worker can keep tasks running while your laptop is closed.
 
 ## Build, contribute, or get help
 
-Found a bug or have an idea? Open an issue in this repository. Include what you expected, what happened, your Kestrel and macOS versions, and the agent you were using.
+Found a bug or have an idea? Open an issue in this repository. For bugs, describe what you expected and what happened. Include your Kestrel version, your operating system and its version, and the agent you used.
 
 Want to work on Kestrel? The **[development guide](DEVELOPMENT.md)** covers running from source, the demo workspace, configuration, tests, and the project layout. **[Release documentation](RELEASING.md)** explains packaging, signing, and updates.
 
-Development happens on GitLab, and this GitHub mirror follows merges. Issues and pull requests are welcome here; accepted changes are applied upstream and arrive in the next sync.
+Development happens on GitLab, and this GitHub mirror follows merges. Issues and pull requests are welcome here. Accepted changes are applied upstream and arrive in the next sync.
 
 ## License
 

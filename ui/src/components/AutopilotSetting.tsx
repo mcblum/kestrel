@@ -55,6 +55,10 @@ function Controls() {
         <input type="checkbox" checked={prefs.watch} onChange={(e) => void changeAutopilot({ watch: e.target.checked })} />
         Tick “Watch the target branch’s pipeline after merging” to begin with
       </label>
+      <label className="tag-rule-switch">
+        <input type="checkbox" checked={prefs.cancelCiOnConflict} onChange={(e) => void changeAutopilot({ cancelCiOnConflict: e.target.checked })} />
+        Cancel running CI checks before fixing merge conflicts
+      </label>
       <label className="autopilot-setting-choice">
         Rounds before it stops and tells you
         <select aria-label="Rounds" className="form-control" value={prefs.rounds} onChange={(e) => void changeAutopilot({ rounds: Number(e.target.value) })}>
@@ -97,6 +101,9 @@ const HELP = (
   <>
     <p className="settings-help">
       Autopilot looks after a session’s pull request. When its checks fail, it conflicts with its target or a reviewer asks for changes, Kestrel sends the agent the fix as a turn, and the agent fixes it and pushes. A round lasts until the checks on what it pushed have reported. With “Merge it when it is green” ticked, it merges once the host says the request is ready.
+    </p>
+    <p className="settings-help">
+      By default, Autopilot asks GitHub Actions or GitLab to cancel checks for the conflicting commit. If it can’t cancel them, the agent still fixes the conflicts and pushes the updated branch.
     </p>
     <p className="settings-help">
       With “Watch the target branch’s pipeline after merging” ticked, a merge (by anyone) does not end it: it watches the pipeline that runs on the target branch. If that fails, the agent fixes it on the session’s branch and opens a new pull request, which Autopilot looks after in turn. That watch has its own time limit, counted from the merge.

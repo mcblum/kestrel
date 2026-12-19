@@ -37,6 +37,7 @@ export type UsageScope = 'top' | 'node';
 export type CliAction =
   | { action: 'run' }
   | { action: 'store'; args: string[] }
+  | { action: 'artifacts'; args: string[] }
   | { action: 'overview' }
   | { action: 'version' }
   | { action: 'command'; command: CliCommand; logs?: LogOptions; agents?: AgentsArgs; git?: GitArgs; browser?: BrowserArgs; jobs?: NodeJobsArgs; cleanup?: NodeCleanupArgs; json?: boolean; version?: string }
@@ -111,6 +112,7 @@ const fail = (reason: string, scope: UsageScope): CliAction => ({ action: 'error
 
 export function parseCliArgs(args: readonly string[]): CliAction {
   if (args[0] === 'store') return { action: 'store', args: args.slice(1) };
+  if (args[0] === 'artifacts') return { action: 'artifacts', args: args.slice(1) };
   const [first, ...rest] = args;
   if (first === undefined) return { action: 'overview' };
   if (isHelpWord(first)) return helpOf(rest);
@@ -185,7 +187,7 @@ function helpOf(rest: readonly string[]): CliAction {
   if (rest.length === 0) return { action: 'help' };
   const [word, ...more] = rest;
   if (word === NODE_GROUP) return more.length === 0 ? { action: 'help', command: 'node' } : nodeHelpOf(more);
-  if (rest.length === 1 && (word === 'upgrade' || word === 'version' || word === 'store')) return { action: 'help', command: word };
+  if (rest.length === 1 && (word === 'upgrade' || word === 'version' || word === 'store' || word === 'artifacts')) return { action: 'help', command: word };
   if (rest.length === 1 && isHelpWord(word)) return { action: 'help' };
   if (rest.length === 1 && nodeWord(word)) return { action: 'help', command: nodeWord(word)! };
   return fail(notACommand(rest.join(' ')), 'top');

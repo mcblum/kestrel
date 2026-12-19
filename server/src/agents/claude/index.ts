@@ -22,7 +22,7 @@ import { describeApproval, type ElementLookup } from './describe.ts';
 import { ClaudeMapper, type SdkLike } from './map.ts';
 import { InputChannel } from './input.ts';
 import { RunPhase, type PhaseChange } from './run-phase.ts';
-import { baseOptions, isConnectorTool } from './options.ts';
+import { baseOptions, isConnectorTool, READ_ONLY_OMITTED } from './options.ts';
 import { kestrelMcpServer } from './tools.ts';
 import { claudeAvailability, claudeThrown } from './failure.ts';
 import { claudeSignIn } from './sign-in.ts';
@@ -316,7 +316,7 @@ class ClaudeHandle implements AgentHandle {
       resume: this.sessionId ?? undefined,
       abortController: abort,
       // The user's servers first, so nothing they named can replace Kestrel's own.
-      mcpServers: { ...(this.opts.setup?.mcpServers as Options['mcpServers']), kestrel: kestrelMcpServer(this.opts.tools, this.opts.omitTools ?? []) },
+      mcpServers: { ...(this.opts.setup?.mcpServers as Options['mcpServers']), kestrel: kestrelMcpServer(this.opts.tools, this.opts.omitTools, this.opts.sessionTools) },
       hooks: { PreToolUse: [{ hooks: [this.preToolUse] }] },
       ...(shellSandbox(this.opts) ? { sandbox: shellSandbox(this.opts) } : {}),
       ...(claudePermission(this.opts.permission).readOnly ? {} : { canUseTool: this.canUseTool }),
@@ -338,7 +338,8 @@ class ClaudeHandle implements AgentHandle {
 
   /** Runs one run and returns how it ended. Never rejects. */
   private async execute(run: Run): Promise<AgentEvent> {
-    const mapper = new ClaudeMapper(this.opts.directory, Object.keys(this.opts.setup?.mcpServers ?? {}), this.opts.browserElement, this.opts.setup?.kestrelServers, this.opts.omitTools ?? []);
+    const omitted = [...(this.opts.omitTools ?? []), ...(claudePermission(this.opts.permission).readOnly ? READ_ONLY_OMITTED : [])];
+    const mapper = new ClaudeMapper(this.opts.directory, Object.keys(this.opts.setup?.mcpServers ?? {}), this.opts.browserElement, this.opts.setup?.kestrelServers, omitted);
     let outcome: Terminal | null = null;
     let started = false;
     const forward = (event: AgentEvent) => {
@@ -365,6 +366,10 @@ class ClaudeHandle implements AgentHandle {
       run.query = this.runQuery({ prompt: run.input, options: this.options(run.abort) });
       for await (const message of run.query) {
         const m = message as SdkLike;
+        if (this.opts.observeInput && !m.parent_tool_use_id && m.type === 'stream_event' && m.event?.type === 'message_start') {
+          const u = m.event.message?.usage;
+          if (typeof u?.input_tokens === 'number') this.opts.observeInput(u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), u.cache_read_input_tokens);
+        }
         for (const event of mapper.map(m)) forward(event);
         const read = run.midTurn.see(m);
         if (read.length > 0) this.emit({ type: 'picked-up', ids: read });

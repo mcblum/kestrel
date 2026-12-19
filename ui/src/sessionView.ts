@@ -14,6 +14,7 @@ import {
   confirmCreate,
   editNewPullRequest,
   fileDocument,
+  artifactDocument,
   leaveConfirmCreate,
   newPullRequestCreated,
   newPullRequestCreating,
@@ -51,6 +52,15 @@ export function openSessionFile(sessionId: string, path: string, side?: Workspac
   const id = documentKey(sessionId, side);
   update(id, openDocument(current(id), fileDocument(path)));
 }
+/** Opens an artifact in a tab of the session (or selects the tab it is already in). */
+export function openSessionArtifact(sessionId: string, artifactId: string, name: string, side?: WorkspaceSide) {
+  const id = documentKey(sessionId, side);
+  update(id, openDocument(current(id), artifactDocument(artifactId, name)));
+}
+export const artifactOpener = (id: string, artifactId: string, name: string) => opener(newTab => {
+  openSessionArtifact(id, artifactId, name);
+  openSession(id, newTab);
+});
 export const fileOpener = (id: string, path: string) => opener(newTab => {
   openSessionFile(id, path);
   openSession(id, newTab);

@@ -8,7 +8,7 @@ import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { act, useApp } from '../store.ts';
 import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
-import { ago, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
+import { ago, canStopRun, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
 import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
 import { controlRun, useMachineHere } from './workflowPageData.ts';
 import { RunDecision } from './RunDecision.tsx';
@@ -63,13 +63,15 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
     <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
     <td><StateWords status={runStatus(run)} /></td>
-    <td>{decisionLabel(run) ? <RunDecision run={run} /> : control && control !== 'pause'
-      ? <div className="run-row-actions">
-        <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>
-        {control === 'retry' && run.inFactory && <To view={{ kind: 'factories', factory: run.inFactory.id, section: 'move', item: run.id }}>Move run</To>}
-        {control === 'retry' && run.state !== 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>}
-      </div>
-      : <To view={view}>View run →</To>}</td>
+    <td><div className="run-row-actions">
+      {decisionLabel(run) ? <RunDecision run={run} /> : control && control !== 'pause'
+        ? <>
+          <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>
+          {control === 'retry' && run.inFactory && <To view={{ kind: 'factories', factory: run.inFactory.id, section: 'move', item: run.id }}>Move run</To>}
+        </>
+        : <To view={view}>View run →</To>}
+      {canStopRun(run) && <button type="button" className="secondary-button small" title="Stop this run for good" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>}
+    </div></td>
   </tr>;
 });
 
@@ -83,6 +85,7 @@ export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[
   const pickedKey = JSON.stringify(picked.map((run) => run.id));
   const control = picked[0] && listingControl(picked[0], here);
   const batch = control && picked.every((run) => listingControl(run, here) === control) ? control : undefined;
+  const stoppable = picked.length > 0 && picked.every(canStopRun);
   return <ListingControls selection={selection}>
     <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
     <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
@@ -92,8 +95,14 @@ export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[
     })} menu={{
       label: 'More actions for selected runs',
       disabled: !picked.length,
-      items: [{ id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) }],
-      onPick: () => { if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch))); },
+      items: [
+        { id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) },
+        { id: 'stop', label: picked.length === 1 ? 'Stop run' : 'Stop runs', disabled: !stoppable, ...(stoppable ? {} : { hint: 'Choose runs that are still under way.' }) },
+      ],
+      onPick: (item) => {
+        if (item.id === 'stop') { if (stoppable) void Promise.all(picked.map((run) => controlRun(run.id, 'stop'))).then(() => onAction?.()); return; }
+        if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch)));
+      },
     }} />
   </ListingControls>;
 }

@@ -5,6 +5,7 @@ import { answerWords } from '@kestrel/server/workflow-fields';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/server/arrivals';
 import { runFactoryOf } from '@kestrel/server/account-factories';
 import { endedFailed, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/server/workflow-run';
+import { endingOf } from '@kestrel/server/factory-results';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/server/pr-workflow-definition';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/server/pr-workflow';
 import { projectOn } from '@kestrel/server/start-computer';
@@ -35,7 +36,8 @@ export const ANSWER_WORDS: Partial<Record<Status, string>> = {
 export function runStatus(run: Run): RunStatus {
   if (run.state === 'paused') return 'Paused';
   const group = runGroup(run);
-  if (endedFailed(run)) return 'Failed';
+  // Ended as failed, or past a stage whose last visit failed (`endingOf`, the one rule Results and the red count use).
+  if (endedFailed(run) || (run.state === 'ended' && endingOf(run) === 'failed')) return 'Failed';
   if (group === 'finished') return 'Finished';
   if (group === 'stopped') return 'Stopped';
   if (isRunningNow(run)) return 'Running';
@@ -55,6 +57,13 @@ export function listingControl(run: Run, machine: string): 'pause' | 'resume' | 
   if (status === 'Paused') return 'resume';
   if (status === 'Stopped') return 'retry';
 }
+
+/**
+ * Whether a person can stop the run from Factories: anything not already over, on any computer of the account (the stop
+ * is carried to the one that runs it), the pull request workflow's included (its card's cancel). Matt, 2026-12-18:
+ * "Sometimes they get stuck ... I can't get to the card."
+ */
+export const canStopRun = (run: Pick<Run, 'state'>): boolean => run.state === 'running' || run.state === 'waiting' || run.state === 'paused';
 
 export function decisionLabel(run: Run): string | undefined {
   const status = runStatus(run);
@@ -278,7 +287,9 @@ export function sentRequests(w: Pick<Run, 'data'>): { arrival: string; factory: 
 }
 
 /** The run that asked for this one, when another factory's run sent the request it was started for. */
-export const askedByRun = (w: Pick<Run, 'input'>): string | null => (typeof w.input.data?.fromRun === 'string' ? w.input.data.fromRun : null);
+/** A request's origin key that names a session, not a run (`sessionOriginRun` in shared/factory-requests.ts): no run to link. */
+export const isSessionOrigin = (id: string): boolean => id.startsWith('session:');
+export const askedByRun = (w: Pick<Run, 'input'>): string | null => (typeof w.input.data?.fromRun === 'string' && !isSessionOrigin(w.input.data.fromRun) ? w.input.data.fromRun : null);
 
 /** A run records its project's id on the machine that ran it. */
 export function runProject(projects: readonly Project[] | undefined, run: Pick<Run, 'project' | 'machine'> | undefined) {

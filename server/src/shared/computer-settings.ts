@@ -21,7 +21,7 @@ import type { ReviewMode } from './review-settings.ts';
 import { choicesFor, rememberPick, rememberSent, START_FROM, startControls, startFromOf, withFixed, type Remembered, type StartFrom } from './sticky-controls.ts';
 import { keyShapeIn } from './setup-record.ts';
 import { isDiskLevel, type DiskLevel } from './disk-space.ts';
-import { orderRows, type StaleReason, type WorktreeRow } from './stale-worktrees.ts';
+import { orderRows, WORKTREE_SESSION_STATUSES, type StaleReason, type WorktreeRow, type WorktreeSessionStatus } from './stale-worktrees.ts';
 
 /** "Clone every project of the account" (the default) or "Clone a project when a session starts in it" (9.1 alone). */
 export type MirrorMode = 'every' | 'on-start';
@@ -429,6 +429,8 @@ export interface PublishedWorktree {
   /** Removing it loses nothing (`removableInBulk`). */
   safe: boolean;
   lastActivityAt: number;
+  /** Where the session that made it stands; null from a computer whose Kestrel does not publish it yet. */
+  session: WorktreeSessionStatus | null;
 }
 
 /** A computer's disk where it keeps its worktrees. */
@@ -455,7 +457,7 @@ export interface ComputerPublished {
 
 /** The worktree rows as they leave a computer: ordered, at most `PUBLISHED_WORKTREES_MAX`, without paths. */
 export function publishedWorktreesOf(rows: readonly WorktreeRow[]): { worktrees: PublishedWorktree[]; worktreesTotal: number } {
-  const worktrees = orderRows(rows).slice(0, PUBLISHED_WORKTREES_MAX).map((r): PublishedWorktree => ({ sessionId: r.sessionId, title: r.title, branch: r.branch, project: r.project, bytes: r.bytes, reason: r.reason, uncommitted: finite(r.uncommitted), unpushed: finite(r.unpushed), safe: r.safe, lastActivityAt: r.lastActivityAt }));
+  const worktrees = orderRows(rows).slice(0, PUBLISHED_WORKTREES_MAX).map((r): PublishedWorktree => ({ sessionId: r.sessionId, title: r.title, branch: r.branch, project: r.project, bytes: r.bytes, reason: r.reason, uncommitted: finite(r.uncommitted), unpushed: finite(r.unpushed), safe: r.safe, lastActivityAt: r.lastActivityAt, session: r.session }));
   return { worktrees, worktreesTotal: rows.length };
 }
 
@@ -470,7 +472,7 @@ function asPublishedWorktree(raw: unknown): PublishedWorktree | null {
   const o = obj(raw);
   if (!o || !isText(o.sessionId) || !isText(o.title) || !isText(o.branch) || !(o.project === null || isText(o.project))) return null;
   if (!(o.bytes === null || isCount(o.bytes)) || !(o.reason === null || REASONS.includes(o.reason as StaleReason)) || !isCount(o.uncommitted) || !isCount(o.unpushed) || typeof o.safe !== 'boolean' || !isCount(o.lastActivityAt)) return null;
-  return { sessionId: o.sessionId, title: o.title, branch: o.branch, project: o.project as string | null, bytes: o.bytes as number | null, reason: o.reason as StaleReason | null, uncommitted: o.uncommitted, unpushed: o.unpushed, safe: o.safe, lastActivityAt: o.lastActivityAt };
+  return { sessionId: o.sessionId, title: o.title, branch: o.branch, project: o.project as string | null, bytes: o.bytes as number | null, reason: o.reason as StaleReason | null, uncommitted: o.uncommitted, unpushed: o.unpushed, safe: o.safe, lastActivityAt: o.lastActivityAt, session: WORKTREE_SESSION_STATUSES.includes(o.session as WorktreeSessionStatus) ? (o.session as WorktreeSessionStatus) : null };
 }
 
 function asSettingValues(raw: unknown, kind: ComputerKind): Partial<ComputerSettingsValues> {

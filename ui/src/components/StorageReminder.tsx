@@ -1,6 +1,7 @@
 import { HardDrive } from 'lucide-react';
 import { InteractionCard } from './InteractionCard.tsx';
-import { useEffect, useState } from 'react';
+import { SettingRow } from './SettingRow.tsx';
+import { useEffect, useId, useState } from 'react';
 import { ready } from '@kestrel/server/sourced';
 import { sizeText, validStorageThreshold, worktreeBytes, type StorageReminderPrefs } from '@kestrel/server/stale-worktrees';
 import { useResource } from '../data/resources.ts';
@@ -32,13 +33,22 @@ export function StorageReminderSwitch() {
   );
 }
 
+/** Settings → Storage's reminder threshold: a draft under the page's one Save bar (design/storage). */
 export function StorageThreshold() {
   const prefs = usePrefs();
+  const id = useId();
   if (prefs.state !== 'ready') return null;
-  return <ThresholdField stored={prefs.value.thresholdGB} />;
+  return (
+    <>
+      <SettingRow label="Reminder threshold (GB)" htmlFor={id}>
+        <ThresholdField id={id} stored={prefs.value.thresholdGB} />
+      </SettingRow>
+      <p className="settings-help">Remind me when worktrees on this computer exceed this size.</p>
+    </>
+  );
 }
 
-function ThresholdField({ stored }: { stored: number }) {
+function ThresholdField({ id, stored }: { id: string; stored: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? String(stored);
   const thresholdGB = Number(text);
@@ -55,12 +65,10 @@ function ThresholdField({ stored }: { stored: number }) {
     discard: () => setDraft(null),
   });
   return (
-    <div className="worktree-bulk">
-      <label>Cleanup reminder threshold (GB){' '}
-        <input type="number" className="form-control" min="0" step="any" required value={text} aria-invalid={problem !== null} onChange={(e) => setDraft(e.target.value)} />
-      </label>
+    <>
+      <input id={id} type="number" className="form-control storage-threshold" min="0" step="any" required value={text} aria-invalid={problem !== null} onChange={(e) => setDraft(e.target.value)} />
       <span ref={anchor} className="draft-anchor" />
-    </div>
+    </>
   );
 }
 

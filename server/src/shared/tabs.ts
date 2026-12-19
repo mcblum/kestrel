@@ -3,6 +3,7 @@
 // a new tab is only made when asked for (the tab-strip `+`, "Open in new tab", shift/Cmd/middle click).
 import type { Agent } from '../model.ts';
 import type { PermissionLevel } from './permissions.ts';
+import { withoutPreset, type PresetBefore } from './session-presets.ts';
 
 /** What the composer controls hold. Pre-filled from the last session's choices. */
 export interface Controls {
@@ -27,6 +28,14 @@ export interface Controls {
   modelChosen?: boolean;
   /** New draft only. Undefined follows suggestions, null explicitly uses a plain runner. */
   projectAgent?: string | null;
+  /** The branch this draft's worktree is cut from (a session preset's); tied to its project, directory and computer. */
+  startBranch?: string;
+  /** The session preset applied to this draft (shared/session-presets.ts). Never remembered. */
+  sessionPreset?: string;
+  /** Tags the session gets when it is created (a session preset's). */
+  tags?: string[];
+  /** What the draft held before its session preset, so Clear preset puts it back. */
+  presetBefore?: PresetBefore;
   /** Explicit assignment follows the role when the draft changes project. */
   projectRole?: string;
   /** Opened by Set up this computer's Ask the agent (Session.purpose): sent with no project only. Never remembered. */
@@ -176,7 +185,11 @@ export function placement(s: TabsState, target: OpenTarget, options: OpenOptions
  * changes, the directory chosen for the old one is dropped, so the new one starts on its own.
  */
 export function withScope(controls: Controls, choice: Partial<Controls>): Controls {
-  const next = { ...controls, ...choice };
+  const moved = choice.projectId !== undefined && choice.projectId !== controls.projectId ||
+      'folderId' in choice && choice.folderId !== controls.folderId ||
+      'machine' in choice && choice.machine !== controls.machine;
+  // A session preset and its branch belong to one project, directory and computer.
+  const next = moved ? withoutPreset({ ...controls, ...choice }) : { ...controls, ...choice };
   if (choice.projectId === undefined || choice.projectId === controls.projectId) return next;
   delete next.projectAgent;
   // Another project named with no computer: it is this computer's (an entry point that means another names it).

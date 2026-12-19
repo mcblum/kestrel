@@ -68,6 +68,11 @@ export interface RoundFindings {
   submitted?: { comments: Record<string, string[]> };
   /** Previously requested fixes carried with no new evidence. Only an explicit selection requests another attempt. */
   repeated?: string[];
+  /**
+   * Cancel review, or Done, on a final card no review-end card decides (design/card-cancel/, 2026-12-18): it no longer
+   * stands above the message box anywhere, after a reload or on another device; its findings stay in the conversation.
+   */
+  closed?: true;
 }
 
 export const NOTE_MAX = 600;

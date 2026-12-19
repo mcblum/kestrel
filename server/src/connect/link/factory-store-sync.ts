@@ -1,15 +1,18 @@
 import { Runner } from '../../background/runner.ts';
 import type { Background } from '../../background/registry.ts';
-import type { FactoryStore } from '../../factories/store.ts';
-import { asStoreItem, type StoreAddress, type StoreItem } from '../../shared/factory-store-replica.ts';
+import type { FactoryStore, UnsettledWrites } from '../../factories/store.ts';
+import { asStoreItem, type StoreAddress, type StoreItem, type StoredStoreItem } from '../../shared/factory-store-replica.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
-import type { HeldApi, HeldRecord } from './held-api.ts';
+import { HELD_WRITE_BATCH, type HeldApi, type HeldRecord, type HeldWrite, type HeldWriteResult } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 
 const READ_BATCH = 100;
-const WRITE_BATCH = 8;
+/** Pending records uploaded in one pass: one batch write (`HELD_WRITE_BATCH`). */
+const WRITE_BATCH = HELD_WRITE_BATCH;
+/** Writes in flight at once to a service from before the batch write. */
+const SINGLE_WRITES_AT_ONCE = 8;
 const DEBOUNCE_MS = 250;
 const RETRY_MS = 30_000;
 
@@ -139,10 +142,19 @@ export class FactoryStoreSync {
     const travelling = new Set(await this.deps.factories());
     const sharing = await this.deps.sharing?.();
     const withdrawn = [...sharing ?? []].filter(([, policy]) => policy.withdrawn).map(([factory]) => factory);
-    for (const factory of new Set([...travelling, ...withdrawn])) {
+    const factories = new Set([...travelling, ...withdrawn]);
+    // Writes sent under an epoch never confirmed current afterwards, kept through a restart (`noteUnsettled`).
+    const unsettled = await this.deps.store.unsettledWrites();
+    for (const factory of Object.keys(unsettled)) {
+      if (!factories.has(factory)) await this.settle(api, factory, await this.withdrawal(api, key, factory), unsettled[factory]);
+    }
+    for (const factory of factories) {
       const cursorList = listOf(key, factory);
       const decision = sharing?.get(factory);
       let marker = await this.withdrawal(api, key, factory);
+      // What an earlier pass may have written under an epoch it could not confirm, settled whether or not anything is
+      // pending now.
+      await this.settle(api, factory, marker, unsettled[factory]);
       const list = listOf(key, factory, marker?.epoch);
       const newer = decision && (!marker || decision.at > marker.at) ? decision : undefined;
       if (newer?.withdrawn) {
@@ -219,35 +231,52 @@ export class FactoryStoreSync {
     return more;
   }
 
+  /**
+   * One batch of pending records: the withdrawal marker is read once before and once after (not around every record),
+   * and the batch goes in one write (`writeRecords`), or a few at a time to a service from before it.
+   */
   private async upload(api: HeldApi, key: ReadyKey, factory: string, list: string, epoch?: number): Promise<boolean> {
     const items = await this.deps.store.pending(factory, WRITE_BATCH, this.positions.get(list));
+    if (!items.length) {
+      this.positions.delete(list);
+      return false;
+    }
     const remote = new Map((await api.readRecords(items.map((item) => idOf(key, item, epoch)), true)).map((row) => [row.id, row]));
+    const before = await this.withdrawal(api, key, factory);
+    if (before?.withdrawn || before?.epoch !== epoch) return true;
+    const sending: { item: StoredStoreItem; write: HeldWrite }[] = [];
     for (const candidate of items) {
-      const marker = await this.withdrawal(api, key, factory);
-      if (marker?.withdrawn || marker?.epoch !== epoch) return true;
       const id = idOf(key, candidate, epoch);
       const held = remote.get(id);
       if (held?.version === undefined && held) throw new Error('Connect did not return the factory store record version.');
       if (held && await this.deps.store.takeIn(factory, [{ remoteId: id, item: this.opened(key, factory, held, epoch) }])) continue;
       const item = await this.deps.store.item(candidate);
       if (!item?.pending) continue;
-      try {
-        const body = sealRecord(key.adk, 'record', id, key.generation, {
-          factory, collection: item.collection, id: item.id, fields: item.fields,
-        });
-        await api.putRecord(id, { generation: key.generation, list, body, session: null, project: null, ifVersion: held?.version ?? null });
-        const latest = await this.withdrawal(api, key, factory);
-        if (latest?.withdrawn || latest?.epoch !== epoch) {
-          await this.deleteHeldItem(api, id);
-          return true;
-        }
-        await this.deps.store.delivered(item, id, null);
-      } catch (error) {
-        if (error instanceof ServiceRefusal && error.code === 'record-changed') this.kick();
-        else if (error instanceof ServiceRefusal) await this.deps.store.delivered(item, id, error.message);
-        else throw error;
-      }
+      const body = sealRecord(key.adk, 'record', id, key.generation, { factory, collection: item.collection, id: item.id, fields: item.fields });
+      sending.push({ item, write: { id, generation: key.generation, list, body, session: null, project: null, ifVersion: held?.version ?? null } });
     }
+    const current = async () => {
+      const marker = await this.withdrawal(api, key, factory);
+      return !marker?.withdrawn && marker?.epoch === epoch;
+    };
+    // Noted before anything is sent: whatever happens next, even a restart, these ids are settled against the marker.
+    await this.deps.store.noteUnsettled(factory, epoch, sending.map(({ write }) => write.id));
+    const { results, failure } = sending.length ? await this.write(api, sending.map(({ write }) => write), current) : { results: [], failure: null };
+    // Read again after the last write whatever happened: a write may have landed even when its answer was lost.
+    if (sending.length && !await current()) {
+      for (const result of results) if (result.outcome !== 'refused') await this.deleteHeldItem(api, result.id);
+      await this.deps.store.clearUnsettled(factory, { epoch });
+      return true;
+    }
+    if (sending.length) await this.deps.store.clearUnsettled(factory, { epoch });
+    for (const [at, { item }] of sending.entries()) {
+      const result = results[at];
+      if (!result || result.outcome === 'unknown') continue;
+      if (result.outcome === 'written') await this.deps.store.delivered(item, result.id, null);
+      else if (result.error.code === 'record-changed') this.kick();
+      else await this.deps.store.delivered(item, result.id, result.error.message);
+    }
+    if (failure) throw failure;
     if (items.length === WRITE_BATCH) {
       this.positions.set(list, items[items.length - 1]!);
       return true;
@@ -255,4 +284,61 @@ export class FactoryStoreSync {
     this.positions.delete(list);
     return false;
   }
+
+  /**
+   * Records earlier writes left unconfirmed: those sent under an epoch the marker no longer names current (withdrawn,
+   * or restored as another) are deleted; those under the current one are where they belong. Then forgotten.
+   */
+  private async settle(api: HeldApi, factory: string, marker: SharingMarker | null, loose: UnsettledWrites | undefined): Promise<void> {
+    if (!loose?.length) return;
+    for (const { epoch, ids } of loose) {
+      if (marker?.withdrawn || marker?.epoch !== epoch) for (const id of ids) await this.deleteHeldItem(api, id);
+    }
+    await this.deps.store.clearUnsettled(factory);
+  }
+
+  /**
+   * The batch write, or for a service from before it, the same records a few at a time with the withdrawal marker read
+   * between each few, stopping when it changed. Every record attempted has a result: written, refused, or unknown (its
+   * answer was lost, so it may have been written); a transport failure stops the writes and comes back as `failure`.
+   */
+  private async write(api: HeldApi, writes: readonly HeldWrite[], current: () => Promise<boolean>): Promise<{ results: Attempt[]; failure: unknown }> {
+    let batch: HeldWriteResult[] | null;
+    try {
+      batch = await api.writeRecords(writes);
+    } catch (failure) {
+      return { results: writes.map(({ id }) => ({ id, outcome: 'unknown' })), failure };
+    }
+    if (batch) return { results: batch.map(attemptOf), failure: null };
+    const results: Attempt[] = [];
+    for (let i = 0; i < writes.length; i += SINGLE_WRITES_AT_ONCE) {
+      if (i > 0) {
+        // A failed read here still hands back what was written, so the caller can settle it.
+        try {
+          if (!await current()) break;
+        } catch (failure) {
+          return { results, failure };
+        }
+      }
+      const settled = await Promise.allSettled(writes.slice(i, i + SINGLE_WRITES_AT_ONCE).map(({ id, ...body }) => api.putRecord(id, body)));
+      let failure: unknown = null;
+      settled.forEach((answer, at) => {
+        const id = writes[i + at]!.id;
+        if (answer.status === 'fulfilled') results.push({ id, outcome: 'written' });
+        else if (answer.reason instanceof ServiceRefusal) results.push({ id, outcome: 'refused', error: answer.reason });
+        else {
+          results.push({ id, outcome: 'unknown' });
+          failure ??= answer.reason;
+        }
+      });
+      if (failure) return { results, failure };
+    }
+    return { results, failure: null };
+  }
 }
+
+/** How one record's write went (`write`). */
+type Attempt = { id: string; outcome: 'written' } | { id: string; outcome: 'unknown' } | { id: string; outcome: 'refused'; error: ServiceRefusal };
+
+const attemptOf = (result: HeldWriteResult): Attempt =>
+  result.error ? { id: result.id, outcome: 'refused', error: result.error } : { id: result.id, outcome: 'written' };

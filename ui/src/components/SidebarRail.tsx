@@ -1,5 +1,5 @@
 import { Children, cloneElement, isValidElement } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Files } from 'lucide-react';
 import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from './SidebarMore.tsx';
 import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock } from 'lucide-react';
@@ -119,6 +119,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <Plus aria-hidden />
       </button>
     ),
+    artifacts: <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'artifacts' }) ? ' active' : ''}`} title="Artifacts" aria-label="Artifacts" {...opener((newTab) => openView({ kind: 'artifacts' }, newTab))}><Files aria-hidden /></button>,
     jobs: <button type="button" className={`rail-button${selectsRow(route?.view ?? null, { kind: 'jobs' }) ? ' active' : ''}`} title="Scheduled jobs" aria-label="Scheduled jobs" {...opener((newTab) => openView({ kind: 'jobs' }, newTab))}><CalendarClock aria-hidden /></button>,
     'pull-requests': <PullRequestsRailButton active={requests} />,
     'code-reviews': reviewsLink ? (
@@ -137,7 +138,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
     'code-reviews': <ReviewsLink active={reviews} />,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
-  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', jobs: 'Scheduled jobs', factories: 'Factories', updates: 'Updates' } as const;
+  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', artifacts: 'Artifacts', jobs: 'Scheduled jobs', factories: 'Factories', updates: 'Updates' } as const;
   for (const id of Object.keys(flyoutLabels) as (keyof typeof flyoutLabels)[]) {
     const row = railRows[id];
     if (isValidElement<{ className: string; children: ReactNode }>(row)) {

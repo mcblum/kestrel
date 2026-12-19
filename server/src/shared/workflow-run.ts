@@ -1,3 +1,4 @@
+import { pinnedArtifactsOf, type PinnedArtifact } from './command-artifacts.ts';
 import { NOTE_MAX, RUN_NOTES_MAX, type RunNote, type RunNoteRequest } from './notes.ts';
 // A run, one piece of work going through a workflow (Factories design, section 6), and the one pure step that moves
 // it: `workflowStep(run, event, now) → { run, act }`, in `autopilotStep`'s shape. There is no model here and no foreman
@@ -158,6 +159,11 @@ export interface RunStep {
   summary: string;
   /** A `replied` line: how long the stage waited on the user. */
   waitedMs?: number;
+  /**
+   * A command stage's own words, written to its report file (`KESTREL_REPORT_FILE`): what the run's report shows, where
+   * `summary` keeps the exit code and the output's end.
+   */
+  report?: string;
 }
 
 /** What a stage waits on the user for. */
@@ -288,6 +294,11 @@ export interface Run {
   /** When it last ended or stopped, and how (runs from 2026-12-17 on); absent on an older run and while it runs. */
   endedAt?: number;
   endedAs?: RunEnding;
+  /**
+   * The version of every artifact its definition's command stages name, fixed when it started and used throughout
+   * (shared/command-artifacts.ts), by the name as the definition writes it. Absent when it names none.
+   */
+  artifacts?: Record<string, PinnedArtifact>;
 }
 
 /** One thing a notify stage told the user through Kestrel's own notification: news once, by its key. */
@@ -334,7 +345,7 @@ export type RunEvent =
   | { type: 'wait-on'; stage: string; line: string; on: { run?: string; arrival?: string } }
   /** The user put the stage's card away unanswered, or it cannot be answered any more: paused there, with the reason. */
   | { type: 'declined'; stage: string; reason: string }
-  | { type: 'exit'; stage: string; code: number; output: string }
+  | { type: 'exit'; stage: string; code: number; output: string; report?: string }
   /** A gate answered: its way (none when it picks its own) and its form's answers. */
   | { type: 'answer'; stage: string; to?: string; answers?: Record<string, unknown>; card?: CardAnswer }
   /** Time passed: the stage's and the workflow's limits are checked. */
@@ -834,13 +845,16 @@ function reportCard(run: Run, stage: string, report: StageReport, now: number): 
   return read?.ok ? stageCardRecord(read.value, recordOf(run, stage).runs, now) : null;
 }
 
-function onExit(run: Run, stage: string, code: number, output: string, now: number): StepResult {
+function onExit(run: Run, stage: string, code: number, output: string, now: number, written?: string): StepResult {
   if (!isAt(run, stage) || stageKind(stageOf(run, stage).does) !== 'command') return { run, act: NONE };
   const s = stageOf(run, stage);
   const passed = code === 0;
   const way = passed ? passWayOf(run, stage) : exitTo(s, false);
   const summary = clip(`Exit ${code}.${output ? ` ${output}` : ''}`, SUMMARY_MAX);
-  const noted = withLine(withRecord(run, stage, { report: { outcome: passed ? 'done' : 'failed', to: way?.stage ?? null, summary, evidence: [] } }), { stage, at: now, outcome: passed ? 'passed' : 'exited', to: way?.stage ?? null, summary });
+  const report = written?.trim() ? clip(written.trim(), SUMMARY_MAX) : undefined;
+  // The stage's record carries the command's own words when it wrote some, so a later stage's {{stage.summary}} reads them.
+  const noted = withLine(withRecord(run, stage, { report: { outcome: passed ? 'done' : 'failed', to: way?.stage ?? null, summary: report ?? summary, evidence: [] } }),
+    { stage, at: now, outcome: passed ? 'passed' : 'exited', to: way?.stage ?? null, summary, ...(report ? { report } : {}) });
   if (way) return leave(noted, way.stage, now, way);
   return failed(noted, stage, now, `The command of "${s.name}" failed (exit ${code}).`);
 }
@@ -1136,7 +1150,7 @@ function step(previous: Run, event: RunEvent, now: number): StepResult {
       return failed(withLine(run, { stage: event.stage, at: now, outcome: 'no report', to: null, summary: '' }), event.stage, now, `The stage "${s.name}" ended its turn without calling stage_report.`);
     }
     case 'exit':
-      return onExit(run, event.stage, event.code, event.output, now);
+      return onExit(run, event.stage, event.code, event.output, now, event.report);
     case 'asking':
       return unlessSame(previous, onAsking(run, event, now));
     case 'replied':
@@ -1250,7 +1264,7 @@ export function asRun(raw: unknown): Run | null {
   const paused = o(r.paused);
   const history = (Array.isArray(r.history) ? r.history : []).flatMap((v): RunStep[] => {
     const h = o(v);
-    return h && typeof h.stage === 'string' && num(h.at) !== null && typeof h.outcome === 'string' ? [{ stage: h.stage, at: num(h.at)!, outcome: h.outcome as RunStep['outcome'], to: strOrNull(h.to), summary: clip(String(h.summary ?? ''), SUMMARY_MAX), ...(num(h.waitedMs) !== null ? { waitedMs: num(h.waitedMs)! } : {}) }] : [];
+    return h && typeof h.stage === 'string' && num(h.at) !== null && typeof h.outcome === 'string' ? [{ stage: h.stage, at: num(h.at)!, outcome: h.outcome as RunStep['outcome'], to: strOrNull(h.to), summary: clip(String(h.summary ?? ''), SUMMARY_MAX), ...(num(h.waitedMs) !== null ? { waitedMs: num(h.waitedMs)! } : {}), ...(typeof h.report === 'string' && h.report.trim() ? { report: clip(h.report, SUMMARY_MAX) } : {}) }] : [];
   });
   return {
     id: r.id,
@@ -1295,6 +1309,7 @@ export function asRun(raw: unknown): Run | null {
     ...(r.tallied === true ? { tallied: true as const } : {}),
     ...(num(r.endedAt) !== null ? { endedAt: num(r.endedAt)! } : {}),
     ...(ENDINGS.includes(r.endedAs as RunEnding) ? { endedAs: r.endedAs as RunEnding } : {}),
+    ...pinnedArtifactsOf(r.artifacts),
   };
 }
 

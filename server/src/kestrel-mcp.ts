@@ -11,7 +11,6 @@
 // gets a fresh server and transport, so nothing lingers between calls.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { BROWSER_WRITES, SIM_WRITES } from './agents/claude/options.ts';
 import { kestrelMcpServer } from './agents/claude/tools.ts';
 import type { KestrelToolHost } from './agents/types.ts';
 import { hostAllowed, sameToken, sessionToken, type AccessPolicy } from './security.ts';
@@ -21,7 +20,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const PATH = /^\/api\/sessions\/([A-Za-z0-9-]{1,100})\/mcp\/?$/;
 
 /** The tools a read-only session does not get: the ones that change something (Claude's read-only refuses the same). */
-export const READ_ONLY_OMITTED: readonly string[] = [...BROWSER_WRITES, ...SIM_WRITES].map((t) => t.replace(/^mcp__kestrel__/, ''));
+export { READ_ONLY_OMITTED } from './agents/claude/options.ts';
 
 /** The session an MCP request is for, or null when the path is not an MCP endpoint. */
 export function mcpSessionOf(url: string | undefined): string | null {

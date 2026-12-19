@@ -11,7 +11,7 @@ import { AGENT_LABEL } from './model.ts';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from './shared/suggestions.ts';
-import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
+import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from './shared/design-review.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
 import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from './shared/design-work.ts';
 import { requestCardHome } from './shared/request-cards.ts';
@@ -181,6 +181,11 @@ export class DesignReviews {
       rec.designPass = { through: last, tokens: result.spend?.total ?? 0 };
       await this.host.saveRecord?.(session.id);
     };
+    // A turn after "Looks right" that handed over nothing new is no pass: no card, nobody told to look (isNewPass).
+    if (!isNewPass(result, await this.signedOff(session))) {
+      await markPass();
+      return null;
+    }
     if (!this.topIsHere(starterId, state)) {
       // The top of the tree is on another computer: the result rides up with the next report there. A starter on this
       // computer (a guest's host) carries it with its own report; a starter elsewhere hears it with this part's report.
@@ -202,6 +207,8 @@ export class DesignReviews {
       if (this.topIsHere(result.starterId, state) || this.topIsHere(toId, state)) {
         // The same pass carried again (its report was asked for again after its card was kept): that card stands.
         const homeId = this.homeOf(result.designerId, toId, state);
+        // Signed off here, where its cards are, and this pass handed over nothing new: no card, nobody told (isNewPass).
+        if (!isNewPass(result, await this.signedOffIn(this.designerHomes(result.designerId, result.starterId, homeId, state), result.designerId))) continue;
         const kept = result.through ? (await this.cardsAt(this.designerHomes(result.designerId, result.starterId, homeId, state))).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.payload.through === result.through) : false;
         out.push({ result, home: kept ? { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' } : (await this.raiseCounted(result, state, toId)).home });
       }
@@ -361,8 +368,8 @@ export class DesignReviews {
     return (await this.cardsAt(homes)).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.id !== card.id && c.createdAt > card.createdAt);
   }
 
-  /** Carry out a send-back or dismissal and return the card's line. */
-  async answered(card: Suggestion, answer: 'return' | 'later', note: string | null): Promise<string> {
+  /** Carry out a send-back, a dismissal or a cancelled review, and return the card's line. */
+  async answered(card: Suggestion, answer: 'return' | 'later' | 'cancel', note: string | null): Promise<string> {
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
     const state = await this.host.state();
@@ -375,6 +382,14 @@ export class DesignReviews {
         return 'Put away unanswered: the run is paused at this stage';
       }
       return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === result.starterId)?.title ?? 'the session that asked for it'}”`;
+    }
+    if (answer === 'cancel') {
+      if (stage) {
+        await stage.declined(result.designerId, 'You cancelled the design review: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
+        return 'Design review cancelled: the run is paused at this stage';
+      }
+      await this.host.deliver(result.starterId, designAnsweredText('cancelled', { title: result.title, id: result.designerId }), result.designerId);
+      return 'Design review cancelled: nothing waits on it';
     }
     const text = (note ?? '').trim();
     if (await this.atLimit(result.starterId, state)) {
@@ -405,7 +420,12 @@ export class DesignReviews {
     const state = await this.host.state();
     const starterId = rec ? this.starterOf(session, rec, state) : null;
     if (!starterId) return false;
-    const facts = designFacts(await this.cardsAt([...new Set([this.homeOf(session.id, starterId, state), ...this.homesFor(starterId, state)])])).filter((f) => f.designerId === session.id);
+    return this.signedOffIn([...new Set([this.homeOf(session.id, starterId, state), ...this.homesFor(starterId, state)])], session.id);
+  }
+
+  /** Whether the designer's newest card in `homes` was answered "Looks right" (on the computer that holds its cards). */
+  private async signedOffIn(homes: readonly string[], designerId: string): Promise<boolean> {
+    const facts = designFacts(await this.cardsAt(homes)).filter((f) => f.designerId === designerId);
     return facts.at(-1)?.state === 'approved';
   }
 

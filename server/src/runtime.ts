@@ -1,3 +1,21 @@
+import { ArtifactStore } from './artifacts/store.ts';
+import { ArtifactUpkeep } from './artifacts/upkeep.ts';
+import { dropCopies, savedCopiesOf, uncommittedInWorktree, type Uncommitted } from './artifacts/copies.ts';
+import { ArtifactTools, type ArtifactSession } from './artifacts/tools.ts';
+import { artifactsKey } from './artifacts/key.ts';
+import { WorkflowArtifacts } from './artifacts/workflow-artifacts.ts';
+import { ArtifactCommands } from './artifacts/command.ts';
+import type { ArtifactRoutesDeps } from './artifacts/routes.ts';
+import { artifactViewOf, type ArtifactLibraryDeps } from './artifacts/library.ts';
+import type { ArtifactScopeChoice } from './shared/artifact-library.ts';
+import { artifactProposalKind, proposalPayload } from './artifacts/proposal-kind.ts';
+import { ARTIFACT_PROPOSAL_KIND, asProposalPayload, proposalAnsweredLine } from './shared/artifact-proposal.ts';
+import type { Suggestion } from './shared/suggestions.ts';
+import { namedArtifacts } from './shared/command-artifacts.ts';
+import { artifactName, artifactNameKey, artifactView, currentVersion, isRemoved, keptVersions, scopeKey, type ArtifactRecord, type ArtifactVersion, type ArtifactView } from './shared/artifacts.ts';
+import type { PhoneArtifactFacts } from './shared/phone-artifacts.ts';
+import type { ArtifactScope } from './shared/artifacts.ts';
+import { vaultProjects } from './kestrel-vault/projects.ts';
 import { noteRefusal, type RunNoteRequest } from './shared/notes.ts';
 import { withScopeReceipt } from './scope-of-work/receipts.ts';
 import { runIsMine } from './shared/account-runs.ts';
@@ -95,8 +113,8 @@ import { WorkflowRunner } from './workflows/runner.ts';
 import { StepActions, ticketCardStand } from './workflows/step-actions.ts';
 import { stepDeps } from './workflows/step-host.ts';
 import { Foreman } from './factories/foreman.ts';
-import { FactoryRequests } from './factories/requests.ts';
-import { otherFactoryNudge, requestToolAnswer } from './shared/factory-requests.ts';
+import { FactoryRequests, type RequestingSession } from './factories/requests.ts';
+import { otherFactoryNudge, factoryRequestReply } from './shared/factory-requests.ts';
 import { FactoryDrafts } from './factories/drafts.ts';
 import { kestrelToolName } from './agents/claude/map.ts';
 import type { FactoryHooks } from './workflows/inputs/hooks-service.ts';
@@ -158,7 +176,7 @@ import type { SessionView } from './model.ts';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { connectCompletionRefusal } from './shared/connect-visibility.ts';
 import { COMPLETE_KEPT_OFF } from './shared/connect-ops.ts';
-import { findWorkflow, workflowLive } from './pull-requests/workflow-records.ts';
+import { endedByUserAt, findWorkflow, workflowLive, writtenSince } from './pull-requests/workflow-records.ts';
 import { reviewEndId } from './shared/round-findings.ts';
 import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from './shared/pr-workflow.ts';
 import { startAskedIn } from './shared/typed-start.ts';
@@ -178,7 +196,8 @@ import { TICKET_WORK_KIND, ticketWorkKind } from './suggestions/ticket-work-kind
 import { REQUEST_KIND, requestKind } from './suggestions/request-kind.ts';
 import { AttentionWatch } from './pull-requests/attention-watch.ts';
 import { Autopilot } from './pull-requests/autopilot.ts';
-import { mergeWhenGreen } from './pull-requests/merge-api.ts';
+import { currentAutopilot, mergeContextOf, mergeWhenGreen } from './pull-requests/merge-api.ts';
+import { cancelConflictCI } from './pull-requests/cancel-conflict-ci.ts';
 import type { AutopilotChoice } from './pull-requests/create-api.ts';
 import { AUTOPILOT_KIND, autopilotKind } from './suggestions/autopilot-kind.ts';
 import { isWanted, type AutopilotPrefs } from './shared/autopilot.ts';
@@ -202,7 +221,8 @@ import { KeepAwake } from './keep-awake/hold.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 import { CleanupPrefs } from './cleanup/prefs.ts';
 import { MergeCleanup, unpushedCommits } from './cleanup/on-merge.ts';
-import { AutoCleanup } from './cleanup/auto.ts';
+import { AutoCleanup, type CleanupOutcome } from './cleanup/auto.ts';
+import { DISK_WARN_BYTES } from './shared/disk-space.ts';
 import { DiskWatch } from './cleanup/disk-watch.ts';
 import { AUTO_REMOVED_NOTICE, staleReason, type AutoFacts } from './shared/stale-worktrees.ts';
 import { sizeText } from './shared/node-host.ts';
@@ -231,7 +251,7 @@ import { projectDirectory, scopeFolder, sessionDirectory, sessionFolderOf } from
 import { parseScope } from './shared/scope.ts';
 import { canRetry, retryMessage, type CommandOutput } from './shared/commands.ts';
 import type { ContextUsage } from './shared/context-usage.ts';
-import type { PermissionLevel } from './shared/permissions.ts';
+import { isReadOnlyPurpose, type PermissionLevel } from './shared/permissions.ts';
 import { removeQueued, type SessionQueue } from './shared/queue.ts';
 import type { SlashCommand } from './shared/slash-commands.ts';
 import type { BulkRemoval } from './shared/stale-worktrees.ts';
@@ -243,6 +263,7 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
+import type { Run } from './shared/workflow-run.ts';
 import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { MORE_UNDER_IT } from './shared/session-archive.ts';
 import type { KestrelKind } from './shared/host-kind.ts';
@@ -400,6 +421,8 @@ export class SessionRuntime implements McpSessions {
   readonly mergeCleanup: MergeCleanup;
   /** Worktrees removed by themselves when their work is safe elsewhere (cleanup/auto.ts; worker-nodes.md 17.2). */
   readonly autoCleanup: AutoCleanup;
+  /** The 30-day purge of removed artifacts, also with no account (artifacts/upkeep.ts). */
+  readonly artifactUpkeep: ArtifactUpkeep;
   /** How low the disk is where the worktrees are (cleanup/disk-watch.ts; worker-nodes.md 17.4). */
   readonly diskWatch: DiskWatch;
   private stopDiskWatch: () => void = () => undefined;
@@ -425,6 +448,14 @@ export class SessionRuntime implements McpSessions {
   readonly sandboxAllow: SandboxAllowList;
   /** Files the user attached to messages (attachments/store.ts). */
   readonly attachments: AttachmentStore;
+  /** Kestrel Artifacts on this computer: sealed files and their records (artifacts/store.ts). */
+  readonly artifacts: ArtifactStore;
+  /** The four artifact tools, one host for every provider (artifacts/tools.ts). */
+  private readonly artifactTools: ArtifactTools;
+  /** Artifacts and workflows: held scripts, the versions a run keeps, what runs made (artifacts/workflow-artifacts.ts). */
+  readonly workflowArtifacts: WorkflowArtifacts;
+  /** `kestrel artifacts`, for the node's socket and the app's listener (artifacts/command.ts). */
+  readonly artifactCommands: ArtifactCommands;
   /** Each project's files, kept under the data folder and readable by its sessions (project-material/files.ts). */
   readonly projectFiles: ProjectFileStore;
   /** A project's instructions and files across the account's computers (project-material/across.ts). */
@@ -604,6 +635,42 @@ export class SessionRuntime implements McpSessions {
       },
       dataDir,
     );
+    this.artifacts = new ArtifactStore(workspace.artifactDb, dataDir, artifactsKey(dataDir, opts.artifactsKey ?? null), this.now);
+    this.artifactUpkeep = new ArtifactUpkeep(this.artifacts, workspace.background);
+    this.artifactTools = new ArtifactTools({
+      store: this.artifacts,
+      session: (id) => this.artifactSession(id),
+      fileFor: (id, path) => this.display.fileFor(id, path),
+      attachmentsDir: (id) => this.attachments.sessionDir(id),
+      hasCard: (id, cardId) => this.records.get(id)?.messages.some((m) => m.id === cardId) ?? false,
+      showCard: (id, card) => this.showCard(id, card),
+      scopeName: (scope) => this.artifactScopeName(scope),
+      namedNow: (scope, name) => this.workflowArtifacts.namedNow(scope, name),
+      proposeHeld: (id, record, version) => this.proposeHeldArtifact(id, record, version),
+    });
+    this.artifacts.onChange((id) => void this.settleHeldCards(id).catch((error: unknown) => console.error('[kestrel] could not settle a held artifact\'s card', error instanceof Error ? error.message : String(error))));
+    this.workflowArtifacts = new WorkflowArtifacts({
+      store: this.artifacts,
+      workflows: async () => (await this.workflows.view()).workflows,
+      computer: () => this.computerName,
+      factoriesOn: () => this.agentBook.switch.on,
+    });
+    this.artifactCommands = new ArtifactCommands({
+      store: this.artifacts,
+      commandOf: (token) => this.workflowRunner.commandOf(token),
+      projectScope: async (given) => {
+        const state = await this.workspace.state();
+        const project = state.projects.find((p) => (given.id ? p.id === given.id : p.name.toLowerCase() === (given.name ?? '').trim().toLowerCase()));
+        if (!project) return null;
+        const scoped = (await vaultProjects(this.workspace, this.workflows.machine())).find((p) => p.localId === project.id);
+        return scoped ? { id: scoped.id, name: project.name } : null;
+      },
+      factories: async () => (await this.factories.own()).filter((f) => !f.builtIn).map((f) => ({ id: f.id, name: f.name })),
+      factoriesOn: () => this.agentBook.switch.on,
+      scopeName: (scope) => this.artifactScopeName(scope),
+      namedNow: (scope, name) => this.workflowArtifacts.namedNow(scope, name),
+      computer: () => this.computerName,
+    });
     this.kind = opts.window?.kind ?? 'app';
     const platform = opts.window?.platform ?? hostPlatform();
     this.noWindow = needsWindow(this.kind, opts.window?.name ?? '', platform);
@@ -707,6 +774,7 @@ export class SessionRuntime implements McpSessions {
           create: (raw) => this.agentBook.create(raw),
         }),
         workflowProposalKind({ save: (id, raw, factory) => this.workflows.save(id, raw, factory) }),
+        artifactProposalKind({ store: this.artifacts }),
         factoryProposalKind({ create: (raw) => this.factories.create(raw), change: (id, raw) => this.factories.change(id, raw) }),
         lessonKind({
           agent: (id) => this.agentBook.agent(id),
@@ -904,6 +972,21 @@ export class SessionRuntime implements McpSessions {
     this.agentNotes.kick();
     this.workflowRunner = new WorkflowRunner(this.workflows, kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir), workspace.background);
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
+    // Naming an artifact in a definition holds it from that save on (kestrel-artifacts.md, section 8).
+    this.workflows.saved = (factory, def) => this.workflowArtifacts.holdNamed(factory, def);
+    // A draft's scripts are saved held and current in the draft's one transaction (kestrel-artifacts.md, section 8).
+    this.factories.draftArtifacts = async (tx, factory, artifacts) => {
+      const saves = [];
+      for (const a of artifacts) {
+        try {
+          saves.push(await this.artifacts.saveIn(tx, { scope: { kind: 'factory', factory }, name: a.name, bytes: Buffer.from(a.content, 'utf8'), ...(a.description ? { description: a.description } : {}), by: { kind: 'user' }, runnable: true }));
+        } catch (error) {
+          for (const s of saves) s.discard();
+          throw error;
+        }
+      }
+      return saves;
+    };
     // The pre-made steps (notify, the ticket steps, request notes, wait, store): workflows/step-actions.ts.
     this.workflowRunner.useActions(new StepActions(stepDeps({
       ws: workspace,
@@ -939,19 +1022,34 @@ export class SessionRuntime implements McpSessions {
       ask: async (machine, args) => {
         if (!this.elsewhere) return { ok: false, reason: 'this computer is not connected to the account.' };
         const answer = await this.elsewhere.ask(machine, 'factory.request', { ...args });
-        return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
+        // Only a refusal the other computer gave (`reached`) says it was not taken. A timeout, or a link that dropped after
+        // the request may have gone, leaves that unknown (factories/requests.ts keeps its record and expectation).
+        // A request that never left this computer (`notSent`) is known not taken, as a refusal is.
+        return answer.ok ? { ok: true } : { ok: false, reason: answer.reason, ...(answer.reached || answer.notSent ? {} : { late: true as const }) };
+      },
+      keyKeptOff: async (key) => {
+        const keptOff = this.connectKeptOff;
+        if (!keptOff) return false;
+        for (const p of (await workspace.state()).projects) {
+          const keys = p.away ? (p.elsewhere?.repos ?? []) : await workspace.repos.ofProject(p);
+          if (keys.includes(key) && keptOff(p.id)) return true;
+        }
+        return false;
       },
       arrivals: workspace.arrivals,
       runs: this.workflows.runs,
       record: (factory, source, key, text, repository, data) => this.foreman.fromFactory(factory, source, key, text, repository, data),
       send: (runId, event) => this.workflowRunner.act(runId, event),
       deliver: (sessionId, text, wake) => this.delegation.deliver(sessionId, text, undefined, !wake),
+      deliverKept: (sessionId, text, wake) => this.deliverKept(sessionId, text, wake),
       expect: async (sessionId, arrival, factoryName, machine, on) => {
         const expect = { whoId: sessionId, targetId: arrival, targetTitle: factoryName, machine, as: 'factory' as const, at: Date.now() };
         await workspace.updateElsewhere((record) => (on ? withExpect(record, expect) : withoutExpect(record, expect)));
       },
       report: (arrival, to, text) => this.elsewhereReports.send(arrival, { sessionId: to.sessionId, title: '', machine: to.machine, as: to.as }, text),
       sessionTitle: async (id) => (await workspace.state()).sessions.find((x) => x.id === id)?.title ?? null,
+      session: (id) => this.requestingSession(id),
+      settings: { get: (key) => workspace.readSetting(key), put: (key, value) => workspace.writeSetting(key, value) },
       join: (leadId, ids, name) => workspace.joinRequestWorkstream(leadId, ids, name),
       now: () => Date.now(),
     });
@@ -978,7 +1076,7 @@ export class SessionRuntime implements McpSessions {
       remove: (id) => this.deleteSession(id),
     });
     this.host = this.makeHost();
-    this.checkouts = new SessionWorktrees(this.host, async () => (await this.cleanupPrefs.auto()).idleDays, (id, remove) => this.removeSafely(id, remove));
+    this.checkouts = new SessionWorktrees(this.host, async () => (await this.cleanupPrefs.auto()).idleDays, (id, remove) => this.removeSafely(id, remove), (worktree) => this.uncommittedApart(worktree).then((u) => u.others, () => null));
     this.autoCleanup = new AutoCleanup({
       kind: this.kind,
       auto: () => this.cleanupPrefs.auto(),
@@ -995,7 +1093,7 @@ export class SessionRuntime implements McpSessions {
       freeBytes: () => this.worktreesFreeBytes(),
       machine: () => opts.window?.name || 'This computer',
       running: () => this.anyRunning,
-      urgent: () => this.autoCleanup.now({ ignoreIdle: true, force: false, untilFree: true }),
+      urgent: () => this.makeRoom(),
       publish: (notice) => workspace.setDisk(notice),
     }, sizeText);
     this.info = new AgentInfo(this.host, opts.window?.kind ?? 'app', opts.window?.name ?? '', (agent, ask) => this.withAgentProbe(agent, ask));
@@ -1018,6 +1116,7 @@ export class SessionRuntime implements McpSessions {
       factories: this.factories,
       foreman: this.foreman,
       factoryDrafts: this.factoryDrafts,
+      isStage: (id) => this.workflowRunner.isStage(id),
       upkeep: this.upkeep,
       background: this.background,
       commands: this.commands,
@@ -1221,7 +1320,7 @@ export class SessionRuntime implements McpSessions {
   toolsFor(sessionId: string): { host: KestrelToolHost; omit: readonly string[] } | null {
     const rec = this.records.get(sessionId);
     if (!rec) return null;
-    return { host: this.toolHost(sessionId), omit: this.omittedTools(rec.settings.permission) };
+    return { host: this.toolHost(sessionId), omit: [...new Set([...this.omittedTools(rec.settings.permission), ...(rec.omitTools ?? [])])] };
   }
 
   /** Everything a watcher needs to start from; loads the session into memory if it is only stored. */
@@ -1425,10 +1524,35 @@ export class SessionRuntime implements McpSessions {
     try {
       const keep = await this.stillSafeToRemove(sessionId);
       if (keep) throw new Refused(`Kept the worktree: ${keep}`);
+      const copies = this.artifactCopies.get(sessionId);
+      if (copies) await dropCopies(copies.worktree, copies.copies, savedCopiesOf(await this.artifacts.list()));
       await remove();
     } finally {
+      this.artifactCopies.delete(sessionId);
       this.beingRemoved.delete(sessionId);
     }
+  }
+
+  /**
+   * The disk is very low (diskLevelOf urgent): first the local pieces of artifact versions this computer can fetch again
+   * from Kestrel Connect (kestrel-artifacts.md, section 9; never what exists only here), then the worktrees whose work is
+   * safe elsewhere, each until the disk is above the warn line.
+   */
+  private async makeRoom(): Promise<CleanupOutcome> {
+    const enough = () => (this.worktreesFreeBytes() ?? 0) >= DISK_WARN_BYTES;
+    const artifacts = await this.artifacts.dropFetchable({ enough }).catch(() => ({ versions: 0, bytes: 0 }));
+    // Room enough already: no worktree is looked at.
+    if (artifacts.versions && enough()) return { off: false, removed: [], kept: [], failed: [], freedBytes: artifacts.bytes, artifacts };
+    const outcome = await this.autoCleanup.now({ ignoreIdle: true, force: false, untilFree: true });
+    return artifacts.versions ? { ...outcome, artifacts } : outcome;
+  }
+
+  /** The copies of saved artifacts a safe removal found in a worktree at its last look, by session. */
+  private readonly artifactCopies = new Map<string, { worktree: string; copies: string[] }>();
+
+  /** What is not committed in a worktree, with the copies of saved artifacts set apart (artifacts/copies.ts). */
+  async uncommittedApart(worktree: string): Promise<Uncommitted> {
+    return uncommittedInWorktree(worktree, savedCopiesOf(await this.artifacts.list()));
   }
 
   /**
@@ -1848,6 +1972,7 @@ export class SessionRuntime implements McpSessions {
    */
   startCleanup(): void {
     this.autoCleanup.start();
+    this.artifactUpkeep.start();
     let last = '';
     const offPrefs = this.cleanupPrefs.onChange(() => this.autoCleanup.soon());
     const offChanges = this.workspace.onChange(() => void this.workspace.state().then((state) => {
@@ -1909,7 +2034,7 @@ export class SessionRuntime implements McpSessions {
       out.push({
         ...base,
         sessionId: s.id,
-        uncommitted: await uncommittedFiles(s.worktreePath).catch(() => Number.NaN),
+        uncommitted: await this.uncommittedApart(s.worktreePath).then((u) => u.others, () => Number.NaN),
         unpushed: where ? await unpushedCommits(where.checkout, where.branch) : Number.NaN,
         guestWriting: all.some((g) => g.hostId === s.id && busy(g)),
         reviewOpen: Boolean(review && review.status !== 'done'),
@@ -1934,8 +2059,12 @@ export class SessionRuntime implements McpSessions {
     if (review && review.status !== 'done') return 'a review of it is open.';
     const where = await this.checkoutOf(sessionId).catch(() => null);
     if (!where) return 'Kestrel cannot find its checkout.';
-    const uncommitted = await uncommittedFiles(where.worktree).catch(() => Number.NaN);
-    if (!(uncommitted === 0)) return 'it has files that are not committed.';
+    // A file kept as an artifact is a copy here (kestrel-artifacts.md, section 9): it does not keep the worktree, and the
+    // removal deletes it so git's unforced remove finds nothing in the way.
+    const apart = await this.uncommittedApart(where.worktree).catch(() => null);
+    if (!(apart?.others === 0)) return 'it has files that are not committed.';
+    if (apart.copies.length) this.artifactCopies.set(sessionId, { worktree: where.worktree, copies: apart.copies });
+    else this.artifactCopies.delete(sessionId);
     const unpushed = await unpushedCommits(where.checkout, where.branch);
     if (!(unpushed === 0)) return 'it has commits that are not pushed.';
     const own = all.find((s) => s.id === sessionId)?.ownWorktree;
@@ -2225,6 +2354,16 @@ export class SessionRuntime implements McpSessions {
       save: (id, record) => this.workspace.setAutopilot(id, record),
       replace: (id, record, expected) => this.workspace.replaceAutopilot(id, record, expected),
       send: (id, text, runId) => this.reply(id, text, {}, { autopilot: true, autopilotRun: runId }),
+      cancelConflictCI: async (id, pr, runId) => {
+        if (sample) return 0;
+        const found = await mergeContextOf(this.workspace, id);
+        if (!found) return 0;
+        return cancelConflictCI(found.ctx, pr, async () => {
+          const pilot = await currentAutopilot(this.workspace, id, runId);
+          return pilot?.number === pr.number && pilot.round?.head === pr.headSha && !this.reviewUnderWay(id)
+            && (await this.gitPrefs.autopilot()).cancelCiOnConflict;
+        });
+      },
       // Sample requests are made up: a merge of one could reach a real repository's request of the same number.
       mayMerge: (id, number, head) => this.delegation.mayMerge(id, number, head),
       merge: (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId)),
@@ -2269,6 +2408,7 @@ export class SessionRuntime implements McpSessions {
     this.stopDiskWatch();
     this.diskWatch.close();
     await this.autoCleanup.close();
+    await this.artifactUpkeep.close();
     this.keepAwake.stop();
     this.knowledge.stop();
     for (const rec of this.records.values()) {
@@ -2522,6 +2662,21 @@ export class SessionRuntime implements McpSessions {
     return { text: 'Recorded on the run. It goes to the current or next session stage and starts no turn.' };
   }
 
+  /**
+   * A person's Stop of a run, from any computer of the account: carried out here when this computer runs it, else asked
+   * of the one that does (`run.stop`), so a run held elsewhere ("Read only here") is never left waiting for ever.
+   */
+  async stopRun(id: string, reason?: string): Promise<Run> {
+    const words = reason?.trim().slice(0, 500) || 'Stopped by you.';
+    const run = await this.workspace.runs.get(id);
+    if (!run) throw new Refused('There is no such run.');
+    if (runIsMine(run, this.workflows.machine())) return this.workflowRunner.control(id, { type: 'stop', reason: words });
+    if (!this.elsewhere) throw new Refused('This run is on another computer and this computer is not connected to the account.');
+    const result = await this.elsewhere.ask(run.machine, 'run.stop', { run: id, reason: words });
+    if (!result.ok) throw new Refused(result.reason);
+    return run;
+  }
+
   private async runNote(sessionId: string, args: { run: string; note: string }): Promise<ToolResult> {
     try {
       this.agentBook.switch.require();
@@ -2552,7 +2707,7 @@ export class SessionRuntime implements McpSessions {
     if (!parsed.success) throw new Refused('Invalid factory store request. Check the operation, fields and filters.');
     const input = parsed.data;
     const scope = sessionId
-      ? await this.sessionFactoryStoreScope(sessionId, input.factory, input.op === 'put' || input.op === 'delete')
+      ? await this.sessionFactoryStoreScope(sessionId, input.factory, input.op === 'put' || input.op === 'put-many' || input.op === 'delete')
       : input.factory ? { factory: await this.factoryNamed(input.factory), writer } : null;
     if (!scope) throw new Refused('Name the factory whose store you want to use.');
     return this.workspace.factoryStore.operate(scope.factory, input, scope.writer, await this.factoryStoreLocation(scope.factory));
@@ -2619,6 +2774,59 @@ export class SessionRuntime implements McpSessions {
       lines.push(otherFactoryNudge(project.name, other.name, 'factory_request'));
     }
     return lines;
+  }
+
+  /**
+   * An ordinary session as a request to another factory reads it (factories/requests.ts): its title, project and keys,
+   * purpose, whether it is archived, and how deep the work it is part of already is: the chain depth of the nearest run
+   * whose lead or stage it is or descends from (by the links that started it), so a request from a session a routed
+   * run's stage started counts against the same depth bound a stage's own request does.
+   */
+  private async requestingSession(id: string): Promise<RequestingSession | null> {
+    const state = await this.workspace.state();
+    const live = state.sessions.find((x) => x.id === id);
+    const session = live ?? state.archived.sessions.find((x) => x.id === id);
+    if (!session) return null;
+    const project = state.projects.find((p) => p.id === session.startedIn) ?? null;
+    const keys = project ? (project.away ? (project.elsewhere?.repos ?? []) : await this.workspace.repos.ofProject(project)) : [];
+    const runs = await this.workflows.runs.list();
+    let depth: number | undefined;
+    let inActiveWorkflow = false;
+    const seen = new Set<string>();
+    for (let at: string | undefined = id; at && !seen.has(at) && seen.size < 32; at = state.links.find((l) => l.childId === at)?.parentId) {
+      seen.add(at);
+      for (const run of runs) {
+        const isStage = Object.values(run.stages).some((stage) => stage.session === at);
+        if (run.lead === at || isStage) depth ??= run.input.chain?.depth ?? 0;
+        if (isStage && (run.state === 'running' || run.state === 'waiting' || run.state === 'paused')) inActiveWorkflow = true;
+      }
+    }
+    const keptOff = this.connectKeptOff?.(session.startedIn ?? null) ?? false;
+    return { id, title: session.title, projectName: project?.name ?? null, keys, ...(session.purpose ? { purpose: session.purpose } : {}), archived: !live, depth: depth ?? 0, inActiveWorkflow, keptOff };
+  }
+
+  /**
+   * A message kept in a session's conversation before this returns (factories/requests.ts delivers a request's outcome
+   * this way, and marks it told only after): an archived session gets it recorded for its next turn, with no turn now,
+   * there when it is restored; any other is given it as news (`wake`: its next turn) and its record is written at once
+   * rather than later. False when there is no such session.
+   */
+  private async deliverKept(sessionId: string, text: string, wake: boolean): Promise<boolean> {
+    const state = await this.workspace.state();
+    const live = state.sessions.find((x) => x.id === sessionId);
+    const session = live ?? state.archived.sessions.find((x) => x.id === sessionId);
+    if (!session) return false;
+    if (!live || !wake) {
+      await this.recordCompletion(session, text);
+      return true;
+    }
+    // Queued and written on the session found here, with no second look that an archive in between could miss: archived
+    // meanwhile, the written news is there for its next turn after it is restored.
+    const rec = await this.queueNews(session, text);
+    if (!rec) return false;
+    await this.upkeep.persist(sessionId, rec);
+    await this.delegation.wakeIfIdle(sessionId);
+    return true;
   }
 
   async agentScopes(): Promise<AgentScope[]> {
@@ -2816,11 +3024,159 @@ export class SessionRuntime implements McpSessions {
     return this.suggestions.suggest(session, { ...args, action, kind: JOB_CARD });
   }
 
+  /** What the artifact tools need to know of a session (artifacts/tools.ts): its project as Vault names it, its factories, its run. */
+  private async artifactSession(sessionId: string): Promise<ArtifactSession> {
+    const state = await this.workspace.state();
+    const session = state.sessions.find((s) => s.id === sessionId);
+    if (!session) throw new Refused('This session is no longer available.');
+    const project = state.projects.find((p) => p.id === session.startedIn) ?? null;
+    const scoped = project ? (await vaultProjects(this.workspace, this.workflows.machine())).find((p) => p.localId === project.id) : undefined;
+    const keys = project ? await this.workspace.repos.ofProject(project) : [];
+    const stage = await this.workflowRunner.storeStageOf(sessionId);
+    const own = (await this.factories.own()).filter((f) => !f.builtIn);
+    const factories = stage ? own.filter((f) => f.id === stage.factory) : factoriesOfProject(keys, own).filter((f) => !f.builtIn);
+    return {
+      sessionId,
+      title: session.title,
+      agent: session.agent,
+      othersReview: inSomeoneElsesReview(sessionId, state),
+      readsOnly: isReadOnlyPurpose(session.purpose),
+      project: project && scoped ? { id: scoped.id, name: project.name } : null,
+      factories: factories.map((f) => ({ id: f.id, name: f.name })),
+      stage: stage ? { run: stage.run, stage: stage.stage, factory: stage.factory } : null,
+      factoriesOn: this.agentBook.switch.on,
+    };
+  }
+
+  /**
+   * A held artifact's waiting version, saved by a session that is not a stage of a run (section 8): a card in that
+   * session's conversation that never blocks, showing the exact change against the version in use.
+   */
+  private async proposeHeldArtifact(sessionId: string, record: ArtifactRecord, version: ArtifactVersion): Promise<void> {
+    const key = artifactNameKey(artifactName(record));
+    const workflows = record.scope.kind === 'factory'
+      ? (await this.workflows.view()).workflows.filter((w) => w.factory === (record.scope as { factory: string }).factory && namedArtifacts(w.def.stages).has(key)).map((w) => w.def.name)
+      : [];
+    const proposal = await proposalPayload(this.artifacts, record, version, workflows);
+    if (!proposal) return;
+    await this.suggestions.suggest(sessionId, { kind: ARTIFACT_PROPOSAL_KIND, proposal });
+    const raised = this.heldCards.get(record.id) ?? new Set<string>();
+    raised.add(sessionId);
+    this.heldCards.set(record.id, raised);
+  }
+
+  /** The sessions whose conversation shows a held artifact's card, by artifact: to take it down once it is settled elsewhere. */
+  private readonly heldCards = new Map<string, Set<string>>();
+
+  /**
+   * A held artifact changed: an open card about a version that no longer waits (the user chose it, or another, in its tab
+   * or on another computer) is taken down with the line its answer would have left.
+   */
+  private async settleHeldCards(artifactId: string): Promise<void> {
+    const sessions = this.heldCards.get(artifactId);
+    if (!sessions) return;
+    const record = await this.artifacts.get(artifactId);
+    const current = record ? currentVersion(record)?.id : undefined;
+    for (const sessionId of [...sessions]) {
+      let open = 0;
+      for (const card of await this.suggestions.cardsIn(sessionId).catch(() => [] as Suggestion[])) {
+        if (card.kind !== ARTIFACT_PROPOSAL_KIND || card.state !== 'open') continue;
+        const p = asProposalPayload(card.payload.proposal);
+        if (!p || p.artifactId !== artifactId) continue;
+        const waiting = record && keptVersions(record).some((v) => v.id === p.versionId) && current === p.inUseId;
+        if (waiting) open += 1;
+        else this.suggestions.replace({ ...card, state: current === p.versionId ? 'answered' : 'expired', answeredAt: this.now(), line: proposalAnsweredLine(p, current === p.versionId) });
+      }
+      if (!open) sessions.delete(sessionId);
+    }
+    if (!sessions.size) this.heldCards.delete(artifactId);
+  }
+
+  /** What the artifact routes read (artifacts/routes.ts). */
+  artifactRouteDeps(): ArtifactRoutesDeps {
+    return {
+      store: this.artifacts,
+      workflowArtifacts: this.workflowArtifacts,
+      workflow: async (id) => this.workflows.workflow(id).catch(() => null),
+      run: async (id) => (await this.workflows.runs.get(id)) ?? null,
+      links: async () => (await this.workspace.state()).links,
+      factoriesOn: () => this.agentBook.switch.on,
+    };
+  }
+
+  /**
+   * What a phone is told of the artifacts (shared/phone-artifacts.ts `phoneArtifactsOf`): each record with its scope in
+   * words, whether it is kept off here, and whether a version is on Kestrel Connect, so the phone can open it there.
+   */
+  async phoneArtifacts(): Promise<PhoneArtifactFacts[]> {
+    const [records, states] = await Promise.all([this.artifacts.list(), this.artifacts.syncStates()]);
+    const names = new Map<string, string>();
+    const out: PhoneArtifactFacts[] = [];
+    for (const record of records) {
+      if (isRemoved(record)) continue;
+      const key = scopeKey(record.scope);
+      if (!names.has(key)) names.set(key, await this.artifactScopeName(record.scope));
+      const place = await this.artifacts.place(record);
+      const state = states.get(record.id);
+      out.push({
+        record, scope: names.get(key)!, keptOff: !!place.keptOff,
+        onConnect: (versionId) => !!state && state.remote !== null && state.objects[versionId]?.length === record.versions.find((v) => v.id === versionId)?.chunks,
+        namedNow: record.scope.kind === 'factory' ? await this.workflowArtifacts.namedNow(record.scope, artifactName(record)) : false,
+      });
+    }
+    return out;
+  }
+
+  /** What the Artifacts page's routes read (artifacts/library.ts). */
+  artifactLibraryDeps(): ArtifactLibraryDeps {
+    return {
+      store: this.artifacts,
+      scopes: () => this.artifactScopes(),
+      nameOf: (scope) => this.artifactScopeName(scope),
+      heldView: (record) => this.workflowArtifacts.heldView(record),
+      factoriesOn: () => this.agentBook.switch.on,
+    };
+  }
+
+  /** An artifact as its tab shows it, from a session's strip or the top strip (shared/artifacts.ts `artifactView`). */
+  async artifactView(record: ArtifactRecord): Promise<ArtifactView> {
+    return artifactViewOf(record, this.artifactLibraryDeps(), await this.artifactScopeName(record.scope), artifactView);
+  }
+
+  /**
+   * Where the user may add a file, each named as a row names it: the projects not archived (by their account id, with
+   * this computer's id when it has the project), the factories while Factories is on, and the account.
+   */
+  async artifactScopes(): Promise<ArtifactScopeChoice[]> {
+    const view = await this.workspace.view();
+    const projects = (await vaultProjects(this.workspace, this.workflows.machine())).slice(0, view.projects.length);
+    const factories = this.agentBook.switch.on ? (await this.factories.own()).filter((f) => !f.builtIn) : [];
+    const seen = new Set<string>();
+    const out: ArtifactScopeChoice[] = [];
+    for (const p of projects) {
+      const key = scopeKey({ kind: 'project', project: p.id });
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, kind: 'project', name: p.name, ...(p.localId ? { projectId: p.localId } : {}) });
+    }
+    for (const f of factories) out.push({ key: scopeKey({ kind: 'factory', factory: f.id }), kind: 'factory', name: f.name, factoryId: f.id });
+    out.push({ key: 'account', kind: 'account', name: 'Account' });
+    return out;
+  }
+
+  /** How an artifact's scope is named to the user: its project's or factory's name, or "Account". */
+  async artifactScopeName(scope: ArtifactScope): Promise<string> {
+    if (scope.kind === 'account') return 'Account';
+    if (scope.kind === 'factory') return (await this.factories.own()).find((f) => f.id === scope.factory)?.name ?? 'Factory';
+    const found = (await vaultProjects(this.workspace, this.workflows.machine())).find((p) => p.id === scope.project);
+    return found?.name ?? 'Project';
+  }
+
   private toolHost(sessionId: string): KestrelToolHost {
     const host: KestrelToolHost = { factoriesOn: () => this.agentBook.switch.on, factoryStore: (args) => this.factoryStoreTool(sessionId, args), runNote: (args) => this.runNote(sessionId, args), jobReport: async (report) => {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
-    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: requestToolAnswer(sent.factoryName, sent.machine.name, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }
@@ -2977,6 +3333,10 @@ export class SessionRuntime implements McpSessions {
     if (args.start) return this.startOfferedByWords(id, current);
     const form = validatePRForm({ title: args.title ?? '', body: args.body ?? '', base: args.base ?? '', draft: false });
     if (current?.cancelled) throw new Refused('The previous workflow is still being cancelled.');
+    const ended = current ? null : endedByUserAt((await this.workspace.prWorkflowLists())[id], session.branch);
+    if (ended !== null && !writtenSince(this.records.get(id)?.messages ?? [], ended)) {
+      throw new Refused('The user cancelled the pull request workflow for this branch. Do not offer it again unless they ask for one in a new message. End your turn.');
+    }
     if (current) {
       if (current.awaitingStart) return { text: 'The workflow card is already waiting for your choice. End your turn.' };
       throw new Refused('A pull request workflow is already running.');
@@ -3102,7 +3462,7 @@ export class SessionRuntime implements McpSessions {
     const flow = findWorkflow((await this.workspace.prWorkflowLists())[id], expectedId, number);
     if (!flow?.awaitingStart || flow.number !== number || (flow.number === undefined && expectedId !== flow.id)) throw new Refused('This pull request workflow is no longer available.');
     const workflowId = flow.id ?? randomUUID();
-    const skipped = await this.workspace.setPRWorkflow(id, { ...flow, id: workflowId, awaitingStart: false, terminal: true, skipped: true }, flow);
+    const skipped = await this.workspace.setPRWorkflow(id, { ...flow, id: workflowId, awaitingStart: false, terminal: true, skipped: true, endedByUserAt: Date.now() }, flow);
     if (!skipped) throw new Refused('The pull request workflow changed. Try again.');
     return workflowId;
   }
@@ -3110,7 +3470,7 @@ export class SessionRuntime implements McpSessions {
   async restoreLinkedPROffer(id: string, number: unknown, workflowId: unknown): Promise<void> {
     const flow = findWorkflow((await this.workspace.prWorkflowLists())[id], workflowId, number);
     if (!flow?.skipped || flow.number !== number || flow.id !== workflowId) throw new Refused('This pull request workflow is no longer available.');
-    const { terminal, skipped, ...offer } = flow;
+    const { terminal, skipped, endedByUserAt: _ended, ...offer } = flow;
     if (!(await this.workspace.setPRWorkflow(id, { ...offer, awaitingStart: true }, flow))) throw new Refused('The pull request workflow changed. Try again.');
   }
 

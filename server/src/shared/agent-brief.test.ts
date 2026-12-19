@@ -4,7 +4,7 @@ import { AGENT_INSTRUCTIONS_MAX, agentOf, bookWithInstructions, bookWithNewAgent
 import { NO_FIELDS } from './arrangement.ts';
 import { rolesText, standingInstruction } from '../agents/instruction.ts';
 import { rolesWith } from './roles.ts';
-import { designBriefingText } from './design-work.ts';
+import { DESIGN_ROUTING } from './design-work.ts';
 
 const def: AgentDefinition = { name: 'Kestrel Design', role: 'design', factory: 'f1', scope: 'all', runner: { agent: 'claude', model: 'opus', effort: 'high' }, fallbacks: [], servers: [], done: 'Screenshots in light and dark.', run: null };
 const t = (name: string) => `kestrel_${name}`;
@@ -44,12 +44,12 @@ describe('the roles a session is told of', () => {
   const agents = [agentOf(book, 'a1')!];
   const roles = rolesWith([{ id: 'r-qa', name: 'QA', kind: 'verify', about: 'Runs it and says what it saw' }]);
 
-  it('lists the roles that apply, each with who fills it, an added one with its kind, and how to brief Design once', () => {
+  it('lists the roles that apply, each with who fills it, an added one with its kind, and when to use Design once', () => {
     const text = rolesText(undefined, t, { roles, agents, keys: [], factory: 'f1' });
     expect(text).toContain('- Design (visual work: layout, styling, a component’s look): the agent "Kestrel Design", Claude · opus · High. Pass `role: "design"`.');
     expect(text).toContain('- QA, a verify role (runs it and says what it saw): your own agent, as no agent or preset is set for it. Pass `role: "QA"`.');
     expect(text).not.toContain('- Build');
-    expect(text.split(designBriefingText()).length - 1).toBe(1);
+    expect(text.split(DESIGN_ROUTING).length - 1).toBe(1);
   });
 
   it('lists an agent scoped to another project for none of this one\'s roles', () => {

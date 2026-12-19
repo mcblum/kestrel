@@ -94,7 +94,7 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   const typed = () => text.trim() && send({ text: text.trim(), answers: { [question.question]: text.trim() } });
   return (
     <InteractionCard compact="wrap" title={question.question} heading={<QuestionText text={question.question} />} icon={<CircleHelp />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
-      status={{ text: 'Awaiting answer', waiting: true }} exitLabel="Cancel request" busy={!!submission} onExit={() => send({ cancelled: true })}
+      status={{ text: 'Awaiting answer', waiting: true }} cancel={{ label: 'Cancel request', effect: 'Declines the agent’s request without answering it.' }} busy={!!submission} onExit={() => send({ cancelled: true })}
       // The typed answer, then the shell's Cancel, then Submit: Submit stays last when the footer wraps.
       footerLead={<div className="interaction-card-reply">
         <input aria-label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
@@ -215,7 +215,9 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const open = card.options.length > 0 || questions.length > 0 || card.kind === 'question';
   const shell: InteractionCardProps = {
     compact: 'wrap', title: card.title || PLAN_KICKER, foldKey: card.id, icon: <Icon />, label: kind && (inline ? <><Icon aria-hidden />{kind}</> : kind),
-    exitLabel: 'Cancel request', busy: !!submission, onExit: () => send({ cancelled: true }),
+    busy: !!submission, onExit: () => send({ cancelled: true }),
+    // Waiting on an answer, the red × is the card's one Cancel at the footer's bottom left too (design/card-cancel/).
+    ...(open && card.tool !== 'start_review' ? { cancel: { label: 'Cancel request', effect: 'Declines the agent’s request without answering it.' } } : { exitLabel: 'Cancel request' }),
     // Making a session a review: its Decline is the cancel, so the footer offers it once.
     exitButton: card.tool !== 'start_review',
     acknowledge: card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question')),

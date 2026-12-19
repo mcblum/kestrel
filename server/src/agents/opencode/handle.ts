@@ -362,7 +362,7 @@ export class OpencodeHandle implements AgentHandle {
       this.appliedRules = null;
       const session = await this.openSession(client);
       this.sessionId = session;
-      this.mapper = new OpencodeMapper(session, this.opts.directory, this.opts.browserElement as ElementLookup | undefined);
+      this.mapper = new OpencodeMapper(session, this.opts.directory, this.opts.browserElement as ElementLookup | undefined, this.opts.observeInput);
       // A stream that ended while the session was being opened: this client would never hear of a turn.
       if (this.lostStreams.has(client)) throw new Error(STREAM_ENDED);
       this.server = { process, client, events, instruction };

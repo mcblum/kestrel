@@ -6,7 +6,7 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useCardMinimized } from '../cardMinimized.ts';
-import { CardSourceLink, type InteractionCardProps } from './InteractionCard.tsx';
+import { CardCancelRow, CardSourceLink, cancelOf, type InteractionCardProps } from './InteractionCard.tsx';
 import '../styles/interaction-cards.css';
 import '../styles/transcript-cards.css';
 
@@ -81,13 +81,21 @@ export function useResultFocus() {
   return root;
 }
 
+/** A caption's status: words, with the amber dot while it waits on the user or any mark of its own before them (a live session's dot). */
+export interface CaptionStatus {
+  text: ReactNode;
+  waiting?: boolean;
+  mark?: ReactNode;
+}
+
 /** The type (with its icon) and status above a card's subject, on one baseline. */
-export function CardCaption({ type, status, action }: { type?: ReactNode; status?: InteractionCardProps['status']; action?: ReactNode }) {
+export function CardCaption({ type, status, action }: { type?: ReactNode; status?: CaptionStatus | InteractionCardProps['status']; action?: ReactNode }) {
   if (!type && !status && !action) return null;
+  const mark = status && 'mark' in status ? status.mark : null;
   return (
     <div className="card-caption">
       {type && <span className="card-caption-type">{type}</span>}
-      {status && <span className={`card-caption-status${status.waiting ? ' waiting' : ''}`}>{status.waiting && <i className="card-caption-dot" aria-hidden />}{status.text}</span>}
+      {status && <span className={`card-caption-status${status.waiting ? ' waiting' : ''}`}>{status.waiting ? <i className="card-caption-dot" aria-hidden /> : mark}{status.text}</span>}
       {action && <span className="card-caption-action">{action}</span>}
     </div>
   );
@@ -112,20 +120,108 @@ export function CardRow({ foldKey, icon, summary, label, defaultOpen = false, cl
 }
 
 /** A result with nothing more to read, kept in place as one row of the transcript (its commands at the end). */
-export function ResultRow({ className, busy, children }: { className?: string; busy?: boolean; children: ReactNode }) {
+export function ResultRow({ className, busy, role = 'note', children }: { className?: string; busy?: boolean; role?: 'note' | 'alert' | 'status'; children: ReactNode }) {
   const root = useResultFocus();
   return (
     <div ref={root} tabIndex={-1} className="interaction-card interaction-card-inline card-row-card">
-      <div className={`card-row${className ? ` ${className}` : ''}`} role="note" aria-busy={busy || undefined}>{children}</div>
+      <div className={`card-row${className ? ` ${className}` : ''}`} role={role} aria-busy={busy || undefined}>{children}</div>
+    </div>
+  );
+}
+
+export type ChangeRow = readonly [label: ReactNode, value: ReactNode];
+
+/**
+ * A change list (design/card-style-guide/inline.md): one event's labels and values in source order, the values
+ * aligned after a shared label column. No icon per row. A row stacks its label over its value only when the
+ * value no longer fits beside the column (the value wraps under it), never before.
+ */
+export function ChangeList({ rows, className }: { rows: readonly ChangeRow[]; className?: string }) {
+  return (
+    <ul className={`card-changes${className ? ` ${className}` : ''}`}>
+      {rows.map(([label, value], i) => (
+        <li key={i}>
+          <span className="card-changes-label">{label}</span>
+          <span className="card-changes-value">{value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface SummaryCardProps {
+  /** The type's icon, drawn at 15px before the type. */
+  icon: ReactNode;
+  /** What kind of card it is: "Delegated to", "Scope of Work", "File". */
+  type: ReactNode;
+  status?: CaptionStatus;
+  /** The one destination or result, in a medium weight at about body size. Absent: the card is one quiet line. */
+  subject?: ReactNode;
+  /** A quiet line under the subject: its owner, size or source. */
+  meta?: ReactNode;
+  /** Supporting prose under the subject (a note's words), at body size. */
+  children?: ReactNode;
+  /** A change list under the header. */
+  rows?: readonly ChangeRow[];
+  /** The card's one command (a secondary button), at the right; any icon commands after it. */
+  action?: ReactNode;
+  /** More to read (never a draft), behind a chevron, drawn only while open; its fold is remembered per message under `foldKey`. */
+  detail?: ReactNode;
+  foldKey?: string;
+  /** The chevron's accessible name, e.g. "Show the full report". */
+  detailLabel?: string;
+  className?: string;
+  role?: 'note' | 'status' | 'alert';
+  /** Under the card, outside its header: what belongs to it but is its own surface (an image's thumbnail). */
+  below?: ReactNode;
+}
+
+/**
+ * A summary (design/card-style-guide/inline.md): one named destination or result with one command. The type and
+ * status first, then the full subject, then an optional quiet line, and the command at the right, its width
+ * reserved. Drawn the same wherever the same result is shown.
+ */
+export function SummaryCard({ icon, type, status, subject, meta, children, rows, action, detail, foldKey, detailLabel, className, role, below }: SummaryCardProps) {
+  const [folded, setFolded] = useTranscriptFold(`summary:${foldKey ?? ''}`, true);
+  const root = useResultFocus();
+  const detailId = useId();
+  const quiet = subject == null && children == null && !rows?.length;
+  const hasBody = children != null && children !== false;
+  return (
+    <div ref={root} tabIndex={-1} role={role}
+      className={`interaction-card interaction-card-inline card-summary${quiet ? ' card-summary-quiet' : ''}${className ? ` ${className}` : ''}`}>
+      <div className="card-summary-head">
+        <div className="card-summary-main">
+          <CardCaption type={<>{icon}{type}</>} status={status} />
+          {subject != null && <div className="card-summary-subject">{subject}</div>}
+          {meta != null && meta !== false && <div className="card-summary-meta">{meta}</div>}
+          {hasBody && <div className="card-summary-prose">{children}</div>}
+          {rows && rows.length > 0 && <ChangeList rows={rows} />}
+        </div>
+        {(action || detail) && (
+          <div className="card-summary-action">
+            {action}
+            {detail && (
+              <button type="button" className="card-fold" aria-expanded={!folded} aria-controls={detailId}
+                aria-label={detailLabel ?? (folded ? 'Show more' : 'Show less')} title={folded ? 'Show more' : 'Show less'} onClick={() => setFolded(!folded)}>
+                <ChevronDown aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {below}
+      {/* What is behind the chevron is only to read, so it is drawn only while open. */}
+      {detail && <div className="card-summary-detail" id={detailId} hidden={folded}>{folded ? null : detail}</div>}
     </div>
   );
 }
 
 /** A card in the conversation's inline shell. Kept mounted while folded so drafts and choices survive. */
 export function InlineInteractionCard({
-  title, heading = title, headingId, label, headerAction, source, context, className, cardRef, cardId, onClick, exitLabel = 'Dismiss',
+  title, heading = title, headingId, label, headerAction, source, context, className, cardRef, cardId, onClick, cancel: cancelling, exitLabel = 'Dismiss',
   onExit, exitButton = true, busy, minimized: held, onMinimize, minimizable = true,
-  footerLead, footer, status, defaultFolded = false, foldKey, children,
+  footerLead, footer, status, defaultFolded = false, foldKey, acknowledge, children,
 }: InteractionCardProps) {
   const { scope } = useContext(CardHost);
   const [saved, save] = useTranscriptFold(foldKey ?? title, defaultFolded);
@@ -136,9 +232,16 @@ export function InlineInteractionCard({
   const root = useRef<HTMLElement | null>(null);
   useFocusHandoff(scope, root);
   // The owner's cancel (the window shell's red ×) is a labelled command here; a card only to read has none.
-  const cancel = exitButton && typeof onExit === 'function' ? <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel}</button> : null;
+  // A card that stands for work draws it as the one quiet Cancel at the footer's bottom left instead (`cancel`).
+  const link = cancelOf({ cancel: cancelling, onExit, busy });
+  const cancel = !link && exitButton && typeof onExit === 'function' ? <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel}</button> : null;
+  // A card only to read is acknowledged with Done at the right: locally, it folds to its row (never the owner's exit).
+  const done = acknowledge ? <div className="interaction-card-actions"><button type="button" className="secondary-button" onClick={() => {
+    if (minimizable) setFolded(true);
+    if (typeof acknowledge === 'function') acknowledge();
+  }}>Done</button></div> : null;
   const hasLead = footerLead != null && footerLead !== false;
-  const hasFooter = hasLead || cancel !== null || (footer != null && footer !== false);
+  const hasFooter = hasLead || cancel !== null || link !== null || done !== null || (footer != null && footer !== false);
   const hasBody = children != null && children !== false;
   const setRef = (node: HTMLElement | null) => {
     root.current = node;
@@ -170,7 +273,9 @@ export function InlineInteractionCard({
       </header>
       <div className="interaction-card-content" id={content} hidden={folded}>
         {hasBody && <div className="interaction-card-body">{children}</div>}
-        {hasFooter && <footer className="interaction-card-footer">{footerLead}{cancel}{footer}</footer>}
+        {hasFooter && <footer className={link ? 'interaction-card-footer with-cancel' : 'interaction-card-footer'}>
+          {footerLead}{link ? <CardCancelRow cancel={link}>{footer}{done}</CardCancelRow> : <>{cancel}{footer}{done}</>}
+        </footer>}
       </div>
     </section>
   );

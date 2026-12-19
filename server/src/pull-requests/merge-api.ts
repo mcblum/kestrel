@@ -12,6 +12,13 @@ import { inspectMerge, performMerge, type MergeContext } from './merge.ts';
 import type { PullRequestStore } from './store.ts';
 const active = new Set<string>();
 
+/** Recheck ownership just before a host write, including cancellation of the owning workflow. */
+export async function currentAutopilot(workspace: Workspace, sessionId: string, runId: string) {
+  const [pilot, workflows] = await Promise.all([workspace.autopilot(sessionId), workspace.prWorkflowLists()]);
+  if ((workflows[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf))))) return null;
+  return isWanted(pilot) && pilot.runId === runId ? pilot : null;
+}
+
 /** Where a session's request is merged from, and how the host is reached; null for no such session. Throws a reason. */
 export async function mergeContextOf(workspace: Workspace, sessionId: string) {
   const state = await workspace.state();
@@ -52,9 +59,7 @@ export async function mergeWhenGreen(workspace: Workspace, store: PullRequestSto
     const method = offer.methods[0];
     if (!method || !offer.pr.headSha || !offer.pr.baseBranch) throw new Error('No merge method is available for this repository.');
     const stillWanted = runId ? async () => {
-      const [pilot, workflows] = await Promise.all([workspace.autopilot(sessionId), workspace.prWorkflowLists()]);
-      if ((workflows[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf))))) return false;
-      return isWanted(pilot) && pilot.runId === runId && pilot.merge;
+      return (await currentAutopilot(workspace, sessionId, runId))?.merge === true;
     } : undefined;
     if (await performMerge(ctx, number, { sha: offer.pr.headSha, base: offer.pr.baseBranch, method: method.id }, undefined, stillWanted) === false) return false;
   } catch (error) {

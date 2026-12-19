@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { CHECKS_SETTLE_MS, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs, type AutopilotRecord } from '../shared/autopilot.ts';
+import { manualTimers } from '../background/runner.ts';
+import { PullRequestStore } from './store.ts';
+import { CHECKS_SETTLE_MS, GITHUB_CHECKS_MIN_MS, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs, type AutopilotRecord } from '../shared/autopilot.ts';
 import type { BasePipeline, PullRequest, PullRequestLookup } from '../shared/details.ts';
 import { DEFAULT_NOTIFY, requestNotifyEvents } from '../shared/notifications.ts';
 import { DEFAULT_ATTENTION_PREFS } from '../shared/request-attention.ts';
 import type { Sourced } from '../shared/sourced.ts';
 import { autopilotKind } from '../suggestions/autopilot-kind.ts';
 import { autopilotChange, setAutopilot } from './autopilot-api.ts';
-import { AFTER_REVIEW, Autopilot, USER_TOOK_OVER, type AutopilotSession } from './autopilot.ts';
+import { AFTER_REVIEW, AUTOPILOT_LOOK_MS, Autopilot, USER_TOOK_OVER, type AutopilotSession } from './autopilot.ts';
 
 const SHA = (n: number) => String(n).repeat(40).slice(0, 40);
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 7, title: 'Polish the form', state: 'open', checks: 'passing', review: 'none', url: 'https://github.com/o/r/pull/7', headSha: SHA(1), baseBranch: 'main', headBranch: 'feat', readiness: 'ready', ...over }) as PullRequest;
@@ -18,6 +20,8 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
   const session: AutopilotSession = { id: 's1', state: 'done', note: '', title: 'Polish', worktreePath: '/wt' };
   let lookup: Sourced<PullRequestLookup> | undefined = ready(pr());
   const sent: string[] = [];
+  const cancelled: number[] = [];
+  let refuse = false;
   const notices: string[] = [];
   const merged: number[] = [];
   let foreign = false;
@@ -37,6 +41,11 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
       session.autopilot = record ?? undefined;
     },
     send: async (_id, text) => sent.push(text),
+    cancelConflictCI: async (_id, request) => {
+      cancelled.push(request.number);
+      if (refuse) throw new Error('not permitted');
+      return 1;
+    },
     merge: async (_id, p) => {
       merged.push(p.number);
     },
@@ -65,6 +74,8 @@ function harness(prefs: AutopilotPrefs = DEFAULT_AUTOPILOT_PREFS, current?: (ses
     autopilot,
     session,
     sent,
+    cancelled,
+    refuseCancellation: () => { refuse = true; },
     notices,
     merged,
     setLookup: (l: Sourced<PullRequestLookup> | undefined) => (lookup = l),
@@ -87,6 +98,80 @@ const make = (prefs?: AutopilotPrefs, current?: (sessionId: string) => Promise<S
   live.push(h.autopilot);
   return h;
 };
+
+// Drive the real store listener and runner without calling look() or polling a host.
+async function watchingStore() {
+  const timers = manualTimers(1_000_000);
+  const store = new PullRequestStore(timers.now);
+  const session: AutopilotSession = { id: 's1', state: 'done', title: 'Test', note: '' };
+  const actions: string[] = [];
+  const update = (fields: Partial<PullRequest>) => store.get(session.id, 'key', async () => ready(pr(fields)), true);
+  const pilot = new Autopilot({
+    timers, now: timers.now, everyMs: 1_000_000,
+    sessions: async () => [session],
+    lookup: id => store.peek(id),
+    onChange: listener => store.onChange(listener),
+    attention: async () => DEFAULT_ATTENTION_PREFS,
+    prefs: async () => DEFAULT_AUTOPILOT_PREFS,
+    save: async (_, record) => { session.autopilot = record ?? undefined; },
+    send: async () => { actions.push('round'); },
+    cancelConflictCI: async () => { actions.push('cancel'); return 1; },
+    merge: async () => { actions.push('merge'); },
+    notice: () => {},
+    madeHere: async () => true,
+  });
+  live.push(pilot);
+  const advance = async (ms: number) => {
+    timers.advance(ms);
+    await pilot.settled();
+  };
+  await update({ checks: 'running' });
+  await pilot.turnOn(session.id, { merge: true, watch: false });
+  await advance(AUTOPILOT_LOOK_MS);
+  return { update, advance, timers, session, actions };
+}
+
+test('a store update wakes Autopilot within the debounce and a later check supersedes an early green', async () => {
+  const h = await watchingStore();
+  await h.update({ checksSha: SHA(1) });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  expect(h.actions).toEqual([]);
+  await h.update({ checks: 'running' });
+  await h.advance(GITHUB_CHECKS_MIN_MS);
+  expect(h.actions).toEqual([]);
+  await h.update({ checksSha: SHA(1) });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  expect(h.actions).toEqual(['merge']);
+});
+
+test('the stored green result merges at its deadline with no new notification or periodic look', async () => {
+  const h = await watchingStore();
+  const seen = h.timers.now();
+  await h.update({ headSha: SHA(2), checksSha: SHA(2) });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  await h.advance(GITHUB_CHECKS_MIN_MS - AUTOPILOT_LOOK_MS - 1);
+  expect(h.actions).toEqual([]);
+  await h.advance(1);
+  expect(h.timers.now()).toBe(seen + GITHUB_CHECKS_MIN_MS);
+  expect(h.actions).toEqual(['merge']);
+});
+
+test('a conflict through unknown mergeability after a push stops at the deadline without cancelling twice', async () => {
+  const h = await watchingStore();
+  await h.update({ readiness: 'conflicts', checks: 'running' });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  expect(h.actions).toEqual(['cancel', 'round']);
+  await h.update({ headSha: SHA(2), readiness: undefined, checks: 'running' });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  await h.update({ headSha: SHA(2), readiness: 'unknown', checks: 'running' });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  await h.update({ headSha: SHA(2), readiness: 'conflicts', checks: 'running' });
+  await h.advance(AUTOPILOT_LOOK_MS);
+  expect(h.session.autopilot?.rounds).toBe(1);
+  await h.advance(CHECKS_SETTLE_MS - 3 * AUTOPILOT_LOOK_MS);
+  expect(h.session.autopilot?.stopped?.why).toMatch(/merge conflicts are still there after round 1/);
+  expect(h.actions).toEqual(['cancel', 'round']);
+});
 
 test('a tick delayed behind cancellation cannot restore the stopped run or dispatch a merge', async () => {
   let arrived!: () => void;
@@ -208,6 +293,36 @@ describe('the watcher', () => {
     const record = await h.autopilot.turnOn('s1', { merge: true, watch: false }, 12);
     expect(record).toMatchObject({ number: 12, merge: true, rounds: 0 });
     expect(h.autopilot.isOn('s1')).toBe(true);
+  });
+
+  test('a conflict during CI requests cancellation once and starts the fix without waiting for CI', async () => {
+    const h = make();
+    await h.autopilot.turnOn('s1', { merge: true, watch: false });
+    h.setLookup(ready(pr({ checks: 'running', readiness: 'conflicts' })));
+    await h.autopilot.look();
+    await h.autopilot.look();
+    expect(h.cancelled).toEqual([7]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatch(/resolve each conflict.*push/);
+    h.setLookup(ready(pr({ headSha: SHA(2), checksSha: SHA(2) })));
+    await h.autopilot.look();
+    expect(h.merged).toEqual([]);
+    h.tick(GITHUB_CHECKS_MIN_MS);
+    await h.autopilot.look();
+    expect(h.merged).toEqual([7]);
+  });
+
+  test('disabling cancellation or a refusal still sends the conflict fix', async () => {
+    for (const enabled of [false, true]) {
+      const h = make({ ...DEFAULT_AUTOPILOT_PREFS, cancelCiOnConflict: enabled });
+      h.refuseCancellation();
+      await h.autopilot.turnOn('s1', { merge: false, watch: false });
+      h.setLookup(ready(pr({ checks: 'running', readiness: 'conflicts' })));
+      await h.autopilot.look();
+      expect(h.cancelled).toEqual(enabled ? [7] : []);
+      expect(h.sent).toHaveLength(1);
+      if (enabled) expect(h.notices.at(-1)).toMatch(/could not cancel/);
+    }
   });
 
   test('failed checks send a round as a turn; merge when green merges once', async () => {

@@ -23,6 +23,11 @@ export interface PRWorkflowRecord extends PRWorkflowProgress {
   skipped?: true;
   cancelled?: true;
   cancellationPending?: true;
+  /**
+   * When the user ended it (Cancel workflow, before or after Start; design/card-cancel/): the agent may not offer a
+   * workflow for the same branch again until the user has written since (`endedByUserAt` in workflow-records.ts).
+   */
+  endedByUserAt?: number;
   /** Started or resumed over Kestrel Connect: its Mark session complete touches only what that device may (runtime.ts). */
   connectGuard?: true;
 }

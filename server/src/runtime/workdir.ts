@@ -32,6 +32,8 @@ import { followTitle } from './late-branch.ts';
 import type { Titler } from './titling.ts';
 
 export interface RuntimeOptions {
+  /** The app's key for the protected store, under which the artifacts key is sealed (artifacts/key.ts); null or absent: a file only the user can read. */
+  artifactsKey?: Buffer | null;
   /** What this server is and what this computer is called, for what needs a window and so a screen (shared/no-window.ts). Default: the app. */
   window?: { kind: KestrelKind; name: string; platform?: Platform };
   /** Where a worker node's Browser setting is kept (headless-browser/locate.ts). */

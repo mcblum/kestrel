@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProject } from '../../project-store.ts';
 import { sessionDot } from '../../shared/unread.ts';
-import { workflowSeenKey } from '../../shared/account-seen.ts';
+import { workflowClosedKey, workflowSeenKey } from '../../shared/account-seen.ts';
 import { workflowRef, workflowViewRevision } from '../../shared/pr-workflow.ts';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
@@ -38,6 +38,26 @@ describe('what was seen, on two desks of one account', () => {
     await window.post('/api/seen', { workflow: { sessionId: session.id, ref, revision: revision + 1 } });
     await window.post('/api/seen', { workflow: { sessionId: session.id, ref, revision } });
     expect((await mini.workspace.seen.view())[key]).toBe(revision + 1);
+  });
+
+  it("puts a finished workflow's card away on every desk, and refuses a workflow the session does not have", async () => {
+    const { mini, laptop } = await account();
+    mini.fake.script = turn => turn.emit({ type: 'message', id: 'done', text: 'done', delta: 'done', done: true });
+    const project = await createProject(mini.workspace, { name: 'Shop' });
+    const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'go' });
+    await mini.settle();
+    const choices = { order: 'skip' as const, ci: true, merge: false, pipeline: false, complete: false };
+    await mini.workspace.setPRWorkflow(session.id, { choices, number: 17, index: 1, status: 'working', line: 'Watching CI' }, null);
+    const [flow] = (await mini.workspace.prWorkflowLists())[session.id]!;
+    const ref = workflowRef(session.id, flow!);
+    const window = await laptopWindow(mini);
+    expect((await window.post('/api/seen', { workflowClosed: { sessionId: session.id, ref, closed: true } })).status).toBe(200);
+    await mini.desk.held!.run();
+    await mini.desk.seen!.run();
+    await laptop.desk.replica!.run();
+    expect((await laptop.workspace.seen.view())[workflowClosedKey(ref)]).toBe(1);
+    expect((await window.post('/api/seen', { workflowClosed: { sessionId: session.id, ref: workflowRef(session.id, { id: 'nope' }), closed: true } })).status).toBe(409);
+    expect((await window.post('/api/seen', { workflowClosed: { sessionId: session.id, ref } })).status).toBe(400);
   });
 
   it('a session read on the Mac mini arrives on the laptop already read, its mark applied before its head', async () => {

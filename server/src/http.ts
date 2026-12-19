@@ -59,6 +59,7 @@ import { whoDoesWhatRoute } from './who-does-what/api.ts';
 import { cleanupPolicyRoute } from './cleanup/api.ts';
 import { notificationsRoute } from './notifications/api.ts';
 import { gitDefaultsRoute } from './git-defaults/api.ts';
+import { sessionPresetsRoute } from './session-presets/api.ts';
 import { savedActionsRoute } from './saved-actions/api.ts';
 import { resolveAction, type PreviewWait } from './saved-actions/run.ts';
 import { projectEnvRoute } from './project-env/api.ts';
@@ -131,8 +132,20 @@ import { failureMarks, RUNS_SEEN_MAX } from './shared/run-failures.ts';
 import { Refused, type Workspace } from './workspace.ts';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
+import { ARTIFACT_COMMAND_MAX_BYTES } from './shared/artifact-command.ts';
+import { artifactRoutes, workflowArtifactsRoute } from './artifacts/routes.ts';
+
+/** What every byte answer carries, whatever its type: never sniffed, never drawn as a page, no script, no subresource. */
+export const BYTES_HEADERS: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Disposition': 'attachment',
+  'Content-Security-Policy': "sandbox; default-src 'none'",
+};
+import { artifactLibraryRoute } from './artifacts/library.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** A `kestrel store` request may carry a batch of records (`STORE_BATCH_BYTES_MAX`, with room for the envelope). */
+const STORE_COMMAND_BODY_BYTES = 5 * 1024 * 1024;
 /** What a body over the cap is refused with: a sentence the page can show as it is. */
 export const BODY_TOO_LARGE = 'That is more than Kestrel takes in one request. Choose fewer and try again.';
 /** Writes that land within this window go out as one broadcast. */
@@ -299,9 +312,13 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     headers['Content-Type'] = 'application/json';
     res.writeHead(status, headers).end(typeof body === 'string' ? body : JSON.stringify(body));
   };
-  /** Bytes (a picture) with the same headers as `send`. */
+  /**
+   * Bytes (a picture, a file, an artifact) with the same headers as `send`. The page fetches every one of them into a
+   * blob, so they are never meant to be opened as a page of this origin: an SVG or HTML file visited directly is a
+   * download in a sandbox, never a document that runs script beside the API (`BYTES_HEADERS`).
+   */
   const sendBytes = (req: IncomingMessage, res: ServerResponse, type: string, bytes: Buffer) => {
-    const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'Content-Type': type, 'Content-Length': String(bytes.length), 'X-Content-Type-Options': 'nosniff' };
+    const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'Content-Type': type, 'Content-Length': String(bytes.length), ...BYTES_HEADERS };
     const origin = req.headers.origin;
     if (origin && policy.allowedOrigins.includes(origin)) {
       headers['Access-Control-Allow-Origin'] = origin;
@@ -594,6 +611,19 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!restart) release();
       return send(req, res, 200, { restart });
     }
+    // Settings → Storage's artifacts lines (kestrel-artifacts.md section 9): what they take here and on Kestrel Connect.
+    if (method === 'GET' && parts[1] === 'artifacts' && parts[2] === 'storage' && parts.length === 3 && runtime) return send(req, res, 200, await runtime.artifacts.storage());
+    // `kestrel artifacts` from the app's launcher (artifacts/cli.ts): one version's bytes may ride in the request.
+    if (method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'command' && parts.length === 3 && runtime) {
+      if (options.kind === 'node') throw new Refused('Use the node control socket for kestrel artifacts.');
+      return send(req, res, 200, await runtime.artifactCommands.handle(await readJson(req, ARTIFACT_COMMAND_MAX_BYTES)));
+    }
+    // A session's outputs, Changes between two versions, and the user's "Use version N" (artifacts/routes.ts).
+    const artifactAnswer = runtime ? await artifactRoutes(parts, method, url, () => readJson(req), runtime.artifactRouteDeps()) : null;
+    if (artifactAnswer) return send(req, res, artifactAnswer.status, artifactAnswer.body);
+    // The Artifacts page: the library, Add file, rename, remove and restore, and an artifact in a tab of the top strip (artifacts/library.ts).
+    const libraryAnswer = runtime ? await artifactLibraryRoute(parts, method, url, req, () => readJson(req), runtime.artifactLibraryDeps(), (record) => runtime.artifactView(record)) : null;
+    if (libraryAnswer) return libraryAnswer.bytes ? sendBytes(req, res, libraryAnswer.type ?? 'application/octet-stream', libraryAnswer.bytes) : send(req, res, libraryAnswer.status, libraryAnswer.body);
     // What this computer publishes for Settings elsewhere (worker-nodes.md 18.3): Storage's disk here reads it, account or not.
     if (method === 'GET' && parts[1] === 'computer' && parts.length === 2 && runtime?.nodeSettings) return send(req, res, 200, await runtime.nodeSettings.computer());
     // This computer's update switch (Settings → General), account or not; the same function as from another computer.
@@ -649,6 +679,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A project's base branch and remote (git-defaults/api.ts).
     const gitDefaults = runtime ? await gitDefaultsRoute(parts, method, url.searchParams, () => readJson(req), workspace, runtime.gitDefaults) : null;
     if (gitDefaults) return send(req, res, gitDefaults.status, gitDefaults.body);
+    // New session's session presets (session-presets/api.ts).
+    const sessionPresets = await sessionPresetsRoute(parts, method, () => readJson(req), workspace.sessionPresets);
+    if (sessionPresets) return send(req, res, sessionPresets.status, sessionPresets.body);
     // A project's saved actions (saved-actions/api.ts).
     const savedActions = runtime ? await savedActionsRoute(parts, method, () => readJson(req), workspace, runtime.savedActions) : null;
     if (savedActions) return send(req, res, savedActions.status, savedActions.body);
@@ -705,9 +738,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Factories behind its switch (shared/factories-switch.ts): while it is off every route of theirs is refused with where
     // to turn it on (the agents' book's own routes say so themselves, as its view and the switch answer).
     if (runtime && !runtime.agentBook.switch.on && FACTORIES_ROUTES.has(parts[1] ?? '')) return send(req, res, 409, { error: FACTORIES_OFF });
+    // A workflow's scripts and the version its next run uses; what a run kept and made (artifacts/routes.ts).
+    const scriptsAnswer = runtime ? await workflowArtifactsRoute(parts, method, runtime.artifactRouteDeps()) : null;
+    if (scriptsAnswer) return send(req, res, scriptsAnswer.status, scriptsAnswer.body);
     if (runtime && method === 'POST' && parts[1] === 'factories' && parts[2] === 'store-command' && parts.length === 3) {
       if (options.kind === 'node') throw new Refused('Use the node control socket for store commands.');
-      return send(req, res, 200, await runtime.factoryStoreCommand(await readJson(req)));
+      return send(req, res, 200, await runtime.factoryStoreCommand(await readJson(req, STORE_COMMAND_BODY_BYTES)));
     }
     if (runtime && method === 'GET' && parts[1] === 'factories' && parts[3] === 'store' && parts.length <= 6) {
       const [factory, collection, id] = [parts[2], parts[4], parts[5]];
@@ -730,7 +766,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
     // The account's workflows and the workflows held here (workflows/routes.ts).
     // A gate's answer from the run page may carry a whole form, as a suggestion's answer may (`FORM_ANSWER_BODY_BYTES`).
-    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner) : null;
+    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner, (id, reason) => runtime.stopRun(id, reason)) : null;
     if (workflows) return send(req, res, workflows.status, workflows.body);
     // The account's factories (factories/routes.ts).
     const factories = runtime ? await factoriesRoute(parts, method, () => readJson(req), runtime.factories, { hooks: runtime.factoryHooks, counts: (f, i) => runtime.hookCounts(f, i), notes: (f) => runtime.inputNotes(f), collected: async (f) => await runtime.factoryStoreLocation(f) === 'waiting' ? null : workspace.factoryStore.collected(f) }, runtime.foreman) : null;
@@ -959,6 +995,10 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const projectAgent = optionalId(body.projectAgent, 'projectAgent');
         const projectRole = optionalId(body.projectRole, 'projectRole');
         if ((projectAgent || projectRole) && (!runtime || body.machine || body.purpose || body.teaches)) throw new BadRequest('Choose a project agent for a regular local session.');
+        const startBranch = body.startBranch === undefined ? undefined : str(body.startBranch, 'startBranch', 200);
+        if (startBranch !== undefined && (!runtime || body.machine != null || body.purpose || body.teaches || body.base !== undefined || body.rememberBase !== undefined)) {
+          throw new BadRequest('Choose a starting branch for a regular local session only.');
+        }
         // The New session box named another computer of the account: started there (remote-start.ts, issue 52).
         if (body.machine !== undefined && body.machine !== null) {
           const answer = await startElsewhere(body);
@@ -979,7 +1019,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           const prompt = messageText(body.prompt, 'prompt', draft !== null);
           const speedOptions = speed(body);
           const assignment = projectAgent || projectRole ? await projectAgentStart(runtime, projectId, projectAgent, projectRole, prompt, { agent, model: model ?? '', ...speedOptions }) : {};
-          const session = await runtime.start({ agent, projectId, folderId: optionalId(body.folderId, 'folderId'), prompt, draft, model, permission: body.permission as never, ...speedOptions, ...assignment, ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
+          const session = await runtime.start({ agent, projectId, folderId: optionalId(body.folderId, 'folderId'), prompt, draft, model, permission: body.permission as never, ...speedOptions, ...assignment, ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, startBranch, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
           return send(req, res, 201, session);
         }
         const session = await workspace.addSession({
@@ -996,12 +1036,20 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       // Post a review of somebody else's pull request, as the user left its card (review-requests/reply.ts).
       if (runtime && parts[3] === 'review-reply' && parts.length === 4 && method === 'POST') {
         const body = await readJson(req);
+        // Cancel review: the card ends without posting anything (`close`), the same route a phone's card uses.
+        if (body.close === true) return send(req, res, 200, runtime.reviewReplies.close(parts[2]!, String(body.cardId ?? '')));
         return send(req, res, 200, await runtime.reviewReplies.post(parts[2]!, String(body.cardId ?? ''), { ...(body.verdict !== undefined ? { verdict: body.verdict } : {}), ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(body.findings !== undefined ? { findings: body.findings } : {}), ...(body.withoutComment !== undefined ? { withoutComment: body.withoutComment } : {}) }));
       }
       // One finding of a review card: answer its question, ask for it to be fixed, dismiss it or take it back (finding-actions.ts).
       if (runtime && parts[3] === 'findings' && parts.length === 4 && method === 'POST') {
         const body = await readJson(req);
         if (!isFindingAction(body.action)) throw new BadRequest(`action must be one of: ${FINDING_ACTIONS.join(', ')}`);
+        if (body.action === 'close') {
+          const problem = findingTargetsProblem(body.action, body.findingId, body.findingIds, body.answers, body.comments);
+          if (problem) throw new BadRequest(problem);
+          await runtime.findingActions.close(parts[2]!, String(body.cardId ?? ''));
+          return send(req, res, 200, { closed: true });
+        }
         // For a fix, `findingIds` names several, asked for in one message (Matt, 2026-11-29); `findingId` alone as before.
         if (body.findingIds !== undefined) {
           const problem = findingTargetsProblem(body.action, body.findingId, body.findingIds, body.answers, body.comments);
@@ -1185,6 +1233,15 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
             return send(req, res, 400, { error: 'Give the workflow reference and its visible revision.' });
           }
           await workspace.markWorkflowSeen(sessionId, ref, revision);
+          return send(req, res, 200, { seen: await workspace.seen.view() });
+        }
+        // A finished workflow's card put away (or shown again) for the whole account (shared/account-seen.ts).
+        if (body.workflowClosed !== undefined) {
+          const w = body.workflowClosed as Record<string, unknown> | null;
+          if (!w || typeof w !== 'object' || typeof w.sessionId !== 'string' || typeof w.ref !== 'string' || w.ref.length > 180 || typeof w.closed !== 'boolean') {
+            return send(req, res, 400, { error: 'Give the workflow\'s session id, its reference and closed: true or false.' });
+          }
+          await workspace.closeWorkflowCard(w.sessionId, w.ref, w.closed);
           return send(req, res, 200, { seen: await workspace.seen.view() });
         }
         if (body.scope !== undefined) {
@@ -1445,6 +1502,19 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
+  // An artifact saved, renamed, removed or restored here or on another computer: every window asks again for the
+  // artifact routes it holds (the library, a tab, a session's outputs). One message per burst of changes.
+  let artifactsTold: ReturnType<typeof setTimeout> | null = null;
+  const unsubscribeArtifacts = runtime?.artifacts.onChange(() => {
+    if (sockets.clients.size === 0 || artifactsTold) return;
+    artifactsTold = setTimeout(() => {
+      artifactsTold = null;
+      const json = JSON.stringify({ type: 'artifacts-changed' });
+      for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+    }, 150);
+    artifactsTold.unref?.();
+  });
+
   const unsubscribeComputerSettings = runtime?.nodeSettings?.onChange(() => {
     if (sockets.clients.size === 0) return;
     const json = JSON.stringify({ type: 'computer-settings-changed' });
@@ -1586,6 +1656,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeColours?.();
         unsubscribeOffers();
         unsubscribeComputerSettings?.();
+        unsubscribeArtifacts?.();
+        if (artifactsTold) clearTimeout(artifactsTold);
         unsubscribeAccountSettings();
         unsubscribeMaterial();
         unsubscribeHeldMaterial();

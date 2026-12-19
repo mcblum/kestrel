@@ -1,5 +1,5 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreUsage } from '../shared/factory-store.ts';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '../shared/factory-store.ts';
 import { indexedFollowups } from '../followups/indexed.ts';
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
@@ -15,6 +15,7 @@ import type { ProjectFileRow } from '../shared/project-files.ts';
 import type { AgentPart } from '../shared/agent-parts.ts';
 import type { Run } from '../shared/workflow-run.ts';
 import type { ArrivalRecord } from '../shared/arrivals.ts';
+import type { ArtifactRecord } from '../shared/artifacts.ts';
 import { needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
 import type { SpendRow } from '../shared/bearings-spend.ts';
 import { createLocalPersistence } from './local.ts';
@@ -48,10 +49,13 @@ interface Data {
   storeItems: Map<string, StoredStoreItem>;
   store: Map<string, { factory: string; collection: string; record: StoreRecord }>;
   arrivals: Map<string, ArrivalRecord>;
+  artifacts: Map<string, ArtifactRecord>;
+  artifactKeys: Map<string, { artifactId: string; wrapped: string }>;
+  artifactSync: Map<string, string>;
 }
 
-const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), reviewPosts: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null, agentParts: new Map(), runs: new Map(), storeItems: new Map(), store: new Map(), arrivals: new Map() });
-const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), reviewPosts: new Map(d.reviewPosts), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings, agentParts: new Map(d.agentParts), runs: new Map(d.runs), storeItems: new Map(d.storeItems), store: new Map(d.store), arrivals: new Map(d.arrivals) });
+const empty = (): Data => ({ projects: [], groups: [], sessions: [], links: [], details: new Map(), agentIds: new Set(), settings: new Map(), tags: new Map(), pins: [], requests: new Map(), workstreams: [], waits: [], accountSessions: new Map(), accountDetails: new Map(), accountRecords: new Map(), instructions: new Map(), projectFiles: new Map(), reviewPosts: new Map(), moments: new Map(), spend: new Map(), bearingsSettings: null, agentParts: new Map(), runs: new Map(), storeItems: new Map(), store: new Map(), arrivals: new Map(), artifacts: new Map(), artifactKeys: new Map(), artifactSync: new Map() });
+const copy = (d: Data): Data => ({ projects: [...d.projects], groups: [...d.groups], sessions: [...d.sessions], links: [...d.links], details: new Map(d.details), agentIds: new Set(d.agentIds), settings: new Map(d.settings), tags: new Map(d.tags), pins: [...d.pins], requests: new Map(d.requests), workstreams: [...d.workstreams], waits: [...d.waits], accountSessions: new Map(d.accountSessions), accountDetails: new Map(d.accountDetails), accountRecords: new Map(d.accountRecords), instructions: new Map(d.instructions), projectFiles: new Map(d.projectFiles), reviewPosts: new Map(d.reviewPosts), moments: new Map(d.moments), spend: new Map(d.spend), bearingsSettings: d.bearingsSettings, agentParts: new Map(d.agentParts), runs: new Map(d.runs), storeItems: new Map(d.storeItems), store: new Map(d.store), arrivals: new Map(d.arrivals), artifacts: new Map(d.artifacts), artifactKeys: new Map(d.artifactKeys), artifactSync: new Map(d.artifactSync) });
 
 /** An imported session's mark with the patch's continued, filed and compaction-checked times applied, as SQLite's columns would read; nothing for any other session. */
 function importPatch(s: Session, continuedAt: number | undefined, filedAt: number | null | undefined, compactionChecked: number | undefined): Pick<Session, 'importedFrom'> {
@@ -453,6 +457,41 @@ class MemoryDriver implements LocalDriver {
   deleteArrivals(ids: readonly string[]) {
     this.data.arrivals = new Map([...this.data.arrivals].filter(([id]) => !ids.includes(id)));
   }
+  listArtifacts() {
+    return [...this.data.artifacts.values()].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1)).map((a) => structuredClone(a));
+  }
+  getArtifact(id: string) {
+    const a = this.data.artifacts.get(id);
+    return a ? structuredClone(a) : null;
+  }
+  putArtifact(a: ArtifactRecord) {
+    this.data.artifacts = new Map(this.data.artifacts).set(a.id, structuredClone(a));
+  }
+  artifactKey(versionId: string) {
+    return this.data.artifactKeys.get(versionId)?.wrapped ?? null;
+  }
+  putArtifactKey(artifactId: string, versionId: string, wrapped: string) {
+    this.data.artifactKeys = new Map(this.data.artifactKeys).set(versionId, { artifactId, wrapped });
+  }
+  deleteArtifactKeys(versionIds: readonly string[]) {
+    this.data.artifactKeys = new Map([...this.data.artifactKeys].filter(([id]) => !versionIds.includes(id)));
+  }
+  artifactSyncStates() {
+    return [...this.data.artifactSync].map(([id, json]) => ({ id, json }));
+  }
+  putArtifactSyncState(id: string, json: string) {
+    this.data.artifactSync = new Map(this.data.artifactSync).set(id, json);
+  }
+  deleteArtifact(id: string) {
+    const artifacts = new Map(this.data.artifacts);
+    artifacts.delete(id);
+    this.data.artifacts = artifacts;
+    this.data.artifactKeys = new Map([...this.data.artifactKeys].filter(([, k]) => k.artifactId !== id));
+    const sync = new Map(this.data.artifactSync);
+    sync.delete(id);
+    this.data.artifactSync = sync;
+  }
+
   deleteAgentParts(sessionIds: readonly string[]) {
     this.data.agentParts = new Map([...this.data.agentParts].filter(([id]) => !sessionIds.includes(id)));
   }
@@ -483,7 +522,7 @@ class MemoryDriver implements LocalDriver {
     return [...entries.values()];
   }
 
-  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
+  private storeMatches(factory: string, collection: string, query: StoreCountQuery): StoreRecord[] {
     const filter = query.filter;
     const matches = (record: StoreRecord) => {
       if (query.changedSince !== undefined && record.changedAt <= query.changedSince) return false;
@@ -491,6 +530,15 @@ class MemoryDriver implements LocalDriver {
       const value = Object.hasOwn(record.fields, filter.field) ? record.fields[filter.field] : undefined;
       return 'equals' in filter ? JSON.stringify(value) === JSON.stringify(filter.equals) : (value !== undefined) === filter.set;
     };
+    return [...this.data.store.values()].filter((row) => row.factory === factory && row.collection === collection && matches(row.record))
+      .map((row) => row.record);
+  }
+
+  storeCount(factory: string, collection: string, query: StoreCountQuery): number {
+    return this.storeMatches(factory, collection, query).length;
+  }
+
+  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
     const sortValue = (record: StoreRecord) => {
       if (!query.sort) return record.changedAt;
       const value = Object.hasOwn(record.fields, query.sort) ? record.fields[query.sort] : undefined;
@@ -508,8 +556,7 @@ class MemoryDriver implements LocalDriver {
       else order = Buffer.compare(Buffer.from(String(left)), Buffer.from(String(right)));
       return (order || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id))) * (query.descending ? -1 : 1);
     };
-    return [...this.data.store.values()].filter((row) => row.factory === factory && row.collection === collection && matches(row.record))
-      .map((row) => row.record).sort(compare).slice(query.offset, query.offset + query.limit).map((record) => structuredClone(record));
+    return this.storeMatches(factory, collection, query).sort(compare).slice(query.offset, query.offset + query.limit).map((record) => structuredClone(record));
   }
 
   storeRecord(factory: string, collection: string, id: string): StoreRecord | null {

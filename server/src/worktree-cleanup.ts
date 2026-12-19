@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { SessionView, WorkspaceState } from './model.ts';
 import type { DiscardPreview } from './shared/landing.ts';
 import { activityAt } from './shared/session-order.ts';
-import { orderRows, removableInBulk, staleReason, summarize, type WorktreeRow, type WorktreeSummary } from './shared/stale-worktrees.ts';
+import { orderRows, removableInBulk, staleReason, summarize, worktreeSessionStatus, type WorktreeRow, type WorktreeSummary } from './shared/stale-worktrees.ts';
 
 const DU = '/usr/bin/du';
 const DU_TIMEOUT_MS = 30_000;
@@ -35,6 +35,11 @@ export interface CleanupDeps {
   unpushed(checkout: string, branch: string): Promise<number>;
   /** The account's idle days (shared/account-cleanup.ts). */
   idleDays(): Promise<number>;
+  /**
+   * Files not committed in a worktree with the copies of saved artifacts set apart (artifacts/copies.ts: once kept, the
+   * worktree's copy loses nothing), or null when it cannot be said. Absent: git's count as the preview has it.
+   */
+  uncommittedApart?(path: string): Promise<number | null>;
 }
 
 /**
@@ -100,9 +105,11 @@ export async function worktreeList(deps: CleanupDeps): Promise<WorktreeList> {
     const checkout = deps.checkoutOf(session, state);
     const [bytes, preview, unpushed] = await Promise.all([deps.measure(path), checkout ? deps.preview(checkout, path, session.branch!).catch(() => null) : null, checkout ? deps.unpushed(checkout, session.branch!) : Promise.resolve(Number.NaN)]);
     const lastActivityAt = activityAt(session);
-    const reason = staleReason({ state: session.state, merged: session.request === 'merged', complete: Boolean(session.markedComplete), archived: archived.has(session.id), lastActivityAt }, now, idleDays);
-    // What git could not be asked about is not known to be clean: never offered with the others.
-    const uncommitted = preview ? preview.uncommitted.length : Number.NaN;
+    const facts = { state: session.state, merged: session.request === 'merged', complete: Boolean(session.markedComplete), archived: archived.has(session.id), lastActivityAt };
+    const reason = staleReason(facts, now, idleDays);
+    // What git could not be asked about is not known to be clean: never offered with the others. A copy of a saved artifact does not count.
+    const apart = preview && preview.uncommitted.length && deps.uncommittedApart ? await deps.uncommittedApart(path) : null;
+    const uncommitted = preview ? (apart ?? preview.uncommitted.length) : Number.NaN;
     return {
       sessionId: session.id,
       title: session.title,
@@ -111,11 +118,12 @@ export async function worktreeList(deps: CleanupDeps): Promise<WorktreeList> {
       branch: session.branch!,
       bytes,
       reason,
-      uncommitted: preview ? preview.uncommitted.length : 0,
+      uncommitted: Number.isFinite(uncommitted) ? uncommitted : 0,
       unmerged: preview ? preview.totalUnmerged : 0,
       unpushed: Number.isFinite(unpushed) ? unpushed : 0,
       safe: removableInBulk({ reason, uncommitted, unpushed }),
       lastActivityAt,
+      session: worktreeSessionStatus(facts),
     };
   });
   const ordered = orderRows(rows);

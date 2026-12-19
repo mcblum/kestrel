@@ -70,6 +70,8 @@ describe('mapping GitLab merge requests', () => {
     const stale = mapGlabMergeRequest(mr(3, { sha: NEW, head_pipeline: { ...failed, sha: OLD, ref: 'refs/merge-requests/3/head' } }));
     expect(stale.checks).toBe('none');
     expect(stale.checksUrl).toBeUndefined();
+    expect(stale.checksSha).toBeUndefined();
+    expect(mapGlabMergeRequest(mr(3, { sha: NEW, head_pipeline: { status: 'success', sha: NEW } }))).toMatchObject({ checks: 'passing', checksSha: NEW });
     expect(mapGlabMergeRequest(mr(3, { sha: NEW, head_pipeline: { ...failed, sha: NEW, ref: 'refs/merge-requests/3/head' } }))).toMatchObject({ checks: 'failing', checksUrl: failed.web_url });
     // A merged-results pipeline runs on a merge commit of its own: never compared.
     expect(mapGlabMergeRequest(mr(3, { sha: NEW, head_pipeline: { ...failed, sha: OLD, ref: 'refs/merge-requests/3/merge' } })).checks).toBe('failing');

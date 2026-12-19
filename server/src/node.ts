@@ -1,4 +1,5 @@
 import { storeCli } from './factories/store-cli.ts';
+import { artifactsCli } from './artifacts/cli.ts';
 // The worker node's entry point, the `kestrel` command (and `kestrel-node`, its first name; docs/designs/worker-nodes.md,
 // sections 3 and 4): Kestrel's server with no window, started by a service instead of by Electron. It calls the same
 // start function as index.ts. `kestrel node run` starts it (what the service's unit runs; `kestrel-node run` still does);
@@ -25,6 +26,8 @@ process.env.PATH = nodeAgentsEnv(process.env, dataDir).PATH;
 
 if (cli.action === 'store') {
   process.exitCode = await storeCli(cli.args, { dataDir, node: true });
+} else if (cli.action === 'artifacts') {
+  process.exitCode = await artifactsCli(cli.args, { dataDir, node: true });
 } else if (cli.action === 'help') {
   console.log(cli.command ? commandHelpText(cli.command) : usageText());
 } else if (cli.action === 'version') {

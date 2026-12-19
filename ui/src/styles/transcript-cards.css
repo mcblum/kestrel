@@ -1,5 +1,5 @@
 /* The inline shell of a card in the conversation (InlineCard.tsx; design/transcript-cards/README.md):
-   the reading column's paper surface, type and status on one 18px line above a 17px subject, natural-height
+   the reading column's paper surface, type and status on one 18px line above a 15px subject, natural-height
    content, a wrapping footer of labelled commands, and a single row when folded or when the result is short. */
 .kestrel .interaction-card.interaction-card-inline {
   --card-radius: 10px;
@@ -20,10 +20,10 @@
 .kestrel .interaction-card-inline .card-head-line > .card-caption { flex: 1; min-width: 0; }
 .kestrel .interaction-card-inline .interaction-card-title {
   margin: 6px 0 0;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -.025em;
+  line-height: 22px;
+  letter-spacing: -.01em;
   overflow-wrap: anywhere;
 }
 .kestrel .interaction-card-inline .card-head-line:not(:has(.card-caption)) + .interaction-card-title { margin-top: -18px; padding-inline-end: 34px; }
@@ -109,3 +109,57 @@
 .kestrel .interaction-card-inline .card-row .working-pulse { flex: none; margin: 0 4px; }
 .kestrel .interaction-card-inline .card-row :is(.link-button, .suggestion-undo) { font-size: 12px; }
 .kestrel .interaction-card-inline .interaction-card-body :is(h3, h4).interaction-heading.interaction-heading { font-size: 15px; line-height: 21px; letter-spacing: -.01em; }
+
+/* A summary (InlineCard.tsx `SummaryCard`; design/card-style-guide/inline.md): type | status, the subject at about
+   body size in a medium weight, an optional quiet line, and one command at the right whose width is reserved. The
+   card is its own container, so the command moves under the text only when the card itself is narrow. */
+.kestrel .interaction-card-inline.card-summary { container: card-summary / inline-size; }
+.kestrel .card-summary .card-summary-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 18px;
+}
+.kestrel .card-summary-main { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .card-summary-subject { margin-top: 6px; font-size: 15px; font-weight: 600; line-height: 22px; letter-spacing: -.01em; color: var(--s-ink); }
+.kestrel .card-summary-meta { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--s-muted); }
+.kestrel .card-summary-meta :is(.link-button, .message-fold) { font-size: inherit; }
+.kestrel .card-summary-prose { margin-top: 6px; font-size: 14px; line-height: 21px; color: color-mix(in srgb, var(--s-ink) 44%, var(--s-muted)); white-space: pre-wrap; }
+.kestrel .card-summary-prose :is(button, a) { white-space: normal; }
+.kestrel .card-summary-action { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
+.kestrel .card-summary-action .card-fold { margin: 0 -5px 0 0; }
+/* With more below the header (a change list, prose), the command keeps to the header's first line. */
+.kestrel .card-summary:has(.card-changes, .card-summary-prose) .card-summary-head { align-items: start; }
+/* One quiet line: the type and what changed, the command beside it. */
+.kestrel .card-summary-quiet .card-summary-head { padding-block: 10px; }
+.kestrel .card-summary-quiet .card-caption-status { color: var(--s-muted); font-size: 13px; font-weight: 400; }
+.kestrel .card-summary-detail { border-top: 1px solid var(--s-line); background: var(--s-bg); padding: 12px 18px 14px; overflow-wrap: anywhere; }
+.kestrel .card-summary-detail > :first-child { margin-top: 0; }
+.kestrel .card-summary-detail > :last-child { margin-bottom: 0; }
+.kestrel .card-summary .card-caption-status .status-dot.inline { margin: 0; }
+@container card-summary (max-width: 460px) {
+  .kestrel .card-summary .card-summary-head { align-items: start; }
+}
+/* Below 320px the command takes its own right-aligned line, except on a session link and a one-line card, which stay
+   as short as they were (two lines, and one): their command keeps its place beside the text. */
+@container card-summary (max-width: 320px) {
+  .kestrel .card-summary:not(.session-link, .card-summary-quiet) .card-summary-head { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .card-summary:not(.session-link, .card-summary-quiet) .card-summary-action { justify-self: end; }
+}
+
+/* A change list: rows in source order, the values after one 96px label column. A value that no longer fits beside
+   the column wraps under its label (the row stacks); until then the column holds. */
+.kestrel .card-changes { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 20px; }
+.kestrel .card-changes > li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; min-width: 0; }
+.kestrel .card-changes-label { flex: 0 0 96px; font-size: 13px; color: var(--s-muted); overflow-wrap: anywhere; }
+.kestrel .card-changes-value { flex: 1 1 150px; min-width: 0; color: var(--s-ink); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .kestrel .card-summary .card-summary-head, .kestrel .card-summary-detail { padding-inline: 14px; }
+}
+
+/* A receipt whose words wrap (a notice): the text takes the line, the icon keeps to its first line. */
+.kestrel .interaction-card-inline .card-row:has(> .card-row-text) { align-items: flex-start; }
+.kestrel .interaction-card-inline .card-row:has(> .card-row-text) > svg { margin-top: 1.5px; }
+.kestrel .interaction-card-inline .card-row-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kestrel .interaction-card-inline .card-row.chat-notice { color: var(--s-ink); }
+.kestrel .interaction-card-inline .card-row.notice-info > svg { color: var(--s-muted); }
+.kestrel .interaction-card-inline .card-row:is(.notice-warning, .notice-error) > svg { color: var(--s-amber); }
+.kestrel .card-summary-thumbs { padding: 0 18px 14px; margin: 0; }
+.kestrel .interaction-card-inline .interaction-card-body > .imported-card { padding: 0; border: 0; background: transparent; }

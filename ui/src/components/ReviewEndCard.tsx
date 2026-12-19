@@ -11,9 +11,9 @@ import { openCardsOf } from '@kestrel/server/open-cards';
 import { subtreeIds } from '@kestrel/server/tree';
 import { openSession, wantsNewTab } from '../route.ts';
 import { useSessionMessages } from './MirroredCards.tsx';
-import { optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
+import { closeOptionalFindings, optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { ReviewLightboxContext, useReviewLightbox } from '../reviewLightbox.ts';
-import { act, actions, call, putAwayCard, useApp } from '../store.ts';
+import { act, actions, call, useApp } from '../store.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 import { findingsShown, findingsSubmitted } from '../workflowFindings.ts';
 
@@ -34,7 +34,8 @@ function Dock({ sessionId, cardId, round, decision, storageKey, optional, exit, 
   const count = round?.findings.filter((f) => !f.dismissed).length ?? 0;
   const title = count ? `${count} review ${count === 1 ? 'finding' : 'findings'}` : 'Review findings';
   if (!round || !cardId) {
-    return <InteractionCard title={title} compact exitLabel="Exit findings" onExit={exit} acknowledge minimizeLabel="Minimize findings"
+    return <InteractionCard title={title} compact onExit={exit} acknowledge={!decision} minimizeLabel="Minimize findings"
+      {...(decision ? { cancel: { label: 'Cancel review', effect: 'Ends this review without sending responses or requesting fixes.' } } : { exitLabel: 'Exit findings' })}
       restoreLabel="Restore findings" minimized={small} onMinimize={resize}>
       {decision?.end.problem ?? 'The findings for this review are unavailable.'}
     </InteractionCard>;
@@ -94,12 +95,14 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
       <TerminalIcon size={14} aria-hidden /><span className={typeof running === 'string' ? undefined : 'review-running-idle'}>{typeof running === 'string' ? running : running === null ? 'No command running' : 'No command to show'}</span>
     </div>
     : <div className="review-running-output" role="region" aria-label="Review command" tabIndex={output ? 0 : undefined}>{output}</div>;
-  const stopButton = <button type="button" className="secondary-button" disabled={stopping} onClick={stop}>{stopping && inline ? 'Stopping review…' : 'Stop review'}</button>;
   if (inline) return <div className="pr-wf-review-activity">
     {status}{command}
-    {!compact && <div className="interaction-card-actions"><OpenReviewButton reviewerId={review.reviewerId} />{stopButton}</div>}
+    {!compact && <div className="interaction-card-actions"><OpenReviewButton reviewerId={review.reviewerId} />
+      <button type="button" className="secondary-button" disabled={stopping} onClick={stop}>{stopping ? 'Stopping review…' : 'Stop review'}</button>
+    </div>}
   </div>;
-  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} exitLabel="Stop review" compact
+  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} compact
+    cancel={{ label: 'Cancel review', effect: 'Stops the active reviewer and cancels the remaining rounds.' }}
     minimized={minimized} onMinimize={setMinimized}
     busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
     minimizedStatus={{
@@ -107,9 +110,8 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
       title: 'Review in progress',
       preview: <>{label}{output && ` · ${output.trim()}`}</>,
     }}
-    footer={<div className="interaction-card-actions">{stopButton}</div>}>
+    footer={<div className="interaction-card-actions"><OpenReviewButton reviewerId={review.reviewerId} standard /></div>}>
     {status}{command}
-    <OpenReviewButton reviewerId={review.reviewerId} />
   </InteractionCard>;
 }
 
@@ -181,13 +183,13 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflo
   if (active && active.reviewerId === reviewerId) return null;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;
-  if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final || round.submitted ||
+  if (!shown && (!cardId || putAway.has(optionalReviewMark(sessionId, cardId)) || !round?.final || round.submitted || round.closed ||
     !round.findings.some((f) => !f.dismissed && !f.fixAsked))) return null;
   const mark = shown ? reviewEndMark(shown.id, shown.end) : cardId;
   const storageKey = 'kestrel.minimized-review.' + JSON.stringify([sessionId, mark]);
   const exit = () => {
     if (shown) void reviewEndActions.cancel(sessionId, shown.id, shown.end);
-    else if (cardId) putAwayCard(optionalReviewMark(sessionId, cardId));
+    else if (cardId) void closeOptionalFindings(sessionId, cardId);
   };
   return <CardAttentionContext.Provider value={attention}>
     <Dock exit={exit} key={storageKey} workflowDock={workflowDock} optional={!shown && !reviewerId} storageKey={storageKey} sessionId={sessionId} cardId={cardId} round={round} decision={shown} />

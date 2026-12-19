@@ -53,6 +53,8 @@ export interface CleanupOutcome {
   failed: { sessionId: string; reason: string }[];
   /** What the disk gained, when it could be measured before and after. */
   freedBytes: number | null;
+  /** Artifact versions whose local pieces were dropped first because Kestrel Connect holds them (low disk only). */
+  artifacts?: { versions: number; bytes: number };
 }
 
 const NOTHING: CleanupOutcome = { off: false, removed: [], kept: [], failed: [], freedBytes: null };

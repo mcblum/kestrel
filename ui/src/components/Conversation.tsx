@@ -1,12 +1,13 @@
 import { InteractionCard } from './InteractionCard.tsx';
-import { TranscriptCards } from './InlineCard.tsx';
+import { ResultRow, SummaryCard, TranscriptCards } from './InlineCard.tsx';
+import { opener, openSession } from '../route.ts';
 import { ScopeReceiptCard } from '../scope/ScopeReceiptCard.tsx';
 import { ImportedCard } from './ImportedCard.tsx';
 import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
 import { stepNote, stepsNote, stepsSummary } from '@kestrel/server/steps-summary';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Archive, ArrowRight, Check, Import, Shapes, CornerDownLeft, FileDiff, Info, MessageSquareText, Plane, Split, Square, Terminal, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Import, Shapes, CornerDownLeft, FileDiff, Info, MessageSquareText, Plane, Split, Square, Terminal, TriangleAlert, X } from 'lucide-react';
 import { isDisengagedLine } from '@kestrel/server/autopilot';
 import { noteLine } from '@kestrel/server/notes';
 import { messagePreview } from '@kestrel/server/message-preview';
@@ -19,6 +20,7 @@ import { SentFoot } from './SentFoot.tsx';
 import { UserText } from './UserText.tsx';
 import { InputCardView } from './Decisions.tsx';
 import { FileCardShell, NextStepBox, TaskListCard } from './Cards.tsx';
+import { ArtifactCardShell, ArtifactReceiptRow } from './ArtifactCard.tsx';
 import { ReviewReplyLine } from './ReviewReplyCard.tsx';
 import { RoundFindingsCard } from './RoundFindingsCard.tsx';
 import { ReviewEndLine } from './ReviewEndCard.tsx';
@@ -105,6 +107,7 @@ export function Steps({ activity, sessionId }: { activity: ChatActivity[]; /** L
       <summary className={`${end === 'failed' || end === 'stopped' || end === 'warning' ? `activity-${end}` : ''}${note ? ' with-note' : ''}`}>
         {END_MARK[end]}
         <span className="step-summary">{summary}</span>
+        <ChevronDown className="step-chevron" aria-hidden />
         {note && <span className="step-note">{note.line}</span>}
       </summary>
       <div className="step-list">
@@ -118,7 +121,7 @@ export function Steps({ activity, sessionId }: { activity: ChatActivity[]; /** L
 
 /** Whether an agent message has anything to show. A turn where it only thought leaves nothing. */
 function hasContent(m: ChatMessage): boolean {
-  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.review || m.roundFindings || m.next || m.started || m.scope || m.imported || m.compacted || m.images?.length);
+  return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.artifact || m.artifactReceipt || m.review || m.roundFindings || m.next || m.started || m.scope || m.imported || m.compacted || m.images?.length);
 }
 
 interface MessageProps {
@@ -173,33 +176,30 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
   if (message.notice === 'warning' && message.id?.startsWith('warning-')) return null;
   const report = message.delegationReport ? { report: message.delegationReport, metadata: message.text } : legacyReport(message);
   if (report) return <DelegationReportCard {...report} />;
-  // A note from another session (shared/notes.ts): a quiet line saying who it is from.
-  if (message.from)
+  // A note from another session (shared/notes.ts): a summary naming who it is from, its words, and Open on that session.
+  if (message.from) {
+    const lead = noteLine(message.from.title, '');
+    const from = message.from;
     return (
-      <div className="chat-message chat-info chat-note" role="note">
-        <MessageSquareText aria-hidden /> <span className="chat-note-from">{noteLine(message.from.title, '').trim()}</span> {folded.text.slice(noteLine(message.from.title, '').length)}
+      <SummaryCard className="chat-note" role="note" icon={<MessageSquareText aria-hidden />} type={lead.replace(/:\s*$/, '')}
+        action={<button type="button" className="secondary-button" aria-label={`Open ${from.title}`} {...opener((newTab) => openSession(from.sessionId, newTab))}>Open</button>}>
+        {folded.text.startsWith(lead) ? folded.text.slice(lead.length) : folded.text}
         {folded.toggle && ' '}
         {folded.toggle}
-      </div>
+      </SummaryCard>
     );
+  }
+  // A notice is a receipt: its words in one wrapping line, the warning sign for a warning or an error. Sign in follows when it can help.
   if (message.notice)
     return (
-      <div className={`chat-message chat-error${message.notice === 'warning' ? ' chat-warning' : ''}${message.notice === 'info' ? ' chat-info' : ''}`} role={message.notice === 'info' ? 'note' : 'alert'}>
-        {message.notice === 'info' ? <Info aria-hidden /> : isDisengagedLine(message.text) ? <Plane aria-hidden /> : <TriangleAlert aria-hidden />}{' '}
-        {message.signIn ? (
-          <div className="chat-error-body">
-            {message.text}
-            <SignInOffer sessionId={sessionId} />
-          </div>
-        ) : folded.toggle ? (
-          <div className="chat-error-body">
-            <span>{folded.text}</span>
-            {folded.toggle}
-          </div>
-        ) : (
-          message.text
-        )}
-      </div>
+      <>
+        <ResultRow className={`chat-notice notice-${message.notice}`} role={message.notice === 'info' ? 'note' : 'alert'}>
+          {message.notice === 'info' ? <Info aria-hidden /> : isDisengagedLine(message.text) ? <Plane aria-hidden /> : <TriangleAlert aria-hidden />}
+          <span className="card-row-text">{folded.toggle ? folded.text : message.text}</span>
+          {folded.toggle && <span className="card-row-actions">{folded.toggle}</span>}
+        </ResultRow>
+        {message.signIn && <SignInOffer sessionId={sessionId} />}
+      </>
     );
   // A design card stays drawn where it was raised, as the record of what was shown and answered (DesignReview.tsx).
   if (message.suggestion?.kind === DESIGN_KIND) return <DesignReview sessionId={sessionId} suggestion={message.suggestion} docked />;
@@ -232,25 +232,27 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       {message.images && message.images.length > 0 && <Pictures sessionId={sessionId} images={message.images} />}
       {message.widget && <InteractionCard title={message.widget.title} icon={<Shapes />} label={<><Shapes aria-hidden />Widget</>} foldKey="widget" acknowledge><WidgetView widget={message.widget} onPrompt={onReply} /></InteractionCard>}
       {message.file && <FileCardShell file={message.file} sessionId={sessionId} />}
+      {message.artifact && <ArtifactCardShell card={message.artifact} sessionId={sessionId} />}
+      {message.artifactReceipt && <ArtifactReceiptRow receipt={message.artifactReceipt} />}
       {message.review && message.id && <ReviewReplyLine review={message.review} sessionId={sessionId} cardId={message.id} />}
       {message.roundFindings && message.id && <RoundFindingsCard round={message.roundFindings} sessionId={sessionId} cardId={message.id} />}
       {message.input && <InputCardView card={message.input} sessionId={sessionId} />}
       {message.question && (
-        <InteractionCard title={message.question.text} icon={<MessageSquareText />} label="Your call" foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
-          status={message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}><div className="decision-box">
-          <div className="decision-options">
-            {message.question.choices.map((choice) => (
-              <button key={choice} onClick={() => onChoice(choice)}>
+        // Suggested choices are the card's commands: each puts its words in the message box to edit, the last drawn as the primary.
+        <InteractionCard title={message.question.text} icon={<MessageSquareText />} label={<><MessageSquareText aria-hidden />Your call</>} foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
+          status={message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}
+          footer={message.question.choices.length > 0 && <div className="interaction-card-actions">
+            {message.question.choices.map((choice, i, all) => (
+              <button type="button" key={choice} className={i === all.length - 1 ? 'primary-button' : 'secondary-button'} onClick={() => onChoice(choice)}>
                 {choice}
               </button>
             ))}
-          </div>
-        </div></InteractionCard>
+          </div>} />
       )}
       {message.started && <StartedHere started={message.started} />}
       {message.scope && <ScopeReceiptCard receipt={message.scope} />}
-      {message.compacted && <InteractionCard title="Compaction summary" icon={<Archive />} label={<><Archive aria-hidden />Compacted</>} foldKey="compacted" acknowledge><CompactedCard card={message.compacted} sessionId={sessionId} /></InteractionCard>}
-      {message.imported && <InteractionCard title="Import summary" icon={<Import />} label={<><Import aria-hidden />Imported</>} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
+      {message.compacted && <CompactedCard card={message.compacted} sessionId={sessionId} />}
+      {message.imported && <InteractionCard title="Import summary" icon={<Import />} label={<><Import aria-hidden />Imported</>} status={{ text: message.imported.origin }} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
       {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
     </div>
   );

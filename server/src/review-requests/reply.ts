@@ -119,6 +119,23 @@ export class ReviewReplies {
     }
   }
 
+  /**
+   * Cancel review on the card (design/card-cancel/): the pending review ends without posting a verdict or comments. The
+   * card is marked closed, so it is not raised above the message box again anywhere; it stays in the conversation.
+   * Closing one already closed changes nothing; a posted one is refused.
+   */
+  close(sessionId: string, cardId: string): ReviewReply {
+    const message = this.host.messages(sessionId).find((m) => m.id === cardId);
+    const draft = message?.review;
+    if (!draft) throw new Refused('There is no such review in this session.');
+    if (draft.posted) throw new Refused('This review was already posted.');
+    if (this.posting.has(sessionId)) throw new Refused('This review is being posted.');
+    if (draft.closed) return draft;
+    const closed: ReviewReply = { ...draft, closed: true };
+    this.host.showCard(sessionId, { type: 'card', id: cardId, review: closed, ...(message.at !== undefined ? { at: message.at } : {}) });
+    return closed;
+  }
+
   /** Post a review card to the host, with what the user changed on it. Resolves with the card as posted; throws `Refused` with the reason. */
   async post(sessionId: string, cardId: string, edit: ReplyEdit = {}, onItsOwn = false, verification?: ReviewTarget): Promise<ReviewReply> {
     const session = await this.host.session(sessionId);

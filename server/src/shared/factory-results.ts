@@ -73,12 +73,23 @@ const median = (values: readonly number[]): number | null => {
 const FAILURE_LINES: ReadonlySet<string> = new Set(['failed', 'timed out', 'no report', 'exited', 'blocked']);
 
 /**
+ * Whether a stage's last visit failed: the run went on past a failure (by the stage's failure way) instead of trying it
+ * again until it passed. A stage tried again and passed is not one.
+ */
+export function leftAFailure(run: Pick<Run, 'history'>): boolean {
+  const last = new Map<string, string>();
+  for (const step of run.history) last.set(step.stage, step.outcome);
+  return [...last.values()].some((outcome) => FAILURE_LINES.has(outcome));
+}
+
+/**
  * How a run that ended or stopped came out, or null while it is under way. A run that reached the end by a way marked
- * `as: "failed"` failed. Recorded on a run from 2026-12-17 on; an older
- * stopped run is a failure when its last line is a failure at the stage it stopped at, else stopped by a person.
+ * `as: "failed"` failed, and so did one that reached it past a stage whose last visit failed (a check that failed and
+ * was investigated did not pass, whether or not its workflow marks that way). Recorded on a run from 2026-12-17 on; an
+ * older stopped run is a failure when its last line is a failure at the stage it stopped at, else stopped by a person.
  */
 export function endingOf(run: Pick<Run, 'state' | 'at' | 'history'> & Partial<Pick<Run, 'endedAs'>>): RunEnding | null {
-  if (run.state === 'ended') return run.endedAs === 'failed' ? 'failed' : 'done';
+  if (run.state === 'ended') return run.endedAs === 'failed' || leftAFailure(run) ? 'failed' : 'done';
   if (run.state !== 'stopped') return null;
   if (run.endedAs === 'failed' || run.endedAs === 'stopped') return run.endedAs;
   const last = run.history.at(-1);

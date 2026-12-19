@@ -1413,7 +1413,7 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
   });
 
   it('the action lists are the routes’ own', () => {
-    expect(FINDING_ACTIONS).toEqual(['answer', 'fix', 'dismiss', 'restore']);
+    expect(FINDING_ACTIONS).toEqual(['answer', 'fix', 'dismiss', 'restore', 'close']);
     expect(REVIEW_END_ACTIONS).toEqual(['fix', 'close', 'cancel', 'reopen']);
   });
 
@@ -1991,5 +1991,39 @@ describe('a phone changes only the part of a Scope of Work it was shown (2026-12
     ] as const) expect((await d.ask(op, args)).ok).toBe(false);
     expect((await book.scope(kept.id)).queued.map((p) => p.id)).toEqual(['k1', 'k2']);
     expect((await book.scope(kept.id)).outOfScope).toEqual([]);
+  });
+});
+
+describe('a phone reads the artifacts and answers a held script\'s card (Kestrel Artifacts, step 5)', () => {
+  it('lists them in its state, read only, and is pushed the state again when one is saved', async () => {
+    const d = await desk();
+    expect(((await d.ok('state.read')) as { artifacts?: unknown }).artifacts).toBeUndefined();
+    const statePushes = () => d.listPushes().filter((p) => p.body.type === 'state') as Envelope<Extract<ConnectPush, { type: 'state' }>>[];
+    const before = statePushes().length;
+    await d.runtime.artifacts.save({ scope: { kind: 'account' }, name: 'reports/week-51.md', bytes: Buffer.from('# Week 51\n'), by: { kind: 'user' } });
+    d.dispatcher.flush();
+    await until(() => statePushes().length > before, 'a state push');
+    expect((statePushes().at(-1)!.body.state.artifacts ?? []).map((a) => a.name)).toEqual(['reports/week-51.md']);
+    const state = (await d.ok('state.read')) as { artifacts?: { name: string; scope: string; opens: string; by: string; version: number }[] };
+    expect(state.artifacts).toEqual([expect.objectContaining({ name: 'reports/week-51.md', scope: 'Account', opens: 'markdown', by: 'You', version: 1 })]);
+    // Read only in version 1: no operation saves, renames or removes one from a phone.
+    expect(CONNECT_OP_NAMES.filter((op) => op.startsWith('artifact'))).toEqual([]);
+  });
+
+  it('answers "Use version N" on a held script\'s card as the desk does', async () => {
+    const d = await desk();
+    const session = await d.start('claude');
+    await d.settle();
+    const first = await d.runtime.artifacts.save({ scope: { kind: 'account' }, name: 'smoke.sh', bytes: Buffer.from('echo one\n'), by: { kind: 'user' }, runnable: true });
+    const saved = await d.runtime.artifacts.save({ scope: { kind: 'account' }, name: 'smoke.sh', bytes: Buffer.from('echo two\n'), by: { kind: 'session', session: session.id, agent: 'Claude', title: 'Fix' }, keepCurrent: true });
+    expect(saved.pending).toBe(true);
+    await (d.runtime as unknown as { proposeHeldArtifact(s: string, r: unknown, v: unknown): Promise<void> }).proposeHeldArtifact(session.id, saved.record, saved.version);
+    const card = openSuggestions(d.runtime.recordOf(session.id)!.messages).find((c) => c.kind === 'artifact-proposal')!;
+    expect(card.buttons.map((b) => b.label)).toEqual(['Not now', 'Use version 2']);
+    expect(((await d.ok('state.read')) as { artifacts: { awaiting?: number; version: number }[] }).artifacts[0]).toMatchObject({ version: 1, awaiting: 2 });
+    const answered = await d.ok('suggestion.answer', { sessionId: session.id, suggestionId: card.id, button: card.buttons[1]!.id });
+    expect(answered.suggestion).toMatchObject({ state: 'answered', line: 'smoke.sh · Version 2 approved for future runs' });
+    const now = (await d.runtime.artifacts.get(first.record.id))!;
+    expect(now.fields.current?.[1]).toBe(saved.version.id);
   });
 });

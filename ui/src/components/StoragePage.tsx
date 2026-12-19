@@ -1,27 +1,25 @@
-import { Listing } from './Listing.tsx';
-// Settings → Storage for the computer picked (worker-nodes.md 18.3; design/computer-settings): its disk, its
-// worktrees, and Remove for those chosen that lose nothing, with the shared multiselect (checkbox, Shift-range, select
-// all). This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another computer's from
-// its offers record, read-only when it cannot be reached. The clean-up policy is the account's and lives in Git.
-import { useMemo, useState } from 'react';
+// Settings → Storage for the computer picked (worker-nodes.md 18.3; design/storage, approved 2026-12-19): its disk, its
+// worktrees with Remove for those chosen that lose nothing, this computer's reminder threshold and the account's
+// automatic removal. This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another
+// computer's from its offers record, read-only when it cannot be reached.
 import { AlertTriangle } from 'lucide-react';
 import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/server/computer-settings';
-import { keptChoiceReason, sizeText, worktreeStateText, type WorktreeRow } from '@kestrel/server/stale-worktrees';
+import { sizeText } from '@kestrel/server/stale-worktrees';
 import { ready, unavailable, type Sourced } from '@kestrel/server/sourced';
 import { useResource } from '../data/resources.ts';
-import { opener, openSession, openView } from '../route.ts';
 import { useApp } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';
-import { ListingCheckbox, ListingControls, rowClick, useListingSelection } from './ListingSelection.tsx';
-import { ListingActionButton } from './ListingActionButton.tsx';
-import { StorageThreshold } from './StorageReminder.tsx';
+import { StorageCleanup } from './StorageCleanup.tsx';
+import { useShownCount, WorktreeListing, type StorageRow } from './StorageWorktrees.tsx';
 import { removeWorktrees, useWorktrees } from './worktrees.ts';
 import { ScopeHeading } from './ScopeMark.tsx';
 import type { SettingsComputer } from '../settingsComputer.ts';
+import { ARTIFACTS_STORAGE_PATH, artifactsStorageRows, asArtifactsStorage } from '@kestrel/server/artifact-manifest';
 import '../styles/computer-settings.css';
+import '../styles/inbox-list.css';
+import '../styles/storage.css';
 
-/** One worktree as the table shows it: the fields this computer's rows and a published row share. */
-export type StorageRow = Pick<WorktreeRow, 'sessionId' | 'title' | 'branch' | 'project' | 'bytes' | 'reason' | 'uncommitted' | 'unpushed' | 'safe'>;
+export type { StorageRow } from './StorageWorktrees.tsx';
 
 export interface StorageViewProps {
   computer: Pick<SettingsComputer, 'name' | 'kind' | 'here'>;
@@ -38,8 +36,7 @@ export interface StorageViewProps {
 
 const HELP = (
   <p className="settings-help">
-    Each session works in its own copy of its repository, a worktree. Only a worktree with nothing uncommitted and every commit pushed is safe to remove, and only those can be chosen here. A
-    reply to a session whose worktree was removed checks it out again. When and whether Kestrel removes worktrees by itself is the account's clean-up policy, in Settings → Git.
+    You can remove a worktree when all changes are committed and pushed and the worktree is no longer in use. Replying to its session checks it out again.
   </p>
 );
 
@@ -81,99 +78,69 @@ function DiskUsage({ disk, worktreeBytes }: { disk: PublishedDisk; worktreeBytes
   );
 }
 
-function WorktreeTable({ rows, readOnly, here, onRemove }: { rows: readonly StorageRow[]; readOnly: string | null; here: boolean; onRemove: StorageViewProps['onRemove'] }) {
-  const safe = useMemo(() => (readOnly ? [] : rows.filter((r) => r.safe).map((r) => r.sessionId)), [rows, readOnly]);
-  const selection = useListingSelection(safe);
-  const [busy, setBusy] = useState(false);
-  const known = useApp((s) => s.sessionsById);
-  const { selected } = selection;
-  const remove = async () => {
-    setBusy(true);
-    try {
-      await onRemove(selected);
-      selection.selectShown(selected, false);
-    } finally {
-      setBusy(false);
-    }
-  };
+function WorktreesSection({ computer, rows, total, readOnly, loading, onRemove }: Omit<StorageViewProps, 'disk'>) {
+  const computerKey = computer.here ? 'here' : computer.name;
   return (
-    <>
-      {!readOnly && <ListingControls selection={selection} label="Select every worktree that is safe to remove">
-        <ListingActionButton label={busy ? 'Removing…' : selected.length > 0 ? `Remove ${selected.length}` : 'Remove'} disabled={busy || selected.length === 0} onClick={() => void remove()} />
-      </ListingControls>}
-      <Listing className="storage-table">
-        <thead>
-          <tr>
-            <th scope="col">{!readOnly && <span className="visually-hidden">Selected</span>}</th>
-            <th scope="col">Session / branch</th>
-            <th scope="col">Project</th>
-            <th scope="col">Worktree state</th>
-            <th scope="col" className="size">Size</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const checked = selection.picked.has(row.sessionId) && row.safe;
-            const why = keptChoiceReason(row);
-            return (
-              <tr key={row.sessionId} className={checked ? 'selected' : undefined} onClick={(event) => row.safe && !readOnly && rowClick(event, row.sessionId, { checked, toggle: selection.toggle })}>
-                <td>
-                  {!readOnly && (row.safe
-                    ? <ListingCheckbox id={row.sessionId} label={row.title} checked={checked} toggle={selection.toggle} />
-                    : <input className="listing-check" type="checkbox" disabled aria-label={`${row.title}: ${why ?? ''}`} title={why ?? undefined} />)}
-                </td>
-                <td>
-                  {here && known.has(row.sessionId)
-                    ? <button type="button" className="link-button worktree-title" title="Open the session" {...opener((newTab) => openSession(row.sessionId, newTab))}>{row.title}</button>
-                    : <span className="worktree-title">{row.title}</span>}
-                  <span className="worktree-branch">{row.branch}</span>
-                </td>
-                <td>{row.project ?? 'No project'}</td>
-                <td title={why ?? undefined}>{worktreeStateText(row)}</td>
-                <td className="size">{row.bytes === null || row.bytes < 0 ? '—' : sizeText(row.bytes)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </Listing>
-      <div className="storage-footer">
-        <span className="storage-count">{rows.length === 1 ? '1 worktree' : `${rows.length} worktrees`}</span>
-        <span>{rows.filter((r) => r.safe).length} safe to remove</span>
+    <section className="settings-section storage-section">
+      <div className="scope-heading">
+        <h2>Worktrees</h2>
+        {rows && rows.length > 0 && <ShownCount rows={rows} computerKey={computerKey} />}
       </div>
-    </>
+      {rows === null ? <p className="settings-help">{loading ?? 'Measuring the worktrees…'}</p>
+        : rows.length === 0 ? <p className="settings-help">No session has a worktree on {computer.name}.</p>
+        : <WorktreeListing rows={rows} readOnly={readOnly} here={computer.here} computerKey={computerKey} onRemove={onRemove} />}
+      {rows !== null && total > rows.length && <p className="settings-help">{computer.name} has {total} worktrees; the {rows.length} listed are the ones most worth a look.</p>}
+    </section>
   );
 }
 
+function ShownCount({ rows, computerKey }: { rows: readonly StorageRow[]; computerKey: string }) {
+  return <small className="storage-count">{useShownCount(rows, computerKey)}</small>;
+}
+
 /** The page, from whatever computer's figures it is given. */
-export function StorageView({ computer, rows, total, disk, readOnly, loading, onRemove }: StorageViewProps) {
+export function StorageView(props: StorageViewProps) {
+  const { computer, rows, disk, readOnly } = props;
   const worktreeBytes = (rows ?? []).reduce((sum, r) => sum + (r.bytes !== null && r.bytes > 0 ? r.bytes : 0), 0);
   return (
-    <>
+    <div className="storage-page">
       <SettingHeading level={1} title="Storage" help={HELP} />
-      <section className="settings-section wide">
-        {disk && <DiskNotice name={computer.name} disk={disk} stale={readOnly !== null && !computer.here} />}
-        {disk && (
-          <>
-            <ScopeHeading title="Disk usage" computer={computer} />
-            <DiskUsage disk={disk} worktreeBytes={worktreeBytes} />
-          </>
-        )}
-        <ScopeHeading title="Worktrees" computer={computer} />
-        {rows === null ? <p className="settings-help">{loading ?? 'Measuring the worktrees…'}</p>
-          : rows.length === 0 ? <p className="settings-help">No session has a worktree on {computer.name}.</p>
-          : <WorktreeTable rows={rows} readOnly={readOnly} here={computer.here} onRemove={onRemove} />}
-        {rows !== null && total > rows.length && <p className="settings-help">{computer.name} has {total} worktrees; the {rows.length} listed are the ones most worth a look.</p>}
-        <ScopeHeading title="Worktree clean-up" computer={null} />
-        <div className="fixed-row">
-          <div>
-            <strong>Automatic removal</strong>
-            <p className="settings-help">The same policy applies across your account.</p>
-          </div>
-          <button type="button" className="secondary-button small" {...opener((newTab) => openView({ kind: 'settings', section: 'git' }, newTab))}>View policy in Git</button>
+      {disk && (
+        <section className="settings-section storage-section">
+          <DiskNotice name={computer.name} disk={disk} stale={readOnly !== null && !computer.here} />
+          <ScopeHeading title="Disk usage" computer={computer} />
+          <DiskUsage disk={disk} worktreeBytes={worktreeBytes} />
+        </section>
+      )}
+      <WorktreesSection {...props} />
+      {computer.here && <ArtifactsStorage />}
+      <StorageCleanup here={computer.here} />
+    </div>
+  );
+}
+
+const asArtifacts = (raw: unknown) => {
+  const storage = asArtifactsStorage(raw);
+  return storage ? ready(storage) : unavailable('This Kestrel does not report its artifacts yet.');
+};
+
+/** What artifacts take on this computer and on Kestrel Connect (kestrel-artifacts.md section 9; design/storage). */
+function ArtifactsStorage() {
+  const loaded = useResource(ARTIFACTS_STORAGE_PATH, asArtifacts).value;
+  if (loaded.state !== 'ready') return null;
+  const { rows, notes } = artifactsStorageRows(loaded.value);
+  return (
+    <section className="settings-section storage-section">
+      <div className="scope-heading"><h2>Artifacts</h2></div>
+      {rows.map((row) => (
+        <div key={row.label} className="storage-fact">
+          <span className="storage-fact-label">{row.label}</span>
+          <span className="storage-fact-detail">{row.detail}</span>
+          <span className="storage-fact-size">{row.size}</span>
         </div>
-        {computer.here && <StorageThreshold />}
-      </section>
-    </>
+      ))}
+      {notes.map((line) => <p key={line} className="settings-help">{line}</p>)}
+    </section>
   );
 }
 

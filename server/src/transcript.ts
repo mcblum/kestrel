@@ -5,6 +5,7 @@ import type { ReviewEnd, RoundFindings } from './shared/round-findings.ts';
 import type { AgentEvent, InputRequest } from './agents/types.ts';
 import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from './model.ts';
 import type { Suggestion } from './shared/suggestions.ts';
+import type { ArtifactCard, ArtifactReceipt } from './shared/artifacts.ts';
 import type { ScopeReceipt } from './shared/scope-of-work.ts';
 import { endTurn, markForkPoint } from './shared/turns.ts';
 import { noteLine, type MessageFrom } from './shared/notes.ts';
@@ -20,7 +21,7 @@ export type TranscriptAction =
   /** A restart or stop ended the turn: nothing is streaming any more. */
   | { type: 'settled' }
   /** Something to show as its own card: a widget, a file, a next step, pictures, an optional action. */
-  | { type: 'card'; id: string; widget?: WidgetCard; file?: FileCard; next?: NextStep; review?: ReviewReply; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd; started?: StartedSession; scope?: ScopeReceipt; imported?: ImportedCard; compacted?: CompactedCard; images?: string[]; suggestion?: Suggestion; at?: number; summaryText?: string }
+  | { type: 'card'; id: string; widget?: WidgetCard; file?: FileCard; artifact?: ArtifactCard; artifactReceipt?: ArtifactReceipt; next?: NextStep; review?: ReviewReply; roundFindings?: RoundFindings; reviewEnd?: ReviewEnd; started?: StartedSession; scope?: ScopeReceipt; imported?: ImportedCard; compacted?: CompactedCard; images?: string[]; suggestion?: Suggestion; at?: number; summaryText?: string }
   /* `summaryText`: a compaction's summary as an agent's interface gave it, which the import keeps as a file of the session (import/compaction-summaries.ts) and takes off the action; never stored. */
   /** A line from Kestrel itself (a refusal, a message from another session). `startsTurn`: the agent was woken with it. */
   | { type: 'notice'; id: string; text: string; level: 'info' | 'warning' | 'error'; startsTurn?: boolean; delegationReport?: DelegationReport }
@@ -185,7 +186,7 @@ function applyAction(messages: readonly ChatMessage[], action: TranscriptAction,
       const before = index >= 0 ? messages[index]! : null;
       // A card sent again keeps when it first appeared (pictures are grouped by it).
       const at = before?.at ?? action.at;
-      const message: ChatMessage = { id: action.id, author: 'agent', time: before ? before.time : time, text: '', ...(at !== undefined ? { at } : {}), ...(action.widget ? { widget: action.widget } : {}), ...(action.file ? { file: action.file } : {}), ...(action.next ? { next: action.next } : {}), ...(action.review ? { review: action.review } : {}), ...(action.roundFindings ? { roundFindings: action.roundFindings } : {}), ...(action.reviewEnd ? { reviewEnd: action.reviewEnd } : {}), ...(action.started ? { started: action.started } : {}), ...(action.scope ? { scope: action.scope } : {}), ...(action.imported ? { imported: action.imported } : {}), ...(action.compacted ? { compacted: action.compacted } : {}), ...(action.images ? { images: action.images } : {}), ...(action.suggestion ? { suggestion: action.suggestion } : {}) };
+      const message: ChatMessage = { id: action.id, author: 'agent', time: before ? before.time : time, text: '', ...(at !== undefined ? { at } : {}), ...(action.widget ? { widget: action.widget } : {}), ...(action.file ? { file: action.file } : {}), ...(action.artifact ? { artifact: action.artifact } : {}), ...(action.artifactReceipt ? { artifactReceipt: action.artifactReceipt } : {}), ...(action.next ? { next: action.next } : {}), ...(action.review ? { review: action.review } : {}), ...(action.roundFindings ? { roundFindings: action.roundFindings } : {}), ...(action.reviewEnd ? { reviewEnd: action.reviewEnd } : {}), ...(action.started ? { started: action.started } : {}), ...(action.scope ? { scope: action.scope } : {}), ...(action.imported ? { imported: action.imported } : {}), ...(action.compacted ? { compacted: action.compacted } : {}), ...(action.images ? { images: action.images } : {}), ...(action.suggestion ? { suggestion: action.suggestion } : {}) };
       if (action.roundFindings || action.reviewEnd) message.reviewRevision = (before?.reviewRevision ?? 0) + 1;
       return { messages: index >= 0 ? replaceAt(messages, index, message) : [...messages, message], changed: [message] };
     }

@@ -22,6 +22,9 @@ export const PROTECTED_FILES = {
   hooksPlain: 'hooks.json',
   vaultSealed: 'vault-shares.sealed',
   vaultPlain: 'vault-shares.json',
+  /** This computer's artifacts key, under which each artifact version's content key is wrapped (artifacts/key.ts). */
+  artifactsSealed: 'artifacts-key.sealed',
+  artifactsPlain: 'artifacts-key.json',
 } as const;
 
 export const PROTECTED_FILE_NAMES: readonly string[] = Object.values(PROTECTED_FILES);

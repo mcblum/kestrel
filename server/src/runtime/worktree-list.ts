@@ -26,6 +26,8 @@ export interface WorktreeListHost {
   discard(sessionId: string, safe: boolean): Promise<void>;
   /** The account's idle days (shared/account-cleanup.ts). */
   idleDays(): Promise<number>;
+  /** Files not committed in a worktree, copies of saved artifacts set apart (artifacts/copies.ts); null when git cannot say. */
+  uncommittedApart?(worktree: string): Promise<number | null>;
 }
 
 export class WorktreeLists {
@@ -37,7 +39,7 @@ export class WorktreeLists {
   /** Every session worktree on disk, with its size and whether it is suggested for cleanup. */
   list(refresh = false): Promise<WorktreeList> {
     if (!refresh && this.cache && this.host.now() - this.cache.at < WORKTREE_LIST_TTL_MS) return this.cache.list;
-    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: folderBytes, unpushed: unpushedCommits, idleDays: () => this.host.idleDays() });
+    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: folderBytes, unpushed: unpushedCommits, idleDays: () => this.host.idleDays(), ...(this.host.uncommittedApart ? { uncommittedApart: (path: string) => this.host.uncommittedApart!(path) } : {}) });
     this.cache = { at: this.host.now(), list };
     // A failed gathering is not kept: the next ask tries again.
     list.catch(() => this.cache?.list === list && (this.cache = null));

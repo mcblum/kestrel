@@ -2,10 +2,11 @@
 // and a proposed agent or version of its instructions (`agent-proposal`, agent-book/propose.ts). The lesson leads with
 // the sentence to keep and names its agent, with what taught it right below; the proposal leads with the changes, the
 // whole proposed text a click away, and the lessons folded into it. Long changes scroll apart from the buttons. Each
-// answers through its suggestion's own buttons, secondary first and the affirmative primary last; red is Not now.
+// answers through its suggestion's own buttons, secondary first and the affirmative primary last; red and the one Cancel are
+// its kind's "not now".
 import { memo, useMemo, useState } from 'react';
 import { parseDiff } from 'react-diff-view';
-import type { Suggestion } from '@kestrel/server/suggestions';
+import { isCancelButton, type Suggestion } from '@kestrel/server/suggestions';
 import { LESSON_FROM_LABEL, type AgentLesson, type AgentRunner } from '@kestrel/server/account-agents';
 import { ANSWER_BUTTON, asQuestionPayload, choiceButton, START_PROPOSED_BUTTON } from '@kestrel/server/foreman';
 import { useCardSubmission } from '../store.ts';
@@ -15,6 +16,7 @@ import { ProposalFlow } from '../factories/ProposalFlow.tsx';
 import '../factories/factory-flow.css';
 import { InteractionCard } from './InteractionCard.tsx';
 import '../styles/factory-cards.css';
+import { DECLINE_ARRIVAL, suggestionCancel } from '../cardCancels.ts';
 
 type Props = { sessionId: string; suggestion: Suggestion };
 
@@ -22,7 +24,8 @@ type Props = { sessionId: string; suggestion: Suggestion };
 function Footer({ sessionId, suggestion }: Props) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const busy = !!submission && !submission.sent;
-  const buttons = [...suggestion.buttons].sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
+  // The kind's "not now" is the card's one Cancel (`cancel`), not a button of the row.
+  const buttons = suggestion.buttons.filter((b) => !isCancelButton(suggestion, b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   return (
     <div className="interaction-card-actions">
       {buttons.map((b) => (
@@ -39,7 +42,7 @@ export const LessonCard = memo(function LessonCard({ sessionId, suggestion }: Pr
   const p = suggestion.payload as { agent?: string; text?: string; from?: AgentLesson['from']; whereText?: string };
   const from = p.from;
   return (
-    <InteractionCard title={p.text ?? suggestion.title} label={`Proposed lesson · ${p.agent ?? 'an agent'}`} exitLabel="Not now"
+    <InteractionCard title={p.text ?? suggestion.title} label={`Proposed lesson · ${p.agent ?? 'an agent'}`} cancel={suggestionCancel(suggestion.kind)}
       onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)} footer={<Footer sessionId={sessionId} suggestion={suggestion} />}>
       {p.whereText && <p className="factory-why">{p.whereText}</p>}
       {from && (
@@ -74,7 +77,7 @@ export const ProposalCard = memo(function ProposalCard({ sessionId, suggestion }
   const lines = whole ? p.text.split('\n').filter((l) => l.trim() !== '') : changes;
   const folded = p.folded.map((key) => agent?.lessons.find((l) => l.key === key)?.text).filter((t): t is string => !!t);
   return (
-    <InteractionCard title={isNew ? `Create ${p.name}?` : `Revise ${p.name}’s instructions?`} label={`Agent proposal · ${p.scopeName || p.name}`} exitLabel="Not now"
+    <InteractionCard title={isNew ? `Create ${p.name}?` : `Revise ${p.name}’s instructions?`} label={`Agent proposal · ${p.scopeName || p.name}`} cancel={suggestionCancel(suggestion.kind)}
       onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)} footer={<Footer sessionId={sessionId} suggestion={suggestion} />}>
       <div className="factory-meta">{isNew ? `${p.roleName} role · ${p.scopeName}` : `Version ${p.base ?? p.version - 1} → Version ${p.version} · ${p.roleName} role`}</div>
       {isNew && p.runner && <p className="factory-meta">Runner · {'preset' in p.runner ? p.runner.preset : [p.runner.agent, p.runner.model, p.runner.effort].filter(Boolean).join(' · ')}</p>}
@@ -104,6 +107,17 @@ interface WorkflowProposalPayload {
   diff?: string;
 }
 
+/** "Runs the scripts triage.sh, rules.json · No run can change them": what saving it holds (kestrel-artifacts.md, section 8). */
+function scriptsOf(text: string): string {
+  try {
+    const stages = (JSON.parse(text) as { stages?: Record<string, { artifacts?: unknown }> }).stages ?? {};
+    const names = [...new Set(Object.values(stages).flatMap((s) => (Array.isArray(s.artifacts) ? s.artifacts.filter((n): n is string => typeof n === 'string') : [])))];
+    return names.length ? `Runs ${names.length === 1 ? 'the script' : 'the scripts'} ${names.join(', ')} · No run can change ${names.length === 1 ? 'it' : 'them'}` : '';
+  } catch {
+    return '';
+  }
+}
+
 /** A proposed workflow, or a new version of one (`factory-proposal`, server workflows/tools.ts): its changes, or the whole definition, and the flow as it would be drawn. */
 export const WorkflowProposalCard = memo(function WorkflowProposalCard({ sessionId, suggestion }: Props) {
   const { proposal: p, diff } = suggestion.payload as unknown as WorkflowProposalPayload;
@@ -112,10 +126,12 @@ export const WorkflowProposalCard = memo(function WorkflowProposalCard({ session
   const changes = useMemo(() => (diff ? changesOf(diff) : []), [diff]);
   const whole = isNew || full || changes.length === 0;
   const lines = whole ? p.text.split('\n') : changes;
+  const scripts = useMemo(() => scriptsOf(p.text), [p.text]);
   return (
-    <InteractionCard title={suggestion.title} label={`Workflow proposal · ${p.name}`} exitLabel="Not now"
+    <InteractionCard title={suggestion.title} label={`Workflow proposal · ${p.name}`} cancel={suggestionCancel(suggestion.kind)}
       onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)} footer={<Footer sessionId={sessionId} suggestion={suggestion} />}>
       <div className="factory-meta">{isNew ? 'Version 1' : `Version ${p.base ?? p.version - 1} → Version ${p.version}`}</div>
+      {scripts && <p className="factory-meta">{scripts}</p>}
       {p.why && <p className="factory-why">{p.why}</p>}
       <div className="factory-diffhead">
         <b>{whole ? 'Proposed definition' : 'Changes to the definition'}</b>
@@ -135,7 +151,7 @@ export const WorkflowProposalCard = memo(function WorkflowProposalCard({ session
 /**
  * The foreman's question (`foreman-question`, server factories/foreman-kind.ts), as Design drew it
  * (design/factories-studio/19-foreman-question): the question, what arrived, a project and a workflow of the factory to
- * choose, and room to answer the foreman instead. Decline is the red × and the secondary button; Route request is the
+ * choose, and room to answer the foreman instead. Cancel this request (declining it) is the red × and the one Cancel; Route request is the
  * primary, or Send to the foreman once something is typed.
  */
 export const ForemanQuestionCard = memo(function ForemanQuestionCard({ sessionId, suggestion }: Props) {
@@ -156,11 +172,10 @@ export const ForemanQuestionCard = memo(function ForemanQuestionCard({ sessionId
   const typed = answer.trim();
   const proposedMany = (p.proposed?.length ?? 0) > 1;
   return (
-    <InteractionCard title={p.question} label={`${p.factoryName} foreman`} exitLabel="Decline"
+    <InteractionCard title={p.question} label={`${p.factoryName} foreman`} cancel={DECLINE_ARRIVAL}
       onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={
         <div className="interaction-card-actions">
-          <button type="button" className="secondary-button" disabled={busy} onClick={() => void suggestionActions.dismiss(sessionId, suggestion.id)}>Decline</button>
           {proposedMany && !typed && <button type="button" className="secondary-button" disabled={busy} onClick={() => answerBy(START_PROPOSED_BUTTON)}>Start as proposed</button>}
           {typed
             ? <button type="button" className="primary-button" disabled={busy} onClick={() => answerBy(ANSWER_BUTTON, typed)}>Send to the foreman</button>

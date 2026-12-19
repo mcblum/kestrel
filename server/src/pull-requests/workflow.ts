@@ -17,10 +17,13 @@ import { findWorkflow } from './workflow-records.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 import { RequestActions, type RequestActionDeps } from './request-actions.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
+import type { Run } from '../shared/workflow-run.ts';
 
 export type { PRWorkflowRecord } from './pr-runs.ts';
 
 interface Deps extends PRActionDeps, Partial<Pick<RequestActionDeps, 'prepare' | 'openRequest' | 'askToCommit' | 'branchWorking'>> {
+  /** The clock a cancellation is stamped with (`endedByUserAt`); a test gives its own. */
+  now?: () => number;
   /** The workflow runner to carry the workflows: the server's one. A test leaves it out and gets one of its own. */
   runner?: WorkflowRunner;
 }
@@ -37,7 +40,7 @@ export class PRWorkflow {
   constructor(private readonly deps: Deps) {
     this.ownRunner = !deps.runner;
     this.runner = deps.runner ?? new WorkflowRunner(new WorkflowsService(deps.workspace.workflows, deps.workspace.runs, async () => ({ roles: [], agents: [] })), actionsOnlyHost(), deps.workspace.background);
-    this.offs = [this.runner.useActions(new PRActions(deps)), deps.workspace.onChange(() => this.nudge())];
+    this.offs = [this.runner.useActions(new PRActions({ ...deps, stopRun: (run, reason) => this.stopRun(run, reason) })), deps.workspace.onChange(() => this.nudge())];
     // The same steps as stages of any workflow of the account's (request-actions.ts), where the server can prepare a form.
     const { prepare, openRequest } = deps;
     if (prepare && openRequest) this.offs.push(this.runner.useActions(new RequestActions({ ...deps, prepare, openRequest })));
@@ -55,6 +58,19 @@ export class PRWorkflow {
 
   private async flowOf(id: string, workflowId: unknown, number?: unknown): Promise<PRWorkflowRecord | undefined> {
     return findWorkflow((await this.deps.workspace.prWorkflowLists())[id], workflowId, number);
+  }
+
+  /**
+   * A person's Stop from Factories (a row, the selection bar, the run's page): the card's cancel when the session still
+   * has the workflow, so what it owned is handed back; else, or when the record says it is finished while its run still
+   * waits (stuck), the run is stopped on the engine directly, so nothing is left waiting for ever.
+   */
+  async stopRun(run: Run, reason: string): Promise<void> {
+    const flow = run.lead ? await this.flowOf(run.lead, run.id) : undefined;
+    if (run.lead && flow?.id && !flow.cancelled && !workflowFinished(flow)) return this.cancel(run.lead, run.id);
+    const done = await this.runner.act(run.id, { type: 'stop', reason, data: { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined } });
+    if (!done) throw new Refused('This workflow has changed.');
+    await this.runner.actionsNow();
   }
 
   /** `workflowId` names the workflow; a caller from before several gives only the step and request number. */
@@ -84,7 +100,7 @@ export class PRWorkflow {
       if (!flow?.id || flow.skipped) throw new Refused('This workflow has changed.');
       if (!flow.cancelled) {
         if (workflowFinished(flow)) throw new Refused('This workflow has already finished.');
-        const data = { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined };
+        const data = { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined, endedByUserAt: this.deps.now?.() ?? Date.now() };
         // A workflow that stopped on a failure is stopped already: it is marked cancelled, keeping its line.
         const event = flow.terminal ? ({ type: 'note', data } as const) : ({ type: 'stop', reason: 'Workflow cancelled', data } as const);
         const done = await this.runner.act(flow.id, event).catch((error: unknown) => {

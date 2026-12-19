@@ -264,6 +264,10 @@ export const KESTREL_TOOLS = [
   'show_widget',
   'suggest_followup',
   'send_file',
+  'artifact_save',
+  'artifact_list',
+  'artifact_read',
+  'artifact_remove',
   'next_step',
   'post_review',
   'start_review',
@@ -330,11 +334,20 @@ export type KestrelToolName = (typeof KESTREL_TOOLS)[number];
 export const vaultReadDetail = (name: string, failed: boolean): string | null =>
   name === 'mcp__kestrel__vault_read' ? (failed ? 'Vault value was not delivered.' : 'Vault value delivered to the agent.') : null;
 
-/** Whether a tool's schema is in front of the agent from its first turn. The session tools are
- *  (an agent that has to look `spawn` up first often never does); the browser and simulator
- *  tools are most of the text and used by few sessions, so those are looked up when wanted. */
-export function loadsWithSession(name: string): boolean {
-  return !name.startsWith('browser_') && !name.startsWith('sim_');
+/** Claude gets these schemas immediately. Keep spawn visible even when the agent never searches.
+ *  A new tool is discoverable by default. Loading one up front requires an explicit budget decision. */
+const EAGER_TOOLS: readonly KestrelToolName[] = [
+  'list_projects', 'delegate', 'spawn', 'ask_session', 'offer_pr_workflow', 'next_step', 'send_file', 'knowledge_search',
+];
+
+/** A session with a required final action should never have to look up how to finish. */
+export const FINAL_ACTIONS = [
+  'post_review', 'job_report', 'stage_report', 'verify_report', 'factory_draft', 'foreman_route',
+] as const satisfies readonly KestrelToolName[];
+
+/** The Claude SDK's alwaysLoad hint only. Registration and authorization are independent. */
+export function loadsWithSession(name: string, sessionTools: readonly KestrelToolName[] = []): boolean {
+  return EAGER_TOOLS.some((tool) => tool === name) || sessionTools.some((tool) => tool === name);
 }
 
 /** What a Kestrel tool call gives back to the agent: plain text, never an exception. */
@@ -421,6 +434,11 @@ export interface KestrelToolHost {
   showWidget(args: WidgetCard): Promise<ToolResult>;
   /** Put a file the agent made in front of the user. */
   sendFile(args: { path: string; caption?: string; reply?: string }): Promise<ToolResult>;
+  /** Kestrel Artifacts (artifacts/tools.ts): keep a file as an artifact or its next version, list, fetch, remove what this session made. */
+  artifactSave?(args: { path: string; name?: string; scope?: string; description?: string }): Promise<ToolResult>;
+  artifactList?(args: { scope?: string; words?: string; page?: number }): Promise<ToolResult>;
+  artifactRead?(args: { name: string; scope?: string; version?: string | number }): Promise<ToolResult>;
+  artifactRemove?(args: { name: string; scope?: string }): Promise<ToolResult>;
   /** End the turn with where things stand and replies the user can pick. */
   nextStep(args: { recap: string; ask?: string; replies?: string[] }): Promise<ToolResult>;
   /** Hand over a finished review of somebody else's pull request; the user posts it (review-requests/reply.ts). */
@@ -466,7 +484,7 @@ export interface KestrelToolHost {
   factoryDraft(args: import('../shared/factory-draft.ts').FactoryDraftArgs): Promise<ToolResult>;
   /** `foreman_route` (factories/foreman.ts): a factory's foreman says where what arrived goes, once per arrival. */
   foremanRoute(args: ForemanRouteArgs): Promise<ToolResult>;
-  /** `factory_request` (factories/requests.ts): a stage's session asks another factory for something, mid-work. */
+  /** `factory_request` (factories/requests.ts): a session asks another factory for something: a stage for its run, any other session for itself. */
   factoryRequest(args: FactoryRequestToolArgs): Promise<ToolResult>;
   runNote?(args: { run: string; note: string }): Promise<ToolResult>;
   factoryStore?(args: import('../shared/factory-store-operations.ts').StoreOperation): Promise<ToolResult>;
@@ -518,6 +536,9 @@ export interface ToolAction {
 export type Intercept = { allow: true } | { allow: false; message: string };
 
 export interface StartOptions {
+  /** Opt-in startup diagnostics only. Input includes reads and writes to the prompt cache. */
+  instructionChars?: Record<string, number>;
+  observeInput?: (input: number, cached: unknown) => void;
   /** Variables from the environment settings (shared/project-env.ts), added to the agent's process; none when absent. */
   env?: Record<string, string>;
   /** Where the agent works: a worktree, a plain folder, or a scratch folder when read-only. */
@@ -526,10 +547,12 @@ export interface StartOptions {
   instruction: string;
   tools: KestrelToolHost;
   /**
-   * Kestrel tools this session is not given, by name, beyond the read-only ones each adapter leaves out itself: Factories'
-   * while it is off (shared/factories-switch.ts). Not offered, and not reported missing.
+   * Tools left out of registration beyond each adapter's read-only restrictions. Includes Factories'
+   * tools while it is off and inapplicable session tools for OpenCode. Not reported missing.
    */
   omitTools?: readonly string[];
+  /** Which session-specific tools apply to this session, including its final action if any. */
+  sessionTools?: readonly KestrelToolName[];
   model?: string;
   /** Reasoning effort, one of the model's `efforts`; absent means the model's own default. */
   effort?: string;

@@ -1,0 +1,105 @@
+// Decide before installing dependencies. Only ordinary MR pipelines may narrow their checks.
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { isVersion } from '../../app/release-channel.mjs';
+
+const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
+const server = ['typecheck-server', 'test-server'];
+const all = [...ui, ...server, 'test-app'];
+const full = reason => ({ jobs: all, vitest: ['run'], reason });
+
+export function select(paths) {
+  const jobs = new Set();
+  const sources = new Set();
+  const providers = new Set();
+  for (const path of paths) {
+    if (/^(docs\/|CLAUDE\.md$|DEVELOPMENT\.md$|README\.md$|RELEASING\.md$)/.test(path)) continue;
+    if (/^(ui\/(src|tests)\/|design\/(card-style-guide|design-review-docked|listings|factory-context)\/)/.test(path)) {
+      for (const job of ui) jobs.add(job);
+      // These Vitest files read UI source and styles directly with readFileSync.
+      if (path.startsWith('ui/src/')) {
+        jobs.add('test-server');
+        sources.add('src/appearance.test.ts');
+        sources.add('src/shared/brought-in-requests.test.ts');
+      }
+    } else if (/^app\/(menu-template|edit-menu|quit-guard|open-folders|folder-chooser|server-log)(\.test)?\.mjs$/.test(path)) {
+      jobs.add('test-app');
+    } else if (/^server\/src\/[\w./-]+\.test\.ts$/.test(path)) {
+      for (const job of server) jobs.add(job);
+      sources.add(path.slice('server/'.length));
+    } else {
+      // Only these private adapters are scoped. Shared exports, routes, persistence,
+      // setup files, fixtures, build inputs and new areas all take the full path.
+      const adapter = path.match(/^server\/src\/agents\/(claude|codex|opencode)\/[\w/-]+\.ts$/);
+      if (!adapter || path.includes('/fixtures/')) return full('Unscoped change: ' + path);
+      for (const job of server) jobs.add(job);
+      providers.add(adapter[1]);
+      sources.add(path.slice('server/'.length));
+    }
+  }
+  if (!jobs.size) return full('No recognized code changes');
+
+  // Include the whole provider suite even when a subprocess or dynamic import hides
+  // an edge. Vitest also follows static imports into tests outside the provider.
+  for (const provider of providers) {
+    const dir = 'src/agents/' + provider;
+    const tests = readdirSync('server/' + dir, { recursive: true }).filter(file => file.endsWith('.test.ts'));
+    if (!tests.length) return full('Missing provider tests');
+    for (const test of tests) sources.add(dir + '/' + test);
+  }
+  const vitest = providers.size ? ['related', '--run', ...sources] : ['run', ...sources];
+  return { jobs: [...jobs], vitest, reason: 'Affected checks' };
+}
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+function versionBump(base, head) {
+  const manifest = rev => JSON.parse(git('show', rev + ':app/package.json'));
+  const { version: before, ...oldFields } = manifest(base);
+  const { version: after, ...newFields } = manifest(head);
+  return isVersion(before) && isVersion(after) && before !== after && isDeepStrictEqual(oldFields, newFields);
+}
+
+export function plan(env) {
+  if (env.CI_PIPELINE_SOURCE !== 'merge_request_event' || env.CI_JOB_MANUAL === 'true' ||
+      env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME?.startsWith('github-pr/') ||
+      env.KESTREL_FULL_CI === '1' || env.CI_MERGE_REQUEST_LABELS?.split(',').includes('full-ci')) {
+    return full('Full verification');
+  }
+  const base = env.CI_MERGE_REQUEST_DIFF_BASE_SHA;
+  const head = env.CI_COMMIT_SHA;
+  if (![base, head].every(sha => /^[0-9a-f]{40}$/.test(sha) && !/^0+$/.test(sha))) return full('Missing MR comparison');
+  try {
+    // Compare the complete MR. With rename detection off a move includes a deletion.
+    const diff = git('diff', '--raw', '--no-abbrev', '--no-renames', '-z', base, head, '--').split('\0');
+    const paths = [];
+    let bumped = false;
+    for (let i = 0; i < diff.length - 1; i += 2) {
+      const path = diff[i + 1];
+      if (!/^:(100644 100644|000000 100644) [0-9a-f]+ [0-9a-f]+ [MA]$/.test(diff[i])) {
+        return full('Deletion, move or file mode change');
+      }
+      if (path === 'app/package.json' && versionBump(base, head)) bumped = true;
+      else paths.push(path);
+    }
+    if (bumped && !paths.length) return { jobs: [], vitest: [], reason: 'Version only' };
+    return select(paths);
+  } catch (error) {
+    return full('Cannot determine changes: ' + error.message);
+  }
+}
+
+if (import.meta.main) {
+  const { jobs, vitest, reason } = plan(process.env);
+  const job = process.env.CI_JOB_NAME;
+  console.error(reason, jobs.join(', '));
+  if (process.argv[2] === '--server') {
+    if (!jobs.includes('test-server')) throw new Error('Unexpected server test invocation');
+    console.log('vitest', ...vitest);
+    execFileSync('pnpm', ['--filter', '@kestrel/server', 'exec', 'vitest', ...vitest], { stdio: 'inherit' });
+  } else {
+    // Manual package jobs use the same setup but are independent of test selection.
+    if (!all.includes(job) && !job?.startsWith('package-')) throw new Error('Unknown CI job: ' + job);
+    console.log(jobs.includes(job) || (jobs.length && job.startsWith('package-')) ? 'run' : 'skip');
+  }
+}

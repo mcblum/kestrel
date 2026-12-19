@@ -15,7 +15,7 @@ import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
-import { notAStageRefusal } from '../shared/factory-requests.ts';
+import { stageNotRunningRefusal, sessionOriginRun } from '../shared/factory-requests.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -52,12 +52,10 @@ async function world() {
 }
 
 describe('a request to another factory through the runtime', () => {
-  it('is refused outside a stage, waits on the user when nobody can route it, and comes back once as the next turn', async () => {
+  it('from a stage: waits on the user when nobody can route it, refuses a second ask while the run waits, and comes back once as the next turn', async () => {
     const w = await world();
-    let refused: ToolText | null = null;
     w.claude.script = async (turn) => {
       if (turn.n !== 1) return;
-      refused = (await turn.options.tools.factoryRequest({ factory: 'Infrastructure', request: 'A DNS entry.' })) as ToolText;
       await turn.options.tools.workflowStart({ workflow: 'Ship it', text: 'Ship the new service.' });
     };
     const asked: ToolText[] = [];
@@ -67,8 +65,11 @@ describe('a request to another factory through the runtime', () => {
     };
     await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Ship it', permission: 'auto', byUser: true });
     await quiet(async () => (await w.run())?.state === 'waiting', 'the run waiting on the request');
-    expect(refused!).toEqual({ isError: true, text: notAStageRefusal });
     expect(asked[0]!.isError).toBeFalsy();
+    // The stage's session, while its run waits on the request, does not ask again for itself (past the run's bound).
+    const stageSession = (await w.run())!.wait!.session!;
+    const again = await w.runtime.workflowRunner.requestFrom(stageSession, { factory: 'Infrastructure', words: 'Another.', waits: true }).then(() => 'sent', (e: Error) => e.message);
+    expect(again).toBe(stageNotRunningRefusal);
     expect(asked[0]!.text).toContain('End your turn');
     const run = (await w.run())!;
     expect(run.wait?.session).toBeTruthy();
@@ -106,5 +107,128 @@ describe('a request to another factory through the runtime', () => {
     expect(answers[1]!.text).not.toContain('looked after by the factory');
     // The stage's opening carries the one sentence about asking another factory.
     expect(w.codex.turns.find((t) => t.text.includes('You are the stage'))!.text).toContain('ask that factory with factory_request');
+  });
+
+  it('preserves independent requests from a workflow lead and its delegates while bounding stage descendants', async () => {
+    const w = await world();
+    const ask = { factory: 'Infrastructure', words: 'Check capacity on a separate project.', waits: false };
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.workflowStart({ workflow: 'Ship it', text: 'Ship the new service.' });
+    };
+    w.codex.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.factoryRequest({ factory: 'Infrastructure', request: 'A DNS entry for the new service.', wait: true });
+    };
+    const lead = await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Ship it', permission: 'auto', byUser: true });
+    await quiet(async () => (await w.run())?.state === 'waiting', 'the run waiting on its stage request');
+    const stage = (await w.run())!.wait!.session!;
+    const task = { projectId: w.app.id, brief: 'Check capacity.' };
+    const { children: [leadChild] } = await w.workspace.delegate(lead.id, [task]);
+    const { children: [stageChild] } = await w.workspace.delegate(stage, [task]);
+
+    await expect(w.runtime.workflowRunner.requestFrom(lead.id, ask)).resolves.toMatchObject({ run: null });
+    await expect(w.runtime.workflowRunner.requestFrom(leadChild!.id, ask)).resolves.toMatchObject({ run: null });
+    await expect(w.runtime.workflowRunner.requestFrom(stageChild!.id, ask)).rejects.toThrow('Ask from its current stage');
+    expect((await w.run())?.state).toBe('waiting');
+  });
+
+  it('from an ordinary session: the request is taken, the user declines it, and the session hears once, as its next turn', async () => {
+    const w = await world();
+    const answers: ToolText[] = [];
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) answers.push((await turn.options.tools.factoryRequest({ factory: 'Infrastructure', request: 'One more CI runner for a week.', wait: true })) as ToolText);
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: turn.n === 1 ? 'Asked.' : 'Heard back.', delta: '', done: true });
+    };
+    const session = await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Plan the capacity change', permission: 'auto', byUser: true });
+    await quiet(() => answers.length === 1, 'the tool answered');
+    expect(answers[0]!.isError).toBeFalsy();
+    expect(answers[0]!.text).toContain('End your turn now: the outcome comes back to you');
+    const arrival = (await w.workspace.arrivals.list()).find((a) => a.source.kind === 'factory')!;
+    expect(arrival.data).toMatchObject({ fromRun: sessionOriginRun(session.id), fromSession: session.id, waits: true, depth: 1 });
+    await quiet(async () => (await w.workspace.arrivals.get(arrival.id))?.decision === 'asked', 'the arrival waiting on the user');
+    await w.runtime.foreman.answerFor(arrival.id, { decline: 'Capacity is frozen.' });
+    await quiet(() => w.claude.turns.length >= 2, 'the session told');
+    expect(w.claude.turns[1]!.text).toContain('declined your request');
+    expect(w.claude.turns[1]!.text).toContain('Capacity is frozen.');
+    await w.runtime.factoryRequests.received({ arrival: arrival.id, factoryName: 'Infrastructure', run: sessionOriginRun(session.id), stage: null, outcome: { result: 'declined', summary: 'Again.', runs: [] } }, true);
+    await quiet(() => true, 'nothing more');
+    expect(w.claude.turns).toHaveLength(2);
+    // Its own project's factory is not "another" factory.
+    const own = await w.runtime.workflowRunner.requestFrom(session.id, { factory: 'Products', words: 'Something.', waits: false }).then(() => 'sent', (e: Error) => e.message);
+    expect(own).toContain('workflow_start');
+  });
+
+  it('keeps the outcome for a requester archived meanwhile, without a turn, and gives it to it after it is restored', async () => {
+    const w = await world();
+    const answers: ToolText[] = [];
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) answers.push((await turn.options.tools.factoryRequest({ factory: 'Infrastructure', request: 'One more CI runner.', wait: true })) as ToolText);
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Done.', delta: '', done: true });
+    };
+    const session = await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Plan capacity', permission: 'auto', byUser: true });
+    await quiet(() => answers.length === 1, 'the tool answered');
+    const arrival = (await w.workspace.arrivals.list()).find((a) => a.source.kind === 'factory')!;
+    await quiet(async () => (await w.workspace.arrivals.get(arrival.id))?.decision === 'asked', 'the arrival waiting on the user');
+    expect(await w.runtime.archiveSession(session.id)).toBeNull();
+    await w.runtime.foreman.answerFor(arrival.id, { decline: 'Capacity is frozen.' });
+    await quiet(async () => (await w.runtime.factoryRequests.sentBySession(session.id))[0]?.told === true, 'the outcome delivered');
+    // No turn while archived; the outcome is kept in its conversation's record.
+    expect(w.claude.turns).toHaveLength(1);
+    expect((await w.workspace.storedDetail(session.id))?.recordedReports?.join('\n') ?? '').toContain('Capacity is frozen.');
+    // Restored and spoken to: its next turn carries the outcome.
+    await w.workspace.setArchived('session', session.id, false);
+    await w.runtime.reply(session.id, 'Where are we?', {});
+    await quiet(() => w.claude.turns.length >= 2, 'the next turn');
+    expect(w.claude.turns[1]!.text).toContain('Capacity is frozen.');
+  });
+
+  it('records one arrival for overlapping copies of one request, and never writes over one already decided', async () => {
+    const w = await world();
+    const infra = (await w.runtime.factories.own()).find((f) => f.name === 'Infrastructure')!;
+    const source = { kind: 'factory' as const, name: 'a session', input: null, label: 'the session "x"' };
+    const data = { fromRun: 'session:s-x', fromSession: 's-x', fromMachine: 'local', waits: true, depth: 1 };
+    const [a, b] = await Promise.all([
+      w.runtime.foreman.fromFactory(infra.id, source, 'request:same', 'Grow.', null, data),
+      w.runtime.foreman.fromFactory(infra.id, source, 'request:same', 'Grow.', null, data),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect((await w.workspace.arrivals.list()).filter((x) => x.key === 'request:same')).toHaveLength(1);
+    // The foreman takes it up (no runner here: it waits on the user); then it is decided.
+    await quiet(async () => (await w.workspace.arrivals.get(a.id))?.decision === 'asked', 'the foreman took it');
+    await w.workspace.arrivals.change(a.id, (held) => ({ write: { ...held!, decision: 'declined', reason: 'No.', updatedAt: held!.updatedAt + 1 }, answer: null }));
+    const later = await w.runtime.foreman.fromFactory(infra.id, source, 'request:same', 'Grow.', null, data);
+    expect(later.decision).toBe('declined');
+    expect((await w.workspace.arrivals.get(a.id))?.decision).toBe('declined');
+  });
+
+  it('keeps an outcome for a requester archived while it is being delivered, and gives it after restore', async () => {
+    const w = await world();
+    const answers: ToolText[] = [];
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) answers.push((await turn.options.tools.factoryRequest({ factory: 'Infrastructure', request: 'One more CI runner.', wait: true })) as ToolText);
+      turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Done.', delta: '', done: true });
+    };
+    const session = await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Plan capacity', permission: 'auto', byUser: true });
+    await quiet(() => answers.length === 1, 'the tool answered');
+    const arrival = (await w.workspace.arrivals.list()).find((a) => a.source.kind === 'factory')!;
+    await quiet(async () => (await w.workspace.arrivals.get(arrival.id))?.decision === 'asked', 'the arrival waiting on the user');
+    // Archived between the look that found it live and the news being queued.
+    const queueNews = w.runtime.queueNews.bind(w.runtime);
+    let archived = false;
+    w.runtime.queueNews = async (s, text, from, card) => {
+      if (!archived && s.id === session.id) {
+        archived = true;
+        expect(await w.runtime.archiveSession(session.id)).toBeNull();
+      }
+      return queueNews(s, text, from, card);
+    };
+    await w.runtime.foreman.answerFor(arrival.id, { decline: 'Capacity is frozen.' });
+    await quiet(async () => (await w.runtime.factoryRequests.sentBySession(session.id))[0]?.told === true, 'the outcome delivered');
+    expect(archived).toBe(true);
+    const stored = await w.workspace.storedDetail(session.id);
+    expect(JSON.stringify(stored?.inbox ?? [])).toContain('Capacity is frozen.');
+    await w.workspace.setArchived('session', session.id, false);
+    await w.runtime.reply(session.id, 'Where are we?', {});
+    await quiet(() => w.claude.turns.length >= 2, 'the next turn');
+    expect(w.claude.turns.slice(1).map((t) => t.text).join('\n')).toContain('Capacity is frozen.');
   });
 });

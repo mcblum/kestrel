@@ -6,15 +6,12 @@
 .jobs-page th, .jobs-page td { padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
 .jobs-page td { height: 50px; }
 /* A job's facts: one outlined panel, a column per fact, the label above what it says. */
-.job-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 0; border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
+.job-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); min-height: max-content; margin: 0; border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
 .job-facts > div { padding: 14px 16px; min-width: 0; box-shadow: -1px -1px 0 var(--s-line); }
 .job-facts dt { display: flex; align-items: center; gap: 6px; color: var(--s-muted); font-size: 12px; font-weight: 550; }
 .job-facts dt svg { width: 14px; height: 14px; }
 .job-facts dd { margin: 8px 0 0; display: grid; gap: 4px; }
-.job-facts strong { font-size: 15px; font-weight: 600; }
-.job-computers { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; counter-reset: job-computer; }
-.job-computers li { display: flex; align-items: baseline; gap: 8px; }
-.job-computers li:not(:only-child)::before { counter-increment: job-computer; content: counter(job-computer); flex: none; width: 14px; color: var(--s-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.job-facts strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .job-alert { border-left: 3px solid currentColor; background: color-mix(in srgb, currentColor 5%, var(--s-bg)); padding: 12px 15px; margin-top: 18px; }
 .job-alert p { color: var(--s-ink); white-space: pre-line; margin: 0; }
 .job-alert, .job-error { color: var(--s-red, light-dark(#994941, #df9991)); }
@@ -83,13 +80,46 @@
 .kestrel .jobs-page .job-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; text-align: left; color: var(--s-muted); font-size: 13px; }
 .jobs-page .job-computer > svg, .jobs-page .job-computer button svg, .jobs-page .link-button svg { width: 14px; height: 14px; }
 .job-settings-body .ctl-set { margin-top: 8px; }
-.kestrel .jobs-page:has(> .save-bar) { flex: 1 0 auto; align-content: stretch; grid-template-rows: auto 1fr auto auto; padding-bottom: 0; }
-.kestrel .jobs-page > .save-bar { grid-row: -2; }
+.kestrel .jobs-page:has(> .save-bar) { flex: 1 0 auto; align-content: stretch; grid-template-rows: auto 1fr auto; padding-bottom: 0; }
+.job-settings-body { padding-bottom: var(--space-block); }
 
+/* The editor (design/job-pages): Name and Project side by side, a compact prompt that Expand grows in place. */
+.jobs-page { container-type: inline-size; }
+.job-settings-body .job-identity { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+.job-settings-body .job-identity label { min-width: 0; }
+.job-settings-body .job-prompt-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 0; }
+.job-settings-body .job-prompt-head label { margin: 0; }
+.kestrel .job-settings-body textarea.job-prompt { height: calc(8lh + 22px); overflow: auto; }
+.kestrel .job-settings-body textarea.job-prompt.expanded { height: 52vh; }
+.kestrel .job-settings-body .ctl-set { display: flex; align-items: center; flex-wrap: wrap; }
+.kestrel .job-settings-body .ctl-right { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
+
+/* Recent runs: one line a run; the job's skipped checks behind a switch at the heading's right. */
 .job-recent-runs { display: grid; gap: 10px; }
+.job-skipped-switch { display: flex; align-items: center; gap: 7px; color: var(--s-muted); font-size: 12px; accent-color: var(--s-muted); }
+.jobs-page .job-runs td { height: 46px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.jobs-page .job-runs th:first-child, .jobs-page .job-runs td:first-child { width: 24px; }
+.jobs-page .job-runs .report-result { display: flex; }
+.job-run-links { display: flex; align-items: center; justify-content: flex-end; gap: 22px; white-space: nowrap; }
+.job-run-links .link-button { display: inline-flex; align-items: center; gap: 7px; }
+.jobs-page .job-runs tr.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
+.job-report-prose { max-width: 76ch; line-height: 1.6; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+@container (max-width: 710px) {
+  .job-settings-body .job-identity { grid-template-columns: 1fr; gap: 0; }
+  .jobs-page .job-runs :is(thead, tbody, tr) { display: block; }
+  .jobs-page .job-runs thead { display: none; }
+  .jobs-page .job-runs tbody tr { display: grid; grid-template-columns: 24px 1fr; gap: 6px; padding: 12px var(--listing-inset); border-bottom: 1px solid var(--s-line); }
+  .kestrel .jobs-page .job-runs tr td { padding: 0; height: auto; border: none; grid-column: 2; width: auto; }
+  .kestrel .jobs-page .job-runs tr td:first-child { grid-column: 1; grid-row: 1 / span 4; align-self: center; }
+  .job-run-links { justify-content: start; flex-wrap: wrap; gap: 8px 16px; }
+}
 
 /* A job's row says three short things under its name; the last gives way first. */
 .kestrel .jobs-page .inbox-meta > span:not(:last-child) { flex: none; }
 .kestrel .jobs-page .inbox-status-note { white-space: nowrap; }
 
 .kestrel .jobs-page .inbox-status { flex-direction: column; align-items: flex-end; max-width: none; }
+
+/* What Try job started, from the editor: a line of words and its Open session. */
+.kestrel .job-trial-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; color: var(--s-muted); font-size: 12px; }

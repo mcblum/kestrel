@@ -251,6 +251,20 @@ describe('worktrees removed by themselves, and brought back by a reply (worker-n
     expect(existsSync(worktree)).toBe(true);
   });
 
+  it('does not count a file saved as an artifact against the worktree: the copy goes with it, the artifact stays (kestrel-artifacts.md, section 9)', async () => {
+    const { runtime, session, worktree, commit, clean, archive } = await world();
+    commit(true);
+    await archive();
+    writeFileSync(join(worktree, 'report.md'), '# Report\n');
+    // Not saved yet: it is work that lives nowhere else.
+    expect((await clean()).kept[0]!.why).toBe('Kept: 1 file in it is not committed.');
+    const saved = await runtime.artifacts.save({ scope: { kind: 'account' }, name: 'report.md', bytes: Buffer.from('# Report\n'), by: { kind: 'session', session: session.id, agent: 'Claude', title: 'Fix it' } });
+    expect((await runtime.worktrees(true)).rows.find((r) => r.sessionId === session.id)).toMatchObject({ uncommitted: 0, safe: true });
+    expect((await clean()).removed).toEqual([session.id]);
+    expect(existsSync(worktree)).toBe(false);
+    expect((await runtime.artifacts.read(saved.record, saved.version)).toString('utf8')).toBe('# Report\n');
+  });
+
   it('keeps a worktree written into after the clean-up looked: it asks again just before removing', async () => {
     const { runtime, worktree, commit, clean, archive } = await world();
     commit(true);

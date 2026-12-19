@@ -52,6 +52,14 @@ describe('the list of session worktrees', () => {
       ['Working', null, false, 0, 0],
     ]);
     expect(list.rows[0]).toMatchObject({ project: 'Platform', path: merged.worktreePath, branch: 'a', bytes: 1024 ** 2 });
+    expect(list.rows.map((r) => [r.title, r.session])).toEqual([
+      ['Merged', 'idle'],
+      ['Merged, dirty', 'idle'],
+      ['Archived', 'archived'],
+      ['Old', 'idle'],
+      ['Fresh', 'idle'],
+      ['Working', 'working'],
+    ]);
     expect(list.summary).toEqual({ stale: { count: 4, bytes: 3 * 1024 ** 2 + 5 * 1024 ** 3 }, safe: { count: 3, bytes: 2 * 1024 ** 2 + 5 * 1024 ** 3 } });
   });
 
@@ -62,6 +70,7 @@ describe('the list of session worktrees', () => {
       ['Local', 'merged', false, 2],
       ['Complete', 'complete', true, 0],
     ]);
+    expect((await worktreeList(deps([complete]))).rows[0]?.session).toBe('complete');
   });
 
   test('a worktree git could not be asked about is listed but never offered with the others', async () => {

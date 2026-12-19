@@ -22,9 +22,12 @@ export const SHOW_WHAT_YOU_DREW = 'End the part by putting what you drew in fron
  */
 export const SHOW_BEFORE_SIGN_OFF = 'Before you ask the user to sign off on anything visual, show it to them first: screenshots with send_file, a show_widget, or the live thing.';
 
-/** What a session that may delegate Design work is told about briefing it: one paragraph, the same whatever else is set. */
+/** The decision to use Design precedes looking up a tool. The brief itself is explained on the tool. */
+export const DESIGN_ROUTING = 'Delegate to Design only when the requested result needs a visual design decision, such as choosing a layout or defining how a control should look. For maintenance such as patching a vulnerability, make and verify the fix. Create a UI or mockup to explain that work only if the user asks for one.';
+
+/** How a session briefs Design work, on the delegate and spawn tools. */
 export function designBriefingText(): string {
-  return 'Delegate to Design only when the requested result needs a visual design decision, such as choosing a layout or defining how a control should look. For maintenance such as patching a vulnerability, make and verify the fix. Create a UI or mockup to explain that work only if the user asks for one. Briefing Design work: Kestrel attaches the user\'s own messages to a Design part itself, verbatim, so do not repeat, quote or summarize what they said. Your brief adds what the part is for, what good looks like, and only the project\'s hard rules as constraints. Do not hand over a checklist of screens or a written spec to be drawn: a design is drawn before it is written up, and a design doc records what was drawn. When the direction changes or a pass is sent back, have it redrawn from the user\'s words, not patched. When a Design part ends, the user is shown what it drew on a card, and unless they switched that check off a Build part waits for their “Looks right”: Kestrel refuses it until then and tells you when they answer.';
+  return 'Briefing Design work: Kestrel attaches the user\'s own messages to a Design part itself, verbatim, so do not repeat, quote or summarize what they said. Your brief adds what the part is for, what good looks like, and only the project\'s hard rules as constraints. Do not hand over a checklist of screens or a written spec to be drawn: a design is drawn before it is written up, and a design doc records what was drawn. When the direction changes or a pass is sent back, have it redrawn from the user\'s words, not patched. When a Design part ends, the user is shown what it drew on a card, and unless they switched that check off a Build part waits for their “Looks right”: Kestrel refuses it until then and tells you when they answer.';
 }
 
 /** What a session doing Design work is told about how to do it, before its brief. */
@@ -109,8 +112,9 @@ export function unsignedLine(titles: readonly string[]): string {
 }
 
 /** What the starter S is told when the user answers a design card (delivered as a child's report is). */
-export function designAnsweredText(answer: 'approved' | 'returned', d: { title: string; id: string; finalPass?: boolean }): string {
+export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled', d: { title: string; id: string; finalPass?: boolean }): string {
   const name = `“${d.title}” (${d.id})`;
+  if (answer === 'cancelled') return `[Kestrel] The user cancelled the design review of ${name}: it no longer holds anything back. Do not build on it as signed off; ask the user what they want next.`;
   if (answer === 'approved') return `[Kestrel] The user looked at the design ${name} and answered “${d.finalPass ? 'Looks good' : 'Looks right'}”: build on it.`;
   return `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: the revised card will appear at the end of the conversation. Once the redraw limit is reached, the user can approve the revised design or open the designer’s conversation.`;
 }

@@ -1,5 +1,5 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreUsage } from '../shared/factory-store.ts';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '../shared/factory-store.ts';
 import { indexedFollowups } from '../followups/indexed.ts';
 import { sanitizePartAgent } from '../shared/roles.ts';
 import { sanitizeOwnWorktree } from '../shared/own-worktree.ts';
@@ -22,6 +22,7 @@ import type { SpendRow } from '../shared/bearings-spend.ts';
 import type { AgentPart } from '../shared/agent-parts.ts';
 import { asRun, runJson, type Run } from '../shared/workflow-run.ts';
 import { asArrival, type ArrivalRecord } from '../shared/arrivals.ts';
+import { asArtifactRecord, type ArtifactRecord } from '../shared/artifacts.ts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -95,6 +96,9 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated_at);
   CREATE TABLE IF NOT EXISTS arrivals (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, machine TEXT NOT NULL, decision TEXT NOT NULL, at INTEGER NOT NULL, updated_at INTEGER NOT NULL, json TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS arrivals_factory_at ON arrivals(factory_id, at);
+  CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS artifact_keys (version_id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, wrapped TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS artifact_sync (id TEXT PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS factory_store (
     factory TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL,
     changed_at INTEGER NOT NULL, bytes INTEGER NOT NULL, json TEXT NOT NULL,
@@ -835,6 +839,38 @@ class SqliteDriver implements LocalDriver {
     for (const id of ids) this.sql('DELETE FROM arrivals WHERE id = ?').run(id);
   }
 
+  listArtifacts(): ArtifactRecord[] {
+    return (this.sql('SELECT json FROM artifacts ORDER BY created_at DESC, id').all() as { json: string }[]).flatMap((r) => artifactOfJson(r.json) ?? []);
+  }
+  getArtifact(id: string): ArtifactRecord | null {
+    const row = this.sql('SELECT json FROM artifacts WHERE id = ?').get(id) as { json: string } | undefined;
+    return row ? artifactOfJson(row.json) : null;
+  }
+  putArtifact(a: ArtifactRecord) {
+    this.sql('INSERT INTO artifacts (id, created_at, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, json = excluded.json')
+      .run(a.id, a.createdAt, JSON.stringify(a));
+  }
+  artifactKey(versionId: string): string | null {
+    return (this.sql('SELECT wrapped FROM artifact_keys WHERE version_id = ?').get(versionId) as { wrapped: string } | undefined)?.wrapped ?? null;
+  }
+  putArtifactKey(artifactId: string, versionId: string, wrapped: string) {
+    this.sql('INSERT INTO artifact_keys (version_id, artifact_id, wrapped) VALUES (?, ?, ?) ON CONFLICT(version_id) DO UPDATE SET artifact_id = excluded.artifact_id, wrapped = excluded.wrapped').run(versionId, artifactId, wrapped);
+  }
+  deleteArtifactKeys(versionIds: readonly string[]) {
+    for (const id of versionIds) this.sql('DELETE FROM artifact_keys WHERE version_id = ?').run(id);
+  }
+  artifactSyncStates(): { id: string; json: string }[] {
+    return this.sql('SELECT id, json FROM artifact_sync ORDER BY id').all() as { id: string; json: string }[];
+  }
+  putArtifactSyncState(id: string, json: string) {
+    this.sql('INSERT INTO artifact_sync (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(id, json);
+  }
+  deleteArtifact(id: string) {
+    this.sql('DELETE FROM artifacts WHERE id = ?').run(id);
+    this.sql('DELETE FROM artifact_keys WHERE artifact_id = ?').run(id);
+    this.sql('DELETE FROM artifact_sync WHERE id = ?').run(id);
+  }
+
   storeCollections(factory: string): StoreCollection[] {
     return this.sql(`SELECT u.collection AS name, u.records AS count,
       (SELECT changed_at FROM factory_store WHERE factory = u.factory AND collection = u.collection ORDER BY changed_at DESC LIMIT 1) AS changedAt
@@ -848,7 +884,7 @@ class SqliteDriver implements LocalDriver {
       GROUP BY collection, input`).all(factory) as unknown as StoreCollectedSummary[];
   }
 
-  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
+  private storeWhere(factory: string, collection: string, query: StoreCountQuery): { where: string; args: (string | number)[] } {
     const where = ['factory = ?', 'collection = ?'];
     const args: (string | number)[] = [factory, collection];
     if (query.changedSince !== undefined) {
@@ -864,10 +900,20 @@ class SqliteDriver implements LocalDriver {
         where.push(query.filter.set ? 'json_type(json, ?) IS NOT NULL' : 'json_type(json, ?) IS NULL');
       }
     }
+    return { where: where.join(' AND '), args };
+  }
+
+  storeCount(factory: string, collection: string, query: StoreCountQuery): number {
+    const { where, args } = this.storeWhere(factory, collection, query);
+    return Number((this.sql(`SELECT COUNT(*) AS count FROM factory_store WHERE ${where}`).get(...args) as { count: number }).count);
+  }
+
+  storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[] {
+    const { where, args } = this.storeWhere(factory, collection, query);
     const sort = query.sort ? 'json_extract(json, ?)' : 'changed_at';
     if (query.sort) args.push('$.fields.' + JSON.stringify(query.sort));
     const direction = query.descending ? 'DESC' : 'ASC';
-    const rows = this.sql(`SELECT json FROM factory_store WHERE ${where.join(' AND ')} ORDER BY ${sort} COLLATE BINARY ${direction}, id ${direction} LIMIT ? OFFSET ?`)
+    const rows = this.sql(`SELECT json FROM factory_store WHERE ${where} ORDER BY ${sort} COLLATE BINARY ${direction}, id ${direction} LIMIT ? OFFSET ?`)
       .all(...args, query.limit, query.offset) as { json: string }[];
     return rows.map((row) => JSON.parse(row.json) as StoreRecord);
   }
@@ -965,6 +1011,14 @@ function purposeOf(raw: unknown): Pick<Session, 'purpose' | 'teaches' | 'foreman
   if (typeof raw === 'string' && raw.startsWith('foreman:') && raw.length > 8) return { purpose: 'foreman', foremanOf: raw.slice(8) };
   if (typeof raw === 'string' && raw.startsWith('teach:') && raw.length > 6) return { purpose: 'teach', teaches: raw.slice(6) };
   return {};
+}
+
+function artifactOfJson(json: string): ArtifactRecord | null {
+  try {
+    return asArtifactRecord(JSON.parse(json));
+  } catch {
+    return null;
+  }
 }
 
 function arrivalOfJson(json: string): ArrivalRecord | null {

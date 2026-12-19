@@ -19,6 +19,7 @@ import { AskField, Signal, useRunOf } from './WorkflowAskCard.tsx';
 import { answersOf, askDraftId, firstDraft } from './gateDraft.ts';
 import { clearAskDraft, useAskDraft } from './askDrafts.ts';
 import '../styles/factory-card-view.css';
+import { PAUSE_RUN } from '../cardCancels.ts';
 
 const NOTE = '__note';
 /** A time slot's value as a card carries it (ISO 8601), drawn in local time. */
@@ -138,7 +139,7 @@ export function DecisionCardView({ payload, compact, busy, onDecide, onExit }: {
   return <InteractionCard title={payload.title} compact={compact} label={compact ? undefined : 'Factory card'} className={wide === '1' ? 'workflow-ask factory-card fc-wide' : 'workflow-ask factory-card'}
     headerAction={<Signal text={busy ? 'Sending…' : 'Waiting on you'} waiting={!busy} />} context={[payload.workflow, payload.stageName].join(' · ')} busy={busy}
     minimized={minimized} onMinimize={minimize} minimizedStatus={{ marker: <span className="wa-dot" />, title: payload.stageName, preview: payload.title }}
-    exitLabel="Pause this run" onExit={onExit}
+    cancel={PAUSE_RUN} onExit={onExit}
     resize={{ label: wide === '1' ? 'Reduce card' : 'Enlarge card', onClick: () => setWide(wide === '1' ? '0' : '1') }} expanded={wide === '1'}
     footer={<div className="interaction-card-actions">{offered.map((d) => <button type="button" key={d.id} className={d.primary && !held ? 'primary-button' : 'secondary-button'} disabled={disabled(d)} onClick={() => decide(d)}>{d.label}</button>)}</div>}>
     <div className="wa-body fc-body">

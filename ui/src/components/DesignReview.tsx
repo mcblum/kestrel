@@ -1,7 +1,7 @@
 // A design card in the conversation it was raised in (issue 145): the designer's card (DesignReviewCard.tsx) given what
 // the suggestion says (designCard.ts), its screenshots fetched by reference, its answers sent as a suggestion's are. It
-// stays where it is once answered, as the record; put away or withdrawn, it is the quiet line any card leaves. Talk to
-// the designer opens the designer's session and answers nothing.
+// stays where it is once answered, as the record; put away, cancelled or withdrawn, it is the quiet line any card leaves.
+// Talk to the designer opens the designer's session, with the cursor in its message box, and answers nothing.
 //
 // A send-back whose comments are each about one screen goes as a decision per drawing (design-review.ts, `readDecisions`):
 // the screens commented on are to revise, each with its comments, and the rest are approved and must not change. With a
@@ -14,6 +14,7 @@ import type { Suggestion } from '@kestrel/server/suggestions';
 import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/server/design-review';
 import { decisionsText, designCardView, PICTURE_GONE } from '../designCard.ts';
 import { openSession } from '../route.ts';
+import { focusSessionComposer } from '../focusSessionComposer.ts';
 import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { DesignReviewCard, type CardDrawing, type DesignAnswer } from './DesignReviewCard.tsx';
@@ -72,7 +73,10 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       onAnswer={answer}
       {...(drawings.length ? { drawings, onScreen: (key: string, decision: 'approve' | 'reopen') => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecisionText(decision === 'approve' ? { approve: key } : { reopen: key })) } : {})}
       onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
-      openDesigner={() => openSession(view.designerId)}
+      onCancel={() => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.cancel)}
+      // The card is drawn in the designer's own session too (MirroredCards.tsx): there opening it changes nothing, so the
+      // cursor goes to its message box, which is where talking to the designer happens.
+      openDesigner={() => { openSession(view.designerId); focusSessionComposer(view.designerId); }}
     />
   );
 });

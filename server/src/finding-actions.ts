@@ -140,8 +140,24 @@ export class FindingActions {
     return this.current(sessionId, cardId).findings.filter((f) => named.has(f.id));
   }
 
+  /**
+   * Cancel review (or Done) on a final rounds card that no review-end card decides: the card is marked closed and saved,
+   * so it is not raised above the message box again, in this window after a reload, in another or on a phone
+   * (`openCardsOf`). Nothing is sent and no finding changes. Closing one already closed changes nothing.
+   */
+  async close(sessionId: string, cardId: string): Promise<void> {
+    const message = this.host.roundCard?.(sessionId, cardId) ?? this.host.messages(sessionId).find((m) => m.id === cardId);
+    const round = message?.roundFindings;
+    if (!message?.id || !round) throw new Refused('There is no such review card in this session.');
+    if (round.closed) return;
+    if (reviewEndsOf(this.host.messages(sessionId), cardId).some((e) => e.end.state === 'open')) throw new Refused('This review waits on its decision: cancel the review from its findings card.');
+    this.host.showCard(sessionId, { type: 'card', id: message.id, roundFindings: { ...round, closed: true }, ...(message.at !== undefined ? { at: message.at } : {}) });
+    if (this.host.persist) await this.host.persist(sessionId);
+  }
+
   /** Do `action` to one finding of a card; resolves with the finding as it now is. Throws `Refused` with the reason. */
   async act(sessionId: string, cardId: string, findingId: string, action: FindingAction, text = ''): Promise<Finding> {
+    if (action === 'close') throw new Refused('Close names the card only, with cardId.');
     const card = this.current(sessionId, cardId);
     if (!card.findings.some((f) => f.id === findingId)) throw new Refused('That card has no such finding.');
     if (action === 'answer' || action === 'fix') {

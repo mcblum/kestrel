@@ -1,0 +1,89 @@
+/* Context & inputs and its Edit input page (design/factory-context, approved by Matt 2026-12-19). Row titles and prose
+   are 13px regular, details 12px regular; nothing here is bold but the page's own headings. */
+
+.kestrel .floor .paper:has(:is(.context-body, .input-screen)) { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
+.kestrel .floor .page:has(:is(.context-body, .input-screen)) { grid-template-rows: minmax(min-content, 1fr); padding-bottom: 0; }
+.kestrel .floor .context-body { display: flex; flex-direction: column; flex: 1; }
+.kestrel .floor .context-body > .block { margin: 0 0 var(--space-section); }
+.kestrel .floor :is(.context-body, .input-screen) .page-section-header > :first-child { margin-block-end: 0; }
+.kestrel .floor :is(.context-body, .input-screen) small { display: block; color: var(--s-muted); font-size: 12px; font-weight: 400; line-height: 18px; }
+
+/* The inputs listing. */
+.kestrel .floor .context-body .directory { --inbox-row-start: var(--listing-inset); --inbox-row-end: var(--listing-inset); display: grid; gap: var(--listing-gap); container: directory / inline-size; }
+.kestrel .floor .directory .listing-bar .listing-count { color: var(--s-muted); font-size: 11px; font-weight: 400; }
+.kestrel .floor .context-body .entry { grid-template-columns: var(--listing-check) minmax(0, 1fr) auto; padding-block: 12px; gap: 12px; }
+.kestrel .floor .context-body .entry:is(.chosen, :hover, :focus-within) { background: var(--s-soft); }
+.kestrel .floor .entry button.openrow { background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; display: grid; grid-template-columns: 1.28fr 1fr; gap: 18px; align-items: center; min-width: 0; }
+.kestrel .floor .entry :is(.identity, .target) { display: block; min-width: 0; font-size: 13px; font-weight: 400; line-height: 20px; color: var(--s-ink); overflow-wrap: anywhere; }
+.kestrel .floor .entry .tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 210px; }
+.kestrel .floor .entry .tag-rule-switch { font-size: 13px; }
+.kestrel .floor .entry .tag-rule-switch small { font-size: 11px; line-height: 14px; }
+.kestrel .floor .context-body .direct { margin: 14px 0 0; }
+
+@container directory (max-width: 780px) {
+  .kestrel .floor .entry button.openrow { grid-template-columns: 1fr; gap: 7px; }
+  .kestrel .floor .entry .tools { width: auto; flex-direction: column; align-items: flex-end; gap: 12px; }
+}
+@container directory (max-width: 490px) {
+  .kestrel .floor .context-body .entry { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
+  .kestrel .floor .entry .tools { grid-column: 2; flex-direction: row; align-items: center; flex-wrap: wrap; }
+  /* The checkbox is centred on the title and the tools together (docs/designs/listings.md). */
+  .kestrel .floor .context-body .entry > .listing-check { grid-row: 1 / span 2; align-self: center; }
+}
+@container factory-page (max-width: 340px) {
+  .kestrel .floor .context-body .entry { column-gap: 8px; }
+}
+
+/* Instructions, files and foreman: heading and summary on the left, actions on the right, separated by rules. */
+.kestrel .floor .context-settings .fixed-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-block: 16px; border-top: 1px solid var(--s-line); }
+.kestrel .floor .context-settings .fixed-row:first-child { padding-top: 0; border-top: 0; }
+.kestrel .floor .context-settings .fixed-row > .block { flex: 1; min-width: 0; margin: 0; }
+.kestrel .floor .context-settings .row-commands { display: flex; flex: none; gap: 8px; }
+.kestrel .floor .context-settings .prose { display: grid; gap: 6px; justify-items: start; max-width: 76ch; font-size: 13px; font-weight: 400; }
+.kestrel .floor .context-settings .prose p { margin: 0; white-space: pre-wrap; line-height: 1.6; font-size: 13px; font-weight: 400; }
+.kestrel .floor .context-settings .preview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.kestrel .floor .context-settings .context-file { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.kestrel .floor .context-settings .context-file svg { width: 14px; height: 14px; color: var(--s-muted); }
+@container factory-page (max-width: 640px) {
+  .kestrel .floor .context-settings .fixed-row { flex-direction: column; align-items: stretch; }
+}
+
+/* Editors: the inline ones and the Edit input page. */
+.kestrel .floor :is(.context-settings, .input-screen) .editor { position: relative; display: grid; gap: 14px; margin: 0 0 16px; max-width: 800px; }
+.kestrel .floor .input-screen { flex: 1; min-width: 0; }
+.kestrel .floor .input-screen .editor { gap: 20px; max-width: 860px; }
+.kestrel .floor .editor > .draft-anchor { position: absolute; }
+.kestrel .floor .editor > button { justify-self: start; }
+.kestrel .floor .editor .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 14px; }
+.kestrel .floor .editor :is(> label, > .fields > label):not(.inline) { display: grid; gap: 6px; min-width: 0; margin: 0; font-size: 12px; font-weight: 400; }
+.kestrel .floor .editor label.inline { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.kestrel .floor .editor :is(> label, > .fields > label) :is(select, input, textarea) { min-width: 0; font-size: 13px; font-weight: 400; line-height: 1.5; }
+.kestrel .floor .editor textarea { resize: vertical; }
+.kestrel .floor .input-screen .editor > .block { margin: 0; gap: 8px; }
+.kestrel .floor .input-screen .job-schedule-layout { align-items: start; padding: 0; }
+.kestrel .floor .input-screen .job-settings-body { padding-bottom: 0; }
+.kestrel .floor .input-screen .job-settings-body :is(label, .job-zone > span, .job-weekdays legend) { font-weight: 400; }
+.kestrel .floor .input-screen .job-schedule-layout fieldset { border: 0; border-radius: 0; padding: 0; margin: 0; }
+.kestrel .floor .input-screen .job-settings-body .settings-choice,
+.kestrel .floor .input-screen .job-weekdays label.tick { display: flex; gap: 6px; align-items: center; margin: 0; }
+.kestrel .floor .input-screen .settings-choices.inline { gap: 18px; }
+.kestrel .floor .input-screen .job-schedule-inputs { gap: 12px; }
+.kestrel .floor .input-screen .job-settings-body .form-control { margin-top: 0; }
+.kestrel .floor .input-screen .schedule-readback h2 { margin: 0 0 8px; }
+.kestrel .floor .input-screen .schedule-readback h2 svg { display: none; }
+.kestrel .floor .input-screen .schedule-readback strong { font-size: 13px; font-weight: 400; }
+.kestrel .floor .input-screen .job-schedule-summary small { display: block; }
+.kestrel .floor .input-screen .job-schedule-summary { max-width: none; }
+.kestrel .floor .input-screen .job-schedule-summary .settings-help { font-weight: 400; }
+.kestrel .floor .input-screen .input-off { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 14px; border-radius: 7px; background: var(--s-side); border: 1px solid var(--s-line); }
+.kestrel .floor .input-screen .input-off > div { flex: 1 1 320px; }
+.kestrel .floor .input-screen .input-off-title { display: block; font-size: 13px; }
+
+/* Where should it go? Kestrel's two-line pickers, wrapping at narrow widths. */
+.kestrel .floor .destination.settings-body { display: block; min-width: 0; padding: 0; overflow: visible; container-type: normal; }
+.kestrel .floor .destination.settings-body > .roles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); align-items: start; max-width: none; margin: 0; }
+.kestrel .floor .destination-field { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.kestrel .floor .destination :is(.roles-pick-name, .roles-pick-detail, .preset-name, .preset-detail) { white-space: normal; overflow-wrap: anywhere; font-weight: 400; text-align: left; }
+.kestrel .floor .destination .roles .roles-pick { background-color: var(--s-paper); border: 1px solid var(--s-line); border-radius: 5px; color: var(--s-ink); }
+.kestrel .floor .destination .roles .roles-pick.empty { color: var(--s-muted); }
+.kestrel .floor .input-screen .destination-field:nth-child(3) { grid-column: 1; }

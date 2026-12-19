@@ -18,9 +18,10 @@ import { opener, openSession, wantsNewTab } from '../route.ts';
 import { memo, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lightbulb } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/server/model';
-import { inOptions, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
+import { inOptions, isCancelButton, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/server/suggestions';
 import { cardSession, requestCardGone } from '@kestrel/server/request-cards';
 import { DESIGN_KIND } from '@kestrel/server/design-review';
+import { REVIEW_OFFER_KIND } from '@kestrel/server/worktree-guests';
 import { VERIFY_KIND } from '@kestrel/server/verify-report';
 import { WorkflowProposalCard, LessonCard, ProposalCard, ForemanQuestionCard, WorkflowGateCard } from './FactoryCards.tsx';
 import { GATE_KIND } from '@kestrel/server/workflow-gates';
@@ -28,6 +29,8 @@ import { CARD_KIND } from '@kestrel/server/factory-cards';
 import { FactoryCardView } from './FactoryCardView.tsx';
 import { FOREMAN_KIND } from '@kestrel/server/foreman';
 import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/server/account-workflows';
+import { ARTIFACT_PROPOSAL_KIND } from '@kestrel/server/artifact-proposal';
+import { ArtifactProposalCard } from './ArtifactProposalCard.tsx';
 
 /** A lesson an agent recorded (server agent-book/lesson-kind.ts). */
 const LESSON_KIND = 'lesson';
@@ -43,6 +46,7 @@ import { suggestionActions } from '../suggestionsApi.ts';
 import { menuOpenFrom } from './controls/anchor.ts';
 import { contextMenu } from '../menuState.ts';
 import { opensUpward } from './usePopupPlacement.ts';
+import { suggestionCancel } from '../cardCancels.ts';
 
 type Choice = NonNullable<SuggestionButton['toggles']>[number] & { key: string; on: boolean };
 
@@ -137,10 +141,36 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   /** Answers with `id`, and the ticked choices of its group (a choice under another, such as Merge it when it is green, only with it). */
   const press = (id: string, choices: Choice[] | undefined) => void suggestionActions.answer(sessionId, suggestion.id, id, picked(id), choices && tickedChoices(choices, (c) => c.on));
   const options = optionButtons(suggestion);
-  const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inOptions(suggestion, b) && !inMenu(b)).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
+  // Its kind's "not now" is the one Cancel at the footer's bottom left (design/card-cancel/), never a button of the row.
+  const reviewOffer = suggestion.kind === REVIEW_OFFER_KIND;
+  const cancelButton = suggestion.buttons.find((b) => isCancelButton(suggestion, b));
+  const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inOptions(suggestion, b) && !inMenu(b) && b !== cancelButton).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
   const answers = footerButtons.length + options.length;
+  /** A button's choices (or its one toggle), ticked as now; `extra` places them (a review offer's box in the body). */
+  const choicesFor = (b: SuggestionButton, extra = '') => {
+    const choices = choicesOf(b);
+    const offUnder = (under: string | undefined) => !!under && choices?.find((x) => x.id === under)?.on !== true;
+    if (choices?.length) return (
+      <span key={b.id} className={`suggestion-choices${extra}`} role="group" aria-label={`${b.label}: choices`}>
+        {choices.map((c) => (
+          <label key={c.key} className={`suggestion-choice${c.under ? ' under' : ''}`}>
+            <input type="checkbox" checked={c.on && !offUnder(c.under)} disabled={busy || offUnder(c.under)} onChange={(e) => setTicked((t) => ({ ...t, [c.key]: e.target.checked }))} />
+            <span className="suggestion-choice-label">{c.label}</span>
+          </label>
+        ))}
+      </span>
+    );
+    if (!b.toggle) return null;
+    return (
+      <label key={b.id} className={`suggestion-toggle${extra}`}>
+        <input type="checkbox" checked={ticked[b.id] ?? b.toggle.checked} disabled={busy} onChange={(e) => setTicked((t) => ({ ...t, [b.id]: e.target.checked }))} />
+        <span className="suggestion-choice-label">{b.toggle.label}</span>
+      </label>
+    );
+  };
   return (
     <InteractionCard compact="wrap" icon={<Lightbulb />} acknowledge={answers === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
+      cancel={cancelButton && answers > 0 ? suggestionCancel(suggestion.kind) : undefined}
       label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
       status={answers > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={answers > 0 && <div className="suggestion-footer">
@@ -153,7 +183,6 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
             const choices = choicesOf(b);
             // A group of choices answers with the button itself and the ticked choices; else the single toggle picks the button.
             const sends = !choices && b.toggle && on ? b.toggle.id : b.id;
-            const offUnder = (under: string | undefined) => !!under && choices?.find((x) => x.id === under)?.on !== true;
             const picksSent = picked(sends);
             const menu = suggestion.buttons.filter((m) => m.menuOf === b.id && !m.folded);
             const main = (
@@ -161,23 +190,12 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
                 {suggestion.kind === 'followup' && b.id === 'save' && b.label === 'Save to Bearings' ? 'Create followup' : b.label}
               </button>
             );
+            // A review offer draws its choices above the footer, in the body (design/card-cancel/): the row keeps its buttons.
+            const lifted = reviewOffer && !!(choices?.length ?? b.toggle);
+            const own = !lifted && (choices?.length ?? b.toggle);
             return (
-              <span key={b.id} className={`suggestion-button-group${(choices?.length ?? b.toggle) ? ' has-choices' : ''}`}>
-                {choices ? (
-                  <span className="suggestion-choices" role="group" aria-label={`${b.label}: choices`}>
-                    {choices.map((c) => (
-                      <label key={c.key} className={`suggestion-choice${c.under ? ' under' : ''}`}>
-                        <input type="checkbox" checked={c.on && !offUnder(c.under)} disabled={busy || offUnder(c.under)} onChange={(e) => setTicked((t) => ({ ...t, [c.key]: e.target.checked }))} />
-                        <span className="suggestion-choice-label">{c.label}</span>
-                      </label>
-                    ))}
-                  </span>
-                ) : b.toggle && (
-                  <label className="suggestion-toggle">
-                    <input type="checkbox" checked={on} disabled={busy} onChange={(e) => setTicked((t) => ({ ...t, [b.id]: e.target.checked }))} />
-                    <span className="suggestion-choice-label">{b.toggle.label}</span>
-                  </label>
-                )}
+              <span key={b.id} className={`suggestion-button-group${own ? ' has-choices' : ''}`}>
+                {!lifted && choicesFor(b)}
                 {menu.length ? (
                   <span className="suggestion-split">
                     <SplitCaret button={b} items={menu} disabled={busy} onPick={(id) => press(id, choicesOf(menu.find((m) => m.id === id)!))} />
@@ -211,6 +229,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
         </div>
       )}
       {picks && <SuggestionPicks picks={picks} known={known} chosen={chosen} typing={typing} disabled={busy} onChosen={setChosen} onTyping={setTyping} />}
+      {reviewOffer && footerButtons.map((b) => choicesFor(b, ' suggestion-options-body'))}
     </div>
     </InteractionCard>
   );
@@ -233,6 +252,7 @@ export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages
     : kind === GATE_KIND ? <WorkflowGateCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : kind === CARD_KIND ? <FactoryCardView key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : kind === WORKFLOW_PROPOSAL_KIND ? <WorkflowProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
+    : kind === ARTIFACT_PROPOSAL_KIND ? <ArtifactProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
     : <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
   // A card placed here about a session under this one names that session, as a mirrored card does.
   return about && aboutTitle

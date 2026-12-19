@@ -1,0 +1,147 @@
+/* The Artifacts library, its Add file and Rename pages (design/artifacts/drawing.css, as drawn and signed off). Grey
+   chrome; the one amber mark is a waiting version's. */
+.kestrel .inbox-row.art-row {
+  grid-template-columns: var(--listing-check) minmax(0, 1fr) 20% 16% 28px;
+}
+.kestrel .inbox-row.art-row.picked {
+  background: var(--s-soft);
+}
+.kestrel .inbox-row.art-row .inbox-open {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.art-row .inbox-open svg {
+  grid-row: 1 / 3;
+  width: 16px;
+  height: 16px;
+  color: var(--s-label);
+}
+.art-row .inbox-open span {
+  grid-column: 2;
+}
+.art-row .inbox-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.art-row .inbox-open:hover .inbox-title {
+  text-decoration: underline;
+}
+.art-owner,
+.art-by {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.art-row small,
+.art-row .art-note {
+  display: block;
+  font-size: 11px;
+  color: var(--s-muted);
+  margin-top: 3px;
+}
+.art-row .art-note {
+  overflow-wrap: anywhere;
+}
+.kestrel .art-wait {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.kestrel .art-wait::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--s-amber);
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+}
+.art-library {
+  display: grid;
+  gap: var(--space-block, 12px);
+  min-width: 0;
+}
+@container (max-width: 650px) {
+  .kestrel .inbox-row.art-row {
+    grid-template-columns: var(--listing-check) minmax(0, 1fr) 28px;
+  }
+  .kestrel .art-owner,
+  .kestrel .art-by {
+    grid-column: 2;
+    padding-left: 28px;
+    display: flex;
+    gap: 5px;
+    align-items: baseline;
+  }
+  .art-row .inbox-row-menu {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .art-row .listing-check {
+    grid-row: 1;
+  }
+  .art-row .inbox-open {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* Add file and Rename: a narrow form page. */
+.kestrel .art-form {
+  display: grid;
+  gap: 18px;
+}
+.art-form > * {
+  min-width: 0;
+}
+.art-form label.art-field {
+  display: grid;
+  gap: 8px;
+}
+.kestrel .art-drop {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  border: 1px dashed var(--s-muted);
+  border-radius: 8px;
+  padding: 36px;
+  color: var(--s-muted);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.art-drop.over {
+  background: var(--s-soft);
+}
+.art-drop > svg {
+  width: 18px;
+  height: 18px;
+}
+.art-form .art-check label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.art-form .art-check small,
+.art-form .art-hint {
+  display: block;
+  font-size: 11px;
+  color: var(--s-muted);
+  margin-top: 4px;
+}
+.art-form .art-hint {
+  font-size: 12px;
+}
+.kestrel .art-form .detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+

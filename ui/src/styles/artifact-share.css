@@ -1,0 +1,43 @@
+/* An artifact's public link popover (design/artifacts/public-link.css, signed off 2026-12-18). Its frame is ctx-pop's. */
+.kestrel .ctx-pop.artifact-share {
+  inset: auto;
+  margin: 0;
+  padding: 16px;
+  width: min(354px, calc(100vw - 16px));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.kestrel .artifact-share strong {
+  font-size: 14px;
+}
+.kestrel .artifact-share p {
+  margin: 8px 0;
+  color: var(--s-label);
+}
+.kestrel .artifact-share label,
+.kestrel .artifact-share-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.kestrel .artifact-share label {
+  border-top: 1px solid var(--s-line);
+  padding-top: 12px;
+}
+.kestrel .artifact-share-open {
+  display: block;
+  color: inherit;
+  margin-top: 16px;
+  text-underline-offset: 3px;
+}
+.kestrel .artifact-share-time {
+  display: block;
+  margin-top: 4px;
+  color: var(--s-muted);
+}
+.kestrel .artifact-share [role='status']:not(:empty) {
+  margin-top: 12px;
+}

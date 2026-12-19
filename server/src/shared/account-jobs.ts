@@ -74,6 +74,12 @@ export type JobOutcome = 'ok' | 'failed' | 'no-report' | 'timed-out' | 'prefligh
  * It is never read as a skip, and never as a run that did its work.
  */
 export type JobRunStatus = JobOutcome | 'running' | 'checked';
+const OUTCOME_WORDS: Record<JobRunStatus, string> = {
+  ok: 'Succeeded', failed: 'Failed', 'no-report': 'No report', 'timed-out': 'Timed out', preflight: 'Pre-flight failed',
+  missed: 'Missed', skipped: 'Skipped', checked: 'Finished · report unavailable', running: 'Running',
+};
+/** What a run's result is called, from its recorded outcome alone: never read from what the agent wrote. */
+export const jobOutcomeWords = (outcome: JobRunStatus): string => OUTCOME_WORDS[outcome];
 /** A scheduled run that did its work and came to a result: what Last run reports, and what history always keeps one of. */
 export const isExecutedRun = (run: { test: boolean; outcome: JobRunStatus }): boolean =>
   !run.test && (run.outcome === 'ok' || run.outcome === 'failed' || run.outcome === 'no-report' || run.outcome === 'timed-out');

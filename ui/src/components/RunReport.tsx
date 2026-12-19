@@ -66,10 +66,16 @@ export function useSessionReach(id: string | null, owner: { name: string | null;
   const archived = useApp((s) => (id ? s.workspace?.archived.sessions.find((x) => x.id === id) : undefined));
   const live = useApp((s) => (id ? s.sessionsById.get(id) : undefined));
   const computers = useApp((s) => s.jobComputers);
-  const machineOf = (machine: string) => computers.find((c) => c.id === machine)?.name ?? null;
+  return sessionReachOf({ archived, live: Boolean(live), computers }, id, owner, none);
+}
+
+/** The one rule behind `useSessionReach`, for a list that reads many rows' sessions at once. */
+export function sessionReachOf(found: { archived?: { runsOn?: string | null }; live: boolean; computers: readonly { id: string; name: string }[] },
+  id: string | null, owner: { name: string | null; here: boolean }, none = 'No session was started.'): SessionReach {
+  const machineOf = (machine: string) => found.computers.find((c) => c.id === machine)?.name ?? null;
   if (!id) return { kind: 'none', words: none };
-  if (archived) return archived.runsOn ? { kind: 'elsewhere', machine: machineOf(archived.runsOn) ?? owner.name } : { kind: 'archived', id };
-  if (live) return { kind: 'live', id };
+  if (found.archived) return found.archived.runsOn ? { kind: 'elsewhere', machine: machineOf(found.archived.runsOn) ?? owner.name } : { kind: 'archived', id };
+  if (found.live) return { kind: 'live', id };
   if (!owner.here) return { kind: 'elsewhere', machine: owner.name };
   return { kind: 'none', words: 'This run’s session is no longer kept on this computer.' };
 }
