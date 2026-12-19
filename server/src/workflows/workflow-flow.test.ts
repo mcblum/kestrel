@@ -63,14 +63,14 @@ async function world(stages: number) {
   await turnFactoriesOn(runtime);
   const project = await runtime.registerProject(makeRepoWithOrigin('app'), 'app');
   // Its factory: agents and workflows belong to one (Factories design, section 16).
-  await runtime.factories.create({ name: 'App', projects: ['example.org/team/app'] });
+  const factory = await runtime.factories.create({ name: 'App', projects: ['example.org/team/app'] });
   await runtime.whoDoesWhat.set(who);
   const qa = await runtime.agentBook.addRole({ name: 'QA', kind: 'verify', about: 'Runs it and says what it saw' });
   await runtime.agentBook.create({ def: { name: 'Kestrel QA', role: qa.id, scope: 'all', runner: { agent: 'opencode', model: 'm-1', effort: '' }, fallbacks: [], servers: [], done: 'Every claim has a screenshot.', run: { command: 'pnpm dev', ready: 'it prints ready', url: 'http://localhost:5173' } }, text: 'Click everything.' });
   await runtime.workflows.save(null, definition(stages));
   const gates = (id: string): Suggestion[] => runtime.overlay(id)?.messages.flatMap((m) => (m.suggestion?.kind === GATE_KIND ? [m.suggestion] : [])) ?? [];
   const run = async () => (await runtime.workflows.view()).runs[0];
-  return { workspace, claude, codex, opencode, runtime, project, gates, run };
+  return { workspace, claude, codex, opencode, runtime, project, factory, gates, run };
 }
 
 /** A Build turn: a change in the worktree it works in, then its stage report. */
@@ -90,6 +90,70 @@ async function tries(turn: Turn): Promise<void> {
 }
 
 describe('a workflow run through the runtime', () => {
+  it.each([
+    { command: 'printf "Probe passed"', as: undefined, outcome: 'finished', output: 'Probe passed' },
+    { command: 'printf "Probe failed"; exit 1', as: 'failed', outcome: 'failed', output: 'Probe failed' },
+    { command: 'exit 1', as: undefined, outcome: 'stopped', output: 'exit 1' },
+  ])('tells the lead when a command-only workflow $outcome', async ({ command, as, outcome, output }) => {
+    const w = await world(20);
+    await w.runtime.workflows.save(null, {
+      name: 'Connection check',
+      start: 'probe',
+      stages: {
+        probe: {
+          does: { command },
+          retries: 0,
+          to: as ? [{ stage: 'end', on: 'fail', as }] : [{ stage: 'end' }],
+        },
+      },
+    });
+    let started: ToolText | undefined;
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) started = (await turn.options.tools.workflowStart({ workflow: 'Connection check' })) as ToolText;
+    };
+    await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Check the connection.', permission: 'auto', byUser: true });
+    const state = outcome === 'stopped' ? 'stopped' : 'ended';
+    await quiet(async () => (await w.run())?.state === state, `the command-only run ${state}`);
+    const run = (await w.run())!;
+    expect(started?.isError).toBeFalsy();
+    expect(Object.values(run.stages).every((stage) => !stage.session)).toBe(true);
+    const ending = outcome === 'stopped' ? 'stopped at "' : `${outcome}.`;
+    const said = `The run "Connection check" (${run.id}) ${ending}`;
+    await quiet(() => w.claude.turns.some((turn) => turn.text.includes(said)), 'the lead told');
+    const notices = w.claude.turns.filter((turn) => turn.text.includes(said));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.text).toContain(output);
+  });
+
+  it('reports a chained command outcome through the parent stage without waking its lead', async () => {
+    const w = await world(20);
+    await w.runtime.workflows.save(null, {
+      name: 'Connection check',
+      start: 'probe',
+      stages: { probe: { does: { command: 'printf "Probe passed"' }, to: [{ stage: 'end' }] } },
+    }, w.factory.id);
+    await w.runtime.workflows.save(null, {
+      name: 'Parent check',
+      start: 'check',
+      stages: {
+        check: { does: { workflow: 'Connection check' }, to: [{ stage: 'gate' }] },
+        gate: { does: { gate: true }, prompt: 'Continue?', to: [{ stage: 'end', when: 'Done' }] },
+      },
+    }, w.factory.id);
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.workflowStart({ workflow: 'Parent check' });
+    };
+    const lead = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Check the connection.', permission: 'auto', byUser: true });
+    await quiet(() => w.gates(lead.id).some((g) => g.state === 'open'), 'the parent has reached its gate');
+    const runs = (await w.runtime.workflows.view()).runs;
+    const child = runs.find((run) => run.workflow.name === 'Connection check')!;
+    const parent = runs.find((run) => run.workflow.name === 'Parent check')!;
+    expect(child.state).toBe('ended');
+    expect(child.input.chain?.run).toBe(parent.id);
+    expect(parent.history.find((step) => step.stage === 'check')?.summary).toContain(`The run "Connection check" (${child.id}) finished.`);
+    expect(w.claude.turns).toHaveLength(1);
+  });
+
   it('runs a loop, a command, a gate and a verify stage to its end, and tells the lead', async () => {
     const w = await world(20);
     const lead: string[] = [];

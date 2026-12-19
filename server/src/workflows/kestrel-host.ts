@@ -190,8 +190,8 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       return (await rt.suggestions.cardsIn(home)).some((card) => card.state === 'open' && (card.kind === GATE_KIND ? cardAsksNow(asGatePayload(card.payload), run) : card.kind === CARD_KIND && factoryCardAsksNow(asCardPayload(card.payload), run)));
     },
     tellLead: async (run, text) => {
-      // Run notifications cover arrivals and runs that took no stage turn.
-      if (run.input.kind !== 'session' || !Object.values(run.stages).some((stage) => stage.session)) return;
+      // Arrivals have their own notifications. A chained run reports through its parent workflow stage.
+      if (run.input.kind !== 'session' || run.input.chain) return;
       if (run.lead && (await ws.state()).sessions.some((s) => s.id === run.lead)) await rt.delegation.deliver(run.lead, text);
     },
     takeClaims: (sessionId) => rt.verifies.take(sessionId),

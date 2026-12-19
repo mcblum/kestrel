@@ -375,15 +375,20 @@ describe('delegate naming another computer', () => {
     };
     const designs = w.laptop.runtime.designs;
     const real = designs.received.bind(designs);
-    let failures = 0;
+    let diskFull = true;
+    let refused = false;
     designs.received = async (...args) => {
-      if (failures++ === 0) throw new Error('the disk was full');
+      if (diskFull) {
+        refused = true;
+        throw new Error('the disk was full');
+      }
       return real(...args);
     };
     const session = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'go', permission: 'auto' });
-    await until(() => failures === 1 && w.mini.runtime.recordOf !== undefined, 'the first try is refused');
+    await until(() => refused, 'a delivery attempt is refused');
     await until(async () => (await w.mini.workspace.elsewhere()).outbox.length === 1, 'the report is still held there');
     expect(texts.some((t) => t.includes('Your delegated session'))).toBe(false);
+    diskFull = false;
     await w.mini.runtime.elsewhereReports.flush();
     await until(() => texts.some((t) => t.includes('Your delegated session')), 'the report arrives on the next try');
     expect(suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design')).toHaveLength(1);
