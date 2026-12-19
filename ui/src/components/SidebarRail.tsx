@@ -4,7 +4,7 @@ import { SidebarMore, UpdateCount, useSidebarMenu, useSidebarUpdateCount } from 
 import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
-import { FactoriesRailButton } from './FactoriesLink.tsx';
+import { FactoriesLink, FactoriesRailButton } from './FactoriesLink.tsx';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
@@ -99,6 +99,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   const updatesCount = useSidebarUpdateCount();
   // Factories' row only while it is switched on (shared/factories-switch.ts).
   const factoriesOn = useFactoriesOn();
+  const factoriesActive = selectsRow(route?.view ?? null, { kind: 'factories' });
   const onContextMenu = (event: MouseEvent) => {
     if (isTypedText(event.target)) return;
     event.preventDefault();
@@ -128,7 +129,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         {newReviews > 0 && <span className={`status-dot rail-dot ${reviewLooks.needsYou > 0 ? 'amber' : 'green'}`} aria-hidden />}
       </button>
     ) : null,
-    factories: factoriesOn && <FactoriesRailButton active={selectsRow(route?.view ?? null, { kind: 'factories' })} />,
+    factories: factoriesOn && <FactoriesRailButton active={factoriesActive} />,
     updates: <button className={`rail-button${route?.view.kind === 'updates' ? ' active' : ''}`} title="Updates" aria-label="Updates" {...opener((newTab) => openView({ kind: 'updates' }, newTab))}><Download aria-hidden /><UpdateCount count={updatesCount} /></button>,
     tickets: ticketsLink && <TicketsRailButton active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
@@ -136,12 +137,14 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   const flyoutRows = { ...railRows,
     'pull-requests': <PullRequestsLink active={requests} />,
     'code-reviews': <ReviewsLink active={reviews} />,
+    factories: factoriesOn && <FactoriesLink active={factoriesActive} />,
     tickets: <TicketsLink active={route?.view.kind === 'tickets' || route?.view.kind === 'ticket'} />,
   };
-  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', artifacts: 'Artifacts', jobs: 'Scheduled jobs', factories: 'Factories', updates: 'Updates' } as const;
+  // Only plain buttons carry the rail class here. Component rows supply their own full links above.
+  const flyoutLabels = { overview: 'Overview', bearings: 'Bearings', 'new-session': 'New session', artifacts: 'Artifacts', jobs: 'Scheduled jobs', updates: 'Updates' } as const;
   for (const id of Object.keys(flyoutLabels) as (keyof typeof flyoutLabels)[]) {
     const row = railRows[id];
-    if (isValidElement<{ className: string; children: ReactNode }>(row)) {
+    if (isValidElement<{ className?: string; children: ReactNode }>(row) && row.type === 'button' && row.props.className) {
       const [icon, ...accessories] = Children.toArray(row.props.children);
       flyoutRows[id] = cloneElement(row, { className: row.props.className.replace('rail-button', 'side-link') },
         icon, <span className="link-label">{flyoutLabels[id]}</span>, ...accessories);

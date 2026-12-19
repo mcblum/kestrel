@@ -189,9 +189,9 @@
 .kestrel .fu-complete-dialog .pr-merge-body .fu-complete-note { margin-top: 6px; font-size: 12px; color: var(--s-muted); }
 
 
-/* The pull request workflows under the followup (WorkflowSplit.tsx): the bar is the line between them. */
+/* Scope of Work and pull request workflows share the space below the Followups divider. */
 .kestrel .fu-split-lower { flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.kestrel .fu-split-lower > .pr-wfs { flex: 1; }
+.kestrel .fu-split-lower > :is(.scope-col, .pr-wfs) { flex: 1; }
 /* The right column's sections, as drawn in design/right-column-sections/: each starts with a grey bar naming it
    (Followups, Pull request workflows), then the chosen one's name, which opens its finder (the project picker's). */
 .kestrel .fu-pinned { background: var(--s-bg); }

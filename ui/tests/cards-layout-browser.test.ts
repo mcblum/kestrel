@@ -186,6 +186,75 @@ for (const view of ['Overview', 'Page sections', 'Sidebar', 'Exceptions']) {
   });
 }
 
+for (const theme of ['light', 'dark']) test(`the sidebar rail renders Factories both pinned and in More (${theme})`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    const errors: string[] = [];
+    tab.on('pageerror', (error: Error) => errors.push(error.message));
+    await tab.goto(`${origin}/design/card-style-guide/?view=Sidebar&theme=${theme}`);
+    const rail = tab.locator('.production-sidebar .sidebar-rail-bar');
+    await rail.waitFor();
+    const factories = rail.getByRole('button', { name: 'Factories' });
+    assert.equal(await factories.count(), 0);
+    await tab.evaluate(async () => {
+      const transport = '/design/card-style-guide/transport.ts';
+      (await import(transport)).pushFixture({ type: 'agents', view: { factories: true, roles: [], agents: [], scopes: [] } });
+    });
+    await factories.waitFor({ timeout: 5000 }).catch((error: Error) => { throw errors.length ? new Error(errors.join('\n')) : error; });
+    await tab.evaluate(async () => {
+      const store = '/ui/src/store.ts';
+      const { appStore, setApp } = await import(store);
+      const { tabs } = appStore.get();
+      setApp({ tabs: { ...tabs, sidebar: { ...tabs.sidebar, menuHidden: { factories: true } } } });
+    });
+    await factories.waitFor({ state: 'detached' });
+    await rail.getByRole('button', { name: 'More' }).click();
+    const link = tab.getByRole('group', { name: 'More destinations' }).getByRole('button', { name: 'Factories' });
+    assert.equal(await link.innerText(), 'Factories');
+    assert.deepEqual(errors, []);
+  } finally {
+    await tab.close();
+  }
+});
+
+for (const theme of ['light', 'dark']) test(`Followups shares a draggable split with Scope of Work and fills the column alone (${theme})`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/scope-of-work/pane-built.html?followups&theme=${theme}`);
+    const column = tab.locator('.fu-pinned');
+    const divider = column.locator('.fu-split-bar');
+    const height = async () => (await column.locator('.scope-col').boundingBox()).height;
+    await divider.waitFor();
+    const box = await column.boundingBox();
+    const half = Math.round(box.height / 2);
+    assert.equal(await height(), half);
+    const bar = await divider.boundingBox();
+    await tab.mouse.move(bar.x + 60, bar.y + 2);
+    await tab.mouse.down();
+    await tab.mouse.move(bar.x + 60, bar.y - 78, { steps: 4 });
+    await tab.mouse.up();
+    assert.equal(await height(), half + 80);
+    await divider.press('ArrowDown');
+    assert.equal(await height(), half + 56);
+    await divider.dblclick();
+    assert.equal(await height(), half);
+    await column.getByRole('button', { name: 'Close Scope of Work' }).click();
+    assert.equal(await divider.count(), 0);
+    const footer = await column.locator('.fu-origin').boundingBox();
+    assert.equal(footer.y + footer.height, box.y + box.height);
+
+    // Closing Scope of Work leaves the split in place if workflows are still open.
+    await tab.goto(`${origin}/design/scope-of-work/pane-built.html?followups&workflows&theme=${theme}`);
+    await divider.waitFor();
+    const workflows = column.locator('.pr-wfs');
+    assert.equal(await height() + (await workflows.boundingBox()).height, half);
+    await column.getByRole('button', { name: 'Close Scope of Work' }).click();
+    assert.equal((await workflows.boundingBox()).height, half);
+  } finally {
+    await tab.close();
+  }
+});
+
 for (const view of VIEWS) {
   for (const theme of ['light', 'dark']) {
     for (const width of WIDTHS) {

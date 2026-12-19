@@ -1,4 +1,4 @@
-// The pull request workflows under a followup in the right column (Matt, 2026-12-06): a bar between them that is
+// Scope of Work and/or pull request workflows under a followup in the right column: a bar between them that is
 // dragged, or moved with the arrow keys, to share the column. The height is kept with the other pane sizes
 // (tabsStore `setWorkflowHeight`); the limits are sidebar.ts `workflowHeightIn`. Built as the Changes pane's split is.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
@@ -46,8 +46,9 @@ export function WorkflowSplit({ children }: { children: ReactNode }) {
       className="changes-split-bar fu-split-bar"
       role="separator"
       aria-orientation="horizontal"
-      aria-label="Resize the followup and the pull request workflows"
+      aria-label="Resize panes below Followups"
       aria-valuemin={WORKFLOW_HEIGHT.min}
+      aria-valuemax={workflowHeightIn(WORKFLOW_HEIGHT.max, column)}
       aria-valuenow={height}
       tabIndex={0}
       onPointerDown={onPointerDown}

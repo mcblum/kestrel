@@ -169,11 +169,13 @@
 .floor .wf-sequence > .wf-setup { margin-block: 12px; }
 .floor .wf-route {
   display: grid;
-  grid-template-columns: fit-content(44%) 14px minmax(0, 1fr);
+  grid-template-columns: fit-content(44%) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   overflow-wrap: anywhere;
 }
+/* Only routing has an arrow between its labels. Vault secrets and artifacts use two columns. */
+.floor .wf-route:has(> svg) { grid-template-columns: fit-content(44%) 14px minmax(0, 1fr); }
 .floor .wf-route svg { color: var(--s-muted); }
 .floor .wf-route a { justify-self: start; }
 .floor .wf-row .wf-error { margin: 0 12px 12px 42px; }

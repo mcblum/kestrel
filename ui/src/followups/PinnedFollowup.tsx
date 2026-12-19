@@ -3,7 +3,7 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 import { Editor } from './EditFollowup.tsx';
 // The followup column follows the active session unless its pin is pressed. The editor temporarily
 // occupies the same column. Closing the column also clears the pin.
-import { useRef, useState } from 'react';
+import { Children, useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Pin, Plus, X } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';
 import { appStore, NEW_FOLLOWUP, openNewFollowup, toggleFollowupLock, useApp } from '../store.ts';
@@ -59,7 +59,8 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
       <FollowupActions row={row} />
     </footer>
     </>}
-    {children && <WorkflowSplit>{children}</WorkflowSplit>}
+    {/* The two conditional panes can leave a truthy [false, false]. Only reserve space for open panes. */}
+    {Children.toArray(children).length > 0 && <WorkflowSplit>{children}</WorkflowSplit>}
     {action && <ItemDialog row={row} action={action} onClose={() => setAction(null)} />}
   </aside>;
 }
