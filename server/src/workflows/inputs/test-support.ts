@@ -63,12 +63,13 @@ export function computer(id: string, names: string[], expectations: FakeExpectat
   service.machine = () => id;
   let n = 0;
   const runner = new WorkflowRunner(service, host, background, () => `${id}-w${++n}`);
+  runner.computerNames = () => names;
   const arrivals = new Arrivals(db);
   const store = new FactoryStore(db, () => clock.t);
   const factory: IntakeFactory & { inputs: FactoryInput[] } = { id: MY_FACTORY_ID, name: 'My factory', projects: ['example.com/app'], inputs: [] };
   const intake = new Intake({
     factory: async (fid) => (fid === factory.id ? { factory, inputs: factory.inputs } : null),
-    workflows: { workflow: (wid) => service.workflow(wid), switches: () => service.switches() },
+    workflows: service,
     arrivals,
     store,
     runner,

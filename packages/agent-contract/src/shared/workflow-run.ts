@@ -81,6 +81,8 @@ export interface RunInput {
   text: string;
   /** The session it was started from (none for an input's). */
   session: string | null;
+  /** The delegate parent at launch. Checked again before returning the outcome. */
+  orchestrator?: string;
   /** An input's: what it is unique by (a run is never started twice for one key of one workflow). */
   key?: string;
   /** An input's: where it came from, as the stage and the user read it. */
@@ -1423,6 +1425,7 @@ function chainOf(v: unknown): { chain?: RunChain } {
 
 function inputOf(input: Record<string, unknown>): RunInput {
   const base: RunInput = { kind: 'session', text: clip(String(input.text ?? ''), INPUT_TEXT_MAX), session: strOrNull(input.session), ...chainOf(input.chain) };
+  if (input.kind === 'session' && typeof input.orchestrator === 'string' && input.orchestrator) base.orchestrator = input.orchestrator;
   if (!isSwitchedKind(input.kind) && input.kind !== 'you') return base;
   const data: Record<string, ArrivalValue> = {};
   for (const [k, v] of Object.entries(o(input.data) ?? {}).slice(0, ARRIVAL_DATA_MAX)) if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) data[k] = v;

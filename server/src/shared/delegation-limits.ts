@@ -6,7 +6,7 @@
 export interface DelegationLimits {
   /** Children one `delegate` call may start. */
   maxChildrenPerDelegate: number;
-  /** Levels below a tree's first session. A child is level 1, its child level 2. */
+  /** Delegation levels below the root. Workflow sessions share the lead's level. */
   maxDepth: number;
   /** Sessions running or waiting at once in one tree (`spawn` counts against the caller's tree). */
   maxLiveSessionsPerTree: number;

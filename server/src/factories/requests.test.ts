@@ -33,7 +33,7 @@ const def = (() => {
 })();
 
 /** One computer's stores and what it was asked to do, with a FactoryRequests on top. */
-function computer(me: string, opts: { keysHere?: string[]; takesWork?: boolean; others?: { id: string; name: string }[]; projects?: Project[]; keptOff?: string[]; sessions?: Record<string, RequestingSession>; settings?: Map<string, string>; askAnswers?: ({ ok: true } | { ok: false; reason: string; late?: true })[]; keptOffKeys?: string[]; timers?: FakeTimers } = {}) {
+function computer(me: string, opts: { keysHere?: string[]; targets?: string[][]; takesWork?: boolean; others?: { id: string; name: string }[]; projects?: Project[]; keptOff?: string[]; sessions?: Record<string, RequestingSession>; settings?: Map<string, string>; askAnswers?: ({ ok: true } | { ok: false; reason: string; late?: true })[]; keptOffKeys?: string[]; timers?: FakeTimers } = {}) {
   const arrivals = new Map<string, ArrivalRecord>();
   const runs = new Map<string, Run>();
   const arrivalListeners = new Set<() => void>();
@@ -56,7 +56,8 @@ function computer(me: string, opts: { keysHere?: string[]; takesWork?: boolean; 
     machine: () => me,
     here: () => ({ id: me, name: me }),
     takesWork: async () => opts.takesWork ?? true,
-    keysHere: async () => opts.keysHere ?? [APP, CONFIG],
+    scopesHere: async () => (opts.keysHere ?? [APP, CONFIG]).map(key => ({ projectId: key, keys: [key] })),
+    workflowTargets: async () => opts.targets ?? [],
     keptOff: () => opts.keptOff ?? [],
     others: () => opts.others ?? [],
     offers: async () => ({}),
@@ -208,6 +209,14 @@ describe('sending a request', () => {
     expect(c.asked).toHaveLength(0);
   });
 
+  it('refuses a pinned workflow when the only computer with the project is outside its list', async () => {
+    const c = computer('mac', { targets: [['Worker']] });
+    const result = await refusal(c.requests.send({ run: c.run(), stage: 'dns', session: 'lead-1', words: 'Inspect.', factory: 'Infrastructure', waits: true }));
+    expect(result).toContain('Worker');
+    expect(c.arrivals.size).toBe(0);
+    expect(c.asked).toEqual([]);
+  });
+
   it('asks another computer that has a project of the factory, expecting its reports first; with none, refuses', async () => {
     const away = { id: 'p9', name: 'config', away: true, alsoOn: [], elsewhere: { repos: [CONFIG], machines: [{ id: 'node-1', projectId: 'p9' }] } } as unknown as Project;
     const c = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away] });
@@ -299,6 +308,18 @@ describe('the outcome', () => {
 
 describe('a request from an ordinary session (no stage of a run)', () => {
   const me = (over: Partial<RequestingSession> = {}): RequestingSession => ({ id: 's-plain', title: 'Plan the move', projectName: 'app', keys: [APP], archived: false, depth: 0, keptOff: false, ...over });
+
+  it.each(['Worker', 'node-1'])('routes to the named worker %s even when this computer also has the repository', async target => {
+    const worker = { id: 'node-1', name: 'Worker' };
+    const project = { id: CONFIG, alsoOn: [{ ...worker, projectId: 'config' }] } as Project;
+    const c = computer('mac', { targets: [[target], [target]], projects: [project], others: [worker], sessions: { 's-plain': me() } });
+    const sent = await c.requests.sendFromSession({ session: 's-plain', words: 'Inspect.', project: CONFIG, factory: 'Infrastructure', waits: true });
+    expect(sent.machine.id).toBe(worker.id);
+    expect(c.asked).toHaveLength(1);
+    expect(c.arrivals.size).toBe(0);
+    expect(c.expects).toEqual([{ session: 's-plain', arrival: sent.arrival, on: true }]);
+  });
+
 
   it('frees a stale waiting slot while preserving late delivery and the lifetime count', async () => {
     const settings = new Map<string, string>();

@@ -97,6 +97,41 @@ async function caller(w: World, first: (turn: Turn) => Promise<void>) {
 
 const childThere = async (mini: Desk, id: string) => (await mini.workspace.state()).sessions.find((s) => s.id === id);
 
+it.each([0, 1, 'startup failure'] as const)('reports a remote workflow outcome %s directly to the orchestrator even when its worker gives no final answer', async code => {
+  const w = await world();
+  await turnFactoriesOn(w.mini.runtime);
+  if (code === 'startup failure') vi.spyOn(w.mini.runtime.delegation, 'startStage').mockRejectedValue(new Error('No execution path'));
+  const factory = await w.mini.runtime.factories.create({ name: 'Shop', projects: ['example.test/acme/shop'] });
+  await w.mini.runtime.workflows.save(null, {
+    name: 'Inspect', start: 'wait', quiet: true,
+    stages: {
+      wait: { does: { gate: true }, prompt: 'Run?', to: [{ stage: 'check', when: 'Run' }] },
+      check: code === 'startup failure'
+        ? { does: { role: 'build' }, prompt: 'Run diagnostics.', retries: 0, to: [{ stage: 'end' }] }
+        : { does: { command: `printf "Diagnostic result ${code}" > "$KESTREL_REPORT_FILE"; exit ${code}` }, retries: 0, to: [{ stage: 'end' }] },
+    },
+  }, factory.id);
+  let started: ToolResult | undefined;
+  w.mini.fake.script = async turn => {
+    if (turn.n === 1) started = await turn.options.tools.workflowStart({ workflow: 'Inspect' });
+  };
+  const parent = await caller(w, async turn => {
+    await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Start the check.', title: 'Inspect', machine: 'mac mini' }] });
+  });
+  await quiet(() => !!started, 'worker started its workflow');
+  expect(started?.isError, started?.text).toBeFalsy();
+  const run = (await w.mini.runtime.workflows.view()).runs[0]!;
+  expect(run.state).toBe('waiting');
+  w.laptop.runtime.recordOf(parent.id)!.handle = null;
+  await w.mini.runtime.workflowRunner.control(run.id, { type: 'answer', stage: 'wait', to: 'check' });
+  await quiet(async () => (await w.mini.runtime.workflows.view()).runs[0]!.state === (code ? 'stopped' : 'ended'), 'workflow settled');
+  const reports = w.laptop.fake.turns.filter(t => t.text.includes(run.id));
+  expect(reports).toHaveLength(1);
+  expect(reports[0]!.text).toContain(code ? 'stopped' : 'finished');
+  expect(reports[0]!.text).toContain(code === 'startup failure' ? 'No execution path' : `Diagnostic result ${code}`);
+  expect(w.laptop.runtime.recordOf(parent.id)!.messages.filter(m => m.delegationReport?.markdown.includes(run.id))).toHaveLength(1);
+});
+
 it('chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
   const w = await world();
   const lists = new FollowupsService({ book: w.laptop.workspace.followups, workspace: w.laptop.workspace, runtime: w.laptop.runtime });

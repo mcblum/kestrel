@@ -48,6 +48,28 @@ const until = (check: () => boolean) =>
 const terminal = (e: AgentEvent) => e.type === 'done' || e.type === 'failed';
 
 describe('Codex adapter, against a fake app-server', () => {
+  it.each(['start', 'resume'])('allows only the routing tool on a read-only foreman thread at %s', async method => {
+    const t = setup('reply', 'readonly');
+    const options: StartOptions = { ...t.options, sessionTools: ['foreman_route'], kestrelMcp: { url: 'http://127.0.0.1:1/mcp', token: 'test' } };
+    const handle = method === 'start' ? t.adapter.start(options, 'route', t.emit) : t.adapter.resume('thread-9', options, t.emit);
+    if (method === 'resume') handle.send('route');
+    await t.next('done');
+    await handle.close!();
+    const params = t.received().find(m => m.method === `thread/${method}`).params;
+    expect(params).toMatchObject({ sandbox: 'read-only', approvalPolicy: 'never' });
+    expect(params.config['mcp_servers.kestrel'].tools).toEqual({ foreman_route: { approval_mode: 'approve' } });
+    expect(params.config['mcp_servers.kestrel']).not.toHaveProperty('default_tools_approval_mode');
+  });
+
+  it.each(['ordinary', 'omitted', 'writable'])('keeps the default routing policy on a %s thread', async kind => {
+    const t = setup('reply', kind === 'writable' ? 'auto' : 'readonly');
+    const handle = t.adapter.start({ ...t.options, sessionTools: kind === 'ordinary' ? [] : ['foreman_route'],
+      omitTools: kind === 'omitted' ? ['foreman_route'] : [], kestrelMcp: { url: 'http://127.0.0.1:1/mcp', token: 'test' } }, 'hello', t.emit);
+    await t.next('done');
+    await handle.close!();
+    expect(t.received().find(m => m.method === 'thread/start').params.config['mcp_servers.kestrel']).not.toHaveProperty('tools');
+  });
+
   it('starts a thread, streams the reply and ends the turn', async () => {
     const t = setup('reply');
     const handle = t.adapter.start(t.options, 'hi', t.emit);

@@ -14,7 +14,7 @@ import { controlRun, useMachineHere } from './workflowPageData.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { selectionKey, useRemembered } from './remembered.ts';
 
-const ICONS: Partial<Record<Status, typeof MapPin>> = { 'Needs a project': MapPin, 'Design review': PencilRuler, 'QA failure': ListChecks, 'Gate': Hand, 'Agent question': CircleHelp, 'Waiting on you': CircleHelp };
+const ICONS: Partial<Record<Status, typeof MapPin>> = { 'Needs a decision': MapPin, 'Design review': PencilRuler, 'QA failure': ListChecks, 'Gate': Hand, 'Agent question': CircleHelp, 'Waiting on you': CircleHelp };
 
 /** Where a waiting row opens: an arrival's page in its factory, or the run's page. */
 export const itemView = (item: Pick<WaitingItem, 'kind' | 'id' | 'factory'> & { workflowId?: string }) =>

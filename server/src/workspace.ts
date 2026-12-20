@@ -41,7 +41,7 @@ import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts'
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/shared/session-timeout';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
-import { depthOf, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/tree';
+import { depthOf, workflowLinkId, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/tree';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
 export const MAX_HANDOFFS_IN_A_ROW = 5;
@@ -1787,7 +1787,7 @@ export class Workspace {
    * children to the one the orchestrator is already in (`delegateWorkstream`).
    * A new workstream also takes in what the orchestrator had delegated before (`earlierDelegates`).
    */
-  async delegate(orchestratorId: string, tasks: readonly DelegateTask[], named: { name?: string; objective?: string } = {}): Promise<{ workstream: Workstream | null; created: boolean; children: Session[] }> {
+  async delegate(orchestratorId: string, tasks: readonly DelegateTask[], named: { name?: string; objective?: string } = {}, origin: 'delegate' | 'workflow' = 'delegate'): Promise<{ workstream: Workstream | null; created: boolean; children: Session[] }> {
     const limits = await this.limits.current();
     const result = await this.db.transaction(async (tx) => {
       const [sessions, links, projects, groups, workstreams] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listProjects(), tx.listGroups(), tx.listWorkstreams()]);
@@ -1798,13 +1798,15 @@ export class Workspace {
       const known = new Set(projects.map((p) => p.id));
       for (const t of tasks) if (t.projectId !== null && !known.has(t.projectId)) throw new Refused(`No such project: ${t.projectId}. Call list_projects to see where you may work.`);
       const across = await this.acrossComputers(tx, sessions, links);
-      checkLimits(limits, orchestratorId, tasks.length, across.sessions, across.links);
+      const check = origin === 'workflow' ? checkLive : checkLimits;
+      check(limits, orchestratorId, tasks.length, across.sessions, across.links);
 
       const group = groups.find((g) => g.id === orchestrator.groupId) ?? null;
       const children: Session[] = [];
       for (const t of tasks) {
         const child = await this.insertSession(tx, { id: t.id, title: t.title ?? t.brief, agent: t.agent ?? orchestrator.agent, startedIn: t.projectId, startedFolderId: t.folderId ?? null, groupId: childGroupId(group, t.projectId), state: 'running', note: 'Started by delegate', ...(t.hostId ? { hostId: t.hostId } : {}), ...(t.ownWorktree ? { ownWorktree: t.ownWorktree } : {}), ...(t.ranBy ? { ranBy: t.ranBy } : {}) });
-        await tx.insertLink({ id: randomUUID(), parentId: orchestratorId, childId: child.id, kind: 'delegate' });
+        const linkId = randomUUID();
+        await tx.insertLink({ id: origin === 'workflow' ? workflowLinkId(linkId) : linkId, parentId: orchestratorId, childId: child.id, kind: 'delegate' });
         children.push(child);
       }
       await copyTags(tx, orchestratorId, children.map((c) => c.id));

@@ -14,11 +14,13 @@ export interface ReportBody {
   start: number;
   length: number;
   truncated?: boolean;
+  /** A separate run outcome, independent of the worker's own turn. */
+  workflow?: true;
 }
 
 export function readReportBody(value: unknown, text: string): ReportBody | undefined {
   if (!value || typeof value !== 'object') return;
-  const { title, start, length, truncated } = value as ReportBody;
+  const { title, start, length, truncated, workflow } = value as ReportBody;
   if (typeof title !== 'string' || !title.trim() || title.length > 200 ||
       !Number.isSafeInteger(start) || start < REPORT_BODY_PREFIX.length ||
       !Number.isSafeInteger(length) || length < 1 || length > REPORT_MAX) return;
@@ -26,7 +28,7 @@ export function readReportBody(value: unknown, text: string): ReportBody | undef
   const visiblePrefix = text.slice(prefixAt, start);
   if (start >= text.length && truncated !== true) return;
   if (!REPORT_BODY_PREFIX.startsWith(visiblePrefix)) return;
-  return { title, start, length, ...(truncated === true ? { truncated: true } : {}) };
+  return { title, start, length, ...(truncated === true ? { truncated: true } : {}), ...(workflow === true ? { workflow } : {}) };
 }
 
 export interface ReportCard {

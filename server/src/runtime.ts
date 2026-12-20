@@ -1005,7 +1005,10 @@ export class SessionRuntime implements McpSessions {
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));
     this.workflows.cardLibrary = (factory) => this.factories.cardLibrary(factory);
-    this.workflowRunner.isThisComputer = (name) => name.trim().toLowerCase() === (this.elsewhere?.here()?.name ?? '').trim().toLowerCase();
+    this.workflowRunner.computerNames = () => {
+      const here = this.elsewhere?.here();
+      return here ? [here.name] : [];
+    };
     this.foreman = new Foreman(this, workspace, workspace.background, kestrelToolName);
     this.factoryRequests = new FactoryRequests({
       registry: workspace.background,
@@ -1014,7 +1017,10 @@ export class SessionRuntime implements McpSessions {
       machine: () => this.workflows.machine(),
       here: () => this.elsewhere?.here() ?? null,
       takesWork: () => this.takesFactoryWork(),
-      keysHere: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))],
+      scopesHere: () => this.agentScopes(),
+      workflowTargets: async (factory, project) => (await this.workflows.view()).workflows
+        .filter(w => !w.builtIn && w.factory === factory && (!project || w.def.project === 'all' || w.def.project === project))
+        .map(w => w.def.on),
       keptOff: () => this.elsewhere?.keptOff() ?? [],
       others: () => this.elsewhere?.computers() ?? [],
       offers: async () => workspace.accountOffers.view(),
@@ -1148,7 +1154,12 @@ export class SessionRuntime implements McpSessions {
       queue: (rec, work) => this.queue(rec, work),
       setQueue: (id, rec, queue) => this.setQueue(id, rec, queue),
       notice: (id, text, level) => this.notice(id, text, level),
-      onEvent: (id, rec, event) => onAgentEvent(this.host, id, rec, event),
+      onEvent: (id, rec, event) => {
+        if (event.type === 'tool' && event.status === 'failed' && event.name === kestrelToolName('foreman_route')) {
+          this.foreman.routeFailed(id, event.detail);
+        }
+        onAgentEvent(this.host, id, rec, event);
+      },
       flushQueue: (id) => flushQueue(this.host, id),
       agentTurns: { failed: (agent, event) => this.info.turnFailed(agent, event), succeeded: (agent) => this.info.turnSucceeded(agent) },
       planUsage: this.planUsage,
@@ -1758,6 +1769,26 @@ export class SessionRuntime implements McpSessions {
     return rec;
   }
 
+  /** Show the result even if the launcher cannot take a turn. The structured inbox entry
+   * supplies the same text to its next turn without printing it a second time. */
+  async deliverWorkflowResult(id: string, text: string, card?: ReportCard): Promise<void> {
+    const state = await this.workspace.state();
+    const live = state.sessions.find(s => s.id === id);
+    const session = live ?? state.archived.sessions.find(s => s.id === id);
+    if (!session) return;
+    const rec = await this.recordFor(session);
+    if (!rec) return;
+    if (card) this.showReport(id, rec, card);
+    else this.notice(id, text, 'info');
+    if (live) rec.inbox.push({ text });
+    else rec.recordedReports.push(text);
+    await this.upkeep.persist(id, rec);
+    // An idle launcher may have lost its agent process while the workflow was running.
+    if (live && !live.stopped && !live.markedComplete && (rec.handle || rec.agentSessionId)) {
+      await this.delegation.drainInbox(id, true);
+    }
+  }
+
   async recordCompletion(session: Session, text: string, card?: ReportCard): Promise<void> {
     const rec = await this.recordFor(session);
     if (!rec) return;
@@ -2244,7 +2275,7 @@ export class SessionRuntime implements McpSessions {
           store.due(session.id);
           void store.current(session.id).catch(() => undefined);
         },
-        review: (session, comment, flow) => this.startOwnReview(session.id, { comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge }),
+        review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge }),
         reviewState: async (session, savedReviewer) => {
           const record = await this.recordFor(session);
           const review = this.delegation.reviewOf(session.id);

@@ -28,6 +28,7 @@ import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFacto
 import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
 import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
 import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { workflowRunsOn } from '@kestrel/agent-contract/shared/workflow';
 import { factoryWorkOf } from '../shared/factory-computers.ts';
 import { cloneOn, projectOn } from '@kestrel/agent-contract/shared/start-computer';
 import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
@@ -117,8 +118,10 @@ export interface FactoryRequestsDeps {
   here(): Machine | null;
   /** This computer's own "Takes factory work". */
   takesWork(): Promise<boolean>;
-  /** Repository keys of the projects on this computer. */
-  keysHere(): Promise<string[]>;
+  /** The local project behind each repository key, for matching its copies on workers. */
+  scopesHere(): Promise<{ projectId: string; keys: string[] }[]>;
+  /** Computer lists from the target factory's workflow definitions, never the request text. */
+  workflowTargets(factory: string, project: string | null): Promise<string[][]>;
   /** Repository keys and project ids kept off Kestrel Connect. */
   keptOff(): readonly string[];
   /** The account's other computers this one can ask, what they published, and the account's projects. */
@@ -208,7 +211,7 @@ export class FactoryRequests {
     if (sentOf(ask.run).length >= REQUESTS_PER_RUN) throw new Refused(tooManyRequests());
     const words = this.checkedWords(ask.words);
     const project = await this.checkedProject(ask.project, f);
-    const taker = await this.taker(f);
+    const taker = await this.taker(f, project);
     const key = `request:${randomUUID()}`;
     const arrival = arrivalId(f.id, key);
     const stageName = ask.stage ? (ask.run.def.stages[ask.stage]?.name ?? ask.stage) : null;
@@ -272,7 +275,7 @@ export class FactoryRequests {
           if (!pinned) return { arrival: again.arrival, factoryName: f.name, machine: { id: again.machine, name: 'the computer it was sent to' }, waits: again.waits, uncertain: requestUncertainAnswer(f.name, 'The computer it was sent to', { waits: again.waits, project: again.project ?? null }) };
           taker = { machine: pinned };
         }
-      } else taker = await this.taker(f);
+      } else taker = await this.taker(f, project);
       const key = again?.key ?? `request:${randomUUID()}`;
       const arrival = arrivalId(f.id, key);
       const waits = again ? again.waits : ask.waits;
@@ -371,26 +374,25 @@ export class FactoryRequests {
     return this.withSessionRecord(sessionId, async (sent) => sent);
   }
 
-  /**
-   * Which computer takes a request to `f`: this one when it takes factory work and has one of its projects; else the
-   * first other computer of the account that has (or would clone) one and does not say it takes no factory work.
-   */
-  private async taker(f: AccountFactory): Promise<'here' | Taker> {
-    const keys = await this.deps.keysHere();
-    if ((await this.deps.takesWork()) && f.projects.some((k) => keys.includes(k))) return 'here';
+  /** Route only to a computer that can run a candidate workflow. The foreman
+   * still chooses the workflow, whose own computer list is checked again at start. */
+  private async taker(f: AccountFactory, project: string | null): Promise<'here' | Taker> {
+    const [scopes, targets] = await Promise.all([this.deps.scopesHere(), this.deps.workflowTargets(f.id, project)]);
+    const keys = project ? [project] : f.projects;
+    const local = new Set(scopes.filter(s => s.keys.some(k => keys.includes(k))).map(s => s.projectId));
+    const allowed = (id: string, name?: string) => !targets.length || targets.some(on => workflowRunsOn(on, id, name ? [name] : []));
+    const here = this.deps.machine();
+    if (local.size && allowed(here, this.deps.here()?.name) && await this.deps.takesWork()) return 'here';
     const [offers, projects] = await Promise.all([this.deps.offers(), this.deps.projects()]);
-    const ofFactory = projects.filter((p) => f.projects.some((k) => (p.elsewhere?.repos ?? []).includes(k) || this.localKeys(p, keys, f)));
+    const ofFactory = projects.filter(p => p.away ? p.elsewhere?.repos.some(k => keys.includes(k)) : local.has(p.id));
     for (const m of this.deps.others()) {
+      if (!allowed(m.id, m.name)) continue;
       const held = offers[m.id]?.offers ?? null;
       if (factoryWorkOf(held) === false) continue;
       if (ofFactory.some((p) => projectOn(p, m.id) !== undefined || cloneOn(p, held) !== undefined)) return { machine: m };
     }
-    throw new Refused(noComputerRefusal(f.name));
-  }
-
-  /** A project of this computer counts as the factory's when it is one of its (it carries its keys here). */
-  private localKeys(p: Project, keys: readonly string[], f: AccountFactory): boolean {
-    return !p.away && f.projects.some((k) => keys.includes(k));
+    const named = targets.length && targets.every(on => on.length) ? [...new Set(targets.flat())] : [];
+    throw new Refused(noComputerRefusal(f.name) + (named.length ? ` Eligible computers: ${named.join(', ')}.` : ''));
   }
 
   // ---- taking -----------------------------------------------------------------------------------------------------------

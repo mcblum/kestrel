@@ -61,6 +61,8 @@ export interface ForemanChoices {
   factory: { id: string; name: string };
   projects: ForemanProject[];
   workflows: ForemanWorkflow[];
+  /** For refusals on stale choices only. These never appear in the prompt or on a card. */
+  elsewhere?: { id: string; name: string; on: string[] }[];
 }
 
 const clip = (s: string, max: number): string => {
@@ -83,6 +85,7 @@ export function pairsOf(choices: ForemanChoices): ArrivalRoute[] {
 
 /** What may be chosen, in words, for a refusal. */
 function allowedText(choices: ForemanChoices): string {
+  if (!choices.workflows.length && choices.elsewhere?.length) return `No workflow of ${choices.factory.name} runs on this computer. Ask the user or decline.`;
   if (choices.projects.length === 0 || choices.workflows.length === 0) return `${choices.factory.name} has ${choices.projects.length === 0 ? 'no projects' : 'no workflows'} yet, so nothing can be started: ask the user, or decline.`;
   const projects = choices.projects.map((p) => `"${p.name}" (${p.key})`).join(', ');
   const workflows = choices.workflows.map((w) => `"${w.name}"${w.project === 'all' ? '' : ` (only in ${w.project})`}`).join(', ');
@@ -113,7 +116,11 @@ export function routeChoice(starts: unknown, choices: ForemanChoices): { routes:
     const project = choices.projects.find((x) => x.key === p) ?? choices.projects.find((x) => x.name.toLowerCase() === p.toLowerCase());
     if (!project) return { refusal: `"${p || '(none)'}" is not a project of ${choices.factory.name}. ${allowedText(choices)}` };
     const workflow = choices.workflows.find((x) => x.id === w) ?? choices.workflows.find((x) => x.name.toLowerCase() === w.toLowerCase());
-    if (!workflow) return { refusal: `"${w || '(none)'}" is not a workflow of ${choices.factory.name}. ${allowedText(choices)}` };
+    if (!workflow) {
+      const remote = choices.elsewhere?.find(x => x.id === w || x.name.toLowerCase() === w.toLowerCase());
+      if (remote) return { refusal: `"${remote.name}" runs on ${remote.on.join(', ')} and cannot start here. ${allowedText(choices)}` };
+      return { refusal: `"${w || '(none)'}" is not a workflow of ${choices.factory.name}. ${allowedText(choices)}` };
+    }
     if (workflow.project !== 'all' && workflow.project !== project.key) return { refusal: `"${workflow.name}" works only in ${workflow.project}, not in "${project.name}". ${allowedText(choices)}` };
     if (routes.some((r) => r.project === project.key)) return { refusal: `"${project.name}" is named twice: one start per project.` };
     const options = start?.options === undefined || start.options === null ? null : checkAnswers(workflow.options ?? [], start.options, `The options of "${workflow.name}"`, true);
@@ -142,7 +149,7 @@ export function foremanBlock(f: { name: string; purpose: string; context: string
     `Projects of ${f.name}${choices.projects.length > projects.length ? ` (the first ${projects.length} of ${choices.projects.length})` : ''}:`,
     ...(projects.length ? projects.map((p) => `- ${p.name} (${p.key}): ${p.line}`) : ['- (none yet)']),
     `Workflows of ${f.name}${choices.workflows.length > workflows.length ? ` (the first ${workflows.length} of ${choices.workflows.length})` : ''}:`,
-    ...(workflows.length ? workflows.map((w) => `- ${w.name} (id ${w.id}, ${w.project === 'all' ? 'any of its projects' : `only ${w.project}`}): ${w.line}${optionsLine(w.options)}`) : ['- (none yet)']),
+    ...(workflows.length ? workflows.map((w) => `- ${w.name} (id ${w.id}, ${w.project === 'all' ? 'any of its projects' : `only ${w.project}`}): ${w.line}${optionsLine(w.options)}`) : [choices.elsewhere?.length ? '- None run on this computer. Ask the user or decline.' : '- (none yet)']),
     ...(f.context.trim() ? [`The factory's context, as the user wrote it:`, clip(f.context, FOREMAN_TEXT_MAX)] : []),
     ...(f.instructions.trim() ? [`Your own instructions, as the user wrote them:`, clip(f.instructions, FOREMAN_TEXT_MAX)] : []),
   ];
@@ -198,8 +205,8 @@ export const noForemanReason = (factory: string, runners: readonly ModelPreset[]
     ? `${factory}'s foreman has no runner here: choose one on the factory's page, or set the Orchestrate role in Settings → Models & roles → Who does what. Choose where this goes yourself.`
     : `None of the agents set to run ${factory}'s foreman can run now (${runners.map((r) => r.name).join(', ')}). Choose where this goes yourself.`;
 
-/** Why the foreman's choice is the user's now: it never chose. */
-export const NEVER_CHOSE = 'The foreman ended its turn twice without choosing where this goes. Choose it yourself.';
+/** No accepted route or more specific failure was reported. */
+export const NEVER_CHOSE = 'Kestrel received no routing decision after two attempts. Check the foreman’s session or route this request manually.';
 
 // ---- the question card --------------------------------------------------------------------------------------------------
 

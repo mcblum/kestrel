@@ -9,12 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
+import { PullRequestStore } from '../pull-requests/store.ts';
 import { SessionRuntime } from '../runtime.ts';
 import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, type Turn, whenQuiet } from '../test-agent.ts';
 import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+import { depthOf, rootOf } from '@kestrel/agent-contract/tree';
 import { Workspace } from '../workspace.ts';
 import { GATE_KIND } from './gate-kind.ts';
 import { ConnectDispatcher } from '../connect/dispatcher.ts';
@@ -90,6 +92,117 @@ async function tries(turn: Turn): Promise<void> {
 }
 
 describe('a workflow run through the runtime', () => {
+  it.each([false, true])('returns a failed workflow to its local orchestrator only on delegated turns (byUser=%s)', async byUser => {
+    const w = await world(20);
+    w.claude.script = async turn => {
+      if (turn.text === 'Coordinate') await turn.options.tools.delegate({ tasks: [{ project: 'app', brief: 'Prepare' }] });
+      if (turn.text === 'Run diagnostics') await turn.options.tools.workflowStart({ workflow: 'Inspect' });
+    };
+    const parent = await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'Coordinate', permission: 'auto' });
+    await quiet(async () => (await w.workspace.state()).links.some(l => l.parentId === parent.id), 'worker started');
+    const worker = (await w.workspace.state()).links.find(l => l.parentId === parent.id)!.childId;
+    await w.runtime.workflows.save(null, {
+      name: 'Inspect', start: 'check',
+      stages: { check: { does: { command: 'printf "Inspection failed"; exit 1' }, retries: 0, to: [{ stage: 'end', on: 'fail', as: 'failed' }] } },
+    });
+    await w.runtime.reply(worker, 'Run diagnostics', {}, { fromAgent: !byUser });
+    await quiet(async () => (await w.run())?.state === 'ended', 'the workflow ended');
+    const run = (await w.run())!;
+    expect(w.runtime.recordOf(worker)!.messages.filter(m => m.text.includes(run.id))).toHaveLength(1);
+    const reports = w.runtime.recordOf(parent.id)!.messages.filter(m => m.delegationReport?.markdown.includes(run.id));
+    expect(reports).toHaveLength(byUser ? 0 : 1);
+    if (!byUser) expect(reports[0]!.delegationReport?.markdown).toContain('Inspection failed');
+  });
+
+  it('starts workflow stages at the delegation limit without giving them extra delegation levels', async () => {
+    const w = await world(20);
+    const root = await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'Coordinate the check' });
+    await w.runtime.idle(root.id);
+    const task = { projectId: w.project.id, brief: 'Ordinary part' };
+    const middle = (await w.workspace.delegate(root.id, [task])).children[0]!;
+    const lead = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Check the form', permission: 'auto', byUser: true });
+    await w.claude.settled();
+    await w.runtime.idle(lead.id);
+    await w.workspace.foldSession(middle.id, lead.id);
+    await w.runtime.workflows.save(null, {
+      name: 'Check it', start: 'check',
+      stages: {
+        check: { does: { role: 'build' }, prompt: 'Check the form.', to: [{ stage: 'verify' }] },
+        verify: { does: { agent: 'Kestrel QA' }, prompt: 'Verify the form.', to: [{ stage: 'end' }] },
+      },
+    });
+    w.codex.script = async (turn) => {
+      await turn.options.tools.stageReport({ outcome: 'done', to: 'verify', summary: 'Checked.' });
+    };
+    w.opencode.script = tries;
+    await w.runtime.workflowRunner.start('Check it', lead.id, 'Check the form.');
+    await quiet(async () => ['ended', 'stopped'].includes((await w.run())!.state), 'the workflow finished');
+    const run = (await w.run())!;
+    expect(run).toMatchObject({ state: 'ended' });
+    const { links } = await w.workspace.state();
+    for (const stage of ['check', 'verify']) {
+      const id = run.stages[stage]!.session!;
+      expect(rootOf(id, links)).toBe(root.id);
+      expect(depthOf(id, links)).toBe(2);
+      await expect(w.workspace.delegate(id, [task])).rejects.toThrow('at most 2 levels deep');
+    }
+  });
+
+  it('allows a workflow review action at the depth limit while a standalone review still counts', async () => {
+    const w = await world(20);
+    await w.workspace.limits.set({ maxChildrenPerDelegate: 5, maxDepth: 1, maxLiveSessionsPerTree: 10 });
+    await w.runtime.whoDoesWhat.set({ ...who, roles: { ...who.roles, review: 'astra' } });
+    w.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+    const root = await w.runtime.start({ agent: 'claude', projectId: null, prompt: 'Coordinate' });
+    await w.runtime.idle(root.id);
+    const lead = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Fix the form', permission: 'auto' });
+    await w.runtime.idle(lead.id);
+    await w.workspace.foldSession(root.id, lead.id);
+    await expect(w.runtime.startOwnReview(lead.id)).rejects.toThrow('at most 1 level deep');
+    await w.runtime.workflows.save(null, {
+      name: 'Review it', start: 'review',
+      stages: { review: { does: { action: 'review' }, to: [{ stage: 'end' }] } },
+    });
+    w.codex.script = async turn => {
+      await turn.options.tools.postReview({ verdict: 'approve', summary: 'Checked.' });
+    };
+    await w.runtime.workflowRunner.start('Review it', lead.id, 'Check the fix.');
+    await quiet(async () => ['ended', 'stopped'].includes((await w.run())!.state), 'review finished');
+    expect(await w.run()).toMatchObject({ state: 'ended' });
+    const review = w.runtime.delegation.reviewOf(lead.id)!;
+    expect(depthOf(review.reviewerId, (await w.workspace.state()).links)).toBe(1);
+  });
+
+  it('still counts a workflow stage against the live session limit', async () => {
+    const w = await world(20);
+    await w.workspace.limits.set({ maxChildrenPerDelegate: 5, maxDepth: 2, maxLiveSessionsPerTree: 1 });
+    w.claude.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.workflowStart({ workflow: 'Fix it' });
+    };
+    await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Fix the form', permission: 'auto', byUser: true });
+    await quiet(async () => (await w.run())?.state === 'stopped', 'the live limit stopped the run');
+    expect((await w.run())!.reason).toContain('at most 1 live session');
+    expect(w.codex.starts).toHaveLength(0);
+  });
+
+  it.each(['disconnected', 'stopped'])('keeps a blocked stage report in the %s launcher’s conversation', async (state) => {
+    const w = await world(20);
+    const lead = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Check the form', permission: 'auto' });
+    await w.runtime.idle(lead.id);
+    const rec = w.runtime.recordOf(lead.id)!;
+    w.codex.script = async (turn) => {
+      rec.handle = null;
+      if (state === 'stopped') await w.workspace.setState(lead.id, 'done', 'Stopped', { stopped: true });
+      await turn.options.tools.stageReport({ outcome: 'blocked', summary: 'Missing the approved operation.' });
+    };
+    await w.runtime.workflowRunner.start('Fix it', lead.id, 'Check the form.');
+    await quiet(async () => (await w.run())?.state === 'stopped', 'the stage reported a blocker');
+    const stored = await w.workspace.storedDetail(lead.id);
+    expect(stored?.messages.filter(m => m.text.includes('Missing the approved operation.'))).toHaveLength(1);
+    expect(w.claude.turns.filter(t => t.text.includes('Missing the approved operation.'))).toHaveLength(state === 'stopped' ? 0 : 1);
+    expect(rec.inbox).toHaveLength(state === 'stopped' ? 1 : 0);
+  });
+
   it.each([
     { command: 'printf "Probe passed"', as: undefined, outcome: 'finished', output: 'Probe passed' },
     { command: 'printf "Probe failed"; exit 1', as: 'failed', outcome: 'failed', output: 'Probe failed' },

@@ -451,7 +451,10 @@ export class CodexHandle implements AgentHandle {
         cwd: this.opts.directory,
         ...policyParams(policy),
         ...(this.opts.model ? { model: this.opts.model } : {}),
-        config: threadConfig({ kestrelUrl: access?.url ?? null, setup: this.opts.setup, configuredServers: this.deps.configuredServers() }),
+        config: threadConfig({
+          kestrelUrl: access?.url ?? null, setup: this.opts.setup, configuredServers: this.deps.configuredServers(),
+          foreman: policy.readOnly && this.opts.sessionTools?.includes('foreman_route') === true && !this.opts.omitTools?.includes('foreman_route'),
+        }),
         developerInstructions: codexInstruction(this.opts.instruction),
       };
       const opened = this.threadId ? await server.rpc.request('thread/resume', { threadId: this.threadId, ...params, excludeTurns: true }) : await server.rpc.request('thread/start', params);

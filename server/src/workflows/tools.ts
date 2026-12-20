@@ -44,7 +44,7 @@ export function workflowListText(workflows: readonly { id: string; def: Workflow
     .map((f) => {
       if (f.builtIn) return `- ${f.def.name} (id ${f.id}): built into Kestrel, in the factory ${NEST_NAME}; it cannot be changed, and it starts from a session's pull request card, not with workflow_start.`;
       const mine = runs.filter((w) => w.workflow.id === f.id);
-      const open = mine.filter((w) => runGroup(w) !== 'finished').length;
+      const open = mine.filter((w) => ['running', 'waiting'].includes(runGroup(w))).length;
       return `- ${f.def.name} (id ${f.id}, version ${f.version}${f.factory ? `, factory ${f.factory}` : ''}): ${Object.keys(f.def.stages).length} stages from "${f.def.start}"; for ${f.def.project === 'all' ? 'every project of its factory' : f.def.project}${f.def.on.length ? `; runs on ${f.def.on.join(', ')}` : ''}; ${open} run${open === 1 ? '' : 's'} in progress.`;
     });
   return own.length === 0 ? [...lines, 'The account has no workflows of its own yet. workflow_propose proposes one.'].join('\n') : lines.join('\n');
@@ -187,12 +187,12 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
       const given = checkAnswers(f.def.options ?? [], args.options ?? {}, 'The options', true);
       if (!given.ok) throw new Refused(given.problem);
       const answered = (f.def.options ?? []).filter((o) => o.id in (args.options ?? {})).map((o) => `  ${o.label}: ${answerWords(o, given.answers[o.id])}`);
-      const lines = [`• ${f.def.name}, version ${f.version}: ${Object.keys(f.def.stages).length} stages, ${sessions} of them sessions started as this one's children`, ...(args.text ? [`  ${args.text.slice(0, 500)}`] : []), ...answered];
+      const lines = [`• ${f.def.name}, version ${f.version}: ${Object.keys(f.def.stages).length} stages, ${sessions} of them sessions at this session's delegation depth`, ...(args.text ? [`  ${args.text.slice(0, 500)}`] : []), ...answered];
       if (!(await deps.approve(sessionId, `Start a run of ${f.def.name}`, lines))) return 'The user did not start it. Do not start it again unless they ask.';
       const run = await deps.runner.start(f.id, sessionId, args.text ?? '', args.options);
       await deps.started?.(sessionId, run).catch((error: unknown) => console.error('[kestrel] could not record the run as an arrival', run.id, error));
       const waits = run.startWait ? ' It waits for the user to answer its options on a card before its first stage.' : '';
-      return `Started run ${run.id} of "${f.def.name}" (version ${f.version}).${waits} Its stages run as sessions under this one; you are told when it finishes or stops. Do not do its stages' work yourself.`;
+      return `Started run ${run.id} of "${f.def.name}" (version ${f.version}).${waits} Its stage sessions share your delegation depth. You are told when the run finishes or stops. Do not do its stages' work yourself.`;
     }),
     stageReport: (args) => answer(() => deps.runner.report(sessionId, args)),
   };

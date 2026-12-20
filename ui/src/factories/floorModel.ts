@@ -1,6 +1,7 @@
 // What the factory level's pages say (design/factories-studio), worked out from the store's slices: what waits on the
 // user across factories, a run's status and title, an arrival's decision in words, and the Arrivals filter. Pure and
 // browser-safe: the pages and their tests use it, and each word below means one thing on every page.
+import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import { answerWords } from '@kestrel/agent-contract/shared/workflow-fields';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/shared/arrivals';
 import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
@@ -14,18 +15,24 @@ import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { isOwnLesson, type AgentLesson } from '@kestrel/agent-contract/shared/account-agents';
 
+/** Use live definitions so an open manual routing form follows changes to the workflow's computer list. */
+export function routeWorkflows(workflows: readonly { id: string; factory: string; builtIn?: boolean; def: Pick<Workflow, 'name' | 'project' | 'on'> }[], factory: string, here: string, name?: string) {
+  return workflows.filter(w => w.factory === factory && !w.builtIn && workflowRunsOn(w.def.on, here, name ? [name] : []))
+    .map(w => ({ id: w.id, name: w.def.name, project: w.def.project }));
+}
+
 /** A run's status as its row says it: what it waits on the user for, or where it is. */
 export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Paused' | 'Stopped' | 'Failed' | 'Finished';
 /** An arrival's status: the foreman's decision, or what it waits on. */
-export type ArrivalStatus = 'Needs a project' | 'With the foreman' | 'Routed' | 'Declined' | 'Could not start';
+export type ArrivalStatus = 'Needs a decision' | 'With the foreman' | 'Routed' | 'Declined' | 'Could not start';
 export type Status = RunStatus | ArrivalStatus;
 
-const NEEDS_YOU: readonly Status[] = ['Needs a project', 'Agent question', 'Design review', 'QA failure', 'Gate', 'Waiting on you'];
+const NEEDS_YOU: readonly Status[] = ['Needs a decision', 'Agent question', 'Design review', 'QA failure', 'Gate', 'Waiting on you'];
 export const needsYou = (s: Status): boolean => NEEDS_YOU.includes(s);
 
 /** What answering it is called on Factory overview's rows. */
 export const ANSWER_WORDS: Partial<Record<Status, string>> = {
-  'Needs a project': 'Choose project',
+  'Needs a decision': 'Review request',
   'Agent question': 'Answer question',
   'QA failure': 'Review finding',
   'Gate': 'Answer gate',
@@ -113,7 +120,7 @@ export function runStage(run: Run): string {
 }
 
 export function arrivalStatus(decision: ArrivalDecision): ArrivalStatus {
-  if (decision === 'asked') return 'Needs a project';
+  if (decision === 'asked') return 'Needs a decision';
   if (decision === 'pending') return 'With the foreman';
   if (decision === 'declined') return 'Declined';
   if (decision === 'failed') return 'Could not start';
@@ -142,10 +149,14 @@ export function sourceLine({ source: { kind, name } }: Pick<ArrivalSummary, 'sou
 
 /** Under an arrival's decision: where it went (project → workflow, one per route), else the reason or the question. */
 export function decisionLine(a: Pick<ArrivalSummary, 'decision' | 'routes' | 'reason'>, projectName: (key: string) => string): string {
+  if (a.decision === 'asked') return arrivalQuestion(a);
   if (a.routes.length > 0) return a.routes.map((r) => `${projectName(r.project)} → ${r.workflowName}`).join(' · ');
   if (a.decision === 'pending') return 'The foreman is choosing a project and workflow.';
-  return a.reason ?? (a.decision === 'asked' ? 'Which project should take this?' : '');
+  return a.reason ?? '';
 }
+
+export const arrivalQuestion = (a: Pick<ArrivalSummary, 'reason'>): string =>
+  a.reason || 'Review the request and choose how to proceed.';
 
 /** How long ago, as the drawing says it: "Now", "4 min", "3 h", "2 d". */
 export function ago(at: number, now: number): string {
@@ -175,7 +186,7 @@ export interface WaitingItem {
 /** Everything waiting on the user, arrivals first (nothing can start until they are answered), then runs, each oldest first. */
 export function waitingItems(arrivals: readonly ArrivalSummary[], runs: readonly Run[], workflows: readonly { id: string; factory: string }[], factory?: string, titleOf: (run: Run) => string = runTitle): WaitingItem[] {
   const asked = arrivals.filter((a) => a.decision === 'asked' && (!factory || a.factory === factory)).sort((a, b) => a.at - b.at)
-    .map((a): WaitingItem => ({ key: `a:${a.id}`, kind: 'arrival', id: a.id, factory: a.factory, title: arrivalTitle(a), status: 'Needs a project', at: a.updatedAt, project: null, workflow: null, stage: null, source: sourceLine(a) }));
+    .map((a): WaitingItem => ({ key: `a:${a.id}`, kind: 'arrival', id: a.id, factory: a.factory, title: arrivalTitle(a), status: arrivalStatus(a.decision), at: a.updatedAt, project: null, workflow: null, stage: null, source: sourceLine(a) }));
   const waiting = runs.filter((r) => runGroup(r) === 'waiting' && r.state !== 'paused' && (!factory || runFactoryOf(r, workflows) === factory)).sort((a, b) => a.updatedAt - b.updatedAt)
     .map((r): WaitingItem => ({ key: `r:${r.id}`, kind: 'run', id: r.id, factory: runFactoryOf(r, workflows) ?? '', title: titleOf(r), status: runStatus(r), at: r.updatedAt, project: r.project, workflow: r.workflow.name, stage: runStage(r), source: null }));
   return [...asked, ...waiting];

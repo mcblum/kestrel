@@ -84,12 +84,12 @@ async function world(persistence: Persistence = memoryPersistence(), settings: {
       if (answer) said.tool.push(answer as ToolText);
     };
   };
-  const machine = runtime.workflows.machine();
+
   let n = 0;
   /** Something arrives at one of the factory's addresses, recorded as the intake records it. */
   const arrive = async (text: string, address = 'Inbox'): Promise<string> => {
     const key = `k${++n}`;
-    const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source: { kind: 'hook', name: address, input: `in-${address}`, label: `the address ${address}` }, text, data: {}, repository: null, at: Date.now() + n, updatedAt: Date.now() + n, machine, decision: 'pending', by: null, reason: null, routes: [], runs: [] };
+    const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source: { kind: 'hook', name: address, input: `in-${address}`, label: `the address ${address}` }, text, data: {}, repository: null, at: Date.now() + n, updatedAt: Date.now() + n, machine: runtime.workflows.machine(), decision: 'pending', by: null, reason: null, routes: [], runs: [] };
     await workspace.arrivals.change(a.id, () => ({ write: a, answer: undefined }));
     return a.id;
   };
@@ -122,8 +122,40 @@ describe("a factory's foreman", () => {
     expect(started.instruction).toContain('Phone things go to iOS.');
     expect(started.instruction).toContain(`iOS release (id ${w.release.id}, only ${IOS})`);
     expect(started.permission).toBe('readonly');
+    expect(started.sessionTools).toContain('foreman_route');
     expect(w.said.texts[0]).toContain('Ship the phone build');
     expect(w.said.tool.every((t) => !t.isError)).toBe(true);
+  });
+
+  it('offers only workflows that run here to the foreman and the user, and rechecks manual answers', async () => {
+    const w = await world();
+    w.runtime.workflows.machine = () => 'desktop-id';
+    w.runtime.workflowRunner.computerNames = () => ['Studio'];
+    const remote = await w.runtime.workflows.save(null, { ...oneStage('Worker build'), on: ['Worker'] }, w.factory);
+    const local = await w.runtime.workflows.save(null, { ...oneStage('Studio build'), on: ['studio'] }, w.factory);
+    await w.runtime.workflows.save(w.release.id, { ...oneStage('iOS release', IOS), on: ['desktop-id'] }, w.factory);
+    w.foreman(async turn => {
+      w.said.tool.push(await route(turn, [{ project: DESKTOP, workflow: remote.id }]) as ToolText);
+      return turn.options.tools.foremanRoute({ action: 'ask', question: 'Which build?' });
+    });
+    const id = await w.arrive('Build the new app');
+    await quiet(async () => (await w.arrival(id)).decision === 'asked', 'asked');
+    const [foreman] = await w.foremen();
+    const [card] = await w.cards(foreman!.id);
+    expect(w.claude.starts[0]!.options.instruction).not.toContain('Worker build');
+    expect(w.said.tool[0]).toMatchObject({ isError: true, text: expect.stringContaining('runs on Worker') });
+    const choices = card!.payload.choices as { workflow: string }[];
+    expect(new Set(choices.map(c => c.workflow))).toEqual(new Set([w.feature.id, w.release.id, local.id]));
+    await expect(w.runtime.foreman.answerFor(id, { project: DESKTOP, workflow: remote.id })).rejects.toThrow('runs on Worker');
+    // A saved button may refer to a workflow that has since moved to another computer.
+    const button = choiceButton(choices.findIndex(c => c.workflow === w.feature.id));
+    await w.runtime.workflows.save(w.feature.id, { ...oneStage('Feature'), on: ['Worker'] }, w.factory);
+    await expect(w.runtime.suggestions.answer(foreman!.id, card!.id, button)).rejects.toThrow('runs on Worker');
+    expect((await w.arrival(id)).decision).toBe('asked');
+    expect(await w.runs()).toEqual([]);
+    await w.runtime.foreman.answerFor(id, { project: DESKTOP, workflow: local.id });
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'local run ended');
+    expect(await w.arrival(id)).toMatchObject({ decision: 'routed', routes: [{ workflow: local.id }] });
   });
 
   it('asks the user, who chooses on the card; the session waits on them meanwhile', async () => {
@@ -220,6 +252,26 @@ describe("a factory's foreman", () => {
     expect(answer).toMatchObject({ isError: true, text: expect.stringContaining('only for a factory') });
   });
 
+  it('reports a blocked routing call without repeating it or carrying the error into the next arrival', async () => {
+    const w = await world();
+    w.foreman(turn => {
+      turn.emit({ type: 'tool', id: 'blocked', name: 'mcp__kestrel__foreman_route', status: 'failed',
+        summary: 'Route request', detail: 'MCP tool call requires approval, but approval policy is never' });
+    });
+    const id = await w.arrive('Check the build');
+    await quiet(async () => (await w.arrival(id)).decision === 'asked', 'routing blocked');
+    expect(w.said.texts).toHaveLength(1);
+    expect((await w.arrival(id)).reason).toContain('approval');
+    const [foreman] = await w.foremen();
+    const [card] = await w.cards(foreman!.id);
+    expect(card!.payload.question).toEqual((await w.arrival(id)).reason);
+    expect(await w.runs()).toEqual([]);
+    w.foreman(turn => route(turn, [{ project: 'Desktop', workflow: 'Feature' }]));
+    const next = await w.arrive('A new request');
+    await quiet(async () => (await w.arrival(next)).decision === 'routed', 'next request routed');
+    expect(await w.runs()).toHaveLength(1);
+  });
+
   it('is asked once more when it never calls the tool, then leaves the arrival to the user', async () => {
     const w = await world();
     w.foreman(() => undefined);
@@ -227,7 +279,7 @@ describe("a factory's foreman", () => {
     await quiet(async () => (await w.arrival(id)).decision === 'asked', 'asked');
     expect(w.said.texts).toHaveLength(2);
     expect(w.said.texts[1]).toContain('ended without');
-    expect((await w.arrival(id)).reason).toContain('without choosing');
+    expect((await w.arrival(id)).reason).toContain('no routing decision after two attempts');
     const [foreman] = await w.foremen();
     expect(await w.cards(foreman!.id)).toHaveLength(1);
   });
@@ -406,7 +458,7 @@ ${mode === 'login' ? `. "${profile}"
         factory: { id: w.factory, name: 'Kestrel', projects: [DESKTOP] },
         inputs: [{ id: 'tickets', factory: w.factory, name: 'Tickets', on: true, pin: { workflow: saved.id, project: DESKTOP }, spec: { kind: 'ticket', source: null, assigned: true, label: null }, at: 1 }],
       }),
-      workflows: { workflow: (id) => w.runtime.workflows.workflow(id), switches: async () => ({ schedule: true, hook: true, ticket: true, 'pull-request': true }) },
+      workflows: { view: () => w.runtime.workflows.view(), workflow: (id) => w.runtime.workflows.workflow(id), switches: async () => ({ schedule: true, hook: true, ticket: true, 'pull-request': true }) },
       arrivals: w.workspace.arrivals, runner: w.runtime.workflowRunner,
       machine: () => ({ id: w.runtime.workflows.machine(), account: false, names: [] }),
       claims: () => null, keptOff: async () => [], takesWork: () => true, now: Date.now,
@@ -674,6 +726,21 @@ describe("a factory's foreman with a workflow that has options", () => {
     stages: { build: { does: { role: 'build' }, prompt: 'Look at what came in.', to: [{ stage: 'end' }] } },
     limits: { stages: 5, minutes: 60 },
   };
+
+  it('asks for workflow options when a manual routing choice provided none', async () => {
+    const w = await world();
+    await w.runtime.workflows.save(null, withOptions, w.factory);
+    w.foreman(turn => turn.options.tools.foremanRoute({ action: 'ask', question: 'Which workflow?' }));
+    const id = await w.arrive('Inspect this request');
+    await quiet(async () => (await w.arrival(id)).decision === 'asked');
+    await w.runtime.foreman.answerFor(id, { project: 'Desktop', workflow: 'Triage' });
+    const [run] = await w.runs();
+    expect(run).toMatchObject({ state: 'waiting', startWait: { given: { urgency: 'low' } } });
+    expect(w.codex.starts).toHaveLength(0);
+    await w.runtime.workflowRunner.control(run!.id, { type: 'options', answers: { urgency: 'high' } });
+    await quiet(async () => (await w.runs())[0]?.state === 'ended');
+    expect(w.codex.turns[0]!.text).toContain('- Urgency: high');
+  });
 
   it('is told the options, answers them in its start, and the run keeps them; a wrong answer is refused naming the option', async () => {
     const w = await world();

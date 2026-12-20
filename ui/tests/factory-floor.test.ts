@@ -9,11 +9,19 @@ import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-co
 import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
 import { parseViewPath, viewPath } from '@kestrel/server/routes';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
-import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
+import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, routeWorkflows, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
 import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
 const source = (file: string) => readFileSync(new URL(file, dir), 'utf8');
+
+test('manual routes offer local workflows by name or id and keep standalone starts available', () => {
+  const row = (id: string, on: string[]) => ({ id, factory: 'shop', def: { name: id, project: 'all', on } });
+  const workflows = [row('any', []), row('named', ['Studio']), row('by-id', ['dev-a']), row('remote', ['Worker']),
+    { ...row('other', []), factory: 'other' }, { ...row('built-in', []), builtIn: true }];
+  assert.deepEqual(routeWorkflows(workflows, 'shop', 'dev-a', 'studio').map(w => w.id), ['any', 'named', 'by-id']);
+  assert.deepEqual(routeWorkflows(workflows, 'shop', 'local').map(w => w.id), ['any', 'named', 'by-id', 'remote']);
+});
 
 function shipRun(): Run {
   const parsed = parseWorkflow({
@@ -69,12 +77,15 @@ test('a run reads as its request, its status and its stage path, with a tick on 
 });
 
 test("an arrival's decision is one word everywhere, and the filter and older pages find it", () => {
-  assert.equal(arrivalStatus('asked'), 'Needs a project');
+  assert.equal(arrivalStatus('asked'), 'Needs a decision');
+  const blocked = arrival({ decision: 'asked', reason: 'Approval policy blocked routing.' });
+  assert.equal(decisionLine(blocked, k => k), blocked.reason);
+  assert.equal(waitingItems([blocked], [], [])[0]?.status, 'Needs a decision');
   assert.equal(arrivalStatus('pending'), 'With the foreman');
   assert.equal(arrivalStatus('routed'), 'Routed');
   const name = (k: string) => (k === 'shop' ? 'Shop API' : k);
   assert.equal(decisionLine(arrival({}), name), 'Shop API → Bug report');
-  assert.equal(decisionLine(arrival({ decision: 'asked', routes: [] }), name), 'Which project should take this?');
+  assert.equal(decisionLine(arrival({ decision: 'asked', routes: [] }), name), 'Review the request and choose how to proceed.');
   assert.equal(arrivalShown(arrival({}), { ...NO_ARRIVAL_FILTER, text: 'shop checkout' }, name), true);
   assert.equal(arrivalShown(arrival({}), { ...NO_ARRIVAL_FILTER, source: 'ticket' }, name), false);
   assert.equal(arrivalShown(arrival({}), { ...NO_ARRIVAL_FILTER, status: 'Declined' }, name), false);

@@ -83,10 +83,11 @@ describe('an incoming hook', () => {
     service.machine = () => id;
     const factories = new FactoriesService(new FactoriesBook(db, () => clock.t), agents, service, async () => [{ projectId: 'p1', name: 'App', keys: [REPO] }, { projectId: 'p2', name: 'Other', keys: [OTHER] }], () => (made++ === 0 ? 'shop' : `${id}-i${made}`));
     const runner = new WorkflowRunner(service, host, background, () => `${id}-w${++n}`);
+    runner.computerNames = () => [name];
     const arrivals = new Arrivals(db);
     const intake = new Intake({
       factory: (fid) => factories.withInputs(fid),
-      workflows: { workflow: (wid) => service.workflow(wid), switches: () => service.switches() },
+      workflows: service,
       arrivals, runner,
       machine: () => ({ id, account: true, names: [name] }),
       claims: () => expectations.for(id),

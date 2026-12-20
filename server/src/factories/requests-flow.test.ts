@@ -44,14 +44,40 @@ async function world() {
   const app = await runtime.registerProject(makeRepoWithOrigin('app'), 'app');
   await runtime.registerProject(makeRepoWithOrigin('config'), 'config');
   const products = await runtime.factories.create({ name: 'Products', projects: ['example.org/team/app'] });
-  await runtime.factories.create({ name: 'Infrastructure', projects: ['example.org/team/config'] });
+  const infrastructure = await runtime.factories.create({ name: 'Infrastructure', projects: ['example.org/team/config'] });
   await runtime.whoDoesWhat.set(who);
   await runtime.workflows.save(null, { name: 'Ship it', start: 'build', stages: { build: { does: { role: 'build' }, prompt: 'Build what the input says.', to: [{ stage: 'end' }] } } }, products.id);
   const run = async () => (await runtime.workflows.view()).runs[0];
-  return { workspace, claude, codex, runtime, app, run };
+  return { workspace, claude, codex, runtime, app, run, infrastructure };
 }
 
 describe('a request to another factory through the runtime', () => {
+  it('routes an ordinary session’s request through a read-only Codex foreman and returns the selected operation', async () => {
+    const w = await world();
+    const project = 'example.org/team/config';
+    await w.runtime.whoDoesWhat.set({ ...who, orchestrate: 'astra', orchestrators: ['astra'] });
+    await w.runtime.workflows.save(null, {
+      name: 'Diagnostics', project, start: 'check',
+      options: [{ id: 'operation', label: 'Operation', kind: 'choice', values: ['standard', 'inventory'], default: 'standard' }],
+      stages: { check: { does: { role: 'build' }, prompt: 'Check inventory.', to: [{ stage: 'end' }] } },
+    }, w.infrastructure.id);
+    w.claude.script = async turn => {
+      if (turn.n === 1) await turn.options.tools.factoryRequest({ factory: 'Infrastructure', project, request: 'Inspect inventory.', wait: true });
+    };
+    w.codex.script = async turn => {
+      if (turn.options.sessionTools?.includes('foreman_route')) {
+        await turn.options.tools.foremanRoute({ action: 'start', starts: [{ project, workflow: 'Diagnostics', options: { operation: 'inventory' } }] });
+      } else {
+        await turn.options.tools.stageReport({ outcome: 'done', to: 'end', summary: 'Inventory verified.' });
+      }
+    };
+    await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Inspect', permission: 'auto', byUser: true });
+    await quiet(async () => (await w.run())?.state === 'ended', 'the inventory check finished');
+    expect(w.codex.starts[0]!.options.permission).toBe('readonly');
+    expect((await w.run())!.options).toEqual({ operation: 'inventory' });
+    expect(w.claude.turns.filter(t => t.text.includes('Inventory verified.'))).toHaveLength(1);
+  });
+
   it('from a stage: waits on the user when nobody can route it, refuses a second ask while the run waits, and comes back once as the next turn', async () => {
     const w = await world();
     w.claude.script = async (turn) => {

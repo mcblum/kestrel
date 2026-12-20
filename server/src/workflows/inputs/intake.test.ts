@@ -159,6 +159,18 @@ describe('one computer takes what arrived at a factory', () => {
     expect(Object.values((await solo.service.workflow(id)).def.stages).map((s) => s.name)).not.toContain(OUTSIDE_GATE_NAME);
   });
 
+  it('leaves an unpinned arrival for a computer that can run a factory workflow', async () => {
+    const { a, b, id } = await two();
+    for (const c of [a, b]) {
+      await c.service.save(id, { ...triage, on: ['worker'] });
+      c.factory.inputs = [inputOf('inbox', { kind: 'hook', id: 'h2', signature: null, dedupe: null }, null, 'Inbox')];
+    }
+    expect(await a.intake.take(arrival('inbox'))).toMatchObject({ taken: 'elsewhere' });
+    expect(await a.arrivals.list()).toEqual([]);
+    expect(await b.intake.take(arrival('inbox'))).toMatchObject({ taken: 'started', run: null });
+    expect(await b.arrivals.list()).toMatchObject([{ decision: 'pending' }]);
+  });
+
   it('what no input pins is recorded for the foreman and starts nothing', async () => {
     const solo = computer('local', [], null, clock);
     await solo.service.setSwitch('hook', true);

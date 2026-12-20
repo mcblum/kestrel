@@ -41,14 +41,14 @@ import { Refused } from '@kestrel/agent-contract/refused';
 import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
+import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
 import { stageNotRunningRefusal } from '@kestrel/agent-contract/shared/factory-requests';
 import type { FactoryRequests } from '../factories/requests.ts';
 import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/shared/workflow-chain';
 import { ChainActions } from './chain.ts';
 import { isSuperseded, openWays } from '@kestrel/agent-contract/shared/workflow-run';
 import { checkAnswers, type Answers } from '@kestrel/agent-contract/shared/workflow-fields';
-import { LOCAL_RUN_MACHINE, runIsMine } from '../shared/account-runs.ts';
+import { runIsMine } from '../shared/account-runs.ts';
 import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
 import type { WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
@@ -88,7 +88,7 @@ export interface WorkflowHost {
   /** This computer's id on the account (`local` before it has one). */
   machine(): string;
   /** The session a run starts from: its project, and whether it may run one (refused with the reason). */
-  leadOf(sessionId: string): Promise<{ project: string | null; repositories: readonly string[] }>;
+  leadOf(sessionId: string): Promise<{ orchestrator?: string; project: string | null; repositories: readonly string[] }>;
   /**
    * A stage's session, started as `delegate` starts one, a delegate child of the lead, with no card. `started` is called
    * with its id as soon as it exists, before its first turn can end. Refused with the reason.
@@ -308,6 +308,20 @@ export class WorkflowRunner {
 
   // ---- starting --------------------------------------------------------------------------------------------------
 
+  canRunHere(on: readonly string[], machine = this.host.machine()): boolean {
+    return workflowRunsOn(on, machine, this.computerNames());
+  }
+
+  private machineFor(def: Pick<Run['def'], 'name' | 'on'>, source: 'session' | 'arrival'): string {
+    const machine = this.host.machine();
+    if (!this.canRunHere(def.on, machine)) {
+      const advice = source === 'session' ? 'Start it from a session on one of those computers.'
+        : 'Choose a workflow that runs here or send the request to one of those computers.';
+      throw new Refused(`"${def.name}" runs on ${def.on.join(', ')}, and this is not one of them. ${advice}`);
+    }
+    return machine;
+  }
+
   /**
    * A run of a workflow started from a session, with what comes in and its answers to the workflow's options (checked
    * now: an unknown id or a wrong kind is refused naming the field; a required one left out is asked for on a card, as
@@ -320,13 +334,9 @@ export class WorkflowRunner {
     const lead = await this.host.leadOf(leadId);
     if (f.def.project !== 'all' && !lead.repositories.includes(f.def.project)) throw new Refused(`"${f.def.name}" is for the repository ${f.def.project}, and this session's project is not.`);
     if (f.def.project === 'all' && !(await this.service.covers(f.factory, lead.repositories))) throw new Refused(`"${f.def.name}" works in the projects of its factory, and this session's project is not one of them. Add the project to the factory first.`);
-    const machine = this.host.machine();
-    // With no account there is one computer, and it just starts (design section 7).
-    if (machine !== LOCAL_RUN_MACHINE && f.def.on.length > 0 && !f.def.on.includes(machine) && !f.def.on.some((name) => this.isThisComputer(name))) {
-      throw new Refused(`"${f.def.name}" runs on ${f.def.on.join(', ')}, and this is not one of them. Start it from a session on one of those computers.`);
-    }
+    const machine = this.machineFor(f.def, 'session');
     const given = optionsGiven(f.def.options ?? [], options);
-    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: f.def, machine, lead: leadId, project: lead.project, input: { kind: 'session', text, session: leadId } }, this.host.now());
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: f.def, machine, lead: leadId, project: lead.project, input: { kind: 'session', text, session: leadId, ...(lead.orchestrator ? { orchestrator: lead.orchestrator } : {}) } }, this.host.now());
     await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
     return (await this.service.runs.get(run.id)) ?? run;
   }
@@ -354,6 +364,7 @@ export class WorkflowRunner {
     if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
     const f = await this.service.workflow(route.workflow);
     if (f.factory !== arrival.factory) throw new Refused(`"${f.def.name}" is not a workflow of the factory this came to.`);
+    const machine = this.machineFor(f.def, 'arrival');
     if (f.def.project !== 'all' && f.def.project !== route.project) throw new Refused(`"${f.def.name}" works only in ${f.def.project}, not ${route.project}.`);
     const project = await this.host.projectFor(route.project);
     if (!project) throw new Refused(`"${f.def.name}" would work in ${route.project}, which is not a project on this computer.`);
@@ -363,7 +374,7 @@ export class WorkflowRunner {
     const chain = fromRun && typeof arrival.data.depth === 'number' ? { chain: { run: fromRun, stage: typeof arrival.data.fromStage === 'string' ? arrival.data.fromStage : '', workflowName: typeof arrival.data.fromWorkflow === 'string' ? arrival.data.fromWorkflow : '', depth: arrival.data.depth } } : {};
     const input = { kind, text: arrival.text, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
     const given = optionsGiven(f.def.options ?? [], options);
-    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: defForArrival(f.def, kind), machine: this.host.machine(), lead, project, input }, this.host.now());
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: defForArrival(f.def, kind), machine, lead, project, input }, this.host.now());
     await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
     return (await this.service.runs.get(run.id)) ?? run;
   }
@@ -445,7 +456,7 @@ export class WorkflowRunner {
   factoriesOn: () => boolean = () => true;
 
   /** Names this computer may be called by in a workflow's `on`, besides its id; set where the account is known. */
-  isThisComputer: (name: string) => boolean = () => false;
+  computerNames: () => readonly string[] = () => [];
 
   // ---- what happens ----------------------------------------------------------------------------------------------
 
@@ -788,7 +799,9 @@ export class WorkflowRunner {
         if (session && this.host.working(session)) await this.host.stopTurn(session, `The run "${run.def.name}" stopped: ${act.reason}`).catch(() => undefined);
         await this.host.closeGates(run, `Stopped: ${act.reason}`).catch(() => undefined);
         if (run.quiet) return;
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason} The user can retry or skip that stage, or leave it stopped.`).catch(() => undefined);
+        const last = run.history.at(-1);
+        const diagnostic = last?.stage === run.at && last?.outcome === 'exited' ? lastSummary(run) : '';
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason}${diagnostic} The user can retry or skip that stage, or leave it stopped.`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
       }
       case 'end':
@@ -800,8 +813,8 @@ export class WorkflowRunner {
           await this.host.archiveRunSessions?.(run).catch(error => console.error('[kestrel] could not archive workflow stages', run.id, messageOf(error)));
         }
         if (run.input.kind === 'schedule' && run.lead) await this.finishWorkspaces(await this.service.runs.list(), run.lead);
-        if (run.quiet || quietFinish(run)) return;
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch(() => undefined);
+        if (run.quiet || (quietFinish(run) && run.input.kind !== 'session')) return;
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
       case 'tell':
       case 'none':
@@ -1073,5 +1086,6 @@ const wentLine = (run: Run, to: string): string => (to === 'end' ? 'The run went
 
 const lastSummary = (run: Run): string => {
   const last = run.history.at(-1);
-  return last?.summary ? ` The last stage, "${last.stage}", said: ${last.summary}` : '';
+  const summary = last?.report || last?.summary;
+  return last && summary ? ` The last stage, "${last.stage}", said: ${summary}` : '';
 };

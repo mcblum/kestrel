@@ -59,7 +59,7 @@ import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/shared/fa
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
-import { depthOf, foldIdOf, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
+import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
@@ -1062,13 +1062,13 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel; workflow?: true }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
     // Parts in worktrees of their own: the caller's changed files committed once, on its branch, and all start from that commit.
     const ownAt = resolved.findIndex((t) => t.own);
     const ownHost = ownAt >= 0 ? await this.ownHostOf(callerId) : null;
     const from = ownHost ? await this.parts.branch(ownHost.host, ownHost.project, callerId, titles[ownAt] ?? titleFrom(resolved[ownAt]!.brief)) : null;
     const ownOf = (t: { own?: true }): OwnWorktree | null => (t.own && ownHost && from ? { intoId: ownHost.host.id, from } : null);
-    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}), ...(ownOf(t) ? { ownWorktree: ownOf(t)! } : {}), ...ranByOf(t) })), named);
+    const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}), ...(ownOf(t) ? { ownWorktree: ownOf(t)! } : {}), ...ranByOf(t) })), named, assignment?.workflow ? 'workflow' : 'delegate');
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (workstream) this.rt.notice(callerId, workstreamNotice(workstream.name, created, children.map((c, i) => `${targetName(resolved[i]!)} · ${c.title}`)), 'info');
     if (assignment) await assignment.linked(children[0]!.id);
@@ -2255,8 +2255,10 @@ export class Delegation {
     const guest = rec?.guest ?? null;
     const host = guest ? state.sessions.find((s) => s.id === guest.hostId) : undefined;
     if (guest && !host) throw new Refused('The session whose worktree it worked in is gone.');
-    await this.ws.checkLimits(parentId, 1, { depth: true });
-    const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}), ...(run.agent ? { ranBy: run.agent } : {}) }]);
+    const link = startLinkOf(child.id, state.links);
+    const workflow = !!link && isWorkflowLink(link);
+    await this.ws.checkLimits(parentId, 1, { depth: !workflow });
+    const { children } = await this.delegateIn(parentId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: run.brief, agent: to.agent, title: child.title, ...(guest && host ? { hostId: host.id } : {}), ...(run.agent ? { ranBy: run.agent } : {}) }], {}, workflow ? 'workflow' : 'delegate');
     const next = children[0]!;
     this.noteStarted(parentId, next.id, 'delegate');
     // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
@@ -2665,7 +2667,7 @@ export class Delegation {
    * Start a review of a session's work by the Review role's agent, in that session's worktree,
    * reading only. Asked for by the user (the Create pull request form), so it needs no card.
    */
-  async startReview(authorId: string, opts: { comment?: boolean; askBeforeFixing?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
+  async startReview(authorId: string, opts: { workflow?: true; comment?: boolean; askBeforeFixing?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
     const state = await this.ws.state();
     const author = state.sessions.find((s) => s.id === authorId);
     if (!author) throw new Refused('No such session.');
@@ -2682,12 +2684,12 @@ export class Delegation {
     const project = state.projects.find((p) => p.id === author.startedIn);
     if (!project) throw new Refused('A review needs the session\'s project, and this session has none.');
     const folder = project.folders.find((f) => f.id === author.folderId) ?? null;
-    await this.ws.checkLimits(authorId, 1, { depth: true });
+    await this.ws.checkLimits(authorId, 1, { depth: !opts.workflow });
     const reviewer = `${preset.name} (${presetSummary(preset)})`;
     // The rounds in force when it starts (Settings → Workflow → Review rounds); kept on the record, so a change later
     // leaves it as it began. Read before the reviewer is launched: nothing may wait between its launch and the record.
     const rounds = await this.ws.reviewRounds.current();
-    const { children } = await this.delegateIn(authorId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: `Review: ${author.title}`, agent: preset.agent, title: `Review: ${author.title}`, hostId: authorId }]);
+    const { children } = await this.delegateIn(authorId, [{ projectId: project.id, folderId: folder?.id ?? null, brief: `Review: ${author.title}`, agent: preset.agent, title: `Review: ${author.title}`, hostId: authorId }], {}, opts.workflow ? 'workflow' : 'delegate');
     const child = children[0]!;
     this.noteStarted(authorId, child.id, 'delegate');
     const guest: Guest = { hostId: authorId, role: 'review', writes: false };
@@ -3199,11 +3201,11 @@ export class Delegation {
     else throw new Refused('Only a role or agent stage is a session.');
     await this.designRefusal(leadId, [role], book.roles);
     const resolved = await this.resolveTasks(lead, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief: stage.brief, role, ...(agentId ? { agentId } : {}), factory: stage.factory ?? null }], false, project.id);
-    await this.ws.checkLimits(leadId, 1, { depth: true });
+    await this.ws.checkLimits(leadId, 1, { depth: false });
     const id = randomUUID();
     started(id);
     const title = checkAgentTitles([stage.title.slice(0, 60)]);
-    const result = await this.startHere(leadId, lead, resolved, ['titles' in title ? (title.titles[0] ?? null) : null], {}, { messages: [], left: 0 }, { id, linked: async () => undefined, ...(stage.auto ? { parentPermission: 'auto' as const } : {}) });
+    const result = await this.startHere(leadId, lead, resolved, ['titles' in title ? (title.titles[0] ?? null) : null], {}, { messages: [], left: 0 }, { id, workflow: true, linked: async () => undefined, ...(stage.auto ? { parentPermission: 'auto' as const } : {}) });
     const first = result.report[0] as { id: string; started: boolean; error?: string } | undefined;
     if (!first?.started) throw new Refused(first?.error ?? 'it could not start.');
     return first.id;
@@ -3350,6 +3352,9 @@ export class Delegation {
       // A part on another computer (shared/own-worktree.ts): its parent is told it comes back by merge_part.
       if (a.as === 'parent' && a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
       const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
+      if (a.as === 'parent' && a.reportBody?.workflow) {
+        return this.rt.deliverWorkflowResult(toId, text, card);
+      }
       if (card && looks.length) card.metadata = [card.metadata, ...looks].join('\n');
       // A pass carried up that raised no card (signed off, nothing new) is nothing to act on: it wakes nobody.
       const record = a.completion === 'record' && raised.length === 0;
@@ -3437,6 +3442,27 @@ export class Delegation {
     // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
     const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
     if (idle) await this.drainInbox(parentId);
+  }
+
+  /** A workflow outcome is independent of the turn that launched it. The worker can be
+   * offline or silent when it finishes. Use the existing parent relationship and outbox
+   * without pushing a branch or settling a separate request for the worker's turn. */
+  async reportWorkflow(starter: string, parent: string, result: string): Promise<void> {
+    const state = await this.ws.state();
+    const link = state.links.find(l => l.childId === starter && l.kind === 'delegate');
+    if (link?.parentId !== parent || isWorkflowLink(link)) return;
+    const session = state.sessions.find(s => s.id === starter) ?? state.archived.sessions.find(s => s.id === starter);
+    if (!session) return;
+    const said = reportOf(result);
+    const text = `[Kestrel] Workflow result from "${session.title}" (${starter}).${REPORT_BODY_PREFIX}${said}`;
+    const body: ReportBody = {
+      title: session.title, workflow: true, start: text.length - said.length,
+      length: Math.min(result.length, REPORT_MAX), ...(result.length > REPORT_MAX ? { truncated: true } : {}),
+    };
+    const own = new Set(state.sessions.map(s => s.id));
+    const away = await this.away.recipient(starter, parent, 'parent', own);
+    if (away) return this.rt.elsewhereReports.send(starter, away, text, [], false, body);
+    await this.rt.deliverWorkflowResult(parent, text, reportCard(starter, text, body));
   }
 
   /** Gives a session the news already queued for it when it is idle (the second half of `deliver`); otherwise it hears on its next turn. */

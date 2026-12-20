@@ -15,19 +15,23 @@ import { useScopes } from './agentsData.ts';
 import { answerArrival, projectNameOf, useFactoryWhole, useOlderArrivals, usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
 import { ProjectByKey, StateWords } from './Marks.tsx';
-import { ago, arrivalTitle, arrivalShown, arrivalStatus, decisionLine, mergedArrivals, NO_ARRIVAL_FILTER, SOURCE_WORDS, sourceLine, type ArrivalFilter, type ArrivalStatus } from './floorModel.ts';
+import { ago, arrivalQuestion, arrivalTitle, arrivalShown, arrivalStatus, decisionLine, mergedArrivals, NO_ARRIVAL_FILTER, SOURCE_WORDS, sourceLine, type ArrivalFilter, type ArrivalStatus } from './floorModel.ts';
 import { Choices, useChoices } from './RouteForm.tsx';
 import { useRemembered } from './remembered.ts';
 import { useMinuteNow as useNow } from '../useNow.ts';
 import { DECLINE_ARRIVAL } from '../cardCancels.ts';
 
-/** The foreman card's question, as drawn; the arrival's own reason, when it has another, is said under it. */
-const ASK_TITLE = 'Which project should take this?';
-const STATUSES: readonly ArrivalStatus[] = ['Needs a project', 'With the foreman', 'Routed', 'Declined', 'Could not start'];
+const STATUSES: readonly ArrivalStatus[] = ['Needs a decision', 'With the foreman', 'Routed', 'Declined', 'Could not start'];
 
 function useFilter(factory: string): [ArrivalFilter, (change: Partial<ArrivalFilter>) => void] {
   const [saved, save] = useRemembered(`arrivals.${factory}.filter`, JSON.stringify(NO_ARRIVAL_FILTER));
-  const filter = useMemo((): ArrivalFilter => { try { return { ...NO_ARRIVAL_FILTER, ...(JSON.parse(saved) as Partial<ArrivalFilter>) }; } catch { return NO_ARRIVAL_FILTER; } }, [saved]);
+  const filter = useMemo((): ArrivalFilter => {
+    try {
+      const value = { ...NO_ARRIVAL_FILTER, ...(JSON.parse(saved) as Partial<ArrivalFilter>) };
+      if (value.status !== 'all' && !STATUSES.includes(value.status)) value.status = 'all';
+      return value;
+    } catch { return NO_ARRIVAL_FILTER; }
+  }, [saved]);
   return [filter, (change) => save(JSON.stringify({ ...filter, ...change }))];
 }
 
@@ -87,14 +91,14 @@ function AnswerCard({ f, a }: { f: FactorySummary; a: ArrivalSummary }) {
   const valid = choices.workflowsFor(p);
   const w = valid.some((x) => x.id === workflow) ? workflow : valid[0]?.id ?? '';
   const decline = () => void answerArrival(f.id, a.id, { decline: true });
-  return <InteractionCard label={`${f.name} foreman`} title={ASK_TITLE}
+  return <InteractionCard label={`${f.name} foreman`} title={a.by === 'foreman' ? 'The foreman asks' : 'Routing needs attention'}
     minimized={mini === 'yes'} onMinimize={(m) => setMini(m ? 'yes' : '')} cancel={DECLINE_ARRIVAL} onExit={decline}
     footer={<div className="interaction-card-actions">
       {text.trim()
         ? <button type="button" className="primary-button" onClick={() => void answerArrival(f.id, a.id, { text: text.trim() }).then((r) => { if (r) setText(''); })}>Send to the foreman</button>
         : <button type="button" className="primary-button" disabled={!p || !w} onClick={() => void answerArrival(f.id, a.id, { project: p, workflow: w })}>Route request</button>}
     </div>}>
-    <p>{a.reason && a.reason !== ASK_TITLE ? a.reason : 'This request could fit more than one project. Choose where to start the run.'}</p>
+    <p>{arrivalQuestion(a)}</p>
     <Choices choices={choices} project={p} setProject={setProject} workflow={w} setWorkflow={setWorkflow} />
     <label>Or answer the foreman<textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Tell the foreman what to do with it…" /></label>
   </InteractionCard>;

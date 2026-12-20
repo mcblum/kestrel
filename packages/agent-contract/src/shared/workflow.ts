@@ -220,6 +220,12 @@ export interface WorkflowLimits {
   minutes: number;
 }
 
+/** A standalone installation has only one computer. Account workflows may name a computer by id or display name. */
+export function workflowRunsOn(on: readonly string[], id: string, names: readonly string[]): boolean {
+  return id === 'local' || !on.length || on.some(target => target === id ||
+    names.some(name => name.trim().toLowerCase() === target.trim().toLowerCase()));
+}
+
 export interface Workflow {
   name: string;
   /** Every project, or the one whose repository key this is. */

@@ -48,6 +48,8 @@ interface Busy {
   /** `compacting`: the reused session is compacted first; its turn's end gives the arrival its turn. */
   phase: 'compacting' | 'routing';
   nudges: number;
+  /** A provider can block the call before it reaches route(). Keep this scoped to one arrival. */
+  routeFailure?: 'approval' | 'other';
   /** The runners tried for this arrival, by preset id. */
   tried: string[];
   /** The turn's text kind, kept to send again on another runner. */
@@ -108,11 +110,17 @@ export class Foreman {
       const line = instructions.split('\n').find((l) => l.trim())?.trim() ?? '';
       return { key, name: here?.name ?? key, line: line || `the project ${here?.name ?? key}` };
     }));
-    return {
-      factory: { id: f.id, name: f.name },
-      projects,
-      workflows: workflows.workflows.filter((w) => !w.builtIn && w.factory === f.id).map((w) => ({ id: w.id, name: w.def.name, line: workflowLine(w.def), project: w.def.project, ...(w.def.options ? { options: w.def.options } : {}) })),
-    };
+    const here: ForemanChoices['workflows'] = [];
+    const elsewhere: NonNullable<ForemanChoices['elsewhere']> = [];
+    for (const { id, factory, builtIn, def } of workflows.workflows) {
+      if (builtIn || factory !== f.id) continue;
+      if (this.rt.workflowRunner.canRunHere(def.on)) {
+        here.push({ id, name: def.name, line: workflowLine(def), project: def.project, ...(def.options ? { options: def.options } : {}) });
+      } else {
+        elsewhere.push({ id, name: def.name, on: def.on });
+      }
+    }
+    return { factory: { id: f.id, name: f.name }, projects, workflows: here, elsewhere };
   }
 
   /** The standing block a foreman session is given (agents/instruction.ts), or null for any other session. */
@@ -217,6 +225,12 @@ export class Foreman {
     return last && last.state !== 'running' && !this.rt.isRunning(last.id) ? last.id : null;
   }
 
+  /** Never copy raw provider output into an arrival, which may go to another computer. */
+  routeFailed(sessionId: string, detail?: string): void {
+    const entry = [...this.busy.values()].find(b => b.session === sessionId && b.phase === 'routing');
+    if (entry) entry.routeFailure = /requires approval|approval policy/i.test(detail ?? '') ? 'approval' : 'other';
+  }
+
   /** A foreman turn ended: the arrival's turn after a compaction, the next runner after one that cannot run, a reminder, or the user. */
   private async onTurn(factory: string, entry: Busy, failed: string | null): Promise<void> {
     const a = await this.ws.arrivals.get(entry.arrival);
@@ -232,6 +246,10 @@ export class Foreman {
       entry.tried = entry.tried.slice(0, -1);
       return this.give(a, entry);
     }
+    if (entry.routeFailure === 'approval') {
+      this.busy.delete(factory);
+      return this.needsUser(a.id, 'The agent’s approval policy blocked the foreman’s routing call. No workflow started. You can route this request manually.');
+    }
     if (failed && cannotRunNow(failed)) {
       // The next runner takes the same turn, as the pass-on gives a part to the role's next choice.
       if (entry.session) entry.tried = [...entry.tried];
@@ -242,6 +260,7 @@ export class Foreman {
         return this.needsUser(a.id, noForemanReason(f.name, await this.runners(f)));
       }
       entry.session = null;
+      delete entry.routeFailure;
       return this.give(a, entry);
     }
     if (entry.nudges < FOREMAN_NUDGES && entry.session) {
@@ -251,7 +270,8 @@ export class Foreman {
       return;
     }
     this.busy.delete(factory);
-    await this.needsUser(a.id, failed ? `The foreman's turn failed: ${failed.slice(0, 300)} Choose where this goes yourself.` : NEVER_CHOSE);
+    await this.needsUser(a.id, failed ? `The foreman's turn failed: ${failed.slice(0, 300)} Choose where this goes yourself.`
+      : entry.routeFailure ? 'The foreman’s routing call failed. Check the failed call in the foreman’s session or route this request manually.' : NEVER_CHOSE);
     this.kick();
   }
 
@@ -344,7 +364,9 @@ export class Foreman {
     const askFirst = by === 'foreman' && (await this.factory(a.factory)).settings.foremanAsks === 'always';
     for (const route of routes) {
       try {
-        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst);
+        // A manual answer picks a route only. Show the options before applying a default operation.
+        const manual = by === 'you' && a.decision === 'asked' && !route.options;
+        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst || manual);
         runs.push(run.id);
       } catch (error) {
         failures.push(`${route.workflowName} in ${route.project}: ${messageOf(error)}`);

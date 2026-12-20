@@ -87,7 +87,12 @@ describe('the workflow tools', () => {
     expect((await tools.workflowStart({ workflow: 'Fix it', text: 'Broken.' })).text).toContain('did not start it');
     expect(await service.runs.list()).toEqual([]);
     yes = true;
-    expect((await tools.workflowStart({ workflow: 'Fix it', text: 'Broken.' })).text).toContain('Started run w1');
+    const started = await tools.workflowStart({ workflow: 'Fix it', text: 'Broken.' });
+    expect(started.text).toContain('Started run w1');
+    expect(started.text).toContain('share your delegation depth');
+    expect((await tools.workflowList()).text).toContain('1 run in progress');
+    await runner.control('w1', { type: 'stop', reason: 'Stopped by user.' });
+    expect((await tools.workflowList()).text).toContain('0 runs in progress');
   });
 
   it('refuses a stage report from a session that is no stage', async () => {

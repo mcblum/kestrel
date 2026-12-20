@@ -1,6 +1,7 @@
 // What a head says of its session's tree and workstream, and how the copies other computers send are read and
 // merged (issue 83; shared/account-workstreams.ts).
 import { describe, expect, it } from 'vitest';
+import { depthOf, workflowLinkId } from '@kestrel/agent-contract/tree';
 import type { Workstream } from '@kestrel/agent-contract/model';
 import { asHeadLink, asHeadWorkstream, headLinkOf, headWorkstreamOf, remoteLinks, remoteWorkstreamRefusal, remoteWorkstreams, type HeadWorkstream } from '@kestrel/agent-contract/shared/account-workstreams';
 import { asHeadRecord } from '@kestrel/agent-contract/shared/machines';
@@ -16,6 +17,15 @@ describe('what a head says', () => {
     const links = [{ parentId: 'lead', childId: 'child', kind: 'delegate' as const }, { parentId: 'hidden', childId: 'lead', kind: 'fork' as const }];
     expect(headLinkOf('child', links, published)).toEqual({ parentId: 'lead', kind: 'delegate' });
     expect(headLinkOf('lead', links, published)).toBeNull();
+  });
+
+  it('keeps a workflow session at its lead’s depth across computers and counts its ordinary child', () => {
+    const stage = { id: workflowLinkId('stage'), parentId: 'lead', childId: 'child', kind: 'delegate' as const };
+    const link = asHeadLink(headLinkOf('child', [stage], published))!;
+    const links = remoteLinks([{ id: 'child', link }, { id: 'part', link: { parentId: 'child', kind: 'delegate' } }], new Set());
+    expect(depthOf('child', links)).toBe(0);
+    expect(depthOf('part', links)).toBe(1);
+    expect(asHeadLink({ ...link, foldId: 'fold' })).not.toHaveProperty('workflow');
   });
 
   it('carries its workstream with only the sessions whose heads are published', () => {

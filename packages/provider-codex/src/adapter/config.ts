@@ -48,9 +48,11 @@ export interface ThreadConfigInput {
   setup: Setup;
   /** MCP server names defined in the user's config.toml. */
   configuredServers: readonly string[];
+  /** Only the factory foreman's read-only session, with its routing tool enabled. */
+  foreman?: boolean;
 }
 
-export function threadConfig({ kestrelUrl, setup, configuredServers }: ThreadConfigInput): Record<string, Json> {
+export function threadConfig({ kestrelUrl, setup, configuredServers, foreman }: ThreadConfigInput): Record<string, Json> {
   const config: Record<string, Json> = {
     'features.plugins': false,
     'features.apps': false,
@@ -68,7 +70,12 @@ export function threadConfig({ kestrelUrl, setup, configuredServers }: ThreadCon
   for (const name of configuredServers) {
     if (name !== KESTREL_SERVER && !enabled.has(name) && PLAIN_NAME.test(name)) config[`mcp_servers.${name}.enabled`] = false;
   }
-  if (kestrelUrl) config[`mcp_servers.${KESTREL_SERVER}`] = { url: kestrelUrl, bearer_token_env_var: MCP_TOKEN_ENV, tool_timeout_sec: KESTREL_TOOL_TIMEOUT_SEC };
+  // Read-only threads cannot prompt. Let the foreman submit its decision to Kestrel,
+  // where the pending arrival, allowed routes and any required user approval are checked.
+  if (kestrelUrl) config[`mcp_servers.${KESTREL_SERVER}`] = {
+    url: kestrelUrl, bearer_token_env_var: MCP_TOKEN_ENV, tool_timeout_sec: KESTREL_TOOL_TIMEOUT_SEC,
+    ...(foreman ? { tools: { foreman_route: { approval_mode: 'approve' } } } : {}),
+  };
   // Without the user's settings, the project's AGENTS.md is not read either (their CLAUDE.md is not, for Claude).
   if (setup && !setup.loadSettings) config.project_doc_max_bytes = 0;
   return config;

@@ -18,7 +18,7 @@ import type { Answers } from '@kestrel/agent-contract/shared/workflow-fields';
 import { arrivalId, arrivalIsMine, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
 import { boundedArrival, type Arrival, type InputSwitches } from '@kestrel/agent-contract/shared/workflow-input';
 import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import type { Arrivals } from '../arrivals.ts';
 
 /** How long the computer that claimed an arrival has to take it and say so, before the next may. */
@@ -62,7 +62,11 @@ export interface IntakeFactory {
 export interface IntakeDeps {
   /** The factory with its inputs, or null when there is none (or it is The Nest). */
   factory(id: string): Promise<{ factory: IntakeFactory; inputs: readonly FactoryInput[] } | null>;
-  workflows: { workflow(id: string): Promise<{ id: string; def: Workflow }>; switches(): Promise<InputSwitches> };
+  workflows: {
+    workflow(id: string): Promise<{ id: string; def: Workflow }>;
+    switches(): Promise<InputSwitches>;
+    view(): Promise<{ workflows: readonly { factory: string; builtIn?: boolean; def: Pick<Workflow, 'on'> }[] }>;
+  };
   store?: Pick<FactoryStore, 'get' | 'put'>;
   storeLocation?(factory: string): Promise<'local' | 'waiting' | 'account'>;
   arrivals: Pick<Arrivals, 'list' | 'get' | 'change'>;
@@ -143,6 +147,14 @@ export class Intake {
     const keptOffHere = route !== null && (await this.deps.keptOff()).includes(route.project);
     if (me.account && !keptOffHere && opts.claimed !== true) await this.watch(id, factory, on, arrival);
     if (!(await this.deps.takesWork())) return { taken: 'elsewhere', why: 'This computer does not take factory work.' };
+    // Leave an unclaimed input for a computer whose foreman has a possible route.
+    // A factory without workflows can still ask the user or decline, as before.
+    if (!route && me.account && !opts.claimed) {
+      const own = (await this.deps.workflows.view()).workflows.filter(w => !w.builtIn && w.factory === factory.id);
+      if (own.length && !own.some(w => workflowRunsOn(w.def.on, me.id, me.names))) {
+        return { taken: 'elsewhere', why: `No workflow of ${factory.name} runs on this computer.` };
+      }
+    }
     const place = on.length === 0 ? 0 : on.findIndex((name) => me.names.includes(name) || name === me.id);
     if (place < 0) return { taken: 'elsewhere', why: `"${routeWorkflow!.def.name}" runs on ${on.join(', ')}.` };
     const local = opts.claimed === true || !me.account || keptOffHere;

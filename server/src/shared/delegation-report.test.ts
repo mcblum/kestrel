@@ -29,10 +29,10 @@ describe('delegation report cards', () => {
     });
   });
 
-  it('keeps a report span through the held outbox and protocol when the transport clips its body', () => {
+  it.each([false, true])('keeps a report span through the held outbox and protocol when the transport clips its body (workflow=%s)', workflow => {
     const preamble = header.padEnd(REPORT_TEXT_MAX - 40, 'x');
     const text = preamble + REPORT_BODY_PREFIX + 'y'.repeat(100);
-    const reportBody = { title, start: preamble.length + REPORT_BODY_PREFIX.length, length: 100 };
+    const reportBody = { title, start: preamble.length + REPORT_BODY_PREFIX.length, length: 100, ...(workflow ? { workflow: true } : {}) };
     const [held] = asElsewhereRecord({
       outbox: [{ id: 'report-1', fromId: sessionId, toId: 'parent', machine: { id: 'desk', name: 'Desk' }, as: 'parent', text, reportBody }],
     }).outbox;

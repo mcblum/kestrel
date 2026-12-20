@@ -1,3 +1,4 @@
+import { childLinkOf, isWorkflowLink } from '@kestrel/agent-contract/tree';
 import { noteText } from '@kestrel/agent-contract/shared/notes';
 import { resolve } from 'node:path';
 import { hostPlatform, stageScript } from '@kestrel/agent-host/host';
@@ -73,7 +74,10 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       if (!session) throw new Refused('A run is started from a session, and there is no such session.');
       const project = state.projects.find((p) => p.id === (session.landedIn ?? session.startedIn));
       if (!project) throw new Refused('A run works in a project, and this session has none. Move it into the project first.');
-      return { project: project.id, repositories: project.away ? (project.elsewhere?.repos ?? []) : await ws.repos.ofProject(project) };
+      // A turn the user starts in a child is private to that session.
+      const link = childLinkOf(sessionId, state.links);
+      const orchestrator = link && !isWorkflowLink(link) && !(rt.recordOf(sessionId)?.turnByUser ?? session.turnByUser) ? link.parentId : null;
+      return { ...(orchestrator ? { orchestrator } : {}), project: project.id, repositories: project.away ? (project.elsewhere?.repos ?? []) : await ws.repos.ofProject(project) };
     },
     startStage: (leadId, stage, started) => rt.delegation.startStage(leadId, stage, started),
     chained: (parent, stage, child) => rt.foreman.fromWorkflow(parent, stage, child),
@@ -229,7 +233,12 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     tellLead: async (run, text) => {
       // Arrivals have their own notifications. A chained run reports through its parent workflow stage.
       if (run.input.kind !== 'session' || run.input.chain) return;
-      if (run.lead && (await ws.state()).sessions.some((s) => s.id === run.lead)) await rt.delegation.deliver(run.lead, text);
+      const starter = run.input.session ?? run.lead;
+      if (!starter) return;
+      await Promise.all([
+        rt.deliverWorkflowResult(starter, text),
+        run.input.orchestrator && rt.delegation.reportWorkflow(starter, run.input.orchestrator, text),
+      ]);
     },
     takeClaims: (sessionId) => rt.verifies.take(sessionId),
     askOf: async (sessionId) => {

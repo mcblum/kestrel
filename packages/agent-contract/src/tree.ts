@@ -17,6 +17,11 @@ export const isChildLink = <L extends Pick<Link, 'kind'>>(link: L): link is L & 
 /** The kinds of link made when one session starts another to do work: the task moved to it, or part of it was given to it. */
 export type StartKind = 'handoff' | 'delegate';
 
+/** A workflow owns its stage sessions. Keep the delegate link for the tree and live count,
+ * but mark its stored id so the stage shares the lead's delegation depth across restarts. */
+export const workflowLinkId = (id: string): string => `workflow|${id}`;
+export const isWorkflowLink = (link: { id?: string }): boolean => link.id?.startsWith('workflow|') === true;
+
 /** A fold's stable identity travels in local links and the remote parent's generated links. */
 export function foldIdOf(link: { id?: string }): string | undefined {
   return /^(?:elsewhere\|)?fold\|([a-zA-Z0-9-]+)$/.exec(link.id ?? '')?.[1];
@@ -115,7 +120,7 @@ export function rootOf(id: string, links: readonly Link[]): string {
   }
 }
 
-/** Number of links between a session and the top of its tree. */
+/** Delegation depth for limits. Workflow sessions inherit their lead’s depth. */
 export function depthOf(id: string, links: readonly Link[]): number {
   const seen = new Set<string>();
   let depth = 0;
@@ -124,7 +129,7 @@ export function depthOf(id: string, links: readonly Link[]): number {
     seen.add(current);
     const up = childLinkOf(current, links);
     if (!up || seen.has(up.parentId)) return depth;
-    depth++;
+    if (!isWorkflowLink(up)) depth++;
     current = up.parentId;
   }
 }

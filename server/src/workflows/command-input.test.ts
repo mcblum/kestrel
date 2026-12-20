@@ -53,6 +53,19 @@ async function setup(command: string, runCommand: WorkflowHost['runCommand'], ga
 }
 
 describe('command stage input files', () => {
+  it('checks the selected workflow’s computer before starting any arrival stage', async () => {
+    const { runner, service, saved, fake } = await setup('check', async () => ({ code: 0, output: '' }), true);
+    const workflow = await service.workflow(saved.id);
+    await service.save(saved.id, { ...workflow.def, on: ['Worker'] });
+    const start = () => runner.startArrival({ factory: workflow.factory, kind: 'you', text, key: 'request', data: {}, from: 'factory', id: 'request' },
+      { workflow: saved.id, project: 'example.com/app' }, null);
+    await expect(start()).rejects.toThrow(/runs on Worker.*Choose a workflow that runs here/);
+    expect(await service.runs.list()).toEqual([]);
+    expect(fake.leads).toHaveLength(0);
+    runner.computerNames = () => ['Worker'];
+    await expect(start()).resolves.toMatchObject({ state: 'running', machine: 'm1' });
+  });
+
   it.each(['hook', 'ticket', 'typed'] as const)('reads a %s start in a real command', async (kind) => {
     let file = '';
     const source = { name: 'Incoming work', at: 519 };
@@ -160,20 +173,16 @@ describe('command stage input files', () => {
     expect(fake.turns).toEqual([]);
   });
 
-  it.each([0, 7])('a quiet workflow exit %s only suppresses success', async (code) => {
+  it.each([0, 7])('a quiet workflow exit %s still reports to its calling session', async (code) => {
     const { runner, background, service, fake } = await setup('check', async () => ({ code, output: '' }), false, 'quiet');
     await runner.start('Process input', 'lead', 'Start');
     await background.quiesce();
     const run = (await service.runs.get('run-1'))!;
     expect(run.def.quiet).toBe(true);
     expect(run.state).toBe(code === 0 ? 'ended' : 'stopped');
-    if (code === 0) {
-      expect(runNotice(run)).toBeNull();
-      expect(fake.told).toEqual([]);
-    } else {
-      expect(runNotice(run)?.kind).toBe('failed');
-      expect(fake.told).toHaveLength(1);
-    }
+    if (code === 0) expect(runNotice(run)).toBeNull();
+    else expect(runNotice(run)?.kind).toBe('failed');
+    expect(fake.told).toHaveLength(1);
   });
 
   it.each(['failed', 'stopped'] as const)('removes files when a command is %s', async (outcome) => {
