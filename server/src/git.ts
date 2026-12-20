@@ -251,14 +251,35 @@ export interface ChangesRead {
  * changes were all new files showed none. Returns what was skipped, in git's words, or null.
  */
 async function markNewFiles(worktreePath: string, env: Record<string, string>): Promise<string | null> {
+  let said: string[] = [];
   try {
     await run('git', ['add', '-A', '-N', '--ignore-errors', '.'], { cwd: worktreePath, env: { ...gitEnv(), ...env }, maxBuffer: 64 * 1024 * 1024 });
-    return null;
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr ?? '';
-    const said = stderr.split('\n').filter((line) => /^(error|fatal): /.test(line)).map((line) => line.replace(/^(error|fatal): /, '').trim());
-    return `Not every new file could be listed: ${said.join('; ') || (error as Error).message}`;
+    said = stderr.split('\n').filter((line) => /^(error|fatal): /.test(line)).map((line) => line.replace(/^(error|fatal): /, '').trim());
+    if (said.length === 0) said = [(error as Error).message];
   }
+  const dropped = await dropUncommittedRepositories(worktreePath, env);
+  const all = [...said, ...dropped.map((path) => `'${path}' does not have a commit checked out`)];
+  return all.length ? `Not every new file could be listed: ${all.join('; ')}` : null;
+}
+
+/**
+ * Takes out of the scratch index every folder entered as a repository of its own (a gitlink) that has
+ * no commit. Older git refused such a folder at `add -N`; newer git (Apple Git 2.54, for one) takes it,
+ * and then `git diff` fails on it ("cannot hash"), so the whole list was lost. Returns the paths taken out.
+ */
+async function dropUncommittedRepositories(worktreePath: string, env: Record<string, string>): Promise<string[]> {
+  const staged = await git(worktreePath, ['ls-files', '-s', '-z'], { env });
+  const gitlinks = staged.split('\0').filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1));
+  const dropped: string[] = [];
+  for (const path of gitlinks) {
+    const head = await git(join(worktreePath, path), ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true });
+    if (head.trim()) continue;
+    await git(worktreePath, ['update-index', '--force-remove', '--', path], { env });
+    dropped.push(path);
+  }
+  return dropped;
 }
 
 /**

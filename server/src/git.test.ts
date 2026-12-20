@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -172,6 +172,15 @@ describe('readChanges and a path git cannot add', () => {
     expect(read.files.map((f) => f.path)).toEqual(['new.txt']);
     expect(read.unlisted).toMatch(/^Not every new file could be listed: .*nested/);
     expect((await changedFiles(repo, base)).map((f) => f.path)).toEqual(['new.txt']);
+  });
+
+  it('lists a new folder that is a repository of its own with a commit', async () => {
+    const repo = makeRepo();
+    const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim();
+    const nested = makeRepo();
+    renameSync(nested, join(repo, 'nested'));
+
+    expect(await readChanges(repo, base)).toMatchObject({ files: [{ path: 'nested', status: 'A' }], unlisted: null });
   });
 
   it('says nothing is unlisted when every new file can be added', async () => {
