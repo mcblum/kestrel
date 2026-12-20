@@ -251,6 +251,8 @@ export interface AutoFacts extends WorktreeFacts {
   guestWriting: boolean;
   /** A review of its work is open. */
   reviewOpen: boolean;
+  /** A workflow run works in it: one led by it or by a guest of it that has not ended or stopped, or a step of one under way. */
+  workflowRunning: boolean;
   /**
    * A part in a worktree of its own (shared/own-worktree.ts): its commits not yet in the branch it merges back into; NaN
    * when git could not say. Absent on every other session. Unmerged work is kept even when its branch was pushed.
@@ -276,6 +278,7 @@ const commitsText = (n: number): string => (n === 1 ? '1 commit on its branch wa
 function keptWhy(f: AutoFacts): string | null {
   if (f.guestWriting) return 'Kept: a session is working in it.';
   if (f.reviewOpen) return 'Kept: a review of its work is under way.';
+  if (f.workflowRunning) return 'Kept: a workflow run is using it.';
   if (!Number.isFinite(f.uncommitted)) return 'Kept: Kestrel could not tell whether everything in it is committed.';
   if (f.uncommitted > 0) return `Kept: ${filesText(f.uncommitted)} not committed.`;
   if (f.unpushed > 0) return `Kept: ${commitsText(f.unpushed)} never pushed.`;

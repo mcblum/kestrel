@@ -53,6 +53,34 @@ describe('the workflow runner', () => {
     await settle();
   };
 
+  it('holds the lead\'s worktree through each step: from before the run is stored, and through telling the lead its result', async () => {
+    const held: string[] = [];
+    const storedAtFirstHold: boolean[] = [];
+    Object.assign(host, {
+      holdWorktree: async (lead: string) => {
+        if (!storedAtFirstHold.length) storedAtFirstHold.push(Boolean(await service.runs.get('w1')));
+        held.push(lead);
+        return () => void held.splice(held.indexOf(lead), 1);
+      },
+    });
+    const told: string[][] = [];
+    const tellLead = host.tellLead.bind(host);
+    host.tellLead = async (run, text) => {
+      told.push([...held]);
+      return tellLead(run, text);
+    };
+    await save({ stages: 4, minutes: 120 });
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await reportAndEnd('s1', 'done', 'tests');
+    await reportAndEnd('s2', 'done', 'build');
+    await reportAndEnd('s1', 'done', 'tests');
+    expect((await current()).state).toBe('stopped');
+    expect(storedAtFirstHold).toEqual([false]);
+    expect(told.at(-1)).toEqual(['lead']);
+    expect(held).toEqual([]);
+  });
+
   it('runs a workflow with a loop, a command, a gate and a verify stage to its end', async () => {
     await save();
     await runner.start('fix it', 'lead', 'The button does nothing.');

@@ -1,6 +1,7 @@
 import { childLinkOf, isWorkflowLink } from '@kestrel/agent-contract/tree';
 import { noteText } from '@kestrel/agent-contract/shared/notes';
 import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { hostPlatform, stageScript } from '@kestrel/agent-host/host';
 import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
 import { resolveSecrets } from '@kestrel/agent-contract/shared/command-secrets';
@@ -126,19 +127,27 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
           const session = (await ws.state()).sessions.find((s) => s.id === lead.id);
           throw new Refused(session?.state === 'attention' && session.note ? session.note : 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.');
         }
-        return lead.id;
+        return { lead: lead.id };
       }
       if (run.lead && !lead) throw new Refused('The run’s lead is gone. Start the run again in a project with a folder.');
       if (!run.project) throw new Refused('Choose a project with a folder before starting this workflow.');
+      // Held from before its worktree exists, so the clean-up never sees the new checkout unclaimed; the runner lets go
+      // once the run is stored with this lead.
+      const id = randomUUID();
+      const release = await rt.holdForWorkflow(id);
       const session = await rt.start({
+        id,
         agent: rt.availableAgents()[0] ?? 'claude',
         projectId: run.project,
         prompt: `Prepare the workspace for the workflow “${run.def.name}”.`,
         title: run.def.name.slice(0, 60),
         permission: 'auto',
         prepareOnly: run.input.kind === 'schedule' ? 'scheduled' : true,
+      }).catch((error: unknown) => {
+        release();
+        throw error;
       });
-      return session.id;
+      return { lead: session.id, release };
     },
     projectFor: async (repository) => {
       const state = await ws.state();
@@ -155,6 +164,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     stopTurn: (sessionId) => rt.stop(sessionId),
     working: (sessionId) => rt.isRunning(sessionId),
     folderOf: (leadId) => workingFolder(leadId),
+    holdWorktree: (leadId) => rt.holdForWorkflow(leadId),
     commandScratch: commandScratch(dataDir),
     commandContext: async (run) => {
       const project = (await ws.state()).projects.find((p) => p.id === run.project)?.name ?? '';

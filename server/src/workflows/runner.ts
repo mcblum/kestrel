@@ -109,8 +109,17 @@ export interface WorkflowHost {
   stopTurn(sessionId: string, reason: string): Promise<void>;
   /** Whether the session's turn is under way now. */
   working(sessionId: string): boolean;
-  /** Prepare the run's lead before publishing a stage that needs its workspace. */
-  prepareLead?(run: Run): Promise<string>;
+  /**
+   * Holds the worktree the lead works in through one step (start, command launch, result delivery), so the clean-up
+   * cannot take it in between; resolves once a removal of it under way has finished. The release is called once.
+   */
+  holdWorktree?(leadId: string): Promise<() => void>;
+  /**
+   * Prepare the run's lead before publishing a stage that needs its workspace. A lead made for the run comes with the
+   * hold on its worktree (`holdWorktree`), taken before the worktree exists; the step releases it once the run is stored
+   * with that lead, from when the stored run keeps the worktree.
+   */
+  prepareLead?(run: Run): Promise<{ lead: string; release?: () => void }>;
   /** Only the sessions created for this run. */
   archiveRunSessions?(run: Run): Promise<void>;
   /** Release an idle, automatically prepared checkout once its last run ends. */
@@ -699,6 +708,18 @@ export class WorkflowRunner {
 
   /** One event for one run: stepped and stored in one transaction, and its act carried out. */
   private async step(id: string, event: RunEvent, fresh?: Run): Promise<{ run: Run; act: RunAct }> {
+    const current = (await this.service.runs.get(id)) ?? fresh;
+    const releases: Array<() => void> = [];
+    if (current?.lead && runIsMine(current, this.host.machine()) && this.host.holdWorktree) releases.push(await this.host.holdWorktree(current.lead));
+    try {
+      return await this.stepHeld(id, event, releases, fresh);
+    } finally {
+      for (const release of releases) release();
+    }
+  }
+
+  /** `releases` gathers the holds taken during the step (a prepared lead's), let go when the step is over. */
+  private async stepHeld(id: string, event: RunEvent, releases: Array<() => void>, fresh?: Run): Promise<{ run: Run; act: RunAct }> {
     const me = this.host.machine();
     const now = this.host.now();
     let prepared: string | undefined;
@@ -712,7 +733,9 @@ export class WorkflowRunner {
         // A first session stage already brings its lead up through the session runtime.
         if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && before.input.kind === 'session')) {
           try {
-            prepared = await this.host.prepareLead(before);
+            const lead = await this.host.prepareLead(before);
+            if (lead.release) releases.push(lead.release);
+            prepared = lead.lead;
             previousLead = before.lead;
           } catch (error) {
             preparationError = messageOf(error);

@@ -86,7 +86,7 @@ describe('ownReportLine', () => {
 });
 
 describe('clean-up keeps a part’s unmerged work', () => {
-  const stale: AutoFacts = { sessionId: 'p', state: 'done', merged: false, complete: true, archived: false, lastActivityAt: 0, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false };
+  const stale: AutoFacts = { sessionId: 'p', state: 'done', merged: false, complete: true, archived: false, lastActivityAt: 0, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false };
   it('keeps commits never merged back, even when pushed, and what git could not say', () => {
     expect(autoRemovalOf([{ ...stale, unmerged: 2 }], 7, 1e12).kept).toEqual([{ sessionId: 'p', reason: expect.any(String), why: 'Kept: 2 commits on its branch were never merged back.' }]);
     expect(autoRemovalOf([{ ...stale, unmerged: Number.NaN }], 7, 1e12).kept[0]!.why).toMatch(/could not tell whether its work was merged back/);

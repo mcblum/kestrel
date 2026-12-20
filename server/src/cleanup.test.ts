@@ -16,6 +16,9 @@ import { DEFAULT_AUTOPILOT_PREFS, newRecord } from '@kestrel/agent-contract/shar
 import { cleanupPlan, GLOBAL_POLICY, mergedNotice, NO_CLEANUP, policyFor, policyProblem, sanitizePolicies, type CleanupPolicy } from './shared/cleanup-policy.ts';
 import { FakeAgents } from './test-agent.ts';
 import { AUTO_REMOVED_NOTICE } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
+import { newRun, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
@@ -26,6 +29,13 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd,
 const tempDir = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `kestrel-${name}-`)));
 const ALL: CleanupPolicy = { archive: true, removeWorktree: true, deleteBranch: true };
 const CLEAN = { working: false, hasWorktree: true, uncommitted: 0, unpushed: 0 };
+
+/** A command-only run of another computer led by `lead`: this computer's runner leaves it alone, the clean-up sees it. */
+function otherComputersRun(lead: string): Run {
+  const parsed = parseWorkflow({ name: 'Check', start: 'check', stages: { check: { does: { command: 'true' }, prompt: 'Check it.', to: [{ stage: 'end', when: 'Done', on: 'pass' }] } } }, { roles: BUILT_IN_ROLES, agents: [], lenient: true });
+  if (!parsed.ok) throw new Error(parsed.problem);
+  return newRun({ id: 'run-1', workflow: { id: 'w1', version: 1, name: 'Check' }, def: parsed.workflow, machine: 'elsewhere', lead, project: null, input: { kind: 'session', text: '', session: lead } }, 0);
+}
 
 describe('the rule', () => {
   it('does what the policy asks when nothing would be lost', () => {
@@ -237,6 +247,60 @@ describe('worktrees removed by themselves, and brought back by a reply (worker-n
     expect(back.worktreeDiscarded).toBe(false);
     expect(back.worktreeRemoved).toBeUndefined();
     expect(notices().at(-1) ?? '').toMatch(/checked this session's worktree out again from its branch on this computer/);
+  });
+
+  it('keeps the worktree of a session leading a workflow run that is under way, and lets it go once the run ends', async () => {
+    const { workspace, session, worktree, commit, clean } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    const run = otherComputersRun(session.id);
+    await workspace.runs.put(run);
+    const outcome = await clean();
+    expect(outcome.removed).toEqual([]);
+    expect(outcome.kept.map((k) => k.why)).toEqual(['Kept: a workflow run is using it.']);
+    expect(existsSync(worktree)).toBe(true);
+    await workspace.runs.put({ ...run, state: 'ended' });
+    expect((await clean()).removed).toEqual([session.id]);
+  });
+
+  it('keeps a host\'s worktree while a workflow led by its guest is under way', async () => {
+    const { workspace, session, worktree, commit, clean, row } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    const guest = await workspace.addSession({ title: 'Build part', agent: 'claude', startedIn: (await row()).startedIn, state: 'done', hostId: session.id });
+    await workspace.runs.put(otherComputersRun(guest.id));
+    expect((await clean()).kept.map((k) => k.why)).toEqual(['Kept: a workflow run is using it.']);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('keeps the worktree while a workflow step holds it (a start before its run is stored, a result being delivered), and lets it go after', async () => {
+    const { runtime, workspace, session, worktree, commit, clean } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    const release = await runtime.holdForWorkflow(session.id);
+    expect((await clean()).kept.map((k) => k.why)).toEqual(['Kept: a workflow run is using it.']);
+    expect(existsSync(worktree)).toBe(true);
+    release();
+    release();
+    expect((await clean()).removed).toEqual([session.id]);
+  });
+
+  it('a workflow step that arrives during a removal waits for it, and is not let in halfway', async () => {
+    const { runtime, workspace, session, worktree, commit, clean } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    const inside = runtime as unknown as { stillSafeToRemove: (id: string) => Promise<string | null> };
+    const look = inside.stillSafeToRemove.bind(runtime);
+    let held: Promise<() => void> | null = null;
+    let settledDuringRemoval = false;
+    inside.stillSafeToRemove = async (id) => {
+      held = runtime.holdForWorkflow(session.id);
+      void held.then(() => { settledDuringRemoval = existsSync(worktree); });
+      return look(id);
+    };
+    expect((await clean()).removed).toEqual([session.id]);
+    (await held!)();
+    expect(settledDuringRemoval).toBe(false);
   });
 
   it('never removes work that lives nowhere else', async () => {

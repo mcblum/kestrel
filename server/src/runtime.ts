@@ -284,6 +284,8 @@ import { orchestratorsOf, presetForRole as rolePreset } from '@kestrel/agent-con
 import { agentLearnTool } from './agent-book/learn.ts';
 import { REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
 
+/** Why a safe removal keeps a worktree a workflow run works in (`holdForWorkflow`, `leadsOfUnfinishedRuns`). */
+const WORKFLOW_USING_IT = 'a workflow run is using it.';
 /** A turn into a worktree a safe removal holds (`removeSafely`). */
 const WORKTREE_BEING_REMOVED = 'Kestrel is removing this worktree to free disk. Send it again in a moment: a reply checks it out again.';
 
@@ -1453,6 +1455,10 @@ export class SessionRuntime implements McpSessions {
   /** Per worktree (its owning session's id): turns admitted into it and not yet working, and the safe removal holding it. */
   private readonly admittedInto = new Map<string, number>();
   private readonly beingRemoved = new Set<string>();
+  /** Per worktree being removed safely: settles when that removal is done or refused (`holdForWorkflow` waits on it). */
+  private readonly removals = new Map<string, Promise<void>>();
+  /** Per worktree (its owning session's id): workflow steps under way in it (`holdForWorkflow`). */
+  private readonly workflowHolds = new Map<string, number>();
 
   /** The session whose worktree a session works in: its host's for a guest, else its own. */
   private worktreeOwnerOf(sessionId: string): string {
@@ -1531,7 +1537,10 @@ export class SessionRuntime implements McpSessions {
   private async removeSafely(sessionId: string, remove: () => Promise<void>): Promise<void> {
     if (this.beingRemoved.has(sessionId)) throw new Refused('Kestrel is already removing this worktree.');
     if (this.admittedInto.has(sessionId)) throw new Refused('Kept the worktree: a turn in it is starting.');
+    if (this.workflowHolds.has(sessionId)) throw new Refused(`Kept the worktree: ${WORKFLOW_USING_IT}`);
     this.beingRemoved.add(sessionId);
+    let settle = (): void => undefined;
+    this.removals.set(sessionId, new Promise<void>((resolve) => { settle = resolve; }));
     try {
       const keep = await this.stillSafeToRemove(sessionId);
       if (keep) throw new Refused(`Kept the worktree: ${keep}`);
@@ -1541,7 +1550,29 @@ export class SessionRuntime implements McpSessions {
     } finally {
       this.artifactCopies.delete(sessionId);
       this.beingRemoved.delete(sessionId);
+      this.removals.delete(sessionId);
+      settle();
     }
+  }
+
+  /**
+   * Holds the worktree a workflow's lead works in (its host's for a guest) through one step of a run: its start, a
+   * command's launch, the delivery of its result. A safe removal under way is waited out first (an active run keeps
+   * the worktree, so it is refused; a run not yet stored then finds the folder as the removal left it), and while the
+   * hold lasts a safe removal is refused. Between steps the stored run keeps it (`leadsOfUnfinishedRuns`).
+   */
+  async holdForWorkflow(leadId: string): Promise<() => void> {
+    const owner = (await this.worktreeOwners([leadId])).values().next().value ?? leadId;
+    for (let removal = this.removals.get(owner); removal; removal = this.removals.get(owner)) await removal;
+    this.workflowHolds.set(owner, (this.workflowHolds.get(owner) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const left = (this.workflowHolds.get(owner) ?? 1) - 1;
+      if (left > 0) this.workflowHolds.set(owner, left);
+      else this.workflowHolds.delete(owner);
+    };
   }
 
   /**
@@ -2064,6 +2095,7 @@ export class SessionRuntime implements McpSessions {
     const archived = new Set(state.archived.sessions.map((s) => s.id));
     const all = [...state.sessions, ...state.archived.sessions];
     const busy = (s: { state: string }) => s.state === 'running' || s.state === 'attention';
+    const leading = await this.leadsOfUnfinishedRuns();
     const out: AutoFacts[] = [];
     for (const s of all) {
       if (s.hostId || s.runsOn || !s.worktreePath || !s.branch || s.worktreeDiscarded || !existsSync(s.worktreePath) || busy(s)) continue;
@@ -2078,6 +2110,7 @@ export class SessionRuntime implements McpSessions {
         unpushed: where ? await unpushedCommits(where.checkout, where.branch) : Number.NaN,
         guestWriting: all.some((g) => g.hostId === s.id && busy(g)),
         reviewOpen: Boolean(review && review.status !== 'done'),
+        workflowRunning: leading.has(s.id) || this.workflowHolds.has(s.id),
         ...(s.ownWorktree ? { unmerged: where ? await unmergedCommits(where.checkout, where.branch, all.find((x) => x.id === s.ownWorktree!.intoId)?.branch ?? null) : Number.NaN } : {}),
       });
     }
@@ -2097,6 +2130,7 @@ export class SessionRuntime implements McpSessions {
     if (all.some((g) => g.hostId === sessionId && busy(g))) return 'a session is at work in it.';
     const review = this.delegation.reviewOf(sessionId);
     if (review && review.status !== 'done') return 'a review of it is open.';
+    if (this.workflowHolds.has(sessionId) || (await this.leadsOfUnfinishedRuns()).has(sessionId)) return WORKFLOW_USING_IT;
     const where = await this.checkoutOf(sessionId).catch(() => null);
     if (!where) return 'Kestrel cannot find its checkout.';
     // A file kept as an artifact is a copy here (kestrel-artifacts.md, section 9): it does not keep the worktree, and the
@@ -2110,6 +2144,23 @@ export class SessionRuntime implements McpSessions {
     const own = all.find((s) => s.id === sessionId)?.ownWorktree;
     if (own && !((await unmergedCommits(where.checkout, where.branch, all.find((s) => s.id === own.intoId)?.branch ?? null)) === 0)) return 'it has commits that were never merged back.';
     return null;
+  }
+
+  /**
+   * The worktrees (by owning session) of every workflow run that has not ended or stopped: its commands work in its
+   * lead's worktree, which for a guest lead is its host's.
+   */
+  private async leadsOfUnfinishedRuns(): Promise<Set<string>> {
+    const runs = await this.workflows.runs.list();
+    return this.worktreeOwners(runs.filter((r) => r.lead && r.state !== 'ended' && r.state !== 'stopped').map((r) => r.lead!));
+  }
+
+  /** The sessions owning the worktrees these sessions work in: a guest's host, else the session itself. */
+  private async worktreeOwners(ids: readonly string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const state = await this.workspace.state();
+    const hostOf = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s.hostId ?? null]));
+    return new Set(ids.map((id) => hostOf.get(id) ?? this.worktreeOwnerOf(id)));
   }
 
   /** At startup: every project's repository forgets worktrees whose folders are gone. */

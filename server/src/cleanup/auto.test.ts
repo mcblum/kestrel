@@ -9,7 +9,7 @@ import { cleanupWords, DiskWatch } from './disk-watch.ts';
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
 const GB = 1024 ** 3;
-const fact = (sessionId: string, over: Partial<AutoFacts> = {}): AutoFacts => ({ sessionId, state: 'done', merged: false, archived: true, lastActivityAt: NOW - 2 * DAY, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, ...over });
+const fact = (sessionId: string, over: Partial<AutoFacts> = {}): AutoFacts => ({ sessionId, state: 'done', merged: false, archived: true, lastActivityAt: NOW - 2 * DAY, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, ...over });
 
 function world(opts: { auto?: Partial<AutoRemoval>; kind?: 'app' | 'node'; facts?: AutoFacts[]; free?: number[] } = {}) {
   const removed: string[] = [];

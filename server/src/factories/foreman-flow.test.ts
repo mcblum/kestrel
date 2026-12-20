@@ -1,4 +1,6 @@
 import { createKestrelServer } from '../http.ts';
+import { execFileSync } from 'node:child_process';
+import type { Run as WorkflowRun } from '@kestrel/agent-contract/shared/workflow-run';
 import { publishStoreLaunch, storeBin } from './store-launch.ts';
 import { newLaunchToken } from '../security.ts';
 // A factory's foreman end to end, through the real runtime and the scripted test agents (factories/foreman.ts): what
@@ -537,6 +539,33 @@ ${mode === 'login' ? `. "${profile}"
     expect(existsSync(lead.worktreePath!)).toBe(false);
     expect(await w.workspace.storedDetail(lead.id)).toBeNull();
     expect(await w.runs()).toHaveLength(2);
+  });
+
+  it('urgent clean-up between preparing a run\'s own lead and storing it leaves the new checkout alone', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Check the workspace'),
+      stages: { build: { does: { command: 'test -d src || git rev-parse --show-toplevel' }, to: [{ stage: 'end', when: 'There', on: 'pass' }, { stage: 'end', when: 'Gone', on: 'fail', as: 'failed' }] } },
+    }, w.factory);
+    // Everything the new branch starts from is on origin: nothing but this protection keeps its checkout.
+    execFileSync('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: w.desktop.folders[0]!.path, stdio: 'pipe' });
+    const host = (w.runtime.workflowRunner as unknown as { host: { prepareLead: (run: WorkflowRun) => Promise<{ lead: string; release?: () => void }> } }).host;
+    const prepare = host.prepareLead;
+    const between: { lead: string; worktree: string | null; removed: string[] }[] = [];
+    host.prepareLead = async (run) => {
+      const prepared = await prepare(run);
+      const worktree = (await w.workspace.state()).sessions.find((s) => s.id === prepared.lead)?.worktreePath ?? null;
+      // Published and idle, not yet the run's lead: what the disk-low pass looks at.
+      const outcome = await w.runtime.autoCleanup.now({ ignoreIdle: true, force: true, untilFree: false });
+      between.push({ lead: prepared.lead, worktree, removed: outcome.removed });
+      return prepared;
+    };
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'you', text: 'Probe', key: 'probe', from: 'you', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs()).find((r) => r.id === run.id)?.state === 'ended', 'the command ran');
+    expect(between).toEqual([{ lead: run.lead, worktree: expect.any(String), removed: [] }]);
+    expect(existsSync(between[0]!.worktree!)).toBe(true);
+    expect((await w.runs()).find((r) => r.id === run.id)?.history.at(-1)).toMatchObject({ stage: 'build', outcome: 'passed', to: 'end' });
   });
 
   it('archives a successful command-only workflow’s own prepared session when requested', async () => {

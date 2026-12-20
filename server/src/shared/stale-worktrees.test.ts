@@ -103,7 +103,7 @@ describe('removing several at once', () => {
 });
 
 describe('removing by itself (worker-nodes.md 17.2)', () => {
-  const auto = (over: Partial<AutoFacts> = {}): AutoFacts => ({ ...facts(), sessionId: 's', uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, ...over });
+  const auto = (over: Partial<AutoFacts> = {}): AutoFacts => ({ ...facts(), sessionId: 's', uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, ...over });
 
   test('removes what is stale and safe, oldest activity first', () => {
     const plan = autoRemovalOf([auto({ sessionId: 'new', archived: true, lastActivityAt: now - DAY }), auto({ sessionId: 'old', lastActivityAt: now - 30 * DAY }), auto({ sessionId: 'fresh' })], 7, now);
@@ -118,6 +118,7 @@ describe('removing by itself (worker-nodes.md 17.2)', () => {
       auto({ sessionId: 'unknown', archived: true, uncommitted: Number.NaN }),
       auto({ sessionId: 'guest', archived: true, guestWriting: true }),
       auto({ sessionId: 'review', archived: true, reviewOpen: true }),
+      auto({ sessionId: 'run', merged: true, workflowRunning: true }),
       auto({ sessionId: 'busy', archived: true, state: 'running' }),
     ], 7, now);
     expect(plan.remove).toEqual([]);
@@ -128,6 +129,7 @@ describe('removing by itself (worker-nodes.md 17.2)', () => {
       ['unknown', 'Kept: Kestrel could not tell whether everything in it is committed.'],
       ['guest', 'Kept: a session is working in it.'],
       ['review', 'Kept: a review of its work is under way.'],
+      ['run', 'Kept: a workflow run is using it.'],
     ]);
   });
 
