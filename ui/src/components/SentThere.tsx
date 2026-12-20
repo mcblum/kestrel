@@ -5,7 +5,7 @@
 import { memo } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { connectingTo } from '@kestrel/agent-contract/shared/start-computer';
-import { appStore, setSentThere, type SentThere } from '../store.ts';
+import { appStore, setSentThere, useApp, type SentThere } from '../store.ts';
 import { WorkingFoot } from './TurnFoot.tsx';
 import { UserText } from './UserText.tsx';
 
@@ -39,3 +39,18 @@ export const SentThereMessage = memo(function SentThereMessage({ sent }: { sent:
     </div>
   );
 });
+
+/** Replies waiting for the live conversation, on this computer or another. */
+export function PendingReplies({ sessionId, machine }: { sessionId: string; machine?: string | null }) {
+  const pending = useApp(s => s.pendingReplies.get(sessionId));
+  if (!pending?.length) return null;
+  return <div className="sent-there" aria-live="polite">
+    {pending.map(reply => <div key={reply.key} className="chat-message mine">
+      {reply.text && <UserText text={reply.text} />}
+      <div className="turn-foot sent-foot">
+        {reply.files > 0 && <span>{reply.files} {reply.files === 1 ? 'attachment' : 'attachments'}</span>}
+        <span>{machine ? connectingTo(machine) : 'Sending…'}</span>
+      </div>
+    </div>)}
+  </div>;
+}

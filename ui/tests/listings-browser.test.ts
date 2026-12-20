@@ -131,6 +131,30 @@ async function checkHovered(tab: any, rowSelector: string) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`Factories keeps 11 failures until acknowledged individually or together (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: 1440, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=failures&theme=${theme}`);
+      const badge = tab.locator('.side-link.active .pr-count');
+      const rows = tab.locator('.failed-run');
+      await rows.first().locator('a').hover();
+      assert.equal(await badge.innerText(), '11');
+      assert.equal(await rows.count(), 10);
+      await tab.getByRole('button', { name: 'Show more' }).click();
+      assert.equal(await rows.count(), 11);
+      await rows.last().getByRole('button').click();
+      await tab.getByRole('button', { name: 'Acknowledge all (10)' }).waitFor();
+      assert.equal(await badge.innerText(), '10');
+      await tab.getByRole('button', { name: 'Acknowledge all (10)' }).click();
+      await badge.waitFor({ state: 'detached' });
+      assert.equal(await rows.locator('button').count(), 0);
+      assert.equal(await rows.count(), 11);
+    } finally {
+      await tab.close();
+    }
+  });
+
   for (const width of [WIDE, NARROW]) {
     const size = width === WIDE ? 'wide' : 'narrow';
 

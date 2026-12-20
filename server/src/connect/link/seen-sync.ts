@@ -9,10 +9,13 @@
 //   as the heads' reader does, and before each read of the heads, so a session arrives already seen.
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only
 //   as the writer the service names. Opening it at all proves the key.
-// - Marks of a project kept off Kestrel Connect are never sent; nor are marks of sessions that are nowhere now.
+// - Marks of a project kept off Kestrel Connect are never sent; a run may still be shared after its lead is gone.
 import type { SessionView } from '@kestrel/agent-contract/model';
 import type { SeenStore } from '../../seen.ts';
-import { asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { runsToShare } from '../../shared/account-runs.ts';
+import { runMarkKeys } from '../../shared/run-failures.ts';
+import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { isRunMark, asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import type { Workspace } from '../../workspace.ts';
@@ -30,6 +33,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** What of the workspace this reads, so a test can stand in for it. */
 export interface SeenSource {
   store: Pick<SeenStore, 'ownMarks' | 'prune' | 'takeAccount' | 'forgetAccount' | 'onOwnChange'>;
+  runs?(): Promise<readonly Run[]>;
   /** This computer's sessions (not archived), the ids of its archived ones, and the ids of the sessions the account's other computers run. */
   sessions(): Promise<{ local: readonly SessionView[]; archived: readonly string[]; remote: readonly string[] }>;
 }
@@ -37,6 +41,7 @@ export interface SeenSource {
 export function seenSource(workspace: Workspace): SeenSource {
   return {
     store: workspace.seen,
+    runs: () => workspace.runs.list(),
     async sessions() {
       const [state, heads] = await Promise.all([workspace.state(), workspace.account.heads()]);
       return { local: state.sessions, archived: state.archived.sessions.map((s) => s.id), remote: heads.map((h) => h.id) };
@@ -160,10 +165,20 @@ export class SeenSync {
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {
-    const { shared, known } = seenScope(await this.deps.source.sessions(), await this.deps.keptOff());
+    const keptOff = await this.deps.keptOff();
+    const { shared, known } = seenScope(await this.deps.source.sessions(), keptOff);
     // Before the heads are read, a session of another computer is not known yet: nothing is dropped.
     const own = this.deps.headsRead() ? await this.deps.source.store.prune(known) : await this.deps.source.store.ownMarks();
-    const marks = Object.fromEntries(Object.entries(own).filter(([id]) => shared.has(seenOwner(id))));
+    // A scheduled run can outlive its lead. Match the full (lead, run) key against
+    // runs we publish or have received from another computer in this account.
+    let runKeys = new Set<string>();
+    if (Object.keys(own).some(isRunMark) && this.deps.source.runs) {
+      const runs = await this.deps.source.runs();
+      const peers = new Set(this.deps.machines().map(m => m.id).filter(id => id !== desk.id));
+      const received = runs.filter(run => peers.has(run.machine));
+      runKeys = runMarkKeys([...runsToShare(runs, { me: desk.id, keptOff }), ...received]);
+    }
+    const marks = Object.fromEntries(Object.entries(own).filter(([id]) => isRunMark(id) ? runKeys.has(id) : shared.has(seenOwner(id))));
     const json = JSON.stringify(marks);
     if (this.sent?.scope === scope && this.sent.json === json) return;
     const id = tag(seenLabel(desk.id));

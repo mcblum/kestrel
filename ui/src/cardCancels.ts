@@ -29,7 +29,7 @@ const SUGGESTION_CANCELS: Readonly<Record<string, CardCancelProps>> = {
   review: { label: 'Cancel review', effect: 'Declines this offer without starting a review or changing future review preferences.' },
   autopilot: { label: 'Cancel Autopilot', effect: 'Leaves Autopilot off for this pull request. Turn it on later from the Autopilot control.' },
   'pull-request': { label: 'Cancel fix', effect: 'Leaves the pull request as it is. Asked again only if this happens again.' },
-  tag: proposalCancel('tag'),
+  tag: { label: 'Dismiss', effect: 'Leave the session’s tags unchanged.' },
   ticket: { label: 'Cancel ticket change', effect: 'Denies this change: the ticket stays as it is.' },
   'ticket-work': { label: 'Cancel ticket choice', effect: 'Works on none of these tickets here.' },
   knowledge: proposalCancel('knowledge entry'),

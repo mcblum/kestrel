@@ -13,6 +13,7 @@ import { buildTree, foldIdOf } from '@kestrel/agent-contract/tree';
 // workspace on change, and unchanged objects keep their identity here (structural sharing),
 // so memoized rows do not re-render when something unrelated moves.
 import { mergeMessages } from '@kestrel/server/merge-messages';
+import { awaitsContinuing, isClaudeChat } from '@kestrel/server/imported-sessions';
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
 import type { SetupRuns } from '@kestrel/server/setup-sections';
 import type { ImportRun } from '@kestrel/server/import-runs';
@@ -240,15 +241,16 @@ export interface AppState {
    */
   findingArrival: { card: string; finding: string } | null;
   /**
-   * What this window sent to another computer and is waiting for it to answer (Matt, 2026-11-28: optimistic UI): a
-   * start, by `tab:<tab id>`, and a reply, by `session:<session id>`. Not server data: drawn as the message and
+   * A start on another computer, by `tab:<tab id>` and then by `session:<session id>`. Drawn as the message and
    * "Connecting to …" until the answer, and a start that was refused or not answered keeps its reason here.
    */
   sentThere: ReadonlyMap<string, SentThere>;
+  /** This window's replies until the transcript or the queue takes their place. */
+  pendingReplies: ReadonlyMap<string, readonly PendingReply[]>;
   error: string | null;
 }
 
-/** A start or reply on its way to another computer (`AppState.sentThere`). */
+/** A start on its way to another computer (`AppState.sentThere`). */
 export interface SentThere {
   text: string;
   /** The computer's name, as the pill shows it. */
@@ -259,7 +261,7 @@ export interface SentThere {
   startKey?: string;
   /** Why the start did not go: shown on its page, the text back in the box. */
   error?: string;
-  /** A reply: how many messages the conversation had when it was sent, so it is drawn only until it arrives. */
+  /** How many messages the conversation had when it was sent, so it is drawn only until it arrives. */
   after?: number;
 }
 
@@ -306,7 +308,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -346,7 +348,55 @@ export function bringBackCard(id: string): void {
   set({ putAway: new Set([...current().putAway].filter((x) => x !== id)) });
 }
 
-type CardKind = 'input' | 'suggestion';
+/** Only a delivered reply spends a Next step. Queued replies are accepted by the composer too. */
+export type ReplyResult = boolean | 'queued';
+
+interface PendingReply {
+  key: number;
+  text: string;
+  files: number;
+  /** Older copies of the same words and echoes already used by another send. */
+  known: ReadonlySet<string>;
+}
+
+let replyKey = 0;
+function pendingFor(id: string, replies: readonly PendingReply[]) {
+  const pendingReplies = new Map(current().pendingReplies);
+  if (replies.length) pendingReplies.set(id, replies);
+  else pendingReplies.delete(id);
+  return { pendingReplies };
+}
+
+function beginReply(id: string, text: string, files: number): number {
+  const known = new Set<string>();
+  for (const source of [current().live.get(id), current().details.get(id)]) {
+    for (const m of source?.messages ?? []) if (m.id && m.author === 'you' && m.text === text) known.add(m.id);
+    for (const m of source?.queue?.items ?? []) if (m.text === text) known.add(m.id);
+  }
+  const key = ++replyKey;
+  set(pendingFor(id, [...current().pendingReplies.get(id) ?? [], { key, text, files, known }]));
+  return key;
+}
+
+// A live update can beat the HTTP answer, and the same message can arrive again
+// in a snapshot. Consume each new user message once, even for two identical sends.
+function settledReplies(id: string, messages: readonly ChatMessage[], queue?: SessionQueue) {
+  const pending = current().pendingReplies.get(id);
+  if (!pending) return {};
+  let remaining = pending;
+  const take = (item: { id?: string; text: string; attachments?: readonly unknown[] }) => {
+    const key = item.id;
+    if (!key) return;
+    const match = remaining.find(r => !r.known.has(key) && r.text === item.text && r.files === (item.attachments?.length ?? 0));
+    if (!match) return;
+    remaining = remaining.filter(r => r !== match).map(r => ({ ...r, known: new Set(r.known).add(key) }));
+  };
+  for (const m of messages) if (m.author === 'you' && !m.byAgent && !m.composed) take(m);
+  for (const m of queue?.items ?? []) if (!m.fromAgent && !m.byKestrel) take(m);
+  return remaining === pending ? {} : pendingFor(id, remaining);
+}
+
+type CardKind = 'input' | 'suggestion' | 'next';
 type CardSubmission = { optionId: string | undefined; sent: boolean };
 const cardKey = (sessionId: string, kind: CardKind, id: string) => JSON.stringify([sessionId, kind, id]);
 
@@ -382,9 +432,10 @@ export async function submitCard<T>(sessionId: string, kind: CardKind, id: strin
 
 /** An accepted answer stays locked while the live conversation still shows the old card. */
 function settleCardSubmissions(submissions: Map<string, CardSubmission>, sessionId: string, messages: readonly ChatMessage[]): void {
-  for (const { input, suggestion } of messages) {
+  for (const { id, next, input, suggestion } of messages) {
     const key = input?.resolved ? cardKey(sessionId, 'input', input.id)
-      : suggestion && suggestion.state !== 'open' ? cardKey(sessionId, 'suggestion', suggestion.id) : undefined;
+      : suggestion && suggestion.state !== 'open' ? cardKey(sessionId, 'suggestion', suggestion.id)
+      : id && next?.done ? cardKey(sessionId, 'next', id) : undefined;
     if (key && submissions.get(key)?.sent) submissions.delete(key);
   }
 }
@@ -826,7 +877,7 @@ function applyLive(id: string, patch: LivePatch) {
     ...(patch.settings ?? prev.settings ? { settings: patch.settings ?? prev.settings } : {}),
     ...((patch.unreached === undefined ? prev.unreached : patch.unreached) ? { unreached: (patch.unreached === undefined ? prev.unreached : patch.unreached)! } : {}),
   };
-  set({ live: new Map(current().live).set(id, next), ...settledCards(id, patch.messages ?? []) });
+  set({ live: new Map(current().live).set(id, next), ...settledCards(id, patch.messages ?? []), ...settledReplies(id, patch.messages ?? [], patch.queue) });
 }
 
 const watched = new Map<string, number>();
@@ -1173,7 +1224,7 @@ export const actions = {
       .then((detail) => {
         // Reuse the store's session object so the cache check in applyWorkspace is by identity.
         const session = current().sessionsById.get(id) ?? detail.session;
-        set({ details: new Map(current().details).set(id, { ...detail, session }), ...settledCards(id, detail.messages) });
+        set({ details: new Map(current().details).set(id, { ...detail, session }), ...settledCards(id, detail.messages), ...settledReplies(id, detail.messages, detail.queue) });
       })
       // Kept against the session too, so a page waiting on this conversation says why instead of loading for ever.
       .catch((error) => {
@@ -1200,12 +1251,27 @@ export const actions = {
   /** The project at a path: the existing one if it is registered, a new one otherwise. */
   ensureProject: (path: string) => act(() => call<{ project: Project; created: boolean }>('/api/projects/ensure', { method: 'POST', body: JSON.stringify({ path }) })),
   registerProject: (path: string, name?: string) => act(() => call<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ path, name }) })),
-  /** Send a message; while the agent works it goes into the running turn (or is held, shared/mid-turn.ts). True when it was accepted either way. */
-  reply: async (id: string, text: string, change: Partial<SessionSettings> & { agent?: Agent } = {}, files: AttachmentRefs | null = null) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ text, ...change, ...files }) }), true))) === true,
+  /** Show the reply immediately until delivery, queueing, handoff or refusal. */
+  reply: async (id: string, text: string, change: Partial<SessionSettings> & { agent?: Agent } = {}, files: AttachmentRefs | null = null): Promise<ReplyResult> => {
+    // A claude.ai chat continues in a new session. Capture this before the
+    // workspace can report the handoff, since the original chat never echoes it.
+    const session = current().sessionsById.get(id);
+    const handoff = session && isClaudeChat(session) && awaitsContinuing(session);
+    const key = beginReply(id, text, files?.attachments.length ?? 0);
+    const result = await act(() => call<{ outcome: 'sent' | 'delivered' | 'queued' }>(`/api/sessions/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ text, ...change, ...files }) }));
+    if (!result || handoff) {
+      const pending = current().pendingReplies.get(id);
+      if (pending) set(pendingFor(id, pending.filter(r => r.key !== key)));
+    }
+    if (!result) return false;
+    return result.outcome === 'queued' ? 'queued' : true;
+  },
   /** Send what is held now (after a stop, a failure or a restart). */
   sendQueued: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/queue/send`, { method: 'POST', body: '{}' })),
   /** Drop one held message. True when it was still held and is gone now. */
   removeQueued: async (id: string, messageId: string) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(messageId)}`, { method: 'DELETE' }), true))) === true,
+  cancelNextStep: (id: string, requestId: string) => act(() => submitCard(id, 'next', requestId, undefined,
+    () => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, cancelled: true }) }))),
   /** Answer a card, reporting refusal in the conversation's error stack. */
   answer: (id: string, requestId: string, answer: CardAnswer) => act(() => answerCard(id, requestId, answer)),
   /** The same, for a caller that shows the refusal itself (a Needs you row). */

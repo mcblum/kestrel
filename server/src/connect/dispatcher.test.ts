@@ -667,6 +667,22 @@ describe.each(SELECTABLE_AGENTS)("Kestrel's own cards in a %s session, answered 
     expect((await d.workspace.state()).sessions).toHaveLength(optionId === 'allow' ? 2 : 1);
   });
 
+  it('next_step: cancelling closes only that question without sending a turn', async () => {
+    const d = await desk();
+    d.fakes[agent].script = async (turn) => {
+      await turn.options.tools.nextStep({ recap: 'Ready.', ask: 'Go on?', replies: ['Go'] });
+    };
+    const { id: sessionId } = await d.start(agent);
+    await d.settle();
+    const read = async () => (await d.ok('session.read', { sessionId })).messages.find((m: ChatMessage) => m.next);
+    const requestId = (await read()).id;
+    await d.ok('session.answer', { sessionId, requestId, cancelled: true, text: 'Go' });
+    await d.settle();
+    expect((await read()).next).toMatchObject({ done: true, cancelled: true });
+    expect((await d.workspace.storedDetail(sessionId))?.messages.find(m => m.id === requestId)?.next?.cancelled).toBe(true);
+    expect(d.fakes[agent].turns).toHaveLength(1);
+  });
+
   it('next_step: the phone reads the card and sends one of its replies', async () => {
     const d = await desk();
     d.fakes[agent].script = async (turn) => {

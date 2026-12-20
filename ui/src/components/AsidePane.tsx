@@ -17,6 +17,7 @@ import { draftFiles } from './attachments/draftStore.ts';
 import { actions, drafts, useApp, type AttachmentRefs } from '../store.ts';
 import { ComposerControls } from './ComposerControls.tsx';
 import { Composer, Message } from './Conversation.tsx';
+import { PendingReplies } from './SentThere.tsx';
 import { ThinkingMark } from './ThinkingMark.tsx';
 
 const NO_MESSAGES: readonly ChatMessage[] = [];
@@ -47,10 +48,11 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
   }, [asideId, aside]);
   useEffect(() => (asideId ? actions.watch(asideId) : undefined), [asideId]);
   const messages = live?.messages ?? stored?.messages ?? NO_MESSAGES;
+  const pending = useApp(s => asideId && s.pendingReplies.get(asideId));
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (body.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [messages]);
+  }, [messages, pending]);
   const of = aside?.aside;
   const running = aside?.state === 'running';
   const answer = useMemo(() => lastAnswer(messages), [messages]);
@@ -135,8 +137,9 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
                 </p>
               </div>
             ) : (
-              messages.map((m, i) => <Message key={m.id ?? i} message={m} sessionId={asideId!} onChoice={ignore} onReply={(text) => void send(text, null)} />)
+              messages.map((m, i) => <Message key={m.id ?? i} message={m} sessionId={asideId!} onChoice={ignore} onReply={(text) => send(text, null)} />)
             )}
+            {asideId && <PendingReplies sessionId={asideId} />}
             {running && (
               <div className="aside-pane-working">
                 <ThinkingMark status="Thinking…" />

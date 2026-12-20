@@ -17,6 +17,16 @@ test('a batch replaces the first matching id and appends unkeyed messages in ord
   expect(previous[0]?.text).toBe('original');
 });
 
+test('a stale next step cannot undo a reply or cancellation in a patch or a snapshot', () => {
+  const open = { ...message('', 'next-1'), next: { recap: 'Ready', replies: ['Go'] } };
+  for (const cancelled of [true, false]) {
+    const closed = { ...open, next: { ...open.next, done: true, cancelled } };
+    expect(mergeMessages([closed], [open])[0]).toBe(closed);
+    expect(mergeMessages([closed], [message('later', 'b'), open])[0]).toBe(closed);
+    expect(mergeMessages([open], [closed])[0]).toBe(closed);
+  }
+});
+
 test('late live patches and snapshots cannot undo submission, but an intentional reopen can', () => {
   const end = { reviewer: 'Reviewer', reviewerId: 'r', rounds: 1, state: 'open' as const };
   const open = { ...message('', 'end'), reviewEnd: end, reviewRevision: 1 };

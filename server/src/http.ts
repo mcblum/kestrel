@@ -1258,8 +1258,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         if (body.runs !== undefined) {
           const runIds = Array.isArray(body.runs) && body.runs.length <= RUNS_SEEN_MAX && body.runs.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.runs as string[]) : null;
           if (!runIds) return send(req, res, 400, { error: `Give runs, a list of at most ${RUNS_SEEN_MAX} run ids.` });
+          const revisions = body.failedAt;
+          if (revisions !== undefined && (!Array.isArray(revisions) || revisions.length !== runIds.length ||
+              !revisions.every((at: unknown) => typeof at === 'number' && Number.isSafeInteger(at) && at > 0))) {
+            return send(req, res, 400, { error: 'Give one failure time per run.' });
+          }
           if (!runtime) return send(req, res, 409, { error: 'Runs are not available here.' });
-          for (const mark of failureMarks((await runtime.workflows.view()).runs, runIds)) await workspace.seen.markWorkflow(mark.ref, mark.revision);
+          const marks = failureMarks((await runtime.workflows.view()).runs, runIds, revisions as number[] | undefined);
+          await workspace.seen.markWorkflows(marks);
           return send(req, res, 200, { seen: await workspace.seen.view() });
         }
         const ids = Array.isArray(body.sessionIds) && body.sessionIds.length <= 500 && body.sessionIds.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.sessionIds as string[]) : null;

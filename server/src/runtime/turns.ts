@@ -1,3 +1,4 @@
+import { nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
 import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
 // The turn loop, the user's side: a message for the agent (`reply`), what is queued and sent as the
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
@@ -491,6 +492,17 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
   const waiting = rec?.kestrelRequests.get(requestId);
   const openCard = rec?.messages.find((m) => m.input?.id === requestId && !m.input.resolved)?.input;
   if (answer.cancelled) {
+    // A next step is a suggestion at the end of a turn, with no waiting agent call.
+    // Close only the current question and publish the same change to every watcher.
+    if (rec && !openCard && !waiting && !rec.pendingInput.has(requestId)) {
+      const at = nextStepAtEnd(rec.messages, false);
+      const step = at === null ? undefined : rec.messages[at];
+      if (step?.id === requestId && step.next) {
+        host.apply(sessionId, rec, { type: 'card', id: requestId, next: { ...step.next, done: true, cancelled: true } });
+        await host.upkeep.flush(sessionId, rec);
+        return;
+      }
+    }
     const decline = openCard?.options.find(option => option.role === 'deny');
     // A cancellation never carries the choices or text of a concurrent affirmative submission.
     answer = { optionId: decline?.id, text: 'Cancelled', cancelled: true };

@@ -39,16 +39,16 @@ import { openSession, opener } from '../route.ts';
 import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 import { ComposerControls } from './ComposerControls.tsx';
 import { useRunningAgent } from './useSessionAgent.ts';
-import { Composer, waitsOnCard, type Inject } from './Conversation.tsx';
+import { Composer, waitsOnCard, type ConversationReply, type Inject } from './Conversation.tsx';
 import { PRWorkflowCards } from './PRWorkflowCard.tsx';
 import { BlockingCards } from '../blockingCards.tsx';
 import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
-import { act, actions, appStore, focusRequests, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
+import { act, actions, focusRequests, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
 import { listenForJumps } from '../messageJumps.ts';
-import { SentThereMessage, sentUntilShown } from './SentThere.tsx';
+import { PendingReplies, SentThereMessage } from './SentThere.tsx';
 import { notAnsweredText } from '@kestrel/agent-contract/shared/machines';
 import { useMachineName } from '../machines.ts';
 import { useBehindRetry } from '../behindRetry.ts';
@@ -123,8 +123,8 @@ export function SessionWorkspace({ id }: { id: string }) {
   const hasColumns = Object.values(open).some(Boolean);
   const [inject, setInject] = useState<Inject | null>(null);
   // Messages are memoized, so they get callbacks that never change and call the latest handlers.
-  const handlers = useRef({ choose: (_: string) => {}, reply: (_: string) => {}, reuse: (_: string) => {} });
-  const [stable] = useState(() => ({ choose: (text: string) => handlers.current.choose(text), reply: (text: string) => handlers.current.reply(text), reuse: (text: string) => handlers.current.reuse(text) }));
+  const handlers = useRef({ choose: (_: string) => {}, reply: (() => {}) as ConversationReply, reuse: (_: string) => {} });
+  const [stable] = useState(() => ({ choose: (text: string) => handlers.current.choose(text), reply: (text: string, source?: 'next') => handlers.current.reply(text, source), reuse: (text: string) => handlers.current.reuse(text) }));
 
   // `session` changes identity whenever the server reports a change to it, which also drops the cached detail.
   // Start the transcript before child panels queue their passive-effect requests.
@@ -233,7 +233,7 @@ export function SessionWorkspace({ id }: { id: string }) {
     reportTrigger.current?.focus();
     reportTrigger.current = null;
   };
-  // Before the return below, as every hook. A start or reply sent to the computer this session runs on, drawn until its conversation here shows it.
+  // Before the return below, as every hook. A start sent to the computer this session runs on, drawn until its conversation here shows it.
   const sentKey = `session:${id}`;
   const sentHere = useApp((s) => s.sentThere.get(sentKey));
   const sentShown = sentHere && (detail?.messages.length ?? 0) <= (sentHere.after ?? 0) ? sentHere : null;
@@ -267,25 +267,16 @@ export function SessionWorkspace({ id }: { id: string }) {
   const waiting = waitsOnCard(session.state, detail?.messages);
   const send = async (text: string, files: AttachmentRefs | null = null) => {
     toBottom(); // sending a message always returns to the latest
-    // On another computer the message is drawn at once with "Connecting to …" while that computer is asked (Matt,
-    // 2026-11-28: optimistic UI); not drawn again once the conversation shows it, nor when it did not go.
-    const away = machine ? { text, machine, after: detail?.messages.length ?? 0 } : null;
-    if (away) setSentThere(sentKey, away);
     // Only what differs rides on the message: a session in Bypass on another computer keeps it while its model changes.
     const sent = await actions.reply(id, text, change, files);
-    if (away && appStore.get().sentThere.get(sentKey) === away) {
-      if (sent) sentUntilShown(sentKey, away);
-      else setSentThere(sentKey, null);
-    }
     if (sent) setPending((latest) => latest === pending ? {} : latest);
-    // Again once the message itself is on the page, in case it arrived after the first jump.
-    requestAnimationFrame(toBottom);
     return sent;
   };
-  // A reply picked in the conversation goes now; while the agent is busy it waits in the composer instead.
-  const reply = (text: string) => {
-    if (session.state === 'running' || waiting) setInject({ id, text, n: Date.now() });
-    else void send(text);
+  // A Next step button sends the answer even if work resumed in the meantime. The
+  // server handles mid-turn delivery and queuing. A widget can still prefill a draft.
+  const reply: ConversationReply = (text, source) => {
+    if (source !== 'next' && (session.state === 'running' || waiting)) setInject({ id, text, n: Date.now() });
+    else return send(text);
   };
   // A sent message put back in the message box to edit: never sent from here.
   const reuse = (text: string) => setInject({ id, text, n: Date.now() });
@@ -374,6 +365,7 @@ export function SessionWorkspace({ id }: { id: string }) {
                 {sentShown && <SentThereMessage sent={sentShown} />}
               </>
             )}
+            <PendingReplies sessionId={id} machine={machine} />
            </div>
           </div>
           {/* Sits just above the message box, whatever height the box is. */}

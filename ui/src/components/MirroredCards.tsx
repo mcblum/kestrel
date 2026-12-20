@@ -4,9 +4,10 @@
 // conversation holds it (`holder`), so it settles once wherever it is answered. One card at a time: a picker above it
 // turns between them when there are several, and the choice is kept per session. Only the chosen card's conversation
 // is read. Which cards there are comes from each session's row (shared/open-cards.ts).
-import { memo, useEffect, useMemo, useSyncExternalStore, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { ListChecks } from 'lucide-react';
 import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
+import { nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
 import { mergeMessages } from '@kestrel/server/merge-messages';
 import { mirroredCards, mirroredCardKey, shownMirroredCards, withAcknowledged, type MirroredCard } from '@kestrel/agent-contract/shared/open-cards';
 import { subtreeIds } from '@kestrel/agent-contract/tree';
@@ -31,7 +32,11 @@ export function useSessionMessages(session: Pick<SessionView, 'id' | 'runsOn'>, 
   useEffect(() => {
     if (enabled) actions.loadDetail(session.id);
   }, [session.id, enabled, detail]);
-  const stored = detail?.messages;
+  // A changed head invalidates the cached detail before the replacement arrives.
+  // Keep the same owner's last copy under the live patches during that read.
+  const previous = useRef<{ id: string; messages: readonly ChatMessage[] } | null>(null);
+  if (detail) previous.current = { id: session.id, messages: detail.messages };
+  const stored = enabled && previous.current?.id === session.id ? previous.current.messages : undefined;
   return useMemo(() => (stored && session.runsOn && live ? mergeMessages(stored, live.messages) : live?.messages ?? stored), [stored, live, session.runsOn]);
 }
 
@@ -103,7 +108,11 @@ function MirroredCardView({ card, viewing, ownerTitle }: { card: MirroredCard; v
         : <SuggestionCard sessionId={card.holder} suggestion={suggestion} waiting={0} />;
     }
     // A reply picked here is the owner's next message, as it would be in the owner's own conversation.
-    if (card.kind === 'next' && message.next) return <NextStepBox next={message.next} sessionId={card.holder} onReply={(text) => void actions.reply(card.holder, text)} />;
+    if (card.kind === 'next' && message.next && messages) {
+      const at = nextStepAtEnd(messages, false);
+      if (at === null || messages[at] !== message) return null;
+      return <NextStepBox next={message.next} messageId={card.id} sessionId={card.holder} onReply={(text) => actions.reply(card.holder, text)} />;
+    }
     if (card.kind === 'todos' && message.todos?.length) return <InteractionCard compact title="Task list" icon={<ListChecks />} acknowledge={() => acknowledge(mirroredCardKey(card))} onExit={() => acknowledge(mirroredCardKey(card))}><TodoCard todos={message.todos} /></InteractionCard>;
     return null;
   })();

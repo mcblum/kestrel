@@ -9,7 +9,7 @@ import type { FileCard, NextStep, TodoItem } from '@kestrel/agent-contract/model
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
 import { CopyButton } from './CopyButton.tsx';
-import { actions, useApp } from '../store.ts';
+import { actions, submitCard, useApp, useCardSubmission, type ReplyResult } from '../store.ts';
 import { opener, openSession } from '../route.ts';
 import { viewableKind } from '@kestrel/server/viewable-files';
 import { fileOpener } from '../sessionView.ts';
@@ -193,18 +193,33 @@ function AboutLink({ id }: { id: string }) {
 }
 
 /** Where the turn left things, and the replies the agent suggests. Spent once you have replied. */
-export function NextStepBox({ next, sessionId, onReply }: { next: NextStep; sessionId: string; onReply: (text: string) => void }) {
+export function NextStepBox({ next, messageId, sessionId, onReply }: {
+  next: NextStep; messageId?: string; sessionId: string; onReply: (text: string) => Promise<ReplyResult> | void;
+}) {
+  const submission = useCardSubmission(sessionId, 'next', messageId ?? '');
+  // The queue owns a held answer. Removing it makes both views actionable again.
+  const held = useApp(s => messageId && !next.done
+    ? (s.live.get(sessionId)?.queue ?? s.details.get(sessionId)?.queue)?.items.find(m => m.nextStepId === messageId)?.text
+    : undefined);
+  const replyToStep = (text: string) => {
+    if (!messageId) return void onReply(text);
+    void submitCard(sessionId, 'next', messageId, text, async () => onReply(text), accepted => accepted === true);
+  };
   const live = !next.done && next.replies.length > 0;
   const inline = useInlineCards();
+  if (next.cancelled || (live && submission?.sent)) return null;
+  const cancelId = live && messageId;
   return (
-    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next"
-      status={inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
-      exitLabel={live ? 'Cancel suggested replies' : 'Dismiss next step'}
+    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next" busy={!!submission || !!held}
+      status={live && held ? { text: 'Reply queued' } : inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
+      defaultFolded={next.done}
+      cancel={cancelId ? { label: 'Dismiss', effect: 'Dismiss this question without sending a reply.' } : undefined}
+      onExit={cancelId ? () => void actions.cancelNextStep(sessionId, cancelId) : undefined}
       acknowledge={!live}
       footer={live && <div className="interaction-card-actions">
         {[...next.replies.slice(1), ...next.replies.slice(0, 1)].map((reply, i) => (
-          <button type="button" key={reply} className={i === next.replies.length - 1 ? 'primary-button' : 'secondary-button'} onClick={() => onReply(reply)}>
-            {reply}
+          <button type="button" key={reply} className={i === next.replies.length - 1 ? 'primary-button' : 'secondary-button'} disabled={!!submission || !!held} onClick={() => replyToStep(reply)}>
+            {held === reply ? 'Queued' : submission?.optionId === reply ? 'Sending…' : reply}
           </button>
         ))}
       </div>}>

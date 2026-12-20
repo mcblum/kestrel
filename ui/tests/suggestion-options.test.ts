@@ -1,6 +1,6 @@
-// The tag suggestion as drawn in design/compact-card-source/: each tag once (the suggested one in the field, the
-// others as "+ TAG" under it), Not right now and Tag in the footer (the affirmative last), and Always tag… and
-// Don't ask again under an Options menu at the footer's left, answering as their buttons did.
+// The tag suggestion shows each tag once. Dismiss sits apart from Options and Tag.
+// Always tag… and Don't ask again are available through the Options menu.
+import { parseHTML } from 'linkedom';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -15,7 +15,7 @@ async function withModules<T>(work: (mod: (path: string) => Promise<Record<strin
     configFile: false,
     esbuild: { jsx: 'automatic' },
     root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
   try {
@@ -28,7 +28,7 @@ async function withModules<T>(work: (mod: (path: string) => Promise<Record<strin
 const tagCard = {
   id: 's1', sessionId: 'a', kind: 'tag', title: 'Tag this session PROJ-482?', reason: 'The reviewed commit is for PROJ-482.',
   picks: { of: 'tag', chosen: ['PROJ-482'], offered: ['PROJ-501', 'PROJ-317'], buttons: ['tag', 'always'] },
-  payload: {}, state: 'open',
+  payload: {}, dismiss: 'not-now', state: 'open',
   buttons: [
     { id: 'tag', label: 'Tag', primary: true },
     { id: 'always', label: 'Always tag sessions with tickets', options: true },
@@ -37,17 +37,26 @@ const tagCard = {
   ],
 };
 
-test('Always tag… and Don’t ask again are the Options menu’s items, and Not right now and Tag stay buttons, Tag last', async () => {
+function checkTagFooter(html: string) {
+  const { document } = parseHTML(html);
+  const footer = document.querySelector('.interaction-card-footer')!;
+  const labels = (selector: string) => Array.from(footer.querySelectorAll(selector), b => b.textContent?.trim());
+  assert.deepEqual(labels('button'), ['Dismiss', 'Options', 'Tag']);
+  assert.deepEqual(labels('.card-cancel'), ['Dismiss']);
+  assert.deepEqual(labels('.suggestion-buttons button'), ['Options', 'Tag']);
+  assert.deepEqual(labels('.suggestion-options[aria-haspopup="menu"]'), ['Options']);
+  assert.deepEqual(labels('.primary-button'), ['Tag']);
+  assert.doesNotMatch(document.documentElement.textContent ?? '', /Always tag sessions with tickets|Don't ask again/);
+}
+
+test('the tag card separates Dismiss from the Options menu and the primary Tag button', async () => {
   await withModules(async (mod) => {
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { SuggestionCard, optionButtons } = await mod('/src/components/SuggestionCard.tsx') as { SuggestionCard: never; optionButtons: (s: typeof tagCard) => { id: string }[] };
     assert.deepEqual(optionButtons(tagCard).map((b) => b.id), ['always', 'never']);
     const html = renderToStaticMarkup(createElement(SuggestionCard, { sessionId: 'a', suggestion: tagCard, waiting: 0 } as never));
-    const footer = html.slice(html.indexOf('class="interaction-card-footer"'));
-    assert.match(footer, /<div class="suggestion-footer"><button type="button" class="secondary-button suggestion-options" aria-haspopup="menu">Options <svg/);
-    assert.match(footer, />Not right now<\/button><\/span><span class="suggestion-button-group"><button type="button" class="primary-button">Tag<\/button><\/span><\/div><\/div><\/footer>/);
-    assert.doesNotMatch(html, /Always tag sessions with tickets|Don't ask again/);
+    checkTagFooter(html);
   });
 });
 
@@ -56,13 +65,13 @@ test('a tag card saved before the Options flag still keeps Always tag… and Don
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { SuggestionCard, optionButtons } = await mod('/src/components/SuggestionCard.tsx') as { SuggestionCard: never; optionButtons: (s: unknown) => { id: string }[] };
-    const saved = { ...tagCard, buttons: tagCard.buttons.map(({ options: _flag, ...b }) => b) };
+    const { dismiss: _dismiss, ...legacy } = tagCard;
+    const saved = { ...legacy, buttons: tagCard.buttons.map(({ options: _flag, ...b }) => b) };
     assert.deepEqual(optionButtons(saved).map((b) => b.id), ['always', 'never']);
     // Another kind's buttons with those ids stay buttons.
     assert.deepEqual(optionButtons({ ...saved, kind: 'ticket' }), []);
     const html = renderToStaticMarkup(createElement(SuggestionCard, { sessionId: 'a', suggestion: saved, waiting: 0 } as never));
-    assert.match(html, /class="secondary-button suggestion-options"/);
-    assert.doesNotMatch(html, /Always tag sessions with tickets|Don't ask again/);
+    checkTagFooter(html);
   });
 });
 

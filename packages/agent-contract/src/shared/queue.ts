@@ -27,6 +27,8 @@ export interface QueuedChange {
 export interface QueuedMessage {
   id: string;
   text: string;
+  /** The open question this answer matched when queued. It is spent only on delivery. */
+  nextStepId?: string;
   /** A model or permission change chosen in the composer when this was queued. */
   change?: QueuedChange;
   /** Files attached to it, already stored with the session. A message may be files alone. */
@@ -96,6 +98,7 @@ export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue 
   const change = cleanChange(item.change);
   const queued: QueuedMessage = {
     id: item.id, text,
+    ...(item.nextStepId ? { nextStepId: item.nextStepId } : {}),
     ...(item.reviewRun ? { reviewRun: item.reviewRun } : {}),
     ...(item.autopilotRun ? { autopilotRun: item.autopilotRun } : {}),
     ...(change ? { change } : {}),

@@ -3,9 +3,10 @@
 // card left when a review of this work ended with findings open (ReviewEndCard.tsx), then the
 // open optional action the agent suggested (SuggestionCard.tsx), then the messages held for the
 // agent's next turn (QueuedMessages.tsx); a message written while it works goes into its turn instead.
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import type { ChatMessage, SessionQueue, SessionView } from '@kestrel/agent-contract/model';
+import { REVIEW_END_NOTE } from '@kestrel/agent-contract/shared/round-findings';
 import { STATUS_LABEL } from '@kestrel/agent-contract/shared/status';
 import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import { subtreeIds } from '@kestrel/agent-contract/tree';
@@ -13,6 +14,7 @@ import { useCardDismissal, useCardMinimized } from '../cardMinimized.ts';
 import { opener, openSession, wantsNewTab } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';
 import { askText, excerpt, openCard } from '../waitingAsk.ts';
+import { BEHIND_RETRY_MS } from '../behindRetry.ts';
 import { useCoveredSessions } from '../blockingCards.tsx';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { InputCardView } from './Decisions.tsx';
@@ -78,6 +80,9 @@ function ChildInputs({ sessionId, child }: { sessionId: string; child: SessionVi
   const messages = useSessionMessages(child);
   const cards = messages?.flatMap(({ input }) => input && !input.resolved &&
     (child.runsOn || child.pendingInputIds?.includes(input.id)) ? [input] : []) ?? [];
+  if (!cards.length && child.runsOn && child.note === REVIEW_END_NOTE && !child.pendingInputIds?.length) {
+    return <ReviewFallback sessionId={sessionId} child={child} />;
+  }
   if (!cards.length) return <NeedsYou sessionId={sessionId} waiting={[child]} fallbackId={child.id} />;
 
   const source = { title: child.title, open: (e: React.MouseEvent<HTMLButtonElement>) => openChild(child, wantsNewTab(e)) };
@@ -88,6 +93,19 @@ function ChildInputs({ sessionId, child }: { sessionId: string; child: SessionVi
       </CardSourceContext.Provider>
     </CardAttentionContext.Provider>
   );
+}
+
+// The status, the reference to the decision and the actual findings can arrive
+// separately. ReviewEndDock covers the child once ready. Keep a way to open it
+// if the read failed or the account copy never caught up during the retry window.
+function ReviewFallback({ sessionId, child }: { sessionId: string; child: SessionView }) {
+  const unavailable = useApp(s => s.detailFailures.has(child.id) || s.details.get(child.id)?.remote?.reachable === false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setExpired(true), BEHIND_RETRY_MS.reduce((total, ms) => total + ms, 0));
+    return () => clearTimeout(timer);
+  }, []);
+  return unavailable || expired ? <NeedsYou sessionId={sessionId} waiting={[child]} fallbackId={child.id} /> : null;
 }
 
 function NeedsYou({ sessionId, waiting, fallbackId }: { sessionId: string; waiting: SessionView[]; fallbackId?: string }) {

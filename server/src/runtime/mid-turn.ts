@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentAttachment, MidTurnMessage } from '@kestrel/agent-contract';
 import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
 import type { LivePatch } from '@kestrel/agent-contract/model';
+import { nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
 import { holdWhy, isSlashCommand, retriesMidTurn } from '@kestrel/agent-contract/shared/mid-turn';
 import { enqueue, hasUserMessages, removeQueued, requeueFront, takeLeading, type QueuedChange, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
 import type { TranscriptAction } from '../transcript.ts';
@@ -45,7 +46,12 @@ const canTake = (rec: Live): boolean => rec.launching === null && typeof rec.han
 export async function sendDuringTurn(host: MidTurnHost, sessionId: string, rec: Live, msg: DuringTurn): Promise<'delivered' | 'queued'> {
   const why = holdWhy({ cardPending: rec.pendingInput.size > 0, changesSettings: msg.changesSettings, slashCommand: isSlashCommand(msg.text), heldBefore: hasUserMessages(rec.queue), canTake: canTake(rec) });
   const item: QueuedMessage = { id: `user-${randomUUID()}`, text: msg.text, ...(msg.byKestrel ? { byKestrel: true } : {}), ...(msg.changesSettings ? { change: msg.change } : {}), ...(msg.attachments.length ? { attachments: msg.attachments } : {}), ...(msg.startable && !msg.byKestrel ? { startable: msg.startable } : {}) };
+  // Remember the question before an asynchronous delivery attempt. A later
+  // question may offer the same words while this item is still held.
+  const at = msg.byKestrel ? null : nextStepAtEnd(rec.messages, false);
+  const question = at === null ? undefined : rec.messages[at];
   if (!why && (await deliver(host, sessionId, rec, item))) return 'delivered';
+  if (question?.id && question.next?.replies.includes(item.text)) item.nextStepId = question.id;
   host.setQueue(sessionId, rec, enqueue(rec.queue, { ...item, why: why ?? 'busy' }));
   return 'queued';
 }

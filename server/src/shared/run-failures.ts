@@ -1,8 +1,5 @@
-// The failed runs the user has not looked at yet: the red count on the Factories row (Matt, 2026-12-17: "Can the
-// Factories sidebar item also show a number in red if there are failures?"). What failed is how the run came out,
-// `endingOf` (shared/factory-results.ts: ended as failed, or stopped by a failure or a block, never a stop by a person); whether it was looked at is the account's seen record (seen.ts), a mark per run owned by the
-// run's lead session, so it travels to every computer and phone and goes when that session does. Opening Factories marks
-// what it counts. A run with no lead cannot be marked and is not counted. Pure and browser-safe.
+// The Factories badge counts failed runs until acknowledged. Each mark uses the lead and run id for
+// identity and the failure time as its revision, so a retry can raise a fresh failure.
 import { workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
 import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { endingOf } from './factory-results.ts';
@@ -13,6 +10,16 @@ type FailedRun = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updated
 
 /** The run's reference in the seen record, owned by its lead session; null without a lead. */
 export const runSeenRef = (run: Pick<Run, 'id' | 'lead'>): string | null => (run.lead ? JSON.stringify([run.lead, `run:${run.id}`]) : null);
+
+/** Exact keys for the runs a device can see, including those whose leads have gone. */
+export function runMarkKeys(runs: readonly Pick<Run, 'id' | 'lead'>[]): Set<string> {
+  const keys = new Set<string>();
+  for (const run of runs) {
+    const ref = runSeenRef(run);
+    if (ref) keys.add(workflowSeenKey(ref));
+  }
+  return keys;
+}
 
 /**
  * When it failed, as the mark that acknowledges it must reach: when it ended, as recorded (a retried run that stops again
@@ -41,25 +48,27 @@ export function unseenFailures<R extends FailedRun>(runs: readonly R[], seen: Se
 export const RUNS_SEEN_MAX = 200;
 
 /** The marks that acknowledge these runs' failures: only runs that failed and have a lead; unknown ids are skipped. */
-export function failureMarks(runs: readonly FailedRun[], ids: readonly string[]): { ref: string; revision: number }[] {
-  const wanted = new Set(ids);
+export function failureMarks(runs: readonly FailedRun[], ids: readonly string[], revisions?: readonly number[]): { ref: string; revision: number }[] {
+  const wanted = new Map(ids.map((id, i) => [id, revisions?.[i]]));
   return runs.flatMap((run) => {
     if (!wanted.has(run.id)) return [];
     const ref = runSeenRef(run);
     const revision = failedAt(run);
+    // A retry may have failed again between rendering the button and receiving the request.
+    if (revisions && wanted.get(run.id) !== revision) return [];
     return ref !== null && revision !== null ? [{ ref, revision }] : [];
   });
 }
 
 /** How far back Factory overview lists failed runs. */
 export const RECENT_FAILURES_MS = 7 * 24 * 60 * 60 * 1000;
-/** At most this many failed runs are listed on Factory overview; the rest are under All runs, filtered to Failed. */
+/** Number of failed runs shown at a time on Factory overview. */
 export const RECENT_FAILURES_MAX = 10;
 
 /**
  * The failed runs Factory overview lists (Matt, 2026-12-18: "when I click on factories the failed workflows should be
  * listed on the overview page"): the account's own workflows' runs that failed within `RECENT_FAILURES_MS`, and any in
- * `kept` (those the red count showed when Factories was opened, which opening marks looked at) however old; newest first.
+ * `kept` (those still awaiting acknowledgement) however old; newest first.
  */
 export function recentFailures<R extends FailedRun>(runs: readonly R[], now: number, kept: ReadonlySet<string> = new Set()): R[] {
   return runs

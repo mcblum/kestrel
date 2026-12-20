@@ -19,6 +19,10 @@ describe('openCardsOf', () => {
     ])).toEqual({ suggestions: [{ id: 's1' }, { id: 's2', about: 'child' }], next: 'e', todos: 'd' });
   });
 
+  it('does not mirror a stale next step after the user has written', () => {
+    expect(openCardsOf([msg('n', { next: { recap: 'Ready', replies: ['Go'] } }), msg('u', { author: 'you', text: 'Go' })])).toBeUndefined();
+  });
+
   it('says nothing when everything is settled: a spent next step, a finished task list, answered cards', () => {
     expect(openCardsOf([
       msg('a', { suggestion: suggestion('s1', 'x', { state: 'dismissed' }) }),

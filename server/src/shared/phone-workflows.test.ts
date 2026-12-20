@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORKFLOW_ACTIONS, type Workflow } from '@kestrel/agent-contract/shared/workflow';
 import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { runMarkKeys } from './run-failures.ts';
 import { PHONE_RUNS_MAX, phoneWorkflowsOf } from './phone-workflows.ts';
 
 const def = (project: string): Workflow => ({
@@ -37,6 +38,9 @@ describe('a phone reads the workflows', () => {
     expect(out.workflows).toEqual([]);
     expect(out.runs).toHaveLength(PHONE_RUNS_MAX);
     expect(out.runs.some((w) => w.id === 'w0')).toBe(false);
+    const keys = runMarkKeys(out.runs);
+    expect(keys.has('pr-workflow:["s1","run:w0"]')).toBe(false);
+    expect(keys.has('pr-workflow:["s1","run:w1"]')).toBe(true);
   });
 
   it('names the factories and which one each workflow and run is in, never one whose every project is kept off', () => {

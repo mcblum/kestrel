@@ -105,6 +105,9 @@ describe('what the user has looked at', () => {
     expect((await post({ sessionIds: Array.from({ length: 501 }, (_, i) => `s${i}`) })).status).toBe(400);
     // Failed runs looked at (the Factories row's red count): a list of run ids, at most 200.
     expect((await post({ runs: 'r1' })).status).toBe(400);
+    expect((await post({ runs: ['r1'], failedAt: [] })).status).toBe(400);
+    expect((await post({ runs: ['r1'], failedAt: [-1] })).status).toBe(400);
+    expect((await post({ runs: ['r1'], failedAt: [100] })).status).toBe(409); // No runtime here.
     expect((await post({ runs: Array.from({ length: 201 }, (_, i) => `r${i}`) })).status).toBe(400);
     await ws.setUiState(JSON.stringify({ seen: { s1: 7 } }));
     const put = await fetch(`${base}/api/ui-state`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ tabs: {}, seen: { s1: 1 } }) });

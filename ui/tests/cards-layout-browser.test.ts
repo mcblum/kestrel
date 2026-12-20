@@ -172,6 +172,67 @@ async function checkNesting(tab: any) {
   assert.deepEqual(nested, [], 'cards must never contain other cards');
 }
 
+test('an earlier question stays gone and the bottom stays steady through Thinking', { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?next-step-test`);
+    const last = tab.getByText('The work is underway.', { exact: true });
+    await last.waitFor();
+    const settle = () => tab.evaluate(() => new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+    await settle();
+    const top = (await last.boundingBox()).y;
+    for (const working of [true, false, true, false]) {
+      await tab.getByRole('button', { name: 'Toggle thinking' }).click();
+      await settle();
+      assert.equal(await tab.locator('.turn-working').count(), Number(working));
+      assert.equal(await tab.getByText('Waiting on you').count(), 0);
+      const gap = await tab.locator('.conversation-body').evaluate((el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop);
+      assert.ok(Math.abs(gap) <= 1, `bottom gap ${gap}`);
+      const shift = (await last.boundingBox()).y - top;
+      assert.ok(Math.abs(shift) <= 1, `last message moved ${shift}px`);
+    }
+  } finally {
+    await tab.close();
+  }
+});
+
+for (const remote of [false, true]) {
+  test(`a slow ${remote ? 'remote' : 'local'} reply stays in view through activity and a delayed echo`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await tab.goto(`${origin}/design/card-style-guide/?next-step-test${remote ? '&remote&theme=dark' : ''}`);
+      const input = tab.getByRole('textbox', { name: 'Message the agent' });
+      await input.fill('Run this check');
+      await input.press('Enter');
+      const pending = tab.locator('.sent-there');
+      await pending.waitFor({ timeout: 5000 });
+      assert.match(await pending.innerText(), remote ? /Connecting to Studio/ : /Sending/);
+      const check = async () => {
+        await tab.evaluate(() => new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+        assert.equal((await input.innerText()).trim(), '');
+        const bubble = tab.locator('.user-text').filter({ hasText: 'Run this check' });
+        assert.equal(await bubble.count(), 1);
+        const body = tab.locator('.conversation-body');
+        const box = await body.boundingBox();
+        const message = await bubble.boundingBox();
+        assert.ok(message.y >= box.y && bottom(message) <= bottom(box));
+        const gap = await body.evaluate((el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop);
+        assert.ok(Math.abs(gap) <= 1, `bottom gap ${gap}`);
+      };
+      await check();
+      for (const name of ['Receive update', 'Accept send', 'Receive message']) {
+        await tab.getByRole('button', { name }).click();
+        await check();
+        assert.equal(await pending.count(), Number(name !== 'Receive message'));
+      }
+    } finally {
+      await tab.close();
+    }
+  });
+}
+
 for (const view of ['Overview', 'Page sections', 'Sidebar', 'Exceptions']) {
   test(`${view} has no nested cards`, { skip }, async () => {
     const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
@@ -289,6 +350,15 @@ for (const view of VIEWS) {
           await tab.goto(`${origin}/design/card-style-guide/?${new URLSearchParams({ view, theme })}`, { timeout: 90_000 });
           await tab.locator('.spec .interaction-card').first().waitFor({ timeout: 90_000 });
           await tab.evaluate(() => document.fonts.ready);
+          for (const id of ['next-step', 'suggestion']) {
+            assert.equal(await tab.locator(`#${id} .card-cancel`).innerText(), 'Dismiss');
+          }
+          const options = await tab.locator('#suggestion .suggestion-buttons > .suggestion-options').boundingBox();
+          const tag = await tab.locator('#suggestion .suggestion-buttons .primary-button').boundingBox();
+          if (width >= 760) {
+            assert.ok(Math.abs(options.y - tag.y) <= 1);
+            assert.ok(Math.abs(tag.x - right(options) - 8) <= 1);
+          }
           await checkNesting(tab);
           assert.deepEqual(await tab.evaluate(cardProblems, await expectedIn(view)), []);
           assert.deepEqual(errors.map((e) => e.message), []);

@@ -5,7 +5,7 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import type { ChatActivity, InputCard } from '@kestrel/agent-contract/model';
 import type { ConversationRow, FoldRow } from '@kestrel/server/conversation-rows';
-import { Message, Steps } from './Conversation.tsx';
+import { Message, Steps, type ConversationReply } from './Conversation.tsx';
 import { PictureGroup } from './PictureGroup.tsx';
 import { Pictures } from './Pictures.tsx';
 import { ApprovalRun } from './ApprovalRun.tsx';
@@ -36,7 +36,7 @@ interface RowProps {
   row: ConversationRow;
   sessionId: string;
   onChoice: (choice: string) => void;
-  onReply: (text: string) => void;
+  onReply: ConversationReply;
   onReuse: (text: string) => void;
   /** The sub-agent card, given only to the row it sits under. */
   anchored: ReactNode;

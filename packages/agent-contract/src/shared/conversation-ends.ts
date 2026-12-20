@@ -18,24 +18,38 @@ type WithDesign = Pick<ChatMessage, 'suggestion'>;
 export const isOpenDesignReview = (message: WithDesign): boolean =>
   (message.suggestion?.kind === DESIGN_KIND || message.suggestion?.kind === VERIFY_KIND) && message.suggestion.state === 'open';
 
-type WithNext = Pick<ChatMessage, 'next'>;
+type WithNext = Pick<ChatMessage, 'next'> & Partial<Pick<ChatMessage, 'author' | 'sentAt' | 'turnEndedAt' | 'midTurn' | 'id'>>;
 
 /** A next step that still waits for an answer: not spent, and with replies to pick from. */
 export const isOpenNextStep = (m: WithNext): boolean => Boolean(m.next && !m.next.done && m.next.replies.length > 0);
 
 /**
  * The index of the message whose open next step is drawn at the end of the conversation, or null.
- * The latest open one. None while the agent is still working: the turn has not ended, so it is not
- * yet the user's move, and it is not drawn where it was sent either.
+ * Wait for the question's own turn to end. A later background turn or a delayed
+ * working flag must not retract a question the reader can already answer.
  */
-export function nextStepAtEnd(messages: readonly WithNext[], working: boolean): number | null {
-  if (working) return null;
-  for (let i = messages.length - 1; i >= 0; i--) if (isOpenNextStep(messages[i]!)) return i;
+export function nextStepAtEnd(messages: readonly WithNext[], working: boolean, displayed?: string): number | null {
+  let laterTurn = false;
+  // A typed reply spends every earlier question, even when a partial snapshot still
+  // has the original card. Never bring one back as the working footer comes and goes.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.author === 'you' || message.next?.done) break;
+    if (isOpenNextStep(message)) {
+      if (!working || laterTurn || (displayed && displayed === message.id)) return i;
+      for (let start = i - 1; start >= 0; start--) {
+        const m = messages[start]!;
+        if (!m.midTurn && (m.author === 'you' || m.sentAt !== undefined)) return m.turnEndedAt !== undefined ? i : null;
+      }
+      return null;
+    }
+    if (!message.midTurn && message.sentAt !== undefined) laterTurn = true;
+  }
   return null;
 }
 
 /** Whether the message is drawn in the transcript instead of at the conversation foot. */
-export const drawnInPlace = (message: WithNext & WithDesign): boolean => !isOpenNextStep(message) && !isOpenDesignReview(message);
+export const drawnInPlace = (message: WithNext & WithDesign): boolean => !message.next?.cancelled && !isOpenNextStep(message) && !isOpenDesignReview(message);
 
 /** The sessions marked in the conversation where they were started. */
 export const markedStarts = (messages: readonly Pick<ChatMessage, 'started'>[]): Set<string> => new Set(messages.flatMap((m) => (m.started ? [m.started.sessionId] : [])));

@@ -17,3 +17,7 @@
 .kestrel .turn-finished .turn-time { line-height: 1; }
 .kestrel .followup-button:disabled { cursor: wait; }
 .kestrel .followup-status { color: var(--s-muted); font-size: 12px; margin: -6px 0 12px; }
+
+/* The last virtual row already includes the message's bottom margin. A finished
+   footer shares that margin inside the row. Match it while Thinking sits outside. */
+.kestrel .message-list + .turn-working { margin-top: 0; }

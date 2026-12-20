@@ -4,7 +4,7 @@
 // highlight the blocking card in the yellow trace."). The pull request
 // workflow card never has it: it holds nothing up (Matt, the same day). Each dock says which session its card in front is the answer
 // for; the Needs you card leaves those out. View state only: nothing here is server data.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SessionView } from '@kestrel/agent-contract/model';
 import { waitsOnCard } from './waitsOnCard.ts';
 
@@ -37,7 +37,8 @@ export function BlockingCards({ children }: { children: ReactNode }) {
 export function useBlockingCard(slot: string, owner: Pick<SessionView, 'id' | 'state' | 'pendingInputIds'> | undefined, blocking: boolean): boolean {
   const set = useContext(CoveredContext)?.set;
   const covered = blocking && waitsOnCard(owner) ? owner!.id : null;
-  useEffect(() => {
+  // Update coverage before paint, so the generic summary never flashes beside the real card.
+  useLayoutEffect(() => {
     set?.(slot, covered);
     return () => set?.(slot, null);
   }, [set, slot, covered]);

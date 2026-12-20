@@ -83,7 +83,7 @@ export function optionButtons(suggestion: Pick<Suggestion, 'buttons' | 'kind'>):
 }
 
 /**
- * Options, at the footer's left (design/compact-card-source/): the answers a card keeps out of its row of buttons (the
+ * Options, beside the tag action: the answers a card keeps out of its row of buttons (the
  * tag card's Always tag… and Don't ask again), as items of the app's one menu.
  */
 function OptionsMenu({ items, disabled, onPick }: { items: readonly (SuggestionButton & { disabledWhy?: string })[]; disabled: boolean; onPick: (id: string) => void }) {
@@ -145,6 +145,8 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   const reviewOffer = suggestion.kind === REVIEW_OFFER_KIND;
   const cancelButton = suggestion.buttons.find((b) => isCancelButton(suggestion, b));
   const footerButtons = suggestion.buttons.filter((b) => !b.folded && !inOptions(suggestion, b) && !inMenu(b) && b !== cancelButton).sort((a, b) => Number(!!a.primary) - Number(!!b.primary));
+  const optionsMenu = options.length > 0 && <OptionsMenu disabled={busy} onPick={(id) => press(id, choicesOf(options.find((o) => o.id === id)!))}
+    items={options.map((o) => (picked(o.id)?.length === 0 ? { ...o, disabledWhy: 'Choose a tag first' } : o))} />;
   const answers = footerButtons.length + options.length;
   /** A button's choices (or its one toggle), ticked as now; `extra` places them (a review offer's box in the body). */
   const choicesFor = (b: SuggestionButton, extra = '') => {
@@ -174,9 +176,9 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
       label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
       status={answers > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={answers > 0 && <div className="suggestion-footer">
-        {options.length > 0 && <OptionsMenu disabled={busy} onPick={(id) => press(id, choicesOf(options.find((o) => o.id === id)!))}
-          items={options.map((o) => (picked(o.id)?.length === 0 ? { ...o, disabledWhy: 'Choose a tag first' } : o))} />}
+        {suggestion.kind !== 'tag' && optionsMenu}
         <div className="suggestion-buttons interaction-card-actions">
+        {suggestion.kind === 'tag' && optionsMenu}
         {footerButtons
           .map((b) => {
             const on = b.toggle ? (ticked[b.id] ?? b.toggle.checked) : false;

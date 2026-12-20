@@ -43,6 +43,11 @@ describe('the failed runs not looked at yet', () => {
     expect(seenOwner(workflowSeenKey(runSeenRef(failedEnd)!))).toBe('lead1');
   });
 
+  it('acknowledges only the failures shown at click time even if a retry has already failed again', () => {
+    const retry = { ...failedEnd, endedAt: 500 };
+    expect(failureMarks([blocked, retry], ['a', 'd'], [200, 400])).toEqual([{ ref: runSeenRef(blocked), revision: 400 }]);
+  });
+
   it('keeps the later acknowledgement when two computers marked the same run', () => {
     const key = workflowSeenKey(runSeenRef(failedEnd)!);
     expect(mergeMarks([{ [key]: [200, 5] }, { [key]: [100, 9] }])[key]).toEqual([200, 5]);
@@ -65,7 +70,7 @@ describe('the failed runs Factory overview lists', () => {
     expect(recentFailures([failedEnd, stoppedByFailure, stoppedByUser, blocked, passed, pr], now).map((r) => r.id)).toEqual(['d', 'b', 'a']);
   });
 
-  it('leaves out an older failure unless the red count was showing it when Factories was opened', () => {
+  it('leaves out an older failure unless it still awaits acknowledgement', () => {
     expect(recentFailures([failedEnd], now + 1)).toEqual([]);
     expect(recentFailures([failedEnd], now + 1, new Set(['a'])).map((r) => r.id)).toEqual(['a']);
   });

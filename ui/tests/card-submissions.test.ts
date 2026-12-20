@@ -121,3 +121,72 @@ test('close puts away a pending fix without sending a competing answer', async (
   await sending;
   assert.deepEqual(submissions(), []);
 });
+
+test('Dismissing a next step sends only the card id and cancellation and waits for the owner', async () => {
+  const cancel = () => actions.cancelNextStep('remote', 'next-1');
+  const first = cancel();
+  const request = requests.shift()!;
+  assert.equal(request.path, '/api/sessions/remote/answer');
+  assert.deepEqual(request.body, { requestId: 'next-1', cancelled: true });
+  request.respond(refusal);
+  await first;
+  assert.deepEqual(submissions(), []);
+  const second = cancel();
+  requests.shift()!.respond({ ok: true, status: 204 });
+  await second;
+  await cancel();
+  assert.equal(requests.length, 0);
+  assert.equal(submissions()[0]?.sent, true);
+  FakeSocket.last.push([{ id: 'next-1', next: { done: true, cancelled: true, replies: ['Go'] } }]);
+  assert.deepEqual(submissions(), []);
+});
+
+test('each pending reply lasts through unrelated updates until its own user message arrives', async () => {
+  const pending = () => appStore.get().pendingReplies.get('remote')?.map(r => r.text) ?? [];
+  const previous = { id: 'earlier', author: 'you', text: 'Again' };
+  FakeSocket.last.push([previous]);
+  const first = actions.reply('remote', 'Again');
+  const second = actions.reply('remote', 'Again');
+  const refused = actions.reply('remote', 'No');
+  assert.deepEqual(pending(), ['Again', 'Again', 'No']);
+  FakeSocket.last.push([previous, { id: 'agent', author: 'agent', text: 'Again' }]);
+  const accepted = { ok: true, status: 200, json: async () => ({ outcome: 'sent' }) };
+  requests.shift()!.respond(accepted);
+  assert.equal(await first, true);
+  assert.deepEqual(pending(), ['Again', 'Again', 'No']);
+  const echo = { ...previous, id: 'first' };
+  FakeSocket.last.push([echo]);
+  FakeSocket.last.push([previous, echo]);
+  assert.deepEqual(pending(), ['Again', 'No']);
+  FakeSocket.last.push([{ ...previous, id: 'second' }]);
+  requests.shift()!.respond(accepted);
+  requests.shift()!.respond(refusal);
+  assert.equal(await second, true);
+  assert.equal(await refused, false);
+  assert.deepEqual(pending(), []);
+});
+
+test('a queued reply hands off to the queue, even if the queue arrives after the response', async () => {
+  const reply = actions.reply('remote', '', {}, { draftId: 'draft', attachments: ['photo'] });
+  requests.shift()!.respond({ ok: true, status: 200, json: async () => ({ outcome: 'queued' }) });
+  assert.equal(await reply, 'queued');
+  assert.equal(appStore.get().pendingReplies.get('remote')?.[0]?.files, 1);
+  FakeSocket.last.onmessage({ data: JSON.stringify({ type: 'live', sessionId: 'remote',
+    patch: { queue: { held: true, items: [{ id: 'one', text: '', attachments: [{ name: 'photo' }] }] } } }) });
+  assert.equal(appStore.get().pendingReplies.has('remote'), false);
+});
+
+test('an imported claude.ai reply stays visible until accepted, then clears without an echo in the original chat', async () => {
+  const pushChat = (continuedAt?: number) => FakeSocket.last.onmessage({ data: JSON.stringify({
+    type: 'state', state: { projects: [], groups: [], trees: {}, links: [],
+      sessions: [{ id: 'chat', importedFrom: { origin: 'Claude', at: 1, continuedAt } }] },
+  }) });
+  pushChat();
+  const reply = actions.reply('chat', 'Carry this on');
+  assert.equal(appStore.get().pendingReplies.get('chat')?.[0]?.text, 'Carry this on');
+  // The linked session can be announced before the HTTP request resolves.
+  pushChat(2);
+  requests.shift()!.respond({ ok: true, status: 200, json: async () => ({ outcome: 'sent' }) });
+  assert.equal(await reply, true);
+  assert.equal(appStore.get().pendingReplies.has('chat'), false);
+});

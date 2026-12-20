@@ -10,11 +10,8 @@ import { NewFactory } from './NewFactory.tsx';
 import { WorkflowPage } from './WorkflowPage.tsx';
 import { NewAgentPage } from './NewAgentPage.tsx';
 import { DraftPage } from './DraftPages.tsx';
-import { useMarkFailuresSeen } from '../components/FactoriesLink.tsx';
 
 export function FactoriesRoute({ view }: { view: Extract<View, { kind: 'factories' }> }) {
-  // Looking at Factories is looking at its failures: the row's red count clears (components/FactoriesLink.tsx).
-  useMarkFailuresSeen();
   if (view.agent === 'new') return <NewAgentPage />;
   if (view.agent) return <AgentPage key={view.agent} id={view.agent} />;
   if (view.add === 'role') return <AddRolePage />;

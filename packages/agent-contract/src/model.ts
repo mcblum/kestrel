@@ -511,7 +511,9 @@ export interface NextStep {
   recap: string;
   ask?: string;
   replies: string[];
-  /** The user has replied since; the buttons are spent. */
+  /** Cancel closes the question without sending a message. */
+  cancelled?: boolean;
+  /** The user has replied or cancelled; the buttons are spent. */
   done?: boolean;
   /**
    * The sessions whose news the turn was given (a session it started reporting back, a review's

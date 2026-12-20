@@ -15,6 +15,28 @@ describe('a next step is drawn at the end of the turn', () => {
     expect(nextStepAtEnd([text, open, text], true)).toBeNull();
     expect(drawnInPlace(open)).toBe(false);
   });
+  it('keeps a displayed question through background activity but waits for a fresh one', () => {
+    const question = { ...open, id: 'question' };
+    const starter = { author: 'you' as const, sentAt: 1 };
+    expect(nextStepAtEnd([starter, question], true)).toBeNull();
+    expect(nextStepAtEnd([{ ...starter, turnEndedAt: 2 }, question], true)).toBe(1);
+    expect(nextStepAtEnd([starter, question, { sentAt: 3 }], true)).toBe(1);
+    expect(nextStepAtEnd([starter, question, text], true, 'question')).toBe(1);
+    expect(nextStepAtEnd([starter, question, { sentAt: 3 }, { ...open, id: 'new' }], true, 'question')).toBeNull();
+    expect(nextStepAtEnd([starter, question, starter], true, 'question')).toBeNull();
+  });
+  it('never raises a stale question across a typed or mid-turn reply when Thinking ends', () => {
+    const reply = { author: 'you' as const, text: 'go for it' };
+    for (const user of [reply, { ...reply, midTurn: 'sent' }]) {
+      const messages = [open, text, user, text];
+      expect(nextStepAtEnd(messages, true)).toBeNull();
+      expect(nextStepAtEnd(messages, false)).toBeNull();
+      expect(nextStepAtEnd([...messages, open], false)).toBe(4);
+    }
+    const cancelled = { next: { ...spent.next, cancelled: true } };
+    expect(nextStepAtEnd([open, cancelled], false)).toBeNull();
+    expect(drawnInPlace(cancelled)).toBe(false);
+  });
   it('the latest open one wins', () => {
     expect(nextStepAtEnd([open, text, open], false)).toBe(2);
   });

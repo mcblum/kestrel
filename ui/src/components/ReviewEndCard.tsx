@@ -1,5 +1,6 @@
 import { ResultRow } from './InlineCard.tsx';
 import { CardAttentionContext, CardSourceContext, InteractionCard } from './InteractionCard.tsx';
+import { useBehindRetry } from '../behindRetry.ts';
 import { useBlockingCard } from '../blockingCards.tsx';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
 import { memo, useEffect, useMemo, useState } from 'react';
@@ -146,9 +147,11 @@ export const ReviewEndDock = memo(function ReviewEndDock({ sessionId, messages, 
   // have several endings. Never use the preceding round to fill a newer slot.
   const remoteReview = useMemo(() => remoteMessages && openCardsOf(remoteMessages)?.reviews
     ?.find(r => r.reviewerId === target?.reviewerId), [remoteMessages, target?.reviewerId]);
-  const stale = mirrored && (!remoteReview || remoteReview.cardId !== target.cardId || remoteReview.endMark !== target.endMark);
+  const stale = mirrored && (!remoteReview || remoteReview.cardId !== target.cardId || remoteReview.endMark !== target.endMark ||
+    (!!source.runsOn && !!target.cardId && !remoteMessages?.some(m => m.id === target.cardId && m.roundFindings)));
+  useBehindRetry(source?.id ?? sessionId, !!stale && !!source?.runsOn);
   useEffect(() => {
-    if (stale && source) actions.loadDetail(source.id, true);
+    if (stale && source) actions.loadDetail(source.id, true, !!source.runsOn);
   }, [stale, source?.id, target?.cardId, target?.endMark]);
   const result = stale ? null : mirrored && source
     ? <ReviewLightboxContext.Provider value={null}>

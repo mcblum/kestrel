@@ -5,7 +5,7 @@
 // conversation, and only by a view that will draw them. Pure and browser-safe.
 import type { ChatMessage, SessionView } from '../model.ts';
 import { latestReviewCards, markRepeatedFixes, reviewEndMark, type RoundFindings } from './round-findings.ts';
-import { isOpenNextStep } from './conversation-ends.ts';
+import { nextStepAtEnd } from './conversation-ends.ts';
 
 /** One open suggestion: its id, and the session it acts on when that is not the one holding it (a placed card). */
 export interface OpenSuggestionRef {
@@ -69,12 +69,13 @@ export function recoverFindingRelays(messages: ChatMessage[]): ChatMessage[] {
   return changed ? recovered : messages;
 }
 
-type Held = Pick<ChatMessage, 'id' | 'suggestion' | 'next' | 'todos' | 'reviewEnd' | 'roundFindings'>;
+type Held = Partial<Pick<ChatMessage, 'author'>> & Pick<ChatMessage, 'id' | 'suggestion' | 'next' | 'todos' | 'reviewEnd' | 'roundFindings'>;
 
 /** What `messages` holds open; undefined when nothing is. */
 export function openCardsOf(messages: readonly Held[], reviewsById = reviewCardsOf(messages)): OpenCards | undefined {
   const suggestions = messages.flatMap((m) => (m.suggestion?.state === 'open' ? [{ id: m.suggestion.id, ...(m.suggestion.about && m.suggestion.about !== m.suggestion.sessionId ? { about: m.suggestion.about } : {}) }] : []));
-  const next = messages.findLast((m) => m.id && isOpenNextStep(m))?.id;
+  const at = nextStepAtEnd(messages, false);
+  const next = at === null ? undefined : messages[at]?.id;
   const list = messages.findLast((m) => m.todos?.length);
   const todos = list?.id && list.todos!.some((t) => t.status !== 'completed') ? list.id : undefined;
   const reviews: NonNullable<OpenCards['reviews']>[number][] = [];

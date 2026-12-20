@@ -36,7 +36,7 @@ import { VerifyReport } from './VerifyReport.tsx';
 import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
 import { VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
 import { SignInOffer } from './SignIn.tsx';
-import { drafts, type AttachmentRefs } from '../store.ts';
+import { drafts, type AttachmentRefs, type ReplyResult } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
 import { useAttachments } from './attachments/useAttachments.tsx';
 import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
@@ -124,13 +124,15 @@ function hasContent(m: ChatMessage): boolean {
   return Boolean(m.text || m.activity?.length || m.input || m.question || m.todos?.length || m.widget || m.file || m.artifact || m.artifactReceipt || m.review || m.roundFindings || m.next || m.started || m.scope || m.imported || m.compacted || m.images?.length);
 }
 
+export type ConversationReply = (text: string, source?: 'next') => Promise<ReplyResult> | void;
+
 interface MessageProps {
   message: ChatMessage;
   sessionId: string;
   /** Puts a suggested answer in the composer to edit. */
   onChoice: (choice: string) => void;
   /** Sends a reply now (a next-step button, or a widget's sendPrompt). */
-  onReply: (text: string) => void;
+  onReply: ConversationReply;
   /** Put a sent message back in the message box to edit. Absent where there is no box (a folded group). */
   onReuse?: (text: string) => void;
   /** Its tool lines are drawn in the fold that follows it (shared/conversation-folds.ts, `lead`). */
@@ -253,7 +255,7 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       {message.scope && <ScopeReceiptCard receipt={message.scope} />}
       {message.compacted && <CompactedCard card={message.compacted} sessionId={sessionId} />}
       {message.imported && <InteractionCard title="Import summary" icon={<Import />} label={<><Import aria-hidden />Imported</>} status={{ text: message.imported.origin }} foldKey="imported" acknowledge><ImportedCard {...message.imported} /></InteractionCard>}
-      {message.next && <NextStepBox next={message.next} sessionId={sessionId} onReply={onReply} />}
+      {message.next && <NextStepBox next={message.next} messageId={message.id} sessionId={sessionId} onReply={text => onReply(text, 'next')} />}
     </div>
   );
 }
@@ -281,7 +283,7 @@ interface ComposerProps {
   inject?: Inject | null;
   autoFocus?: boolean;
   /** Sends the text and the attached files; returns whether it went (the draft is cleared only then). */
-  onSend: (text: string, files: AttachmentRefs | null) => Promise<boolean>;
+  onSend: (text: string, files: AttachmentRefs | null) => Promise<ReplyResult>;
   onStop?: () => void;
   /** The controls row, attached under the text box. */
   controls: ReactNode;

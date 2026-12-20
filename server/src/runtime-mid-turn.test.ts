@@ -59,6 +59,22 @@ describe('a message written while the agent works', () => {
     expect(patches.some((p) => p.messages?.some((m) => m.text === 'also do this' && m.midTurn === 'sent'))).toBe(true);
   });
 
+  it('ties a held answer to the original question without spending it on queue or removal', async () => {
+    const { runtime, session, agents, messages } = await setup('refuse');
+    const ask = () => agents.turns[0]!.options.tools.nextStep({ recap: 'Ready', ask: 'Continue?', replies: ['Yes'] });
+    await ask();
+    const question = messages().find(m => m.next)!;
+    await expect(runtime.reply(session.id, 'Yes')).resolves.toBe('queued');
+    const held = runtime.overlay(session.id)!.queue!.items[0]!;
+    expect(held.nextStepId).toBe(question.id);
+    await runtime.removeQueued(session.id, held.id);
+    expect(messages().find(m => m.id === question.id)?.next?.done).toBeFalsy();
+    await expect(runtime.reply(session.id, 'Yes')).resolves.toBe('queued');
+    await ask();
+    expect(runtime.overlay(session.id)!.queue!.items[0]!.nextStepId).toBe(question.id);
+    expect(messages().findLast(m => m.next)!.id).not.toBe(question.id);
+  });
+
   it('queues review-owned fixes even when the running agent accepts messages', async () => {
     const { runtime, session, agents } = await setup();
     runtime.recordOf(session.id)!.review = { reviewerId: 'critic', reviewer: 'Critic', round: 1, rounds: 2, status: 'answering' };

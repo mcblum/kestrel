@@ -47,10 +47,15 @@ export interface RunPrivacy {
 
 /** What leaves this computer: its own runs, named by its id, less those of a project kept off; the newest RUNS_SENT. */
 export function travellingRuns(fields: Fields, privacy: RunPrivacy): Fields {
+  return runsAsFields(runsToShare(runsOfFields(fields), privacy).map(w => ({ ...w, machine: privacy.me })));
+}
+
+/** Use the same visibility and history limit for a run and its acknowledgement. */
+export function runsToShare(runs: readonly Run[], privacy: RunPrivacy): Run[] {
   // What came in from outside with a key shape in it stays here with its run (Factories design, section 7).
   // So does one whose actions keep text with a key shape (a pull request's form as the agent wrote it).
-  const mine = runsOfFields(fields).filter((w) => runIsMine(w, privacy.me) && !privacy.keptOff.includes(w.project ?? 'none') && !(w.input.kind !== 'session' && arrivalHoldsKey(w.input)) && !holdsKey(JSON.stringify(w.data)) && !holdsKey(JSON.stringify(w.notes ?? [])));
-  return runsAsFields([...mine].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RUNS_SENT).map((w) => ({ ...w, machine: privacy.me })));
+  const mine = runs.filter((w) => runIsMine(w, privacy.me) && !privacy.keptOff.includes(w.project ?? 'none') && !(w.input.kind !== 'session' && arrivalHoldsKey(w.input)) && !holdsKey(JSON.stringify(w.data)) && !holdsKey(JSON.stringify(w.notes ?? [])));
+  return mine.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RUNS_SENT);
 }
 
 /** What arrives: readable runs as they are. */

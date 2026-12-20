@@ -71,3 +71,121 @@ test('a remote next step is read again when its reference arrives before the mes
     assert.deepEqual(reads.filter(args => args[1]), [['child', true, true]]);
   });
 });
+
+test('a Next step sends once, unlocks on refusal and disappears on acceptance in both views', async () => {
+  const { withDesktopDOM } = await import('./desktop-dom.ts');
+  const { act, createElement } = await import('react');
+  await withDesktopDOM(async (vite, root) => {
+    const { actions, setApp } = await vite.ssrLoadModule('/src/store.ts');
+    const { MirroredCardsDock } = await vite.ssrLoadModule('/src/components/MirroredCards.tsx');
+    const { Message } = await vite.ssrLoadModule('/src/components/Conversation.tsx');
+    const child = { id: 'child', title: 'Worker', openCards: { next: 'question' } };
+    const message = { id: 'question', author: 'agent', text: '', time: '', next: { recap: 'Ready', ask: 'Go on?', replies: ['Proceed'] } };
+    actions.loadDetail = () => {};
+    const calls: unknown[] = [];
+    let finish!: (ok: boolean) => void;
+    actions.reply = (id: string, text: string) => new Promise<boolean>(resolve => {
+      calls.push([id, text]);
+      finish = resolve;
+    });
+    const buttons = (label: string) => Array.from(document.querySelectorAll('button')).filter(b => b.textContent === label);
+    await act(() => {
+      setApp({
+        workspace: { sessions: [child], links: [{ parentId: 'parent', childId: 'child', kind: 'delegate' }] },
+        sessionsById: new Map([['child', child]]),
+        details: new Map([['child', { messages: [message] }]]),
+      });
+      root.render(createElement('div', null,
+        createElement(Message, { sessionId: 'child', message, onReply: (text: string, source: string) => {
+          assert.equal(source, 'next');
+          return actions.reply('child', text);
+        } }),
+        createElement(MirroredCardsDock, { sessionId: 'parent' })));
+    });
+    assert.equal(buttons('Dismiss').length, 2);
+    assert.equal(buttons('Proceed').length, 2);
+    await act(() => { for (const button of buttons('Proceed')) button.click(); });
+    assert.deepEqual(calls, [['child', 'Proceed']]);
+    assert.ok(buttons('Dismiss').every(b => b.disabled));
+    await act(async () => finish(false));
+    assert.equal(buttons('Proceed').length, 2);
+    await act(() => buttons('Proceed')[1]!.click());
+    await act(async () => finish(true));
+    assert.equal(calls.length, 2);
+    assert.equal(buttons('Proceed').length, 0);
+    assert.equal(buttons('Dismiss').length, 0);
+    assert.doesNotMatch(document.body.textContent ?? '', /Waiting on you/);
+  });
+});
+
+test('a held Next step stays visible and removing its answer unlocks both views', async () => {
+  const { withDesktopDOM } = await import('./desktop-dom.ts');
+  const { act, createElement } = await import('react');
+  await withDesktopDOM(async (vite, root) => {
+    const { actions, setApp, appStore } = await vite.ssrLoadModule('/src/store.ts');
+    const { MirroredCardsDock } = await vite.ssrLoadModule('/src/components/MirroredCards.tsx');
+    const { Message } = await vite.ssrLoadModule('/src/components/Conversation.tsx');
+    const child = { id: 'child', runsOn: 'remote', title: 'Worker', openCards: { next: 'question' } };
+    const message = { id: 'question', author: 'agent', text: '', time: '', next: { recap: 'Ready', ask: 'Go on?', replies: ['Proceed'] } };
+    const queue = (held: boolean) => setApp({ live: new Map([['child', { messages: [message], queue: { held, items: held ? [{ id: 'one', text: 'Proceed', nextStepId: 'question' }] : [{ id: 'old', text: 'Proceed', nextStepId: 'older' }] } }]]) });
+    actions.loadDetail = () => {};
+    actions.reply = async () => 'queued';
+    const buttons = (label: string) => Array.from(document.querySelectorAll('button')).filter(b => b.textContent === label);
+    await act(() => {
+      setApp({
+        workspace: { sessions: [child], links: [{ parentId: 'parent', childId: 'child', kind: 'delegate' }] },
+        sessionsById: new Map([['child', child]]),
+      });
+      queue(false);
+      root.render(createElement('div', null,
+        createElement(Message, { sessionId: 'child', message, onReply: actions.reply }),
+        createElement(MirroredCardsDock, { sessionId: 'parent' })));
+    });
+    await act(async () => buttons('Proceed')[1]!.click());
+    assert.equal(appStore.get().cardSubmissions.size, 0);
+    await act(() => queue(true));
+    assert.equal(buttons('Queued').length, 2);
+    assert.ok(buttons('Queued').every(b => b.disabled));
+    await act(() => queue(false));
+    assert.equal(buttons('Proceed').length, 2);
+    assert.ok(buttons('Proceed').every(b => !b.disabled));
+  });
+});
+
+test('a remote review reserves the decision while loading and falls back if unreachable', async () => {
+  const { withDesktopDOM } = await import('./desktop-dom.ts');
+  const { act, createElement } = await import('react');
+  await withDesktopDOM(async (vite, root) => {
+    const { actions, setApp } = await vite.ssrLoadModule('/src/store.ts');
+    const { BlockingCards } = await vite.ssrLoadModule('/src/blockingCards.tsx');
+    const { ComposerFoot } = await vite.ssrLoadModule('/src/components/ComposerFoot.tsx');
+    const { ReviewEndDock } = await vite.ssrLoadModule('/src/components/ReviewEndCard.tsx');
+    const child = { id: 'child', runsOn: 'remote', title: 'Worker', state: 'attention', note: 'Needs you · Review findings',
+      openCards: { reviews: [{ reviewerId: 'reviewer', endMark: 'end|round|', cardId: 'round' }] } };
+    const end = { id: 'end', reviewEnd: { reviewer: 'Review', reviewerId: 'reviewer', rounds: 1, state: 'open', card: 'round' } };
+    const round = { id: 'round', roundFindings: { reviewer: 'Review', reviewerId: 'reviewer', round: 1, rounds: 1, final: true,
+      verdict: 'findings', summary: 'Review ready', findings: [{ id: 'finding', brief: 'Keep this visible', fix: 'Fix it', refs: [], priority: 'medium' }] } };
+    const detail = (messages: unknown[], reachable = true) => setApp({ details: new Map([['child', { messages, remote: { reachable } }]]) });
+    actions.loadDetail = () => {};
+    const needsYou = () => document.querySelectorAll('.needs-you-card').length;
+    await act(() => {
+      const early = { ...child, openCards: undefined };
+      setApp({ workspace: { sessions: [early], links: [{ parentId: 'parent', childId: 'child', kind: 'delegate' }] }, sessionsById: new Map([['child', early]]) });
+      detail([]);
+      root.render(createElement(BlockingCards, null,
+        createElement(ReviewEndDock, { sessionId: 'parent', messages: [] }),
+        createElement(ComposerFoot, { sessionId: 'parent', messages: [], queue: { items: [] } })));
+    });
+    assert.equal(needsYou(), 0);
+    await act(() => setApp({ sessionsById: new Map([['child', child]]) }));
+    assert.equal(needsYou(), 0);
+    await act(() => detail([end]));
+    assert.equal(needsYou(), 0);
+    assert.doesNotMatch(document.body.textContent ?? '', /unavailable/);
+    await act(() => detail([end], false));
+    assert.equal(needsYou(), 1);
+    await act(() => detail([round, end]));
+    assert.equal(needsYou(), 0);
+    assert.match(document.body.textContent ?? '', /Review ready.*1 finding.*View first finding/);
+  });
+});

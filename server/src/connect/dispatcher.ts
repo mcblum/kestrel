@@ -40,6 +40,8 @@ import type { Workspace } from '../workspace.ts';
 import type { ValueRequests } from '../setup-values/requests.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
 import { connectLists, type ConnectLists, type ListKind } from './lists.ts';
+import { isRunMark } from '@kestrel/agent-contract/shared/account-seen';
+import { runMarkKeys } from '../shared/run-failures.ts';
 import { phoneWorkflowsOf } from '../shared/phone-workflows.ts';
 import { phoneArtifactsOf } from '../shared/phone-artifacts.ts';
 import { deskLeadChoices } from '../remote-starts/choices.ts';
@@ -679,6 +681,10 @@ export class ConnectDispatcher {
   private async answerCard({ sessionId, requestId, optionId, text, answers, confirmed, cancelled }: ConnectOpArgs['session.answer']) {
     const { messages } = await this.messages(sessionId);
     const card = messages.find((m) => m.input?.id === requestId)?.input;
+    if (!card && cancelled && messages.some(m => m.id === requestId && m.next)) {
+      await this.deps.runtime.answer(sessionId, requestId, { cancelled: true });
+      return { answered: true };
+    }
     if (!card || card.resolved) throw new Refused('That card is no longer waiting for an answer.');
     // A set-up command runs on this computer only on the word of the person at it (onboarding.md 18.14).
     if (isSetupRunTool(card.tool)) throw new Refused(SETUP_AT_DESK);
@@ -919,7 +925,7 @@ export class ConnectDispatcher {
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
     const ws = this.deps.workspace;
-    const [state, seen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView, scopesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view(), ws.scopes.view()]);
+    const [state, allSeen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView, scopesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view(), ws.scopes.view()]);
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.
@@ -930,6 +936,9 @@ export class ConnectDispatcher {
     // While Factories is switched off (shared/factories-switch.ts) a phone gets no workflows or arrivals at all.
     const workflows = this.deps.runtime.agentBook.switch.on ? phoneWorkflowsOf({ ...workflowsView, factories: factoriesView.factories, arrivals: factoriesView.arrivals, foremanCards }, keptOff) : undefined;
     const scopes = this.phoneScopes(state, scopesView);
+    // Run marks carry the lead and run IDs. Share them only with the corresponding phone runs.
+    const runKeys = runMarkKeys(workflows?.runs ?? []);
+    const seen = Object.fromEntries(Object.entries(allSeen).filter(([id]) => !isRunMark(id) || runKeys.has(id)));
     // The artifacts, read only (kestrel-artifacts.md, section 11): none kept off, removed, or of a factory while Factories is off.
     const listed = phoneArtifactsOf(await this.deps.runtime.phoneArtifacts().catch(() => []), this.deps.runtime.agentBook.switch.on);
     const artifacts = listed.length ? { artifacts: listed } : {};

@@ -3,16 +3,16 @@
 // inputs and counts (design/factory-floor directory); and All runs. They are reached from the level's list down the
 // left, not tabs (Matt, 2026-12-11). Nothing is pre-selected anywhere. The first visit puts "Create your first factory"
 // above The Nest.
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronRight, GitBranch, Plus } from 'lucide-react';
 import { ToneMark } from './RunMarks.tsx';
 import './run-trace.css';
 import type { FactorySummary } from '@kestrel/server/factories';
 import { isRunningNow, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
-import { recentFailures, RECENT_FAILURES_MAX, unseenFailures } from '@kestrel/server/run-failures';
+import { failedAt, recentFailures, RECENT_FAILURES_MAX, RUNS_SEEN_MAX, unseenFailures } from '@kestrel/server/run-failures';
 import { endedAtOf } from '@kestrel/server/factory-results';
-import { appStore } from '../store.ts';
+import { act, call, useApp } from '../store.ts';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { useScopes } from './agentsData.ts';
 import { useFactories, usePushedArrivals } from './factoryData.ts';
@@ -53,28 +53,51 @@ export function RunningRow({ run, factoryName }: { run: Run; factoryName?: strin
   </To>;
 }
 
-/** One failed run on Factory overview: what it is, where it stopped and why, when; New when the red count was showing it. */
-const FailedRow = memo(function FailedRow({ run, factoryName, isNew, now }: { run: Run; factoryName: string; isNew: boolean; now: number }) {
+/** Keep the link and its action separate so opening a run never acknowledges it. */
+const FailedRow = memo(function FailedRow({ run, factoryName, acknowledge, busy, now }: {
+  run: Run; factoryName: string; acknowledge: ((runs: readonly Run[]) => void) | null; busy: boolean; now: number;
+}) {
   const project = projectLabel(run, useRunProject(run));
-  const titleOf = useRunTitle();
-  return <To className="home-run" view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}>
-    <ToneMark tone="failed" label="Failed" size={15} />
-    <div><b>{titleOf(run)}</b><small>{factoryName && `${factoryName} · `}{project} · {runStage(run)}{run.reason ? ` · ${run.reason}` : ''}</small></div>
-    <span className="state">{isNew ? 'New · ' : ''}{ago(endedAtOf(run), now)}</span>
-    <ChevronRight aria-hidden />
-  </To>;
+  const title = useRunTitle()(run);
+  return <div className="failed-run">
+    <To className="home-run" view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}>
+      <ToneMark tone="failed" label="Failed" size={15} />
+      <div><b>{title}</b><small>{factoryName && `${factoryName} · `}{project} · {runStage(run)}{run.reason ? ` · ${run.reason}` : ''}</small></div>
+      <span className="state">{acknowledge ? 'New · ' : ''}{ago(endedAtOf(run), now)}</span>
+      <ChevronRight aria-hidden />
+    </To>
+    {acknowledge && <button type="button" className="secondary-button small" disabled={busy}
+      aria-label={`Acknowledge ${title}`} onClick={() => acknowledge([run])}>Acknowledge</button>}
+  </div>;
 });
 
-/** The failed runs: those of the last week, and those the Factories row's red count showed when this page was opened. */
 function FailedSection({ names }: { names: (run: Run) => string }) {
   const runs = useRuns();
+  const seen = useApp((s) => s.seen);
   const now = useNow();
-  // Opening Factories marks its failures looked at (FactoriesLink.tsx); what the red count showed is kept for this visit.
-  const [counted] = useState(() => { const s = appStore.get(); return new Set(unseenFailures(s.workflows?.runs ?? [], s.seen).map((r) => r.id)); });
+  const [limit, setLimit] = useState(RECENT_FAILURES_MAX);
+  const [busy, setBusy] = useState(false);
+  const pending = useMemo(() => seen === null ? [] : unseenFailures(runs, seen), [runs, seen]);
+  const counted = useMemo(() => new Set(pending.map((r) => r.id)), [pending]);
   const failed = useMemo(() => recentFailures(runs, now, counted), [runs, now, counted]);
+  const acknowledge = useCallback(async (selected: readonly Run[]) => {
+    setBusy(true);
+    await act(async () => {
+      for (let i = 0; i < selected.length; i += RUNS_SEEN_MAX) {
+        const batch = selected.slice(i, i + RUNS_SEEN_MAX);
+        await call('/api/seen', { method: 'POST', body: JSON.stringify({ runs: batch.map(r => r.id), failedAt: batch.map(failedAt) }) });
+      }
+    });
+    setBusy(false);
+  }, []);
   if (!failed.length) return null;
-  return <Section title="Failed" count={failed.length} action={<To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>}>
-    {failed.slice(0, RECENT_FAILURES_MAX).map((r) => <FailedRow key={r.id} run={r} factoryName={names(r)} isNew={counted.has(r.id)} now={now} />)}
+  return <Section title="Failed" count={failed.length} action={<>
+    {pending.length > 0 && <button type="button" className="secondary-button small" disabled={busy}
+      onClick={() => void acknowledge(pending)}>Acknowledge all ({pending.length})</button>}
+    <To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>
+  </>}>
+    {failed.slice(0, limit).map((r) => <FailedRow key={r.id} run={r} factoryName={names(r)} acknowledge={counted.has(r.id) ? acknowledge : null} busy={busy} now={now} />)}
+    {failed.length > limit && <button type="button" className="secondary-button small" onClick={() => setLimit(n => n + RECENT_FAILURES_MAX)}>Show more</button>}
   </Section>;
 }
 

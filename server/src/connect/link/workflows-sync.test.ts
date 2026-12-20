@@ -8,7 +8,9 @@ import { WorkflowRunner } from '../../workflows/runner.ts';
 import { WorkflowsService } from '../../workflows/service.ts';
 import { FakeHost } from '../../workflows/test-host.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { account, closeDesks, type Desk } from './two-desks.ts';
+import { unseenFailures, runSeenRef } from '../../shared/run-failures.ts';
+import { workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { account, closeDesks, laptopWindow, type Desk } from './two-desks.ts';
 
 afterEach(closeDesks);
 
@@ -75,4 +77,35 @@ it('keeps a workflow for a project kept off Kestrel Connect on its own computer'
   const own = (view: { workflows: { builtIn?: true; def: { name: string } }[] }) => view.workflows.filter((f) => !f.builtIn).map((f) => f.def.name).sort();
   expect(own(await workflowsOn(mini).service.view())).toEqual(['Open']);
   expect(own(await here.service.view())).toEqual(['Hidden', 'Open']);
+});
+
+it('shares acknowledgements both ways after the lead is gone, only for shared runs', async () => {
+  const { laptop, mini, quiesce } = await account({}, { agents: true });
+  await laptop.workspace.addProject({ id: 'private', name: 'Private', path: '/repos/private', isGit: false });
+  await laptop.desk.setHeld({ keptOff: ['private'] });
+  await quiesce();
+  const here = workflowsOn(laptop);
+  await here.service.save(null, SHIP);
+  await here.runner.start('Ship it', 'gone', 'Build it.');
+  await here.settle();
+  const run = (await laptop.workspace.runs.get('w1'))!;
+  const failed = { ...run, at: null, state: 'ended' as const, endedAs: 'failed' as const, endedAt: run.updatedAt + 1, updatedAt: run.updatedAt + 1 };
+  const hidden = { ...failed, id: 'private-run', project: 'private' };
+  await laptop.workspace.runs.put(failed);
+  await laptop.workspace.runs.put({ ...failed, id: 'w2' });
+  await laptop.workspace.runs.put(hidden);
+  await laptop.desk.agents!.run();
+  await mini.desk.agents!.run();
+  const unseen = async (desk: Desk) => unseenFailures(await desk.workspace.runs.list(), await desk.workspace.seen.view()).map(r => r.id).sort();
+  expect(await unseen(mini)).toEqual(['w1', 'w2']);
+  const acknowledge = async (from: Desk, to: Desk, runs: string[]) => {
+    expect((await (await laptopWindow(from, true)).post('/api/seen', { runs })).status).toBe(200);
+    await from.desk.seen!.run();
+    await to.desk.seen!.run();
+  };
+  await acknowledge(laptop, mini, ['w1', hidden.id]);
+  expect(await unseen(mini)).toEqual(['w2']);
+  expect((await mini.workspace.seen.view())[workflowSeenKey(runSeenRef(hidden)!)]).toBeUndefined();
+  await acknowledge(mini, laptop, ['w2']);
+  expect(await unseen(laptop)).toEqual([]);
 });

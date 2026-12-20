@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SEEN_ACCOUNT_KEY, SEEN_KEY, SEEN_MARKS_KEY, SeenStore } from './seen.ts';
 import { Workspace } from './workspace.ts';
-import { workflowClosedKey } from '@kestrel/agent-contract/shared/account-seen';
+import { workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
 
 type Active = { id: string; updatedAt: number; lastActivityAt?: number };
 
@@ -22,6 +22,19 @@ function store(opts: { stored?: Record<string, string>; sessions?: Active[] } = 
 const stored = (s: ReturnType<typeof store>, key: string) => JSON.parse(s.settings.get(key)!);
 
 describe('the seen record', () => {
+  it('publishes one count change for eleven failures and retains them after scheduled lead cleanup', async () => {
+    const s = store();
+    const marks = Array.from({ length: 11 }, (_, i) => ({ ref: JSON.stringify(['temporary', `run:${i}`]), revision: 100 + i }));
+    const counts: number[] = [];
+    s.seen.onChange(seen => counts.push(marks.filter(m => seen[workflowSeenKey(m.ref)] === m.revision).length));
+    await s.seen.markWorkflows(marks);
+    await s.seen.markWorkflows(marks);
+    await s.seen.prune(new Set(['s1', 's2']));
+    expect(counts).toEqual([11]);
+    const reopened = store({ stored: Object.fromEntries(s.settings) });
+    expect(await reopened.seen.view()).toEqual({ s1: 10, s2: 20, ...Object.fromEntries(marks.map(m => [workflowSeenKey(m.ref), m.revision])) });
+  });
+
   it('the first time, with nothing kept anywhere, counts everything that exists as looked at', async () => {
     const s = store();
     expect(await s.seen.view()).toEqual({ s1: 10, s2: 20 });

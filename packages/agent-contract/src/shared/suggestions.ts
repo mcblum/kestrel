@@ -128,8 +128,8 @@ export interface Suggestion {
   buttons: SuggestionButton[];
   /**
    * The button the card's one Cancel and its red × stand for (the kind's "not now"): drawn as that Cancel, never among
-   * the buttons (design doc, "One Cancel, in the same place, on every card"). Absent from older cards: `cancelButton`
-   * falls back to a button labelled Not now.
+   * the buttons (design doc, "One Cancel, in the same place, on every card"). On older cards
+   * `isCancelButton` recognizes the tag action by id or a button labelled Not now.
    */
   dismiss?: string;
   state: SuggestionState;
@@ -197,6 +197,7 @@ const MAX_TOGGLES = 10;
 export const isToggles = (value: unknown): value is string[] => Array.isArray(value) && value.length <= MAX_TOGGLES && value.every(isSuggestionId);
 
 /** Whether `button` is the card's Cancel (its kind's "not now", `Suggestion.dismiss`), which is drawn as the one Cancel. */
-export function isCancelButton(suggestion: Pick<Suggestion, 'dismiss'>, button: Pick<SuggestionButton, 'id' | 'label'>): boolean {
-  return suggestion.dismiss !== undefined ? button.id === suggestion.dismiss : button.label === 'Not now';
+export function isCancelButton(suggestion: Pick<Suggestion, 'kind' | 'dismiss'>, button: Pick<SuggestionButton, 'id' | 'label'>): boolean {
+  if (suggestion.dismiss !== undefined) return button.id === suggestion.dismiss;
+  return (suggestion.kind === 'tag' && button.id === 'not-now') || button.label === 'Not now';
 }

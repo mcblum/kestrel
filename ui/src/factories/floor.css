@@ -695,6 +695,19 @@
   padding: 10px var(--listing-inset);
   border-bottom: 1px solid var(--s-line);
 }
+.floor .failed-run {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--s-line);
+}
+.floor .failed-run .home-run {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.floor .failed-run > button {
+  margin-right: var(--listing-inset);
+}
 .floor .home-decision {
   grid-template-columns: 7px minmax(0, 1fr) auto 12px;
 }

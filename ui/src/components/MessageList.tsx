@@ -11,7 +11,7 @@ import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import type { ChatMessage } from '@kestrel/agent-contract/model';
 import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/server/conversation-rows';
 import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
-import { Message } from './Conversation.tsx';
+import { Message, type ConversationReply } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
 import { TranscriptCards } from './InlineCard.tsx';
 import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
@@ -38,7 +38,7 @@ interface Props {
   /** Drawn before the first message, as the list's first row. */
   head: ReactNode;
   onChoice: (choice: string) => void;
-  onReply: (text: string) => void;
+  onReply: ConversationReply;
   /** Put one of the user's sent messages back in the message box to edit. */
   onReuse: (text: string) => void;
   /** Drawn after the message at this index (the sub-agent card), whatever that message became. */
@@ -163,7 +163,11 @@ export const MessageList = forwardRef<MessageListHandle, Props>(function Message
   useListHandle(ref, rows, virtualizer, scrollRef);
   // An open next step is drawn at the end of the turn, not where the agent sent it (it may have
   // written more afterwards), and not at all until the turn ends (shared/conversation-ends.ts).
-  const atEnd = useMemo(() => nextStepAtEnd(messages, working), [messages, working]);
+  const displayed = useRef<string | undefined>(undefined);
+  const atEnd = useMemo(() => nextStepAtEnd(messages, working, displayed.current), [messages, working]);
+  useLayoutEffect(() => {
+    displayed.current = atEnd === null ? undefined : messages[atEnd]?.id;
+  }, [atEnd, messages]);
   const designs = useMemo(() => messages.filter(isOpenDesignReview), [messages]);
   const items = virtualizer.getVirtualItems();
   const before = (items[0]?.start ?? scrollMargin) - scrollMargin;

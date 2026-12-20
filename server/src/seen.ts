@@ -104,8 +104,20 @@ export class SeenStore {
 
   /** Mark a validated workflow revision, without changing the owning session's unread dot. */
   markWorkflow(ref: string, revision: number): Promise<Seen> {
-    const key = workflowSeenKey(ref);
-    return this.changeOwn(async (own, seen) => (seen[key] ?? 0) >= revision ? own : { ...own, [key]: [revision, this.now()] });
+    return this.markWorkflows([{ ref, revision }]);
+  }
+
+  /** Publish a bulk acknowledgement as one change, without intermediate sidebar counts. */
+  markWorkflows(revisions: readonly { ref: string; revision: number }[]): Promise<Seen> {
+    return this.changeOwn(async (own, seen) => {
+      const marks: Record<string, SeenMark> = {};
+      const by = this.now();
+      for (const { ref, revision } of revisions) {
+        const key = workflowSeenKey(ref);
+        if ((marks[key]?.[0] ?? seen[key] ?? 0) < revision) marks[key] = [revision, by];
+      }
+      return Object.keys(marks).length ? { ...own, ...marks } : own;
+    });
   }
 
   /** A finished workflow's card put away (`closed`) or shown again, for the whole account (`workflowClosedKey`). */
@@ -152,7 +164,7 @@ export class SeenStore {
     return this.change((l) => (Object.keys(l.others).length === 0 ? l : { ...l, others: {} }));
   }
 
-  /** Drops this computer's marks of sessions that are nowhere now (`ids`: every session it knows of, here or on the account). */
+  /** Drops obsolete session marks while retaining run acknowledgements (`ids`: every session it knows of, here or on the account). */
   prune(ids: ReadonlySet<string>): Promise<SeenMarks> {
     return this.serial(async () => {
       await this.apply(await this.load(), (l) => {

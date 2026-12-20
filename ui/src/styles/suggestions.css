@@ -17,7 +17,7 @@
 .kestrel .suggestion-detail > :last-child { margin-bottom: 0; }
 .kestrel .suggestion-button-group { display: inline-flex; align-items: center; gap: 8px; }
 /* A button with a menu (the review card's Start review): the button and its caret as one, split by a hairline. */
-/* The footer: Options at the left, the card's buttons at the right (design/compact-card-source/). */
+/* The footer: Tag options sit with the buttons on the right. Other menus stay on the left (design/compact-card-source/). */
 /* In a conversation card the shell's footer is itself a flex row: this takes the room left on its line there, for the same reason. */
 .kestrel .suggestion-footer { display: flex; flex: 1 1 260px; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* The buttons take the room Options leaves, and sit at its right by their own justify-content. Never sized by an auto

@@ -38,7 +38,7 @@ export const scopeSeenKey = (sessionId: string): string => SCOPE_MARK + sessionI
 /** Marks whose `at` is a revision, not a session's activity: the highest wins across computers. */
 const isRevisionMark = (id: string): boolean => id.startsWith(WORKFLOW_MARK) || id.startsWith(SCOPE_MARK);
 
-/** Workflow marks share the owning session's account visibility and lifetime. */
+/** Workflow marks share the owning session's account visibility. */
 export function seenOwner(id: string): string {
   if (id.startsWith(SCOPE_MARK)) return id.slice(SCOPE_MARK.length);
   const prefix = id.startsWith(WORKFLOW_CLOSED_MARK) ? WORKFLOW_CLOSED_MARK : id.startsWith(WORKFLOW_MARK) ? WORKFLOW_MARK : null;
@@ -80,9 +80,19 @@ export function seenOfMarks(marks: SeenMarks): Seen {
   return Object.fromEntries(Object.entries(marks).map(([id, [at]]) => [id, at]));
 }
 
-/** Only the sessions in `ids`, and at most `MAX_MARKS`, the newest kept. Returns the same object when nothing goes. */
+// Scheduled runs can outlive their temporary lead. Keep their acknowledgements locally under
+// the same size bound. SeenSync checks the run itself before sharing its mark.
+export function isRunMark(id: string): boolean {
+  if (!id.startsWith(WORKFLOW_MARK)) return false;
+  try {
+    const pair: unknown = JSON.parse(id.slice(WORKFLOW_MARK.length));
+    return Array.isArray(pair) && pair.length === 2 && typeof pair[1] === 'string' && pair[1].startsWith('run:');
+  } catch { return false; }
+}
+
+/** Keep the newest MAX_MARKS for known sessions and failed runs. */
 export function pruneMarks(marks: SeenMarks, ids: ReadonlySet<string>): SeenMarks {
-  const kept = Object.entries(marks).filter(([id]) => ids.has(seenOwner(id)));
+  const kept = Object.entries(marks).filter(([id]) => ids.has(seenOwner(id)) || isRunMark(id));
   if (kept.length === Object.keys(marks).length && kept.length <= MAX_MARKS) return marks;
   return Object.fromEntries(kept.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX_MARKS));
 }
