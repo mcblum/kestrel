@@ -46,7 +46,10 @@ export async function landingRoute(parts: readonly string[], method: string, rea
   if (action === 'discard') {
     const body = await read();
     if (body.deleteBranch !== undefined && typeof body.deleteBranch !== 'boolean') return { status: 400, body: { error: 'deleteBranch must be true or false' } };
-    await runtime.discardWorktree(id, body.deleteBranch === true);
+    const deleteBranch = body.deleteBranch === true;
+    const deleted = await runtime.discardWorktree(id, deleteBranch);
+    // The folder is gone and recorded either way; a branch git would not delete is still there, and the dialog says so.
+    if (deleteBranch && !deleted) return { status: 409, body: { error: 'Kestrel discarded the worktree, but git would not delete its branch, so the branch is still there. The session says why.' } };
     return { status: 204 };
   }
   const { checkout, worktree, branch } = await runtime.checkoutOf(id);

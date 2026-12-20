@@ -103,7 +103,7 @@ describe('removing several at once', () => {
 });
 
 describe('removing by itself (worker-nodes.md 17.2)', () => {
-  const auto = (over: Partial<AutoFacts> = {}): AutoFacts => ({ ...facts(), sessionId: 's', uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, ...over });
+  const auto = (over: Partial<AutoFacts> = {}): AutoFacts => ({ ...facts(), sessionId: 's', uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, foreman: false, mergeRemoves: false, ...over });
 
   test('removes what is stale and safe, oldest activity first', () => {
     const plan = autoRemovalOf([auto({ sessionId: 'new', archived: true, lastActivityAt: now - DAY }), auto({ sessionId: 'old', lastActivityAt: now - 30 * DAY }), auto({ sessionId: 'fresh' })], 7, now);
@@ -119,6 +119,7 @@ describe('removing by itself (worker-nodes.md 17.2)', () => {
       auto({ sessionId: 'guest', archived: true, guestWriting: true }),
       auto({ sessionId: 'review', archived: true, reviewOpen: true }),
       auto({ sessionId: 'run', merged: true, workflowRunning: true }),
+      auto({ sessionId: 'foreman', lastActivityAt: now - 30 * DAY, foreman: true }),
       auto({ sessionId: 'busy', archived: true, state: 'running' }),
     ], 7, now);
     expect(plan.remove).toEqual([]);
@@ -130,12 +131,15 @@ describe('removing by itself (worker-nodes.md 17.2)', () => {
       ['guest', 'Kept: a session is working in it.'],
       ['review', 'Kept: a review of its work is under way.'],
       ['run', 'Kept: a workflow run is using it.'],
+      ['foreman', 'Kept: it is a factory’s foreman, which waits in it for requests.'],
     ]);
   });
 
   test('with the idle age ignored, takes every safe worktree of a session that is not working', () => {
-    const plan = autoRemovalOf([auto({ sessionId: 'fresh', lastActivityAt: now - 1 }), auto({ sessionId: 'busy', state: 'attention' })], 7, now, { ignoreIdle: true });
+    const plan = autoRemovalOf([auto({ sessionId: 'fresh', lastActivityAt: now - 1 }), auto({ sessionId: 'busy', state: 'attention' }), auto({ sessionId: 'foreman', lastActivityAt: now - 1, foreman: true })], 7, now, { ignoreIdle: true });
     expect(plan.remove).toEqual(['fresh']);
+    // A low disk does not take a factory's foreman's worktree either: it would leave the next request with nowhere to run.
+    expect(plan.kept.map((k) => k.sessionId)).toEqual(['foreman']);
   });
 });
 

@@ -46,7 +46,7 @@ export interface CleanupAsk {
 
 /** What a pass did, or (a dry run) would do. */
 export interface CleanupOutcome {
-  /** The switch for this computer's kind is off and nobody forced it: nothing was looked at. */
+  /** The switch for this computer's kind is off and nobody forced it: only what the user asked for was looked at (`askedOnly`). */
   off: boolean;
   removed: string[];
   kept: AutoRemovalPlan['kept'];
@@ -109,10 +109,13 @@ export class AutoCleanup {
 
   private async pass(ask: CleanupAsk): Promise<CleanupOutcome> {
     const auto = await this.deps.auto();
-    if (!ask.force && !autoRemovalOn(auto, this.deps.kind)) return { ...NOTHING, off: true };
-    const facts = await this.deps.facts({ idleDays: auto.idleDays, ignoreIdle: ask.ignoreIdle });
-    const plan = autoRemovalOf(facts, auto.idleDays, this.deps.now(), { ignoreIdle: ask.ignoreIdle });
-    if (ask.dryRun) return { ...NOTHING, removed: plan.remove, kept: plan.kept };
+    // With this computer's switch off, what the user asked for still goes (a Complete, an Archive, a merge clean-up's
+    // removal); idle days and a low disk take nothing (Matt, 2026-12-20).
+    const off = !ask.force && !autoRemovalOn(auto, this.deps.kind);
+    const ignoreIdle = ask.ignoreIdle && !off;
+    const facts = await this.deps.facts({ idleDays: auto.idleDays, ignoreIdle });
+    const plan = autoRemovalOf(facts, auto.idleDays, this.deps.now(), { ignoreIdle, askedOnly: off });
+    if (ask.dryRun) return { ...NOTHING, off, removed: plan.remove, kept: plan.kept };
     const before = this.deps.freeBytes();
     const removed: string[] = [];
     const failed: CleanupOutcome['failed'] = [];
@@ -126,7 +129,7 @@ export class AutoCleanup {
       }
     }
     const after = this.deps.freeBytes();
-    const outcome: CleanupOutcome = { off: false, removed, kept: plan.kept, failed, freedBytes: before !== null && after !== null ? Math.max(0, after - before) : null };
+    const outcome: CleanupOutcome = { off, removed, kept: plan.kept, failed, freedBytes: before !== null && after !== null ? Math.max(0, after - before) : null };
     this.logOutcome(outcome);
     return outcome;
   }

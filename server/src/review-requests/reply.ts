@@ -25,6 +25,8 @@ type Card = Extract<TranscriptAction, { type: 'card' }>;
 
 export interface ReviewRepliesHost {
   session(sessionId: string): Promise<Session | undefined>;
+  /** Makes again a worktree Kestrel removed because its work was safe elsewhere (worker-nodes.md 17.3); throws `Refused` when it cannot. */
+  restoreWorktree?(sessionId: string): Promise<unknown>;
   /** The messages of a session's conversation, as they are now. */
   messages(sessionId: string): readonly ChatMessage[];
   showCard(sessionId: string, card: Card): void;
@@ -138,10 +140,16 @@ export class ReviewReplies {
 
   /** Post a review card to the host, with what the user changed on it. Resolves with the card as posted; throws `Refused` with the reason. */
   async post(sessionId: string, cardId: string, edit: ReplyEdit = {}, onItsOwn = false, verification?: ReviewTarget): Promise<ReviewReply> {
-    const session = await this.host.session(sessionId);
+    const asked = await this.host.session(sessionId);
     const draft = this.host.messages(sessionId).find((m) => m.id === cardId)?.review;
-    if (!session?.review || !draft) throw new Refused('There is no such review in this session.');
+    if (!asked?.review || !draft) throw new Refused('There is no such review in this session.');
     if (draft.posted) throw new Refused('This review was already posted.');
+    const review = asked.review;
+    // A worktree Kestrel removed because its work is safe elsewhere is checked out again first, as a reply would.
+    // Asked every time: a restore under way has already cleared `worktreeRemoved` while its setup runs.
+    const restoring = Boolean(this.host.restoreWorktree);
+    if (restoring) await this.host.restoreWorktree!(sessionId);
+    const session = (restoring ? await this.host.session(sessionId) : undefined) ?? asked;
     if (!session.worktreePath || session.worktreeDiscarded) throw new Refused(`This session's worktree is gone, so the review cannot be posted from it.${noWorktreeTail(session)}`);
     const problem = (edit.verdict !== undefined ? verdictProblem(edit.verdict) : null);
     if (problem) throw new Refused(problem);
@@ -157,7 +165,7 @@ export class ReviewReplies {
     if (this.posting.has(sessionId)) throw new Refused('This review is being posted.');
     this.posting.add(sessionId);
     try {
-      const { host, number } = session.review;
+      const { host, number } = review;
       const terms = hostTerms(host);
       const found = await this.host.byNumber(host).pullRequestByNumber(session.worktreePath, number);
       if (found.state === 'unavailable') throw new Refused(`Could not check the ${terms.long} before posting: ${found.reason}`);

@@ -38,6 +38,8 @@ export interface AsideDeps {
   conversation(sessionId: string): Promise<StoredDetail | null>;
   /** Delete a sidebar nothing was asked in, once the one made again with another agent is stored. */
   remove(sessionId: string): Promise<void>;
+  /** Makes again a worktree Kestrel removed because its work was safe elsewhere (worker-nodes.md 17.3); throws `Refused` when it cannot. */
+  restoreWorktree?(sessionId: string): Promise<unknown>;
 }
 
 /** A sidebar nothing was asked in yet: idle, with no conversation of its own. */
@@ -167,8 +169,13 @@ export class Asides {
   }
 
   /** Check and copy everything a new sidebar needs, writing nothing. Throws `Refused` with the reason. */
-  private async prepare(main: Session, request: AsideRequest & { key: string; agent: Agent }, brief?: string): Promise<Prepared> {
-    const sessionId = main.id;
+  private async prepare(asked: Session, request: AsideRequest & { key: string; agent: Agent }, brief?: string): Promise<Prepared> {
+    const sessionId = asked.id;
+    // A worktree Kestrel removed because its work is safe elsewhere is checked out again first, as a reply would.
+    // Asked every time: a restore under way has already cleared `worktreeRemoved` while its setup runs.
+    const main = this.deps.restoreWorktree
+      ? (await this.deps.restoreWorktree(sessionId), (await this.deps.workspace.state()).sessions.find((s) => s.id === sessionId) ?? asked)
+      : asked;
     const agent = request.agent;
     // Another agent cannot take a copy of this one's conversation: it starts its own, with the conversation as text.
     const sameAgent = agent === main.agent;

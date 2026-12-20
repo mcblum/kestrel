@@ -12,7 +12,7 @@ import { resolveStartedFolder } from '@kestrel/agent-contract/shared/project-fol
 import type { BulkRemoval } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { IDLE_DAYS_DEFAULT } from '../shared/account-cleanup.ts';
 import type { WorktreeList } from '../worktree-cleanup.ts';
-import { deleteBranchIfMerged, discardWorktreeFolder, pruneWorktrees } from '../worktree-landing.ts';
+import { deleteBranchIfMerged, deleteLocalBranch, discardWorktreeFolder, pruneWorktrees } from '../worktree-landing.ts';
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 import { Refused } from '../workspace.ts';
 import type { RuntimeHost } from './host.ts';
@@ -64,7 +64,7 @@ export class SessionWorktrees {
       now: () => host.now(),
       mainCheckoutOf: (session, state) => this.mainCheckoutOf(session, state),
       checkoutOf: (id) => this.checkoutOf(id),
-      discard: (id, safe) => this.discardWorktree(id, false, true, safe),
+      discard: async (id, safe) => void (await this.discardWorktree(id, false, true, safe)),
       idleDays,
       ...(uncommittedApart ? { uncommittedApart } : {}),
     });
@@ -286,15 +286,32 @@ export class SessionWorktrees {
    * made it safe is asked again now, not taken from an earlier look, and git's own remove (not forced) refuses a
    * worktree something was written into since.
    */
-  async discardWorktree(sessionId: string, deleteBranch: boolean, restorable = false, safe = false): Promise<void> {
+  /** Resolves with whether the branch was deleted: false when that was not asked for or git refused (the session is told). */
+  async discardWorktree(sessionId: string, deleteBranch: boolean, restorable = false, safe = false): Promise<boolean> {
     const { session, checkout, worktree, branch } = await this.checkoutOf(sessionId);
     if (session.state === 'running' || session.state === 'attention') throw new Refused(`"${session.title}" is still working. Stop it before discarding its worktree.`);
     const remove = async () => {
       await this.endAgent(sessionId);
-      await discardWorktreeFolder(checkout, worktree, branch, deleteBranch, !safe);
+      await discardWorktreeFolder(checkout, worktree, branch, false, !safe);
+      // Stored as soon as the folder is gone, so a failure deleting the branch never leaves the session pointing at a
+      // worktree that is not there (a reply restores from this record).
       await this.host.workspace.discardWorktree(sessionId, restorable ? worktree : undefined);
     };
     await (safe ? this.safely(sessionId, remove) : remove());
     this.lists.forget();
+    return deleteBranch && branch ? this.deleteBranchAfter(sessionId, checkout, branch) : false;
+  }
+
+  /** The branch goes after its worktree is removed and recorded; when git refuses, it stays and the session is told why. */
+  private async deleteBranchAfter(sessionId: string, checkout: string, branch: string): Promise<boolean> {
+    try {
+      await deleteLocalBranch(checkout, branch);
+      return true;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+      console.error('[kestrel] could not delete the branch', branch, 'after removing its worktree:', reason);
+      this.host.notice?.(sessionId, `Kestrel removed this session's worktree but could not delete its local branch ${branch}, so the branch is still there: ${reason}`, 'warning');
+      return false;
+    }
   }
 }

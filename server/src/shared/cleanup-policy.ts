@@ -60,6 +60,13 @@ export const policyFor = (all: PolicyByScope, projectId: string | null): Cleanup
 
 export const cleansUp = (policy: CleanupPolicy): boolean => policy.archive || policy.removeWorktree;
 
+/**
+ * The merge leaves the worktree for the automatic removal, a day after it was last used (`CleanupPlan.later`): the policy
+ * removes it without archiving. A policy that archives removes it with the merge, or keeps it when its archive script
+ * failed, and leaves nothing for later.
+ */
+export const defersMergeRemoval = (policy: CleanupPolicy): boolean => policy.removeWorktree && !policy.archive;
+
 /** What is known about a session whose pull request was just merged. */
 export interface MergedFacts {
   /** Its agent is working or waiting on the user: it is left alone. */
@@ -75,32 +82,44 @@ export interface MergedFacts {
 /** What to do, and what was left and why, in the user's words. */
 export interface CleanupPlan {
   archive: boolean;
+  /** Now, with the merge: only when it archives the session too. */
   removeWorktree: boolean;
   deleteBranch: boolean;
+  /**
+   * Not now: the policy removes the worktree but does not archive the session, so it stays for a day after it was last
+   * used and the automatic removal takes it then (`AutoFacts.mergeRemoves`; Matt, 2026-12-20), with the branch when the
+   * policy deletes it, and only when nothing in it would be lost at that moment.
+   */
+  later: boolean;
   kept: string[];
 }
 
-const NOTHING: CleanupPlan = { archive: false, removeWorktree: false, deleteBranch: false, kept: [] };
+const NOTHING: CleanupPlan = { archive: false, removeWorktree: false, deleteBranch: false, later: false, kept: [] };
 const files = (n: number): string => (n === 1 ? '1 file' : `${n} files`);
 const commits = (n: number): string => (n === 1 ? '1 commit' : `${n} commits`);
 
-/** The rule: what the policy asks for, less what would lose work. */
+/**
+ * The rule: what the policy asks for, less what would lose work. A merge that archives the session removes its worktree
+ * at once; one that does not leaves it for a day after it was last used (`later`), in case the work goes on.
+ */
 export function cleanupPlan(policy: CleanupPolicy, facts: MergedFacts): CleanupPlan {
   if (!cleansUp(policy) || facts.working) return NOTHING;
+  if (!policy.archive) return { ...NOTHING, later: defersMergeRemoval(policy) && facts.hasWorktree };
   const kept: string[] = [];
   const wantsWorktree = policy.removeWorktree && facts.hasWorktree;
   const removeWorktree = wantsWorktree && facts.uncommitted === 0;
   if (wantsWorktree && !removeWorktree) kept.push(`Its worktree was kept: ${files(facts.uncommitted)} in it ${facts.uncommitted === 1 ? 'is' : 'are'} not committed.`);
   const deleteBranch = removeWorktree && policy.deleteBranch && facts.unpushed === 0;
   if (removeWorktree && policy.deleteBranch && !deleteBranch) kept.push(`Its branch was kept: ${commits(facts.unpushed)} on it ${facts.unpushed === 1 ? 'was' : 'were'} never pushed.`);
-  return { archive: policy.archive, removeWorktree, deleteBranch, kept };
+  return { archive: policy.archive, removeWorktree, deleteBranch, later: false, kept };
 }
 
 /** The line the session gets; null when nothing was done and nothing kept. */
 export function mergedNotice(plan: CleanupPlan, archiveProblem: string | null = null): string | null {
   const did = [plan.archive && !archiveProblem ? 'archived this session' : '', plan.removeWorktree ? 'removed its worktree' : '', plan.deleteBranch ? 'deleted its local branch' : ''].filter(Boolean);
   const kept = archiveProblem ? [archiveProblem, ...plan.kept] : plan.kept;
-  if (did.length === 0 && kept.length === 0) return null;
+  const later = plan.later ? `Kestrel removes its worktree a day after it was last used (sooner if this computer runs low on disk), if everything in it is committed and pushed by then.` : '';
+  if (did.length === 0 && kept.length === 0 && !later) return null;
   const list = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0];
-  return [did.length > 0 ? `Its pull request was merged, so Kestrel ${list}.` : 'Its pull request was merged.', ...kept].join(' ');
+  return [did.length > 0 ? `Its pull request was merged, so Kestrel ${list}.` : 'Its pull request was merged.', ...kept, later].filter(Boolean).join(' ');
 }

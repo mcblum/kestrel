@@ -254,6 +254,23 @@ export interface AutoFacts extends WorktreeFacts {
   /** A workflow run works in it: one led by it or by a guest of it that has not ended or stopped, or a step of one under way. */
   workflowRunning: boolean;
   /**
+   * It is a factory's foreman (Factories design, section 16): it sits idle between requests by design, and each request
+   * arrives as a turn of its own, so being idle and pushed never means its work is done.
+   */
+  foreman: boolean;
+  /**
+   * Its project's merge clean-up removes its worktree (Settings → Git, "After a merge", `removeWorktree`). A merge that
+   * does not also archive the session leaves the worktree for a day after it was last used, and this pass removes it
+   * then, on any computer, whether or not the switch for its kind is on (Matt, 2026-12-20).
+   */
+  mergeRemoves: boolean;
+  /**
+   * Its project's merge clean-up archives the session, yet the merged session is not archived: that clean-up did not
+   * finish (its archive script failed, which keeps the worktree on purpose) or the user brought the session back. The
+   * merge is then no reason to remove it; idle days still are (Matt, 2026-12-20).
+   */
+  mergeUnfinished?: boolean;
+  /**
    * A part in a worktree of its own (shared/own-worktree.ts): its commits not yet in the branch it merges back into; NaN
    * when git could not say. Absent on every other session. Unmerged work is kept even when its branch was pushed.
    */
@@ -263,7 +280,16 @@ export interface AutoFacts extends WorktreeFacts {
 export interface AutoRemovalOptions {
   /** Every worktree that is safe goes, however recently it was used (low disk, `kestrel node cleanup --all-safe`). */
   ignoreIdle?: boolean;
+  /**
+   * The switch for this computer's kind is off: only what the user asked for goes (Matt, 2026-12-20). That is a session
+   * they marked complete or archived, and a merged one whose project's merge clean-up removes its worktree, a day after
+   * it was last used. Idle days and a low disk take nothing.
+   */
+  askedOnly?: boolean;
 }
+
+/** The user asked for this worktree to go: they marked its session complete or archived it, or its merge clean-up removes it. */
+const userAsked = (f: AutoFacts, reason: StaleReason): boolean => f.complete || f.archived || (reason === 'merged' && f.mergeRemoves);
 
 /** What the automatic removal does: the sessions whose worktrees go, oldest activity first, and what it keeps and why. */
 export interface AutoRemovalPlan {
@@ -279,6 +305,7 @@ function keptWhy(f: AutoFacts): string | null {
   if (f.guestWriting) return 'Kept: a session is working in it.';
   if (f.reviewOpen) return 'Kept: a review of its work is under way.';
   if (f.workflowRunning) return 'Kept: a workflow run is using it.';
+  if (f.foreman) return 'Kept: it is a factory’s foreman, which waits in it for requests.';
   if (!Number.isFinite(f.uncommitted)) return 'Kept: Kestrel could not tell whether everything in it is committed.';
   if (f.uncommitted > 0) return `Kept: ${filesText(f.uncommitted)} not committed.`;
   if (f.unpushed > 0) return `Kept: ${commitsText(f.unpushed)} never pushed.`;
@@ -289,16 +316,16 @@ function keptWhy(f: AutoFacts): string | null {
 /**
  * The automatic removal's one step: which worktrees go and which are kept, and why. A worktree goes only when it is
  * stale (`staleReason` with the account's idle days, or any reason at all with `ignoreIdle`), nothing in it is
- * uncommitted, every commit on its branch is on a remote, no guest writes in it and no review of it is open. Whether
- * this computer removes at all (`autoRemovalOn`) is the caller's to ask first.
+ * uncommitted, every commit on its branch is on a remote, no guest writes in it and no review of it is open. Where this
+ * computer's switch (`autoRemovalOn`) is off, the caller passes `askedOnly`.
  */
 export function autoRemovalOf(facts: readonly AutoFacts[], idleDays: number, now: number, opts: AutoRemovalOptions = {}): AutoRemovalPlan {
   const remove: { id: string; at: number }[] = [];
   const kept: AutoRemovalPlan['kept'] = [];
   for (const f of facts) {
     const working = f.state === 'running' || f.state === 'attention';
-    const reason = staleReason(f, now, idleDays) ?? (opts.ignoreIdle && !working ? 'idle' : null);
-    if (!reason) continue;
+    const reason = staleReason(f.mergeUnfinished ? { ...f, merged: false } : f, now, idleDays) ?? (opts.ignoreIdle && !working ? 'idle' : null);
+    if (!reason || (opts.askedOnly && !userAsked(f, reason))) continue;
     const why = keptWhy(f);
     if (why) kept.push({ sessionId: f.sessionId, reason, why });
     else remove.push({ id: f.sessionId, at: f.lastActivityAt });

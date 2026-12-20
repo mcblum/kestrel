@@ -64,6 +64,11 @@ export async function pruneWorktrees(checkout: string): Promise<void> {
   await oneAtATime(checkout, () => git(checkout, ['worktree', 'prune'], { allowFail: true }));
 }
 
+/** Delete a local branch (`git branch -D`), one git command at a time in its checkout. */
+export async function deleteLocalBranch(checkout: string, branch: string): Promise<void> {
+  await oneAtATime(checkout, () => git(checkout, ['branch', '-D', branch]));
+}
+
 /** Remove the worktree folder, and the branch too when asked. */
 export async function discardWorktreeFolder(checkout: string, worktree: string, branch: string | null, deleteBranch: boolean, force = true): Promise<void> {
   await removeWorktree(checkout, worktree, force);

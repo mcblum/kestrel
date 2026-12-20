@@ -965,6 +965,33 @@ ${mode === 'login' ? `. "${profile}"
     expect(w.said.texts.filter((t) => !t.includes('(compaction)'))).toEqual([expect.stringContaining('One'), expect.stringContaining('Two'), expect.stringContaining('Three')]);
   });
 
+  it('a request reaching a reused foreman whose worktree was removed checks it out again and is routed, never waiting on the user', async () => {
+    const w = await world();
+    w.foreman((turn) => turn.options.tools.foremanRoute({ action: 'decline', reason: 'Not now.' }));
+    const first = await w.arrive('One');
+    await quiet(async () => (await w.arrival(first)).decision === 'declined', 'first declined');
+    const [foreman] = await w.foremen();
+    const worktree = foreman!.worktreePath!;
+    expect(existsSync(worktree)).toBe(true);
+    // Everything on its branch pushed, as on a worker: its being a foreman is the only reason left to keep it.
+    // (The test's origin is only an address, so the remote-tracking ref is set as a push would set it.)
+    execFileSync('git', ['update-ref', `refs/remotes/origin/${foreman!.branch!}`, 'HEAD'], { cwd: worktree, stdio: 'ignore' });
+    // The automatic clean-up keeps it now, idle and pushed, even forced and on a low disk.
+    const pass = await w.runtime.autoCleanup.now({ ignoreIdle: true, force: true, untilFree: false });
+    expect(pass.kept.map((k) => [k.sessionId, k.why])).toEqual([[foreman!.id, 'Kept: it is a factory’s foreman, which waits in it for requests.']]);
+    expect(pass.removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+    // A computer still holding one removed by an older Kestrel (restorable, as the clean-up removed it).
+    await (w.runtime as unknown as { checkouts: { discardWorktree(id: string, deleteBranch: boolean, restorable: boolean): Promise<void> } }).checkouts.discardWorktree(foreman!.id, false, true);
+    expect(existsSync(worktree)).toBe(false);
+    const second = await w.arrive('Two');
+    await quiet(async () => (await w.arrival(second)).decision !== 'pending', 'second decided');
+    expect(await w.arrival(second)).toMatchObject({ decision: 'declined', by: 'foreman' });
+    expect(await w.foremen()).toHaveLength(1);
+    expect(existsSync(worktree)).toBe(true);
+    expect(w.said.texts.filter((t) => !t.includes('(compaction)'))).toEqual([expect.stringContaining('One'), expect.stringContaining('Two')]);
+  });
+
   it('starts a new foreman session for each arrival when the factory switches reuse off', async () => {
     const w = await world(memoryPersistence(), { foremanReuses: false });
     w.foreman((turn) => turn.options.tools.foremanRoute({ action: 'decline', reason: 'Not now.' }));

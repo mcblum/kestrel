@@ -1,12 +1,12 @@
 // Cleanup after a merged pull request (shared/cleanup-policy.ts, cleanup/*): the rule, and on a
 // real repository a session whose request is seen merged.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { cleanupPolicyRoute } from './cleanup/api.ts';
-import { worktreesRoute } from './landing-api.ts';
+import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { unpushedCommits } from './cleanup/on-merge.ts';
 import { CleanupPrefs } from './cleanup/prefs.ts';
 import { memoryPersistence } from './persistence/memory.ts';
@@ -17,6 +17,7 @@ import { cleanupPlan, GLOBAL_POLICY, mergedNotice, NO_CLEANUP, policyFor, policy
 import { FakeAgents } from './test-agent.ts';
 import { AUTO_REMOVED_NOTICE } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { cleanWhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
 import { newRun, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { makeRepo } from './test-repo.ts';
@@ -39,19 +40,26 @@ function otherComputersRun(lead: string): Run {
 
 describe('the rule', () => {
   it('does what the policy asks when nothing would be lost', () => {
-    expect(cleanupPlan(ALL, CLEAN)).toEqual({ archive: true, removeWorktree: true, deleteBranch: true, kept: [] });
-    expect(cleanupPlan({ ...NO_CLEANUP, archive: true }, CLEAN)).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, kept: [] });
-    expect(cleanupPlan(NO_CLEANUP, CLEAN)).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, kept: [] });
+    expect(cleanupPlan(ALL, CLEAN)).toEqual({ archive: true, removeWorktree: true, deleteBranch: true, later: false, kept: [] });
+    expect(cleanupPlan({ ...NO_CLEANUP, archive: true }, CLEAN)).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, later: false, kept: [] });
+    expect(cleanupPlan(NO_CLEANUP, CLEAN)).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, later: false, kept: [] });
+  });
+
+  it('without archiving, leaves the worktree for the automatic removal a day after it was last used, and says so', () => {
+    const plan = cleanupPlan({ archive: false, removeWorktree: true, deleteBranch: true }, { ...CLEAN, uncommitted: 3, unpushed: 2 });
+    expect(plan).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, later: true, kept: [] });
+    expect(mergedNotice(plan)).toBe('Its pull request was merged. Kestrel removes its worktree a day after it was last used (sooner if this computer runs low on disk), if everything in it is committed and pushed by then.');
+    expect(cleanupPlan({ archive: false, removeWorktree: true, deleteBranch: false }, { ...CLEAN, hasWorktree: false })).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, later: false, kept: [] });
   });
 
   it('keeps a worktree with uncommitted files, and a branch with commits never pushed, and says so', () => {
-    expect(cleanupPlan(ALL, { ...CLEAN, uncommitted: 2 })).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, kept: ['Its worktree was kept: 2 files in it are not committed.'] });
-    expect(cleanupPlan(ALL, { ...CLEAN, unpushed: 1 })).toEqual({ archive: true, removeWorktree: true, deleteBranch: false, kept: ['Its branch was kept: 1 commit on it was never pushed.'] });
+    expect(cleanupPlan(ALL, { ...CLEAN, uncommitted: 2 })).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, later: false, kept: ['Its worktree was kept: 2 files in it are not committed.'] });
+    expect(cleanupPlan(ALL, { ...CLEAN, unpushed: 1 })).toEqual({ archive: true, removeWorktree: true, deleteBranch: false, later: false, kept: ['Its branch was kept: 1 commit on it was never pushed.'] });
   });
 
   it('leaves a session that is still working, and one with no worktree only archives', () => {
-    expect(cleanupPlan(ALL, { ...CLEAN, working: true })).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, kept: [] });
-    expect(cleanupPlan(ALL, { ...CLEAN, hasWorktree: false })).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, kept: [] });
+    expect(cleanupPlan(ALL, { ...CLEAN, working: true })).toEqual({ archive: false, removeWorktree: false, deleteBranch: false, later: false, kept: [] });
+    expect(cleanupPlan(ALL, { ...CLEAN, hasWorktree: false })).toEqual({ archive: true, removeWorktree: false, deleteBranch: false, later: false, kept: [] });
   });
 
   it('tells the session what was done and what was kept', () => {
@@ -76,7 +84,8 @@ describe('a session whose pull request is merged', () => {
     const workspace = new Workspace(memoryPersistence());
     const agents = new FakeAgents();
     const shellEnv = { SHELL: '/bin/sh', PATH: process.env.PATH, HOME: tempDir('home') };
-    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), { projectScripts: { run: (run) => runScript({ ...run, env: shellEnv }) } });
+    const clock = { at: Date.now() };
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), { projectScripts: { run: (run) => runScript({ ...run, env: shellEnv }) }, now: () => clock.at });
     const repo = makeRepo();
     const bare = join(tempDir('remote'), 'origin.git');
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
@@ -105,8 +114,146 @@ describe('a session whose pull request is merged', () => {
     };
     const archived = async () => (await workspace.state()).archived.sessions.some((s) => s.id === session.id);
     const notices = () => runtime.overlay(session.id)?.messages.filter((m) => m.notice).map((m) => m.text) ?? [];
-    return { runtime, workspace, repo, project, session, worktree: worktreePath!, branch: branch!, commit, merge, archived, row, notices };
+    /** The automatic removal's pass, as it runs by itself on this desktop, where its switch is off by default. */
+    const clean = () => runtime.autoCleanup.now({ ignoreIdle: false, force: false, untilFree: false });
+    return { runtime, workspace, repo, project, session, worktree: worktreePath!, branch: branch!, commit, merge, archived, row, notices, clock, clean };
   }
+
+  it('without archiving, keeps the worktree for a day after it was last used, then the automatic removal takes it and its branch even where its switch is off', async () => {
+    const { runtime, repo, commit, merge, archived, worktree, branch, notices, clock, clean } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, { archive: false, removeWorktree: true, deleteBranch: true });
+    expect((await runtime.cleanupPrefs.auto()).desktop).toBe(false);
+    commit(true);
+    expect(await merge()).toMatchObject({ archive: false, removeWorktree: false, later: true });
+    expect(await archived()).toBe(false);
+    expect(existsSync(worktree)).toBe(true);
+    expect(notices().at(-1)).toMatch(/removes its worktree a day after it was last used/);
+    // Within the day the work may go on: nothing is removed.
+    clock.at += 23 * 60 * 60 * 1000;
+    expect((await clean()).removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+    clock.at += 2 * 60 * 60 * 1000;
+    const outcome = await clean();
+    expect(outcome).toMatchObject({ off: true });
+    expect(outcome.removed).toHaveLength(1);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, 'branch', '--list', branch)).toBe('');
+  });
+
+  it('a merge whose archive script failed leaves nothing for later: the day passing takes neither worktree nor branch', async () => {
+    const { runtime, repo, project, commit, merge, archived, worktree, branch, clock, clean } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, ALL);
+    await runtime.projectScripts.scripts.set(project.id, { setup: '', archive: 'exit 4' });
+    commit(true);
+    expect(await merge()).toMatchObject({ archive: false, removeWorktree: false, later: false });
+    expect(await archived()).toBe(false);
+    clock.at += 25 * 60 * 60 * 1000;
+    expect((await clean()).removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+    // With the automatic removal switched on too: the unfinished merge is no reason; only idle days are.
+    await runtime.cleanupPrefs.setAuto({ kind: 'app', on: true });
+    expect((await clean()).removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+    clock.at += 8 * 24 * 60 * 60 * 1000;
+    expect((await clean()).removed).toHaveLength(1);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+  });
+
+  it('a low-disk pass inside the day may take a merged worktree, but never its branch', async () => {
+    const { runtime, repo, commit, merge, worktree, branch, row } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, { archive: false, removeWorktree: true, deleteBranch: true });
+    await runtime.cleanupPrefs.setAuto({ kind: 'app', on: true });
+    commit(true);
+    await merge();
+    const outcome = await runtime.autoCleanup.now({ ignoreIdle: true, force: false, untilFree: false });
+    expect(outcome.removed).toHaveLength(1);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+    expect((await row()).worktreeRemoved).toBe(worktree);
+  });
+
+  it('a merge that archives and git refuses to delete the branch says only what was done, and returns that', async () => {
+    const { runtime, repo, commit, merge, archived, worktree, branch, notices } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, ALL);
+    commit(true);
+    const lock = join(repo, '.git', 'refs', 'heads', `${branch}.lock`);
+    execFileSync('mkdir', ['-p', dirname(lock)]);
+    writeFileSync(lock, '');
+    expect(await merge()).toEqual({ archive: true, removeWorktree: true, deleteBranch: false, later: false, kept: [] });
+    expect(await archived()).toBe(true);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+    expect(notices()).toContain('Its pull request was merged, so Kestrel archived this session and removed its worktree.');
+    expect(notices().some((n) => /could not delete its local branch/.test(n))).toBe(true);
+    expect(notices().some((n) => /deleted its local branch/.test(n))).toBe(false);
+    unlinkSync(lock);
+  });
+
+  it('Discard asked to delete the branch says so when git refuses, after recording the removal', async () => {
+    const { runtime, repo, session, commit, worktree, branch, row } = await world();
+    commit(true);
+    const lock = join(repo, '.git', 'refs', 'heads', `${branch}.lock`);
+    execFileSync('mkdir', ['-p', dirname(lock)]);
+    writeFileSync(lock, '');
+    const answer = await landingRoute(['api', 'sessions', session.id, 'discard'], 'POST', async () => ({ deleteBranch: true }), runtime);
+    expect(answer).toMatchObject({ status: 409, body: { error: expect.stringContaining('git would not delete its branch') } });
+    expect(existsSync(worktree)).toBe(false);
+    expect((await row()).worktreeDiscarded).toBe(true);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+    unlinkSync(lock);
+  });
+
+  it('when git cannot delete the branch, the removal is still recorded so a reply brings the worktree back, and the session is told', async () => {
+    const { runtime, repo, session, commit, merge, worktree, branch, clock, clean, row, notices } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, { archive: false, removeWorktree: true, deleteBranch: true });
+    commit(true);
+    await merge();
+    clock.at += 25 * 60 * 60 * 1000;
+    // A lock on the branch's ref: git removes the folder, then refuses to delete the branch.
+    const lock = join(git(repo, 'rev-parse', '--git-common-dir').replace(/^(?!\/)/, `${repo}/`), 'refs', 'heads', `${branch}.lock`);
+    execFileSync('mkdir', ['-p', dirname(lock)]);
+    writeFileSync(lock, '');
+    expect((await clean()).removed).toEqual([session.id]);
+    expect(existsSync(worktree)).toBe(false);
+    expect(await row()).toMatchObject({ worktreeDiscarded: true, worktreeRemoved: worktree });
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+    expect(notices().some((n) => /could not delete its local branch/.test(n))).toBe(true);
+    unlinkSync(lock);
+    expect(await runtime.restoreWorktree(session.id)).toBe('branch');
+    expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+  });
+
+  it('a restore still setting up is waited for by whoever asks next, and no removal takes it meanwhile', async () => {
+    const { runtime, workspace, project, session, commit, worktree, row } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    await runtime.cleanupPrefs.setAuto({ kind: 'app', on: true });
+    await runtime.autoCleanup.now({ ignoreIdle: false, force: true, untilFree: false });
+    expect(existsSync(worktree)).toBe(false);
+    await runtime.projectScripts.scripts.set(project.id, { setup: 'sleep 1', archive: '' });
+    const order: string[] = [];
+    const first = runtime.restoreWorktree(session.id).then((from) => (order.push('restored'), from));
+    // The folder is attached (the session shows its path) while the setup script still runs.
+    await vi.waitFor(async () => expect((await row()).worktreeRemoved).toBeUndefined());
+    const during = await runtime.autoCleanup.now({ ignoreIdle: true, force: true, untilFree: false });
+    expect(during.removed).toEqual([]);
+    expect(during.failed).toEqual([{ sessionId: session.id, reason: 'Kept the worktree: it is being checked out again.' }]);
+    const second = runtime.restoreWorktree(session.id).then(() => order.push('second'));
+    await Promise.all([first, second]);
+    expect(order).toEqual(['restored', 'second']);
+    expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+  });
+
+  it('a merged session whose policy keeps its worktree is not taken where the switch is off, however long it sits', async () => {
+    const { runtime, commit, merge, worktree, clock, clean } = await world();
+    await runtime.cleanupPrefs.set(GLOBAL_POLICY, { archive: false, removeWorktree: false, deleteBranch: false });
+    commit(true);
+    await merge();
+    clock.at += 3 * 24 * 60 * 60 * 1000;
+    expect((await clean()).removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
 
   it('is left alone until a policy is set', async () => {
     const { merge, archived, worktree } = await world();
@@ -120,7 +267,7 @@ describe('a session whose pull request is merged', () => {
     await runtime.cleanupPrefs.set(GLOBAL_POLICY, ALL);
     commit(true);
     expect(await unpushedCommits(repo, branch)).toBe(0);
-    expect(await merge()).toEqual({ archive: true, removeWorktree: true, deleteBranch: true, kept: [] });
+    expect(await merge()).toEqual({ archive: true, removeWorktree: true, deleteBranch: true, later: false, kept: [] });
     expect(await archived()).toBe(true);
     expect(existsSync(worktree)).toBe(false);
     expect(git(repo, 'branch', '--list', branch)).toBe('');
@@ -201,7 +348,7 @@ describe('a session whose pull request is merged', () => {
 });
 
 describe('worktrees removed by themselves, and brought back by a reply (worker-nodes.md 17.2, 17.3)', () => {
-  async function world() {
+  async function world(start: { foremanOf?: string } = {}) {
     const workspace = new Workspace(memoryPersistence());
     const agents = new FakeAgents();
     const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'));
@@ -211,7 +358,7 @@ describe('worktrees removed by themselves, and brought back by a reply (worker-n
     git(repo, 'remote', 'add', 'origin', bare);
     git(repo, 'push', '-q', '-u', 'origin', 'main');
     const project = await runtime.registerProject(repo, 'app');
-    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Fix it' });
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Fix it', ...start });
     await runtime.idle(session.id);
     const row = async () => {
       const s = await workspace.state();
@@ -247,6 +394,91 @@ describe('worktrees removed by themselves, and brought back by a reply (worker-n
     expect(back.worktreeDiscarded).toBe(false);
     expect(back.worktreeRemoved).toBeUndefined();
     expect(notices().at(-1) ?? '').toMatch(/checked this session's worktree out again from its branch on this computer/);
+  });
+
+  it('on a desktop with its switch off, Complete and Archive still remove the worktree; a session only left alone does not', async () => {
+    const { runtime, workspace, session, worktree, commit, archive } = await world();
+    commit(true);
+    const pass = () => runtime.autoCleanup.now({ ignoreIdle: false, force: false, untilFree: false });
+    expect((await runtime.cleanupPrefs.auto()).desktop).toBe(false);
+    expect((await pass()).removed).toEqual([]);
+    await workspace.setSessionComplete(session.id, true);
+    expect((await pass()).removed).toEqual([session.id]);
+    expect(existsSync(worktree)).toBe(false);
+    // Archived after a reply brought it back: the archive takes it again.
+    await runtime.restoreWorktree(session.id);
+    await workspace.setSessionComplete(session.id, false);
+    expect((await pass()).removed).toEqual([]);
+    await archive();
+    expect((await pass()).removed).toEqual([session.id]);
+  });
+
+  it('never takes a factory’s foreman’s worktree: it waits there between requests, idle and pushed, even on a low disk', async () => {
+    const { runtime, session, worktree, commit, row } = await world({ foremanOf: 'factory-1' });
+    expect((await row()).purpose).toBe('foreman');
+    commit(true);
+    const outcome = await runtime.autoCleanup.now({ ignoreIdle: true, force: true, untilFree: false });
+    expect(outcome.removed).toEqual([]);
+    expect(outcome.kept.map((k) => [k.sessionId, k.why])).toEqual([[session.id, 'Kept: it is a factory’s foreman, which waits in it for requests.']]);
+    expect(existsSync(worktree)).toBe(true);
+    // The last look before a removal says the same, so a removal asked for another way keeps it too.
+    const inside = runtime as unknown as { stillSafeToRemove: (id: string) => Promise<string | null> };
+    expect(await inside.stillSafeToRemove(session.id)).toBe('it is a factory’s foreman, which waits in it for requests.');
+  });
+
+  for (const [who, opts] of [['a factory request given to its foreman (from an agent)', { fromAgent: true }], ['a report from another session (a notice)', { notice: true }]] as const) {
+    it(`${who} checks a removed worktree out again by itself, without waiting on the user`, async () => {
+      const { runtime, workspace, session, worktree, commit, clean, row } = await world();
+      commit(true);
+      await workspace.setSessionComplete(session.id, true);
+      expect((await clean()).removed).toEqual([session.id]);
+      expect(existsSync(worktree)).toBe(false);
+      expect(await runtime.reply(session.id, 'A request arrived: route it.', {}, opts)).toBe('sent');
+      await runtime.idle(session.id);
+      expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+      const back = await row();
+      expect(back).toMatchObject({ worktreePath: worktree, worktreeDiscarded: false });
+      expect(back.worktreeRemoved).toBeUndefined();
+      expect(back.state).not.toBe('attention');
+    });
+  }
+
+  it('ask_session to a session whose worktree was removed checks it out again and gives it the work, instead of refusing', async () => {
+    const { runtime, workspace, session, worktree, commit, clean, row } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    expect((await clean()).removed).toEqual([session.id]);
+    const caller = await runtime.start({ agent: 'claude', projectId: (await row()).startedIn!, prompt: 'Coordinate', permission: 'auto' });
+    await runtime.idle(caller.id);
+    const asked = await runtime.delegation.hostFor(caller.id).askSession({ session: session.id, message: 'One more fix, please.' });
+    expect(asked.isError).toBeFalsy();
+    await runtime.idle(session.id);
+    expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+    expect((await row()).worktreeRemoved).toBeUndefined();
+  });
+
+  it('a review asked for a session whose worktree was removed checks it out again and starts in it', async () => {
+    const { runtime, workspace, session, worktree, commit, clean, row } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    expect((await clean()).removed).toEqual([session.id]);
+    const reviewer = { id: 'Reviewer', name: 'Reviewer', agent: 'claude' as const, model: 'x', effort: '', fast: false };
+    await runtime.whoDoesWhat.set(cleanWhoDoesWhat({ presets: [reviewer], reviewers: [reviewer.id], instruction: '' }, () => 'x'));
+    const review = await runtime.delegation.startReview(session.id);
+    expect(review.status).toBe('reviewing');
+    expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+    expect((await row()).worktreePath).toBe(worktree);
+  });
+
+  it('two turns asking for a removed worktree at once share one restore', async () => {
+    const { runtime, workspace, session, worktree, commit, clean } = await world();
+    commit(true);
+    await workspace.setSessionComplete(session.id, true);
+    await clean();
+    const [a, b] = await Promise.all([runtime.restoreWorktree(session.id), runtime.restoreWorktree(session.id)]);
+    expect([a, b]).toEqual(['branch', 'branch']);
+    expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+    expect(await runtime.restoreWorktree(session.id)).toBeNull();
   });
 
   it('keeps the worktree of a session leading a workflow run that is under way, and lets it go once the run ends', async () => {

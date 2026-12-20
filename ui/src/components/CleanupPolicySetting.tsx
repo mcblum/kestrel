@@ -34,7 +34,7 @@ function Switches({ policy, disabled, onChange }: { policy: CleanupPolicy; disab
       </label>
       <label className="tag-rule-switch">
         <input type="checkbox" checked={policy.removeWorktree} onChange={(e) => onChange({ ...policy, removeWorktree: e.target.checked, deleteBranch: e.target.checked && policy.deleteBranch })} />
-        {POLICY_LABEL.removeWorktree}, when nothing in it is uncommitted
+        {POLICY_LABEL.removeWorktree}, when nothing in it is uncommitted: with the archive, or a day after it was last used (sooner on a computer low on disk)
       </label>
       <label className="tag-rule-switch">
         <input type="checkbox" checked={policy.deleteBranch} disabled={!policy.removeWorktree} onChange={(e) => onChange({ ...policy, deleteBranch: e.target.checked })} />

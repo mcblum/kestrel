@@ -1367,11 +1367,27 @@ export class Delegation {
   }
 
   /**
+   * A session whose worktree Kestrel removed because its work was safe elsewhere gets it back at the same path first
+   * (`restoreWorktree`, worker-nodes.md 17.3), so work for it goes ahead instead of being refused; throws `Refused` with
+   * the reason when it cannot be made again. The session as it is then.
+   */
+  private async withWorktree<S extends Session>(session: S): Promise<S> {
+    // Asked every time: a restore under way has already cleared `worktreeRemoved` while its setup runs.
+    if (!(await this.rt.restoreWorktree(session.id)) && !session.worktreeRemoved) return session;
+    const state = await this.ws.state();
+    // The same record as read from the same state, after the restore: its shape is the caller's.
+    const now = state.sessions.find((s) => s.id === session.id) ?? state.archived.sessions.find((s) => s.id === session.id);
+    return (now as S | undefined) ?? session;
+  }
+
+  /**
    * Work from another session as a turn of `target`'s, after the one it is on when it is busy; the asker is kept with
    * the turn when it starts, so it still hears after a restart. The asker may be on another computer.
    */
-  private async workFor(target: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string, askId?: string): Promise<'sent' | 'queued'> {
-    if (target.worktreeRemoved) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no work until it has one again.${noWorktreeTail(target)} Or delegate to its project instead.`);
+  private async workFor(asked: Session, from: { sessionId: string; title: string }, message: string, completion?: CompletionMode, forReview?: string, askId?: string): Promise<'sent' | 'queued'> {
+    // A worktree Kestrel removed because its work is safe elsewhere is checked out again first (worker-nodes.md 17.3), so
+    // the work is not refused; when that cannot be done the reason says why.
+    const target = await this.withWorktree(asked);
     if (target.worktreeDiscarded) throw new Refused(`The worktree of "${target.title}" was removed, so it can do no more work. Delegate to its project instead.`);
     const outcome = await this.rt.reply(target.id, askText(from.title, from.sessionId, message), {}, { fromAgent: true, from: { ...from, body: message, kind: 'work', ...(completion ? { completion } : {}), ...(forReview ? { forReview } : {}), ...(askId ? { askId } : {}) } });
     // Accepted: stored before the asker is answered, not on the record's timer. One that waits in the queue is in the
@@ -2787,7 +2803,8 @@ export class Delegation {
     const rec = await this.rt.recordFor(author);
     if (!rec) throw new Refused(`"${author.title}" never got as far as running an agent, so there is no work of its to review.`);
     if (rec.review && rec.review.status !== 'done') throw new Refused(`${rec.review.reviewer} is already reviewing this work.`);
-    if (!author.worktreePath || author.worktreeDiscarded) throw new Refused(`A review reads a session's worktree, and this session has none.${noWorktreeTail(author)}`);
+    const withTree = await this.withWorktree(author);
+    if (!withTree.worktreePath || withTree.worktreeDiscarded) throw new Refused(`A review reads a session's worktree, and this session has none.${noWorktreeTail(withTree)}`);
     if (author.state === 'running' || author.state === 'attention') throw new Refused(`"${author.title}" is still working. Ask for the review when it has finished.`);
     const writer = this.writerIn(authorId, state.sessions);
     if (writer) throw new Refused(writerAtWork(author.title, writer));
@@ -2810,7 +2827,7 @@ export class Delegation {
     const latest = reports.at(-1);
     const context = reports.filter((m) => m === latest || /test|type.?check|vitest|pytest|specs? passed/i.test(m.text)).slice(-4);
     const brief = reviewBrief(rec.base, context.map((m) => reportOf(m.text)).join('\n\n'));
-    const launched = await this.rt.launchChild(child, project, folder, `${guestIntro({ role: 'review' }, author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: author });
+    const launched = await this.rt.launchChild(child, project, folder, `${guestIntro({ role: 'review' }, author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: withTree });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
     rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
@@ -3355,8 +3372,9 @@ export class Delegation {
     if (!text) throw new Refused(`Say what the ${ROLE_LABEL[role]} part is first.`);
     if (role === 'review') throw new Refused('A review is started from the Create pull request form.');
     const state = await this.ws.state();
-    const host = state.sessions.find((s) => s.id === hostId);
-    if (!host) throw new Refused('No such session.');
+    const found = state.sessions.find((s) => s.id === hostId);
+    if (!found) throw new Refused('No such session.');
+    const host = await this.withWorktree(found);
     if (!host.worktreePath || host.worktreeDiscarded) throw new Refused(`${ROLE_LABEL[role]} work is done in a session's worktree, and this session has none.${noWorktreeTail(host)}`);
     if (host.state === 'running' || host.state === 'attention') throw new Refused(`"${host.title}" is still working, and one session writes in a worktree at a time. Send it when this session has finished.`);
     const routed = this.routed(await this.rt.whoDoesWhat.current(), role);

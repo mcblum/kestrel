@@ -15,9 +15,10 @@ const AUTO_PATH = '/api/cleanup-policy/auto';
 
 const HELP = (
   <p className="settings-help">
-    Kestrel can remove a worktree by itself once its work is safe elsewhere: its pull request is merged, its session is marked complete or archived, or nobody has used it for the
-    number of days below. Only when nothing in it is uncommitted and every commit on its branch is pushed; the branch is always kept, and a reply to the session checks the worktree
-    out again. When a computer is nearly out of disk, it removes safe worktrees at once, however recently they were used. These settings are your account's, on every computer.
+    Marking a session complete or archiving it removes its worktree on every computer. With these switches on, Kestrel also removes a worktree by itself once its work is safe
+    elsewhere: a day after its pull request is merged, or when nobody has used it for the number of days below. Only when nothing in it is uncommitted and every commit on its branch
+    is pushed; the branch is kept, and a reply to the session checks the worktree out again. When a computer is nearly out of disk, it removes safe worktrees at once, however
+    recently they were used. These settings are your account's, on every computer.
   </p>
 );
 

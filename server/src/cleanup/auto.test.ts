@@ -9,7 +9,7 @@ import { cleanupWords, DiskWatch } from './disk-watch.ts';
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
 const GB = 1024 ** 3;
-const fact = (sessionId: string, over: Partial<AutoFacts> = {}): AutoFacts => ({ sessionId, state: 'done', merged: false, archived: true, lastActivityAt: NOW - 2 * DAY, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, ...over });
+const fact = (sessionId: string, over: Partial<AutoFacts> = {}): AutoFacts => ({ sessionId, state: 'done', merged: false, archived: true, lastActivityAt: NOW - 2 * DAY, uncommitted: 0, unpushed: 0, guestWriting: false, reviewOpen: false, workflowRunning: false, foreman: false, mergeRemoves: false, ...over });
 
 function world(opts: { auto?: Partial<AutoRemoval>; kind?: 'app' | 'node'; facts?: AutoFacts[]; free?: number[] } = {}) {
   const removed: string[] = [];
@@ -41,14 +41,26 @@ describe('the automatic removal', () => {
     await cleanup.close();
   });
 
-  it('does nothing on a desktop until its switch is on, unless forced', async () => {
-    const off = world({ kind: 'app', facts: [fact('a')] });
-    expect((await off.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).off).toBe(true);
-    expect(off.removed).toEqual([]);
-    expect((await off.cleanup.now({ ignoreIdle: false, force: true, untilFree: false })).removed).toEqual(['a']);
+  it('on a desktop with its switch off, takes only what the user asked for: Complete, Archive, a merge clean-up’s removal', async () => {
+    const idle = fact('idle', { archived: false, lastActivityAt: NOW - 30 * DAY });
+    const merged = fact('merged', { archived: false, merged: true });
+    const asked = [fact('archived'), fact('complete', { archived: false, complete: true, lastActivityAt: NOW - 60_000 }), fact('policy', { archived: false, merged: true, mergeRemoves: true })];
+    const off = world({ kind: 'app', facts: [idle, merged, ...asked] });
+    const outcome = await off.cleanup.now({ ignoreIdle: false, force: false, untilFree: false });
+    expect(outcome.off).toBe(true);
+    expect(off.removed.sort()).toEqual(['archived', 'complete', 'policy']);
     await off.cleanup.close();
-    const on = world({ kind: 'app', auto: { desktop: true }, facts: [fact('a')] });
-    expect((await on.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).removed).toEqual(['a']);
+    // A low disk does not widen it there either.
+    const low = world({ kind: 'app', facts: [fact('fresh', { archived: false, lastActivityAt: NOW - 60_000 }), idle] });
+    expect((await low.cleanup.now({ ignoreIdle: true, force: false, untilFree: false })).removed).toEqual([]);
+    expect(cleanupWords(await low.cleanup.now({ ignoreIdle: true, force: false, untilFree: false }), sizeText)).toBe('Kestrel does not remove worktrees by itself on this computer (Settings → Git).');
+    await low.cleanup.close();
+    // Forced, or with the switch on, idle and merged go too.
+    const forced = world({ kind: 'app', facts: [idle, merged] });
+    expect((await forced.cleanup.now({ ignoreIdle: false, force: true, untilFree: false })).removed.sort()).toEqual(['idle', 'merged']);
+    await forced.cleanup.close();
+    const on = world({ kind: 'app', auto: { desktop: true }, facts: [idle, merged] });
+    expect((await on.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).removed.sort()).toEqual(['idle', 'merged']);
     await on.cleanup.close();
   });
 

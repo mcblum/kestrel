@@ -82,6 +82,8 @@ export class ReviewAutopilot {
     private readonly git: GitRun,
     private readonly send: (id: string, text: string, target: ReviewTarget) => Promise<unknown>,
     private readonly notice: (id: string, text: string) => void,
+    /** Makes again a worktree Kestrel removed because its work was safe elsewhere (worker-nodes.md 17.3). */
+    private readonly restoreWorktree?: (id: string) => Promise<unknown>,
   ) {
     this.runner = new Runner({ name: 'review-autopilot', failure: 'could not check watched reviews', registry: workspace.background, pass: () => this.poll() });
     this.timer = setInterval(() => void this.tick(), REVIEW_POLL_MS);
@@ -98,7 +100,11 @@ export class ReviewAutopilot {
   }
 
   async set(id: string, on: boolean, cardId?: string, autoApprove?: boolean) {
-    const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
+    const found = (await this.workspace.state()).sessions.find((s) => s.id === id);
+    // Turning it on needs the worktree: one Kestrel removed because its work is safe elsewhere is checked out again first.
+    // Asked every time it is turned on: a restore under way has already cleared `worktreeRemoved` while its setup runs.
+    if (on && found && this.restoreWorktree) await this.restoreWorktree(id);
+    const session = on && found && this.restoreWorktree ? (await this.workspace.state()).sessions.find((s) => s.id === id) : found;
     const review = session?.review;
     if (!review || !session.worktreePath || session.worktreeDiscarded) throw new Refused(`Open a review session with a worktree to use review Autopilot.${session ? noWorktreeTail(session) : ""}`);
     if (cardId !== undefined) {

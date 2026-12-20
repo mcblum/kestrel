@@ -1,7 +1,8 @@
 // Cleaning up after a merged pull request (shared/cleanup-policy.ts): what the policy asks for,
 // less what would lose work. Each session is cleaned up at most once at a time, in this order: the
 // project's archive script (it needs the worktree), the worktree and branch, then the archive
-// itself; the session is told what was done and what was kept, and why.
+// itself; the session is told what was done and what was kept, and why. A worktree the policy removes
+// without archiving the session is left for the automatic removal, a day after it was last used.
 import { git, uncommittedFiles } from '../git.ts';
 import type { Session } from '@kestrel/agent-contract/model';
 import { cleanupPlan, cleansUp, mergedNotice, policyFor, type CleanupPlan, type PolicyByScope } from '../shared/cleanup-policy.ts';
@@ -14,7 +15,8 @@ export interface MergeCleanupDeps {
   /** Its worktree and the checkout it was cut from; throws when it has none. */
   checkoutOf(sessionId: string): Promise<{ checkout: string; worktree: string; branch: string }>;
   runArchiveScript(sessionId: string): Promise<ScriptOutcome | null>;
-  discardWorktree(sessionId: string, deleteBranch: boolean): Promise<void>;
+  /** Resolves with whether the branch was deleted (false: git refused, and the session was told); void counts as done. */
+  discardWorktree(sessionId: string, deleteBranch: boolean): Promise<boolean | void>;
   archive(sessionId: string): Promise<void>;
   notice(sessionId: string, text: string): void;
 }
@@ -57,20 +59,23 @@ export class MergeCleanup {
     const plan = cleanupPlan(policy, {
       working: session.state === 'running' || session.state === 'attention',
       hasWorktree: where !== null,
-      uncommitted: where && policy.removeWorktree ? await uncommittedFiles(where.worktree).catch(() => 1) : 0,
-      unpushed: where && policy.deleteBranch ? await unpushedCommits(where.checkout, where.branch) : 0,
+      // Asked only when the worktree would go now; one left for later is looked at again then.
+      uncommitted: where && policy.archive && policy.removeWorktree ? await uncommittedFiles(where.worktree).catch(() => 1) : 0,
+      unpushed: where && policy.archive && policy.deleteBranch ? await unpushedCommits(where.checkout, where.branch) : 0,
     });
     // The archive script runs in the worktree, so before the worktree goes; if it fails, nothing is taken away.
     const outcome = plan.archive ? await this.deps.runArchiveScript(sessionId) : null;
     const failure = outcome && scriptFailure('archive', outcome);
     if (failure) {
-      this.deps.notice(sessionId, mergedNotice({ ...plan, removeWorktree: false, deleteBranch: false }, `${failure} It was not archived, and its worktree was left as it is.`)!);
-      return { ...plan, archive: false, removeWorktree: false, deleteBranch: false };
+      this.deps.notice(sessionId, mergedNotice({ ...plan, removeWorktree: false, deleteBranch: false, later: false }, `${failure} It was not archived, and its worktree was left as it is.`)!);
+      return { ...plan, archive: false, removeWorktree: false, deleteBranch: false, later: false };
     }
-    if (plan.removeWorktree) await this.deps.discardWorktree(sessionId, plan.deleteBranch);
-    const notice = mergedNotice(plan);
+    const branchKept = plan.removeWorktree && (await this.deps.discardWorktree(sessionId, plan.deleteBranch)) === false;
+    // What was really done: a branch git refused to delete is still there, and the session was told why.
+    const done: CleanupPlan = branchKept ? { ...plan, deleteBranch: false } : plan;
+    const notice = mergedNotice(done);
     if (notice) this.deps.notice(sessionId, notice);
-    if (plan.archive) await this.deps.archive(sessionId);
-    return plan;
+    if (done.archive) await this.deps.archive(sessionId);
+    return done;
   }
 }

@@ -34,8 +34,8 @@ export function cleanupWords(outcome: CleanupOutcome | null, sizeOf: (bytes: num
 }
 
 function worktreeWords(outcome: CleanupOutcome, sizeOf: (bytes: number) => string): string {
-  if (outcome.off) return 'Kestrel does not remove worktrees by itself on this computer (Settings → Workflow).';
   const n = outcome.removed.length;
+  if (outcome.off && n === 0) return 'Kestrel does not remove worktrees by itself on this computer (Settings → Git).';
   if (n > 0) return `Kestrel removed ${n === 1 ? '1 worktree' : `${n} worktrees`} whose work is safe elsewhere${outcome.freedBytes ? ` and freed ${sizeOf(outcome.freedBytes)}` : ''}.`;
   if (outcome.kept.length > 0) return `No worktree could be removed: ${outcome.kept.length === 1 ? '1 holds' : `${outcome.kept.length} hold`} work that lives nowhere else.`;
   return 'No worktree could be removed: none is safe to remove.';
