@@ -21,7 +21,7 @@ import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups'
 import { Runner } from '../../background/runner.ts';
 import type { BearingsBook } from '../../bearings/book.ts';
 import type { MomentsStore } from '../../bearings/moments-store.ts';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';
 import { NO_PROJECT, SETTLE_MS } from './held.ts';
 import type { HeldApi } from './held-api.ts';
@@ -194,7 +194,7 @@ export class MomentsSync {
     // Only a computer of the keyring, about a session this computer knows; its own writes only on a whole read (after a reinstall).
     const wanted = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id) && c.writer !== null && memberSet.has(c.writer) && (since === 0 || c.writer !== desk.id));
     for (let i = 0; i < wanted.length; i += 50) {
-      for (const record of await api.readRecords(wanted.slice(i, i + 50).map((c) => c.id))) {
+      for (const record of await api.readRecords(wanted.slice(i, i + 50))) {
         if (!record.body) continue;
         try {
           const opened = asMomentsRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
@@ -238,13 +238,12 @@ export class MomentsSync {
       const id = tag(momentsLabel(sessionId));
       const body: MomentsRecord = { v: 1, kind: 'moments', machine: { id: desk.id }, session: sessionId, record };
       try {
-        await api.putRecord(id, {
+        await api.putValue(id, {
           generation: key.generation,
           session: tag(`session|${owner}|${sessionId}`),
           project: tag(`project|${owner}|${place.project ?? NO_PROJECT}`),
           list,
-          body: sealRecord(key.adk, 'record', id, key.generation, body),
-        });
+        }, key, body);
       } catch (error) {
         if (error instanceof ServiceRefusal && error.code === 'record-too-big') continue;
         throw error;

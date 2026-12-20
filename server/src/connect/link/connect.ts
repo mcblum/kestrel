@@ -32,6 +32,9 @@ import { listenForCallback, type LoopbackCallback } from './loopback.ts';
 import { DIAL_FRESH_FOR_MS, RelayLink } from './relay-link.ts';
 import { HookLink } from './hooks.ts';
 import { ServiceRefusal, type ConnectService, type ServiceMethod } from './service.ts';
+import { BusyGate } from './busy.ts';
+import { RecordReads } from './record-reads.ts';
+import { WrittenPlaintext } from './written-plaintext.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { HeldApi, type BatchWritesMemo, type ServiceCall } from './held-api.ts';
 import { PushApi } from './push-api.ts';
@@ -178,6 +181,11 @@ export interface ConnectDeps {
   offers?: { source: OffersSource; store: AccountOffers; watch: OffersSyncDeps['watch'] };
   /** How long a call to another computer waits for its answer (caller.ts); tests make it short. */
   callTimeoutMs?: number;
+  /**
+   * How long record reads are gathered into one request (record-reads.ts): `RECORD_READS_WINDOW_MS` in the app; left
+   * out, only what is asked in the same turn goes together.
+   */
+  recordReadWindowMs?: number;
   /** How long after a failed withdrawal of the set-up records the first retry is made; tests make it short. */
   withdrawRetryMs?: number;
   /** How long a desk-only request waits for the account key to open before its asker is told why (`confirmKind`); tests make it short. */
@@ -277,6 +285,10 @@ export class KestrelConnect {
   private readonly feed = new HeldFeed();
   /** Whether the service has the batch write route, kept across passes (each makes its own `HeldApi`). */
   private readonly batchWrites: BatchWritesMemo = { unsupportedUntil: 0 };
+  /** What this computer last wrote to each record, as a plaintext digest, so an unchanged write is skipped (written-plaintext.ts). */
+  private readonly writtenPlaintext = new WrittenPlaintext();
+  /** Every reader's record reads, batched and shared, for the life of this connection's account (record-reads.ts). */
+  private readonly recordReads: RecordReads;
 
   readonly secretSync: VaultSync | null;
   /** Where its background passes register (background/registry.ts): the server's, or one of its own. */
@@ -287,6 +299,8 @@ export class KestrelConnect {
   private switching = false;
   /** Ends every call to the service made for the account signed in now, when that account changes (`changeAccount`). */
   private accountCalls = new AbortController();
+  /** While the service answers busy (429), every call to it waits here (busy.ts); one for the life of this connection. */
+  private readonly busy: BusyGate;
   private blocked = false;
   private switchingView: ConnectView | null = null;
   private readonly accountRequests = new Set<Promise<unknown>>();
@@ -384,6 +398,8 @@ export class KestrelConnect {
   private permissionWrites: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: ConnectDeps) {
+    this.recordReads = new RecordReads(deps.recordReadWindowMs ?? 0);
+    this.busy = new BusyGate({ now: () => deps.now?.() ?? Date.now(), random: () => deps.random?.() ?? Math.random() });
     this.remoteStarts = deps.remoteStarts ?? new RemoteStarts({ settings: deps.settings });
     this.background = deps.background ?? new Background();
     this.inflight = new Inflight('connect', this.background);
@@ -728,6 +744,8 @@ export class KestrelConnect {
       state: (link) => {
         if (link.state !== 'connected') {
           this.feed.reset();
+          // Notices missed while away could have said another device changed a record: the next write of each goes.
+          this.writtenPlaintext.clear();
           this.channel.dropAll();
           this.caller.dropAll();
         } else {
@@ -744,7 +762,13 @@ export class KestrelConnect {
         // A device of the account was renamed (or added or removed): read the list again.
         if (kind === 'devices-changed') this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         // Something in the account changed: apply what the notice carries, and read only the feeds it says to (held-feed.ts).
-        if (kind === 'changed') this.heldNoticed(this.feed.noticed(notice));
+        if (kind === 'changed') {
+          const plan = this.feed.noticed(notice);
+          // A record another device wrote or deleted is written again next time, whatever this computer last put there;
+          // a notice that does not say all that changed (every list is read) forgets every write.
+          this.writtenPlaintext.noticed(notice, this.deviceIdHere(), plan.held !== 'all');
+          this.heldNoticed(plan);
+        }
         // Another device rotated the key or this one was given a copy: open it now, not at the next reconnect.
         if (kind === 'key-changed') {
           this.feed.reset();
@@ -911,7 +935,7 @@ export class KestrelConnect {
 
   /** The service's API as this computer's device, the token renewed once when it is refused as expired. */
   private api(reader?: HeldReader): HeldApi {
-    return new HeldApi(this.call(), reader ? this.feed.reader(reader) : undefined, this.feed, this.batchWrites);
+    return new HeldApi(this.call(), reader ? this.feed.reader(reader) : undefined, this.feed, this.batchWrites, undefined, this.recordReads, this.writtenPlaintext);
   }
 
   /** A call whose body or answer is raw bytes (the object store's pieces), with the same checks as `call`. */
@@ -931,7 +955,7 @@ export class KestrelConnect {
       const result = await this.signedIn((token) => {
         check();
         return service.callBytes!(token, deviceId, method, path, body, headers, given.signal);
-      });
+      }, given.signal);
       check();
       return result;
     };
@@ -987,7 +1011,7 @@ export class KestrelConnect {
         } finally {
           this.serviceWrites.delete(request);
         }
-      });
+      }, given.signal);
       check();
       return result;
     };
@@ -998,13 +1022,16 @@ export class KestrelConnect {
    * (accessToken), and, when the service still refuses it as expired or revoked (401), once more with a
    * token renewed now. A second 401 is the caller's to say.
    */
-  private async signedIn<T>(request: (token: string) => Promise<T>): Promise<T> {
-    try {
-      return await request(await this.accessToken());
-    } catch (error) {
-      if (!(error instanceof ServiceRefusal && error.status === 401)) throw error;
-      return request(await this.accessToken(true));
-    }
+  private async signedIn<T>(request: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    // A busy service (429) holds every call off together and is tried again, never said as an error (busy.ts).
+    return this.busy.run(async () => {
+      try {
+        return await request(await this.accessToken());
+      } catch (error) {
+        if (!(error instanceof ServiceRefusal && error.status === 401)) throw error;
+        return request(await this.accessToken(true));
+      }
+    }, signal);
   }
 
   /**
@@ -1213,7 +1240,7 @@ export class KestrelConnect {
     };
     return async (method, path, body) => {
       check();
-      const result = await this.signedIn((token) => this.deps.service.call(token, check(), method, path, body, given.signal));
+      const result = await this.signedIn((token) => this.deps.service.call(token, check(), method, path, body, given.signal), given.signal);
       check();
       return result;
     };
@@ -1802,6 +1829,8 @@ export class KestrelConnect {
       await this.writes;
       // The old account's calls have ended (and a late answer is refused by the call): its numbers go with it.
       this.feed.forgetAccount();
+      this.recordReads.forget();
+      this.writtenPlaintext.clear();
       if (next.tokens && this.kind === 'app') next = {
         ...next, enabled: next.enabled ?? true, sharing: next.sharing ?? { ...DEFAULT_HELD_PREFS, shared: [] },
       };

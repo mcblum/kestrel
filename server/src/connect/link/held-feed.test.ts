@@ -50,7 +50,7 @@ describe('the changed notice', () => {
     expect(changedNoticeOf({ service: 'changed', seq: 4, after: 2, read: [] }).after).toBeUndefined();
     const n = changedNoticeOf(notice(5, null, [entry('L', 'r', 5)], ['expectations', 'nonsense']));
     expect(n.after).toBeNull();
-    expect(n.held).toEqual([{ list: 'L', id: 'r', seq: 5, writer: 'device-2', deleted: false }]);
+    expect(n.held).toEqual([{ list: 'L', id: 'r', seq: 5, writer: 'device-2', deleted: false, version: 1 }]);
     expect([...n.read]).toEqual(['expectations']);
   });
 
@@ -69,7 +69,7 @@ describe('the changed notice', () => {
     if (plan.held === 'all') throw new Error('expected only some readers');
     expect(plan.held('a')).toBe(true);
     expect(plan.held('b')).toBe(false);
-    expect(await a.changes('A', 3)).toEqual({ changes: [{ id: 'a2', seq: 4, writer: 'device-2', deleted: false }, { id: 'a1', seq: 5, writer: null, deleted: true }], next: 5 });
+    expect(await a.changes('A', 3)).toEqual({ changes: [{ id: 'a2', seq: 4, writer: 'device-2', deleted: false, version: 1 }, { id: 'a1', seq: 5, writer: null, deleted: true }], next: 5 });
     expect(s.requests).toEqual([]);
 
     // The next notice in the chain, nothing for A: A's reader, asked again, is answered with nothing and no request.
@@ -77,7 +77,7 @@ describe('the changed notice', () => {
     if (next.held === 'all') throw new Error('expected only some readers');
     expect(next.held('a')).toBe(false);
     expect(await a.changes('A', 5)).toEqual({ changes: [], next: 5 });
-    expect(await b.changes('B', 3)).toEqual({ changes: [{ id: 'b1', seq: 7, writer: 'device-2', deleted: false }], next: 7 });
+    expect(await b.changes('B', 3)).toEqual({ changes: [{ id: 'b1', seq: 7, writer: 'device-2', deleted: false, version: 1 }], next: 7 });
     expect(s.requests).toEqual([]);
   });
 
@@ -149,7 +149,7 @@ describe('the changed notice', () => {
     release();
     expect(await reading).toEqual({ changes: [], next: 3 });
     s.requests.length = 0;
-    expect(await a.changes('A', 3)).toEqual({ changes: [{ id: 'a1', seq: 4, writer: 'device-2', deleted: false }], next: 4 });
+    expect(await a.changes('A', 3)).toEqual({ changes: [{ id: 'a1', seq: 4, writer: 'device-2', deleted: false, version: 1 }], next: 4 });
     expect(s.requests).toEqual([]);
   });
 
@@ -197,8 +197,8 @@ describe('the changed notice', () => {
     expect(s.requests).toHaveLength(1);
     feed.noticed(notice(5, null, [entry('A', 'a2', 4), entry('A', 'a3', 5)]));
     s.requests.length = 0;
-    expect(await a.changePage('A', 3, 1)).toEqual({ changes: [{ id: 'a2', seq: 4, writer: 'device-2', deleted: false }], next: 4, more: true });
-    expect(await a.changePage('A', 4, 1)).toEqual({ changes: [{ id: 'a3', seq: 5, writer: 'device-2', deleted: false }], next: 5, more: false });
+    expect(await a.changePage('A', 3, 1)).toEqual({ changes: [{ id: 'a2', seq: 4, writer: 'device-2', deleted: false, version: 1 }], next: 4, more: true });
+    expect(await a.changePage('A', 4, 1)).toEqual({ changes: [{ id: 'a3', seq: 5, writer: 'device-2', deleted: false, version: 1 }], next: 5, more: false });
     expect(s.requests).toEqual([]);
   });
 
@@ -352,7 +352,7 @@ describe('the changed notice', () => {
       expect((await reader.changes('L', 1)).changes).toEqual([]);
       // Another device wrote it after our delete: that is applied.
       feed.noticed(notice(6, 2, [entry('L', 'R', 6)]));
-      expect((await reader.changes('L', 1)).changes).toEqual([{ id: 'R', seq: 6, writer: 'device-2', deleted: false }]);
+      expect((await reader.changes('L', 1)).changes).toEqual([{ id: 'R', seq: 6, writer: 'device-2', deleted: false, version: 1 }]);
     });
 
     it('a delete answered after a later write of the same record does not take that write’s protection away', async () => {

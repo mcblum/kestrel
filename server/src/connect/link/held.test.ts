@@ -16,6 +16,7 @@ import { FakeAgents, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { turnFactoriesOn } from '../../test-factories.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { ServiceRefusal } from './service.ts';
 import { newIdentity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';
 import { FakeHeldService } from './connect-fakes.ts';
@@ -269,6 +270,8 @@ function stubSource(initial: { sessions: { id: string; project: string | null; m
 
 const msgs = (n: number, prefix = 'm'): ChatMessage[] => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, author: i % 2 ? 'agent' : 'you', time: '', text: `${prefix} ${i}` }));
 const puts = (service: FakeHeldService) => service.calls.filter((c) => c.startsWith('PUT')).length;
+/** Batch writes (`POST /held/records/write`): the heads that changed and the index go in one. */
+const batches = (service: FakeHeldService) => service.calls.filter((c) => c.startsWith('POST /held/records/write')).length;
 
 describe('how full the context window is, in the index', () => {
   const usage = (used: number): ContextUsage => ({ model: 'claude-opus-5-5', usedTokens: used, windowTokens: 200_000, rows: [{ name: 'Messages', tokens: used, kind: 'used' }], at: 5 });
@@ -379,8 +382,10 @@ describe('what is sent, and when', () => {
     const queue: QueueStore = { read: () => memory.read(), write: async (state) => { writes += 1; await memory.write(state); } };
     const held = uploader(service, keys, s.source, { queue });
     await held.run();
-    // Four conversations, four heads, the index and three lists were sent; the file was written once, as the pass ended.
-    expect(puts(service)).toBe(16);
+    // Four conversations (two chunks each) and three lists were put; the four heads and the index went in one batch;
+    // the file was written once, as the pass ended.
+    expect(puts(service)).toBe(11);
+    expect(batches(service)).toBe(1);
     expect(writes).toBe(1);
     expect(Object.keys(memory.current().held)).toEqual(['s1', 's2', 's3', 's4']);
     expect(Object.keys(memory.current().heads)).toHaveLength(4);
@@ -395,12 +400,60 @@ describe('what is sent, and when', () => {
     const s = stubSource({ sessions: [{ id: 's1', project: 'p1', messages: msgs(CHUNK_MESSAGES + 10) }] });
     const held = uploader(service, keys, s.source);
     await held.run();
-    expect(puts(service)).toBe(7); // two chunks, the session's head, the index, and the Code reviews, Tickets and pull-request lists
+    expect(puts(service)).toBe(5); // two chunks, and the Code reviews, Tickets and pull-request lists
+    expect(batches(service)).toBe(1); // the session's head and the index, together
     s.set([{ id: 's1', project: 'p1', messages: msgs(CHUNK_MESSAGES + 11) }]);
     service.calls = [];
     await held.run();
-    expect(service.calls.filter((c) => c.startsWith('PUT'))).toHaveLength(3); // the second chunk, the session's head (its message count moved) and the index
+    expect(service.calls.filter((c) => c.startsWith('PUT'))).toHaveLength(1); // the second chunk
+    expect(batches(service)).toBe(1); // the session's head (its message count moved) and the index
     expect(opened(service, keys, `chunk|${MAC}|s1|1`).messages).toHaveLength(11);
+  });
+
+  it('a service from before the batch route has the heads and the index put one at a time, as before', async () => {
+    const service = new FakeHeldService();
+    service.beforeBatchWrites = true;
+    const keys = await openKeys(service);
+    const s = stubSource({ sessions: [1, 2].map((n) => ({ id: `s${n}`, project: 'p1', messages: msgs(2) })) });
+    const held = uploader(service, keys, s.source);
+    await held.run();
+    expect(puts(service)).toBe(2 + 2 + 1 + 3); // two chunks, two heads, the index, three lists
+    expect(batches(service)).toBe(1); // asked once, answered 404
+  });
+
+  it('a batch split on a 413 whose second half meets a 404 keeps what was written: each head and the index is written once', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const s = stubSource({ sessions: [1, 2, 3].map((n) => ({ id: `s${n}`, project: 'p1', messages: msgs(2) })) });
+    const real = service.call.bind(service);
+    const written: string[] = [];
+    let batch = 0;
+    let inBatch = false;
+    // The first batch is too big as a whole; its first half is taken; then the route is gone (a rollback mid-rollout).
+    vi.spyOn(service, 'call').mockImplementation(async (device, method, path, body) => {
+      if (method === 'POST' && path === '/held/records/write') {
+        batch++;
+        if (batch === 1) throw new ServiceRefusal(413, 'payload-too-large', 'Request body too large.');
+        if (batch > 2) throw new ServiceRefusal(404, 'not-found', 'Not found.');
+        written.push(...(body as { records: { id: string }[] }).records.map((r) => r.id));
+        // The fake's batch route writes each record through its own PUT: those are not this computer's writes.
+        inBatch = true;
+        try {
+          return await real(device, method, path, body);
+        } finally {
+          inBatch = false;
+        }
+      }
+      if (method === 'PUT' && !inBatch && path.startsWith('/held/records/')) written.push(decodeURIComponent(path.slice('/held/records/'.length)));
+      return real(device, method, path, body);
+    });
+    const held = uploader(service, keys, s.source);
+    await held.run();
+    const tag = (label: string) => tagOf(keys.ready()!.idKey, label);
+    const ids = [...[1, 2, 3].map((n) => tag(`head|s${n}`)), tag(`index|${MAC}`)];
+    expect(batch).toBe(3);
+    for (const id of ids) expect(written.filter((w) => w === id)).toHaveLength(1);
+    for (const n of [1, 2, 3]) expect(opened(service, keys, `head|s${n}`)).toMatchObject({ kind: 'head' });
   });
 
   it('uploads one second after a change settles and at most once per interval while one streams; never in the listener', async () => {
@@ -416,7 +469,8 @@ describe('what is sent, and when', () => {
     await vi.advanceTimersByTimeAsync(999);
     expect(service.calls).toEqual([]);
     await vi.advanceTimersByTimeAsync(10);
-    expect(puts(service)).toBe(6); // the chunk, the session's head, the index and the three lists
+    expect(puts(service)).toBe(4); // the chunk and the three lists
+    expect(batches(service)).toBe(1); // the session's head and the index
     const passes = s.counts.passes;
     for (let i = 0; i < 20; i++) {
       s.live('s1');

@@ -264,7 +264,7 @@ export class ArtifactsSync {
     const feed = await this.page(api, list, cursor.seq, paged);
     const changes = feed.changes.slice(0, READ_BATCH);
     const newest = new Map(changes.map((change) => [change.id, change]));
-    const wanted = [...newest.values()].filter((change) => !change.deleted).map((change) => change.id);
+    const wanted = [...newest.values()].filter((change) => !change.deleted);
     const bodies = new Map((await api.readRecords(wanted, true)).map((row) => [row.id, row]));
     const reading = feed.more || feed.changes.length > changes.length;
     // A record can be deleted between the feed and its body: the feed says so later, so only what was read is taken in.

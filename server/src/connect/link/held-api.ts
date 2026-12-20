@@ -4,6 +4,9 @@
 import { ServiceRefusal, type ServiceMethod } from './service.ts';
 import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
 import type { FeedPage, FeedReader, WriteLog } from './held-feed.ts';
+import type { RecordReads, RecordWant } from './record-reads.ts';
+import { plaintextDigest, type RecordPlace, type WrittenPlaintext } from './written-plaintext.ts';
+import { sealRecord } from '../account-key.ts';
 
 /** One call, with the token and this computer's device id already bound (connect.ts). */
 export type ServiceCall = (method: ServiceMethod, path: string, body?: unknown) => Promise<unknown>;
@@ -32,6 +35,8 @@ export interface HeldRecord {
   project: string | null;
   bytes: number;
   version?: number;
+  /** The account-wide number of the write that made this body (rises with every write, never reused): kept by record-reads.ts only. */
+  seq?: number;
   body?: string;
   /** The change-feed list it is in, when the service says (null: in none). A write that leaves it out takes it out of its list. */
   list?: string | null;
@@ -44,6 +49,8 @@ export interface HeldChange {
   /** The device that wrote it, as the service says; null for a delete. */
   writer: string | null;
   deleted: boolean;
+  /** The record's version after this write, when the service says (null for a delete): a body read at it or later is current. */
+  version?: number | null;
 }
 
 /** A feed is read at most this many pages in one go; what is left is read on the next pass. */
@@ -63,6 +70,11 @@ export type HeldWrite = { id: string; generation: number; session: string | null
 export interface HeldWriteResult { id: string; error?: ServiceRefusal }
 /** The service's bound on one batch write. */
 export const HELD_WRITE_BATCH = 100;
+/**
+ * At most this many characters of sealed bodies in one batch write: well inside the service's 32 MB request body, so
+ * records that each fit (30 MB at most) are sent in requests of their own rather than refused together.
+ */
+export const HELD_WRITE_BATCH_CHARS = 16 * 1024 * 1024;
 /** How long a service found without the batch route is written one by one before it is asked again (it may be upgraded). */
 export const BATCH_WRITES_RECHECK_MS = 60 * 60_000;
 /**
@@ -76,18 +88,26 @@ export interface HeldUsage {
   limit: number;
 }
 
+/**
+ * A record of a batch that was not sent because the batch route went away after part of it was: the caller writes it
+ * alone (a `PUT`), and only it, so a record the service already took is not written twice.
+ */
+export const BATCH_UNSUPPORTED = 'batch-unsupported';
+const unsent = (write: HeldWrite): HeldWriteResult => ({ id: write.id, error: new ServiceRefusal(404, BATCH_UNSUPPORTED, 'Kestrel Connect did not take the rest of the batch write; it is written one record at a time.') });
+
 const obj = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const str = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const q = encodeURIComponent;
 
-function asRecord(raw: unknown, includeVersion = false): HeldRecord | null {
+/** A record as the service answers it, or null when it is not one; `version` only when asked for. */
+export function asRecord(raw: unknown, includeVersion = false, includeSeq = false): HeldRecord | null {
   const r = obj(raw);
   const id = str(r.id);
   const generation = num(r.generation);
   if (!id || generation === null) return null;
-  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(includeVersion && num(r.version) !== null ? { version: r.version as number } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}), ...('list' in r ? { list: str(r.list) } : {}) };
+  return { id, generation, session: str(r.session), project: str(r.project), bytes: num(r.bytes) ?? 0, ...(includeVersion && num(r.version) !== null ? { version: r.version as number } : {}), ...(includeSeq && num(r.seq) !== null ? { seq: r.seq as number } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}), ...('list' in r ? { list: str(r.list) } : {}) };
 }
 
 export class HeldApi {
@@ -102,7 +122,26 @@ export class HeldApi {
     private readonly writes?: WriteLog,
     private readonly batchWrites: BatchWritesMemo = { unsupportedUntil: 0 },
     private readonly now: () => number = Date.now,
+    private readonly reads?: RecordReads,
+    private readonly written?: WrittenPlaintext,
   ) {}
+
+  /**
+   * Seals `value` under `key` and writes it, unless it is exactly what this computer last wrote to `id` in the same
+   * place (written-plaintext.ts): then nothing is sent and `written` is false. The plaintext is compared, never the
+   * sealed text, which differs every time. Not for writes conditional on a version (`ifVersion`): those always go.
+   */
+  async putValue(id: string, place: RecordPlace, key: { adk: Buffer; generation: number }, value: unknown): Promise<{ written: boolean; usage: HeldUsage | null }> {
+    if (place.generation !== key.generation) throw new Error('A record is sealed under the generation it is written with.');
+    const digest = plaintextDigest(place, value);
+    if (this.written?.same(id, digest)) return { written: false, usage: null };
+    // Dropped first: a write that fails part-way leaves the record unknown, so the next one goes.
+    this.written?.drop(id);
+    const mark = this.written?.mark() ?? 0;
+    const usage = await this.putSealed(id, { ...place, body: sealRecord(key.adk, 'record', id, key.generation, value) });
+    this.written?.wrote(id, digest, mark);
+    return { written: true, usage };
+  }
 
   async keys(): Promise<KeysAnswer> {
     const a = obj(await this.call('GET', '/keys'));
@@ -159,6 +198,12 @@ export class HeldApi {
 
   /** `list`: the list the record is in (only a listed record is in the change feed). `ifVersion`: write only over that version (null: only when there is none). */
   async putRecord(id: string, body: { generation: number; session: string | null; project: string | null; list?: string | null; ifVersion?: number | null; body: string }): Promise<HeldUsage | null> {
+    // Whatever it held before, it holds this now (or, failed, is unknown): nothing is known of its plaintext.
+    this.written?.drop(id);
+    return this.putSealed(id, body);
+  }
+
+  private async putSealed(id: string, body: { generation: number; session: string | null; project: string | null; list?: string | null; ifVersion?: number | null; body: string }): Promise<HeldUsage | null> {
     const answer = obj(await this.call('PUT', `/held/records/${q(id)}`, body));
     const seq = num(obj(answer.record).seq);
     if (body.list && seq !== null) this.writes?.wrote(body.list, id, seq);
@@ -167,11 +212,98 @@ export class HeldApi {
   }
 
   /**
+   * `putValue` for many records in one call (`writeRecords`): each sealed and sent only when its plaintext changed. By
+   * id: `true` written, `false` unchanged and not sent, or the refusal a PUT of it alone would have answered. Null when
+   * the service is from before the batch route: nothing was sent, and the caller writes them one by one.
+   */
+  async putValues(items: readonly { id: string; place: RecordPlace; value: unknown }[], key: { adk: Buffer; generation: number }): Promise<Map<string, boolean | ServiceRefusal> | null> {
+    const out = new Map<string, boolean | ServiceRefusal>();
+    const owed: { id: string; digest: string; write: HeldWrite }[] = [];
+    for (const { id, place, value } of items) {
+      if (place.generation !== key.generation) throw new Error('A record is sealed under the generation it is written with.');
+      const digest = plaintextDigest(place, value);
+      if (this.written?.same(id, digest)) {
+        out.set(id, false);
+        continue;
+      }
+      owed.push({ id, digest, write: { id, ...place, body: sealRecord(key.adk, 'record', id, key.generation, value) } });
+    }
+    if (owed.length === 0) return out;
+    for (const { id } of owed) this.written?.drop(id);
+    const mark = this.written?.mark() ?? 0;
+    const results = await this.writeBounded(owed.map((o) => o.write));
+    if (!results) return null;
+    const byId = new Map(results.map((r) => [r.id, r.error]));
+    for (const { id, digest } of owed) {
+      const error = byId.get(id);
+      if (error) out.set(id, error);
+      else {
+        this.written?.wrote(id, digest, mark);
+        out.set(id, true);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * `writeRecords` in requests of at most `HELD_WRITE_BATCH_CHARS` of bodies, so records that each fit are never
+   * refused together for the request's size; a request the service still refuses as too big (413) is split in halves,
+   * and a record refused so on its own is that record's refusal. Null when the service is from before the batch route.
+   */
+  private async writeBounded(writes: readonly HeldWrite[]): Promise<HeldWriteResult[] | null> {
+    const groups: HeldWrite[][] = [];
+    let group: HeldWrite[] = [];
+    let chars = 0;
+    for (const write of writes) {
+      if (group.length > 0 && (chars + write.body.length > HELD_WRITE_BATCH_CHARS || group.length >= HELD_WRITE_BATCH)) {
+        groups.push(group);
+        group = [];
+        chars = 0;
+      }
+      group.push(write);
+      chars += write.body.length;
+    }
+    if (group.length > 0) groups.push(group);
+    const out: HeldWriteResult[] = [];
+    for (const [at, g] of groups.entries()) {
+      const results = await this.writeSplitting(g);
+      // Nothing sent at all: the caller writes them one by one. Some sent: what was not is marked to be written alone.
+      if (!results) return at === 0 ? null : [...out, ...groups.slice(at).flat().map(unsent)];
+      out.push(...results);
+    }
+    return out;
+  }
+
+  /**
+   * One group, split in halves on a request-level 413. Null only when nothing of it was sent (the route is gone); a half
+   * not sent after another was is marked `batch-unsupported`, so what the service took is never sent again.
+   */
+  private async writeSplitting(writes: readonly HeldWrite[]): Promise<HeldWriteResult[] | null> {
+    try {
+      return await this.writeRecordsRaw(writes);
+    } catch (error) {
+      if (!(error instanceof ServiceRefusal && error.status === 413)) throw error;
+      if (writes.length === 1) return [{ id: writes[0]!.id, error: new ServiceRefusal(413, 'record-too-big', error.message) }];
+      const half = Math.ceil(writes.length / 2);
+      const first = await this.writeSplitting(writes.slice(0, half));
+      if (!first) return null;
+      const second = await this.writeSplitting(writes.slice(half));
+      return [...first, ...(second ?? writes.slice(half).map(unsent))];
+    }
+  }
+
+  /**
    * Many records in one call (`POST /held/records/write`, at most `HELD_WRITE_BATCH`): each written exactly as its own
    * `putRecord`, in order, independent of the others, with a refusal per record. Null when the service is from before the
    * route; the caller then writes them one by one.
    */
   async writeRecords(records: readonly HeldWrite[]): Promise<HeldWriteResult[] | null> {
+    // Whatever they held before, nothing is known of their plaintext now.
+    for (const record of records) this.written?.drop(record.id);
+    return this.writeRecordsRaw(records);
+  }
+
+  private async writeRecordsRaw(records: readonly HeldWrite[]): Promise<HeldWriteResult[] | null> {
     if (this.now() < this.batchWrites.unsupportedUntil) return null;
     const out: HeldWriteResult[] = [];
     for (let i = 0; i < records.length; i += HELD_WRITE_BATCH) {
@@ -236,7 +368,8 @@ export class HeldApi {
       const row = obj(raw);
       const id = str(row.id);
       const seq = num(row.seq);
-      return id && seq !== null ? [{ id, seq, writer: str(row.writer), deleted: row.deleted === true }] : [];
+      const version = num(row.version);
+      return id && seq !== null ? [{ id, seq, writer: str(row.writer), deleted: row.deleted === true, ...(version !== null ? { version } : {}) }] : [];
     });
     return { changes, next: num(answer.next) ?? since, more: answer.more === true };
   }
@@ -245,8 +378,20 @@ export class HeldApi {
     return list(obj(await this.call('GET', `/held/records?below=${generation}&limit=${limit}`)).records).flatMap((r) => asRecord(r) ?? []);
   }
 
-  /** Records by id, with their bodies (at most 100 at a time); an id the service does not hold is left out. */
-  async readRecords(ids: readonly string[], includeVersion = false): Promise<HeldRecord[]> {
+  /**
+   * Records by id, with their bodies (at most 100 at a time); an id the service does not hold is left out. A want with
+   * the version the feed said lets the connection's reads (record-reads.ts) answer from a body already read at it, and
+   * what several readers ask together goes in one request.
+   */
+  async readRecords(ids: readonly (string | RecordWant)[], includeVersion = false): Promise<HeldRecord[]> {
+    if (this.reads) {
+      const records = await this.reads.records(this.call, ids);
+      return records.map(({ version, seq: _seq, ...record }) => (includeVersion && version !== undefined ? { ...record, version } : record));
+    }
+    return this.readEach(ids.map((want) => (typeof want === 'string' ? want : want.id)), includeVersion);
+  }
+
+  private async readEach(ids: readonly string[], includeVersion: boolean): Promise<HeldRecord[]> {
     const out: HeldRecord[] = [];
     for (let i = 0; i < ids.length; i += 100) {
       const answer = obj(await this.call('POST', '/held/records/read', { ids: ids.slice(i, i + 100) }));
@@ -256,10 +401,12 @@ export class HeldApi {
   }
 
   async deleteRecord(id: string): Promise<void> {
+    this.written?.drop(id);
     await this.call('DELETE', `/held/records/${q(id)}`);
   }
 
   async deleteRecords(by: { session: string } | { project: string }): Promise<void> {
+    this.written?.clear();
     await this.call('DELETE', 'session' in by ? `/held/records?session=${q(by.session)}` : `/held/records?project=${q(by.project)}`);
   }
 

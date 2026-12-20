@@ -37,6 +37,36 @@ export class ServiceRefusal extends Error {
   }
 }
 
+// Kestrel Connect answering 429 without a code of its own is busy, not refusing (busy.ts holds off and tries again).
+/** No wait, said or worked out, is longer than this. */
+export const BUSY_WAIT_MAX_MS = 60_000;
+
+export const BUSY_REASON = 'Kestrel Connect is busy. Kestrel tries again shortly.';
+
+/** The service (or its edge) is busy: try again after `retryAfterMs`, or after a backoff when it did not say. */
+export class ServiceBusy extends ServiceRefusal {
+  constructor(readonly retryAfterMs: number | null) {
+    super(429, 'busy', BUSY_REASON);
+  }
+}
+
+/**
+ * Whether a 429 means busy. The service's own limits answer 429 with a code ending in `-limit` (`push-limit`,
+ * `held-messages-limit`): those are refusals with words for the person. Anything else (the edge's rate limit answers
+ * with no code of the service's) is busy.
+ */
+export const isBusy = (status: number, code: string): boolean => status === 429 && !code.endsWith('-limit');
+
+/** `Retry-After` as seconds or an HTTP date, in milliseconds from `now`, at most `BUSY_WAIT_MAX_MS`; null when absent or unreadable. */
+export function retryAfterOf(header: string | null | undefined, now: number): number | null {
+  if (!header) return null;
+  const text = header.trim();
+  const seconds = /^\d+(\.\d+)?$/.test(text) ? Number(text) * 1000 : NaN;
+  const ms = Number.isFinite(seconds) ? seconds : Date.parse(text) - now;
+  if (!Number.isFinite(ms)) return null;
+  return Math.min(BUSY_WAIT_MAX_MS, Math.max(0, Math.round(ms)));
+}
+
 export interface ConnectService {
   config(): Promise<ServiceConfig>;
   /** The service's own origin, for an incoming hook's address (`<origin><hooks.path>/<id>/<secret>`). */
@@ -88,6 +118,8 @@ const within = (ms: number, signal?: AbortSignal): AbortSignal => (signal ? Abor
 
 async function refusalOf(res: Response): Promise<ServiceRefusal> {
   const body = (await res.json().catch(() => ({}))) as { code?: unknown; reason?: unknown };
+  // Busy, not refused: the caller holds off and tries again (busy.ts).
+  if (isBusy(res.status, typeof body.code === 'string' ? body.code : 'http')) return new ServiceBusy(retryAfterOf(res.headers.get('retry-after'), Date.now()));
   return new ServiceRefusal(res.status, typeof body.code === 'string' ? body.code : 'http', typeof body.reason === 'string' ? body.reason : `The service answered ${res.status}.`);
 }
 

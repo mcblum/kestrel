@@ -6,8 +6,8 @@ import { FakeIdentity, FakeService, fakeListener, tokensFor } from './connect-fa
 import { CONNECT_PREFS_KEY, KestrelConnect } from './connect.ts';
 import { HeldApi } from './held-api.ts';
 import { HeldFeed } from './held-feed.ts';
-import { BACKOFF_MAX_MS, HEARTBEAT_MS, REMOVED_REASON, RENEW_AHEAD_MS } from './relay-link.ts';
-import { ServiceRefusal, type ConnectService } from './service.ts';
+import { BACKOFF_MAX_MS, HEARTBEAT_MS, REMOVED_REASON, RENEW_AHEAD_MS, RENEW_ANSWER_MS } from './relay-link.ts';
+import { ServiceBusy, ServiceRefusal, type ConnectService } from './service.ts';
 import { memoryVault, type VaultData } from './vault.ts';
 
 const flush = async () => {
@@ -259,6 +259,89 @@ describe('the relay link', () => {
     expect(connect.view().link.state).toBe('connected');
   });
 
+  describe('renewal on the open socket (welcome says renew)', () => {
+    const welcomeRenewing = (service: FakeService, socket: ReturnType<FakeService['last']>, expiresAt: number) => {
+      socket.events.open();
+      socket.events.message(JSON.stringify({ service: 'welcome', deviceId: socket.deviceId, limits: {}, renew: true, signInExpiresAt: new Date(expiresAt).toISOString() }));
+    };
+    const renewsSent = (socket: ReturnType<FakeService['last']>) => socket.sent.map((t) => JSON.parse(t) as Record<string, unknown>).filter((m) => m.service === 'renew');
+
+    test('sends a fresh token on the open socket, and the answer schedules the next renewal on it', async () => {
+      const { connect, service, identity } = await linked();
+      const socket = service.last();
+      welcomeRenewing(service, socket, Date.now() + 300_000);
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS);
+      await flush();
+      expect(identity.refreshes).toBe(1);
+      expect(renewsSent(socket)).toEqual([{ service: 'renew', token: 'access-1' }]);
+      expect(service.sockets).toHaveLength(1); // no second socket
+      socket.events.message(JSON.stringify({ service: 'renewed', signInExpiresAt: new Date(Date.now() + 300_000).toISOString() }));
+      await vi.advanceTimersByTimeAsync(RENEW_ANSWER_MS + 1_000);
+      expect(service.sockets).toHaveLength(1); // the answer stopped the fallback
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS - (RENEW_ANSWER_MS + 1_000));
+      await flush();
+      expect(renewsSent(socket)).toHaveLength(2);
+      expect(service.sockets).toHaveLength(1);
+      expect(socket.closedWith).toBeNull();
+      expect(connect.view().link.state).toBe('connected');
+    });
+
+    test.each(['sign-in', 'renew-wrong-account', 'sign-in-unavailable', 'bad-renew', 'renew-busy', 'a-code-not-known-yet'])('a refusal (%s) falls back to a new socket that replaces the old', async (code) => {
+      const { connect, service } = await linked();
+      const first = service.last();
+      welcomeRenewing(service, first, Date.now() + 300_000);
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS);
+      await flush();
+      expect(renewsSent(first)).toHaveLength(1);
+      first.events.message(JSON.stringify({ service: 'refused', id: null, code, reason: 'no' }));
+      await flush();
+      expect(service.sockets).toHaveLength(2);
+      const second = service.last();
+      service.welcome(second, Date.now() + 300_000);
+      expect(first.closedWith).toBe(1000);
+      expect(connect.view().link.state).toBe('connected');
+    });
+
+    test('no answer within ten seconds falls back to a new socket', async () => {
+      const { service } = await linked();
+      const first = service.last();
+      welcomeRenewing(service, first, Date.now() + 300_000);
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS);
+      await flush();
+      expect(renewsSent(first)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(RENEW_ANSWER_MS - 1);
+      expect(service.sockets).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      expect(service.sockets).toHaveLength(2);
+      // A late answer on the old socket changes nothing.
+      first.events.message(JSON.stringify({ service: 'renewed', signInExpiresAt: new Date(Date.now() + 300_000).toISOString() }));
+      service.welcome(service.last(), Date.now() + 300_000);
+      expect(first.closedWith).toBe(1000);
+    });
+
+    test('a refusal for a frame (with an id) is not taken for a refused renewal', async () => {
+      const { service } = await linked();
+      const first = service.last();
+      welcomeRenewing(service, first, Date.now() + 300_000);
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS);
+      await flush();
+      first.events.message(JSON.stringify({ service: 'refused', id: 'frame-1', code: 'sign-in', reason: 'no' }));
+      await flush();
+      expect(service.sockets).toHaveLength(1);
+    });
+
+    test('a welcome without renew keeps renewing by a new socket', async () => {
+      const { service } = await linked();
+      const first = service.last();
+      service.welcome(first, Date.now() + 300_000);
+      await vi.advanceTimersByTimeAsync(300_000 - RENEW_AHEAD_MS);
+      await flush();
+      expect(renewsSent(first)).toEqual([]);
+      expect(service.sockets).toHaveLength(2);
+    });
+  });
+
   test('dials with a token that outlives the renewal margin, so a new socket is not renewed at once', async () => {
     // 2026-11-23: after an edge restart the desk dialled with 76 s left on its token and renewed 16 s later.
     const now = Date.now();
@@ -424,6 +507,24 @@ describe('every call to the service renews the sign-in once when it is refused (
     const call = (connect as unknown as { call(): (m: string, p: string) => Promise<unknown> }).call();
     await expect(call('GET', '/devices')).rejects.toThrow(/expired/);
     expect(service.seen.filter((c) => c.startsWith('GET /devices'))).toHaveLength(2);
+  });
+
+  test('a busy answer (429) is waited out, honouring Retry-After, and the call goes through without an error', async () => {
+    const { connect, service } = setup({ vault: signedIn(), enabled: true });
+    await connect.start();
+    await connect.deviceId();
+    const real = service.call.bind(service);
+    let busy = 1;
+    vi.spyOn(service, 'call').mockImplementation(async (...args) => {
+      if (args[3] === '/devices' && busy-- > 0) throw new ServiceBusy(4_000);
+      return real(...args);
+    });
+    const call = (connect as unknown as { call(): (m: string, p: string) => Promise<unknown> }).call();
+    const done = call('GET', '/devices');
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(service.seen.filter((c) => c.startsWith('GET /devices'))).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(done).resolves.toMatchObject({ devices: expect.any(Array) });
   });
 });
 

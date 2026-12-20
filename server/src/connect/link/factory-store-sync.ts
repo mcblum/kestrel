@@ -200,7 +200,7 @@ export class FactoryStoreSync {
       // after committing this batch the next pass can resume with an incremental request.
       const changes = feed.changes.slice(0, READ_BATCH);
       const newest = new Map(changes.map((change) => [change.id, change]));
-      const wanted = [...newest.values()].filter((change) => !change.deleted).map((change) => change.id);
+      const wanted = [...newest.values()].filter((change) => !change.deleted);
       const held = await api.readRecords(wanted);
       const latest = await this.withdrawal(api, key, factory);
       if (latest?.withdrawn || latest?.epoch !== marker?.epoch) {

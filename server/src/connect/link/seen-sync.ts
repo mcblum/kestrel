@@ -19,7 +19,7 @@ import { isRunMark, asSeenRecord, SEEN_LIST, seenLabel, seenOwner, seenRecordOf,
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import type { Workspace } from '../../workspace.ts';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 import { NO_PROJECT, SETTLE_MS } from './held.ts';
@@ -150,7 +150,7 @@ export class SeenSync {
     for (const c of last.values()) if (c.deleted && byRecord.has(c.id)) records[byRecord.get(c.id)!] = {};
     if (since === 0) for (const id of members) records[id] = {};
     const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id && byRecord.get(c.id) === c.writer);
-    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;
       try {
         const seen = asSeenRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
@@ -182,7 +182,7 @@ export class SeenSync {
     const json = JSON.stringify(marks);
     if (this.sent?.scope === scope && this.sent.json === json) return;
     const id = tag(seenLabel(desk.id));
-    await api.putRecord(id, { generation: key.generation, session: null, project: null, list, body: sealRecord(key.adk, 'record', id, key.generation, seenRecordOf(desk, marks)) });
+    await api.putValue(id, { generation: key.generation, session: null, project: null, list }, key, seenRecordOf(desk, marks));
     this.sent = { scope, json };
   }
 

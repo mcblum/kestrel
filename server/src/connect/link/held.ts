@@ -30,7 +30,7 @@ import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/share
 import { asOpenCards, HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '@kestrel/agent-contract/shared/machines';
 import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/shared/account-workstreams';
 import type { Workspace } from '../../workspace.ts';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldUsage } from './held-api.ts';
 import { EMPTY_QUEUE, HELD_REDACTION, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
@@ -474,8 +474,7 @@ export class HeldConversations {
       const withContainer = inContainer.has(head.id);
       return { ...head, context: null, messages: 0, chunks: 0, archived: true as const, ...(top && published.has(top) ? { archivedWith: top } : {}), ...(withContainer ? { archivedWithContainer: true as const } : {}) };
     });
-    await this.uploadHeads(api, key, desk, [...entries.sessions, ...archivedHeads], tag);
-    await this.uploadIndex(api, key, desk, entries, tag);
+    await this.uploadHeadsAndIndex(api, key, desk, [...entries.sessions, ...archivedHeads], entries, tag);
     await this.uploadLists(api, key, desk.id, state, wantNow, [...nowOff], tag);
     this.problem = null;
     this.deps.changed();
@@ -575,7 +574,9 @@ export class HeldConversations {
 
   private async put(api: HeldApi, key: ReadyKey, id: string, value: unknown, session: string | null, project: string | null, list: string | null = null): Promise<boolean> {
     try {
-      this.usage = (await api.putRecord(id, { generation: key.generation, session, project, ...(list ? { list } : {}), body: sealRecord(key.adk, 'record', id, key.generation, value) })) ?? this.usage;
+      const put = await api.putValue(id, { generation: key.generation, session, project, ...(list ? { list } : {}) }, key, value);
+      if (!put.written) return true;
+      this.usage = put.usage ?? this.usage;
       this.lastUploadAt = this.now();
       return true;
     } catch (error) {
@@ -724,6 +725,55 @@ export class HeldConversations {
   }
 
   /**
+   * The heads that changed and the index, in one call when there is more than one to write (`putValues`, the batch
+   * route), so a busy pass is one request rather than one per session; a service without the batch route is written to
+   * one record at a time, as before.
+   */
+  private async uploadHeadsAndIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, sessions: HeldEntries['sessions'], entries: HeldEntries, tag: (label: string) => string): Promise<void> {
+    const list = tag(HEADS_LIST);
+    const heads = this.headsRefused ? [] : sessions.flatMap((session) => {
+      const content = { v: 1, kind: 'head', machine: desk, session };
+      const h = hash(JSON.stringify(content));
+      const project = session.project?.id ?? NO_PROJECT;
+      // Kept off since the heads were listed: not sent.
+      if (this.q.heads[session.id] === h || this.deps.prefs([project]).keptOff.includes(project)) return [];
+      return [{ session: session.id, h, id: tag(headLabel(session.id)), place: { generation: key.generation, session: tag(`session|${desk.id}|${session.id}`), project: tag(`project|${desk.id}|${project}`), list }, value: content }];
+    });
+    const index = this.indexContent(desk, entries);
+    const indexOwed = index.h !== this.q.indexHash;
+    const writes = [...heads, ...(indexOwed ? [{ id: tag(`index|${desk.id}`), place: { generation: key.generation, session: null, project: null }, value: { ...index.content, asOf: this.now() } }] : [])];
+    const results = writes.length > 1 ? await api.putValues(writes, key) : null;
+    if (!results) {
+      await this.uploadHeads(api, key, desk, sessions, tag);
+      await this.uploadIndex(api, key, desk, entries, tag);
+      return;
+    }
+    let heldHeads = this.q.heads;
+    let indexHash = this.q.indexHash;
+    let refused = false;
+    for (const write of writes) {
+      const result = results.get(write.id);
+      if (result instanceof ServiceRefusal) {
+        // One record too big is skipped (and said), as a PUT of it alone; any other refusal is met as a PUT of it alone
+        // would be (below), so a service that does not take listed heads is found out exactly as before.
+        if (result.code === 'record-too-big') this.problem = result.message;
+        else refused = true;
+        continue;
+      }
+      if (result) this.lastUploadAt = this.now();
+      const head = heads.find((h) => h.id === write.id);
+      if (head) heldHeads = { ...heldHeads, [head.session]: head.h };
+      else indexHash = index.h;
+    }
+    this.q = { ...this.q, heads: heldHeads, indexHash, ...(indexHash === index.h ? { contexts: entries.contexts } : {}) };
+    await this.progress();
+    if (!refused) return;
+    // What was refused is put one at a time (what went is skipped by its hash), and its refusal handled as there.
+    await this.uploadHeads(api, key, desk, sessions, tag);
+    await this.uploadIndex(api, key, desk, entries, tag);
+  }
+
+  /**
    * One sealed head per session, in the list every device of the account reads the change feed of
    * (account-sessions.md, section 5.2): written when what it says changed, so a change costs one small
    * record and the other devices hear of it at once. It carries the session's and the project's tags,
@@ -757,10 +807,15 @@ export class HeldConversations {
   }
 
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
-  private async uploadIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, { sessions, contexts }: HeldEntries, tag: (label: string) => string): Promise<void> {
+  private indexContent(desk: { id: string; name: string }, { sessions }: HeldEntries): { content: object; h: string } {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
     const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...entry }) => entry), deliveries: this.q.deliveries };
-    const h = hash(JSON.stringify(content));
+    return { content, h: hash(JSON.stringify(content)) };
+  }
+
+  private async uploadIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, entries: HeldEntries, tag: (label: string) => string): Promise<void> {
+    const { contexts } = entries;
+    const { content, h } = this.indexContent(desk, entries);
     if (h === this.q.indexHash) return;
     await this.put(api, key, tag(`index|${desk.id}`), { ...content, asOf: this.now() }, null, null);
     this.q = { ...this.q, indexHash: h, contexts };

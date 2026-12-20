@@ -164,7 +164,7 @@ export class ReplicaSync {
     // The last word on each record: a head written and then deleted is deleted.
     const last = new Map(feed.changes.map((c) => [c.id, c]));
     // This computer's own heads are in the feed too: never read back.
-    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id).map((c) => c.id);
+    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id);
     const heads: HeadRecord[] = [];
     for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;

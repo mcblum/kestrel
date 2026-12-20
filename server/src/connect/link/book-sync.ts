@@ -17,7 +17,7 @@ import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import type { FieldBook } from '../../field-book.ts';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
@@ -173,7 +173,7 @@ export class BookSync<C> {
     // This computer's own record is read on a whole read only: after a reinstall it is how its book comes back.
     const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer && (since === 0 || c.writer !== desk.id));
     const out: Fields[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;
       try {
         const opened = asFieldRecord(this.part.kind, openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
@@ -192,7 +192,7 @@ export class BookSync<C> {
     // Nothing at all: there is nothing to say, and no record is made for it.
     if (!this.sent && Object.keys(fields).length === 0) return;
     const id = tag(this.part.label(desk.id));
-    await api.putRecord(id, { generation: key.generation, session: null, project: null, list, body: sealRecord(key.adk, 'record', id, key.generation, fieldRecordOf(this.part.kind, desk, fields)) });
+    await api.putValue(id, { generation: key.generation, session: null, project: null, list }, key, fieldRecordOf(this.part.kind, desk, fields));
     this.sent = { scope, fields };
   }
 

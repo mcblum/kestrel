@@ -1,6 +1,7 @@
 // Builds Kestrel Connect for the running server: the public service (KESTREL_CONNECT_URL for a
 // self-hosted one), its realm, and the protected store: sealed under the app's keystore key when
 // the app handed one over (app/vault-key.mjs), else a file only the user can read.
+import { RECORD_READS_WINDOW_MS } from './record-reads.ts';
 import type { SessionRoute } from '../../session-routes.ts';
 import type { TicketsApi } from '../../tickets/api.ts';
 import { connectLists } from '../lists.ts';
@@ -225,7 +226,7 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const lists = connectLists(opts.runtime.reviewPrefs, opts.reviewRequests ?? null, opts.tickets ?? null, pulls);
   const clones = opts.clones !== undefined ? opts.clones : nodeClones(opts.kind, opts.dataDir, opts.workspace);
   const dispatch = (deviceId: string, send: (frame: Envelope) => void, desk: DeskOps): ConnectDispatcher => new ConnectDispatcher({ workspace: opts.workspace, runtime: opts.runtime, deviceId, here, send, lists, reviewRequests: opts.reviewRequests ?? null, tickets: opts.ticketsApi ?? null, desk, keptOff: () => connect.keptOff(), projectKeptOff: (id) => connect.projectKeptOff(id), kind: opts.kind, clones, sessionRoute: opts.sessionRoute ?? null, ...(opts.version ? { version: opts.version } : {}) });
-  const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, secretSync, projectIds: async () => {
+  const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, recordReadWindowMs: RECORD_READS_WINDOW_MS, secretSync, projectIds: async () => {
     const state = await opts.workspace.state();
     return [...state.projects, ...state.archived.projects].map(({ id }) => id);
   }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), scopes: scopesSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), agents: opts.workspace, factoryStores: {

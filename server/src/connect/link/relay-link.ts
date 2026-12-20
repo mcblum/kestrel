@@ -13,6 +13,8 @@ export const RENEW_AHEAD_MS = 60_000;
 export const DIAL_FRESH_FOR_MS = 3 * RENEW_AHEAD_MS;
 const BACKOFF_FIRST_MS = 1_000;
 export const BACKOFF_MAX_MS = 60_000;
+/** How long a renewal on the open socket may go unanswered before the link falls back to a new socket. */
+export const RENEW_ANSWER_MS = 10_000;
 /** Another copy of Kestrel took this device's connection: wait longer before taking it back. */
 const REPLACED_WAIT_MS = 5 * 60_000;
 
@@ -56,6 +58,10 @@ export class RelayLink {
   private renewTimer: NodeJS.Timeout | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private answered = true;
+  /** The service said in `welcome` that it takes a fresh token on the open socket (`renew: true`). */
+  private renewsInPlace = false;
+  /** A renewal sent on the open socket, waiting for `renewed` (or a refusal, or its time limit). */
+  private renewing: { socket: RelaySocket; timer: NodeJS.Timeout } | null = null;
   private current: ConnectLink = { state: 'off' };
 
   constructor(private readonly deps: LinkDeps) {}
@@ -101,6 +107,12 @@ export class RelayLink {
   private clearTimers(): void {
     for (const t of [this.retryTimer, this.renewTimer, this.heartbeat]) if (t) clearTimeout(t);
     this.retryTimer = this.renewTimer = this.heartbeat = null;
+    this.endRenewing();
+  }
+
+  private endRenewing(): void {
+    if (this.renewing) clearTimeout(this.renewing.timer);
+    this.renewing = null;
   }
 
   /** Opens a socket. `renewal`: the current one stays until the new one is open. */
@@ -140,6 +152,7 @@ export class RelayLink {
     if (!this.running) return socket.close(1000);
     if (renewal) {
       if (socket !== this.incoming) return socket.close(1000);
+      this.endRenewing();
       const old = this.socket;
       this.socket = socket;
       this.incoming = null;
@@ -186,7 +199,19 @@ export class RelayLink {
       return;
     }
     const service = (parsed as { service?: unknown }).service;
-    if (service === 'welcome') this.welcomed((parsed as { signInExpiresAt?: unknown }).signInExpiresAt);
+    const fields = parsed as Record<string, unknown>;
+    if (service === 'welcome' && socket === this.socket) this.renewsInPlace = fields.renew === true;
+    if (service === 'welcome') this.welcomed(fields.signInExpiresAt);
+    // The answers to a renewal on this socket are the link's own: the sign-in continues, or a new socket replaces it.
+    if (this.renewing?.socket === socket && service === 'renewed') {
+      this.endRenewing();
+      return this.welcomed(fields.signInExpiresAt);
+    }
+    // Any refusal not about a frame (`id: null`) while a renewal waits is that renewal refused, whatever its code
+    // (`sign-in`, `renew-wrong-account`, `sign-in-unavailable`, `bad-renew`, `renew-busy`): a new socket replaces this one.
+    if (this.renewing?.socket === socket && service === 'refused' && fields.id === null) {
+      return this.renewBySocket();
+    }
     // `refused` for a frame: part B's sender hears of it there; `welcome` and `held-messages` are for the held conversations.
     if (typeof service === 'string') return void this.deps.notice?.(service, parsed as Record<string, unknown>);
     this.deps.frame?.(text);
@@ -199,8 +224,37 @@ export class RelayLink {
     const wait = Math.max(0, at - RENEW_AHEAD_MS - this.now());
     this.renewTimer = setTimeout(() => {
       this.renewTimer = null;
-      if (this.running) void this.dial(true);
+      if (!this.running) return;
+      if (this.renewsInPlace && this.socket) void this.renewInPlace(this.socket);
+      else void this.dial(true);
     }, wait);
+  }
+
+  /**
+   * A fresh token sent on the open socket (`{ service: "renew", token }`), so the socket and its change notices carry
+   * on. Answered `renewed` with the new expiry; a refusal, or no answer in `RENEW_ANSWER_MS`, falls back to a new socket.
+   * The token is never logged.
+   */
+  private async renewInPlace(socket: RelaySocket): Promise<void> {
+    let token: string;
+    try {
+      token = await this.deps.token(true);
+    } catch (error) {
+      if (!this.running || socket !== this.socket) return;
+      if (error instanceof SignInEnded) return this.endSignIn(error.message);
+      // The provider could not be reached: the socket is still good until it expires; a new one tries again.
+      return this.renewBySocket();
+    }
+    if (!this.running || socket !== this.socket || this.current.state !== 'connected') return;
+    this.endRenewing();
+    this.renewing = { socket, timer: setTimeout(() => this.renewBySocket(), RENEW_ANSWER_MS) };
+    socket.send(JSON.stringify({ service: 'renew', token }));
+  }
+
+  /** Today's renewal: a new socket replaces the open one once it is open. */
+  private renewBySocket(): void {
+    this.endRenewing();
+    if (this.running && !this.incoming) void this.dial(true);
   }
 
   private refused(socket: RelaySocket, refusal: ServiceRefusal): void {
@@ -229,6 +283,7 @@ export class RelayLink {
     }
     if (socket !== this.socket) return; // an old socket, replaced on purpose
     this.socket = null;
+    this.endRenewing();
     if (this.heartbeat) clearTimeout(this.heartbeat);
     if (!this.running) return;
     if (code === CLOSE.removed) return this.removed();

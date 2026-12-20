@@ -151,7 +151,7 @@ export class OffersSync {
     const byRecord = new Map(members.map((id) => [tag(offersLabel(id)), id]));
     const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id && byRecord.get(c.id) === c.writer);
     const offers: HeldOffers[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       // Nothing this large is a record of offers: refused before it is opened.
       if (!record.body || record.body.length > MAX_OFFERS_BODY) continue;
       try {

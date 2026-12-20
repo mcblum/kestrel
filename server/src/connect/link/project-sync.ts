@@ -19,7 +19,7 @@ import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { materialRecordOf, PROJECT_FILES_LIST, projectFileLabel } from '@kestrel/agent-contract/shared/project-material-record';
 import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
 import type { ProjectFile } from '@kestrel/agent-contract/shared/project-files';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
@@ -120,7 +120,7 @@ export class ProjectUploader {
       if (this.sent.get(id) === h) continue;
       if (upload.prefsNow?.().keptOff.includes(project.id)) continue;
       try {
-        await api.putRecord(id, { generation: key.generation, session: null, project: tag(`project|${desk.id}|${project.id}`), list, body: sealRecord(key.adk, 'record', id, key.generation, content) });
+        await api.putValue(id, { generation: key.generation, session: null, project: tag(`project|${desk.id}|${project.id}`), list }, key, content);
       } catch (error) {
         if (this.oldService(error)) return;
         throw error;
@@ -251,7 +251,7 @@ export class ProjectSync {
     const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id);
     const writers = new Map(written.map((c) => [c.id, c.writer]));
     const projects: HeldProject[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;
       try {
         const project = asProjectRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));

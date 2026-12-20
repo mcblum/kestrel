@@ -32,7 +32,7 @@ import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups'
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import type { Workspace } from '../../workspace.ts';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
@@ -317,7 +317,7 @@ export class ArrangementSync {
     const byRecord = new Map(members.map((id) => [tag(arrangementLabel(id)), id]));
     const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer);
     const out: Fields[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written.map((c) => c.id)) : []) {
+    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;
       try {
         const opened = asArrangementRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
@@ -336,7 +336,7 @@ export class ArrangementSync {
     // Nothing arranged at all: there is nothing to say, and no record is made for it.
     if (!this.sent && Object.keys(fields).length === 0) return;
     const id = tag(arrangementLabel(desk.id));
-    await api.putRecord(id, { generation: key.generation, session: null, project: null, list, body: sealRecord(key.adk, 'record', id, key.generation, arrangementRecordOf(desk, fields)) });
+    await api.putValue(id, { generation: key.generation, session: null, project: null, list }, key, arrangementRecordOf(desk, fields));
     this.sent = { scope, fields };
   }
 

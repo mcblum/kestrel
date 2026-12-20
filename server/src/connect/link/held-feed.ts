@@ -74,7 +74,8 @@ function entryOf(raw: unknown): NoticeEntry | null {
   if (!('version' in r) || (r.version !== null && num(r.version) === null)) return null;
   if (r.deleted) return r.writer === null && r.version === null ? { list, id, seq, writer: null, deleted: true } : null;
   const writer = str(r.writer);
-  return writer ? { list, id, seq, writer, deleted: false } : null;
+  const version = num(r.version);
+  return writer ? { list, id, seq, writer, deleted: false, ...(version !== null ? { version } : {}) } : null;
 }
 
 /** The notice as sent; one that says it carries entries but does not hold them in shape is read as from an older service. */
