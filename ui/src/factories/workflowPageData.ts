@@ -40,10 +40,8 @@ export function useFactoryWork(workflowId: string): FactoryWork {
 }
 
 /** This computer's id on the account; a run another computer runs is read here and controlled there. */
-export const useMachineHere = (): string => useApp((s) => s.jobComputerHere);
 /** A computer's name, by its id on the account. */
 export const useMachineName = (id: string): string => useApp((s) => s.jobComputers.find((c) => c.id === id)?.name ?? id);
-export { isHere } from './floorModel.ts';
 
 // ---- what a stage does, in words ----------------------------------------------------------------------------------------
 

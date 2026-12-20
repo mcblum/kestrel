@@ -110,10 +110,16 @@ export class ProjectFileStore {
   /**
    * Add a file to the project. Refused, with the reason, for a name that is not a plain file name, an
    * empty file, one over the attachment limit, or one that would take the project past PROJECT_FILES_MAX.
-   * A name the project already has gets " (2)" before its extension. What an import calls too.
+   * A name the project already has gets " (2)" before its extension. What an import calls too. `addKey` names the add
+   * (`project.fileAdd`'s add id with who asked): the same key again answers the file that add made, whatever its name
+   * became, and makes no other; it is kept on the row, so this holds after a restart too.
    */
-  add(projectId: string, upload: NewProjectFile): Promise<ProjectFile> {
+  add(projectId: string, upload: NewProjectFile, addKey?: string): Promise<ProjectFile> {
     return this.serial(async () => {
+      if (addKey) {
+        const made = (await this.material.rows(projectId)).find((f) => f.addKey === addKey);
+        if (made) return shownFile(made);
+      }
       const dir = this.dir(projectId);
       const given = typeof upload.name === 'string' ? upload.name.trim() : upload.name;
       const problem = fileNameProblem(given);
@@ -129,7 +135,7 @@ export class ProjectFileStore {
       const path = join(dir, name);
       writeFileSync(path, upload.bytes, { flag: 'wx' });
       try {
-        await this.material.putRow(projectId, row);
+        await this.material.putRow(projectId, addKey ? { ...row, addKey } : row);
       } catch (error) {
         rmSync(path, { force: true });
         throw error;
@@ -170,7 +176,8 @@ export class ProjectFileStore {
       const back: ProjectFile = { ...shownFile(row), name: uniqueFileName(row.name, [...live.map((f) => f.name), ...entries(this.dir(projectId))]) };
       mkdirSync(this.dir(projectId), { recursive: true });
       renameSync(held, join(this.dir(projectId), back.name));
-      await this.material.putRow(projectId, back);
+      // The row keeps the add that made it, so that add sent again still finds it.
+      await this.material.putRow(projectId, row.addKey ? { ...back, addKey: row.addKey } : back);
       this.material.changed(projectId);
       return back;
     });

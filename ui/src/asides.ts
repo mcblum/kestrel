@@ -6,10 +6,36 @@
 // which pane shows it, given by the session page.
 import { createContext, useContext } from 'react';
 import type { Agent, Session } from '@kestrel/agent-contract/model';
-import type { AsideSubject } from '@kestrel/agent-contract/shared/asides';
+import { sameAside, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
 import { reviewEndDecided, reviewEndMark, reviewEndsOf, type PendingChoices } from '@kestrel/agent-contract/shared/round-findings';
 import { act, appStore, bringBackCard, call, putAwayCard } from './store.ts';
 import { settleMark } from './reviewLinks.ts';
+
+/**
+ * The sidebar with this key in this session, the newest when there are two: one made again with another agent on the
+ * computer the session runs on replaces the old one, which may still be listed here for a moment. Newest by the order
+ * that computer gave them (`AsideOf.order`), then by when made.
+ */
+export function newestAside(sessions: readonly Session[], sessionId: string, key: string): string | null {
+  let found: Session | null = null;
+  const rank = (x: Session) => [x.aside?.order ?? 0, x.createdAt] as const;
+  for (const x of sessions) {
+    if (!x.aside || !sameAside(x.aside, { sessionId, key })) continue;
+    const [order, made] = rank(x);
+    if (!found || order > rank(found)[0] || (order === rank(found)[0] && made > rank(found)[1])) found = x;
+  }
+  return found?.id ?? null;
+}
+
+/**
+ * The sidebar a session's pane shows, chosen as `asideId` with its key `asideKey`: that one while it is listed; once its
+ * row is gone, the one with the same key that replaced it (made again there, perhaps from another desktop), so the pane
+ * follows it rather than saying it is gone. The choice itself when there is neither.
+ */
+export function paneAside(sessions: readonly Session[], sessionId: string, asideId: string | null, asideKey: string | null): string | null {
+  if (!asideId || !asideKey || sessions.some((s) => s.id === asideId)) return asideId;
+  return newestAside(sessions, sessionId, asideKey) ?? asideId;
+}
 
 /** What the session page gives the cards in its conversation. */
 export interface AsideHost {
@@ -17,8 +43,8 @@ export interface AsideHost {
   sessionId: string;
   /** The sidebar shown in the pane now, if any. */
   openId: string | null;
-  /** Show this sidebar in the pane. */
-  show(asideId: string): void;
+  /** Show this sidebar in the pane, with its key when known (so the pane follows it when it is made again). */
+  show(asideId: string, asideKey?: string | null): void;
   /** Put text into this session's message box, after what is there; never sent from here. */
   putInMessageBox(text: string): void;
 }

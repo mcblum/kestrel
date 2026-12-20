@@ -28,9 +28,9 @@ import { REVIEWS_OFF_REASON } from '@kestrel/agent-contract/shared/review-settin
 import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket } from '@kestrel/agent-contract/shared/tickets';
 import type { PullRequestsAnswer, ReviewsAnswer, TicketsAnswer } from '../../shared/connect-lists.ts';
 import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
-import { asHeadRecord } from '@kestrel/agent-contract/shared/machines';
+import { asHeadRecord, ASIDE_HEAD_KIND, headLabel } from '@kestrel/agent-contract/shared/machines';
 import { mirroredCards, openCardsOf } from '@kestrel/agent-contract/shared/open-cards';
-import { CHUNK_MESSAGES, DEFAULT_HELD_PREFS, HeldConversations, heldSource, NO_PROJECT, type HeldPrefs, type HeldSource } from './held.ts';
+import { CHUNK_MESSAGES, DEFAULT_HELD_PREFS, HeldConversations, heldSource, NO_PROJECT, PHONE_RECORDS_MS, type HeldPrefs, type HeldSource } from './held.ts';
 
 const MAC = 'mac-1';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -57,7 +57,7 @@ async function openKeys(service: FakeHeldService) {
   return keys;
 }
 
-function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean; streamMs?: number; key?: () => null } = {}) {
+function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSource, opts: { prefs?: () => HeldPrefs; queue?: QueueStore; online?: () => boolean; streamMs?: number; key?: () => null; phoneMs?: number; now?: () => number } = {}) {
   const held = new HeldConversations({
     source,
     api: () => (opts.online?.() ?? true ? new HeldApi((m, p, b) => service.call(MAC, m, p, b)) : null),
@@ -71,6 +71,8 @@ function uploader(service: FakeHeldService, keys: AccountKeys, source: HeldSourc
     here: 'your Mac',
     settleMs: 60_000,
     streamMs: opts.streamMs ?? 60_000,
+    ...(opts.phoneMs !== undefined ? { phoneMs: opts.phoneMs } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
   });
   closing.push(() => held.close());
   return held;
@@ -273,6 +275,108 @@ const puts = (service: FakeHeldService) => service.calls.filter((c) => c.startsW
 /** Batch writes (`POST /held/records/write`): the heads that changed and the index go in one. */
 const batches = (service: FakeHeldService) => service.calls.filter((c) => c.startsWith('POST /held/records/write')).length;
 
+describe("the phone's records, written at most every 30 s (2026-12-20)", () => {
+  const usage = (used: number): ContextUsage => ({ model: 'claude-opus-5-5', usedTokens: used, windowTokens: 200_000, rows: [{ name: 'Messages', tokens: used, kind: 'used' }], at: 5 });
+  const contextOf = (service: FakeHeldService, keys: AccountKeys) => opened(service, keys, `index|${MAC}`).sessions[0].context?.usedTokens ?? null;
+
+  async function setup() {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const s = stubSource({ sessions: [{ id: 's1', project: 'p1', messages: msgs(2) }] });
+    let clock = 1_000_000;
+    const held = uploader(service, keys, s.source, { phoneMs: PHONE_RECORDS_MS, now: () => clock });
+    return { service, keys, s, held, tick: (ms: number) => (clock += ms) };
+  }
+
+  it('writes the index when it changes, but not again within 30 s; the change waits for its time, and heads go at once', async () => {
+    const { service, keys, s, held, tick } = await setup();
+    await held.run();
+    expect(contextOf(service, keys)).toBeNull();
+    s.measure('s1', usage(10_000));
+    tick(1_000);
+    await held.run();
+    expect(contextOf(service, keys)).toBeNull();
+    // A head still goes as soon as it changes.
+    s.set([{ id: 's1', project: 'p1', messages: msgs(3) }]);
+    tick(1_000);
+    await held.run();
+    expect(opened(service, keys, 'head|s1').session.messages).toBe(3);
+    expect(opened(service, keys, `index|${MAC}`).sessions[0].messages).toBe(2);
+    tick(PHONE_RECORDS_MS);
+    await held.run();
+    expect(contextOf(service, keys)).toBe(10_000);
+    expect(opened(service, keys, `index|${MAC}`).sessions[0].messages).toBe(3);
+  });
+
+  it('writes the lists at most every 30 s too', async () => {
+    const { service, keys, s, held, tick } = await setup();
+    await held.run();
+    const first = service.records.get(tagOf(keys.ready()!.idKey, `pull-requests|${MAC}`))!.seq;
+    s.lists({ pullRequests: { pullRequests: { s1: { host: 'gitlab', number: 1, state: 'open', title: 'One', url: 'https://example.test/1', checks: null } as never }, attention: {}, prefs: DEFAULT_ATTENTION_PREFS } });
+    tick(1_000);
+    await held.run();
+    expect(service.records.get(tagOf(keys.ready()!.idKey, `pull-requests|${MAC}`))!.seq).toBe(first);
+    tick(PHONE_RECORDS_MS);
+    await held.run();
+    expect(service.records.get(tagOf(keys.ready()!.idKey, `pull-requests|${MAC}`))!.seq).toBeGreaterThan(first);
+  });
+
+  it('going to sleep writes what waits at once (quitting: phone-records-across.test.ts)', async () => {
+    const { service, keys, s, held, tick } = await setup();
+    await held.run();
+    s.measure('s1', usage(20_000));
+    tick(1_000);
+    await held.run();
+    expect(contextOf(service, keys)).toBeNull();
+    await held.flushPhone();
+    expect(contextOf(service, keys)).toBe(20_000);
+
+  });
+
+  it('going to sleep also writes a change still settling before its pass', async () => {
+    const { service, keys, s, held, tick } = await setup();
+    await held.run();
+    tick(1_000);
+    // Measured, and the pass for it waits its settle time (60 s here): nothing has found the index owed yet.
+    s.measure('s1', usage(40_000));
+    await held.flushPhone();
+    expect(contextOf(service, keys)).toBe(40_000);
+  });
+
+  it('going to sleep while a pass that already wrote the index is still running writes the change made since', async () => {
+    const { service, keys, s, held, tick } = await setup();
+    await held.run();
+    tick(PHONE_RECORDS_MS);
+    // The next pass writes the index, then waits in the lists (the Code reviews list is read last).
+    const reviews = s.source.lists.reviews;
+    let release!: () => void;
+    let paused!: () => void;
+    const reached = new Promise<void>((resolve) => (paused = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    s.source.lists.reviews = async () => (paused(), await gate, reviews());
+    s.measure('s1', usage(10_000));
+    const running = held.run();
+    await reached;
+    expect(contextOf(service, keys)).toBe(10_000);
+    // A change while it waits, then sleep: the pass under way does not answer for it.
+    s.source.lists.reviews = reviews;
+    s.measure('s1', usage(20_000));
+    const sleeping = held.flushPhone();
+    release();
+    await running;
+    await sleeping;
+    expect(contextOf(service, keys)).toBe(20_000);
+  });
+
+  it('with nothing waiting, going to sleep sends nothing', async () => {
+    const { service, held } = await setup();
+    await held.run();
+    const calls = service.calls.length;
+    await held.flushPhone();
+    expect(service.calls.length).toBe(calls);
+  });
+});
+
 describe('how full the context window is, in the index', () => {
   const usage = (used: number): ContextUsage => ({ model: 'claude-opus-5-5', usedTokens: used, windowTokens: 200_000, rows: [{ name: 'Messages', tokens: used, kind: 'used' }], at: 5 });
 
@@ -338,7 +442,7 @@ describe('the day’s desk changes, held (2026-11-24)', () => {
   const lookup = { state: 'ready', value: { host: 'github', pullRequests: [] } } as unknown as PullRequestsAnswer['pullRequests'][string];
   const attention = { host: 'github', number: 7, title: 'Fix it', url: 'https://github.com/acme/shop/pull/7', commit: 'abc', reasons: [{ reason: 'conflicts', occurrence: 'abc', base: 'main' }] } as PullRequestsAnswer['attention'][string];
 
-  it('holds the pull requests of the sessions the index holds only, a guest’s host, and no sidebar at all', async () => {
+  it('holds the pull requests of the sessions the index holds only, a guest’s host; a sidebar is held for desktops under its own kind, never in what a phone reads', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);
     const s = stubSource({
@@ -346,7 +450,9 @@ describe('the day’s desk changes, held (2026-11-24)', () => {
         { id: 's1', project: 'p1', messages: msgs(1) },
         { id: 's2', project: 'p2', messages: msgs(1) },
         { id: 'g1', project: 'p1', messages: msgs(1), extra: { hostId: 's1' } },
-        { id: 'a1', project: 'p1', messages: msgs(1), extra: { aside: { parentId: 's1' } } },
+        { id: 'a1', project: 'p1', messages: msgs(1), extra: { hostId: 's1', filing: { projectId: 'p1', status: 'hidden', discarded: false }, aside: { sessionId: 's1', at: 'm1', key: 'point:m1', summary: 'a point' } } },
+        // A sidebar of a session kept off goes with it.
+        { id: 'a2', project: 'p2', messages: msgs(1), extra: { hostId: 's2', aside: { sessionId: 's2', at: 'm1', key: 'point:m1', summary: 'a point' } } },
       ],
     });
     s.lists({ pullRequests: { pullRequests: { s1: lookup, s2: lookup, a1: lookup }, attention: { s1: attention, s2: attention }, prefs: DEFAULT_ATTENTION_PREFS } });
@@ -359,8 +465,16 @@ describe('the day’s desk changes, held (2026-11-24)', () => {
     expect(index.sessions.map((x: { id: string }) => x.id)).toEqual(['s1', 'g1']);
     expect(index.sessions.find((x: { id: string }) => x.id === 'g1').hostId).toBe('s1');
     expect(index.sessions.find((x: { id: string }) => x.id === 's1')).not.toHaveProperty('hostId');
-    expect(service.records.has(tagOf(keys.ready()!.idKey, `chunk|${MAC}|a1|0`))).toBe(false);
     expect(service.records.has(tagOf(keys.ready()!.idKey, `chunk|${MAC}|g1|0`))).toBe(true);
+    // The sidebar: its conversation and head are held, so the account's other desktops draw it in its pane; its head goes
+    // under a kind a computer from before sidebars travelled does not open, and nothing a phone reads names it.
+    expect(service.records.has(tagOf(keys.ready()!.idKey, `chunk|${MAC}|a1|0`))).toBe(true);
+    const head = opened(service, keys, headLabel('a1'));
+    expect(head).toMatchObject({ v: 1, kind: ASIDE_HEAD_KIND, session: { id: 'a1', hostId: 's1', aside: { sessionId: 's1', key: 'point:m1' } } });
+    expect(asHeadRecord(head)?.head.aside).toMatchObject({ sessionId: 's1' });
+    expect(opened(service, keys, headLabel('s1')).kind).toBe('head');
+    expect(service.records.has(tagOf(keys.ready()!.idKey, headLabel('a2')))).toBe(false);
+    expect(service.records.has(tagOf(keys.ready()!.idKey, `chunk|${MAC}|a2|0`))).toBe(false);
 
     const before = puts(service);
     await held.run();
@@ -624,6 +738,48 @@ describe('what is sent, and when', () => {
     prefs = DEFAULT_HELD_PREFS;
     await held.run();
     expect(opened(service, keys, `chunk|${MAC}|s2|0`)).toBeDefined();
+  });
+
+  it('holds a sidebar in its parent’s project, where the parent landed, so keeping that project off takes it at once', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    let prefs: HeldPrefs = DEFAULT_HELD_PREFS;
+    const s = stubSource({ sessions: [
+      // Started in p1, landed in p2; its sidebar was started in p1 too and never moved.
+      { id: 's1', project: 'p2', messages: msgs(2), extra: { startedIn: 'p1' } },
+      { id: 'a1', project: 'p1', messages: msgs(2), extra: { landedIn: null, hostId: 's1', filing: { projectId: 'p1', status: 'hidden', discarded: false }, aside: { sessionId: 's1', at: 'm1', key: 'point:m1', summary: 'a point' } } },
+    ] });
+    const held = uploader(service, keys, s.source, { prefs: () => prefs });
+    await held.run();
+    const idKey = keys.ready()!.idKey;
+    const p2 = tagOf(idKey, `project|${MAC}|p2`);
+    expect(opened(service, keys, headLabel('a1')).session.project).toMatchObject({ id: 'p2' });
+    expect(service.records.get(tagOf(idKey, `chunk|${MAC}|a1|0`))?.project).toBe(p2);
+    expect(service.records.get(tagOf(idKey, headLabel('a1')))?.project).toBe(p2);
+    // Its parent's project kept off: both go, by the project's tag.
+    const before = prefs;
+    prefs = { ...prefs, keptOff: ['p2'] };
+    await held.prefsChanged(before, prefs);
+    await held.run();
+    expect(opened(service, keys, `chunk|${MAC}|a1|0`)).toBeUndefined();
+    expect(opened(service, keys, headLabel('a1'))).toBeUndefined();
+  });
+
+  it('stops a sidebar’s upload when its parent’s project is kept off during it, though its own row names another', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    let prefs: HeldPrefs = DEFAULT_HELD_PREFS;
+    const s = stubSource({ sessions: [
+      { id: 's1', project: 'p2', messages: msgs(2), extra: { startedIn: 'p1' } },
+      { id: 'a1', project: 'p1', messages: msgs(120), extra: { landedIn: null, hostId: 's1', filing: { projectId: 'p1', status: 'hidden', discarded: false }, aside: { sessionId: 's1', at: 'm1', key: 'point:m1', summary: 'a point' } } },
+    ] });
+    const idKey = keys.ready()!.idKey;
+    const firstChunk = tagOf(idKey, `chunk|${MAC}|a1|0`);
+    // The parent's project is kept off as soon as the sidebar's first chunk is written.
+    const held = uploader(service, keys, s.source, { prefs: () => (service.records.has(firstChunk) ? { ...prefs, keptOff: ['p2'] } : prefs) });
+    await held.run();
+    expect(service.records.has(tagOf(idKey, `chunk|${MAC}|a1|1`))).toBe(false);
+    expect(service.records.has(tagOf(idKey, headLabel('a1')))).toBe(false);
   });
 
   it('holds attachments only when switched on, and deletes them when switched off', async () => {

@@ -74,7 +74,7 @@ export function FileDocumentView({ sessionId, path }: { sessionId: string; path:
           <button type="button" className="copy-button" aria-label="Read the file again" title="Read the file again" onClick={reload}>
             <RotateCw aria-hidden />
           </button>
-          <button type="button" className="copy-button" aria-label={showInManager()} title={showInManager()} onClick={() => void actions.reveal(path)}>
+          <button type="button" className="copy-button" aria-label={showInManager()} title={showInManager()} onClick={() => void actions.reveal(path, sessionId)}>
             <FolderOpen aria-hidden />
           </button>
           <CopyButton value={path} label="path" />

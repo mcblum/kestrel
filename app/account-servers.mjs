@@ -150,6 +150,11 @@ export function accountServers({ root, start, freePort, fetch = globalThis.fetch
       }
       return safe;
     },
+    // The computer is going to sleep: each account's server writes what its phone reads while it is away. Best effort:
+    // a server that cannot answer in time is left, and sleep is never held up for long.
+    async sleeping() {
+      await Promise.all([...servers.values()].map((entry) => connect(entry, '/sleeping', { method: 'POST' }).catch(() => undefined)));
+    },
     async stop() {
       stopping = true;
       await adding?.catch(() => undefined);

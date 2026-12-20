@@ -48,9 +48,9 @@ export function LocationSection({ session, started, folder: source, filed }: Pro
         This computer
         {session.worktreeDiscarded && <span className="details-quiet"> · discarded</span>}
       </Line>
-      {folder && <PathLine path={folder} label={checkoutOf(where, source)} copyLabel="folder path" />}
+      {folder && <PathLine path={folder} label={checkoutOf(where, source)} copyLabel="folder path" sessionId={session.id} />}
       {fallback && <Line quiet tip={fallback}>{fallback}. Its terminal and files open in {source ? 'the main checkout' : 'the scratch folder'}.</Line>}
-      {source && where.tree && <PathLine path={source.path} label="Main checkout" copyLabel="main checkout path" />}
+      {source && where.tree && <PathLine path={source.path} label="Main checkout" copyLabel="main checkout path" sessionId={session.id} />}
       {filed && filed.id !== started?.id && <Line quiet>Work landed in {filed.name}</Line>}
     </Section>
   );

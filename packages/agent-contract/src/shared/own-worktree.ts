@@ -204,6 +204,9 @@ export const partNoBranch = (title: string): string => `"${title}" has no worktr
 export const intoNoWorktree = (title: string): string => `"${title}" has no worktree on disk now, so there is nowhere to merge into. A reply in it checks it out again; then merge.`;
 export const intoNoBranch = 'Your worktree is on no branch, so there is no branch to merge into. Check out your branch, then merge again.';
 /** Only the session whose worktree the part branched from (or the guest writing there for it) merges it back. */
+/** A part of another session (on any computer): it merges into that session's worktree, by that session. */
+export const partOfAnother = (title: string, machine: string, starter: string, starterId: string): string =>
+  `"${title}" (on ${machine}) was started by "${starter}" (${starterId}), and it merges back into that session's worktree, by that session. Ask it with ask_session to call merge_part, or tell the user.`;
 export const notYourWorktree = (title: string, into: string): string => `"${title}" branched from the worktree of "${into}", and it is merged back there, by that session. Ask it with ask_session, or tell the user.`;
 export const writerBusy = (guest: string): string => `"${guest}" is writing in this worktree now, and Kestrel will not commit its work in progress to branch a part from it. Delegate this part after it hands back, or leave worktree out.`;
 export const intoUnderWay = (what: string): string => `A ${what} is under way in your worktree. Finish it or abort it, then merge again.`;

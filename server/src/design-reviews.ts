@@ -11,7 +11,7 @@ import { AGENT_LABEL } from '@kestrel/agent-contract/model';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { allApproved, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from '@kestrel/agent-contract/shared/design-review';
+import { allApproved, approvalCommentsText, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from '@kestrel/agent-contract/shared/design-review';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
 import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from '@kestrel/agent-host/shared/design-work';
 import { requestCardHome } from './shared/request-cards.ts';
@@ -57,7 +57,7 @@ export interface DesignReviewsHost {
   /** Tell a session here, as a child's report is told (`Delegation.deliver`). */
   deliver(toId: string, text: string, fromId: string): Promise<void>;
   /** Wake the starter to act on the approval, here or on another computer. */
-  wakeForApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined>;
+  wakeForApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined>;
   /** The user's note, as their own message, to a designer here; its turn is a pass that reports up (`relay`). */
   relayNote(designerId: string, note: string): Promise<void>;
   /** The same, to a designer on another computer (`session.reply` with `relay`): null when sent, else why not. */
@@ -72,7 +72,24 @@ export interface DesignReviewsHost {
    * A workflow's stages (workflows/runner.ts): whether a designer is one, so the answer goes to the designer and its
    * run rather than to its starter (the run's lead); and the card put away, which pauses its run.
    */
-  stage?: { is(sessionId: string): boolean; declined(sessionId: string, reason: string): Promise<void>; turn(sessionId: string, text: string): Promise<void> };
+  stage?: {
+    is(sessionId: string): boolean;
+    declined(sessionId: string, reason: string): Promise<void>;
+    /** The comments the user approved the design with, kept on the run for the stage that runs next; never the designer's. */
+    approved(sessionId: string, comments: string): Promise<void>;
+    turn(sessionId: string, text: string): Promise<void>;
+  };
+}
+
+/**
+ * The design approved, as the session that builds on it hears of it: `comments` are what the user wrote on the screens
+ * they approved (`approvalCommentsText`), absent when there are none. They go to the builder, never to the designer.
+ */
+export interface ApprovedDesign {
+  id: string;
+  title: string;
+  finalPass: boolean;
+  comments?: string;
 }
 
 /** Where a pass began: the designer's conversation length and its tokens then. */
@@ -338,17 +355,24 @@ export class DesignReviews {
     if (!result) throw new Refused('That design card no longer names its designer.');
     const finalPass = card.payload.finalPass === true;
     const line = finalPass ? 'Looks good' : 'Looks right';
+    // Read from the card as answered (every screen's approval and its comments, a phone's Approve all included).
+    // A designer on another computer may be a workflow stage there, whose next stage reads each comment beside its
+    // screen's name: those go named even for one screen.
+    const comments = approvalCommentsText(drawingsOfPayload(card.payload.drawings), !!result.machine);
     return {
       state: 'answered', line,
       after: {
         // The card must release Build before the starter can act on the approval.
         run: async () => {
-          // A workflow's design stage: the designer is told and its run moves; its lead hears how the run ends.
+          // A workflow's design stage: the designer is told and its run moves; its lead hears how the run ends. The
+          // comments go to the run first, for the stage after it, and never to the designer.
           if (!result.machine && this.host.stage?.is(result.designerId)) {
+            const named = approvalCommentsText(drawingsOfPayload(card.payload.drawings), true);
+            if (named) await this.host.stage.approved(result.designerId, named);
             await this.host.stage.turn(result.designerId, designApprovedForStageText);
             return line;
           }
-          const deferred = await this.host.wakeForApproval(result.starterId, { title: result.title, id: result.designerId, finalPass });
+          const deferred = await this.host.wakeForApproval(result.starterId, { title: result.title, id: result.designerId, finalPass, ...(comments ? { comments } : {}) });
           return deferred ? `${line}. ${deferred}` : line;
         },
         // Nothing reached the session that would build on it: the card is open again, so the approval is given again

@@ -1,13 +1,14 @@
 // `agent_learn` and the lesson card (agent-book/learn.ts, lesson-kind.ts): who may learn for whom, what is kept as having
 // taught it, the two modes, and every refusal with its reason.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { ChatMessage, Session } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { AgentsBook } from './book.ts';
-import { agentLearnTool, type AgentLearnDeps } from './learn.ts';
+import { agentLearnTool, lastTypedOf, type AgentLearnDeps } from './learn.ts';
 import { lessonKind } from './lesson-kind.ts';
+import { unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import { AgentsService } from './service.ts';
 
 const DEF = { name: 'Kestrel Design', role: 'design', scope: 'all', runner: { agent: 'claude', model: 'opus', effort: 'high' }, fallbacks: [], servers: [], done: '', run: null };
@@ -17,17 +18,17 @@ async function setUp() {
   const book = new AgentsService(new AgentsBook(memoryPersistence()), () => `id${++n}`);
   const { id } = await book.create({ def: DEF, text: 'Draw first.' });
   const session = (sid: string, ranBy?: Session['ranBy']) => ({ id: sid, title: `Session ${sid}`, ...(ranBy ? { ranBy } : {}) }) as unknown as Session;
-  const state = { sessions: [session('designer', { id, version: 1 }), session('orchestrator'), session('stranger', { id, version: 1 }), session('plain')], links: [{ parentId: 'orchestrator', childId: 'designer', kind: 'delegate' }] } as unknown as WorkspaceState;
+  const state = { sessions: [session('designer', { id, version: 1 }), session('orchestrator'), session('stranger', { id, version: 1 }), session('plain')], links: [{ id: 'l1', parentId: 'orchestrator', childId: 'designer', kind: 'delegate' as const }] };
   const shown: { sessionId: string; args: Record<string, unknown>; via: 'suggest' | 'act' }[] = [];
   const typed: ChatMessage[] = [{ author: 'you', text: 'Show me the empty state, in dark too.' } as ChatMessage];
   const places = { notesPath: 'agents/design.md', mayWrite: true, knowledge: true };
   const deps: AgentLearnDeps = {
     places: async () => places,
     projectName: async () => 'Kestrel',
-    state: async () => state,
+    account: async () => state,
     book,
     sentBackNote: async (sid) => (sid === 'designer' ? 'Please show me what I see before there are any sessions, in dark mode too.' : null),
-    messages: async () => typed,
+    lastTyped: async () => lastTypedOf(typed),
     suggest: async (sessionId, args) => (shown.push({ sessionId, args, via: 'suggest' }), { text: SHOWN_TEXT }),
     act: async (sessionId, args) => (shown.push({ sessionId, args, via: 'act' }), {}),
   };
@@ -68,6 +69,19 @@ describe('agent_learn', () => {
     for (let i = 0; i < 40; i++) await learn('designer', { lesson: `Lesson ${i}.`, taught_by: 'user' });
     expect((await book.agent(agentId)).lessons).toHaveLength(40);
     expect(await learn('designer', { lesson: 'One more.', taught_by: 'user' })).toMatchObject({ isError: true, text: expect.stringMatching(/fold its lessons into its instructions/) });
+  });
+
+  it('learns for a session it started on another computer, by the account’s links, and says an unknown id may not be published yet', async () => {
+    const { book, agentId, deps } = await setUp();
+    await book.setLearning('keep');
+    // The child runs on another computer: its head is in the account's view, its link is this computer's record of it.
+    const away = { id: 'away', title: 'Session away', runsOn: 'mini', ranBy: { id: agentId, version: 1 } } as unknown as Session;
+    const account = await deps.account();
+    const across: AgentLearnDeps = { ...deps, account: async () => ({ sessions: [...account.sessions, away], links: [...account.links, { id: 'elsewhere|child|away', parentId: 'orchestrator', childId: 'away', kind: 'delegate' as const }] }) };
+    const answer = await agentLearnTool('orchestrator', across)({ lesson: 'Run the changed tests first.', taught_by: 'finding', what: 'The suite was run whole on a laptop.', session: 'away' });
+    expect(answer.text).toMatch(/^Kept for Kestrel Design/);
+    expect((await book.agent(agentId)).lessons[0]).toMatchObject({ session: 'away', from: { kind: 'finding', note: 'The suite was run whole on a laptop.' } });
+    expect(await agentLearnTool('orchestrator', across)({ lesson: 'X.', taught_by: 'user', session: 'nowhere' })).toEqual({ isError: true, text: unknownSession('nowhere', 'name a session you started, or leave session out for your own agent') });
   });
 
   it('records nothing for an agent the user said not to ask about, in Ask first', async () => {

@@ -151,7 +151,7 @@ test('an out-of-scope draft stays with its session, and a Save made from lines c
   });
 });
 
-test('the column is closed until the user opens it, from the header button or a card; the button says what is new or waiting; the choice is kept', async () => {
+test('the column is closed until the user opens it, from the sidebar button or a card; the button says what is new or waiting; the choice is kept', async () => {
   await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0) });
     // linkedom keeps no focus: what was focused is recorded.
@@ -170,7 +170,7 @@ test('the column is closed until the user opens it, from the header button or a 
       setApp({ workspace: { sessions: sessions.map((s) => ({ ...s, state: 'done' })), links } } as never);
       applyScopes({ scopes: [{ ...scopes.scopes[0], changedAt: 50 }] });
     });
-    await act(() => root.render(h('div', null, h(ScopeButton, { sessionId: 'lead' }), h(ScopeReceiptCard, { receipt }), h(Column, { id: 'lead' }))));
+    await act(() => root.render(h('div', null, h(ScopeButton, { sessionId: 'lead', className: 'brand-button' }), h(ScopeReceiptCard, { receipt }), h(Column, { id: 'lead' }))));
     // Closed by default, though the session has a scope; a change not yet seen is the green dot.
     assert.equal(document.querySelector('.scope-col'), null);
     const button = document.querySelector('.scope-trigger') as HTMLButtonElement;
@@ -199,7 +199,7 @@ test('the column is closed until the user opens it, from the header button or a 
     assert.equal(show.getAttribute('aria-label'), 'Show Scope of Work');
     await act(async () => { show.click(); await new Promise((r) => setTimeout(r, 10)); });
     assert.ok(document.querySelector('.scope-col'));
-    assert.equal(appStore.get().scopeColumn.open.lead, true);
+    assert.equal(appStore.get().scopeColumn.open, true);
     assert.equal(show.textContent, 'Hide');
     assert.equal(button.getAttribute('aria-pressed'), 'true');
     assert.equal(focused, document.querySelector('.scope-col .fu-close'));
@@ -211,7 +211,7 @@ test('the column is closed until the user opens it, from the header button or a 
     // × closes it and gives focus back to what opened it.
     await act(async () => { (document.querySelector('.scope-col .fu-close') as HTMLButtonElement).click(); await new Promise((r) => setTimeout(r, 30)); });
     assert.equal(document.querySelector('.scope-col'), null);
-    assert.equal(appStore.get().scopeColumn.open.lead, false);
+    assert.equal(appStore.get().scopeColumn.open, false);
     assert.equal(focused, show);
     // A part waits on the user: amber wins, names it, and stays while the column is open.
     await act(() => setApp({ workspace: { sessions, links } } as never));
@@ -219,32 +219,44 @@ test('the column is closed until the user opens it, from the header button or a 
     assert.ok(button.querySelector('.status-dot.amber'));
     await act(() => button.click());
     assert.equal(button.title, 'Hide Scope of Work · Stage editor needs your approval');
-    // A session with nothing delegated: no button, not a disabled one.
-    await act(() => root.render(h(ScopeButton, { sessionId: 'design' })));
-    assert.equal(document.querySelector('.scope-trigger'), null);
+    // Open, it stays open from session to session (Matt, 2026-12-20). Beside a part it shows the scope the part belongs to;
+    // beside a session with none, a quiet line rather than closing.
+    await act(() => root.render(h('div', null, h(ScopeButton, { sessionId: 'design', className: 'brand-button' }), h(Column, { id: 'design' }))));
+    assert.ok(document.querySelector('.scope-col'));
+    assert.match(document.querySelector('.scope-col')!.textContent!, /Notification channels/);
+    assert.equal(document.querySelector('.scope-trigger')!.getAttribute('aria-pressed'), 'true');
+    await act(() => root.render(h(Column, { id: 'nobody' })));
+    assert.match(document.querySelector('.scope-col')!.textContent!, /This session has no Scope of Work\./);
   });
 });
 
 test('the column’s choices are kept bounded and read back from storage, anything malformed left out', async () => {
   await withDesktopDOM(async (vite) => {
-    const { asScopeColumn, withScopeColumnOpen, withScopeRow, NO_SCOPE_COLUMN, SCOPE_COLUMN_KEPT } = await vite.ssrLoadModule('/src/scope/column.ts');
-    let state = withScopeRow(withScopeColumnOpen(NO_SCOPE_COLUMN, 's1', false), 's1', 'q1', true);
-    assert.deepEqual(asScopeColumn(JSON.parse(JSON.stringify(state))), { open: { s1: false }, rows: { s1: ['q1'] } });
+    const { asScopeColumn, withScopeColumnOpen, withScopeRow, scopeOwner, NO_SCOPE_COLUMN, SCOPE_COLUMN_KEPT } = await vite.ssrLoadModule('/src/scope/column.ts');
+    let state = withScopeRow(withScopeColumnOpen(NO_SCOPE_COLUMN, true), 's1', 'q1', true);
+    assert.deepEqual(asScopeColumn(JSON.parse(JSON.stringify(state))), { open: true, rows: { s1: ['q1'] } });
     assert.deepEqual(withScopeRow(state, 's1', 'q1', false).rows, {});
-    for (let i = 0; i < SCOPE_COLUMN_KEPT + 5; i++) state = withScopeColumnOpen(state, `x${i}`, true);
-    assert.equal(Object.keys(state.open).length, SCOPE_COLUMN_KEPT);
-    assert.equal(state.open.s1, undefined);
-    assert.deepEqual(asScopeColumn({ open: { a: 'yes', b: true }, rows: { a: [1, 'r'] } }), { open: { b: true }, rows: { a: ['r'] } });
+    for (let i = 0; i < SCOPE_COLUMN_KEPT + 5; i++) state = withScopeRow(state, `x${i}`, 'r', true);
+    assert.equal(Object.keys(state.rows).length, SCOPE_COLUMN_KEPT);
+    assert.equal(state.rows.s1, undefined);
+    // A choice saved per session before 2026-12-20 reads back closed; malformed rows are left out.
+    assert.deepEqual(asScopeColumn({ open: { a: 'yes', b: true }, rows: { a: [1, 'r'] } }), { open: false, rows: { a: ['r'] } });
+    // Whose scope goes with a session: its own, else its nearest lead's, else none; a loop in the links ends.
+    const has = (id: string) => id === 'lead';
+    assert.equal(scopeOwner('lead', links, has), 'lead');
+    assert.equal(scopeOwner('design', links, has), 'lead');
+    assert.equal(scopeOwner('stranger', links, has), null);
+    assert.equal(scopeOwner('a', [{ id: 'x', kind: 'delegate', parentId: 'b', childId: 'a' }, { id: 'y', kind: 'delegate', parentId: 'a', childId: 'b' }], has), null);
   });
 });
 
 test('a reload brings back the column as the user left it', async () => {
-  const saved = JSON.stringify({ open: { lead: false }, rows: { lead: ['q2'] } });
+  const saved = JSON.stringify({ open: true, rows: { lead: ['q2'] } });
   await withDesktopDOM(async (vite) => {
     localStorage.setItem('kestrel.scope-column', saved);
     Object.assign(window, { localStorage });
     const { readScopeColumn } = await vite.ssrLoadModule('/src/scope/column.ts');
-    assert.deepEqual(readScopeColumn(), { open: { lead: false }, rows: { lead: ['q2'] } });
+    assert.deepEqual(readScopeColumn(), { open: true, rows: { lead: ['q2'] } });
   });
 });
 
@@ -252,12 +264,13 @@ test('the column stacks above the pull request workflows in the one right-hand c
   const app = source('App.tsx');
   assert.match(app, /const sideColumn = workflowSidebar \|\| scopeShown;/);
   assert.match(app, /\{scopeShown && activeId && <ScopeColumn sessionId=\{activeId\} \/>\}\s*\{workflowSidebar && <WorkflowSidebar activeId=\{activeId\} \/>\}/);
-  // Its button is at the end of the session bar's pane icons, after Simulator (2026-12-17, updates.md); no longer the window chrome's.
-  // The Scope of Work's button first after the pane icons; a session's Outputs (kestrel-artifacts.md, section 18) after it.
-  assert.match(source('components/SessionBar.tsx'), /after=\{<><ScopeButton sessionId=\{session\.id\} \/><OutputsButton sessionId=\{session\.id\} \/><\/>\}/);
+  // Its button is in the sidebar's head and on the folded rail, left of Followups (Matt, 2026-12-20); no longer the
+  // session bar's, which keeps a session's Outputs (kestrel-artifacts.md, section 18) after its pane icons.
+  assert.match(source('components/Sidebar.tsx'), /<ScopeButton sessionId=\{activeId\} className="brand-button" \/>\s*<FollowupsButton className="brand-button" \/>/);
+  assert.match(source('components/SidebarRail.tsx'), /<ScopeButton sessionId=\{activeId\} className="rail-button" \/>\s*<FollowupsButton className="rail-button" \/>/);
+  assert.match(source('components/SessionBar.tsx'), /after=\{<OutputsButton sessionId=\{session\.id\} \/>\}/);
+  assert.doesNotMatch(source('components/SessionBar.tsx'), /ScopeButton/);
   assert.match(source('components/PaneToolbar.tsx'), /\}\)\}\s*\{after\}\s*<\/div>/);
-  assert.doesNotMatch(source('components/Sidebar.tsx'), /ScopeButton/);
-  assert.doesNotMatch(source('components/SidebarRail.tsx'), /ScopeButton/);
   // A Scope of Work card is a message of the conversation.
   assert.match(source('components/Conversation.tsx'), /\{message\.scope && <ScopeReceiptCard receipt=\{message\.scope\} \/>\}/);
   const page = source('pages/WorkstreamPage.tsx');

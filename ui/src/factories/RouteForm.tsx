@@ -25,15 +25,19 @@ export interface RouteChoices {
   workflowsFor: (project: string) => { id: string; name: string }[];
 }
 
-export function useChoices(whole: FactoryWhole | null): RouteChoices {
+/**
+ * The projects and workflows a route can choose. `on`: the computer that does the route (an arrival's or a run's), whose
+ * workflows are offered; null for a start by hand, which goes to a computer the workflow runs on, so every workflow of
+ * the factory is offered wherever it runs (Matt, 2026-12-20: no operation is only for the computer that holds it).
+ */
+export function useChoices(whole: FactoryWhole | null, on: string | null): RouteChoices {
   const workflows = useWorkflows();
-  const here = useApp(s => s.jobComputerHere);
-  const name = useApp(s => s.jobComputers.find(c => c.id === here)?.name);
+  const name = useApp(s => (on ? s.jobComputers.find(c => c.id === on)?.name : undefined));
   return useMemo(() => {
     const projects = (whole?.projectRows ?? []).map((p) => ({ key: p.key, name: p.name ?? p.key }));
-    const list = whole ? routeWorkflows(workflows, whole.id, here, name) : [];
+    const list = whole ? routeWorkflows(workflows, whole.id, on ? { id: on, name } : undefined) : [];
     return { projects, workflowsFor: (project) => list.filter((w) => w.project === 'all' || w.project === project).map((w) => ({ id: w.id, name: w.name })) };
-  }, [whole, workflows, here, name]);
+  }, [whole, workflows, on, name]);
 }
 
 export function Choices({ choices, project, setProject, workflow, setWorkflow }: { choices: RouteChoices; project: string; setProject: (v: string) => void; workflow: string; setWorkflow: (v: string) => void }) {
@@ -41,15 +45,16 @@ export function Choices({ choices, project, setProject, workflow, setWorkflow }:
   return <div className="choices">
     <label>Project<select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>{choices.projects.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select></label>
     <label>Workflow<select aria-label="Workflow" disabled={!valid.length} value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
-      {valid.length ? valid.map((w) => <option key={w.id} value={w.id}>{w.name}</option>) : <option value="">No workflow available here</option>}
+      {valid.length ? valid.map((w) => <option key={w.id} value={w.id}>{w.name}</option>) : <option value="">No workflow for this project</option>}
     </select></label>
   </div>;
 }
 
 export function RouteForm({ f, mode, runId, workflowId }: { f: FactorySummary; mode: 'start' | 'move'; runId: string | null; workflowId?: string }) {
   const whole = useFactoryWhole(f.id);
-  const choices = useChoices(whole);
   const run = useApp((s) => (runId ? s.workflows?.runs.find((r) => r.id === runId) : undefined));
+  // A move is done by the computer that holds the run, in a workflow that runs there; a start goes wherever it runs.
+  const choices = useChoices(whole, mode === 'move' ? run?.machine ?? null : null);
   const scopes = useScopes();
   const key = mode === 'move' ? `move.${runId}` : `start.${f.id}${workflowId ? `.${workflowId}` : ''}`;
   const runKey = run?.project ? scopes.find((p) => p.projectId === run.project)?.keys.find((k) => f.projects.includes(k)) : undefined;
@@ -69,11 +74,10 @@ export function RouteForm({ f, mode, runId, workflowId }: { f: FactorySummary; m
   const factories = useFactories();
   const computers = useApp((s) => s.jobComputers);
   const here = useApp((s) => s.jobComputerHere);
-  if (mode === 'move' && !run) return <p className="note">This run is not on this computer, or it is over.</p>;
+  if (mode === 'move' && !run) return <p className="note">There is no such run, or it is over.</p>;
   // Opening Start on a specific workflow must never silently substitute another workflow.
   if (whole && workflowId && !choices.projects.some(({ key }) => choices.workflowsFor(key).some(w => w.id === workflowId))) {
-    const target = workflows.find(w => w.id === workflowId);
-    return <p className="note">{target?.def.on.length ? `${target.def.name} runs on ${target.def.on.join(', ')}. Open it on one of those computers.` : 'This workflow is unavailable here.'}</p>;
+    return <p className="note">This workflow is not in this factory, or works in a project the factory does not have.</p>;
   }
   const request = mode === 'move' && run ? titleOf(run) : text;
   const fields = def?.options ?? [];

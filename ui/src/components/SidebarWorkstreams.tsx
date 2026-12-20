@@ -133,8 +133,8 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
           // Under PINNED it is its lead's pin: dragged as that session, so PINNED reorders it and a drop elsewhere unpins it.
           draggable={(pinned ? !!lead : reorders) && !renaming && !renamingLead}
           onDragStart={pinned && lead ? startDrag(SESSION_MIME, lead.id) : reorders ? startDrag(WORKSTREAM_MIME, id) : undefined}
-          // The lead's title renames as a session's does; with no lead the second line names the workstream, renamed only on the computer that holds it.
-          onDoubleClick={() => (lead || !workstream.heldOn) && actions.startRename(lead ? leadRename(lead.id) : id)}
+          // The lead's title renames as a session's does; with no lead the second line names the workstream, on any computer (Matt, 2026-12-20).
+          onDoubleClick={() => actions.startRename(lead ? leadRename(lead.id) : id)}
           {...(lead && !renaming && !renamingLead ? cardTrigger({ kind: 'session', id: lead.id, lineage: { text: `Leads the workstream ${name} · ${summary}` } }) : {})}
         >
           <button type="button" className="sidebar-row-target" aria-label={lead?.title ?? name}

@@ -50,6 +50,8 @@ for (const theme of ['light', 'dark']) {
       await stopped.getByRole('button', { name: 'Retry stage' }).waitFor();
       await stopped.getByRole('link', { name: 'Move run' }).waitFor();
       await stopped.getByRole('link', { name: /Playground bug desk/ }).click();
+      // On the run's page Retry stage is the stopped stage's own action, in its split: the status card opens it.
+      await page.getByRole('button', { name: 'View stage' }).click();
       await page.getByRole('button', { name: 'Retry stage' }).waitFor();
       await page.getByRole('link', { name: 'Move run' }).waitFor();
       await page.route(/\/api\/runs\/[^/]+\/retry$/, (route: any) => route.fulfill({ status: 409, json: { error: 'The run has no stage to retry.' } }));

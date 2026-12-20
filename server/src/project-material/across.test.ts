@@ -7,6 +7,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, StartOptions } from '@kestrel/agent-contract';
 import { codexInstruction } from '@kestrel/provider-codex/adapter/config';
@@ -16,7 +17,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { RepoKeys } from '../repo-keys.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { agentStartOptions } from '../runtime/start-options.ts';
-import { filesAwayText, WITHHELD_HERE } from '@kestrel/agent-contract/shared/project-material-record';
+import { fileOnItsWayText, filesAwayText, WITHHELD_HERE } from '@kestrel/agent-contract/shared/project-material-record';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
@@ -325,7 +326,7 @@ describe("a project's instructions and files, on the account's other computers",
     expect(options.instruction).toContain('- notes.md');
   });
 
-  it('shows both tabs read only on a computer with no clone, and refuses every change there', async () => {
+  it('lets a computer with no clone edit the instructions, carried to the computer that holds them; a file’s bytes do not travel', async () => {
     const { service, keys, mac, held } = await setUp();
     await mac.workspace.projectMaterial.setInstructions('p-mac', 'Shop is the storefront.');
     await mac.runtime.projectFiles.add('p-mac', { name: 'spec.md', bytes: Buffer.from('# The spec') });
@@ -334,14 +335,95 @@ describe("a project's instructions and files, on the account's other computers",
     await reader(service, keys, laptop).run();
     const away = `account|${REPO}`;
 
-    expect(await laptop.runtime.accountMaterial.instructionsView(away)).toEqual({ instructions: { text: 'Shop is the storefront.', updatedAt: expect.any(Number) }, readOnly: 'Changed only on Mac mini.', notes: ['Written on Mac mini.'] });
-    expect(await laptop.runtime.accountMaterial.filesView(away)).toMatchObject({ files: [], readOnly: 'Changed only on Mac mini.', elsewhere: [{ name: 'spec.md', note: 'Its files are on Mac mini.' }] });
+    expect(await laptop.runtime.accountMaterial.instructionsView(away)).toEqual({ instructions: { text: 'Shop is the storefront.', updatedAt: expect.any(Number) }, notes: ['Written on Mac mini.'] });
+    expect(await laptop.runtime.accountMaterial.filesView(away)).toMatchObject({ files: [], elsewhere: [{ name: 'spec.md', note: 'Its files are on Mac mini.' }] });
 
+    // The computer that holds it takes the change by the name the laptop knows it under (projects/held-ops.ts).
+    await mac.runtime.held.receive('project.change', { projectId: away, change: 'instructions', value: { text: 'Written on the laptop.' } });
+    expect((await mac.workspace.projectMaterial.instructions('p-mac'))?.text).toBe('Written on the laptop.');
+    // A route reached with nothing carried has nothing of this computer's to change, and says so.
     const deps = { material: laptop.workspace.projectMaterial, files: laptop.runtime.projectFiles, across: laptop.runtime.accountMaterial, open: async () => ({ status: 204 }) };
     const route = (method: string, tail: string[], body: Record<string, unknown> = {}) => projectMaterialRoute(['', 'projects', away, ...tail], method, {} as never, new URL('http://x/'), async () => body, deps);
-    await expect(route('PUT', ['instructions'], { text: 'Mine now' })).rejects.toThrow('Changed only on Mac mini.');
-    await expect(route('POST', ['files'])).rejects.toThrow('Changed only on Mac mini.');
-    await expect(route('DELETE', ['files', 'f1'])).rejects.toThrow('Changed only on Mac mini.');
+    await expect(route('PUT', ['instructions'], { text: 'Mine now' })).rejects.toThrow('not one of this computer’s');
+  });
+
+  it('answers a file change carried to another computer with this computer’s view, the change in it before that computer’s record arrives', async () => {
+    const { service, keys, mac, held } = await setUp();
+    await mac.runtime.projectFiles.add('p-mac', { name: 'spec.md', bytes: Buffer.from('# The spec') });
+    await held.run();
+    // A second computer with the project, and its own file: the laptop's view lists both.
+    const node = computer(NODE, 'p-node');
+    await node.ready;
+    await node.runtime.projectFiles.add('p-node', { name: 'notes.md', bytes: Buffer.from('# Notes') });
+    await uploader(service, keys, node, () => DEFAULT_HELD_PREFS).run();
+    const laptop = computer(LAPTOP, null);
+    const replica = reader(service, keys, laptop);
+    await replica.run();
+    const away = `account|${REPO}`;
+    const names = (view: { elsewhere?: { name: string; on: Machine }[] }) => (view.elsewhere ?? []).map((f) => `${f.name}@${f.on.name}`).sort();
+    expect(names((await laptop.runtime.accountMaterial.filesView(away))!)).toEqual(['notes.md@Worker node 1', 'spec.md@Mac mini']);
+
+    // Every change is taken by the Mac mini, as the funnel carries it there; its record is not read again in between.
+    // The Mac mini knows itself by its computer id, as it does on the account (a file named by its own copy goes to it).
+    mac.runtime.elsewhere = { here: () => MINI, computers: () => [], keptOff: () => [] } as unknown as typeof mac.runtime.elsewhere;
+    const carried = async (op: 'project.fileAdd' | 'project.change', args: never) => ({ result: await mac.runtime.held.receive(op, args, LAPTOP.id), machine: MINI.id });
+    const deps = { material: laptop.workspace.projectMaterial, files: laptop.runtime.projectFiles, across: laptop.runtime.accountMaterial, open: async () => ({ status: 204 }), carry: { fileAdd: (a: unknown) => carried('project.fileAdd', a as never), change: (a: unknown) => carried('project.change', a as never) } };
+    const route = (method: string, tail: string[], req: unknown = {}) => projectMaterialRoute(['', 'projects', away, ...tail], method, req as never, new URL('http://x/?name=plan.md&addId=a1'), async () => ({}), deps);
+    const spec = (await laptop.runtime.accountMaterial.filesView(away))!.elsewhere!.find((f) => f.name === 'spec.md')!;
+
+    // Removed: gone from the answer though the replica still lists it; the other computer's file stays.
+    const removed = (await route('DELETE', ['files', 'elsewhere', MINI.id, spec.id]))!.body as { files: { files: unknown[]; elsewhere?: { name: string; on: Machine }[] } };
+    expect(names(removed.files)).toEqual(['notes.md@Worker node 1']);
+    expect(removed.files.files).toEqual([]);
+    // Put back after the replica learnt of the removal: in the answer though the replica does not list it yet.
+    await held.run();
+    await replica.run();
+    expect(names((await laptop.runtime.accountMaterial.filesView(away))!)).toEqual(['notes.md@Worker node 1']);
+    const back = (await route('POST', ['files', 'elsewhere', MINI.id, spec.id, 'restore']))!.body as typeof removed;
+    expect(names(back.files)).toEqual(['notes.md@Worker node 1', 'spec.md@Mac mini']);
+
+    // Added from the laptop: listed as the Mac mini's file, opened through it, never as one of this computer's own.
+    await held.run();
+    await replica.run();
+    const upload = Object.assign(Readable.from([Buffer.from('# Plan')]), { headers: { 'content-type': 'text/markdown', 'content-length': '6' } });
+    const added = (await route('POST', ['files'], upload))!;
+    expect(added.status).toBe(201);
+    const view = (added.body as typeof removed).files;
+    expect(view.files).toEqual([]);
+    expect(names(view)).toEqual(['notes.md@Worker node 1', 'plan.md@Mac mini', 'spec.md@Mac mini']);
+    expect(view.elsewhere!.find((f) => f.name === 'plan.md')).toMatchObject({ on: MINI, projectId: 'p-mac' });
+  });
+
+  it('offers Open on a file just put back on another computer only once its entry there says it can be opened here', async () => {
+    const { service, keys, mac, held } = await setUp({ ...DEFAULT_HELD_PREFS, attachments: true });
+    mac.runtime.elsewhere = { here: () => MINI, computers: () => [], keptOff: () => [] } as unknown as typeof mac.runtime.elsewhere;
+    const spec = await mac.runtime.projectFiles.add('p-mac', { name: 'spec.md', bytes: Buffer.from('# The spec') });
+    const secret = await mac.runtime.projectFiles.add('p-mac', { name: 'deploy.env', bytes: Buffer.from(`TOKEN=${TOKEN}\n`) });
+    await held.run();
+    const laptop = computer(LAPTOP, null);
+    const replica = reader(service, keys, laptop);
+    await replica.run();
+    const away = `account|${REPO}`;
+    const carried = async (args: unknown) => ({ result: await mac.runtime.held.receive('project.change', args as never, LAPTOP.id), machine: MINI.id });
+    const deps = { material: laptop.workspace.projectMaterial, files: laptop.runtime.projectFiles, across: laptop.runtime.accountMaterial, open: async () => ({ status: 204 }), carry: { fileAdd: async () => { throw new Error('not used'); }, change: carried } };
+    const route = async (method: string, tail: string[]) => ((await projectMaterialRoute(['', 'projects', away, 'files', 'elsewhere', MINI.id, ...tail], method, {} as never, new URL('http://x/'), async () => ({}), deps))!.body as { files: { elsewhere?: { id: string; note: string | null }[] } }).files;
+    const noteOf = (view: { elsewhere?: { id: string; note: string | null }[] }, id: string) => view.elsewhere!.find((f) => f.id === id)!.note;
+
+    // Put back after the laptop learnt it was gone: its entry has not arrived, so no Open, which would fail.
+    await route('DELETE', [spec.id]);
+    await held.run();
+    await replica.run();
+    expect(noteOf(await route('POST', [spec.id, 'restore']), spec.id)).toBe(fileOnItsWayText('Mac mini'));
+    expect(await laptop.runtime.accountMaterial.elsewherePath(away, MINI.id, spec.id)).toBeNull();
+    // Its entry arrives: Open, and it opens.
+    await held.run();
+    await replica.run();
+    expect(noteOf((await laptop.runtime.accountMaterial.filesView(away))!, spec.id)).toBeNull();
+    expect(await laptop.runtime.accountMaterial.elsewherePath(away, MINI.id, spec.id)).not.toBeNull();
+
+    // A file withheld for a key, put back while its entry still says so: no Open, and it says why.
+    await route('DELETE', [secret.id]);
+    expect(noteOf(await route('POST', [secret.id, 'restore']), secret.id)).toBe('Not sent here: it looks like it holds a key. It is on Mac mini.');
   });
 
   it('tells every window when a project’s material changed, here or on another computer, and only then', async () => {

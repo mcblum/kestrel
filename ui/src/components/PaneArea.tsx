@@ -41,12 +41,12 @@ interface Props {
   contextLabel?: string;
   /** Turn a pane off: its X, and for the floating Context card also Escape or a click outside it. */
   onClosePane: (pane: PaneId) => void;
-  /** A session on another computer: that computer's name. Its terminal, browser and simulator are there and never open here, and its folder is not opened from here. */
+  /** A session on another computer: that computer's name. Its browser and simulator are that computer's own screen and are not drawn here (shared/machines.ts `paneOnItsOwnScreen`); its terminal opens here, its shells there. Its folder is not opened from here. */
   elsewhere?: string | null;
 }
 
-/** The panes that stay on the computer a session runs on (shared/machines.ts `paneThere`). */
-const PANES_THERE = ['terminal', 'browser', 'simulator'] as const;
+/** The panes drawn from the screen of the computer a session runs on (shared/machines.ts `paneOnItsOwnScreen`). */
+const OWN_SCREEN_PANES = ['browser', 'simulator'] as const;
 
 /** An Escape meant for something else: typing, a terminal, an open menu or picker. */
 export const escapeBelongsElsewhere = (event: KeyboardEvent) => {
@@ -79,7 +79,7 @@ const widthOf = (columns: readonly LayoutColumn[], id: LayoutColumn['id']) => co
 
 export function PaneArea({ scopeKey, state: given, main, mainLabel, changes, context, agent, aside, commands, terminalNote, contextLabel = 'Context', onClosePane, elsewhere = null }: Props) {
   // Kept while the given state is the same, so what follows it does not run again on every draw.
-  const state = useMemo(() => (elsewhere && PANES_THERE.some((p) => given.open[p]) ? { ...given, open: { ...given.open, terminal: false, browser: false, simulator: false } } : given), [given, elsewhere]);
+  const state = useMemo(() => (elsewhere && OWN_SCREEN_PANES.some((p) => given.open[p]) ? { ...given, open: { ...given.open, browser: false, simulator: false } } : given), [given, elsewhere]);
   const scope = parseScope(scopeKey) as Scope;
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState(() => window.innerWidth);
@@ -109,7 +109,7 @@ export function PaneArea({ scopeKey, state: given, main, mainLabel, changes, con
       return (
         <>
           <PaneHead pane="files" name="Files">
-            {!elsewhere && <OpenIn scope={scopeKey} what={openInWhat} />}
+            <OpenIn scope={scopeKey} what={openInWhat} />
           </PaneHead>
           <FilesPane scopeKey={scopeKey} />
         </>
@@ -158,7 +158,7 @@ export function PaneArea({ scopeKey, state: given, main, mainLabel, changes, con
           <section className="inspection" aria-label="Changes" style={{ width: changesWidth }}>
             <ResizeEdge width={changesWidth} limits={PANE_WIDTH} onResize={tabActions.setChangesWidth} label="Resize the changes column" />
             <PaneHead pane="changes" name="Changes">
-              {!elsewhere && <OpenIn scope={scopeKey} what={openInWhat} />}
+              <OpenIn scope={scopeKey} what={openInWhat} />
             </PaneHead>
             <div className="inspector-content">{changes}</div>
           </section>

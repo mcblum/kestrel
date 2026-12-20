@@ -148,14 +148,15 @@ export const instructionsWithheldText = (machine: string): string => `The instru
 /** What the Instructions tab says when another computer's later text is the one sessions here run with. */
 export const newerThereText = (machine: string): string => `Sessions here run with the instructions last changed on ${machine}, which are newer than these. Save here to make yours the newest.`;
 
-/** Why a tab of a project held on another computer offers no change. */
-export const changedThereText = (machines: readonly string[]): string => `Changed only on ${machines.join(' or ') || 'the computer that has it'}.`;
 
 /** What a file not here says: withheld for a key, or its bytes not held. */
 export function fileNotHereText(file: Pick<HeldFile, 'withheld'>, machine: string, filesHeld: boolean): string | null {
   if (file.withheld) return `Not sent here: it looks like it holds a key. It is on ${machine}.`;
   return filesHeld ? null : filesAwayText(machine);
 }
+
+/** A file another computer just took or put back, before its record says it is here to open: not openable yet. */
+export const fileOnItsWayText = (machine: string): string => `On its way from ${machine}: it can be opened here once it arrives.`;
 
 /** Why another computer's file cannot be opened here now. */
 export const notHereFile = 'That file is not here: its computer does not hold its files on Kestrel Connect, or Kestrel Connect could not be reached. Open it there.';

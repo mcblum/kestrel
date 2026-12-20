@@ -111,7 +111,6 @@ if (import.meta.main) {
   if (process.argv[2] === '--server') {
     if (!jobs.includes('test-server')) throw new Error('Unexpected server test invocation');
     if (libraries !== 'none') {
-      execFileSync(process.execPath, ['scripts/ci/check-provider-boundaries.mjs'], { stdio: 'inherit' });
       const targets = libraries === 'all' ? ['run-many', '-t', 'test-unit'] :
         ['affected', '-t', 'test-unit', '--base', process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA,
           '--head', process.env.CI_COMMIT_SHA];

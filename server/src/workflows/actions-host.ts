@@ -22,7 +22,7 @@ export function actionsOnlyHost(): WorkflowHost {
     stopTurn: async () => undefined,
     working: () => false,
     folderOf: async () => null,
-    runCommand: async () => ({ code: 127, output: NOT_HERE }),
+    runCommand: async () => ({ code: 127, synthetic: true, output: NOT_HERE }),
     raiseGate: refuse,
     raiseOptions: refuse,
     closeGates: async () => undefined,

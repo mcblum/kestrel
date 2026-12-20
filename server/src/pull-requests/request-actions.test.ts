@@ -62,7 +62,7 @@ async function world(opts: { branch?: string; open?: number | null } = {}) {
     await runner.start(saved.id, 'lead', 'The button does nothing.');
     await settle();
     if (first === 'build') {
-      await runner.report('s1', { outcome: 'done', to: 'open', summary: 'Fixed and committed.' });
+      await runner.report('s1', { outcome: 'done', to: 'open', headline: 'Stage reported', summary: 'Fixed and committed.' });
       runner.turnEnded('s1', null);
       await settle();
     }

@@ -10,7 +10,6 @@ import { actions, useApp } from '../store.ts';
 import { revealDockWorkflow } from '../workflowDock.ts';
 import { To } from './Floor.tsx';
 import { decisionLabel, runDecisionOwner } from './floorModel.ts';
-import { isHere, useMachineHere, useMachineName } from './workflowPageData.ts';
 
 function openDecision(sessionId: string, runId: string): void {
   revealDockWorkflow(sessionId, workflowRef(sessionId, { id: runId }));
@@ -20,8 +19,6 @@ function openDecision(sessionId: string, runId: string): void {
 export function RunDecision({ run, detail = false }: { run: Run; detail?: boolean }) {
   const label = decisionLabel(run);
   const builtIn = isBuiltInWorkflow(run.workflow.id);
-  const here = isHere(run, useMachineHere());
-  const machine = useMachineName(run.machine);
   const owner = useApp(useShallow((s) => builtIn && s.workspace
     ? runDecisionOwner(run, s.sessionsById.get(run.lead ?? ''), s.workspace.archived, s.putAway)
     : null));
@@ -37,7 +34,6 @@ export function RunDecision({ run, detail = false }: { run: Run; detail?: boolea
   }, [restoreAccepted, cardSession, run.id]);
   const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
   if (!label) return null;
-  if (!here) return detail ? null : <To view={view} title={machine}>On {machine}</To>;
   if (!builtIn) return detail ? null : <To view={view}>{label} ↗</To>;
   if (!owner) return null;
 

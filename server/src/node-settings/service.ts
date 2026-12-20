@@ -20,11 +20,12 @@ import type { Agent } from '@kestrel/agent-contract/model';
 import { Refused } from '@kestrel/agent-contract/refused';
 import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
 import type { NodeFacts, NodePublished } from '@kestrel/agent-contract/shared/node-facts';
-import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange } from '@kestrel/agent-contract/shared/computer-settings';
+import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedWorktreesOf, settingKeysOf, withEnvVar, envRowsOf, type ComputerFixedRows, type ComputerKind, type ComputerPublished, type ComputerSettingKey, type ComputerSettingsValues, type EnvChange, type McpSwitch, type PublishedDisk, type DesktopUpdateSettings, UPDATE_SETTING, nodeSettingRefusal, nodeStartModeOf, notANode, restartBusy, restartingText, restartNoService, reviewModeFor, withNodeStart, type NodeHas, type NodeRestartAnswer, type NodeSettingKey, type NodeSettingsValues, type NodeStartChange, type SandboxAllowChange } from '@kestrel/agent-contract/shared/computer-settings';
+import { describeEntry, entryId, type FolderAccess, type SandboxAllowView } from '@kestrel/agent-contract/shared/sandbox-allow';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
 import type { ReviewSettings } from '@kestrel/agent-contract/shared/review-settings';
 import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '@kestrel/agent-contract/shared/sticky-controls';
-import type { WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
+import type { StorageReminderPrefs, WorktreeRow } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { deskStart } from '@kestrel/agent-contract/remote-starts/session-start';
 
 /** How long a restart waits after it was asked, so its answer reaches the computer that asked first. */
@@ -86,6 +87,21 @@ export interface ComputerExtras {
   /** The MCP servers the setup every project follows may switch on, and switching one. */
   mcp: { switches(): Promise<McpSwitch[]>; set(name: string, on: boolean): Promise<unknown> };
   fixed(): Promise<ComputerFixedRows>;
+  /** Settings → Permissions: the always-allowed list and its two switches (sandbox-allow/store.ts). */
+  sandbox: {
+    view(): Promise<SandboxAllowView>;
+    setInherit(on: boolean): Promise<unknown>;
+    setSandboxOff(off: boolean): Promise<unknown>;
+    addCommand(text: string): Promise<unknown>;
+    addFolder(path: string, access: FolderAccess): Promise<unknown>;
+    remove(id: string): Promise<unknown>;
+  };
+  /** Commit signing's switch (commit-signing/prefs.ts). */
+  commitSigning: { prefs(): Promise<{ allowed: boolean }>; setAllowed(allowed: boolean): Promise<unknown> };
+  /** Settings → Storage's clean-up reminder (notifications/prefs.ts). */
+  storageReminder: { storageReminder(): Promise<StorageReminderPrefs>; updateStorageReminder(change: Partial<StorageReminderPrefs>): Promise<unknown> };
+  /** What artifacts take here and on Kestrel Connect (GET /api/artifacts/storage). */
+  artifacts?(): Promise<unknown>;
   worktrees(): Promise<readonly WorktreeRow[]>;
   /** Removes exactly these sessions' worktrees, each only when it loses nothing, saying why for the rest. */
   removeWorktrees(sessionIds: readonly string[]): Promise<WorktreesRemoved>;
@@ -98,7 +114,7 @@ export interface ComputerExtras {
 export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'desktopUpdate' | 'set' | 'setComputer' | 'computer' | 'removeWorktrees' | 'restart' | 'onChange'>;
 
 /** The extras' keys a computer cannot carry out without them. */
-const EXTRA_KEYS: readonly ComputerSettingKey[] = ['keepAwake', 'crashReports', 'startFrom', 'env', 'mcp'];
+const EXTRA_KEYS: readonly ComputerSettingKey[] = ['keepAwake', 'crashReports', 'startFrom', 'env', 'mcp', 'sandboxAllow', 'sandboxInherit', 'sandboxOff', 'commitSigning', 'storageReminder'];
 
 export class NodeSettings {
   private readonly listeners = new Set<() => void>();
@@ -168,13 +184,16 @@ export class NodeSettings {
   /** Every key of the closed list this computer's kind has, as their own stores hold them (secrets as set only). */
   async computerValues(): Promise<Partial<ComputerSettingsValues>> {
     const extras = this.deps.extras;
-    const [base, keepAwake, crash, env, mcp, raw] = await Promise.all([
+    const [base, keepAwake, crash, env, mcp, raw, sandbox, signing, reminder] = await Promise.all([
       this.values(),
       extras?.keepAwake.prefs(),
       extras?.crashReports.prefs(),
       extras?.env.text(),
       extras?.mcp.switches(),
       this.deps.uiState.get(),
+      extras?.sandbox.view(),
+      extras?.commitSigning.prefs(),
+      extras?.storageReminder.storageReminder(),
     ]);
     const all: Partial<ComputerSettingsValues> = {
       ...base,
@@ -183,6 +202,9 @@ export class NodeSettings {
       ...(extras ? { startFrom: startFromOf(storedRemembered(parsed(raw))) } : {}),
       ...(env !== undefined ? { env: envRowsOf(env) } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(sandbox ? { sandboxAllow: sandbox.entries.map((e) => ({ id: entryId(e), label: describeEntry(e) })), sandboxInherit: sandbox.inherit === true, sandboxOff: sandbox.sandboxOff === true } : {}),
+      ...(signing ? { commitSigning: signing.allowed } : {}),
+      ...(reminder ? { storageReminder: { enabled: reminder.enabled, thresholdGB: reminder.thresholdGB } } : {}),
     };
     const keys = new Set<string>(settingKeysOf(this.kindOf()));
     return Object.fromEntries(Object.entries(all).filter(([key]) => keys.has(key))) as Partial<ComputerSettingsValues>;
@@ -191,13 +213,14 @@ export class NodeSettings {
   /** What this computer publishes for Settings (`computer` in its offers record; worker-nodes.md 18.3). */
   async computer(): Promise<ComputerPublished> {
     const extras = this.deps.extras;
-    const [settings, fixed, rows] = await Promise.all([this.computerValues(), extras?.fixed(), extras?.worktrees().catch(() => [])]);
+    const [settings, fixed, rows, artifacts] = await Promise.all([this.computerValues(), extras?.fixed(), extras?.worktrees().catch(() => []), extras?.artifacts?.().catch(() => undefined)]);
     return {
       kind: this.kindOf(),
       settings,
       fixed: fixed ?? { sandboxAllowed: 0, sandboxInherit: false, commitSigning: true },
       ...publishedWorktreesOf(rows ?? []),
       disk: extras?.disk() ?? null,
+      ...(artifacts ? { artifacts } : {}),
     };
   }
 
@@ -268,6 +291,21 @@ export class NodeSettings {
         if (!(await extras.mcp.switches()).some((s) => s.name === change.name)) throw new Refused(`There is no MCP server called “${change.name}” on ${this.deps.name()}.`);
         return void (await extras.mcp.set(change.name, change.on));
       }
+      case 'sandboxAllow': {
+        if (!extras) return;
+        const change = value as SandboxAllowChange;
+        if ('remove' in change) return void (await extras.sandbox.remove(change.remove));
+        if ('command' in change) return void (await extras.sandbox.addCommand(change.command));
+        return void (await extras.sandbox.addFolder(change.folder, change.access));
+      }
+      case 'sandboxInherit':
+        return void (await extras?.sandbox.setInherit(value as boolean));
+      case 'sandboxOff':
+        return void (await extras?.sandbox.setSandboxOff(value as boolean));
+      case 'commitSigning':
+        return void (await extras?.commitSigning.setAllowed(value as boolean));
+      case 'storageReminder':
+        return void (await extras?.storageReminder.updateStorageReminder(value as StorageReminderPrefs));
       case 'name':
         return void (await this.deps.rename(value as string));
       case 'remoteStarts':

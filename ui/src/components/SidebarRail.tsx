@@ -6,6 +6,7 @@ import { CalendarClock } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FactoriesLink, FactoriesRailButton } from './FactoriesLink.tsx';
 import { FollowupsButton, WorkflowsButton } from './SideColumnLinks.tsx';
+import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
@@ -157,6 +158,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
           <Fragment key={id}>{railRows[id]}</Fragment>
         ))}
         <SidebarMore menu={menu} hidden={hidden} rows={flyoutRows} count={updatesCount} rail />
+        <ScopeButton sessionId={activeId} className="rail-button" />
         <FollowupsButton className="rail-button" />
         <WorkflowsButton className="rail-button" />
         <button className="rail-button" aria-label="Search" title="Search ⌘K" onClick={onSwitch}>

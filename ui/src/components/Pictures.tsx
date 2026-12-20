@@ -5,19 +5,12 @@ import { ThumbButton } from './Thumb.tsx';
 import { PictureGroup } from './PictureGroup.tsx';
 import { useViewer } from './PictureViewer.tsx';
 import type { BlobKind, PictureRef } from './useBlobUrl.ts';
-import { HeldElsewhere, useFilesElsewhere } from './HeldElsewhere.tsx';
 
-/** One picture, small; a click opens it in the viewer as a group of one. `quiet`: show nothing if it cannot be loaded. */
+/**
+ * One picture, small; a click opens it in the viewer as a group of one. `quiet`: show nothing if it cannot be loaded.
+ * A session on another computer is read the same way: its route carries the picture from there (media.read).
+ */
 export function Thumb({ sessionId, kind, name, alt, quiet }: { sessionId: string; kind: BlobKind; name: string; alt?: string; quiet?: boolean }) {
-  const elsewhere = useFilesElsewhere();
-  if (elsewhere && kind !== 'attachment') return quiet ? null : <HeldElsewhere names={[alt || baseName(name)]} machine={elsewhere} />;
-  return <HeldThumb sessionId={sessionId} kind={kind} name={name} alt={alt} quiet={quiet} />;
-}
-
-/** The last part of a path or file name. */
-const baseName = (name: string) => name.split('/').pop() || name;
-
-function HeldThumb({ sessionId, kind, name, alt, quiet }: { sessionId: string; kind: BlobKind; name: string; alt?: string; quiet?: boolean }) {
   const pictures = useMemo<PictureRef[]>(() => [{ sessionId, kind, name, alt }], [sessionId, kind, name, alt]);
   const { open, viewer } = useViewer(pictures);
   return (
@@ -34,8 +27,6 @@ function HeldThumb({ sessionId, kind, name, alt, quiet }: { sessionId: string; k
  */
 export function Pictures({ sessionId, images, caption, captions: each, kind = 'media' }: { sessionId: string; images: readonly string[]; caption?: string; captions?: readonly string[]; kind?: BlobKind }) {
   const captions = useMemo(() => each ?? images.map(() => caption ?? ''), [images, caption, each]);
-  const elsewhere = useFilesElsewhere();
-  if (elsewhere && kind !== 'attachment') return <HeldElsewhere names={images.map(baseName)} machine={elsewhere} />;
   if (images.length === 1)
     return (
       <div className="thumb-row">

@@ -16,9 +16,9 @@ import { BODY_TOO_LARGE, createKestrelServer, type KestrelServer } from './http.
 import { FORM_ANSWER_BODY_BYTES } from '@kestrel/agent-contract/shared/workflow-fields';
 import { memoryPersistence } from './persistence/memory.ts';
 import { Workspace } from './workspace.ts';
-import { Terminals } from './terminals.ts';
+import { Terminals } from './terminals/terminals.ts';
 import { sessionToken } from './security.ts';
-import { fakePty } from './terminal-test-support.ts';
+import { fakePty } from './terminals/terminal-test-support.ts';
 import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 
@@ -1052,6 +1052,8 @@ describe("a Factory Card's answer through the HTTP reader", () => {
     // What the gate is handed is the run's step's to check; here, that the reader let it through whole.
     await turnFactoriesOn(runtime);
     const control = vi.spyOn(runtime.workflowRunner, 'control').mockResolvedValue({ id: 'r1' } as never);
+    // The funnel finds the run before it is controlled: one held here.
+    vi.spyOn(w.runs, 'get').mockResolvedValue({ id: 'r1', machine: 'local' } as never);
     const runApp = createKestrelServer(w, policy, runtime);
     await runApp.listen();
     policy.port = (runApp.server.address() as AddressInfo).port;

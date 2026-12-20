@@ -11,6 +11,7 @@
 // What it answers, and so what the page, a toast, a run's state or anything else sees, is names only.
 // Nothing here logs.
 import { Refused } from '@kestrel/agent-contract/refused';
+import { NotAnswered } from '@kestrel/held';
 import { blankKey } from '../setup-actions/file-steps.ts';
 import type { RunReport } from '../setup-actions/steps.ts';
 import { NEVER_REMOTE, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
@@ -18,14 +19,12 @@ import { listNameOf } from '@kestrel/agent-contract/shared/mcp-servers';
 import type { SetupList } from '../shared/setup-list.ts';
 import { checkValuesAnswer, copiedText, copyStepOf, olderText, SETUP_VALUES_OP, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS } from '@kestrel/agent-contract/shared/setup-values';
 
-/** What another computer said: its answer, its refusal (`reached`), or that it could not be reached. */
-type Answer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string };
 
 export interface CopyDeps {
   /** The list as the page has it, read again now (SetupSteps.list). */
   list(): Promise<SetupList>;
-  /** One request of the closed list to another computer (RemoteSessions.ask). */
-  ask(machine: string, op: ConnectOp, args: Record<string, unknown>, opts: { timeoutMs: number }): Promise<Answer>;
+  /** The funnel's perform for an operation asked of the computer `at` (@kestrel/held): its answer, or a Refused (a NotAnswered when it did not answer). */
+  perform(op: ConnectOp, args: Record<string, unknown>, at: string, timeoutMs: number): Promise<unknown>;
   /** A line's own step, as its Run does (SetupSteps.runLine): the input is never kept. */
   runLine(id: string, input?: Record<string, string>): Promise<RunReport>;
   /** Kestrel's own MCP list; null where there is none. */
@@ -51,20 +50,24 @@ export interface CopyReport {
 
 /** How long the asking computer waits: the other's two minutes, and a little for the channel. */
 export const COPY_WAIT_MS = VALUE_REQUEST_TTL_MS + 10_000;
+const WITHDRAW_WAIT_MS = 5_000;
 
 /** Asks the other computer, and refuses in words the person can act on when it did not give values. */
 async function askFor(deps: CopyDeps, machine: { id: string; name: string }, line: string, names: string[]): Promise<unknown> {
   const requestId = deps.newId();
-  const answer = await deps.ask(machine.id, SETUP_VALUES_OP, { requestId, line, names }, { timeoutMs: COPY_WAIT_MS });
-  if (answer.ok) return answer.result;
-  if (!answer.reached) {
-    // It may still show the request: take it back, and do not wait for that.
-    void deps.ask(machine.id, 'setup.values.withdraw', { requestId }, { timeoutMs: 5_000 }).catch(() => undefined);
+  try {
+    return await deps.perform(SETUP_VALUES_OP, { requestId, line, names }, machine.id, COPY_WAIT_MS);
+  } catch (error) {
+    if (error instanceof NotAnswered) {
+      // It may still show the request: take it back, and do not wait for that.
+      void deps.perform('setup.values.withdraw', { requestId }, machine.id, WITHDRAW_WAIT_MS).catch(() => undefined);
+      throw new Refused(VALUE_WORDS.unreachable(machine.name));
+    }
+    // An older Kestrel does not know the operation and answers with its own words for anything under `setup`.
+    if (error instanceof Refused && error.message === NEVER_REMOTE.setup) throw new Refused(olderText(machine.name));
+    if (error instanceof Refused) throw error;
     throw new Refused(VALUE_WORDS.unreachable(machine.name));
   }
-  // An older Kestrel does not know the operation and answers with its own words for anything under `setup`.
-  if (answer.reason === NEVER_REMOTE.setup) throw new Refused(olderText(machine.name));
-  throw new Refused(answer.reason);
 }
 
 const ranWrong = (report: RunReport): boolean => report.failed.length > 0 || report.waiting.length > 0 || report.done.length === 0;

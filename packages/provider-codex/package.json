@@ -17,5 +17,10 @@
   },
   "scripts": {
     "test-unit": "vitest run --maxWorkers=2"
+  },
+  "nx": {
+    "tags": [
+      "type:provider"
+    ]
   }
 }

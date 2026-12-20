@@ -21,5 +21,10 @@
     "@kestrel/agent-contract": "workspace:*",
     "@kestrel/agent-host": "workspace:*",
     "@opencode-ai/sdk": "1.14.25"
+  },
+  "nx": {
+    "tags": [
+      "type:provider"
+    ]
   }
 }

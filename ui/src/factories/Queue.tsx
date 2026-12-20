@@ -10,7 +10,7 @@ import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
 import { ago, canStopRun, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
 import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
-import { controlRun, useMachineHere } from './workflowPageData.ts';
+import { controlRun } from './workflowPageData.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { selectionKey, useRemembered } from './remembered.ts';
 
@@ -53,8 +53,7 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
   const title = useRunTitle()(run);
   const resolved = useRunProject(run);
   const project = projectLabel(run, resolved);
-  const machine = useMachineHere();
-  const control = listingControl(run, machine);
+  const control = listingControl(run);
   const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
   const stage = runStage(run);
   return <tr className={checked ? 'chosen' : ''}>
@@ -77,14 +76,13 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
 
 const CONTROL_LABEL = { pause: 'Pause', resume: 'Resume', retry: 'Retry stage' };
 
-/** The selection bar over a runs listing: copy the titles, and the one control every chosen run takes on this computer. */
+/** The selection bar over a runs listing: copy the titles, and the one control every chosen run takes, wherever it runs. */
 export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[]; selection: ReturnType<typeof useListingSelection>; onAction?: () => void }) {
-  const here = useMachineHere();
   const titleOf = useRunTitle();
   const [receipt, setReceipt] = useState('');
   const pickedKey = JSON.stringify(picked.map((run) => run.id));
-  const control = picked[0] && listingControl(picked[0], here);
-  const batch = control && picked.every((run) => listingControl(run, here) === control) ? control : undefined;
+  const control = picked[0] && listingControl(picked[0]);
+  const batch = control && picked.every((run) => listingControl(run) === control) ? control : undefined;
   const stoppable = picked.length > 0 && picked.every(canStopRun);
   return <ListingControls selection={selection}>
     <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>

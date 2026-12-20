@@ -12,7 +12,7 @@ import { Refused } from '@kestrel/agent-contract/refused';
 type Db = Pick<Persistence, 'listProjects' | 'projectInstructions' | 'setProjectInstructions' | 'listProjectFiles' | 'putProjectFile' | 'deleteProjectFile' | 'transaction'>;
 
 /** A file as shown, without the mark a removed one carries. */
-export const shownFile = ({ removedAt: _removed, ...file }: ProjectFileRow): ProjectFile => file;
+export const shownFile = ({ removedAt: _removed, addKey: _added, ...file }: ProjectFileRow): ProjectFile => file;
 
 export class ProjectMaterial {
   private readonly listeners = new Set<(projectId: string) => void>();
@@ -25,7 +25,7 @@ export class ProjectMaterial {
   /** The project's name; refused when it is not a project of this computer. */
   async projectName(projectId: string, db: Pick<Db, 'listProjects'> = this.db): Promise<string> {
     const project = (await db.listProjects()).find((p) => p.id === projectId);
-    if (!project) throw new Refused('No such project on this computer. A project on another computer is changed there.');
+    if (!project) throw new Refused('No such project on this computer.');
     return project.name;
   }
 

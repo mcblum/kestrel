@@ -1,7 +1,7 @@
 // Only the dispatching computer supervises its delegated rows. A cached head is
 // evidence of the last state, never evidence that the process was killed.
 import type { Workspace } from '../workspace.ts';
-import type { ElsewherePort } from './port.ts';
+import type { HeldFunnel } from '@kestrel/held';
 import { Runner } from '../background/runner.ts';
 import { lostWorkerNote } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 
@@ -13,7 +13,7 @@ interface ObservedTurn {
   probeAt: number;
 }
 
-export function watchDelegates(workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'elsewhere' | 'updateElsewhere' | 'background'>, port: ElsewherePort, notify: (id: string, text: string, level: 'info' | 'warning') => Promise<void>, connected: () => boolean) {
+export function watchDelegates(workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'elsewhere' | 'updateElsewhere' | 'background'>, held: Pick<HeldFunnel, 'attempt'>, notify: (id: string, text: string, level: 'info' | 'warning') => Promise<void>, connected: () => boolean) {
   const observed = new Map<string, ObservedTurn>();
   let closed = false;
   let epoch = 0;
@@ -48,7 +48,7 @@ export function watchDelegates(workspace: Pick<Workspace, 'account' | 'sessionTi
         }
         if (now < turn.probeAt) continue;
         turn.probeAt = now + probeMs;
-        const answer = await port.ask(head.runsOn, 'session.checkTurn', { sessionId: head.id });
+        const answer = await held.attempt('session.checkTurn', { sessionId: head.id });
         if (!currentPass()) return;
         if (answer.ok || answer.reached) {
           turn.heardAt = Date.now();

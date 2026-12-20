@@ -27,6 +27,7 @@ import { suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
 import { designerText, REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
 import { partElsewhereReportLine } from '@kestrel/agent-contract/shared/own-worktree';
 import { scopeText, scopeView } from '@kestrel/agent-contract/shared/scope-of-work';
+import { notYourStatus, unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '@kestrel/agent-contract/shared/user-said';
 
 /** Every server and agent of the test: what `quiet` waits out. */
@@ -506,11 +507,57 @@ describe('delegate naming another computer', () => {
     });
     expect(refused).toMatchObject({ ok: false, reason: 'That session did not delegate this design.' });
     expect(w.mini.fake.turns.some((turn) => turn.text.includes('Unrelated design'))).toBe(false);
+    // Approved with a comment: it goes with the approval to the orchestrator over there, never to the designer, beside its
+    // screen's name (a designer on another computer may be a workflow stage, whose next stage reads it that way).
+    await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'screen', undefined, undefined, JSON.stringify({ approve: 'checkout', comments: ['A bigger total.'] }));
     await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'approve');
     await w.laptop.runtime.suggestions.idle();
     await until(() => builds.length === 1, 'the remote orchestrator starts Build');
+    expect(w.mini.fake.turns.find((turn) => turn.text.includes('answered “Looks right”: build on it.'))!.text).toContain('They approved it with these comments, in their own words, for the build (the designer was not asked to redraw for them):\n- “checkout”: A bigger total.');
+    expect(w.mini.fake.turns.filter((turn) => turn.text.includes('A bigger total.'))).toHaveLength(1);
     expect(builds[0]!.text).toMatch(/^Started 1 session/);
     expect(w.mini.runtime.recordOf(card()!.about!)!.queue.items).toEqual([]);
+  });
+
+  it('an older computer that refuses the approval\'s comments still gets the approval, and the card\'s line says the comments did not go', async () => {
+    const w = await world();
+    const builds: ToolResult[] = [];
+    w.mini.fake.script = async (turn) => {
+      if (turn.text.endsWith('Lead the checkout')) {
+        await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout', role: 'design' }] });
+      } else if (turn.text.endsWith('Draw the checkout')) {
+        const name = 'checkout-light.png';
+        writeFileSync(join(turn.options.directory, name), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        await turn.options.tools.sendFile({ path: name });
+      } else if (turn.text.includes('answered “Looks right”: build on it.')) {
+        builds.push(await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the checkout', role: 'build' }] }));
+      }
+    };
+    const root = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Lead the checkout', machine: 'Mac mini' }] });
+    });
+    const card = () => suggestionsIn(w.laptop.runtime.overlay(root.id)?.messages ?? []).find((c) => c.kind === 'design');
+    await until(() => !!card(), 'the laptop gets the design review');
+    // The Mac mini runs a Kestrel from before approval comments: its operation list refuses the field, as an older one does.
+    const port = w.laptop.runtime.elsewhere!;
+    const ask = port.ask.bind(port);
+    const sent: Record<string, unknown>[] = [];
+    port.ask = (async (machine: string, op: string, args: Record<string, unknown>, opts?: { timeoutMs?: number }) => {
+      if (op === 'design.approved') {
+        sent.push(args);
+        if ('comments' in args) return { ok: false, reached: true, reason: 'design.approved takes no comments.' };
+      }
+      return ask(machine, op as never, args as never, opts);
+    }) as typeof port.ask;
+    await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'screen', undefined, undefined, JSON.stringify({ approve: 'checkout', comments: ['A bigger total.'] }));
+    await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'approve');
+    await w.laptop.runtime.suggestions.idle();
+    await until(() => builds.length === 1, 'the remote orchestrator starts Build');
+    // Sent once with the comments, refused, then again without them: the approval is not lost for its comments.
+    expect(sent.map((a) => 'comments' in a)).toEqual([true, false]);
+    expect(w.mini.fake.turns.some((turn) => turn.text.includes('A bigger total.'))).toBe(false);
+    expect(card()).toMatchObject({ state: 'answered', answer: 'approve' });
+    expect(card()!.line).toContain('Your comments did not go with it: Mac mini runs an older Kestrel.');
   });
 
   it('a Design part there gets the user\'s own words and their picture, a line that looks like a key left out before it went', async () => {
@@ -711,6 +758,13 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     expect((await w.laptop.workspace.elsewhere()).children[0]).toMatchObject({ childId: s.away, workstreamId: ws.id });
   });
 
+  // Matt, 2026-12-20: the lead's complete_workstream counts every member as the account draws it.
+  it('complete_workstream is refused while the part on the other computer still works, naming it', async () => {
+    const w = await world();
+    const s = await split(w);
+    expect(await s.tools().completeWorkstream({})).toMatchObject({ isError: true, text: expect.stringMatching(/^Not marked complete: .*Screenshots/) });
+  });
+
   it('a note goes into its running turn there; a wait is recorded on both sides; a stop ends that turn with who and why', async () => {
     const w = await world();
     const s = await split(w);
@@ -768,6 +822,29 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     expect(newsFor(w.laptop, 'finished the turn you asked it for')).toEqual([]);
     await w.laptop.runtime.reply(s.lead.id, 'check pipeline');
     await quiet(() => w.laptop.fake.turns.some((t) => /finished the turn you asked it for[\s\S]*check pipeline/.test(t.text)), 'the next turn receives it');
+  });
+
+  it('session_status reports a session its child started on the other computer, by the account\'s links, and says an unknown id may not be published yet', async () => {
+    const w = await world();
+    let grand = '';
+    const s = await split(w, async (turn) => {
+      if (!turn.text.includes('Take the screenshots.')) return;
+      const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Crop them.', title: 'Crop' }] })).text;
+      grand = (JSON.parse(text.slice(text.indexOf('['))) as { id: string }[])[0]!.id;
+    });
+    await quiet(() => grand !== '', 'the child there starts one of its own');
+    await w.mini.desk.held!.run();
+    await w.laptop.desk.replica!.run();
+    await quiet(async () => (await w.laptop.workspace.view()).sessions.some((x) => x.id === grand), 'the laptop reads the grandchild\'s head');
+    const one = await s.tools().sessionStatus({ id: grand });
+    expect(one.isError, one.text).toBeFalsy();
+    // What only Mac mini knows of it (files changed) is asked of it through the funnel (session.statusHere).
+    expect(JSON.parse(one.text)).toEqual([expect.objectContaining({ id: grand, title: 'Crop', runsOn: 'Mac mini', project: 'Shop', filesChanged: expect.any(Number) })]);
+    const all = JSON.parse((await s.tools().sessionStatus({})).text) as { id: string }[];
+    expect(all.map((r) => r.id)).toEqual(expect.arrayContaining([s.away, grand]));
+    expect(await s.tools().sessionStatus({ id: 'no-such-session' })).toEqual({ isError: true, text: unknownSession('no-such-session') });
+    // The child there is not the lead's to ask about the lead: it is known, and not one of its sessions.
+    expect(await w.mini.runtime.delegation.hostFor(s.away).sessionStatus({ id: s.lead.id })).toEqual({ isError: true, text: notYourStatus(s.lead.id) });
   });
 
   it('the child there may not stop the session that started it, nor itself', async () => {

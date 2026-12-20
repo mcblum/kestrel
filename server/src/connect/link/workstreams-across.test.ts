@@ -4,7 +4,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProject } from '../../project-store.ts';
 import { workstreamRows } from '@kestrel/agent-contract/shared/workstreams';
-import { remoteWorkstreamRefusal } from '@kestrel/agent-contract/shared/account-workstreams';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
 
 afterEach(closeDesks);
@@ -38,8 +37,6 @@ describe('a workstream on another computer of the account', () => {
     const rows = workstreamRows(shown, view.links, view.sessions);
     expect(rows[0]).toMatchObject({ session: { id: lead.id }, depth: 0 });
     expect(rows.slice(1).map((r) => r.depth)).toEqual([1, 1]);
-    // The laptop can explain why actions such as renaming require the Mac mini.
-    expect(remoteWorkstreamRefusal(shown)).toBe('“Invoice export” is on Mac mini, so it can only be changed there.');
     // The laptop's own state (what runs, files and counts) holds none of it.
     expect((await laptop.workspace.state()).workstreams).toEqual([]);
   });
@@ -48,7 +45,7 @@ describe('a workstream on another computer of the account', () => {
     const { laptop, mini, workstream } = await delegated();
     await mini.desk.held!.run();
     await laptop.desk.replica!.run();
-    const [local, remote] = await Promise.all([laptopWindow(mini), laptopWindow(laptop)]);
+    const [local, remote] = await Promise.all([laptopWindow(mini), laptopWindow(laptop, true)]);
     const path = `/api/workstreams/${workstream.id}`;
     const ownerStatus = async () => (await mini.workspace.state()).workstreams.find((w) => w.id === workstream.id)?.status;
     const replicaStatus = async () => {
@@ -66,8 +63,10 @@ describe('a workstream on another computer of the account', () => {
     expect(await replicaStatus()).toBe('active');
 
     expect(await remote.call('PATCH', path, { status: 'invalid' })).toMatchObject({ status: 400 });
-    expect(await remote.call('PATCH', path, { status: 'complete', name: 'Other' })).toMatchObject({ status: 409 });
-    expect(await ownerStatus()).toBe('active');
+    // Its status goes to the Mac mini and its name is the account's: both from one PATCH.
+    expect(await remote.call('PATCH', path, { status: 'complete', name: 'Other' })).toMatchObject({ status: 204 });
+    expect(await ownerStatus()).toBe('complete');
+    expect(await remote.call('PATCH', path, { status: 'active' })).toMatchObject({ status: 204 });
 
     expect(await remote.call('PATCH', path, { status: 'complete' })).toMatchObject({ status: 204 });
     expect(await ownerStatus()).toBe('complete');
@@ -83,6 +82,85 @@ describe('a workstream on another computer of the account', () => {
     await mini.desk.held!.run();
     await laptop.desk.replica!.run();
     expect((await laptop.workspace.view()).workstreams.find((w) => w.id === workstream.id)?.name).toBe('Exports');
+  });
+
+  // Matt, 2026-12-20: "one account, one view": its name, objective and archive are the account's arrangement.
+  it('is renamed, described, archived and restored from the laptop, and the Mac mini takes each from the account', async () => {
+    const { laptop, mini, workstream, children } = await delegated();
+    // Its parts finished, so it may be archived (`archiveRefusal`).
+    for (const child of children) await mini.workspace.setState(child.id, 'done');
+    await mini.desk.held!.run();
+    await laptop.desk.replica!.run();
+    const remote = await laptopWindow(laptop, true);
+    const path = `/api/workstreams/${workstream.id}`;
+    const sync = async () => {
+      for (const desk of [laptop, mini, laptop]) {
+        await desk.desk.arrangement!.run();
+        await desk.desk.arrangement!.settled();
+      }
+    };
+    const owner = async () => (await mini.workspace.state()).workstreams.concat((await mini.workspace.state()).archivedWorkstreams).find((w) => w.id === workstream.id);
+    const shown = async () => {
+      const view = await laptop.workspace.view();
+      return [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === workstream.id);
+    };
+
+    expect(await remote.call('PATCH', path, { name: '  Exports  ', objective: 'Export every invoice' })).toMatchObject({ status: 204 });
+    // Drawn so here at once, before the Mac mini is asked anything.
+    expect(await shown()).toMatchObject({ name: 'Exports', objective: 'Export every invoice', heldOn: { name: 'Mac mini' } });
+    await sync();
+    expect(await owner()).toMatchObject({ name: 'Exports', objective: 'Export every invoice' });
+
+    const archiving = await remote.call('PATCH', path, { archived: true, receipt: true });
+    expect(archiving.body?.error ?? null).toBeNull();
+    expect(archiving).toMatchObject({ status: 200, body: { changed: true } });
+    expect((await shown())?.archivedAt).not.toBeNull();
+    await sync();
+    expect((await owner())?.archivedAt).not.toBeNull();
+
+    expect(await remote.call('PATCH', path, { archived: false })).toMatchObject({ status: 204 });
+    await sync();
+    expect((await owner())?.archivedAt).toBeNull();
+    expect(await remote.call('PATCH', path, { name: '   ' })).toMatchObject({ status: 409, body: { error: 'A workstream needs a name.' } });
+  });
+
+  // Matt, 2026-12-20: its live operations go through the funnel to the Mac mini, from the laptop's own routes.
+  it('is stopped, thinned, put back and deleted from the laptop, carried out by the Mac mini', async () => {
+    const { laptop, mini, workstream, lead, children } = await delegated();
+    mini.fake.script = () => new Promise(() => {});
+    await mini.runtime.reply(lead.id, 'keep going');
+    await mini.desk.held!.run();
+    await laptop.desk.replica!.run();
+    const remote = await laptopWindow(laptop, true);
+    const path = `/api/workstreams/${workstream.id}`;
+    const owner = async () => (await mini.workspace.state()).workstreams.find((w) => w.id === workstream.id);
+
+    expect(await remote.call('POST', `${path}/stop`)).toMatchObject({ status: 200, body: { stopped: 1 } });
+    expect(mini.runtime.isRunning(lead.id)).toBe(false);
+
+    const child = children[0]!.id;
+    const removed = await remote.call('DELETE', `${path}/sessions/${child}`);
+    expect(removed).toMatchObject({ status: 200, body: { index: 1 } });
+    expect((await owner())?.sessionIds).not.toContain(child);
+    expect(await remote.call('POST', `${path}/sessions`, { sessionId: child, index: 1 })).toMatchObject({ status: 204 });
+    expect((await owner())?.sessionIds[1]).toBe(child);
+    // The lead is refused with the Mac mini's own reason.
+    expect((await remote.call('DELETE', `${path}/sessions/${lead.id}`)).body?.error).toMatch(/leads this workstream/);
+
+    expect(await remote.call('DELETE', path)).toMatchObject({ status: 204 });
+    expect(await owner()).toBeUndefined();
+  });
+
+  it('is not archived from the laptop while one of its sessions is still working, naming it', async () => {
+    const { laptop, mini, workstream, lead } = await delegated();
+    mini.fake.script = () => new Promise(() => {});
+    await mini.runtime.reply(lead.id, 'keep going');
+    await mini.desk.held!.run();
+    await laptop.desk.replica!.run();
+    const remote = await laptopWindow(laptop, true);
+    const answer = await remote.call('PATCH', `/api/workstreams/${workstream.id}`, { archived: true });
+    expect(answer.status).toBe(409);
+    expect(answer.body?.error).toContain('can be archived once its sessions are done');
   });
 
   it('a session of a project kept off Kestrel Connect is not referenced: not in the workstream, not as a parent', async () => {

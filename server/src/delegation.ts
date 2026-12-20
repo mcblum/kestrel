@@ -2,6 +2,7 @@
 // that delegates hears back. The tool handlers (agents/claude/tools.ts) only translate; the
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
 import { withLearnText } from '@kestrel/agent-host/shared/agent-brief';
+import type { ApprovedDesign } from './design-reviews.ts';
 import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from '@kestrel/agent-contract/shared/own-worktree';
 import { MERGE_TOOL, OwnWorktreeParts } from './own-worktree/parts.ts';
 import { ownStart } from './delegate-elsewhere/carry.ts';
@@ -19,7 +20,7 @@ import { workflowSteps } from '@kestrel/agent-contract/shared/pr-workflow';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl, worktreeState } from './git.ts';
 import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome } from './review-requests/convert.ts';
+import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome, awayProjectOf, type RequestRef } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
 import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { agentRunners, localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
@@ -27,7 +28,7 @@ import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contra
 import { NO_AGENTS, type AgentsView } from './agent-book/service.ts';
 import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from '@kestrel/agent-contract/shared/roles';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
-import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/agent-host/shared/session-archive';
+import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, statusScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/agent-host/shared/session-archive';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
 import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +40,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { limitMessage } from './limits.ts';
 import { effortLabel } from '@kestrel/agent-contract/shared/model-choice';
-import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Session, type SessionState } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/model';
 import type { SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
 import type { MessageFrom } from '@kestrel/agent-contract/shared/notes';
@@ -52,11 +53,12 @@ import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/shared/q
 import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
 import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import { matchProject, type Match } from './shared/projects.ts';
+import { defaultComputer } from '@kestrel/agent-contract/shared/start-computer';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
 import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/shared/waits';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/shared/notes';
 import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/shared/factory-requests';
-import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, unknownSession, notYourStatus, movedOnlyByHandoff, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
 import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
@@ -67,7 +69,7 @@ import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
-import { ElsewhereDelegation, type RemoteResult } from './delegate-elsewhere/delegate.ts';
+import { ElsewhereDelegation, type RemoteResult, type StatusRow } from './delegate-elsewhere/delegate.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
 import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from './shared/waiting-steps.ts';
 
@@ -243,6 +245,15 @@ export class Delegation {
       setOwnWorktree: (id, own) => this.ws.setOwnWorktree(id, own),
       elsewhere: () => this.ws.elsewhere(),
       setPartElsewhere: async (childId, part) => { await this.ws.updateElsewhere((r) => withPartElsewhere(r, childId, part)); },
+      accountSession: async (id) => {
+        const [view, { links }] = await Promise.all([this.ws.view(), this.away.relations()]);
+        const head = view.sessions.find((s) => s.id === id) ?? view.archived.sessions.find((s) => s.id === id);
+        const where = await this.away.whereRuns(id);
+        if (!head || !where) return null;
+        const starterId = startLinkOf(id, links)?.parentId ?? null;
+        const starter = starterId ? ([...view.sessions, ...view.archived.sessions].find((s) => s.id === starterId) ?? null) : null;
+        return { title: head.title, machine: where.machine.name, starter: starterId ? { id: starterId, title: starter?.title ?? 'Session' } : null };
+      },
       headState: async (id) => { const view = await this.ws.view(); return (view.sessions.find((s) => s.id === id) ?? view.archived.sessions.find((s) => s.id === id))?.state ?? null; },
       scratch: () => join(this.dataDir, 'scratch', 'merge-trials'),
       now: () => Date.now(),
@@ -610,6 +621,10 @@ export class Delegation {
     const caller = await this.session(callerId);
     const refusal = this.rt.moveRefusal(caller);
     if (refusal) throw new Refused(refusal);
+    // A project only another computer has: this session's agent and conversation run here and cannot change computer
+    // (a technical limit, design doc "A session gets to where its work belongs"); the task itself can, by handoff.
+    const away = await this.handoffComputer({ project: a.project, folder: a.folder, summary: '' }).catch(() => null);
+    if (away) throw new Refused(movedOnlyByHandoff(a.project, away.name));
     const target = await this.targetFor(a.project, a.folder);
     const folder = target.folder ?? defaultFolder(target.project);
     if (!folder) throw new Refused(`${target.project.name} has no folder to work in yet. Tell the user; they can add one on the project's Settings tab.`);
@@ -725,7 +740,7 @@ export class Delegation {
     if (!ref) throw new Refused(NOT_A_REQUEST);
     const home = await requestHome(ref, (await this.ws.state()).projects, caller.startedIn, originUrl);
     const named = ref.repository ? `${ref.repository} #${ref.number}` : `#${ref.number}`;
-    if (!home) throw new Refused(noProjectFor(named));
+    if (!home) return this.convertToReviewAway(callerId, caller, ref, named);
     const request = await this.rt.requestToReview(home, ref.number, ref.url);
     const terms = hostTerms(request.host);
     const ask = convertAsk(`${terms.long} ${terms.sigil}${request.number} in ${request.repository} ("${request.title}")`, home.project.name);
@@ -739,9 +754,35 @@ export class Delegation {
     return { text: converted(review.title, review.id) };
   }
 
-  private async handoff(callerId: string, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string }): Promise<ToolResult> {
+  /**
+   * start_review for a request in a project only another computer of the account holds: the same question, and on a
+   * yes that computer starts the review (`reviews.start` with the link, through the funnel) and it takes this
+   * session's place. Refused as before when no computer of the account has the repository.
+   */
+  private async convertToReviewAway(callerId: string, caller: Session, ref: RequestRef, named: string): Promise<ToolResult> {
+    const project = ref.repository && ref.url ? awayProjectOf(ref, (await this.ws.view()).projects) : null;
+    if (!project) throw new Refused(noProjectFor(named));
+    const machine = await this.awayComputer(project);
+    if (!machine) throw new Refused(`${named} is in ${project.name}, on another computer of the account that is not connected now, so it cannot be a review session yet. Tell the user, and offer to review it here as plain text.`);
+    const ask = convertAsk(named, `${project.name} on ${machine.name}`);
+    const choice = await this.rt.requestChoice(callerId, {
+      id: `start_review-${randomUUID()}`, kind: 'approval', tool: 'start_review', title: ask.title, detail: ask.detail,
+      options: START_REVIEW_OPTIONS,
+    });
+    if (choice !== 'allow' && choice !== 'manual' && choice !== 'auto') return { text: CONVERT_DECLINED };
+    const answer = await this.rt.held.attempt('reviews.start', { pullRequest: ref.url!, ...(choice === 'allow' ? {} : { autoPermissions: choice === 'auto' }) }, { at: machine.id });
+    if (!answer.ok) return { isError: true, text: answer.reached ? `${machine.name} did not start the review: ${answer.reason}` : `${machine.name} did not answer, so the review may or may not have started there: ${answer.reason} Look at the code reviews before asking again.` };
+    const { sessionId } = answer.result as { sessionId: string };
+    this.setAfterTurn(callerId, { replacedBy: sessionId });
+    return { text: converted(`${named} on ${machine.name}`, sessionId) };
+  }
+
+  private async handoff(callerId: string, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const named = titleGiven(a.title);
+    // A project another computer of the account holds (named by `machine`, or held only there): the task moves there.
+    const away = await this.handoffComputer(a);
+    if (away) return this.handoffAway(callerId, caller, a, away, named);
     const agent = this.agentFor(caller, a.agent);
     const target = await this.targetFor(a.project, a.folder);
     const { project, folder } = target;
@@ -765,6 +806,50 @@ export class Delegation {
       this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)), replacement: child.id } });
     }
     return { text: `Handed off to ${targetName(target)}: session "${child.title}" (${child.id}) is now working on it in its own worktree. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
+  }
+
+  /**
+   * The computer a handoff goes to when it is not this one: the one `machine` names, else, for a project this computer
+   * does not have and another of the account does, the first of those that can take a session (`defaultComputer`, the
+   * New session box's own choice). Null for this computer (then `targetFor` matches, clones on a worker node, or says why).
+   */
+  private async handoffComputer(a: { project: string; folder?: string; summary: string; machine?: string }): Promise<Machine | null> {
+    if (a.machine?.trim()) return this.away.place([{ project: a.project, brief: a.summary, machine: a.machine }])[0] ?? null;
+    if (!('error' in this.match(a.project, (await this.ws.state()).projects, a.folder)) || this.rt.nodeProjects) return null;
+    const found = matchProject(a.project, (await this.ws.view()).projects);
+    if ('error' in found || !found.project.away) return null;
+    const port = this.rt.elsewhere;
+    if (!port) throw new Refused(`${found.project.name} is on another computer of the account, and Kestrel Connect is not connected on this computer, so the task cannot move there now. Try again when it is connected, or tell the user.`);
+    return this.awayComputer(found.project);
+  }
+
+  /** The computer of the account a project only other computers hold is started on: New session's default for it. */
+  private async awayComputer(project: Project): Promise<Machine | null> {
+    const offers = await this.ws.accountOffers.view();
+    const id = defaultComputer(project, (m) => (offers[m]?.offers ? { state: 'ready', choices: offers[m]!.offers! } : { state: 'asking' }));
+    return this.rt.elsewhere?.computers().find((m) => m.id === id) ?? null;
+  }
+
+  /**
+   * `handoff` to a project on another computer of the account: the session starts there through the same start a
+   * `spawn` with `machine` makes, from its project's base there, with the summary as its first message. As a handoff
+   * here, the caller is finished with the task and hears nothing back (a session on another computer is not linked by
+   * a stored link: a handoff carries no report, so none is needed), and `archive_self` asks the user the same question.
+   */
+  private async handoffAway(callerId: string, caller: Session, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean }, machine: Machine, named: string | null): Promise<ToolResult> {
+    const summary = (a.summary ?? '').trim();
+    if (!summary) throw new Refused('handoff needs a summary: everything the new session must know, since it sees nothing else of this conversation.');
+    const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent }, machine }]);
+    const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
+    const where = `${plain.project.name} on ${machine.name}`;
+    if (a.archive_self) {
+      const ask = handoffArchiveAsk(where, caller.title);
+      if (!(await this.approve(caller, 'handoff', ask.title, [ask.detail], 'Hand off and archive', true))) return { text: HANDOFF_ARCHIVE_DECLINED };
+    }
+    const r = await this.away.spawn(callerId, caller, plain, named, await this.userSaidFor(callerId));
+    if (!r.started) return { isError: true, text: `${machine.name} did not start the handoff session: ${r.error}` };
+    if (a.archive_self) this.setAfterTurn(callerId, { archive: { reason: handedOffReason(where), replacement: r.id } });
+    return { text: `Handed off to ${where}: session "${r.title}" (${r.id}) is now working on it in its own worktree there. That session owns this work now. Stop working on it here: make no further changes for it, tell the user in one sentence where it went, and end your turn.` };
   }
 
   private async delegateOrFollowup(callerId: string, tasks: DelegateTask[], named: { name?: string; objective?: string }): Promise<ToolResult> {
@@ -966,7 +1051,7 @@ export class Delegation {
     if (targetId === callerId || targetId === hostId) return this.delegate(callerId, [await this.ownReviewTask(hostId, task)]);
     const away = await this.away.whereRuns(targetId);
     const target = away ?? (await this.ws.state()).sessions.find((s) => s.id === targetId);
-    if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
+    if (!target) throw new Refused(unknownSession(targetId));
     const { links, workstreams } = await this.away.relations();
     if (archiveScope(callerId, targetId, links, workstreams) === 'ask') throw new Refused(notYourSessionToReview(target.title));
     if (away) {
@@ -1120,11 +1205,11 @@ export class Delegation {
       if (below.some((id) => level + depthOf(id, plan.links) - subtreeDepth > limits.maxDepth)) throw new Refused(limitMessage.tooDeep(limits));
       const expect = { as: 'fold' as const, targetId: childId, targetTitle: child.title, whoId: callerId, machine: where.machine, at: Date.now() };
       await this.ws.updateElsewhere((record) => withExpect(record, expect));
-      const answer = await this.rt.elsewhere?.ask(where.machine.id, 'session.fold', { fromId: callerId, fromTitle: caller.title, toId: childId, foldId: randomUUID(), level });
-      if (!answer?.ok) {
-        if (!answer?.late) await this.ws.updateElsewhere((record) => withoutExpect(record, expect));
-        if (answer?.late) throw new Refused(`${where.machine.name} has not confirmed the fold. Retry fold_session to finish linking the two computers.`);
-        throw new Refused(answer?.reason ?? 'Kestrel Connect is disconnected.');
+      const answer = await this.rt.held.attempt('session.fold', { fromId: callerId, fromTitle: caller.title, toId: childId, foldId: randomUUID(), level });
+      if (!answer.ok) {
+        if (!answer.late) await this.ws.updateElsewhere((record) => withoutExpect(record, expect));
+        if (answer.late) throw new Refused(`${where.machine.name} has not confirmed the fold. Retry fold_session to finish linking the two computers.`);
+        throw new Refused(answer.reason);
       }
       const ack = answer.result as { foldId: string; live: number; height: number } | null;
       if (!ack || typeof ack.foldId !== 'string' || !Number.isSafeInteger(ack.live) || ack.live < 0 || !Number.isSafeInteger(ack.height) || ack.height < 0) {
@@ -1155,18 +1240,12 @@ export class Delegation {
     return { text: `Folded “${child.title}” under “${caller.title}”.` };
   }
 
-  private async callFold(machine: string, op: 'session.fold' | 'session.detachFold', args: Record<string, unknown>): Promise<unknown> {
-    const response = await this.rt.elsewhere?.ask(machine, op, args);
-    if (!response?.ok) throw new Refused(response?.reason ?? 'Kestrel Connect is disconnected.');
-    return response.result;
-  }
 
   async refold(parentId: string, childId: string, foldId: string, parentMachine?: string): Promise<void> {
     await this.rt.elsewhereReports.flush();
     if ((await this.ws.elsewhere()).releases?.some((r) => r.childId === childId)) throw new Refused('The other computer must reconnect before the fold can be restored.');
     if (parentMachine && parentMachine !== this.rt.elsewhere?.here()?.id) {
-      const answer = await this.rt.elsewhere?.ask(parentMachine, 'session.refold', { parentId, childId, foldId });
-      if (!answer?.ok) throw new Refused(answer?.reason ?? 'The parent computer is disconnected.');
+      await this.rt.held.perform('session.refold', { parentId, childId, foldId }, { at: parentMachine });
       return;
     }
     await this.ws.checkDetached(parentId, childId, foldId);
@@ -1182,7 +1261,7 @@ export class Delegation {
     if (!parent && !child) {
       const where = await this.away.whereRuns(childId);
       if (where) {
-        return await this.callFold(where.machine.id, 'session.detachFold', { childId, foldId, side: 'owner' }) as { parentId: string; parentMachine?: string };
+        return await this.rt.held.perform('session.detachFold', { childId, foldId, side: 'owner' }, { at: where.machine.id }) as { parentId: string; parentMachine?: string };
       }
       const link = (await this.ws.state()).links.find((l) => l.id === linkId && l.childId === childId);
       if (!link) throw new Refused('This fold is no longer present.');
@@ -1261,7 +1340,7 @@ export class Delegation {
         const counted = this.given.get(callerId)?.get(askId);
         if (counted) this.given.get(callerId)!.set(askId, { ...counted, how: 'asker-untracked' });
       };
-      const { queued } = await this.away.ask(caller, away, message, a.completion, askId, untracked).catch((error: unknown) => {
+      const { queued } = await this.away.askSession(caller, away, message, a.completion, askId, untracked).catch((error: unknown) => {
         this.notGiven(callerId, askId);
         throw error;
       });
@@ -1269,7 +1348,7 @@ export class Delegation {
       return { text: askSent(away.title, away.id, queued, away.machine.name, a.completion) };
     }
     const target = (await this.ws.state()).sessions.find((s) => s.id === a.session);
-    if (!target) throw new Refused(`No such session: ${a.session}. Use the id from the refusal that named it, or from session_status.`);
+    if (!target) throw new Refused(unknownSession(a.session ?? '', 'use the id from the refusal that named it, or from session_status'));
     const { pair, asks } = await this.asksOf(callerId, target);
     if (!(await this.approve(caller, 'ask_session', `Ask “${target.title}” to do this`, [message], 'Send'))) return { text: 'The user declined. Nothing was sent. Ask what they would like instead.' };
     // Asked while answering a round of findings: this session's work is part of that answer from the turn that takes
@@ -1373,7 +1452,7 @@ export class Delegation {
     }
     const state = await this.ws.state();
     const target = state.sessions.find((s) => s.id === a.session);
-    if (!target) throw new Refused(`No such session: ${a.session}. Use an id from session_status or from the workstream.`);
+    if (!target) throw new Refused(unknownSession(a.session ?? '', 'use an id from session_status or from the workstream'));
     if (target.id === callerId) throw new Refused('That is this session. There is no one to tell.');
     const refusal = noteRefusal(body, mayNote(state, callerId, target.id), target.title);
     if (refusal) throw new Refused(refusal);
@@ -1556,21 +1635,53 @@ export class Delegation {
     return { text: scopeText(scopeView(callerId, await scopes.scope(callerId), { sessions: state.sessions, links: state.links })) };
   }
 
+  /**
+   * session_status: the caller's sessions over the account (`statusScope`: everything under it by a link and every
+   * session of a workstream it leads, on any computer; Matt, 2026-12-20). A session here is read here (`statusHere`);
+   * one another computer runs, from its head in the view and this computer's record of a child it started there.
+   */
   private async sessionStatus(callerId: string, id?: string): Promise<ToolResult> {
+    const [view, { links, workstreams }] = await Promise.all([this.ws.view(), this.away.relations()]);
+    const mine = statusScope(callerId, links, workstreams);
+    if (id !== undefined && !mine.includes(id)) {
+      const known = id === callerId || view.sessions.some((s) => s.id === id) || view.archived.sessions.some((s) => s.id === id);
+      throw new Refused(known ? notYourStatus(id) : unknownSession(id));
+    }
+    const wanted = id !== undefined ? [id] : mine;
+    if (wanted.length === 0) return { text: 'You have not started any sessions.' };
+    const here = new Map((await this.statusHere({ sessionIds: wanted })).map((r) => [r.id, r]));
+    // Together: each row of another computer's session waits at most a few seconds for that computer (`statusRow`).
+    const rows = (await Promise.all(wanted.map((sid) => here.get(sid) ?? this.away.statusRow(sid)))).filter((row): row is StatusRow => row !== null);
+    return { text: JSON.stringify(rows) };
+  }
+
+  /** Where a session this computer does not hold runs, as this computer knows it (delegate-elsewhere/ `whereRuns`). */
+  whereRuns(id: string): ReturnType<ElsewhereDelegation['whereRuns']> {
+    return this.away.whereRuns(id);
+  }
+
+  /**
+   * The account's sessions and the links between them, for a tool that decides scope on the account and not on this
+   * computer alone (agent_learn): the view's, with the children this computer started on other computers.
+   */
+  async accountSessions(): Promise<{ sessions: readonly Session[]; links: readonly Link[] }> {
+    const [view, { links }] = await Promise.all([this.ws.view(), this.away.relations()]);
+    return { sessions: view.sessions, links };
+  }
+
+  /**
+   * The `session_status` rows of the sessions among `sessionIds` that this computer runs, with what only it knows (the
+   * files changed, its last message); any other id is left out, never looked for elsewhere. The holder's side of a
+   * status asked from another computer of the account.
+   */
+  async statusHere(args: { sessionIds: readonly string[] }): Promise<StatusRow[]> {
     const state = await this.ws.state();
-    const mine = new Set(subtreeIds(callerId, state.links));
-    // Children on other computers, from their heads here (delegate-elsewhere/).
-    const away = await this.away.statusRows(callerId, id);
-    if (id && !mine.has(id) && away.length === 0) throw new Refused(`${id} is not one of your sessions. You can check sessions you started with handoff or delegate.`);
-    const wanted = id ? (mine.has(id) ? [id] : []) : [...mine].filter((x) => x !== callerId);
-    if (wanted.length === 0 && away.length === 0) return { text: 'You have not started any sessions.' };
-    const rows = wanted.flatMap((sid) => {
+    return args.sessionIds.flatMap((sid) => {
       const s = state.sessions.find((x) => x.id === sid);
       if (!s) return [];
       const files = this.rt.recordOf(sid)?.files.length;
       return [{ id: s.id, title: s.title, project: state.projects.find((p) => p.id === (s.landedIn ?? s.startedIn))?.name ?? null, agent: s.agent, state: s.state, note: s.note, filesChanged: files ?? null, lastMessage: reportOf(this.rt.lastAgentText(sid)) }];
     });
-    return { text: JSON.stringify([...rows, ...away]) };
   }
 
   /** The workstream a session is in, archived or not. */
@@ -1617,7 +1728,8 @@ export class Delegation {
    */
   private async completeWorkstream(callerId: string): Promise<ToolResult> {
     const workstream = await this.workstreamOf(callerId);
-    const refusal = completeRefusal(workstream, callerId, (await this.ws.state()).sessions);
+    // Every member as the account draws it: a part on another computer still working holds it open too (Matt, 2026-12-20).
+    const refusal = completeRefusal(workstream, callerId, (await this.ws.view()).sessions);
     if (refusal !== null || !workstream) throw new Refused(refusal ?? 'This session is not in a workstream.');
     if (isComplete(workstream)) return { text: ALREADY_COMPLETE(workstream.name) };
     const result = await this.rt.suggestions.act(callerId, { kind: 'complete-workstream', id: workstream.id, name: workstream.name });
@@ -1645,7 +1757,7 @@ export class Delegation {
         plans.push({ id, title: local.title, createdAt: local.createdAt, machine: null, scope, along, under: along.map(each => plan.titles.get(each) ?? each) });
       } else {
         const away = await this.away.whereRuns(id);
-        if (!away) throw new Refused(`No such session: ${id}. session_status lists the sessions you started.`);
+        if (!away) throw new Refused(unknownSession(id));
         if (!(await archivesOnAccount(this.ws, id))) throw new Refused(notOnAccount(away.title, away.machine.name));
         const view = await this.ws.view();
         if (view.archived.sessions.some(s => s.id === id)) throw new Refused(ALREADY_ARCHIVED);
@@ -1709,7 +1821,7 @@ export class Delegation {
     const reason = (a.reason ?? '').trim();
     const away = await this.away.whereRuns(targetId);
     const target = away ?? (await this.ws.state()).sessions.find((s) => s.id === targetId);
-    if (!target) throw new Refused(`No such session: ${targetId}. session_status lists the sessions you started.`);
+    if (!target) throw new Refused(unknownSession(targetId));
     const { links, workstreams } = await this.away.relations();
     const scope = archiveScope(callerId, targetId, links, workstreams);
     // Running is the other computer's to say: its own Stop refuses when nothing runs.
@@ -3379,13 +3491,13 @@ export class Delegation {
   }
 
   /** Approval gives the starter a turn even if its agent process has not been opened since restart. */
-  async wakeForDesignApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+  async wakeForDesignApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined> {
     const away = await this.away.whereRuns(starterId);
     return away ? this.away.approveDesign(away, designer) : this.receiveDesignApproval(starterId, designer);
   }
 
   /** A desk can relay approval only to the session that delegated the design. */
-  async receiveDesignApprovalFromElsewhere(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+  async receiveDesignApprovalFromElsewhere(starterId: string, designer: ApprovedDesign): Promise<string | undefined> {
     const { links } = await this.ws.state();
     const link = startLinkOf(designer.id, links);
     const startedHere = link?.kind === 'delegate' && link.parentId === starterId;
@@ -3393,14 +3505,16 @@ export class Delegation {
       throw new Refused('That session did not delegate this design.');
     }
     // A workflow's design stage here: the designer is told and its run moves, as a stage approved on its own computer is.
+    // Comments given with the approval go to the run first, for the stage after it, and never to the designer.
     if (this.rt.workflowRunner.isStage(designer.id)) {
+      if (designer.comments) await this.rt.workflowRunner.approvedWith(designer.id, designer.comments);
       await this.rt.reply(designer.id, designApprovedForStageText, {}, { fromAgent: true });
       return undefined;
     }
     return this.receiveDesignApproval(starterId, designer);
   }
 
-  private async receiveDesignApproval(starterId: string, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
+  private async receiveDesignApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined> {
     const starter = await this.session(starterId);
     // Parts queued behind this design start on their own now (scope-of-work/queue.ts): the orchestrator is told, so it does not ask for them again.
     const queued = (await this.ws.scopes.scope(starterId)).queued.filter((p) => p.design);
@@ -3511,19 +3625,20 @@ export class Delegation {
 
   /** Stopping a workstream stops every session it points at, and what those started. */
   async stopWorkstream(workstreamId: string): Promise<number> {
-    const state = await this.ws.state();
+    const [state, view] = await Promise.all([this.ws.state(), this.ws.view()]);
     const workstream = state.workstreams.find((w) => w.id === workstreamId);
     if (!workstream) throw new Refused('No such workstream.');
+    // Its sessions and what they started on every computer, as the account draws them (Matt, 2026-12-20).
     const ids = new Set<string>();
-    for (const sessionId of workstream.sessionIds) for (const id of subtreeIds(sessionId, state.links)) ids.add(id);
+    for (const sessionId of workstream.sessionIds) for (const id of subtreeIds(sessionId, view.links)) ids.add(id);
     return this.rt.stopSessions([...ids]);
   }
 
-  /** Stopping a folder stops every session in its tree. */
+  /** Stopping a folder stops every session in its tree, on whichever computer of the account each runs. */
   async stopGroup(groupId: string): Promise<number> {
-    const state = await this.ws.state();
+    const view = await this.ws.view();
     const ids = new Set<string>();
-    for (const s of state.sessions) if (s.groupId === groupId) for (const id of subtreeIds(s.id, state.links)) ids.add(id);
+    for (const s of view.sessions) if (s.groupId === groupId) for (const id of subtreeIds(s.id, view.links)) ids.add(id);
     return this.rt.stopSessions([...ids]);
   }
 

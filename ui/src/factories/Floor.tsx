@@ -114,9 +114,11 @@ export interface FloorProps {
   views?: ReactNode;
   /** Workflow pages put machine and version context above their PageHeader. */
   header?: ReactNode;
+  /** A pane below the page (a run's stage details): the page then scrolls above it, each on its own. */
+  lower?: ReactNode;
 }
 
-export function Floor({ factory, page, section, crumb, parent, title, line, actions, views, children, className, header }: FloorProps) {
+export function Floor({ factory, page, section, crumb, parent, title, line, actions, views, children, className, header, lower }: FloorProps) {
   // Change <factory> belongs to no one section, so none is marked (design/factories-studio 05 to 07).
   const selected = section === 'change' ? null : section && section in SECTION_OF ? SECTION_OF[section] : section;
   // The list can be hidden and dragged wider or narrower; both are remembered per account, for both levels.
@@ -126,6 +128,10 @@ export function Floor({ factory, page, section, crumb, parent, title, line, acti
   const width = railWidth(savedWidth);
   const resize = (px: number) => setWidth(String(railWidth(String(px))));
   const toggleLabel = shown ? 'Hide the list' : 'Show the list';
+  const paper = <div className="paper column">
+    {header ?? <PageHeader title={title} line={line} actions={actions} views={views} />}
+    {children}
+  </div>;
   return <div className={className ? `floor ${className}` : 'floor'}>
     <header className="top">
       <button type="button" className="icon-button rail-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={shown} onClick={() => setShown(shown ? '0' : '1')}>
@@ -145,12 +151,8 @@ export function Floor({ factory, page, section, crumb, parent, title, line, acti
         <DragDivider orientation="vertical" label="Resize the list" value={width} min={RAIL_MIN} max={RAIL_MAX} nudge={RAIL_NUDGE_PX}
           onDragStart={() => (moved) => resize(width + moved)} onNudge={(by) => resize(width + by)} onReset={() => setWidth('')} />
       </>}
-      <main className="page">
-        <div className="paper column">
-          {header ?? <PageHeader title={title} line={line} actions={actions} views={views} />}
-          {children}
-        </div>
-      </main>
+      {lower === undefined ? <main className="page">{paper}</main>
+        : <main className="page split"><div className="page-upper">{paper}</div>{lower}</main>}
     </div>
   </div>;
 }

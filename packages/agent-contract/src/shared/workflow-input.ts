@@ -82,10 +82,14 @@ export interface HookInput {
   signature: string | null;
   /** A JSON pointer into the body whose value makes arrivals one run ("/issue/id"); none: every arrival is its own. */
   dedupe: string | null;
+  /** The computer of the account that holds its secrets (the one that made or last rotated it), by device id; absent from one made before. */
+  heldOn?: string;
 }
 
 export type ReadInput = { kind: 'session' } | ScheduleInput | TicketInput | PullRequestInput | HookInput | { kind: 'slack' };
 
+/** A device id, as Kestrel Connect makes them. */
+const HOOK_HOLDER = /^[A-Za-z0-9_-]{1,200}$/;
 const obj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const label = (value: unknown, where: string): string | null => {
   if (value === undefined || value === null || value === '') return null;
@@ -134,7 +138,9 @@ export function readInput(raw: WorkflowInput, where: string): ReadInput {
       if (signature !== null && (typeof signature !== 'string' || !HEADER.test(signature))) throw new Error(`${where}.signature: the name of the header the sender signs with, letters, digits and dashes.`);
       const dedupe = raw.dedupe === undefined || raw.dedupe === null || raw.dedupe === '' ? null : raw.dedupe;
       if (dedupe !== null && (typeof dedupe !== 'string' || dedupe.length > HOOK_POINTER_MAX || !POINTER.test(dedupe))) throw new Error(`${where}.dedupe: a JSON pointer into the body, such as "/issue/id".`);
-      return { kind: 'hook', id, signature, dedupe };
+      const heldOn = raw.heldOn === undefined || raw.heldOn === null ? undefined : raw.heldOn;
+      if (heldOn !== undefined && (typeof heldOn !== 'string' || !HOOK_HOLDER.test(heldOn))) throw new Error(`${where}.heldOn: the computer that holds the hook's secrets, set by Kestrel; leave it out.`);
+      return { kind: 'hook', id, signature, dedupe, ...(heldOn ? { heldOn } : {}) };
     }
   }
 }
@@ -307,6 +313,8 @@ export interface HookState {
   dedupe: string | null;
   /** Frames waiting on the service, when it was asked. */
   waiting: number | null;
+  /** The computer that holds its secrets, when the hook says (`HookInput.heldOn`). */
+  heldOn?: string;
 }
 
 /** Why a hook frame was dropped, as the page says it with a count. */

@@ -9,10 +9,13 @@
 // and archives its session.
 //
 // The record (shared/factory-draft.ts) is kept in its own book through the facade, keyed by the session, written only by
-// this computer for its own sessions, and travels to the account's other computers, which show it and refuse to act on
-// it, naming where it runs.
+// this computer for its own sessions, and travels to the account's other computers, which show it and act on it as here:
+// Approve, Request changes, Ask again and Discard go through the funnel (`factory.draft`, factories/held-ops.ts) to the
+// computer the draft's session runs on, which does them with `actHere` (Matt, 2026-12-20: no operation is only for the
+// computer that holds the item).
 import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/refused';
+import type { FactoryDraftArgs } from '@kestrel/agent-contract/shared/connect-ops';
 import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { factoryProjectChoice } from '@kestrel/agent-contract/shared/account-factories';
 import { NEST_ID, NEST_REFUSAL } from '@kestrel/agent-contract/shared/factory-ids';
@@ -70,13 +73,38 @@ export class FactoryDrafts {
     return this.book.change((book, now) => ({ book: stampSet(book, { [draftKey(r.session)]: JSON.stringify({ ...r, at: now }) as FieldValue }, now), answer: undefined }));
   }
 
-  /** The record, refused when there is none or it is another computer's or over. */
-  private async mine(session: string): Promise<DraftRecord> {
+  /** The record, refused when there is none or it is over. */
+  private async open(session: string): Promise<DraftRecord> {
     const r = await this.record(session);
     if (!r) throw new Refused('There is no such draft.');
-    if (r.machine !== this.machine()) throw new Refused('This draft\'s session runs on another computer of the account: open it there to approve, revise or discard it.');
     if (!draftIsOpen(r)) throw new Refused(r.state === 'applied' ? 'This draft was approved already.' : 'This draft was discarded.');
     return r;
+  }
+
+  /** The record of a draft whose session runs here, refused otherwise: a draft's action is never passed on again. */
+  private async mine(session: string): Promise<DraftRecord> {
+    const r = await this.open(session);
+    if (r.machine !== this.machine()) throw new Refused('That draft\'s session is not on this computer.');
+    return r;
+  }
+
+  /** Where a draft is held: here, on the computer its session runs on, or null for no draft (the funnel's `draft`). */
+  async holder(session: string): Promise<{ here: true } | { here: false; machine: string } | null> {
+    const r = await this.record(session);
+    if (!r) return null;
+    return r.machine === this.machine() ? { here: true } : { here: false, machine: r.machine };
+  }
+
+  /** A person's action on a draft whose session runs here (`factory.draft` on its holder). */
+  async actHere(args: FactoryDraftArgs): Promise<unknown> {
+    await this.mine(args.session);
+    switch (args.action) {
+      case 'approve': return this.approve(args.session);
+      case 'revise': return this.revise(args.session, args.note);
+      case 'again': return this.again(args.session);
+      case 'discard': return this.discard(args.session);
+      default: throw new Refused('That is not an action on a draft.');
+    }
   }
 
   // ---- starting --------------------------------------------------------------------------------------------------------

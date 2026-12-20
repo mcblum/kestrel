@@ -72,6 +72,16 @@ export async function requestHome(ref: RequestRef, projects: readonly Project[],
   return null;
 }
 
+/**
+ * The project of the account's view a request linked by `ref` belongs to when no folder here is its repository: one
+ * only other computers hold (`away`), whose repositories include it. Null when none. Pure.
+ */
+export function awayProjectOf(ref: RequestRef, projects: readonly Project[]): Project | null {
+  if (!ref.repository || !ref.hostName) return null;
+  const keys = new Set([repositoryKey(canonicalHost(ref.hostName), ref.repository), repositoryKey(ref.hostName, ref.repository)]);
+  return projects.find((p) => p.away && p.elsewhere?.repos.some((r) => keys.has(r.toLowerCase()))) ?? null;
+}
+
 // ---- the words ---------------------------------------------------------------------------------
 
 export const NOT_A_REQUEST = 'pull_request must be the link of a pull or merge request, or its number when it is in this session\'s own project.';

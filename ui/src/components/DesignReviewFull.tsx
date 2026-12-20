@@ -3,14 +3,15 @@
 // written and the card's own decisions. Writing a comment takes the bottom pane in place of the decisions (Matt,
 // 2026-12-12). The line between screenshot and sidebar and the line above Comments are dragged
 // to size them, kept for the account. Escape or Close puts it away; the decisions are the docked card's, not a copy.
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ExternalLink, MessageSquare, Minus, Pencil, Plus, Send } from 'lucide-react';
+import { Check, ExternalLink, MessageSquare, Pencil, Send } from 'lucide-react';
 import { noteTooLongText, strayCommentsText, commentScope, saveComment, WHOLE_DESIGN, type CommentEditor, type DesignComment } from '../designComments.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { CardCancel } from './InteractionCard.tsx';
 import { clampSize, DragDivider } from './DragDivider.tsx';
 import { RoundsFooter, ScreenHistory, ScreenList, type RoundsModel } from './DesignRounds.tsx';
+import { DesignCanvas } from './DesignCanvas.tsx';
 
 export interface ReviewScreen { name: string; variants: { label: string; url: string }[] }
 type Shot = { label: string; url: string };
@@ -68,9 +69,6 @@ const SHOT_MIN_PX = 320;
 const SCREENS_MIN_PX = 56;
 const COMMENTS_MIN_PX = 96;
 const NUDGE_PX = 24;
-const WIDTH_ZOOM = 100;
-const MAX_ZOOM = 300;
-const ZOOM_STEP = 25;
 
 const kept = (raw: string): number | null => {
   const px = Number(raw);
@@ -105,42 +103,12 @@ export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight'
   return createPortal(
     <dialog ref={dialog} className="kestrel dr-lightbox" style={{ gridTemplateColumns: `minmax(0,1fr) auto ${width}px` }}
       aria-label={`${p.title}, full screen`} onCancel={(event) => { event.preventDefault(); p.close(); }}>
-      <FullScreenShot shot={shot} name={screen?.name} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
+      <DesignCanvas shot={shot} name={screen?.name} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
       <DragDivider orientation="vertical" label="Resize the screenshot and the review sidebar" value={width} nudge={NUDGE_PX}
         onDragStart={() => (moved) => resize(width - moved)} onNudge={(by) => resize(width - by)}
         onReset={() => saveCardSetting(WIDTH_KEY, '')} />
       <DesignReviewSidebar {...p} screensHeight={screensHeight} onScreensHeight={(px) => saveCardSetting(SCREENS_KEY, px === null ? '' : String(px))} />
     </dialog>, document.body,
-  );
-}
-
-function FullScreenShot({ shot, name, zoomKey, caption }: { shot: Shot | undefined; name: string | undefined; zoomKey: string | undefined; caption?: string }) {
-  const picture = useRef<HTMLImageElement>(null);
-  const [localZoom, setLocalZoom] = useState(0);
-  const savedZoom = Number(useCardSetting(zoomKey ?? 'design-review.unnamed.zoom', '0'));
-  const zoom = zoomKey && savedZoom >= WIDTH_ZOOM && savedZoom <= MAX_ZOOM ? savedZoom : localZoom;
-  const setZoom = (value: number) => zoomKey ? saveCardSetting(zoomKey, String(value)) : setLocalZoom(value);
-  const zoomIn = () => {
-    const img = picture.current;
-    // Tall screenshots jump straight to a readable fit-to-width view.
-    const alreadyFitsWidth = img && img.clientHeight * img.naturalWidth >= img.clientWidth * img.naturalHeight;
-    setZoom(zoom ? Math.min(zoom + ZOOM_STEP, MAX_ZOOM) : WIDTH_ZOOM + (alreadyFitsWidth ? ZOOM_STEP : 0));
-  };
-  return (
-    <div className="dr-full-preview">
-      <div className="dr-zoom" role="group" aria-label="Screenshot zoom">
-        <button type="button" className="copy-button" title="Zoom out" aria-label="Zoom out"
-          disabled={zoom === 0} onClick={() => setZoom(zoom > WIDTH_ZOOM ? zoom - ZOOM_STEP : 0)}><Minus aria-hidden /></button>
-        <button type="button" className="dr-zoom-level" title="Fit screenshot" aria-label={zoom ? `Fit screenshot (currently ${zoom}% of pane width)` : 'Fit screenshot'}
-          onClick={() => setZoom(0)}>{zoom ? `${zoom}%` : 'Fit'}</button>
-        <button type="button" className="copy-button" title="Zoom in" aria-label="Zoom in"
-          disabled={zoom >= MAX_ZOOM} onClick={zoomIn}><Plus aria-hidden /></button>
-      </div>
-      <figure key={name} className={`dr-full-shot${zoom ? ' zoomed' : ''}`} tabIndex={0} aria-label="Screenshot preview">
-        {shot?.url && <img ref={picture} src={shot.url} alt={`${name} in ${shot.label}`} style={zoom ? { width: `${zoom}%` } : undefined} />}
-      </figure>
-      {caption && <div className="dr-full-caption">{caption}</div>}
-    </div>
   );
 }
 
@@ -184,7 +152,7 @@ function RoundsSidebar(p: DesignReviewSidebarProps & { rounds: RoundsModel }) {
         onNudge={(by) => { const at = measure(); if (at) sizeScreens(at.now + by, at.room); }}
         onReset={() => p.onScreensHeight?.(null)} />
       <div ref={historyBox} className="dr-rail-history"><ScreenHistory m={m} /></div>
-      <footer className="dr-rail-foot"><div className="dr-footer"><RoundsFooter m={m} actionsClass="dr-rail-actions" scopeId="dr-comment-scope" /></div></footer>
+      <footer className="dr-rail-foot"><div className="dr-footer"><RoundsFooter m={m} actionsClass="dr-rail-actions" withBox /></div></footer>
     </aside>
   );
 }

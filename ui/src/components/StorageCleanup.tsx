@@ -1,6 +1,8 @@
 // Settings → Storage's clean-up (design/storage): this computer's reminder threshold, a draft under the one Save bar,
 // and the account's automatic removal stated as it stands, read from the resource Settings → Git edits it through
 // (AutoRemovalSetting.tsx), with the way there.
+import type { StorageReminderPrefs } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { StorageReminderThere } from './StorageReminder.tsx';
 import type { AutoRemoval } from '@kestrel/server/account-cleanup';
 import { useResource } from '../data/resources.ts';
 import { opener, openView } from '../route.ts';
@@ -35,13 +37,26 @@ function Policy() {
   );
 }
 
-export function StorageCleanup({ here }: { here: boolean }) {
+/** Another computer's clean-up reminder, as it published it, changed there through Settings' computer funnel. */
+export interface ReminderThere {
+  name: string;
+  reminder: StorageReminderPrefs | null;
+  set: (next: StorageReminderPrefs) => Promise<unknown>;
+  readOnly: string | null;
+}
+
+export function StorageCleanup({ here, there }: { here: boolean; there?: ReminderThere }) {
   return (
     <>
-      {here && (
+      {here ? (
         <section className="settings-section storage-section">
           <div className="scope-heading"><h2>Worktree clean-up</h2></div>
           <StorageThreshold />
+        </section>
+      ) : there?.reminder && (
+        <section className="settings-section storage-section">
+          <div className="scope-heading"><h2>Worktree clean-up</h2></div>
+          <StorageReminderThere {...there} reminder={there.reminder} />
         </section>
       )}
       <section className="settings-section storage-section">

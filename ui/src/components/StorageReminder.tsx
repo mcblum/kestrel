@@ -48,7 +48,24 @@ export function StorageThreshold() {
   );
 }
 
-function ThresholdField({ id, stored }: { id: string; stored: number }) {
+/** Another computer's reminder: its switch and threshold, set there (`computer.settings.set`, key storageReminder). */
+export function StorageReminderThere({ name, reminder, set, readOnly }: { name: string; reminder: StorageReminderPrefs; set: (next: StorageReminderPrefs) => Promise<unknown>; readOnly: string | null }) {
+  const id = useId();
+  return (
+    <>
+      <label className="tag-rule-switch">
+        <input type="checkbox" checked={reminder.enabled} disabled={readOnly !== null} onChange={(e) => void set({ ...reminder, enabled: e.target.checked })} />
+        Show a cleanup reminder when worktrees on {name} exceed the threshold
+      </label>
+      <SettingRow label="Reminder threshold (GB)" htmlFor={id}>
+        <ThresholdField id={id} stored={reminder.thresholdGB} disabled={readOnly !== null} save={async (thresholdGB) => Boolean(await set({ ...reminder, thresholdGB }))} />
+      </SettingRow>
+      <p className="settings-help">Remind about worktrees on {name} past this size.</p>
+    </>
+  );
+}
+
+function ThresholdField({ id, stored, disabled = false, save: saveThere }: { id: string; stored: number; disabled?: boolean; save?: (thresholdGB: number) => Promise<boolean> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? String(stored);
   const thresholdGB = Number(text);
@@ -58,7 +75,7 @@ function ThresholdField({ id, stored }: { id: string; stored: number }) {
     changed: draft !== null && thresholdGB !== stored,
     problem,
     save: async () => {
-      if (problem || !await save({ thresholdGB })) return false;
+      if (problem || !(saveThere ? await saveThere(thresholdGB) : await save({ thresholdGB }))) return false;
       setDraft(null);
       return true;
     },
@@ -66,7 +83,7 @@ function ThresholdField({ id, stored }: { id: string; stored: number }) {
   });
   return (
     <>
-      <input id={id} type="number" className="form-control storage-threshold" min="0" step="any" required value={text} aria-invalid={problem !== null} onChange={(e) => setDraft(e.target.value)} />
+      <input id={id} type="number" className="form-control storage-threshold" min="0" step="any" required disabled={disabled} value={text} aria-invalid={problem !== null} onChange={(e) => setDraft(e.target.value)} />
       <span ref={anchor} className="draft-anchor" />
     </>
   );

@@ -5,9 +5,23 @@ import type { Session, SessionView } from '@kestrel/agent-contract/model';
 import { ASIDE_REFUSAL, COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/shared/connect-ops';
 import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 
-/** Whether another device is shown a session: not a private job's run, not in a project kept off Kestrel Connect. */
-export function shownOverConnect(session: Session, projectKeptOff?: (project: string | null) => boolean): boolean {
-  return !session.jobRun?.private && !(projectKeptOff?.(projectOfSession(session)) ?? false);
+/** A session's parent, by id, wherever the workspace keeps it (archived too): how a sidebar is judged (`shownOverConnect`). */
+export type ParentOf = (sessionId: string) => Session | undefined;
+
+/** Finds a session's parent among a workspace's sessions, archived ones included. */
+export function parentsIn(state: { sessions: readonly Session[]; archived: { sessions: readonly Session[] } }): ParentOf {
+  const byId = new Map([...state.sessions, ...state.archived.sessions].map((s) => [s.id, s]));
+  return (id) => byId.get(id);
+}
+
+/**
+ * Whether another device is shown a session: not a private job's run, not in a project kept off Kestrel Connect. A
+ * sidebar is judged by its parent (`parentOf`), where the parent landed, whatever project its own row still names: it
+ * is held with its parent (connect/link/held.ts), so its live output, reads and requests follow the same rule.
+ */
+export function shownOverConnect(session: Session, projectKeptOff?: (project: string | null) => boolean, parentOf?: ParentOf): boolean {
+  const judged = (session.aside && parentOf?.(session.aside.sessionId)) || session;
+  return !session.jobRun?.private && !judged.jobRun?.private && !(projectKeptOff?.(projectOfSession(judged)) ?? false);
 }
 
 /** Why a completion asked over Kestrel Connect may not touch `session`, or null: a sidebar, or one kept off. */

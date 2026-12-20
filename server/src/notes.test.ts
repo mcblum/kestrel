@@ -160,7 +160,7 @@ describe('what a note may be', () => {
     const w = await world();
     expect((await w.note(w.childA.id, w.childB.id, '  ')).text).toMatch(/The note is empty/);
     expect((await w.note(w.childA.id, w.childA.id, 'x')).text).toMatch(/That is this session/);
-    expect((await w.note(w.childA.id, 'nope', 'x')).text).toMatch(/No such session: nope/);
+    expect((await w.note(w.childA.id, 'nope', 'x')).text).toMatch(/No session nope is known/);
   });
 
   it('shares the configured limit with ask_session, per recipient, until the user writes to the sender', async () => {

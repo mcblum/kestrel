@@ -12,6 +12,8 @@ import type { AccountChunk, AccountHead, HeadRecord, Machine } from '@kestrel/ag
 const MACHINE = 'machine|';
 const DETAIL = 'detail|';
 const FEED = 'feed|heads';
+/** How many sessions seen to go are remembered (`AccountReplica.gone`). */
+const GONE_KEPT = 500;
 
 /** What is kept of a machine: who it is. */
 export type MachineCard = Machine;
@@ -61,6 +63,18 @@ export function machineCards(records: readonly { key: string; value: string }[])
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Whether `head` is a sidebar that `other`, a newer sidebar of the same parent and key on the same computer, replaced:
+ * that computer keeps one per parent and key (asides.ts), so the one it made later is the one there. Later by the order
+ * it gave them (`AsideOf.order`, a count that never repeats), never by a clock; one without an order (made before
+ * sidebars carried it) is older than one with. Two with none are both kept: neither is known to be the older.
+ */
+function supersededBy(head: AccountHead, other: AccountHead): boolean {
+  if (!head.aside || !other.aside || head.id === other.id || head.runsOn !== other.runsOn) return false;
+  if (head.aside.sessionId !== other.aside.sessionId || head.aside.key !== other.aside.key) return false;
+  return (head.aside.order ?? 0) < (other.aside.order ?? 0);
+}
+
 export class AccountReplica {
   private readonly headListeners = new Set<(heads: readonly AccountHead[]) => void>();
   /**
@@ -72,6 +86,11 @@ export class AccountReplica {
   private readonly provisional = new Set<string>();
   /** Told when a start's provisional mark ends: made there (answered, or its own head arrived), or taken back. */
   private readonly madeListeners = new Set<(sessionId: string, made: boolean) => void>();
+  /**
+   * Sessions this computer saw go (replaced there, or deleted in the feed), newest last and at most `GONE_KEPT`: a head
+   * made here from a late answer (`started`) never brings one back. In memory: after a restart a late answer is gone too.
+   */
+  private readonly gone = new Set<string>();
   /** Those waiting, per session, for its start to be made there or taken back (`made`). */
   private readonly waiting = new Map<string, ((made: boolean) => void)[]>();
 
@@ -116,6 +135,7 @@ export class AccountReplica {
     let written: AccountHead[] = [];
     // The heads this write deleted, once it committed: a start among them was taken back with its head.
     let dropped: string[] = [];
+    let staled: string[] = [];
     // The provisional marks this write clears, given back if it does not commit: the stored row is then still the one
     // made here, and a withdrawal must still find it its own.
     const cleared: string[] = [];
@@ -154,9 +174,17 @@ export class AccountReplica {
         await tx.deleteAccountRecord(MACHINE + card.id);
         any = true;
       }
+      // A computer holds one sidebar per parent and key: of two here, only the newest is listed, whichever the feed or a
+      // late answer brought first (an upload need not keep the order the sidebars were made in).
       const gone = new Set(batch.gone.filter((id) => before.has(id) && !given.has(id)));
       // A head this computer made for a start not answered yet is not dropped by a whole reading: that computer has not uploaded it yet.
       for (const was of stored) if (!keep.has(was.runsOn) || (batch.whole && !given.has(was.id) && !this.provisional.has(was.id))) gone.add(was.id);
+      // Only what stays counts as newer: a head this write drops replaces nothing.
+      const asides = [...stored.filter((h) => h.aside && !given.has(h.id) && !gone.has(h.id)), ...batch.heads.map((h) => h.head).filter((h) => h.aside && given.has(h.id))];
+      const stale = new Set(asides.filter((h) => asides.some((other) => supersededBy(h, other))).map((h) => h.id));
+      if (stale.size > 0) puts.splice(0, puts.length, ...puts.filter((h) => !stale.has(h.id)));
+      staled = [...stale];
+      for (const id of stale) if (before.has(id)) gone.add(id);
 
       if (puts.length > 0) await tx.putAccountSessions(puts);
       written = puts;
@@ -182,6 +210,9 @@ export class AccountReplica {
     const made = [...cleared];
     // A head made for a start that this write deleted (the id gone, its computer out of the account, signed out): the
     // start is taken back with it, so nothing waits on a session that is no longer listed.
+    // Deleted in the feed: a late answer does not list it again.
+    const given = new Set(batch.heads.map((h) => h.head.id));
+    this.remember([...batch.gone.filter((id) => !given.has(id)), ...staled]);
     const gone = dropped.filter((id) => this.provisional.delete(id));
     if (differs) this.changed();
     if (written.length > 0) for (const listener of this.headListeners) listener(written);
@@ -198,7 +229,10 @@ export class AccountReplica {
    */
   async started(machine: MachineCard, head: AccountHead): Promise<void> {
     const differs = await this.db.transaction(async (tx) => {
+      if (this.gone.has(head.id)) return false;
       const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords()]);
+      // A late answer for a sidebar a newer one of the same parent and key has replaced there: not listed again.
+      if (stored.some((other) => supersededBy(head, other))) return false;
       const held = stored.find((h) => h.id === head.id);
       if (held && !this.provisional.has(head.id)) return false;
       if (held && JSON.stringify(held) === JSON.stringify(head)) return false;
@@ -229,6 +263,38 @@ export class AccountReplica {
     } finally {
       // Taken back: whatever waited on it asks nothing.
       if (released) this.settle([sessionId], false);
+    }
+  }
+
+  /**
+   * Heads the computer that runs them said it replaced (a sidebar made again with another agent, asides.ts): dropped here
+   * at once, with their kept conversation. A head of one it had published goes from the feed as well; this covers one
+   * that never reached the feed, which no reading would take away.
+   */
+  async replaced(machine: string, sessionIds: readonly string[]): Promise<void> {
+    if (sessionIds.length === 0) return;
+    const taken = await this.db.transaction(async (tx) => {
+      const gone = (await tx.listAccountSessions()).filter((h) => h.runsOn === machine && sessionIds.includes(h.id)).map((h) => h.id);
+      if (gone.length === 0) return false;
+      await tx.deleteAccountSessions(gone);
+      for (const id of gone) await tx.deleteAccountRecord(DETAIL + id);
+      for (const id of gone) this.provisional.delete(id);
+      return true;
+    });
+    // Remembered whether or not it was listed here yet: its answer may still be on its way.
+    this.remember(sessionIds);
+    if (taken) this.changed();
+  }
+
+  /** Sessions seen to go, so a late answer does not list one again (`gone`). */
+  private remember(ids: readonly string[]): void {
+    for (const id of ids) {
+      this.gone.delete(id);
+      this.gone.add(id);
+    }
+    for (const id of this.gone) {
+      if (this.gone.size <= GONE_KEPT) break;
+      this.gone.delete(id);
     }
   }
 

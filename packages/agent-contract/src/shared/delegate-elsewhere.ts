@@ -12,6 +12,7 @@ import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from './design-review.ts';
 import type { Link, SessionState } from '../model.ts';
 import type { Machine } from './machines.ts';
+import { asHeldLeadEvent, asHeldTicketAnswer, asRunTicketArgs, RUN_LEAD_OUTBOX_MAX, type HeldLeadEvent, type HeldTicketAnswer, type RunTicketArgs } from './run-lead.ts';
 import { partViewElsewhere, sanitizePartElsewhere, sanitizeReportedBranch, withReportedBranch, type PartElsewhere, type PartView, type ReportedBranch } from './own-worktree.ts';
 
 // ---- naming a computer ---------------------------------------------------------------------
@@ -318,6 +319,14 @@ export interface ElsewhereRecord {
   expects: ExpectElsewhere[];
   outbox: HeldReport[];
   delivered: string[];
+  /** On a run's computer: events of runs for their leads on other computers, held until answered (shared/run-lead.ts). */
+  leadOutbox?: HeldLeadEvent[];
+  /** On a lead's computer: the `run.lead` keys carried out here, so one sent again is carried out once. */
+  leadDelivered?: string[];
+  /** On a lead's computer: ticket step cards' answers held for the run's computer until answered (`run.ticket`). */
+  ticketOutbox?: HeldTicketAnswer[];
+  /** On a run's computer: ticket step cards' answers from the lead's computer, read by the step as its card. */
+  ticketAnswers?: RunTicketArgs[];
 }
 
 export const NO_ELSEWHERE: ElsewhereRecord = { children: [], parents: [], listeners: [], expects: [], outbox: [], delivered: [] };
@@ -395,7 +404,11 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const machine = str(v.machine, 200), childId = str(v.childId, 200), foldId = str(v.foldId, 200);
     return machine && childId && foldId && (v.side === 'parent' || v.side === 'child') ? [{ machine, childId, foldId, side: v.side }] : [];
   });
-  return { ...(releases.length ? { releases } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+  const leadOutbox = (Array.isArray(r.leadOutbox) ? r.leadOutbox : []).map(asHeldLeadEvent).filter((e): e is HeldLeadEvent => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
+  const ticketOutbox = (Array.isArray(r.ticketOutbox) ? r.ticketOutbox : []).map(asHeldTicketAnswer).filter((e): e is HeldTicketAnswer => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
+  const ticketAnswers = (Array.isArray(r.ticketAnswers) ? r.ticketAnswers : []).map(asRunTicketArgs).filter((e): e is RunTicketArgs => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
+  const leadDelivered = (Array.isArray(r.leadDelivered) ? r.leadDelivered : []).filter((d): d is string => typeof d === 'string' && d.length <= 200).slice(-DELIVERED_MAX);
+  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
 }
 
 /** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
@@ -461,6 +474,17 @@ export function withoutAsks(record: ElsewhereRecord, e: Pick<ExpectElsewhere, 't
 /** A report held for another computer, until it answered. At most `OUTBOX_MAX`: the oldest goes first. */
 export const withHeld = (record: ElsewhereRecord, report: HeldReport): ElsewhereRecord => ({ ...record, outbox: [...record.outbox.filter((x) => x.id !== report.id), report].slice(-OUTBOX_MAX) });
 export const withoutHeld = (record: ElsewhereRecord, reportId: string): ElsewhereRecord => ({ ...record, outbox: record.outbox.filter((x) => x.id !== reportId) });
+/** An event for a run's lead on another computer, held until answered, after those held before it. */
+export const withLeadEvent = (record: ElsewhereRecord, event: HeldLeadEvent): ElsewhereRecord => ({ ...record, leadOutbox: [...(record.leadOutbox ?? []).filter((x) => x.args.key !== event.args.key), event].slice(-RUN_LEAD_OUTBOX_MAX) });
+export const withoutLeadEvent = (record: ElsewhereRecord, key: string): ElsewhereRecord => ({ ...record, leadOutbox: (record.leadOutbox ?? []).filter((x) => x.args.key !== key) });
+/** A ticket card's answer held for the run's computer, and taken off once answered. */
+export const withTicketAnswerHeld = (record: ElsewhereRecord, held: HeldTicketAnswer): ElsewhereRecord => ({ ...record, ticketOutbox: [...(record.ticketOutbox ?? []).filter((x) => x.args.key !== held.args.key), held].slice(-RUN_LEAD_OUTBOX_MAX) });
+export const withoutTicketAnswerHeld = (record: ElsewhereRecord, key: string): ElsewhereRecord => ({ ...record, ticketOutbox: (record.ticketOutbox ?? []).filter((x) => x.args.key !== key) });
+/** A ticket card's answer taken on the run's computer, the first for its try kept. */
+export const withTicketAnswer = (record: ElsewhereRecord, answer: RunTicketArgs): ElsewhereRecord =>
+  (record.ticketAnswers ?? []).some((x) => x.key === answer.key || (x.run === answer.run && x.attempt === answer.attempt)) ? record : { ...record, ticketAnswers: [...(record.ticketAnswers ?? []), answer].slice(-RUN_LEAD_OUTBOX_MAX) };
+/** A key carried out here, remembered so the same key sent again is carried out once. */
+export const withLeadDelivered = (record: ElsewhereRecord, key: string): ElsewhereRecord => ({ ...record, leadDelivered: [...(record.leadDelivered ?? []).filter((d) => d !== key), key].slice(-DELIVERED_MAX) });
 
 /** What a `session.report` from `device` is, by what this computer made: who it goes to, or why it is refused. */
 export type ReportVerdict = { deliver: true; record: ElsewhereRecord } | { deliver: false; already: true } | { deliver: false; refusal: string };
@@ -578,6 +602,26 @@ export const stoppedTold = (title: string, id: string, machine: string | null): 
 
 /** A tool that reaches a session on another computer, as its words name it. */
 export type AcrossTool = 'ask_session' | 'send_note' | 'wait_for' | 'stop_session' | 'restore_session' | 'compact_session' | 'session_commands' | 'take_back_messages' | 'delegate';
+
+/**
+ * A session id that neither this computer nor the account's view knows. It can be a mistyped id, but it can also be a
+ * real session on a computer that has not published its head here yet, or in a project kept off Kestrel Connect, so
+ * the words say both and what to do in each case. `hint` says where the ids come from for the tool.
+ */
+export const unknownSession = (id: string, hint = 'session_status lists your sessions'): string =>
+  `No session ${id} is known on this computer or in the account's view. Check the id (${hint}). If it is right, the session may run on a computer that has not published it here yet, or in a project kept off Kestrel Connect: try again once that computer is connected, or ask the user.`;
+
+/**
+ * move_to_project naming a project only another computer of the account has: a session's agent and conversation run on
+ * the computer that holds it and cannot move to another (a technical limit, not a rule), so the move is refused and the
+ * task goes there by handoff, which starts a session on that computer.
+ */
+export const movedOnlyByHandoff = (project: string, machine: string): string =>
+  `${project} is on ${machine}, not on this computer. This session's agent and conversation run here and cannot move to another computer, so it cannot be moved into that project. Hand the task over with handoff (project "${project}"): Kestrel starts a session for it on ${machine}, and with archive_self the user is asked whether to archive this one.`;
+
+/** session_status for a session the account knows that is not the caller's (`statusScope`). */
+export const notYourStatus = (id: string): string =>
+  `${id} is not one of your sessions. session_status reports the sessions under you (started with handoff or delegate, on any computer of the account) and those of a workstream you lead.`;
 
 /** A session on another computer this one cannot ask now: the tool is refused, nothing is queued. */
 export const notReached = (tool: AcrossTool, title: string, machine: string, said: string): string =>

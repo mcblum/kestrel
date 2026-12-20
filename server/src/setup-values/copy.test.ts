@@ -6,14 +6,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import type { SetupLine, SetupList } from '../shared/setup-list.ts';
 import { copyValues, type CopyDeps } from './copy.ts';
+import { Refused } from '@kestrel/agent-contract/refused';
+import { NotAnswered } from '@kestrel/held';
 
 const line = (extra: Partial<SetupLine> = {}): SetupLine => ({ id: 'mcp:ha', group: 'mcp', kind: 'bring', title: 'ha', does: '', from: ['MacBook Pro'], secrets: ['A', 'B'], done: false, action: null, run: 'user', command: null, url: null, page: null, needs: [], dismissed: false, askAgent: false, items: null, copy: { missing: ['A', 'B'], offers: [{ id: 'laptop', name: 'MacBook Pro', names: ['A', 'B'], older: false }] }, ...extra });
 const list = (l: SetupLine): SetupList => ({ here: { id: 'mini', name: 'Mac mini', platform: 'mac' }, others: [], lines: [l], problems: [] });
 
-function deps(answer: Awaited<ReturnType<CopyDeps['ask']>>, l = line()) {
+/** What the funnel's perform does with the other computer's answer: its result, its refusal, or NotAnswered. */
+type Answer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string };
+
+function deps(answer: Answer, l = line()) {
   const fill = vi.fn(async (_n: string, values: Readonly<Record<string, string>>) => Object.keys(values));
-  const ask = vi.fn(async (_m: string, op: string) => (op === 'setup.values' ? answer : { ok: true as const, result: {} }));
-  const d: CopyDeps = { list: async () => list(l), ask, runLine: vi.fn(), mcp: { has: async () => true, fill, clear: vi.fn() }, keepUndo: () => 'undo-1', newId: () => 'r1' };
+  const ask = vi.fn(async (op: string, _args: Record<string, unknown>, _at: string, _timeoutMs: number): Promise<unknown> => {
+    if (op !== 'setup.values' || answer.ok) return op === 'setup.values' && answer.ok ? answer.result : {};
+    throw answer.reached ? new Refused(answer.reason) : new NotAnswered(answer.reason, false);
+  });
+  const d: CopyDeps = { list: async () => list(l), perform: ask, runLine: vi.fn(), mcp: { has: async () => true, fill, clear: vi.fn() }, keepUndo: () => 'undo-1', newId: () => 'r1' };
   return { d, fill, ask };
 }
 
@@ -27,7 +35,7 @@ describe('copying, refused', () => {
   it('says a computer that cannot be reached by name, and takes the request back there', async () => {
     const { d, ask } = deps({ ok: false, reached: false, reason: 'That computer did not answer.' });
     await expect(copyValues(d, 'mcp:ha', 'laptop')).rejects.toThrow('MacBook Pro cannot be reached now. Type the values here, or try again when it is on.');
-    expect(ask).toHaveBeenCalledWith('laptop', 'setup.values.withdraw', { requestId: 'r1' }, { timeoutMs: 5_000 });
+    expect(ask).toHaveBeenCalledWith('setup.values.withdraw', { requestId: 'r1' }, 'laptop', 5_000);
   });
 
   it('writes nothing from an answer with a name not asked for', async () => {
@@ -39,7 +47,7 @@ describe('copying, refused', () => {
   it('asks only for the names on the line, of the computer clicked, and refuses one that has none or is older', async () => {
     const { d, ask } = deps({ ok: true, result: { values: { A: 'x' }, notThere: ['B'] } });
     await copyValues(d, 'mcp:ha', 'laptop');
-    expect(ask).toHaveBeenCalledWith('laptop', 'setup.values', { requestId: 'r1', line: 'mcp:ha', names: ['A', 'B'] }, { timeoutMs: 130_000 });
+    expect(ask).toHaveBeenCalledWith('setup.values', { requestId: 'r1', line: 'mcp:ha', names: ['A', 'B'] }, 'laptop', 130_000);
     await expect(copyValues(d, 'mcp:ha', 'studio')).rejects.toThrow("That computer has none of ha's missing values.");
     const old = deps({ ok: true, result: {} }, line({ copy: { missing: ['A'], offers: [{ id: 'laptop', name: 'MacBook Pro', names: ['A'], older: true }] } }));
     await expect(copyValues(old.d, 'mcp:ha', 'laptop')).rejects.toThrow('Update Kestrel on MacBook Pro');
@@ -60,14 +68,16 @@ describe('who reaches the code that reads and copies values', () => {
   const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : f.endsWith('.ts') && !f.endsWith('.test.ts') ? [join(dir, f)] : []));
   const importers = (module: string) =>
     files(root)
-      .filter((f) => new RegExp(`from '[./]*(?:\\.\\./)*setup-values/${module}\\.ts'|from '\\./${module}\\.ts'`).test(readFileSync(f, 'utf8')))
-      .map((f) => relative(root, f))
+      .map((f) => ({ f, rel: relative(root, f) }))
+      // `./<module>.ts` names this folder's module only from inside setup-values/ (another folder's requests.ts is its own).
+      .filter(({ f, rel }) => new RegExp(`from '[./]*(?:\\.\\./)*setup-values/${module}\\.ts'${rel.startsWith('setup-values/') ? `|from '\\./${module}\\.ts'` : ''}`).test(readFileSync(f, 'utf8')))
+      .map(({ rel }) => rel)
       .filter((f) => !f.startsWith(`setup-values/${module}`))
       .sort();
 
-  it('only the Connect module and the request holder import the reader; only the Connect module the copy; no tool or route of its own', () => {
+  it('only the Connect module and the request holder import the reader; only the Connect module the copy; no tool or route of its own; the funnel’s handler answers the card', () => {
     expect(importers('read')).toEqual(['connect/link/connect.ts', 'setup-values/requests.ts']);
     expect(importers('copy')).toEqual(['connect/link/connect.ts']);
-    expect(importers('requests')).toEqual(['connect/dispatcher.ts', 'connect/link/connect.ts']);
+    expect(importers('requests')).toEqual(['connect/dispatcher.ts', 'connect/link/connect.ts', 'setup-values/held-ops.ts']);
   });
 });

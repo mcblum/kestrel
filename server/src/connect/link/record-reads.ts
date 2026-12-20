@@ -33,6 +33,15 @@ export const BODIES_KEPT_CHARS = 8 * 1024 * 1024;
 type Read = (call: ServiceCall, ids: readonly string[]) => Promise<HeldRecord[]>;
 type Kept = HeldRecord & { seq: number };
 
+/** A body a `changed` notice carried (held-feed.ts `PushedBody`), sealed under a generation this computer holds. */
+export interface Pushed {
+  id: string;
+  seq: number;
+  generation: number;
+  version?: number;
+  body: string;
+}
+
 interface Waiting {
   resolve(record: HeldRecord | null): void;
   reject(error: unknown): void;
@@ -53,6 +62,9 @@ export class RecordReads {
   private keptChars = 0;
   /** Bumped by `forget`: an answer to a read sent before is not kept. */
   private epoch = 0;
+  /** Counts bodies taken from notices; `pushedAt` says, per kept id, the count when its body was pushed. */
+  private pushes = 0;
+  private readonly pushedAt = new Map<string, number>();
   /** How many requests went to the service (for tests). */
   requests = 0;
 
@@ -75,10 +87,28 @@ export class RecordReads {
     return answers.filter((r): r is HeldRecord => r !== null);
   }
 
+  /**
+   * A body a notice carried: kept as the record written by `seq`, so a reader told of that write (or an earlier one) is
+   * answered without a request. Never replaces a body kept from a later write. Only a reader that names the write it
+   * was told of is answered from it, as with every kept body; the notice says nothing of the record's session or
+   * project, which no such reader uses.
+   */
+  pushed(record: Pushed): void {
+    const had = this.kept.get(record.id);
+    if (had && had.seq >= record.seq) return;
+    const kept: Kept = {
+      id: record.id, generation: record.generation, session: null, project: null, bytes: record.body.length,
+      seq: record.seq, body: record.body, ...(record.version !== undefined ? { version: record.version } : {}),
+    };
+    this.keep(record.id, kept);
+    if (this.kept.get(record.id) === kept) this.pushedAt.set(record.id, ++this.pushes);
+  }
+
   /** The account changed: nothing read for the old one is answered or kept. */
   forget(): void {
     this.epoch++;
     this.kept.clear();
+    this.pushedAt.clear();
     this.keptChars = 0;
     this.inflight.clear();
     const waiting = this.pending;
@@ -143,6 +173,7 @@ export class RecordReads {
     if (batch.size === 0 || !call) return;
     const ids = [...batch.keys()];
     const epoch = this.epoch;
+    const sentAt = this.pushes;
     this.requests++;
     const answered = this.read(call, ids).then((records) => new Map(records.map((r) => [r.id, r])));
     for (const id of ids) {
@@ -158,7 +189,7 @@ export class RecordReads {
       (byId) => {
         for (const [id, waiting] of batch) {
           const record = byId.get(id) ?? null;
-          if (epoch === this.epoch) this.keep(id, record);
+          if (epoch === this.epoch) this.answered(id, record, sentAt);
           for (const w of waiting) w.resolve(record);
         }
       },
@@ -168,11 +199,25 @@ export class RecordReads {
     );
   }
 
+  /**
+   * A read's answer, kept unless what is kept is newer: a body from a later write (pushed while the read was on its way,
+   * or read since), or, when the service said it does not hold the record, a body pushed after the read was sent (the
+   * record was written again after the read was answered; a deletion after that push names its own, later number).
+   */
+  private answered(id: string, record: HeldRecord | null, sentAt: number): void {
+    const had = this.kept.get(id);
+    if (had && record && typeof record.seq === 'number' && had.seq > record.seq) return;
+    if (had && !record && (this.pushedAt.get(id) ?? 0) > sentAt) return;
+    if (had && record && typeof record.seq !== 'number') return;
+    this.keep(id, record);
+  }
+
   private keep(id: string, record: HeldRecord | null): void {
     const had = this.kept.get(id);
     if (had) {
       this.keptChars -= had.body?.length ?? 0;
       this.kept.delete(id);
+      this.pushedAt.delete(id);
     }
     if (!record || typeof record.seq !== 'number' || !record.body) return;
     if (record.body.length > BODIES_KEPT_CHARS / 4) return;
@@ -181,6 +226,7 @@ export class RecordReads {
     for (const [oldest, r] of this.kept) {
       if (this.keptChars <= BODIES_KEPT_CHARS) break;
       this.kept.delete(oldest);
+      this.pushedAt.delete(oldest);
       this.keptChars -= r.body?.length ?? 0;
     }
   }

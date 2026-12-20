@@ -247,24 +247,16 @@ for (const view of ['Overview', 'Page sections', 'Sidebar', 'Exceptions']) {
   });
 }
 
-for (const theme of ['light', 'dark']) test(`the running stage shows its name, pulse, lead and Stop together (${theme})`, { skip }, async () => {
+for (const theme of ['light', 'dark']) test(`the run's status card shows its standing, stage, pulse and one action (${theme})`, { skip }, async () => {
   const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await tab.goto(`${origin}/design/card-style-guide/?view=Page+sections&theme=${theme}`);
-    const card = tab.locator('#current-stage .current-stage');
+    const card = tab.locator('#current-stage .run-status');
     await card.waitFor({ timeout: 5000 });
-    assert.equal(await card.getByRole('status').innerText(), 'check');
+    assert.equal(await card.getByRole('status').innerText(), 'Running · check');
     assert.ok(await card.getByRole('img', { name: 'Running' }).locator('.working-pulse').isVisible());
-    await card.getByRole('link', { name: 'Lead session' }).click();
-    const target = await tab.evaluate(async () => {
-      const path = '/ui/src/tabsStore.ts';
-      const { activeTab, tabsView } = await import(path);
-      return activeTab(tabsView()).sessionId;
-    });
-    assert.equal(target, 'style-guide');
     assert.equal(await card.getByRole('button').count(), 1);
-    await card.getByRole('button', { name: 'Stop run' }).click();
-    assert.ok(await card.getByRole('button', { name: 'Confirm stop' }).isVisible());
+    assert.ok(await card.getByRole('button', { name: 'View stage' }).isVisible());
   } finally {
     await tab.close();
   }

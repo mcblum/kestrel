@@ -32,7 +32,14 @@ export interface StartThere {
 
 export async function startThere(start: StartThere): Promise<void> {
   const { tabId, controls, machine, prompt, refs, mode } = start;
-  const startKey = startKeyOf({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, mode, refs });
+  // Its folder, that computer's preset, a session preset's starting branch and the group it goes in travel with it.
+  const where = {
+    ...(controls.folderId ? { folderId: controls.folderId } : {}),
+    ...(controls.presetThere ? { presetId: controls.presetThere } : {}),
+    ...(controls.sessionPreset && controls.startBranch ? { startBranch: controls.startBranch } : {}),
+    ...(controls.groupId ? { groupId: controls.groupId } : {}),
+  };
+  const startKey = startKeyOf({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, mode, refs, folderId: where.folderId, presetThere: where.presetId, startBranch: where.startBranch, groupId: where.groupId });
   const startId = start.retry && start.retry.startKey === startKey ? start.retry.startId : crypto.randomUUID();
   const draftKey = `tab:${tabId}`;
   // The page of the session it will be, at once: its message, and "Connecting to …" where Thinking shows.
@@ -40,7 +47,7 @@ export async function startThere(start: StartThere): Promise<void> {
   setSentThere(draftKey, null);
   tabActions.startSent(startId);
   tabActions.becomeSession(tabId, startId, null);
-  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, permission: mode, startId, ...(refs ?? {}) });
+  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, permission: mode, startId, ...where, ...(refs ?? {}) });
   if ('error' in created) {
     setSentThere(`session:${startId}`, null);
     const back = tabActions.backToNew(startId, controls);
@@ -59,4 +66,6 @@ export async function startThere(start: StartThere): Promise<void> {
   }
   sentUntilShown(`session:${created.id}`, { text: prompt, machine: machine.name, after: 0 });
   if (controls.pinned) void actions.setPinned('session', created.id, true);
+  // A session preset's tags, as on a session started here: the account's arrangement for one that runs there.
+  if (controls.sessionPreset) for (const tag of controls.tags ?? []) void actions.addTag(created.id, tag);
 }

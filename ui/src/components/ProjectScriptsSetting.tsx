@@ -49,14 +49,14 @@ const FIELDS: { kind: ScriptKind; label: string; placeholder: string; help: Reac
   },
 ];
 
-function Editor({ projectId, stored }: { projectId: string; stored: ProjectScripts }) {
+function Editor({ projectId, stored, path }: { projectId: string; stored: ProjectScripts; path: string }) {
   const [draft, setDraft] = useState(stored);
   useEffect(() => setDraft(stored), [stored]);
   const problems = { setup: scriptProblem(draft.setup), archive: scriptProblem(draft.archive) };
   const changed = draft.setup !== stored.setup || draft.archive !== stored.archive;
   const save = async () => {
     const answer = await act(() => call<Answer>(PROJECT_SCRIPTS_PATH, { method: 'PUT', body: JSON.stringify({ projectId, ...draft }) }));
-    if (answer) putResource(PROJECT_SCRIPTS_PATH, ready(answer.scripts));
+    if (answer) putResource(path, ready(answer.scripts));
     return Boolean(answer);
   };
   const anchor = useDraft({ what: 'Scripts', changed, problem: problems.setup ?? problems.archive, save, discard: () => setDraft(stored) });
@@ -76,9 +76,14 @@ function Editor({ projectId, stored }: { projectId: string; stored: ProjectScrip
   );
 }
 
+/** Scripts of a project only other computers have are read from one that holds it, laid over this computer's own. */
+const scriptsPath = (project: Project): string => (project.away ? `${PROJECT_SCRIPTS_PATH}?project=${encodeURIComponent(project.id)}` : PROJECT_SCRIPTS_PATH);
+
 export function ProjectScriptsSetting({ project }: { project: Project }) {
-  const loaded = useResource(PROJECT_SCRIPTS_PATH, asScripts).value;
-  if (!project.folders.some((f) => f.isGit)) return <p className="settings-help">Scripts run in a session's worktree. {project.name} has no git repository, so its sessions work in the folder itself and nothing is run.</p>;
+  const path = scriptsPath(project);
+  const loaded = useResource(path, asScripts).value;
+  const git = project.away ? (project.elsewhere?.repos.length ?? 0) > 0 : project.folders.some((f) => f.isGit);
+  if (!git) return <p className="settings-help">Scripts run in a session's worktree. {project.name} has no git repository, so its sessions work in the folder itself and nothing is run.</p>;
   if (loaded.state !== 'ready') return <p className="settings-help">{loaded.state === 'loading' ? 'Loading…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>;
-  return <Editor projectId={project.id} stored={loaded.value[project.id] ?? NO_SCRIPTS} />;
+  return <Editor projectId={project.id} path={path} stored={loaded.value[project.id] ?? NO_SCRIPTS} />;
 }

@@ -12,7 +12,7 @@ import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model'
 import { sessionField } from './shared/account-arrangement.ts';
 import { ARCHIVE_AGREED_MAX, archivedField, archivedValue, tooManyAgreed } from './shared/account-archive.ts';
 import { addTag, parseTag, removeTag } from '@kestrel/session-tags';
-import { joinRefusal } from '@kestrel/agent-contract/shared/project-groups';
+import { fitsGroup, joinRefusal } from '@kestrel/agent-contract/shared/project-groups';
 import { decodedSegment } from './request-fields.ts';
 import { Refused } from '@kestrel/agent-contract/refused';
 import type { Workspace } from './workspace.ts';
@@ -94,4 +94,33 @@ export async function arrangeElsewhereRoute(parts: readonly string[], method: st
     return { status: 200, body: { moved: moving } };
   }
   return null;
+}
+
+/** Where a session another computer makes at this window's word is put in the view (`placeElsewhere`). */
+export interface ElsewherePlacement {
+  /**
+   * Why `groupId` cannot hold a session of `projectId` (the project as the window lists it; null when the request names
+   * none, so only that the group is still there is checked), or null when it can.
+   */
+  refusal: (projectId: string | null, groupId: string | null) => Promise<string | null>;
+  /** Puts the session there: its group is the account's arrangement, as a move of a session elsewhere is. */
+  put: (sessionId: string, groupId: string | null) => Promise<void>;
+}
+
+/**
+ * A session another computer makes at this window's word (a New session started there, Move to project for a session
+ * there): the group chosen in the window is one of the view's, which that computer may not have, so it is not sent
+ * there. It is checked here before anything is asked, by the rule of a move of this computer's own (`Workspace.handoff`),
+ * and set as the account's arrangement once the new session is answered.
+ */
+export function placeElsewhere(workspace: Pick<Workspace, 'view' | 'arrangement'>): ElsewherePlacement {
+  return {
+    async refusal(projectId, groupId) {
+      if (groupId === null) return null;
+      const group = (await workspace.view()).groups.find((g) => g.id === groupId);
+      if (!group) return 'That group is no longer in the sidebar. Choose another group, or none.';
+      return projectId === null || fitsGroup(group, { startedIn: projectId, landedIn: null }) ? null : `“${group.name}” is a group in another project than the one the session moves to.`;
+    },
+    put: (sessionId, groupId) => workspace.arrangement.setElsewhere({ [sessionField(sessionId, 'group')]: groupId }),
+  };
 }

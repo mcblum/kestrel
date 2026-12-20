@@ -8,7 +8,7 @@ import { withDesktopDOM } from './desktop-dom.ts';
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-test('a session archived on another computer is reached as archived, and one not listed here names where it ran', async () => {
+test('a session archived on another computer is reached as archived, and one not listed here opens as a session', async () => {
   await withDesktopDOM(async (vite) => {
     Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
     Object.assign(globalThis, { WebSocket: class { close() {} send() {} } });
@@ -17,7 +17,8 @@ test('a session archived on another computer is reached as archived, and one not
     assert.deepEqual(sessionReachOf({ archived: { runsOn: 'mini-1' }, live: false }, 's1', owner), { kind: 'archived', id: 's1' });
     assert.deepEqual(sessionReachOf({ archived: { runsOn: null }, live: false }, 's1', owner), { kind: 'archived', id: 's1' });
     assert.deepEqual(sessionReachOf({ live: true }, 's1', owner), { kind: 'live', id: 's1' });
-    assert.deepEqual(sessionReachOf({ live: false }, 's1', owner), { kind: 'elsewhere', machine: 'Mac mini' });
+    // Not listed here yet: opened in the normal session view, which reads it from the computer that holds it.
+    assert.deepEqual(sessionReachOf({ live: false }, 's1', owner), { kind: 'live', id: 's1' });
   });
 });
 

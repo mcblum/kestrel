@@ -2,8 +2,8 @@
 // project can read, kept by Kestrel, never written into the project's own folders. A list (name, size,
 // added) with Add (a picker, or a drop anywhere on the tab), Open and Remove; Remove says so in a toast
 // with Undo. The list is held once in the store by route (data/projectMaterial.ts). The account's other computers'
-// files of the same project are listed after this computer's own, read only, opened from Kestrel Connect when their
-// computer holds them there, else said to be there (issue 92). A project held on another computer is changed only there.
+// files of the same project are listed after this computer's own, opened from Kestrel Connect when their computer holds
+// them there, else said to be there (issue 92), and removed on that computer like one here.
 import { useRef } from 'react';
 import type { Project } from '@kestrel/agent-contract/model';
 import { formatSize } from '@kestrel/agent-contract/shared/attachments';
@@ -13,7 +13,7 @@ import { agoText } from '@kestrel/agent-contract/shared/when';
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { useDropZone, type DropZoneWords } from '../components/attachments/useDropZone.tsx';
 import { useResource } from '../data/resources.ts';
-import { addProjectFiles, asFiles, filesPath, openElsewhereFile, openProjectFile, removeProjectFile } from '../data/projectMaterial.ts';
+import { addProjectFiles, asFiles, filesPath, openElsewhereFile, openProjectFile, removeElsewhereFile, removeProjectFile } from '../data/projectMaterial.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 
 const DROP: DropZoneWords = { area: '.project-files', title: 'Drop to add', note: "Files are added to the project's files" };
@@ -45,7 +45,7 @@ function Row({ projectId, file, now }: { projectId: string; file: ProjectFile & 
   );
 }
 
-/** Another computer's file: opened from Kestrel Connect when that computer holds it there, else said where it is. */
+/** Another computer's file: opened from Kestrel Connect when that computer holds it there, else said where it is; removed there. */
 function ElsewhereRow({ projectId, file, now }: { projectId: string; file: ElsewhereFile; now: number }) {
   return (
     <li>
@@ -63,6 +63,9 @@ function ElsewhereRow({ projectId, file, now }: { projectId: string; file: Elsew
         </small>
         {file.note && <small>{file.note}</small>}
       </span>
+      <button type="button" className="link-button" onClick={() => void removeElsewhereFile(projectId, file)}>
+        Remove
+      </button>
     </li>
   );
 }

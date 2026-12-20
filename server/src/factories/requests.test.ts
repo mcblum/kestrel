@@ -62,7 +62,7 @@ function computer(me: string, opts: { keysHere?: string[]; targets?: string[][];
     others: () => opts.others ?? [],
     offers: async () => ({}),
     projects: async () => opts.projects ?? [],
-    ask: async (machine, args) => {
+    sendTo: async (machine, args) => {
       asked.push({ machine, args });
       // The process stops while the request is out: the other computer took it, and no answer is ever seen here.
       if (failures.askThrows) throw new Error('stopped');

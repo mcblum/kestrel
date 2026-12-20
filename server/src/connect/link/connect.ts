@@ -186,6 +186,18 @@ export interface ConnectDeps {
    * out, only what is asked in the same turn goes together.
    */
   recordReadWindowMs?: number;
+  /**
+   * How long marks of what was seen settle, and the least time between two writes of one session's mark
+   * (seen-sync.ts): `SEEN_SETTLE_MS` in the app; left out, no wait, as tests drive the passes themselves.
+   */
+  seenSettleMs?: number;
+  /**
+   * How long another computer's session must go without its head changing before its conversation is read unasked
+   * (replica-sync.ts): `SETTLED_MS` in the app; left out, at once.
+   */
+  replicaSettledMs?: number;
+  /** At most how often the records only a phone reads are written (held.ts): `PHONE_RECORDS_MS` in the app; left out, whenever they change. */
+  phoneRecordsMs?: number;
   /** How long after a failed withdrawal of the set-up records the first retry is made; tests make it short. */
   withdrawRetryMs?: number;
   /** How long a desk-only request waits for the account key to open before its asker is told why (`confirmKind`); tests make it short. */
@@ -450,6 +462,7 @@ export class KestrelConnect {
           changed: () => this.changed(),
           here: deps.here ?? 'this computer',
           now: deps.now,
+          ...(deps.phoneRecordsMs !== undefined ? { phoneMs: deps.phoneRecordsMs } : {}),
           ...(deps.projects ? { projects: new ProjectUploader() } : {}),
         })
       : null;
@@ -516,6 +529,7 @@ export class KestrelConnect {
           machines,
           keptOff: () => this.currentKeptOff(),
           headsRead: () => this.replica?.headsRead() ?? true,
+          settleMs: deps.seenSettleMs ?? 0,
           now: deps.now,
         })
       : null;
@@ -713,6 +727,7 @@ export class KestrelConnect {
           desk: () => this.myDevice(),
           now: deps.now,
           machines,
+          settledMs: deps.replicaSettledMs ?? 0,
           ...(this.seen ? { before: () => this.seen!.run() } : {}),
         })
       : null;
@@ -764,6 +779,9 @@ export class KestrelConnect {
         // Something in the account changed: apply what the notice carries, and read only the feeds it says to (held-feed.ts).
         if (kind === 'changed') {
           const plan = this.feed.noticed(notice);
+          // Bodies that rode the notice answer the reads of their writes; one sealed under a generation this computer
+          // does not hold yet (a rotation still arriving) is left for the reader to fetch.
+          for (const body of plan.pushed) if (this.holdsGeneration(body.generation)) this.recordReads.pushed(body);
           // A record another device wrote or deleted is written again next time, whatever this computer last put there;
           // a notice that does not say all that changed (every list is read) forgets every write.
           this.writtenPlaintext.noticed(notice, this.deviceIdHere(), plan.held !== 'all');
@@ -867,6 +885,19 @@ export class KestrelConnect {
   }
 
   /** The `changed` notice's plan carried out: the held readers it names run, and the other feeds it names are read. */
+  /** Whether a record sealed under `generation` can be opened here now. */
+  private holdsGeneration(generation: number): boolean {
+    const current = this.keys.ready();
+    // A newer generation than the open key is a rotation not taken in yet (keyFor would answer with the current key).
+    if (!current || !Number.isInteger(generation) || generation > current.generation || generation < 1) return false;
+    try {
+      this.keys.keyFor(generation);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private heldNoticed(plan: NoticePlan): void {
     this.jobNoticed(plan.feeds);
     const readers: Record<HeldReader, { kick(): void } | null> = {
@@ -926,11 +957,6 @@ export class KestrelConnect {
 
   jobComputerName(id: string): string {
     return id === (this.deviceIdHere() ?? 'local') ? this.name() : this.accountDevices.find((device) => device.id === id)?.name ?? 'another computer';
-  }
-
-  askJob(machine: string, op: 'job.preflight' | 'job.run', args: Record<string, unknown>) {
-    const timeoutMs = op === 'job.preflight' ? 30_000 : 60_000;
-    return this.remote.ask(machine, op, args, { timeoutMs });
   }
 
   /** The service's API as this computer's device, the token renewed once when it is refused as expired. */
@@ -1069,7 +1095,8 @@ export class KestrelConnect {
     this.scopes?.kick();
     this.jobs?.kick();
     this.agents?.kick();
-    this.factoryStores?.kick();
+    // A new connection: the factories' withdrawal markers are read again once, then followed through their list.
+    this.factoryStores?.relinked();
     this.artifacts?.kick();
     this.cleanup?.kick();
     this.settingsSync?.kick();
@@ -1462,13 +1489,13 @@ export class KestrelConnect {
    * Copy values from another computer, on the button of a line that names them (onboarding.md 19.4): asked
    * there over the sealed channel and written here where a typed value would go. Answers names only.
    */
-  async copyValues(lineId: string, machineId: string): Promise<CopyReport> {
+  async copyValues(lineId: string, machineId: string, perform: CopyDeps['perform']): Promise<CopyReport> {
     const steps = this.steps;
     if (!steps || !this.setup) throw new Refused('Set up this computer is not available in this copy of Kestrel.');
     return copyValues(
       {
         list: () => steps.list(),
-        ask: (machine, op, args, opts) => this.remote.ask(machine, op, args, opts),
+        perform,
         runLine: (id, input) => steps.runLine(id, input),
         mcp: this.deps.setup?.mcp ?? null,
         keepUndo: (undo) => steps.keepUndo(undo),
@@ -2184,6 +2211,9 @@ export class KestrelConnect {
   }
 
   async close(): Promise<void> {
+    // Quitting: what the phone reads while this computer is away is written first, while the link is still up, waited
+    // for at most `PHONE_FLUSH_MS` (inside the server's shutdown deadline).
+    await this.held?.flushPhone().catch((error: unknown) => console.error(`[kestrel] could not write the phone's records before quitting: ${message(error)}`));
     this.attentionStarted = false;
     this.unwatchProjects?.();
     this.cancelSignIn();

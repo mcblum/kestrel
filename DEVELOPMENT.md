@@ -309,6 +309,26 @@ The pipeline only enables remote reads and writes on protected branch pipelines.
 Keep MR credentials and protected cache namespaces separate. The Nx integration
 works without an endpoint.
 
+### Where code goes
+
+Group code by the concern it serves, so the layout says what a module does:
+
+- A concern shared by the server and the UI with no I/O of its own (shapes, checks, pure rules) is a module in
+  `packages/agent-contract/src/shared/`, or a workspace package of its own under `packages/` when it has its own
+  logic and tests (for example `@kestrel/held`, the funnel for operations on held items). A package declares its
+  layer as an Nx tag in its `package.json` (`"nx": { "tags": ["type:…"] }`) and may depend only on lower layers;
+  `scripts/ci/check-module-boundaries.mjs` checks it.
+- Server code lives in the folder of its domain, `server/src/<domain>/` (`workflows/`, `factories/`, `jobs/`...),
+  with its routes, service, tests and held operations together. Add no new files at the top of `server/src/`. When
+  you rewrite a top-level file, move it into its domain's folder in the same change.
+- UI code lives with its feature, `ui/src/<feature>/` (`factories/`, `artifacts/`...), shared controls in
+  `ui/src/components/`. Add no new files at the top of `ui/src/`.
+- Each domain registers its operations on held items in `<domain>/held-ops.ts`, exporting
+  `register<Domain>Ops(held, deps)`, called from the `SessionRuntime` constructor (see `workflows/held-ops.ts`).
+- Import another package through its name and exports, never by a relative path into it.
+- `scripts/ci/layout.test.mjs` fails the build on a new file at the top of `server/src` or `ui/src`. The files
+  already there are listed in `scripts/ci/layout-legacy.json`, which only shrinks.
+
 ### Provider boundaries
 
 Session lifecycle and transcript application live in the server. Each adapter
@@ -322,8 +342,28 @@ import the package entry point or an exported subpath. When the launcher and
 protocol client share a type such as `OpencodeEndpoint`, define it in that
 provider. Provider packages depend on the contract and host helpers. They must
 have no dependency on the server, UI or another provider. CI verifies the Nx
-project graph with `scripts/ci/check-provider-boundaries.mjs`. Session integration
+module boundaries with `scripts/ci/check-module-boundaries.mjs`. Session integration
 tests stay in the server.
+
+### Module boundaries
+
+Each workspace project carries one layer tag in its `package.json`
+(`"nx": { "tags": ["type:…"] }`): `type:util`, `type:contract`, `type:host`,
+`type:provider`, `type:app` or `type:tooling`. A project depends only on lower
+layers; utilities may use each other, and projects in one layer never import each
+other. Another project is reached by its package name and a path its `exports`
+lists: never by a relative path, a path into its `src`, or an undeclared
+dependency. Workspace dependencies are checked as declared in `package.json` and
+as imported in parsed source. New packages list each entry point by name instead
+of a wildcard. Imports from one app into another and the existing wildcard exports
+are frozen in `scripts/ci/module-boundaries-baseline.json`; move shared code into a
+package and remove the entry. The `typecheck-server` and `typecheck-ui` jobs run
+the check and refuse a baseline entry the target branch does not have:
+
+```bash
+node scripts/ci/check-module-boundaries.mjs --against main
+node --test scripts/ci/check-module-boundaries.test.mjs
+```
 
 ### Test temp folders
 

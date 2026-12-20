@@ -6,5 +6,10 @@
   "exports": "./src/index.ts",
   "scripts": {
     "test-unit": "node --test src/index.test.ts"
+  },
+  "nx": {
+    "tags": [
+      "type:util"
+    ]
   }
 }

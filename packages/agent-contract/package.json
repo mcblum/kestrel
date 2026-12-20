@@ -15,5 +15,10 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0"
+  },
+  "nx": {
+    "tags": [
+      "type:contract"
+    ]
   }
 }

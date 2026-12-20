@@ -80,7 +80,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS project_files (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
-    added_at INTEGER NOT NULL, sha256 TEXT NOT NULL, removed_at INTEGER,
+    added_at INTEGER NOT NULL, sha256 TEXT NOT NULL, removed_at INTEGER, add_key TEXT,
     PRIMARY KEY (project_id, id));
   CREATE TABLE IF NOT EXISTS bearings_moments (
     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -165,6 +165,12 @@ function addVerifyClaimColumns(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === 'claims_failed')) db.exec('ALTER TABLE agent_parts ADD COLUMN claims_failed INTEGER NOT NULL DEFAULT 0');
   // When a part was first done (Results, from 2026-12-17): null for one done before.
   if (!columns.some((column) => column.name === 'done_at')) db.exec('ALTER TABLE agent_parts ADD COLUMN done_at INTEGER');
+}
+
+/** A store written before a project file kept the add that made it (`ProjectFileRow.addKey`) gains the column, empty. */
+function addProjectFileAddKey(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(project_files)').all() as { name: string }[];
+  if (!columns.some((column) => column.name === 'add_key')) db.exec('ALTER TABLE project_files ADD COLUMN add_key TEXT');
 }
 
 /** Index eligible history once on upgrade. Subsequent moment writes maintain membership. */
@@ -439,6 +445,7 @@ class SqliteDriver implements LocalDriver {
     addRequestStateColumn(this.db);
     addBearingsHistoryIndex(this.db);
     addVerifyClaimColumns(this.db);
+    addProjectFileAddKey(this.db);
     moveRunsTable(this.db);
     if (!this.db.prepare('PRAGMA table_info(session_detail)').all().some(column => column.name === 'followups')) {
       this.db.exec('BEGIN IMMEDIATE');
@@ -529,10 +536,10 @@ class SqliteDriver implements LocalDriver {
     this.sql('INSERT INTO project_instructions (project_id, text, updated_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) ON CONFLICT(project_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at').run(projectId, value.text, value.updatedAt, projectId);
   }
   listProjectFiles(projectId: string): ProjectFileRow[] {
-    return (this.sql('SELECT * FROM project_files WHERE project_id = ? ORDER BY added_at, rowid').all(projectId) as any[]).map((r) => ({ id: r.id, name: r.name, size: r.size, mediaType: r.media_type, addedAt: r.added_at, sha256: r.sha256, ...(typeof r.removed_at === 'number' ? { removedAt: r.removed_at } : {}) }));
+    return (this.sql('SELECT * FROM project_files WHERE project_id = ? ORDER BY added_at, rowid').all(projectId) as any[]).map((r) => ({ id: r.id, name: r.name, size: r.size, mediaType: r.media_type, addedAt: r.added_at, sha256: r.sha256, ...(typeof r.removed_at === 'number' ? { removedAt: r.removed_at } : {}), ...(typeof r.add_key === 'string' ? { addKey: r.add_key } : {}) }));
   }
   putProjectFile(projectId: string, f: ProjectFileRow) {
-    this.sql('INSERT INTO project_files (project_id, id, name, size, media_type, added_at, sha256, removed_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) ON CONFLICT(project_id, id) DO UPDATE SET name = excluded.name, size = excluded.size, media_type = excluded.media_type, added_at = excluded.added_at, sha256 = excluded.sha256, removed_at = excluded.removed_at').run(projectId, f.id, f.name, f.size, f.mediaType, f.addedAt, f.sha256, f.removedAt ?? null, projectId);
+    this.sql('INSERT INTO project_files (project_id, id, name, size, media_type, added_at, sha256, removed_at, add_key) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) ON CONFLICT(project_id, id) DO UPDATE SET name = excluded.name, size = excluded.size, media_type = excluded.media_type, added_at = excluded.added_at, sha256 = excluded.sha256, removed_at = excluded.removed_at, add_key = excluded.add_key').run(projectId, f.id, f.name, f.size, f.mediaType, f.addedAt, f.sha256, f.removedAt ?? null, f.addKey ?? null, projectId);
   }
   deleteProjectFile(projectId: string, id: string) {
     return this.sql('DELETE FROM project_files WHERE project_id = ? AND id = ?').run(projectId, id).changes > 0;

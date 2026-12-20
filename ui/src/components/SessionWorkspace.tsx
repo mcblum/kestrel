@@ -72,8 +72,9 @@ const NO_TREE = { id: '', title: '', worktreePath: null, branch: null, worktreeD
  * A session's page, the same whether it runs here or on another computer of the account (account-sessions.md, "A
  * session on another computer drawn as one here, as built"). For one there (`runsOn`) the few differences are small:
  * the bar says where it runs; its conversation is the account's copy with what streams from that computer laid over
- * it, and a line with Try again when that computer was asked for what the copy lacks and did not answer; its
- * terminal, browser and simulator stay on that computer and say so; a file not held here says where it is
+ * it, and a line with Try again when that computer was asked for what the copy lacks and did not answer; its terminal
+ * opens here with its shells there (server/src/terminals/across/); its browser and simulator are that computer's own
+ * screen and say so; a file not held here says where it is
  * (`FilesElsewhere`). Everything else is read and done through the same routes, which the server carries out there
  * (remote-actions.ts).
  */
@@ -194,7 +195,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   // and every hook must still run then.
   const forkAgent = session?.agent;
   const forkBusy = session ? isOpenWork(session) : false;
-  const fork = useMemo<ForkContext | undefined>(() => (forkAgent ? { sessionId: id, agent: forkAgent, busy: forkBusy, remote: elsewhere } : undefined), [id, forkAgent, forkBusy, elsewhere]);
+  const fork = useMemo<ForkContext | undefined>(() => (forkAgent ? { sessionId: id, agent: forkAgent, busy: forkBusy } : undefined), [id, forkAgent, forkBusy]);
 
   // The roles the user gave an agent (Settings → Models & roles → Who does what): what is typed can be sent
   // to one of them instead, to be done in this session's worktree (server: delegation.ts `startRole`).
@@ -220,7 +221,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   const [reviewCard, setReviewCard] = useState<string | null>(null);
   const expandedReview = detail?.messages.find((message) => message.id === reviewCard);
   const reviewViewer = useMemo(() => ({ active: reviewCard, open: setReviewCard }), [reviewCard]);
-  const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId) => asideCalls.current.show(asideId), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
+  const asideHost = useMemo<AsideHost>(() => ({ sessionId: id, openId: openAsideId, show: (asideId, asideKey) => asideCalls.current.show(asideId, asideKey), putInMessageBox: (text) => asideCalls.current.put(text) }), [id, openAsideId]);
   const reportTrigger = useRef<HTMLButtonElement | null>(null);
   const showReport = useRef(panes.showReport);
   showReport.current = panes.showReport;
@@ -312,7 +313,7 @@ export function SessionWorkspace({ id }: { id: string }) {
         agent={<SubAgentView agent={live?.subagents.find((a) => a.id === panes.state.agentId)} onClose={panes.closeAgent} />}
         aside={panes.state.report && open.aside
           ? <DelegationReportPane view={panes.state.report} onClose={closeReport} />
-          : <AsidePane asideId={panes.state.asideId} onUse={asideHost.putInMessageBox} onShow={asideHost.show} onClose={panes.closeAside} />}
+          : <AsidePane sessionId={id} asideId={panes.state.asideId} asideKey={panes.state.asideKey} onUse={asideHost.putInMessageBox} onShow={asideHost.show} onClose={panes.closeAside} />}
         commands={(visible) => <CommandsPane sessionId={id} selectedId={panes.state.commandId} onSelect={panes.showCommand} visible={visible} />}
         main={
         <div className="session-content">

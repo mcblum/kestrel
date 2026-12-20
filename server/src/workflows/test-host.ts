@@ -8,6 +8,8 @@ export class FakeHost implements WorkflowHost {
   t = 1_000;
   started: { lead: string; does: StageDoes; title: string; id: string }[] = [];
   turns: { session: string; text: string }[] = [];
+  /** Each started stage's brief, by its session. */
+  briefs = new Map<string, string>();
   commands: string[] = [];
   exits: number[] = [];
   gates: string[] = [];
@@ -21,6 +23,7 @@ export class FakeHost implements WorkflowHost {
     const id = `s${this.started.length + 1}`;
     started(id);
     this.started.push({ lead, does: stage.does, title: stage.title, id });
+    this.briefs.set(id, stage.brief);
     return id;
   };
   leads: { project: string; does: StageDoes; readOnly: boolean; id: string }[] = [];

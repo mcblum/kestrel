@@ -57,3 +57,14 @@ test('the finding’s session opens with the sidebar in its pane', async () => {
   assert.match(html, /<i>true aside-7<\/i>/);
   assert.match(html, /<b>false null<\/b>/);
 });
+
+test('the newest sidebar with a key is the one a control opens: one made again with another agent replaces the old', async () => {
+  await withVite(async load => {
+    const { newestAside } = await load('/src/asides.ts') as { newestAside: (sessions: unknown[], sessionId: string, key: string) => string | null };
+    const aside = (id: string, createdAt: number, key = 'point:m1', sessionId = 'main') => ({ id, createdAt, aside: { sessionId, at: 'm1', key, summary: '' } });
+    // A session another computer runs is drawn here from its head, as one of this computer's is: the same rule.
+    const sessions = [aside('old', 1), aside('new', 2), aside('other-key', 3, 'point:m2'), aside('other-parent', 4, 'point:m1', 'else'), { id: 'main', createdAt: 0 }];
+    assert.equal(newestAside(sessions, 'main', 'point:m1'), 'new');
+    assert.equal(newestAside(sessions, 'main', 'point:m9'), null);
+  });
+});

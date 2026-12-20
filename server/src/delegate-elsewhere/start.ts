@@ -6,12 +6,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Agent, Project } from '@kestrel/agent-contract/model';
 import { unknownNestedField } from '@kestrel/agent-contract/shared/connect-ops';
-import { askStart } from '../remote-start.ts';
+import { askStart } from '../remote-starts/start-elsewhere.ts';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
 import type { ElsewhereFrom, ElsewhereLink } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
 import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '@kestrel/agent-contract/shared/user-said';
-import type { ElsewherePort } from './port.ts';
+import type { HeldFunnel } from '@kestrel/held';
 
 export interface StartThere {
   timeoutMinutes?: number;
@@ -44,7 +44,7 @@ export const NO_USER_SAID = 'session.start takes no userSaid.';
  * a draft there, in order, as a start's pictures are (`session.attach`). When one cannot go, none do, and the words say
  * they are on this computer.
  */
-async function wordsOut(machine: Machine, c: NonNullable<StartThere['said']>, port: ElsewherePort): Promise<{ userSaid: WireUserSaid; draftId?: string; attachments?: string[] }> {
+async function wordsOut(machine: Machine, c: NonNullable<StartThere['said']>, held: StartThereDeps['held']): Promise<{ userSaid: WireUserSaid; draftId?: string; attachments?: string[] }> {
   const said = withoutKeyLines(c.said);
   const images = saidImages(said);
   if (images.length === 0) return { userSaid: toWire(said) };
@@ -54,7 +54,7 @@ async function wordsOut(machine: Machine, c: NonNullable<StartThere['said']>, po
   for (const image of images) {
     const bytes = c.bytes(image);
     if (!bytes) return away;
-    const sent = await port.ask(machine.id, 'session.attach', { draftId, name: image.name, mediaType: image.mediaType, data: bytes.toString('base64') });
+    const sent = await held.attempt('session.attach', { draftId, name: image.name, mediaType: image.mediaType, data: bytes.toString('base64') }, { at: machine.id });
     const id = sent.ok ? (sent.result as { id?: unknown } | null)?.id : undefined;
     if (typeof id !== 'string') return away;
     ids.push(id);
@@ -63,7 +63,8 @@ async function wordsOut(machine: Machine, c: NonNullable<StartThere['said']>, po
 }
 
 export interface StartThereDeps {
-  port: ElsewherePort;
+  /** The funnel the start and its pictures are asked through (@kestrel/held, by the computer's name). */
+  held: Pick<HeldFunnel, 'attempt'>;
   started: (machine: Machine, head: AccountHead) => Promise<void>;
   withdraw: (sessionId: string) => Promise<void>;
   answered: (sessionId: string) => void;
@@ -108,8 +109,8 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     ...(s.from ? { from: s.from } : {}),
   };
   try {
-    const startDeps = { ask: deps.port.ask, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) };
-    let said = s.said ? await wordsOut(s.machine, s.said, deps.port) : null;
+    const startDeps = { held: deps.held, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) };
+    let said = s.said ? await wordsOut(s.machine, s.said, deps.held) : null;
     // Older receivers explicitly reject unknown fields before starting. Retry the same id
     // with just that field removed, preserving their conservative command approval behavior.
     let went;

@@ -76,8 +76,8 @@ it('only starts the named test on approval and tells the session what the user c
   const { service, tell, propose, press } = setup();
   await press((await propose(args)).payload, 'yes');
   const [job] = await service.view();
-  const remote = vi.fn(async () => ({ ok: true as const, result: { sessionId: 'run' } }));
-  service.ask = remote;
+  const remote = vi.fn(async () => ({ sessionId: 'run' }));
+  service.perform = remote;
   const run = await propose({ action: 'run', id: job!.id });
   expect(run.title).toContain('Worker B');
   await press(run.payload, 'deny');

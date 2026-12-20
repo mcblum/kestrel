@@ -1,7 +1,7 @@
 // A workflow's own page (`#/factories/w/<id>`; docs/designs/factories.md sections 9, 15 and 16, drawn in
 // design/factories-studio 16, 17 and the run pages): inside its factory's shell, Stage flow or Definition & versions, with
 // Change this workflow; a stage opened (`…/stages/<id>`) or one run followed through (`…/runs/<id>`, RunFloor.tsx). A
-// run another computer runs is read here, and the page says where it is controlled.
+// run another computer runs is controlled here alike; the page says which computer runs it.
 import { useCallback, useEffect } from 'react';
 import { Monitor, ArrowUpRight, ChevronLeft, Play } from 'lucide-react';
 import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
@@ -10,12 +10,14 @@ import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { BUILT_IN_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { openView } from '../route.ts';
 import { useRoles, useScopes } from './agentsData.ts';
-import { isHere, openChangeWorkflow, stageIcon, useWorkflowsLoaded, useWorkflow, useFactoryWork, useMachineHere, useMachineName, useRun } from './workflowPageData.ts';
+import { openChangeWorkflow, stageIcon, useWorkflowsLoaded, useWorkflow, useFactoryWork, useMachineName, useRun } from './workflowPageData.ts';
 import { DefinitionTab } from './DefinitionTab.tsx';
 import { BackLink, StageKindIcon } from './FlowAtoms.tsx';
 import { useFactory } from './factoryData.ts';
 import { Floor, To } from './Floor.tsx';
-import { RunFloor, useRunHeading } from './RunFloor.tsx';
+import { RunControls, RunFloor, useRunHeading } from './RunFloor.tsx';
+import { StageSplit } from './StageSplit.tsx';
+import { useStageSelection } from './StageFlow.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { FlowTab } from './FlowTab.tsx';
 import { StagePage } from './StagePage.tsx';
@@ -52,18 +54,17 @@ function useOwner(workflow: { factory: string } | undefined): { id: string; name
   return f ? { id: f.id, name: f.name, builtIn: f.builtIn === true } : { id: NEST_ID, name: NEST_NAME, builtIn: true };
 }
 
-/** "Read only here · Control on Worker 02": where the runs another computer runs are controlled. */
+/** "Runs on Worker 02": where the open runs are held; each is controlled from any computer alike. */
 function ControlledOn({ machines }: { machines: readonly string[] }) {
   const first = useMachineName(machines[0] ?? '');
   if (machines.length === 0) return null;
-  return <span><Monitor size={14} aria-hidden />Read only here · Control on {machines.length === 1 ? first : 'the computer each runs on'}</span>;
+  return <span><Monitor size={14} aria-hidden />Runs on {machines.length === 1 ? first : 'several computers'}</span>;
 }
 
-/** The computers other than this one that run open runs of the workflow. */
+/** The computers that run open runs of the workflow, this one included. */
 function useElsewhere(workflowId: string): string[] {
-  const here = useMachineHere();
   const work = useFactoryWork(workflowId);
-  return [...new Set(work.open.filter((w) => !isHere(w, here)).map((w) => w.machine))].sort();
+  return [...new Set(work.open.map((w) => w.machine))].sort();
 }
 
 /** "Workflow definition · <project>", or the factory's name when it serves every project of it. */
@@ -179,19 +180,19 @@ function BackToRuns({ workflow }: { workflow: string }) {
 
 function RunShell({ run, workflow, owner }: { run: Run; workflow: WorkflowSummary; owner: { id: string; name: string; builtIn: boolean } }) {
   const { title, line } = useRunHeading(run);
-  const here = isHere(run, useMachineHere());
-  const elsewhere = useMachineName(run.machine);
+  const runsOn = useMachineName(run.machine);
   const ref = runReference(run);
+  const selection = useStageSelection(run);
   const header = <>
     <div className="wf-context">
       <BackToRuns workflow={workflow.id} />
-      {!here && <span><Monitor size={14} aria-hidden />Runs on {elsewhere}</span>}
+      <span><Monitor size={14} aria-hidden />Runs on {runsOn}</span>
     </div>
-    <PageHeader title={title} line={line} />
+    <PageHeader title={title} line={line} actions={<RunControls run={run} />} />
   </>;
   return <Floor className="workflow-page run-page" factory={owner} section="workflows" parent={{ label: workflow.def.name, view: { kind: 'factories', workflow: workflow.id } }}
-    crumb={ref ? `Run ${ref}` : 'Run'} title={title} header={header}>
-    <RunFloor key={run.id} run={run} workflow={workflow} factory={owner} />
+    crumb={ref ? `Run ${ref}` : 'Run'} title={title} header={header} lower={<StageSplit key={run.id} run={run} selection={selection} />}>
+    <RunFloor key={run.id} run={run} workflow={workflow} factory={owner} selection={selection} />
   </Floor>;
 }
 

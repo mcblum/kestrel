@@ -20,8 +20,9 @@ import type { PermissionLevel } from './permissions.ts';
 import type { ReviewMode } from './review-settings.ts';
 import { choicesFor, rememberPick, rememberSent, START_FROM, startControls, startFromOf, withFixed, type Remembered, type StartFrom } from './sticky-controls.ts';
 import { keyShapeIn } from './setup-record.ts';
+import type { FolderAccess } from './sandbox-allow.ts';
 import { isDiskLevel, type DiskLevel } from './disk-space.ts';
-import { orderRows, WORKTREE_SESSION_STATUSES, type StaleReason, type WorktreeRow, type WorktreeSessionStatus } from './stale-worktrees.ts';
+import { orderRows, validStorageThreshold, WORKTREE_SESSION_STATUSES, type StorageReminderPrefs, type StaleReason, type WorktreeRow, type WorktreeSessionStatus } from './stale-worktrees.ts';
 
 /** "Clone every project of the account" (the default) or "Clone a project when a session starts in it" (9.1 alone). */
 export type MirrorMode = 'every' | 'on-start';
@@ -104,6 +105,10 @@ const MODEL_ID_MAX = 300;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
+const storageReminderRefusal = (value: unknown): string | null => {
+  const o = obj(value);
+  return o && typeof o.enabled === 'boolean' && validStorageThreshold(o.thresholdGB) && Object.keys(o).length === 2 ? null : 'The clean-up reminder is { enabled, thresholdGB }: on or off, and a threshold greater than zero in GB.';
+};
 const onOrOff = (label: string) => (value: unknown): string | null => (typeof value === 'boolean' ? null : `"${label}" is on or off: give true or false.`);
 
 function nameRefusal(value: unknown): string | null {
@@ -176,7 +181,26 @@ export interface ComputerSettingsValues extends NodeSettingsValues {
   env: EnvRow[];
   /** The MCP servers every project's sessions may use (Settings → Agent setup), by name. */
   mcp: McpSwitch[];
+  /** Settings → Permissions: the entries always allowed outside the sandbox, each by its id and in words. */
+  sandboxAllow: SandboxAllowRow[];
+  /** "Sessions started by another session may leave the sandbox as their starter could". */
+  sandboxInherit: boolean;
+  /** "Turn off the sandbox for sessions started by another session" (`SANDBOX_OFF_LABEL`). */
+  sandboxOff: boolean;
+  /** Commit signing: a confined session may reach the signing agent. */
+  commitSigning: boolean;
+  /** Settings → Storage's clean-up reminder for this computer's worktrees: shown or not, and past what size. */
+  storageReminder: StorageReminderPrefs;
 }
+
+/** One entry of the always-allowed list as another computer shows it: its id (`entryId`) and its words (`describeEntry`). */
+export interface SandboxAllowRow {
+  id: string;
+  label: string;
+}
+
+/** A change to the always-allowed list from another computer: a command as typed, a folder there with its access, or an entry removed by its id. */
+export type SandboxAllowChange = { command: string } | { folder: string; access: FolderAccess } | { remove: string };
 
 export type ComputerSettingKey = keyof ComputerSettingsValues;
 
@@ -184,6 +208,10 @@ interface ComputerSettingSpec extends SettingSpec {
   /** The kinds of computer that have it. */
   kinds: readonly ComputerKind[];
 }
+
+export const SANDBOX_INHERIT_LABEL = 'Sessions started by another session may leave the sandbox as their starter could';
+/** The words of `SANDBOX_OFF_LABEL` (agent-host's shared/sandbox-inherit.ts), which this package cannot import. */
+const SANDBOX_OFF_SETTING_LABEL = 'Turn off the sandbox for sessions started by another session';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 export const ENV_VALUE_MAX = 4000;
@@ -193,9 +221,21 @@ function envRefusal(value: unknown): string | null {
   const o = obj(value);
   if (!o || typeof o.name !== 'string' || !ENV_NAME.test(o.name)) return 'An environment variable is { name, value }: a name of letters, digits and _, not starting with a digit.';
   if (o.value === null) return null;
-  if (typeof o.value !== 'string' || o.value.length > ENV_VALUE_MAX || /[\r\n]/.test(o.value)) return `A value is one line of at most ${ENV_VALUE_MAX} characters, or null to remove the variable.`;
-  // Secrets never travel between computers, sealed or not.
-  return keyShapeIn(o.value) ? `That value looks like a secret, so it is set only at the computer itself.` : null;
+  // A value with the shape of a secret is set too: it goes sealed to that computer alone in the request, and that
+  // computer publishes it only as set (`envRowsOf`), never its value.
+  return typeof o.value !== 'string' || o.value.length > ENV_VALUE_MAX || /[\r\n]/.test(o.value) ? `A value is one line of at most ${ENV_VALUE_MAX} characters, or null to remove the variable.` : null;
+}
+
+const SANDBOX_TEXT_MAX = 1000;
+const FOLDER_ACCESS: readonly FolderAccess[] = ['read', 'read-write'];
+const oneLine = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= SANDBOX_TEXT_MAX && !CONTROL.test(v);
+
+function sandboxAllowRefusal(value: unknown): string | null {
+  const o = obj(value);
+  if (o && Object.keys(o).length === 1 && oneLine(o.command)) return null;
+  if (o && Object.keys(o).length === 1 && oneLine(o.remove)) return null;
+  if (o && Object.keys(o).length === 2 && oneLine(o.folder)) return FOLDER_ACCESS.includes(o.access as FolderAccess) ? null : `A folder's access is one of: ${FOLDER_ACCESS.join(', ')}.`;
+  return `An always-allowed change is { command }, { folder, access } or { remove }, each one line of at most ${SANDBOX_TEXT_MAX} characters.`;
 }
 
 function mcpRefusal(value: unknown): string | null {
@@ -227,6 +267,11 @@ export const COMPUTER_SETTINGS: { readonly [K in ComputerSettingKey]: ComputerSe
   startFrom: { label: 'New sessions start with', kinds: BOTH, refusal: startFromRefusal },
   env: { label: 'Environment variable', kinds: BOTH, refusal: envRefusal },
   mcp: { label: 'MCP server', kinds: BOTH, refusal: mcpRefusal },
+  sandboxAllow: { label: 'Always allowed outside the sandbox', kinds: BOTH, refusal: sandboxAllowRefusal },
+  sandboxInherit: { label: SANDBOX_INHERIT_LABEL, kinds: BOTH, refusal: onOrOff(SANDBOX_INHERIT_LABEL) },
+  sandboxOff: { label: SANDBOX_OFF_SETTING_LABEL, kinds: BOTH, refusal: onOrOff(SANDBOX_OFF_SETTING_LABEL) },
+  commitSigning: { label: 'Commit signing', kinds: BOTH, refusal: onOrOff('Commit signing') },
+  storageReminder: { label: 'Worktree clean-up reminder', kinds: BOTH, refusal: storageReminderRefusal },
 };
 
 export const COMPUTER_SETTING_KEYS = Object.keys(COMPUTER_SETTINGS) as ComputerSettingKey[];
@@ -276,7 +321,7 @@ export function asDesktopUpdateSettings(raw: unknown): DesktopUpdateSettings | n
 
 // ---- what a computer publishes for its Settings, read only ---------------------------------------------------
 
-/** The rows a computer has that cannot be changed from another (worker-nodes.md 18.2): shown, with why. */
+/** What a computer from before its Permissions rows were on the closed list publishes of them (worker-nodes.md 18.2). */
 export interface ComputerFixedRows {
   /** How many entries its always-allowed sandbox list has. */
   sandboxAllowed: number;
@@ -288,9 +333,6 @@ export interface ComputerFixedRows {
   commitSigning: boolean;
 }
 
-/** Why a row cannot be changed from another computer: at the computer itself, or for a node, its terminal command. */
-export const changedOnlyAt = (computer: string, kind: ComputerKind, command?: string): string =>
-  kind === 'node' && command ? `Changed only at ${computer}, with \`${command}\` in its terminal.` : `Changed only at ${computer}.`;
 
 /** An environment variables text (`KEY=value` lines) as published: a value with the shape of a key becomes a secret. */
 export function envRowsOf(text: string): EnvRow[] {
@@ -453,6 +495,8 @@ export interface ComputerPublished {
   /** How many worktrees it has in all (more than `worktrees` holds past `PUBLISHED_WORKTREES_MAX`). */
   worktreesTotal: number;
   disk: PublishedDisk | null;
+  /** What artifacts take there and on Kestrel Connect (GET /api/artifacts/storage's answer; the reader checks it). Absent from a computer before it. */
+  artifacts?: unknown;
 }
 
 /** The worktree rows as they leave a computer: ordered, at most `PUBLISHED_WORKTREES_MAX`, without paths. */
@@ -489,6 +533,10 @@ function asSettingValues(raw: unknown, kind: ComputerKind): Partial<ComputerSett
       if (Array.isArray(v)) out.mcp = v.flatMap((r) => ((x) => (x && mcpRefusal(x) === null ? [{ name: x.name, on: x.on }] : []))(obj(r))).slice(0, 500);
       continue;
     }
+    if (key === 'sandboxAllow') {
+      if (Array.isArray(v)) out.sandboxAllow = v.flatMap((r) => ((x) => (x && oneLine(x.id) && oneLine(x.label) ? [{ id: x.id, label: x.label }] : []))(obj(r))).slice(0, 500);
+      continue;
+    }
     if (computerSettingRefusal(key, v, kind) === null) out[key] = v;
   }
   return out as Partial<ComputerSettingsValues>;
@@ -508,5 +556,6 @@ export function asComputerPublished(raw: unknown): ComputerPublished | null {
     worktrees: Array.isArray(o.worktrees) ? o.worktrees.slice(0, PUBLISHED_WORKTREES_MAX).flatMap((w) => asPublishedWorktree(w) ?? []) : [],
     worktreesTotal: isCount(o.worktreesTotal) ? o.worktreesTotal : 0,
     disk: disk && isDiskLevel(disk.level) && isCount(disk.free) && isCount(disk.total) ? { level: disk.level, free: disk.free, total: disk.total } : null,
+    ...(obj(o.artifacts) ? { artifacts: o.artifacts } : {}),
   };
 }

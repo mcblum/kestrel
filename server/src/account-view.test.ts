@@ -327,11 +327,11 @@ describe('a remote session over HTTP', () => {
     ['POST', '/api/sessions/r1/fork', {}],
     ['GET', '/api/sessions/r1/files', undefined],
     ['GET', '/api/sessions/r1/git', undefined],
-  ])('%s %s is refused, saying where it runs', async (method, path, body) => {
+  ])('%s %s is refused with no agent runtime to carry it, saying why', async (method, path, body) => {
     const { ws, call } = await served();
     const answer = await call(method, path, body);
     expect(answer.status).toBe(409);
-    expect(await answer.json()).toEqual({ error: 'This session runs on Mac mini. That can only be done there.' });
+    expect(await answer.json()).toEqual({ error: 'Kestrel has no agent runtime running here, so it cannot reach the computer that runs this session.' });
     expect((await ws.view()).sessions.map((s) => s.title)).toEqual(['Own', 'R1']);
   });
 
@@ -361,20 +361,25 @@ describe('a remote session over HTTP', () => {
     expect((await ws.view()).archived.sessions.map((s) => s.id)).toContain('r1');
   });
 
-  test('a project only another computer has is listed, and starting, renaming or archiving it here is refused with the reason', async () => {
+  test('a project only another computer has is renamed and archived here as the account’s, and its sessions start on a computer that holds it', async () => {
     const { ws, call } = await served();
     await ws.accountProjects.apply({ projects: [{ record: 'rec-1', project: { id: 'p9', machine: MINI, name: 'Billing', repos: ['example.test/acme/billing'], folders: [] } }], gone: [], members: [MINI.id], whole: true, mark: null });
     const id = 'account|example.test/acme/billing';
     const state = await (await call('GET', '/api/state')).json();
     expect(state.projects.map((p: { id: string; away?: boolean }) => [p.id, p.away])).toContainEqual([id, true]);
+    // No computer of the account can be reached here (no Kestrel Connect): said with what to do.
     const start = await call('POST', '/api/sessions', { agent: 'claude', projectId: id, prompt: 'hello' });
     expect(start.status).toBe(409);
-    expect((await start.json()).error).toMatch(/^Billing is not on this (Mac|computer)\. To run sessions here, clone acme\/billing on this (Mac|computer), or choose its folder if it is already here\.$/);
-    const rename = await call('PATCH', `/api/projects/${encodeURIComponent(id)}`, { name: 'x' });
-    expect(rename.status).toBe(409);
-    expect((await rename.json()).error).toMatch(/^Billing is not on this (Mac|computer), so it can only be changed on Mac mini\.$/);
-    expect((await call('POST', '/api/archive', { kind: 'project', id })).status).toBe(409);
-    expect((await ws.view()).projects.map((p) => p.name)).toContain('Billing');
+    expect((await start.json()).error).toMatch(/^Billing is not on this (Mac|computer)\./);
+    expect((await call('PATCH', `/api/projects/${encodeURIComponent(id)}`, { name: '  ' })).status).toBe(400);
+    expect((await call('PATCH', `/api/projects/${encodeURIComponent(id)}`, { name: 'Invoices' })).status).toBe(204);
+    expect((await ws.view()).projects.find((p) => p.id === id)?.name).toBe('Invoices');
+    expect((await call('POST', '/api/archive', { kind: 'project', id })).status).toBe(204);
+    const archived = await ws.view();
+    expect(archived.projects.some((p) => p.id === id)).toBe(false);
+    expect(archived.archived.projects.map((p) => [p.id, p.name])).toEqual([[id, 'Invoices']]);
+    expect((await call('POST', '/api/archive', { kind: 'project', id, archived: false })).status).toBe(204);
+    expect((await ws.view()).projects.find((p) => p.id === id)?.name).toBe('Invoices');
   });
 
   test('this computer’s own session is not touched by any of it', async () => {

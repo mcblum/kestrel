@@ -84,6 +84,7 @@ import { sampleBackgroundTasks, sampleCommands, seedFakeWorkspace } from './seed
 import { makeDemoProjects, makeStoryProjects, seedDemoExtras } from './seed-demo.ts';
 import { seedStory } from './seed-story.ts';
 import { seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
+import { seedFactoryRuns } from './workflows/seed-factory-runs.ts';
 import { seedSidebar } from './seed-sidebar.ts';
 import { RELEASE_TRY, seedRelease } from './seed-release.ts';
 import { seedDesignReview } from './seed-design-review.ts';
@@ -92,6 +93,9 @@ import { mcpUrl } from './kestrel-mcp.ts';
 import { previewStartComputers, seedAccountPreview } from './seed-account.ts';
 import { Workspace } from './workspace.ts';
 import { githubLoginLookup, sampleUsername } from './git-settings/github-login.ts';
+
+/** How often a computer with no account id yet tries naming itself the holder of its addresses again. */
+const HELD_ON_RETRY_MS = 60_000;
 
 
 export interface StartOptions {
@@ -163,6 +167,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const prWorkflowDemo = demo && env.KESTREL_DEMO_SCENE === 'pr-workflow';
   // KESTREL_DEMO_SCENE=design-review (`pnpm demo --design-review`): the demo with one open design card (seed-design-review.ts).
   const designReviewDemo = demo && env.KESTREL_DEMO_SCENE === 'design-review';
+  // KESTREL_DEMO_SCENE=factory-runs (`pnpm demo --factory-runs`): a factory's runs at different points (workflows/seed-factory-runs.ts).
+  const factoryRunsDemo = demo && env.KESTREL_DEMO_SCENE === 'factory-runs';
   // KESTREL_FAKE=1 opens the separate seeded fake store. Real sessions work in both.
   const fake = demo || env.KESTREL_FAKE === '1';
 
@@ -378,6 +384,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Kestrel Connect (connect/link/): signed in and switched on in Settings, it links to the relay.
   // A session's page beside its conversation, for this window and for another desktop that shows the session (session-routes.ts).
   const sessionPage = sessionRoutes({ workspace, runtime, details: { sources: details, sample: fake }, writers: titles, followupAsks: scripted ? { claude: scriptedFollowupAsk() } : fake ? {} : realSideAsks(dataDir) });
+  runtime.sessionRoute = sessionPage.route;
   // A worker node mirrors the account's projects and pushes its sessions' branches (worker-nodes.md 9.3): one cloner,
   // the dispatcher's and the mirror's, so a project is cloned once. Made before Kestrel Connect, whose push sender reads
   // the pusher's refusals; what they need of Connect is read when they run.
@@ -458,11 +465,18 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const workflowInputs = startWorkflowInputs(workspace, runtime, connect, workflowWiring.sources, { takesWork: () => factoryWork.current(), ...(fake ? {} : { verdicts: { arrival: (f, k) => jobs.service.arrivalVerdict?.(f, k), onChange: (listener) => jobs.service.onChange(listener) } }) });
   const offFactoryWork = factoryWork.onChange(() => workflowInputs.sources.kick());
   runtime.factoryHooks = workflowWiring.hooks;
+  // Names this computer as the holder of its own addresses made before `heldOn`, once (hooks-service.ts).
+  const backfill = (): void => {
+    const again = () => void setTimeout(backfill, HELD_ON_RETRY_MS).unref();
+    void workflowWiring.hooks?.backfillHeldOn().then((done) => (done === null ? again() : undefined), again);
+  };
+  backfill();
   runtime.hookCounts = workflowWiring.hookCounts;
   runtime.inputNotes = (factory) => workflowInputs.sources.notesOf(factory);
   const followups = runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime });
   followups.runs = runtime.followupRuns = new FollowupRuns(db, workspace, runtime, followups);
   if (seeded && prWorkflowDemo) await seedPRWorkflowFollowups(followups);
+  if (seeded && factoryRunsDemo) await seedFactoryRuns(runtime, workspace.runs, runtime.workflows.machine(), workspace);
   const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { kind, details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, jobs: jobs.service, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();

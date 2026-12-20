@@ -10,6 +10,8 @@ import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
 import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
 import { SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '@kestrel/agent-contract/shared/session-id';
 import { until } from '../../test-agent.ts';
+import { addFolder } from '../../project-store.ts';
+import { testTempDir } from '../../test-temp.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 
 afterEach(closeDesks);
@@ -49,6 +51,36 @@ describe.each(SELECTABLE_AGENTS)('a %s session started on another computer from 
     expect(here).toMatchObject({ runsOn: a.mini.id(), agent, startedIn: project.id });
     // Sent there, so the draft here is gone.
     expect(() => a.laptop.runtime.attachments.draftFiles({ draftId: 'draft-new', ids: [photo.id] })).toThrow(/no longer there/);
+  });
+});
+
+describe('a New session box aimed at another computer has its folder, group and "/" commands (one account, one view)', () => {
+  it('starts in the folder of that computer picked and lands in the group picked here', async () => {
+    const { a, w, project } = await withAwayProject();
+    const theirs = await addFolder(a.mini.workspace, project.elsewhere!.machines[0]!.projectId!, testTempDir('kestrel-shop-'));
+    const group = await a.laptop.workspace.addGroup('Release');
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: project.id, folderId: theirs.folders[0]!.id, groupId: group.id, prompt: 'in that folder', permission: 'ask' });
+    expect(sent.status).toBe(201);
+    const id = sent.body!.id as string;
+    await a.mini.settle();
+    expect((await a.mini.workspace.state()).sessions.find((s) => s.id === id)).toMatchObject({ startedIn: theirs.id, folderId: theirs.folders[0]!.id });
+    await until(async () => (await a.laptop.workspace.view()).sessions.find((s) => s.id === id)?.groupId === group.id, 'the session is in the group here');
+  });
+
+  it('refuses a group no longer in the sidebar before anything starts there', async () => {
+    const { a, w, project } = await withAwayProject();
+    const before = (await a.mini.workspace.state()).sessions.length;
+    const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent: 'claude', projectId: project.id, groupId: 'gone', prompt: 'hello', permission: 'ask' });
+    expect(sent).toMatchObject({ status: 409, body: { error: expect.stringMatching(/no longer in the sidebar/) } });
+    expect((await a.mini.workspace.state()).sessions).toHaveLength(before);
+  });
+
+  it('offers the "/" commands of that computer’s agent, asked through the funnel', async () => {
+    const { a, w, project } = await withAwayProject();
+    const theirs = project.elsewhere!.machines[0]!.projectId!;
+    const there = await a.mini.runtime.draftSlashCommands('claude', theirs, null);
+    const got = await w.get(`/api/agents/claude/slash-commands?machine=${encodeURIComponent(a.mini.id())}&projectId=${encodeURIComponent(project.id)}`);
+    expect(got).toEqual({ commands: there });
   });
 });
 

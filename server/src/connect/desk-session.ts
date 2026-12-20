@@ -37,6 +37,7 @@ export const DESK_SESSION_OPS = [
   'session.reviewOf',
   'session.review',
   'session.fork',
+  'session.followup',
   'queue.send',
   'queue.remove',
   'background.stop',
@@ -106,6 +107,8 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
       return { method: 'POST', path: ['review'], body: { comment: request.args.comment === true } };
     case 'session.fork':
       return { method: 'POST', path: ['fork'], body: given({ turn: request.args.turn }) };
+    case 'session.followup':
+      return { method: 'POST', path: ['followup', seg(request.args.turn)], body: {} };
     case 'queue.send':
       return { method: 'POST', path: ['queue', 'send'] };
     case 'queue.remove':

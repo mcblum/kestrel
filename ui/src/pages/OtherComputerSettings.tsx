@@ -1,11 +1,12 @@
 // Settings with another computer of the account picked (worker-nodes.md section 18; design/computer-settings): the
 // sections that are that computer's own, read from its offers record through the store (`useComputerOffers`) and each
 // change a request it carries out or refuses (`computer.settings.set`). An offline computer shows what it last
-// published, read-only, with when that was. Rows that are changed only at the computer itself stay and say so; a secret
-// is shown only as set.
+// published, read-only, with when that was. Every row of the closed list is changed from here; a secret is shown only
+// as set, and a new value for it goes sealed to that computer alone.
 import { useId, useState, type ReactNode } from 'react';
 import { CloudOff } from 'lucide-react';
-import { changedOnlyAt, ENV_VALUE_MAX, type ComputerPublished, type ComputerSettingKey, type EnvRow } from '@kestrel/agent-contract/shared/computer-settings';
+import { ENV_VALUE_MAX, SANDBOX_INHERIT_LABEL, type ComputerPublished, type ComputerSettingKey, type EnvRow, type SandboxAllowChange } from '@kestrel/agent-contract/shared/computer-settings';
+import { ACCESS_WORDS, type FolderAccess } from '@kestrel/agent-contract/shared/sandbox-allow';
 import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/agent-contract/shared/sticky-controls';
 import { SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
 import { connectActions, useConnect } from '../connectStore.ts';
@@ -150,7 +151,7 @@ export function OtherAgentSetup({ other }: { other: OtherComputer }) {
   const mcp = other.published?.settings.mcp;
   return (
     <>
-      <SettingHeading level={1} title="Agent setup" help={<p className="settings-help">What every session on {other.computer.name} gets from its agent setup. A server's command, address and secret values are set at {other.computer.name} itself.</p>} />
+      <SettingHeading level={1} title="Agent setup" help={<p className="settings-help">What every session on {other.computer.name} gets from its agent setup. Each server's command, address and secret values are kept in its setup on {other.computer.name}; switch servers on or off here.</p>} />
       <OfflineNotice other={other} />
       <section className="settings-section">
         <ScopeHeading title="MCP servers" computer={other.computer} />
@@ -163,12 +164,14 @@ export function OtherAgentSetup({ other }: { other: OtherComputer }) {
   );
 }
 
+/** One variable. A secret (`value` null) shows as set and takes a new value, which only that computer ever holds. */
 function EnvValue({ row, disabled, onSave }: { row: EnvRow; disabled: boolean; onSave: (value: string | null) => Promise<boolean> }) {
   const id = useId();
+  const secret = row.value === null;
   const [draft, setDraft] = useState<string | null>(null);
   const anchor = useDraft({
     what: row.name,
-    changed: draft !== null && draft !== row.value,
+    changed: draft !== null && draft !== row.value && !(secret && draft === ''),
     problem: draft !== null && draft.length > ENV_VALUE_MAX ? `${row.name} is too long to set from here.` : null,
     blocked: disabled,
     save: async () => {
@@ -180,7 +183,7 @@ function EnvValue({ row, disabled, onSave }: { row: EnvRow; disabled: boolean; o
   });
   return (
     <SettingRow label={row.name} htmlFor={id}>
-      <input id={id} className="form-control" value={draft ?? row.value ?? ''} disabled={disabled} onChange={(event) => setDraft(event.target.value)} />
+      <input id={id} className="form-control" type={secret ? 'password' : 'text'} autoComplete="off" placeholder={secret ? 'Set. Type a new value to replace it.' : undefined} value={draft ?? row.value ?? ''} disabled={disabled} onChange={(event) => setDraft(event.target.value)} />
       <button type="button" className="secondary-button small" disabled={disabled} onClick={() => void onSave(null)}>Remove</button>
       <span ref={anchor} className="draft-anchor" />
     </SettingRow>
@@ -217,14 +220,14 @@ function NewEnvVar({ disabled, onSave }: { disabled: boolean; onSave: (name: str
   );
 }
 
-/** Environment: the variables every session there gets. A secret shows only as set, and is set only at the computer. */
+/** Environment: the variables every session there gets. A secret shows only as set; a new value goes to that computer alone. */
 export function OtherEnvironment({ other }: { other: OtherComputer }) {
   const env = other.published?.settings.env;
   const off = other.readOnly !== null;
   const set = (name: string, value: string | null) => other.change('env', { name, value });
   return (
     <>
-      <SettingHeading level={1} title="Environment" help={<p className="settings-help">The variables every session on {other.computer.name} gets. A value that looks like a secret never leaves {other.computer.name}: it shows as set here and is changed only there. A project's own variables are on its Settings tab.</p>} />
+      <SettingHeading level={1} title="Environment" help={<p className="settings-help">The variables every session on {other.computer.name} gets. A value that looks like a secret shows only as set: a new one goes sealed to {other.computer.name} alone and is never shown again. A project's own variables are on its Settings tab.</p>} />
       <OfflineNotice other={other} />
       <section className="settings-section">
         <ScopeHeading title="Variables" computer={other.computer} />
@@ -232,9 +235,7 @@ export function OtherEnvironment({ other }: { other: OtherComputer }) {
         {!env ? <Unpublished other={other} /> : (
           <>
             {env.length === 0 && <p className="settings-help">No variables are set on {other.computer.name}.</p>}
-            {env.map((row) => row.value === null
-              ? <FixedRow key={row.name} title={row.name} value="Set" why={changedOnlyAt(other.computer.name, other.computer.kind)} />
-              : <EnvValue key={row.name} row={row} disabled={off} onSave={(value) => set(row.name, value)} />)}
+            {env.map((row) => <EnvValue key={row.name} row={row} disabled={off} onSave={(value) => set(row.name, value)} />)}
             <NewEnvVar disabled={off} onSave={(name, value) => set(name, value)} />
           </>
         )}
@@ -243,24 +244,65 @@ export function OtherEnvironment({ other }: { other: OtherComputer }) {
   );
 }
 
-/** Permissions: what only the computer itself changes, each row saying so. */
+/** One entry of the always-allowed list to add: a command as typed, or a folder there with its access. */
+function NewSandboxEntry({ disabled, onAdd }: { disabled: boolean; onAdd: (change: SandboxAllowChange) => Promise<boolean> }) {
+  const commandId = useId();
+  const folderId = useId();
+  const [command, setCommand] = useState('');
+  const [folder, setFolder] = useState('');
+  const [access, setAccess] = useState<FolderAccess>('read');
+  return (
+    <>
+      <SettingRow label="Add a command" htmlFor={commandId}>
+        <input id={commandId} className="form-control" placeholder="git commit" value={command} disabled={disabled} onChange={(event) => setCommand(event.target.value)} />
+        <button type="button" className="secondary-button small" disabled={disabled || !command.trim()} onClick={() => void onAdd({ command }).then((ok) => ok && setCommand(''))}>Add</button>
+      </SettingRow>
+      <SettingRow label="Add a folder" htmlFor={folderId}>
+        <input id={folderId} className="form-control" placeholder="/path/on/that/computer" value={folder} disabled={disabled} onChange={(event) => setFolder(event.target.value)} />
+        <select className="form-control" aria-label="Access" value={access} disabled={disabled} onChange={(event) => setAccess(event.target.value as FolderAccess)}>
+          {(Object.keys(ACCESS_WORDS) as FolderAccess[]).map((a) => <option key={a} value={a}>{ACCESS_WORDS[a]}</option>)}
+        </select>
+        <button type="button" className="secondary-button small" disabled={disabled || !folder.trim()} onClick={() => void onAdd({ folder, access }).then((ok) => ok && setFolder(''))}>Add</button>
+      </SettingRow>
+    </>
+  );
+}
+
+/** Permissions: the sandbox's always-allowed list and switches and commit signing, changed here like this computer's own. */
 export function OtherPermissions({ other }: { other: OtherComputer }) {
   const { computer } = other;
+  const s = other.published?.settings;
   const fixed = other.published?.fixed;
-  const why = changedOnlyAt(computer.name, computer.kind);
+  const off = other.readOnly !== null;
+  const older = `${computer.name} runs a Kestrel from before this could be changed from another computer. Update it to change it from here.`;
   return (
     <>
       <h1>Permissions</h1>
       <OfflineNotice other={other} />
       <section className="settings-section">
         <ScopeHeading title="Sandbox and signing" computer={computer} />
-        <FixedRow title="Bypass" value="Never from here" why={`Bypass is chosen only at ${computer.name}, never from another computer.`} />
-        {!fixed ? <Unpublished other={other} /> : (
+        <Note other={other} />
+        <FixedRow title="Bypass" value="Never from another computer" why={`A security rule: Bypass is chosen only on ${computer.name} itself, never from another device.`} />
+        {!s ? <Unpublished other={other} /> : s.sandboxAllow === undefined ? (
           <>
-            <FixedRow title="Always allowed outside the sandbox" value={fixed.sandboxAllowed === 1 ? '1 entry' : `${fixed.sandboxAllowed} entries`} why={why} />
-            <FixedRow title="Sessions started by another session may leave the sandbox as their starter could" value={fixed.sandboxInherit ? 'On' : 'Off'} why={why} />
-            <FixedRow title={SANDBOX_OFF_LABEL} value={fixed.sandboxOff ? 'On' : 'Off'} why={why} />
-            <FixedRow title="Commit signing" value={fixed.commitSigning ? 'On' : 'Off'} why={why} />
+            <FixedRow title="Always allowed outside the sandbox" value={fixed?.sandboxAllowed === 1 ? '1 entry' : `${fixed?.sandboxAllowed ?? 0} entries`} why={older} />
+            <FixedRow title={SANDBOX_INHERIT_LABEL} value={fixed?.sandboxInherit ? 'On' : 'Off'} why={older} />
+            <FixedRow title={SANDBOX_OFF_LABEL} value={fixed?.sandboxOff ? 'On' : 'Off'} why={older} />
+            <FixedRow title="Commit signing" value={fixed?.commitSigning ? 'On' : 'Off'} why={older} />
+          </>
+        ) : (
+          <>
+            <SettingHeading title="Always allowed outside the sandbox" help={<p className="settings-help">Commands and folders sessions on {computer.name} may use outside the sandbox without asking.</p>} />
+            {s.sandboxAllow.length === 0 && <p className="settings-help">Nothing is always allowed on {computer.name}.</p>}
+            {s.sandboxAllow.map((entry) => (
+              <SettingRow key={entry.id} label={entry.label}>
+                <button type="button" className="secondary-button small" disabled={off} onClick={() => void other.change('sandboxAllow', { remove: entry.id })}>Remove</button>
+              </SettingRow>
+            ))}
+            <NewSandboxEntry disabled={off} onAdd={(change) => other.change('sandboxAllow', change)} />
+            {s.sandboxInherit !== undefined && <Switch label={SANDBOX_INHERIT_LABEL} checked={s.sandboxInherit} disabled={off} onChange={(on) => void other.change('sandboxInherit', on)} />}
+            {s.sandboxOff !== undefined && <Switch label={SANDBOX_OFF_LABEL} checked={s.sandboxOff} disabled={off} onChange={(on) => void other.change('sandboxOff', on)} />}
+            {s.commitSigning !== undefined && <Switch label="Commit signing" help="A confined session may reach the signing agent to sign its commits." checked={s.commitSigning} disabled={off} onChange={(on) => void other.change('commitSigning', on)} />}
           </>
         )}
       </section>
@@ -282,17 +324,18 @@ export function OtherStorage({ other }: { other: OtherComputer }) {
         readOnly={other.readOnly}
         loading={other.readOnly ?? `${other.computer.name} has not published its worktrees yet.`}
         onRemove={(ids) => connectActions.removeComputerWorktrees(other.computer.id, ids)}
+        there={{ artifacts: p?.artifacts, reminder: p?.settings.storageReminder ?? null, setReminder: (next) => other.change('storageReminder', next) }}
       />
     </>
   );
 }
 
-/** A section that belongs to a window or its sign-ins, and stays at that computer (Appearance, Notifications, Usage...). */
+/** A section that belongs to each device's window or its sign-ins (Appearance, Shortcuts, Usage). */
 export function AtThatComputer({ title, other }: { title: string; other: OtherComputer }) {
   return (
     <>
       <h1>{title}</h1>
-      <p className="settings-help">{title} is set at {other.computer.name} itself, in its own Settings. Pick this computer in the list above to see yours.</p>
+      <p className="settings-help">{title} belongs to each device, not to a computer of the account. Pick this computer in the list above to see this device’s.</p>
     </>
   );
 }

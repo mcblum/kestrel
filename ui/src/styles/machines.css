@@ -14,7 +14,3 @@
 .kestrel .remote-as-of > span { flex: 1; min-width: 0; }
 .kestrel .remote-as-of > button { flex: none; }
 /* A file of a remote conversation that is on its computer, not this one: its name, and where it is. Grey, never a state. */
-.kestrel .held-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0; padding: 8px 10px; border: 1px dashed var(--s-line); border-radius: 8px; font-size: 12px; color: var(--s-muted); }
-.kestrel .held-elsewhere-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--s-label); overflow-wrap: anywhere; }
-.kestrel .held-elsewhere-name svg { width: 14px; height: 14px; flex: none; }
-.kestrel .held-elsewhere-where { flex-basis: 100%; }

@@ -47,6 +47,8 @@ export interface Controls {
    * shared/start-computer.ts). This box's own choice: never remembered, never carried to another box.
    */
   machine?: string | null;
+  /** A model preset of that computer (`session.startChoices` presets), for a draft aimed at it: it brings its own agent, model, effort and fast mode. Never remembered. */
+  presetThere?: string;
   /**
    * Smart routing (shared/smart-routing.ts): the draft's agent follows the one with the most of its plan left, until
    * an agent is picked by hand. A new-session draft's only; the session it starts keeps the agent it started on.

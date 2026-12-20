@@ -212,7 +212,7 @@ describe('archive_session', () => {
     expect(w.results.at(-1)).toMatchObject({ isError: true, text: ALREADY_ARCHIVED });
     await w.ask(w.lead.id, 'no-such-session');
     await w.settle();
-    expect(w.results.at(-1)).toMatchObject({ isError: true, text: expect.stringMatching(/^No such session: no-such-session/) });
+    expect(w.results.at(-1)).toMatchObject({ isError: true, text: expect.stringMatching(/^No session no-such-session is known on this computer or in the account's view/) });
   });
 });
 

@@ -59,7 +59,7 @@ export async function bearingsPlaces(workspace: Workspace, keptOff: readonly str
     const project = projectOfSession(s);
     out.set(s.id, { machine: null, project, stays: Boolean(s.aside) || keptOff.includes(project ?? NO_PROJECT) });
   }
-  for (const h of heads) if (!out.has(h.id)) out.set(h.id, { machine: h.runsOn, project: h.project?.id ?? null, stays: false });
+  for (const h of heads) if (!out.has(h.id)) out.set(h.id, { machine: h.runsOn, project: h.project?.id ?? null, stays: Boolean(h.aside) });
   return out;
 }
 

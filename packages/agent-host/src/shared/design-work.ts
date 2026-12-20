@@ -112,10 +112,18 @@ export function unsignedLine(titles: readonly string[]): string {
 }
 
 /** What the starter S is told when the user answers a design card (delivered as a child's report is). */
-export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled', d: { title: string; id: string; finalPass?: boolean }): string {
+/**
+ * `comments`: what the user wrote on screens they approved ("Approve with comments", shared/design-review.ts
+ * `approvalCommentsText`), for whoever builds on the design; the designer never gets them.
+ */
+export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled', d: { title: string; id: string; finalPass?: boolean; comments?: string }): string {
   const name = `“${d.title}” (${d.id})`;
   if (answer === 'cancelled') return `[Kestrel] The user cancelled the design review of ${name}: it no longer holds anything back. Do not build on it as signed off; ask the user what they want next.`;
-  if (answer === 'approved') return `[Kestrel] The user looked at the design ${name} and answered “${d.finalPass ? 'Looks good' : 'Looks right'}”: build on it.`;
+  if (answer === 'approved') {
+    const approved = `[Kestrel] The user looked at the design ${name} and answered “${d.finalPass ? 'Looks good' : 'Looks right'}”: build on it.`;
+    const comments = d.comments?.trim();
+    return comments ? `${approved} They approved it with these comments, in their own words, for the build (the designer was not asked to redraw for them):\n${comments}` : approved;
+  }
   return `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: the revised card will appear at the end of the conversation. Once the redraw limit is reached, the user can approve the revised design or open the designer’s conversation.`;
 }
 

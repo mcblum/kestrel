@@ -110,7 +110,10 @@ export function remoteLinks(heads: readonly Pick<AccountHead, 'id' | 'link'>[], 
  * ones with the sessions in sight (`shown`), archived ones whole, as `shownWorkstreams` lists this computer's. A
  * workstream whose id this computer holds (`own`) is left out. Each is marked with the computer that holds it.
  */
-export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runsOn' | 'updatedAt' | 'workstream'>[], machines: readonly Machine[], own: ReadonlySet<string>, shown: ReadonlySet<string>): { active: Workstream[]; archived: Workstream[] } {
+/** How the account's arrangement says a workstream another computer holds is viewed: what it says laid over the head's copy. */
+export type WorkstreamArranged = (id: string) => { name?: string; objective?: string; archived?: boolean; archivedAt?: number };
+
+export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runsOn' | 'updatedAt' | 'workstream'>[], machines: readonly Machine[], own: ReadonlySet<string>, shown: ReadonlySet<string>, arranged?: WorkstreamArranged): { active: Workstream[]; archived: Workstream[] } {
   const best = new Map<string, { copy: HeadWorkstream; runsOn: string; lead: boolean; at: number }>();
   for (const h of heads) {
     const copy = h.workstream;
@@ -125,15 +128,15 @@ export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runs
     .sort((a, b) => a.copy.createdAt - b.copy.createdAt || a.copy.id.localeCompare(b.copy.id))
     .map(({ copy, runsOn }): Workstream => {
       const machine = machines.find((m) => m.id === runsOn);
-      return { ...copy, heldOn: { id: runsOn, name: machine?.name ?? 'another computer' } };
+      // Its name, objective and archive set from here or another computer, before its holder took them (Matt, 2026-12-20).
+      const said = arranged?.(copy.id) ?? {};
+      const view = {
+        ...copy,
+        ...(said.name !== undefined ? { name: said.name } : {}),
+        ...(said.objective !== undefined ? { objective: said.objective } : {}),
+        ...(said.archived !== undefined ? { archivedAt: said.archived ? (copy.archivedAt ?? said.archivedAt ?? 0) : null } : {}),
+      };
+      return { ...view, heldOn: { id: runsOn, name: machine?.name ?? 'another computer' } };
     });
   return shownWorkstreams(all, shown);
-}
-
-/** `remoteWorkstreamRefusal` in a few words, for a dimmed menu item: "on Mac mini". */
-export const remoteWorkstreamShort = (w: Pick<Workstream, 'heldOn'>): string | null => (w.heldOn ? `on ${w.heldOn.name}` : null);
-
-/** Why actions such as renaming or archiving require the window on the workstream’s computer. */
-export function remoteWorkstreamRefusal(w: Pick<Workstream, 'name' | 'heldOn'>): string | null {
-  return w.heldOn ? `“${w.name}” is on ${w.heldOn.name}, so it can only be changed there.` : null;
 }

@@ -1,3 +1,4 @@
+import { projectField, SET_ELSEWHERE } from '../../shared/account-arrangement.ts';
 // The account's arrangement across its computers (arrangement-sync.ts, shared/arrangement.ts,
 // shared/account-arrangement.ts, arrangement-store.ts) against the fake service: each computer holds its arrangement as
 // one sealed record and takes in the others'. Groups, the group a session is in, tags, titles, pins, the sidebar's
@@ -157,6 +158,33 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     expect((await laptop.session('s1')).groupId).toBeNull();
     // One record each, nobody writing over another's.
     expect(records(service, keys)).toHaveLength(2);
+  });
+
+  it('a project renamed or archived on one computer is renamed or archived on every computer that holds it; names each had before stay', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini');
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
+    // Named apart before either knew the account: each keeps its own.
+    await mini.ws.renameProject('shop-mini', 'Mini shop');
+    await both(mini, laptop);
+    await mini.sync.run();
+    const name = async (c: typeof mini, id: string) => (await c.ws.state()).projects.find((p) => p.id === id)?.name;
+    expect([await name(mini, 'shop-mini'), await name(laptop, 'shop-laptop')]).toEqual(['Mini shop', 'Shop']);
+
+    await laptop.ws.renameProject('shop-laptop', 'Storefront');
+    await both(laptop, mini);
+    expect(await name(mini, 'shop-mini')).toBe('Storefront');
+
+    // Archived from a computer that only lists it, as http.ts does for a project held elsewhere.
+    await laptop.ws.arrangement.setElsewhere({ [projectField(`account|${REPO}`, 'archived', SET_ELSEWHERE)]: true });
+    await both(laptop, mini);
+    expect((await mini.ws.state()).archived.projects.map((p) => p.id)).toContain('shop-mini');
+    expect((await laptop.ws.state()).archived.projects.map((p) => p.id)).toContain('shop-laptop');
+    // Each holder says it has it, once, and then it is settled: nothing new on another pass.
+    await both(mini, laptop);
+    const before = opened(service, keys);
+    await both(mini, laptop);
+    expect(opened(service, keys)).toEqual(before);
   });
 
   it('two groups of the same name made apart stay two groups', async () => {

@@ -147,13 +147,14 @@ test('stopped and failed runs offer retry and move controls in the table and run
   assert.equal(runStatus({ state: 'waiting', wait: { tone: 'failed' } } as Run), 'Stopped');
   const queue = source('Queue.tsx');
   const floor = source('RunFloor.tsx');
-  for (const view of [queue, floor]) {
-    assert.match(view, /Retry stage/);
-    assert.match(view, /Move run/);
-  }
-  assert.match(queue, /const control = listingControl\(run, machine\)/);
+  // On the run's page, Retry stage is the stopped stage's own action, in its split (StageSplit.tsx); Move run stays with the run.
+  const split = source('StageSplit.tsx');
+  assert.match(queue, /Retry stage/);
+  assert.match(queue, /Move run/);
+  assert.match(floor, /Move run/);
+  assert.match(split, /controlRun\(run.id, 'retry'\)}>Retry stage/);
+  assert.match(queue, /const control = listingControl\(run\)/);
   assert.match(queue, /controlRun\(run.id, control\)/);
-  assert.match(floor, /controlRun\(w.id, 'retry'\)/);
 });
 
 function sampleRun(overrides: Partial<Run> = {}): Run {
@@ -165,14 +166,16 @@ function sampleRun(overrides: Partial<Run> = {}): Run {
     workflow: { id: 'ship', name: 'Ship', version: 1 }, def: parsed.workflow }, 0), ...overrides };
 }
 
-test('run listing offers controls for local custom runs in the appropriate states', () => {
-  assert.equal(listingControl(sampleRun(), 'desk'), 'pause');
-  assert.equal(listingControl(sampleRun({ state: 'paused' }), 'desk'), 'resume');
-  assert.equal(listingControl(sampleRun({ state: 'stopped' }), 'desk'), 'retry');
-  assert.equal(listingControl(sampleRun({ state: 'waiting', wait: { line: 'Failed', tone: 'failed' } }), 'desk'), 'retry');
-  assert.equal(listingControl(sampleRun({ machine: 'other-desk' }), 'desk'), undefined);
-  assert.equal(listingControl(sampleRun({ workflow: { id: PR_WORKFLOW_ID, name: 'Pull request', version: 1 } }), 'desk'), undefined);
-  assert.equal(listingControl(sampleRun({ state: 'ended' }), 'desk'), undefined);
+test('run listing offers controls for custom runs on any computer of the account in the appropriate states', () => {
+  assert.equal(listingControl(sampleRun()), 'pause');
+  assert.equal(listingControl(sampleRun({ state: 'paused' })), 'resume');
+  assert.equal(listingControl(sampleRun({ state: 'stopped' })), 'retry');
+  assert.equal(listingControl(sampleRun({ state: 'waiting', wait: { line: 'Failed', tone: 'failed' } })), 'retry');
+  // Matt, 2026-12-20: a run another computer holds takes the same control, carried to that computer.
+  assert.equal(listingControl(sampleRun({ machine: 'other-desk' })), 'pause');
+  assert.equal(listingControl(sampleRun({ machine: 'other-desk', state: 'stopped' })), 'retry');
+  assert.equal(listingControl(sampleRun({ workflow: { id: PR_WORKFLOW_ID, name: 'Pull request', version: 1 } })), undefined);
+  assert.equal(listingControl(sampleRun({ state: 'ended' })), undefined);
 });
 
 test('waiting runs are labeled by the decision the user can make', () => {

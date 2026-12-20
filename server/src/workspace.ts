@@ -164,6 +164,9 @@ function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
   return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }) };
 }
 
+/** The last place given in the order this computer makes sidebars (`AsideOf.order`). This computer's own: never synced. */
+const ASIDE_ORDER_KEY = 'asides.order';
+
 export class Workspace {
   readonly onboarding: Onboarding;
   /** Settings → Workflow → Delegation limits. */
@@ -1647,7 +1650,10 @@ export class Workspace {
   async addAside(fromId: string, aside: NewSession & { aside: NonNullable<NewSession['aside']> }, detail: StoredDetail): Promise<Session> {
     const created = await this.db.transaction(async (tx) => {
       if (!(await tx.getSession(fromId))) throw new Refused(`No such session: ${fromId}`);
-      const session = await this.insertSession(tx, aside);
+      // Its place in the order this computer makes sidebars (AsideOf.order), counted in the same write.
+      const order = (Number(await tx.getSetting(ASIDE_ORDER_KEY)) || 0) + 1;
+      await tx.putSetting(ASIDE_ORDER_KEY, String(order));
+      const session = await this.insertSession(tx, { ...aside, aside: { ...aside.aside, order } });
       await tx.putDetail(session.id, detail);
       return session;
     });

@@ -56,6 +56,60 @@ describe.each([
     expect((await r.head('s1'))?.title).toBe('Their title');
   });
 
+  test('a start answered after its head was replaced, or after the feed said it is gone, is not listed again', async () => {
+    const { r } = replica();
+    await r.started(MINI, head('old'));
+    // A newer sidebar replaced it there; the old open's answer comes in late.
+    await r.replaced(MINI.id, ['old']);
+    await r.started(MINI, head('old'));
+    expect(await ids(r)).toEqual([]);
+
+    await r.apply({ heads: [], gone: ['dropped'], members: [MINI.id], whole: false, mark: null });
+    await r.started(MINI, head('dropped'));
+    expect(await ids(r)).toEqual([]);
+  });
+
+  test('of two sidebars of one parent and key, only the newer is listed, whichever arrives first and however', async () => {
+    // Newer by the order that computer gave them, never by its clock: here the newer one's clock reads earlier.
+    const aside = (id: string, order: number, createdAt = 10 - order): AccountHead => head(id, { hostId: 'p', filing: 'hidden', createdAt, aside: { sessionId: 'p', at: 'm1', key: 'point:m1', summary: 'a point', order } });
+    // The feed has the newer one; the older one's open is answered late.
+    const one = replica();
+    await one.read([aside('B', 2)]);
+    await one.r.started(MINI, aside('A', 1));
+    expect(await ids(one.r)).toEqual(['B']);
+
+    // The late answer came first; the feed brings the newer one after, without ever having had the older one.
+    const two = replica();
+    await two.r.started(MINI, aside('A', 1));
+    two.r.answered('A');
+    await two.r.apply({ heads: [{ machine: MINI, head: aside('B', 2) }], gone: [], members: [MINI.id], whole: false, mark: null });
+    expect(await ids(two.r)).toEqual(['B']);
+    // Nor does a repeated late answer bring it back.
+    await two.r.started(MINI, aside('A', 1));
+    expect(await ids(two.r)).toEqual(['B']);
+
+    // Another key of the same parent, or the same key of another parent, is another sidebar.
+    const three = replica();
+    await three.read([aside('B', 2), head('C', { hostId: 'p', filing: 'hidden', createdAt: 1, aside: { sessionId: 'p', at: 'm2', key: 'point:m2', summary: 'another', order: 1 } })]);
+    expect((await ids(three.r)).sort()).toEqual(['B', 'C']);
+
+    // Made in the same millisecond: still told apart by their order, both ways round.
+    const four = replica();
+    await four.read([aside('B', 2, 5)]);
+    await four.r.started(MINI, aside('A', 1, 5));
+    expect(await ids(four.r)).toEqual(['B']);
+    await four.read([aside('A', 1, 5), aside('B', 2, 5)]);
+    expect(await ids(four.r)).toEqual(['B']);
+
+    // One made before sidebars carried an order is older than one with; two without are both kept.
+    const five = replica();
+    const unordered = (id: string): AccountHead => head(id, { hostId: 'p', filing: 'hidden', aside: { sessionId: 'p', at: 'm1', key: 'point:m1', summary: 'a point' } });
+    await five.read([unordered('old'), aside('B', 1)]);
+    expect(await ids(five.r)).toEqual(['B']);
+    await five.read([unordered('x'), unordered('y')]);
+    expect((await ids(five.r)).sort()).toEqual(['x', 'y']);
+  });
+
   test('a feed write that fails leaves the head made here its own, so a withdraw still takes it back', async () => {
     const db = makeDb();
     const r = new AccountReplica(db, () => undefined);

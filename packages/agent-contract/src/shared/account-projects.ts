@@ -143,8 +143,3 @@ export function notHereRefusal(project: Pick<Project, 'name' | 'elsewhere'>, her
   return `${project.name} is not on ${here}. ${notHereText(project, here).replaceAll('`', '')}`.trim();
 }
 
-/** Why a project no folder of this computer is cannot be renamed, archived or set up from here. */
-export function notChangedHereRefusal(project: Pick<Project, 'name' | 'elsewhere'>, here: string): string {
-  const names = project.elsewhere?.machines.map((m) => m.name) ?? [];
-  return `${project.name} is not on ${here}, so it can only be changed on ${names.join(' or ') || 'the computer that has it'}.`;
-}

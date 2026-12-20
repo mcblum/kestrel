@@ -4,8 +4,9 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createKestrelServer, type KestrelServer } from '../http.ts';
+import { projectMaterialRoute, type ProjectMaterialDeps } from './api.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '@kestrel/agent-contract/shared/project-files';
@@ -88,5 +89,48 @@ describe('files', () => {
     expect((await api(`/files/${file.id}/open`, { method: 'POST' })).status).toBe(204);
     expect(ran.at(-1)!.args.at(-1)).toBe(join(runtime.projectFiles.dir('bellbird'), 'spec.md'));
     expect((await api('/files/not-a-file/open', { method: 'POST' })).status).toBe(404);
+  });
+});
+
+describe('every change to a file goes through the funnel, here as from another computer', () => {
+  test('upload, Remove and Undo each reach the registered operation, and an upload sent again adds the file once', async () => {
+    const performed: string[] = [];
+    const perform = runtime.held.performWhere.bind(runtime.held);
+    vi.spyOn(runtime.held, 'performWhere').mockImplementation(((op: string, args: never, opts?: never) => (performed.push(op), perform(op as never, args, opts))) as never);
+    const send = () => fetch(`${base}/api/projects/bellbird/files?name=spec.md&addId=add-1`, { method: 'POST', headers: { ...auth, 'Content-Type': 'text/markdown' }, body: new Uint8Array(Buffer.from('# Spec')) });
+    const first = await (await send()).json();
+    const again = await (await send()).json();
+    expect(again.file).toEqual(first.file);
+    expect(again.files.files).toHaveLength(1);
+    expect((await api(`/files/${first.file.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await api(`/files/${first.file.id}/restore`, { method: 'POST' })).status).toBe(200);
+    expect(performed).toEqual(['project.fileAdd', 'project.fileAdd', 'project.change', 'project.change']);
+  });
+});
+
+describe('another computer\'s file of the project', () => {
+  test('is removed and put back on exactly that computer, named by its own id for the project, and answered with this view', async () => {
+    const changes: unknown[] = [];
+    const view = { files: [], total: 0, max: 1, elsewhere: [] };
+    const after: unknown[] = [];
+    const deps = {
+      across: {
+        copyOn: async (projectId: string, machine: string) => (projectId === 'bellbird' && machine === 'node-1' ? { id: 'q9', name: 'Node' } : null),
+        filesViewAfter: async (_projectId: string, done: unknown) => (after.push(done), view),
+      },
+      // The funnel may name another computer; the change was asked of node-1 by name, so node-1 carried it out.
+      carry: { fileAdd: async () => { throw new Error('not used'); }, change: async (args: unknown) => (changes.push(args), { result: { file: { id: 'f7' }, files: { files: [] } }, machine: 'elsewhere' }) },
+    } as unknown as ProjectMaterialDeps;
+    const route = (path: string[], method: string) => projectMaterialRoute(['api', 'projects', 'bellbird', 'files', 'elsewhere', ...path], method, {} as never, new URL('http://x'), async () => ({}), deps);
+    expect(await route(['node-1', 'f7'], 'DELETE')).toEqual({ status: 200, body: { file: { id: 'f7' }, files: view } });
+    expect(await route(['node-1', 'f7', 'restore'], 'POST')).toEqual({ status: 200, body: { file: { id: 'f7' }, files: view } });
+    expect(after).toEqual([{ machine: 'node-1', file: { id: 'f7' }, removed: true }, { machine: 'node-1', file: { id: 'f7' }, removed: false }]);
+    expect(changes).toEqual([
+      { projectId: 'machine|node-1|q9', change: 'fileRemove', value: { fileId: 'f7' } },
+      { projectId: 'machine|node-1|q9', change: 'fileRestore', value: { fileId: 'f7' } },
+    ]);
+    // A computer the view does not list for the project: nothing is asked.
+    expect(await route(['other', 'f7'], 'DELETE')).toEqual({ status: 404, body: { error: 'No such file.' } });
+    expect(changes).toHaveLength(2);
   });
 });

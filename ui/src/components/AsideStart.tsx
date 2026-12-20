@@ -2,20 +2,21 @@
 // one there is with the same key. Every caller draws this one control: a message's foot gives the
 // point alone; a finding gives its key and its subject. It shows only on the session page, where the
 // pane column can hold the sidebar; a finding's (`anywhere`) shows wherever the finding is acted on, and for a finding of
-// another session (one under it, in its PR workflows card) it opens that session with the sidebar beside it.
+// another session (one under it, in its PR workflows card) it opens that session with the sidebar beside it. It works
+// alike on a session any computer of the account runs (Matt, 2026-12-20): the server carries it to that computer.
 import { useState } from 'react';
 import { MessagesSquare } from 'lucide-react';
-import { OPEN_ASIDE, sameAside, START_ASIDE_HERE, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
-import { openAside, pointKey, useAsideHost } from '../asides.ts';
+import { OPEN_ASIDE, START_ASIDE_HERE, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
+import { newestAside, openAside, pointKey, useAsideHost } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { presetAside } from '../paneState.ts';
 import { openSession } from '../route.ts';
 import { tabsView, workspaceViews } from '../tabsStore.ts';
 
 /** Opens `sessionId`, the sidebar's own session, with the sidebar `asideId` in its pane. */
-export function showAsideIn(sessionId: string, asideId: string, newTab = false): void {
+export function showAsideIn(sessionId: string, asideId: string, newTab = false, asideKey: string | null = null): void {
   openSession(sessionId, newTab);
-  presetAside(workspaceViews.owner(tabsView().state, sessionId), sessionId, asideId);
+  presetAside(workspaceViews.owner(tabsView().state, sessionId), sessionId, asideId, asideKey);
 }
 
 interface Props {
@@ -36,12 +37,12 @@ interface Props {
 export function AsideStart({ sessionId, at, asideKey, subject, label, button = false, anywhere = false }: Props) {
   const host = useAsideHost();
   const which = asideKey ?? pointKey(at);
-  const existing = useApp((s) => s.workspace?.sessions.find((x) => x.aside && sameAside(x.aside, { sessionId, key: which }))?.id ?? null);
+  const existing = useApp((s) => newestAside(s.workspace?.sessions ?? [], sessionId, which));
   const [opening, setOpening] = useState(false);
   const here = host?.sessionId === sessionId ? host : null;
   if (!here && !anywhere) return null;
   const shown = existing !== null && here?.openId === existing;
-  const show = (asideId: string) => here ? here.show(asideId) : showAsideIn(sessionId, asideId);
+  const show = (asideId: string) => here ? here.show(asideId, which) : showAsideIn(sessionId, asideId, false, which);
   const start = async () => {
     if (existing) return show(existing);
     setOpening(true);

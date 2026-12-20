@@ -29,6 +29,13 @@ export const RENEWED_REFUSAL = 'A newer pass of this design arrived as you answe
 export const DESIGN_NOTE_MAX = 4000;
 /** The longest reply a designer gives with a drawing it hands over again (`send_file`'s `reply`). */
 export const DESIGN_REPLY_MAX = 1000;
+/** As many comments as one screen's approval carries to the session that builds on the design. */
+export const DESIGN_COMMENTS_MAX = 20;
+/**
+ * The most text the approval comments of one card carry together (`approvalCommentsText`): what goes with "Looks right"
+ * to the session that builds on it, here or across computers.
+ */
+export const DESIGN_APPROVAL_COMMENTS_MAX = 12_000;
 /** As many versions of one drawing as a card keeps in its history: the newest. */
 export const DESIGN_VERSIONS_MAX = 6;
 /** As many pictures as one version keeps (its appearances). */
@@ -375,6 +382,11 @@ export interface DesignDrawing {
   approved?: number;
   /** Where it stood on the card before it was approved there, so Reopen screen puts it back. */
   arrived?: DrawingState;
+  /**
+   * The person's comments given with its approval ("Approve with comments"): they go with "Looks right" to the session
+   * that builds on the design (`approvalCommentsText`), never to the designer, and stay with it when it is reopened.
+   */
+  comments?: string[];
 }
 
 /** What the person decided for a drawing: approved, or to revise with this note. */
@@ -459,8 +471,14 @@ export function drawingsOfPayload(raw: unknown): DesignDrawing[] {
     const state = stateOf(v.state) ?? 'waiting';
     const approved = state === 'approved' ? passNo(v.approved) : 0;
     const arrived = state === 'approved' ? stateOf(v.arrived) : null;
-    return [{ key: str(v.key, 200) || drawingKey(name), name, state, ...(note ? { note } : {}), ...(revisions ? { revisions } : {}), ...(versions.length ? { versions } : {}), ...(approved ? { approved } : {}), ...(arrived ? { arrived } : {}) }];
+    const comments = commentsOf(v.comments);
+    return [{ key: str(v.key, 200) || drawingKey(name), name, state, ...(note ? { note } : {}), ...(revisions ? { revisions } : {}), ...(versions.length ? { versions } : {}), ...(approved ? { approved } : {}), ...(arrived ? { arrived } : {}), ...(comments.length ? { comments } : {}) }];
   }).slice(0, DESIGN_SHOTS_MAX);
+}
+
+/** Comments as stored or sent, made safe: words only, each within one note, as many as one approval carries. */
+function commentsOf(raw: unknown): string[] {
+  return (Array.isArray(raw) ? raw : []).flatMap((c) => (typeof c === 'string' && c.trim() ? [c.trim().slice(0, DESIGN_NOTE_MAX)] : [])).slice(0, DESIGN_COMMENTS_MAX);
 }
 
 /** Which pass a card is (1 for the first, and for a card from before passes were counted). */
@@ -507,6 +525,45 @@ const sameShot = (a: DesignShot, b: DesignShot): boolean => (a.handed && b.hande
 const sameShots = (a: readonly DesignShot[], b: readonly DesignShot[]): boolean => a.length === b.length && a.every((s, i) => sameShot(s, b[i]!));
 
 /**
+ * The drawing a screen of a card is: the one of its name's key, else the one whose newest version is exactly its
+ * pictures, in any order. A pair's name comes from whichever of its pictures is first, so a card whose screenshots were
+ * stored in another order than they were handed over ("Light · Failed run" first, where the pass named the drawing
+ * "Dark · Failed run") still finds its drawing. The one rule for the window, a phone and the next pass.
+ */
+export function screenDrawing<D extends Pick<DesignDrawing, 'key' | 'versions'>>(screen: DesignScreen, drawings: readonly D[]): D | undefined {
+  const key = drawingKey(screen.name);
+  const shots = screen.variants.map((v) => v.shot);
+  return drawings.find((d) => d.key === key) ?? drawings.find((d) => {
+    const newest = d.versions?.at(-1)?.shots ?? [];
+    return newest.length === shots.length && newest.every((s) => shots.some((x) => sameShot(s, x)));
+  });
+}
+
+/** A screen's pictures in the order they were handed over (`screensOf` puts light first), so a card read back names it the same. */
+const inHandedOrder = (screen: DesignScreen, source: readonly DesignShot[]): DesignShot[] => source.filter((s) => screen.variants.some((v) => v.shot === s));
+
+/**
+ * A light and dark pair's file, its appearance taken out ("failed.png" for failed.png and failed-light.png), as
+ * `screensOf` pairs them: the same whichever picture came first, unlike the name, which is the first one's caption.
+ * Null for a picture of no appearance.
+ */
+function pairFile(shots: readonly DesignShot[]): string | null {
+  const shot = shots.find((s) => schemeOf(s));
+  return shot ? shot.name.replace(SCHEME, '').toLowerCase() : null;
+}
+
+/**
+ * A screen's name with its appearance label taken out ("Failed run" for "Dark · Failed run", "Light: Failed run" and
+ * "Failed run (dark)"): two names of one pair, named from whichever caption came first, are the same here. Only a label
+ * at the start or end is taken, set off by a separator, so "Dark · Light settings" keeps "Light settings".
+ */
+const APPEARANCE_LABEL = /^\s*(?:light|dark)\s*[·:|–—-]\s*|\s*(?:[·:|–—-]\s*(?:light|dark)|\((?:light|dark)\))\s*$/gi;
+const pairName = (name: string): string => drawingKey(name.replace(APPEARANCE_LABEL, ''));
+
+/** A light and dark pair: the only kind of screen whose redraw is named from the other picture's caption. */
+const isPair = (shots: readonly DesignShot[]): boolean => new Set(shots.map(schemeOf).filter(Boolean)).size === 2;
+
+/**
  * A drawing's history with a version handed over in `pass` added. The same pictures handed over again (a report carried
  * twice, a card raised again) are the version already there, never a second one, and its reply is kept once.
  */
@@ -539,10 +596,12 @@ export function passDrawings(shots: readonly DesignShot[], previous: PreviousPas
   const screens = screensOf(shots);
   const fresh = new Map(screens.map((s) => [drawingKey(s.name), s]));
   if (!previous || previous.drawings.length === 0) return { ...withinShots(screens.map((s) => ({ key: drawingKey(s.name), name: s.name, state: 'waiting' as const, versions: [versionOf(pass, s)] })), [...shots]), pass };
-  const old = new Map(screensOf(previous.shots).map((s) => [drawingKey(s.name), s]));
+  const oldScreens = screensOf(previous.shots);
   const drawings: DesignDrawing[] = [];
   const kept: DesignShot[] = [];
   const used = new Set<string>();
+  // A screen named exactly for a previous drawing is that drawing's; no other drawing takes it by its file.
+  const named = new Set(previous.drawings.map((p) => p.key).filter((key) => fresh.has(key)));
   const before = previous.pass ?? 1;
   for (const p of previous.drawings) {
     const d = previous.decisions[p.key] ?? (p.state === 'approved' ? 'approved' : undefined);
@@ -550,33 +609,39 @@ export function passDrawings(shots: readonly DesignShot[], previous: PreviousPas
     const note = d && d !== 'approved' ? d.note : !d && previous.wholeNote ? previous.wholeNote : undefined;
     const revisions = (p.revisions ?? 0) + (note ? 1 : 0);
     const counted = revisions ? { revisions } : {};
-    const shown = old.get(p.key);
+    const shown = oldScreens.find((screen) => screenDrawing(screen, [p]) === p);
     // A card from before versions: what it showed is its first version.
     const history = p.versions ?? (shown ? [versionOf(before, shown)] : []);
     const versions = previous.unanswered ? history : withSent(history, note, d !== 'approved' ? previous.whole : undefined);
-    const redrawn = fresh.get(p.key);
+    // By its name's key, else, for a light and dark pair, by its file and its name without the appearance label: a pair
+    // redrawn in the other appearance order is named from the other caption, and is still this drawing. A file reused for
+    // another screen, or for a lone picture, is not.
+    const pair = pairFile(p.versions?.at(-1)?.shots ?? shown?.variants.map((v) => v.shot) ?? []);
+    const byKey = used.has(p.key) ? undefined : fresh.get(p.key);
+    const redrawn = byKey ?? (pair ? screens.find((s) => !used.has(drawingKey(s.name)) && !named.has(drawingKey(s.name)) && pairName(s.name) === pairName(p.name) && (isPair(s.variants.map((v) => v.shot)) || isPair(p.versions?.at(-1)?.shots ?? shown?.variants.map((v) => v.shot) ?? [])) && pairFile(s.variants.map((v) => v.shot)) === pair) : undefined);
     if (redrawn) {
       used.add(p.key);
+      used.add(drawingKey(redrawn.name));
       const next = withVersion(versions, versionOf(pass, redrawn));
       // The same pictures again (a pass carried twice) are no redraw: the drawing stands as it was.
       if (previous.unanswered && next.length === versions.length && sameShots(next.at(-1)!.shots, versions.at(-1)?.shots ?? [])) {
         drawings.push({ ...p, versions: next });
       } else {
-        drawings.push({ key: p.key, name: redrawn.name, state: note ? 'revised' : 'waiting', ...(note ? { note } : {}), ...counted, versions: next });
+        drawings.push({ key: p.key, name: byKey ? redrawn.name : p.name, state: note ? 'revised' : 'waiting', ...(note ? { note } : {}), ...counted, versions: next });
       }
-      kept.push(...redrawn.variants.map((v) => v.shot));
+      kept.push(...inHandedOrder(redrawn, shots));
       continue;
     }
     if (!shown) continue;
     if (previous.unanswered) {
       // Nothing was decided: the drawing stays as it stood, with its note, its pictures and any approval given on it.
       drawings.push({ ...p, ...(versions.length ? { versions } : {}) });
-      kept.push(...shown.variants.map((v) => v.shot));
+      kept.push(...inHandedOrder(shown, previous.shots));
       continue;
     }
     if (d !== 'approved') continue;
-    drawings.push({ key: p.key, name: p.name, state: 'approved', ...counted, ...(versions.length ? { versions } : {}), approved: p.approved ?? versions.at(-1)?.pass ?? before });
-    kept.push(...shown.variants.map((v) => v.shot));
+    drawings.push({ key: p.key, name: p.name, state: 'approved', ...counted, ...(versions.length ? { versions } : {}), approved: p.approved ?? versions.at(-1)?.pass ?? before, ...(p.comments?.length ? { comments: p.comments } : {}) });
+    kept.push(...inHandedOrder(shown, previous.shots));
   }
   for (const s of screens) {
     const key = drawingKey(s.name);
@@ -584,7 +649,7 @@ export function passDrawings(shots: readonly DesignShot[], previous: PreviousPas
     // After the whole design was sent back with one note, what comes back is a revision whatever the designer named it.
     const versions = [versionOf(pass, s)];
     drawings.push(previous.wholeNote ? { key, name: s.name, state: 'revised', note: previous.wholeNote, revisions: 1, versions } : { key, name: s.name, state: 'waiting', versions });
-    kept.push(...s.variants.map((v) => v.shot));
+    kept.push(...inHandedOrder(s, shots));
   }
   return { ...withinShots(drawings, kept), pass };
 }
@@ -593,8 +658,8 @@ export function passDrawings(shots: readonly DesignShot[], previous: PreviousPas
 function withinShots(drawings: DesignDrawing[], shots: DesignShot[]): { drawings: DesignDrawing[]; shots: DesignShot[] } {
   const kept = shotsWithin(shots);
   if (kept.length === shots.length) return { drawings, shots };
-  const left = new Set(screensOf(kept).map((s) => drawingKey(s.name)));
-  return { drawings: drawings.filter((d) => left.has(d.key)), shots: kept };
+  const left = screensOf(kept);
+  return { drawings: drawings.filter((d) => left.some((s) => screenDrawing(s, [d]) === d)), shots: kept };
 }
 
 /**
@@ -667,18 +732,33 @@ export function decisionCounts(decisions: Readonly<Record<string, DrawingDecisio
   return { approved: all.filter((d) => d === 'approved').length, revise: all.filter((d) => d !== 'approved').length };
 }
 
-/** A per-screen answer (`DESIGN_ANSWER.screen`): approve the drawing's newest version, or reopen it. */
-export type ScreenDecision = { approve: string } | { reopen: string };
+/**
+ * A per-screen answer (`DESIGN_ANSWER.screen`): approve the drawing's newest version, or reopen it. `comments`, when
+ * given, are the comments the screen keeps from then on (approved with comments, or one removed): absent, they stay.
+ */
+export type ScreenDecision = { approve: string; comments?: string[] } | { reopen: string; comments?: string[] };
 
 export function readScreenDecision(text: string | undefined): ScreenDecision | null {
   try {
     const raw = obj(JSON.parse((text ?? '').trim()));
-    if (typeof raw.approve === 'string' && raw.approve) return { approve: raw.approve };
-    if (typeof raw.reopen === 'string' && raw.reopen) return { reopen: raw.reopen };
+    const comments = Array.isArray(raw.comments) ? { comments: commentsOf(raw.comments) } : {};
+    if (typeof raw.approve === 'string' && raw.approve) return { approve: raw.approve, ...comments };
+    if (typeof raw.reopen === 'string' && raw.reopen) return { reopen: raw.reopen, ...comments };
   } catch {
     // Not a decision.
   }
   return null;
+}
+
+/** Why these comments cannot be what a screen keeps, or null: each within a note, as many as one approval carries. */
+function commentsRefusal(raw: unknown, drawings: readonly DesignDrawing[], key: string): string | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw) || raw.some((c) => typeof c !== 'string')) return 'The comments did not arrive in a form Kestrel can read. Answer again.';
+  if (raw.length > DESIGN_COMMENTS_MAX) return `A screen keeps at most ${DESIGN_COMMENTS_MAX} comments.`;
+  // One screen's comments together are one note, as a screen sent back carries them (and as one answer can carry them).
+  if (commentsOf(raw).join('\n\n').length > DESIGN_NOTE_MAX) return `The comments on “${drawings.find((d) => d.key === key)?.name ?? key}” are longer together than ${DESIGN_NOTE_MAX} characters. Shorten one.`;
+  const after = drawings.map((d) => (d.key === key ? { ...d, comments: commentsOf(raw) } : d));
+  return approvalCommentsText(after).length > DESIGN_APPROVAL_COMMENTS_MAX ? `The comments on this design are longer together than the ${DESIGN_APPROVAL_COMMENTS_MAX.toLocaleString('en-US')} characters an approval carries. Shorten one.` : null;
 }
 
 /** The text of a per-screen answer, as the window and a phone send it. */
@@ -693,7 +773,11 @@ export function screenDecisionRefusal(card: Pick<Suggestion, 'payload' | 'button
   if (!decision) return 'The screen decision did not arrive in a form Kestrel can read. Answer again.';
   const key = 'approve' in decision ? decision.approve : decision.reopen;
   if (!drawings.some((d) => d.key === key)) return `This card has no drawing "${key}".`;
-  return null;
+  try {
+    return commentsRefusal(obj(JSON.parse((text ?? '').trim())).comments, drawings, key);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -701,16 +785,43 @@ export function screenDecisionRefusal(card: Pick<Suggestion, 'payload' | 'button
  * before, reopening puts it back there. Kept on the open card (Matt, design/design-review-rounds), so every device sees it.
  */
 export function decideScreen(drawings: readonly DesignDrawing[], decision: ScreenDecision, pass: number): DesignDrawing[] {
+  const key = 'approve' in decision ? decision.approve : decision.reopen;
   return drawings.map((d) => {
-    if ('approve' in decision) {
-      if (d.key !== decision.approve || d.state === 'approved') return d;
-      return { ...d, state: 'approved', approved: d.versions?.at(-1)?.pass ?? pass, arrived: d.state };
-    }
-    if (d.key !== decision.reopen || d.state !== 'approved') return d;
-    const { approved: _approved, arrived, ...rest } = d;
-    return { ...rest, state: arrived && arrived !== 'approved' ? arrived : 'waiting' };
+    if (d.key !== key) return d;
+    const decided = 'approve' in decision ? approvedNow(d, pass) : reopened(d);
+    return decision.comments ? withComments(decided, decision.comments) : decided;
   });
 }
+
+function approvedNow(d: DesignDrawing, pass: number): DesignDrawing {
+  return d.state === 'approved' ? d : { ...d, state: 'approved', approved: d.versions?.at(-1)?.pass ?? pass, arrived: d.state };
+}
+
+/** Reopened, its comments kept: they are what the person wrote on it, to approve with again or send back. */
+function reopened(d: DesignDrawing): DesignDrawing {
+  if (d.state !== 'approved') return d;
+  const { approved: _approved, arrived, ...rest } = d;
+  return { ...rest, state: arrived && arrived !== 'approved' ? arrived : 'waiting' };
+}
+
+function withComments(d: DesignDrawing, comments: readonly string[]): DesignDrawing {
+  const { comments: _was, ...rest } = d;
+  return comments.length ? { ...rest, comments: [...comments] } : rest;
+}
+
+/**
+ * What "Looks right" carries to the session that builds on the design: each screen's comments given with its approval,
+ * beside its name, in the card's order; '' when there are none. Never sent to the designer. `named`: every comment
+ * beside its screen's name even when the card shows one screen (for a workflow's next stage, which never saw the card).
+ */
+export function approvalCommentsText(drawings: readonly Pick<DesignDrawing, 'name' | 'comments'>[], named = false): string {
+  const commented = drawings.filter((d) => d.comments?.length);
+  const one = !named && drawings.length <= 1;
+  return commented.flatMap((d) => d.comments!.map((c) => (one ? `- ${c}` : `- “${d.name}”: ${c}`))).join('\n');
+}
+
+/** How many approval comments a card's drawings carry. */
+export const approvalCommentCount = (drawings: readonly Pick<DesignDrawing, 'comments'>[]): number => drawings.reduce((n, d) => n + (d.comments?.length ?? 0), 0);
 
 /**
  * The message a send-back sends the designer, as the person's own words: each note beside the drawing it is about, then

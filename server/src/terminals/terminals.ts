@@ -6,12 +6,12 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
-import { discardRun, prepareRun, type PreparedRun } from './code-run.ts';
+import { discardRun, prepareRun, type PreparedRun } from '../code-run.ts';
 import { hostPlatform, terminalShell } from '@kestrel/agent-host/host';
-import { RUN_TERMINAL_TITLE, scanRunEnd, type RunnableBlock } from './shared/code-run.ts';
-import { MAX_TERMINALS_PER_SESSION, moveTerminal, numberTitles, type TerminalInfo } from './shared/terminals.ts';
+import { RUN_TERMINAL_TITLE, scanRunEnd, type RunnableBlock } from '../shared/code-run.ts';
+import { MAX_TERMINALS_PER_SESSION, moveTerminal, numberTitles, type TerminalInfo } from '../shared/terminals.ts';
 import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import { Refused } from './workspace.ts';
+import { Refused } from '../workspace.ts';
 
 /** The part of node-pty used here, so tests can stand in for it. */
 export interface Pty {

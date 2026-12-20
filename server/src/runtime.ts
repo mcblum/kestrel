@@ -18,7 +18,6 @@ import type { ArtifactScope } from '@kestrel/agent-contract/shared/artifacts';
 import { vaultProjects } from './kestrel-vault/projects.ts';
 import { noteRefusal, type RunNoteRequest } from '@kestrel/agent-contract/shared/notes';
 import { withScopeReceipt } from './scope-of-work/receipts.ts';
-import { runIsMine } from './shared/account-runs.ts';
 import { textHasKey } from '@kestrel/agent-contract/shared/setup-record';
 import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from '@kestrel/agent-contract/shared/account-factories';
 import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
@@ -109,7 +108,32 @@ import { gateKind } from './workflows/gate-kind.ts';
 import { cardKind } from './workflows/card-kind.ts';
 import { foremanKind } from './factories/foreman-kind.ts';
 import { kestrelWorkflowHost } from './workflows/kestrel-host.ts';
-import { WorkflowRunner } from './workflows/runner.ts';
+import { WorkflowRunner, type WorkflowHost } from './workflows/runner.ts';
+import { controlArgsOf } from './workflows/run-controls.ts';
+import { registerRunOps } from './workflows/held-ops.ts';
+import { registerNodeSettingsOps } from './node-settings/held-ops.ts';
+import { registerRemoteStartOps, registerStartOps } from './remote-starts/held-ops.ts';
+import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/held-ops.ts';
+import { registerHookOps } from './workflows/inputs/held-ops.ts';
+import { registerProjectOps } from './projects/held-ops.ts';
+import { projectPath } from '@kestrel/agent-contract/shared/project-folders';
+import { userMcpServers } from './claude-config.ts';
+import { publicInfo } from '@kestrel/agent-contract/shared/setup';
+import { switchableServers } from '@kestrel/agent-contract/shared/mcp-servers';
+import { RunLeads } from './workflows/run-lead.ts';
+import { registerFactoryOps } from './factories/held-ops.ts';
+import { registerJobOps } from './jobs/held-ops.ts';
+import { remoteStartsOff } from './remote-starts/prefs.ts';
+import { HeldFunnel, NotAnswered, registerComputers } from '@kestrel/held';
+import { registerSessionOps } from './sessions/held-ops.ts';
+import { registerWorkstreamOps } from './workstreams/held-ops.ts';
+import { registerAttachmentOps } from './attachments/held-ops.ts';
+import type { SessionRoute } from './session-routes.ts';
+import { registerDelegateOps } from './delegate-elsewhere/held-ops.ts';
+import { registerListOps, type ListReader } from './connect/held-ops.ts';
+import { registerReviewStartOps, type ReviewStartDeps } from './review-requests/held-ops.ts';
+import type { StartReceiver } from './remote-starts/receive.ts';
+import { registerTerminalOps } from './terminals/held-ops.ts';
 import { StepActions, ticketCardStand } from './workflows/step-actions.ts';
 import { stepDeps } from './workflows/step-host.ts';
 import { Foreman } from './factories/foreman.ts';
@@ -263,7 +287,7 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
 import { MORE_UNDER_IT } from '@kestrel/agent-host/shared/session-archive';
 import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
@@ -281,7 +305,7 @@ import { lastModel, remembered } from '@kestrel/agent-contract/shared/sticky-con
 import { destinationRole, sessionAgents, sessionRoleRun, projectOwnsAgent, type AgentScope } from './agent-book/scope.ts';
 import { presetRoleOf, roleNamed } from '@kestrel/agent-contract/shared/roles';
 import { orchestratorsOf, presetForRole as rolePreset } from '@kestrel/agent-contract/shared/who-does-what';
-import { agentLearnTool } from './agent-book/learn.ts';
+import { agentLearnTool, lastTypedOf, lessonFactsOf, type LessonFacts } from './agent-book/learn.ts';
 import { REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
 
 /** Why a safe removal keeps a worktree a workflow run works in (`holdForWorkflow`, `leadsOfUnfinishedRuns`). */
@@ -321,6 +345,22 @@ export class SessionRuntime implements McpSessions {
   readonly factories: FactoriesService;
   /** What moves this computer's workflows (workflows/runner.ts). */
   readonly workflowRunner: WorkflowRunner;
+  /**
+   * The one funnel for every operation on an item one computer of the account holds (@kestrel/held): `perform` runs
+   * the same handler here or on the holder. Matt, 2026-12-20: no such operation goes any other way.
+   */
+  readonly held: HeldFunnel = new HeldFunnel({ port: () => this.elsewhere });
+  /**
+   * The session page's routes (session-routes.ts), which the funnel's session operations call on this computer for a
+   * window or computer anywhere in the account; attached by the server once it has built them.
+   */
+  sessionRoute: SessionRoute | null = null;
+  /** What takes a start another device asks of this computer (remote-starts/receive.ts), once Kestrel Connect runs. */
+  startReceiver: StartReceiver | null = null;
+  /** What reads this computer's lists for another device, once Kestrel Connect runs (connect/held-ops.ts). */
+  listReader: ListReader | null = null;
+  /** What takes a review another device asks of this computer, once Kestrel Connect runs (review-requests/held-ops.ts). */
+  reviewStarts: ReviewStartDeps | null = null;
   /** Each factory's foreman (factories/foreman.ts): routes what arrives, and the user's hand on it. */
   readonly foreman: Foreman;
   /** Requests a run sends to another factory, and their outcomes coming back (factories/requests.ts). */
@@ -348,8 +388,16 @@ export class SessionRuntime implements McpSessions {
   nodePush: NodePusher | null = null;
   /** The account's other computers (`useElsewhere`); null with no account. */
   elsewhere: ElsewherePort | null = null;
+  // Terminal across computers (terminals/across/): a session's terminal opened from another desk of the account. Both sides
+  // are made by the server (http.ts, which owns the shells); output goes back on Connect's push path (`terminalPush`,
+  // set by the dispatcher while it runs).
+  terminalsAcross: import('./terminals/across/index.ts').TerminalsAcross | null = null;
+  terminalPush: ((device: string, frame: import('./terminals/across/index.ts').TerminalAcrossFrame) => void) | null = null;
   /** A delegated child's reports for its parent on another computer, held until delivered (delegate-elsewhere/reports.ts). */
   readonly elsewhereReports: ElsewhereReports;
+  readonly runLeads: RunLeads;
+  /** What the workflow runner asks of the rest of Kestrel (workflows/kestrel-host.ts). */
+  private workflowHost!: WorkflowHost;
   /** On a worker node, its update to the version its desktops run (node-update/updater.ts); null in the app. */
   nodeUpdate: NodeUpdateOps | null = null;
   /** On a worker node, the settings another computer may change and its Restart (node-settings/service.ts); null in the app. */
@@ -610,10 +658,22 @@ export class SessionRuntime implements McpSessions {
       workspace,
       registry: workspace.background,
       port: () => this.elsewhere,
+      held: () => this.held,
       notice: (id, text, level) => this.notice(id, text, level),
       // A design's screenshots go ahead of its report (design-reviews.ts): a file the designer handed over, or one carried here.
       shotBytes: (shot) => designShotBytes(shot, this.attachments),
       here: () => this.elsewhere?.here()?.name ?? 'another computer',
+    });
+    // A run's lead on another computer (workflows/run-lead.ts): its events held here until that computer answered.
+    this.runLeads = new RunLeads({
+      workspace,
+      registry: workspace.background,
+      held: () => this.held,
+      cards: { cardsIn: (id) => this.suggestions.cardsIn(id), raise: (home, about, draft) => this.suggestions.raise(home, about, draft), replace: (card) => this.suggestions.replace(card), raiseForStep: (home, about, args) => this.suggestions.raiseForStep(home, about, args) },
+      presses: this.stepPresses,
+      nudge: () => this.workflowRunner?.nudgeActions(),
+      deliver: (session, text) => this.deliverWorkflowResult(session, text),
+      reportWorkflow: (session, orchestrator, text) => this.delegation.reportWorkflow(session, orchestrator, text),
     });
     this.delegation = new Delegation(this, workspace, dataDir);
     // Queued parts of a Scope of Work start themselves, in order, when what they wait for clears (scope-of-work/queue.ts).
@@ -746,8 +806,21 @@ export class SessionRuntime implements McpSessions {
           moveBack: (key, to) => this.tickets.moveBack(key, to),
           comment: (key, body) => this.tickets.comment(key, body),
           create: (tracker, ticket) => this.tickets.create(tracker, ticket),
-          stepAnswered: () => this.workflowRunner?.nudgeActions(),
-          stepStand: async ({ run, stage, attempt }) => ticketCardStand(await workspace.runs.get(run), stage, attempt),
+          // A card of a run on another computer, whose lead is here (workflows/run-lead.ts): its answer goes there.
+          stepAnswered: (run, step) => {
+            const pressed = step?.pressed;
+            if (!step?.runOn || step.runOn === this.workflows.machine()) return void this.workflowRunner?.nudgeActions();
+            if (!pressed || pressed.keepOpen) return;
+            const created = typeof pressed.payload?.created === 'string' ? pressed.payload.created : undefined;
+            void this.runLeads.answerTicket(step.runOn, { run, attempt: step.attempt, state: pressed.state === 'answered' ? 'answered' : 'denied', line: pressed.line, ...(created ? { created } : {}) })
+              .catch((error: unknown) => console.error('[kestrel] could not hold a ticket card\'s answer for its run', run, error));
+          },
+          // A run on another computer whose record has not reached this one yet: the card is live (that computer takes its
+          // cards down when the run leaves the try, as `run.lead` `stale`).
+          stepStand: async ({ run, stage, attempt, runOn }) => {
+            const held = await workspace.runs.get(run);
+            return !held && runOn && runOn !== this.workflows.machine() ? 'live' : ticketCardStand(held, stage, attempt);
+          },
           presses: this.stepPresses,
         }),
         knowledgeKind({
@@ -824,16 +897,18 @@ export class SessionRuntime implements McpSessions {
         // A verify part's report, looked at before work is called working (verify-reports.ts).
         verifyKind({ answered: (card, answer) => this.verifies.answered(card, answer) }),
         // A workflow's gate: the workflow waits for the user's choice (workflows/gate-kind.ts).
+        // Each answer goes through `controlRun`, so a run held on another computer is answered there; a refusal is the
+        // card's to report (Matt, 2026-12-20: no control of a run is only for the computer that holds it).
         gateKind({
-          answer: async (id, stage, to, answers) => void (await this.workflowRunner.control(id, { type: 'answer', stage, ...(to ? { to } : {}), answers })),
-          decline: async (id, stage, reason) => void (await this.workflowRunner.control(id, { type: 'declined', stage, reason }).catch(() => undefined)),
-          options: async (id, answers) => void (await this.workflowRunner.control(id, { type: 'options', answers })),
-          stop: async (id, reason) => void (await this.workflowRunner.control(id, { type: 'stop', reason }).catch(() => undefined)),
+          answer: async (id, stage, to, answers) => void (await this.controlRun(id, { type: 'answer', stage, ...(to ? { to } : {}), answers })),
+          decline: async (id, stage, reason) => void (await this.controlRun(id, { type: 'declined', stage, reason })),
+          options: async (id, answers) => void (await this.controlRun(id, { type: 'options', answers })),
+          stop: async (id, reason) => void (await this.controlRun(id, { type: 'stop', reason })),
         }),
         // A Factory Card: a card gate's decision, or a stage's report (workflows/card-kind.ts).
         cardKind({
-          answer: async (id, stage, to, answers, card) => void (await this.workflowRunner.control(id, { type: 'answer', stage, to, answers, card })),
-          decline: async (id, stage, reason) => void (await this.workflowRunner.control(id, { type: 'declined', stage, reason }).catch(() => undefined)),
+          answer: async (id, stage, to, answers, card) => void (await this.controlRun(id, { type: 'answer', stage, to, answers, card })),
+          decline: async (id, stage, reason) => void (await this.controlRun(id, { type: 'declined', stage, reason })),
         }),
         // The foreman's question: what arrived waits on the user (factories/foreman-kind.ts).
         foremanKind({ chosen: (p, r) => this.foreman.chosen(p, r), answered: (p, t) => this.foreman.answered(p, t), declined: (p) => this.foreman.declined(p) }),
@@ -869,6 +944,7 @@ export class SessionRuntime implements McpSessions {
       stage: {
         is: (id) => this.workflowRunner.isStage(id),
         declined: (id, reason) => this.workflowRunner.declined(id, reason),
+        approved: (id, comments) => this.workflowRunner.approvedWith(id, comments),
         turn: async (id, text) => void (await this.reply(id, text, {}, { fromAgent: true })),
       },
     });
@@ -972,8 +1048,34 @@ export class SessionRuntime implements McpSessions {
     });
     this.baseRefresh.onFetched(() => this.agentNotes.kick());
     this.agentNotes.kick();
-    this.workflowRunner = new WorkflowRunner(this.workflows, kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir), workspace.background);
+    this.workflowHost = kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir);
+    this.workflowRunner = new WorkflowRunner(this.workflows, this.workflowHost, workspace.background);
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
+    registerComputers(this.held, () => this.elsewhere?.here()?.id ?? null);
+    const hereName = () => this.elsewhere?.here()?.name ?? 'This computer';
+    registerNodeSettingsOps(this.held, { here: hereName, settings: () => this.nodeSettings, updateNow: () => (this.nodeUpdate ? () => this.nodeUpdate!.updateNow() : null) });
+    registerRemoteStartOps(this.held, { here: hereName, startChoices: () => this.startChoicesHere, slashCommands: (agent, projectId, folderId) => this.draftSlashCommands(agent, projectId, folderId), keptOff: () => this.elsewhere?.keptOff() ?? [] });
+    registerSetupValueOps(this.held, { here: hereName, values: () => this.setupValuesHere() });
+    registerHookOps(this.held, { here: hereName, hooks: () => this.factoryHooks ?? null });
+    registerProjectOps(this.held, { workspace, scripts: { set: (projectId, scripts) => this.projectScripts.scripts.set(projectId, scripts), all: () => this.projectScripts.scripts.all() }, setupView: (id) => this.projectSetupView(id), files: this.projectFiles, me: () => this.elsewhere?.here()?.id ?? null, computers: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [] , removed: (id) => this.projectRemovedHere?.(id) });
+    registerSessionOps(this.held, { runtime: this, workspace, runsOn: async (id) => (await this.delegation.whereRuns(id))?.machine.id ?? null, route: () => this.sessionRoute, here: () => this.elsewhere?.here()?.name ?? 'this computer' });
+    registerAttachmentOps(this.held, () => this.attachments);
+    registerWorkstreamOps(this.held, { workspace, stop: (id) => this.delegation.stopWorkstream(id) });
+    registerTerminalOps(this.held, () => this.terminalsAcross);
+    registerRunOps(this.held, { workspace, machine: () => this.workflows.machine(), runner: this.workflowRunner, takeNote: (request) => this.takeRunNote(request), leads: this.runLeads });
+    // Agent tools across computers (delegate-elsewhere/held-ops.ts, remote-starts/held-ops.ts): what reaches a session held here.
+    registerDelegateOps(this.held, {
+      session: async (id) => { const state = await workspace.state(); return state.sessions.find((s) => s.id === id) ?? state.archived.sessions.find((s) => s.id === id); },
+      projectKeptOff: (projectId) => this.connectKeptOff?.(projectId) ?? false,
+      delegation: this.delegation,
+      releaseRemoteFold: (childId, foldId, side, device) => workspace.releaseRemoteFold(childId, foldId, side, device),
+      checkWorkerTurn: (session) => this.checkWorkerTurn(session),
+      lessonFacts: (sessionId) => this.lessonFactsHere({ sessionId }),
+      saveDraft: async (draftId, file, bytes) => this.attachments.saveDraft(draftId, file, bytes),
+    });
+    registerStartOps(this.held, () => this.startReceiver);
+    registerListOps(this.held, () => this.listReader);
+    registerReviewStartOps(this.held, () => this.reviewStarts);
     // Naming an artifact in a definition holds it from that save on (kestrel-artifacts.md, section 8).
     this.workflows.saved = (factory, def) => this.workflowArtifacts.holdNamed(factory, def);
     // A draft's scripts are saved held and current in the draft's one transaction (kestrel-artifacts.md, section 8).
@@ -999,6 +1101,10 @@ export class SessionRuntime implements McpSessions {
       },
       raiseForStep: (home, about, args) => this.suggestions.raiseForStep(home, about, args),
       cardsIn: (home) => this.suggestions.cardsIn(home),
+      // A run led from another computer asks there (workflows/run-lead.ts).
+      leadAway: (run) => { const away = leadElsewhere(run); return away && away.machine !== this.workflows.machine() ? away : null; },
+      raiseAway: (away, run, args) => this.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'raise', kind: 'ticket', payload: args }),
+      awayState: (run, attempt) => this.runLeads.ticketState(run, attempt),
       openRequest: (sessionId) => this.openRequestOf(sessionId),
       presses: this.stepPresses,
       held: (key) => this.tickets.held(key),
@@ -1027,13 +1133,17 @@ export class SessionRuntime implements McpSessions {
       others: () => this.elsewhere?.computers() ?? [],
       offers: async () => workspace.accountOffers.view(),
       projects: async () => (await workspace.view()).projects,
-      ask: async (machine, args) => {
-        if (!this.elsewhere) return { ok: false, reason: 'this computer is not connected to the account.' };
-        const answer = await this.elsewhere.ask(machine, 'factory.request', { ...args });
-        // Only a refusal the other computer gave (`reached`) says it was not taken. A timeout, or a link that dropped after
-        // the request may have gone, leaves that unknown (factories/requests.ts keeps its record and expectation).
-        // A request that never left this computer (`notSent`) is known not taken, as a refusal is.
-        return answer.ok ? { ok: true } : { ok: false, reason: answer.reason, ...(answer.reached || answer.notSent ? {} : { late: true as const }) };
+      // Through the funnel, asked of the computer chosen to take it (`factory.request`). A late answer leaves whether it
+      // was taken unknown (factories/requests.ts keeps its record and expectation); any other refusal says it was not.
+      sendTo: async (machine, args) => {
+        try {
+          await this.held.perform('factory.request', { ...args }, { at: machine });
+          return { ok: true };
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          // Not answered (no answer in time, or a link that dropped) leaves it unknown; a resend under the same key is safe.
+          return { ok: false, reason, ...(error instanceof NotAnswered ? { late: true as const } : {}) };
+        }
       },
       keyKeptOff: async (key) => {
         const keptOff = this.connectKeptOff;
@@ -1063,6 +1173,16 @@ export class SessionRuntime implements McpSessions {
     });
     this.workflowRunner.requests = this.factoryRequests;
     this.factoryDrafts = new FactoryDrafts(this, workspace.factoryDrafts, kestrelToolName, () => this.workflows.machine());
+    registerFactoryOps(this.held, { drafts: this.factoryDrafts, foreman: this.foreman, requests: this.factoryRequests });
+    registerJobOps(this.held, {
+      jobs: () => this.jobActions ?? null,
+      // A test run another computer asks for starts a session here, as a start from another device does.
+      mayStart: async () => {
+        const updating = this.nodeUpdate?.refusal();
+        if (updating) throw new Refused(updating);
+        if (!(await this.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.elsewhere?.here()?.name ?? 'this computer'));
+      },
+    });
     this.factories.useDrafts(workspace.factoryDrafts);
     this.keepAwake = new KeepAwake({ ...opts.keepAwake, working: async () => (await workspace.state()).sessions.some((s) => s.state === 'running') });
     // Asked again whenever anything changes: a session starting or ending is such a change.
@@ -2718,6 +2838,32 @@ export class SessionRuntime implements McpSessions {
     return learnText(session.ranBy, taughtBy, await this.lessonPlaces(session));
   }
 
+  /** Whether this computer runs the session (archived or not), rather than another computer of the account. */
+  private async runsHere(sessionId: string): Promise<boolean> {
+    const state = await this.workspace.state();
+    return state.sessions.some((s) => s.id === sessionId) || state.archived.sessions.some((s) => s.id === sessionId);
+  }
+
+  /**
+   * What agent_learn needs that only the computer running the session knows: the note its design was last sent back
+   * with, what the user last typed there, and where its agent may put a lesson. The holder's side of agent_learn for a
+   * session another computer asks about; refused for a session this computer does not run, never passed on again.
+   */
+  async lessonFactsHere(args: { sessionId: string }): Promise<LessonFacts> {
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === args.sessionId);
+    if (!session) throw new Refused('That session is not on this computer.');
+    await this.snapshot(session.id);
+    const [sentBackNote, places] = await Promise.all([this.designs.sentBackNote(session.id), this.lessonPlaces(session)]);
+    return { sentBackNote, typed: lastTypedOf(this.recordOf(session.id)?.messages ?? null), places };
+  }
+
+  /** `lessonFactsHere` asked of the computer that runs the session, through the funnel; its answer checked before use. */
+  private async lessonFactsThere(sessionId: string): Promise<LessonFacts> {
+    const facts = lessonFactsOf(await this.held.perform('session.lessonFacts', { sessionId }));
+    if (!facts) throw new Refused(`The computer that runs session ${sessionId} gave no readable answer about what taught it. Record what taught it as a finding or verify (with what), or leave session out.`);
+    return facts;
+  }
+
   /** Where a session's agent may put a lesson (shared/agent-brief.ts `LessonPlaces`). */
   async lessonPlaces(session: Session): Promise<LessonPlaces> {
     const view = await this.agentBook.view();
@@ -2753,19 +2899,42 @@ export class SessionRuntime implements McpSessions {
     return { text: 'Recorded on the run. It goes to the current or next session stage and starts no turn.' };
   }
 
+  /** A person's Stop of a run, from any computer of the account, through the funnel (`run.stop`, held/funnel.ts). */
+  async stopRun(id: string, reason?: string): Promise<unknown> {
+    return this.held.perform('run.stop', { run: id, reason: reason?.trim().slice(0, 500) || 'Stopped by you.' });
+  }
+
   /**
-   * A person's Stop of a run, from any computer of the account: carried out here when this computer runs it, else asked
-   * of the one that does (`run.stop`), so a run held elsewhere ("Read only here") is never left waiting for ever.
+   * A person's control of a run (Retry, Skip, Pause, Resume, a gate's answer, its options, Stop), from any computer of the
+   * account, through the funnel (`run.control`, `run.stop`). Matt, 2026-12-20: no control of a run is only for the
+   * computer that holds it.
    */
-  async stopRun(id: string, reason?: string): Promise<Run> {
-    const words = reason?.trim().slice(0, 500) || 'Stopped by you.';
-    const run = await this.workspace.runs.get(id);
-    if (!run) throw new Refused('There is no such run.');
-    if (runIsMine(run, this.workflows.machine())) return this.workflowRunner.control(id, { type: 'stop', reason: words });
-    if (!this.elsewhere) throw new Refused('This run is on another computer and this computer is not connected to the account.');
-    const result = await this.elsewhere.ask(run.machine, 'run.stop', { run: id, reason: words });
-    if (!result.ok) throw new Refused(result.reason);
-    return run;
+  async controlRun(id: string, event: RunEvent): Promise<unknown> {
+    if (event.type === 'stop') return this.stopRun(id, event.reason);
+    return this.held.perform('run.control', controlArgsOf(id, event));
+  }
+
+  /**
+   * `workflow_start` of a workflow that runs only on other computers: started on one of them as a start by hand in the
+   * workflow's factory, in the caller's project (Foreman.startByHand, through the funnel's `run.start`).
+   */
+  private async startWorkflowElsewhere(sessionId: string, workflow: { id: string; factory: string; project: string; name: string }, text: string, options?: Record<string, unknown>): Promise<{ run: string; computer: string }> {
+    const project = await this.projectOfSession(sessionId);
+    if (!project) throw new Refused('A run works in a project, and this session has none. Move it into the project first.');
+    const keys = (await this.agentScopes()).find((s) => s.projectId === project.id)?.keys ?? [];
+    const covered = (await this.factories.factory(workflow.factory)).projects;
+    const key = workflow.project !== 'all' ? (keys.includes(workflow.project) ? workflow.project : null) : (keys.find((k) => covered.includes(k)) ?? null);
+    if (!key) throw new Refused(workflow.project !== 'all' ? `"${workflow.name}" is for the repository ${workflow.project}, and this session's project is not.` : `"${workflow.name}" works in the projects of its factory, and this session's project is not one of them. Add the project to the factory first.`);
+    // The session leads the run from here as it would lead one run here (workflows/run-lead.ts): its cards, progress and end
+    // report come back to it, with its delegate parent told as for a local run.
+    const { orchestrator } = await this.workflowHost.leadOf(sessionId);
+    const title = (await this.workspace.state()).sessions.find((s) => s.id === sessionId)?.title.slice(0, 200) ?? '';
+    const lead = { session: sessionId, ...(title ? { title } : {}), ...(orchestrator ? { orchestrator } : {}) };
+    const arrival = await this.foreman.startByHand(workflow.factory, { project: key, workflow: workflow.name, text, ...(options ? { options } : {}) }, lead);
+    const run = arrival.runs.at(-1);
+    if (!run) throw new Refused(arrival.reason ?? `"${workflow.name}" could not be started.`);
+    const computer = this.elsewhere?.computers().find((c) => c.id === arrival.machine)?.name ?? 'another computer of the account';
+    return { run, computer };
   }
 
   private async runNote(sessionId: string, args: { run: string; note: string }): Promise<ToolResult> {
@@ -2782,10 +2951,7 @@ export class SessionRuntime implements McpSessions {
       // The same factory scope as the store. Passing the run's factory resolves a project in several.
       await this.sessionFactoryStoreScope(sessionId, run.inFactory.id, true);
       const request = { run: run.id, factory: run.inFactory.id, id: crypto.randomUUID(), fromId: sender.id, fromTitle: sender.title.slice(0, 200), note };
-      if (runIsMine(run, this.workflows.machine())) return this.takeRunNote(request);
-      if (!this.elsewhere) throw new Refused('This computer is not connected to the account.');
-      const result = await this.elsewhere.ask(run.machine, 'run.note', request);
-      if (!result.ok) throw new Refused(result.reason);
+      await this.held.perform('run.note', request);
       return { text: 'Recorded on the run. It goes to the current or next session stage and starts no turn.' };
     } catch (error) {
       return { isError: true, text: error instanceof Error ? error.message : String(error) };
@@ -2950,15 +3116,13 @@ export class SessionRuntime implements McpSessions {
       }),
       knowledgeRead: (args) => answer((project) => this.knowledge.read(project, args.id)),
       agentLearn: agentLearnTool(sessionId, {
-        places: (session) => this.lessonPlaces(session),
         projectName: async (session) => (await this.projectOfSession(session.id))?.name ?? null,
-        state: () => this.workspace.state(),
+        account: () => this.delegation.accountSessions(),
         book: { view: () => this.agentBook.inUse(), learn: (id, request) => this.agentBook.learn(id, request) },
-        sentBackNote: (id) => this.designs.sentBackNote(id),
-        messages: async (id) => {
-          await this.snapshot(id);
-          return this.recordOf(id)?.messages ?? null;
-        },
+        // What only the session's own computer knows: read here for a session here, else from the computer it runs on.
+        places: async (session) => ((await this.runsHere(session.id)) ? this.lessonPlaces(session) : (await this.lessonFactsThere(session.id)).places),
+        sentBackNote: async (id) => ((await this.runsHere(id)) ? this.designs.sentBackNote(id) : (await this.lessonFactsThere(id)).sentBackNote),
+        lastTyped: async (id) => ((await this.runsHere(id)) ? (await this.lessonFactsHere({ sessionId: id })).typed : (await this.lessonFactsThere(id)).typed),
         suggest: (id, args) => this.suggestions.suggest(id, args),
         act: (id, args) => this.suggestions.act(id, args),
       }),
@@ -3051,6 +3215,22 @@ export class SessionRuntime implements McpSessions {
   useNodeUpdate(updater: NodeUpdateOps | null): void {
     this.nodeUpdate = updater;
   }
+
+  /** What GET /api/projects/:id/setup answers: the project's setup and the MCP servers it may switch on. */
+  async projectSetupView(projectId: string): Promise<unknown> {
+    const project = (await this.workspace.state()).projects.find((p) => p.id === projectId);
+    if (!project) throw new Refused('No such project');
+    return { ...(await this.workspace.projectSetup(project.id)), servers: switchableServers(userMcpServers(projectPath(project)).map(publicInfo), (await this.mcpServers?.defs()) ?? [], projectPath(project)) };
+  }
+
+  /** What this computer's New session box offers another device (`session.startChoices`): set by its Connect dispatcher. */
+  startChoicesHere: (() => Promise<unknown>) | null = null;
+
+  /** What goes with a project removed from another computer (its page's shells): set by the HTTP server. */
+  projectRemovedHere: ((projectId: string) => void) | null = null;
+
+  /** This computer's set-up value request cards (`setup.values`): set by its Connect dispatcher. */
+  setupValuesHere: SetupValueOpsDeps['values'] = () => null;
 
   /** A worker node's settings and Restart, as another computer's page changes them (start-server.ts). */
   useNodeSettings(settings: NodeSettingsOps | null): void {
@@ -3190,7 +3370,8 @@ export class SessionRuntime implements McpSessions {
       workflowArtifacts: this.workflowArtifacts,
       workflow: async (id) => this.workflows.workflow(id).catch(() => null),
       run: async (id) => (await this.workflows.runs.get(id)) ?? null,
-      links: async () => (await this.workspace.state()).links,
+      // The account's links: a session another computer runs has its outputs read here too.
+      links: async () => (await this.workspace.view()).links,
       factoriesOn: () => this.agentBook.switch.on,
     };
   }
@@ -3267,7 +3448,7 @@ export class SessionRuntime implements McpSessions {
     const host: KestrelToolHost = { factoriesOn: () => this.agentBook.switch.on, factoryStore: (args) => this.factoryStoreTool(sessionId, args), runNote: (args) => this.runNote(sessionId, args), jobReport: async (report) => {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
-    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given), startElsewhere: (id, w, text, options) => this.startWorkflowElsewhere(id, w, text, options) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }
@@ -3968,14 +4149,21 @@ export class SessionRuntime implements McpSessions {
     return rec ? new Promise((resolve) => rec.turnWaiters.push(resolve)) : Promise.resolve();
   }
 
-  /** Stop each running session in the list. Quiet about the ones that are not running. */
+  /**
+   * Stop each running session in the list, here or on another computer of the account (Matt, 2026-12-20: Stop all
+   * reaches every session, wherever it runs): one of this computer's by its own Stop, one elsewhere that the account
+   * draws as working through the funnel (`session.stop`), all at once. Quiet about the ones that are not running.
+   * Answers how many were stopped: one whose computer could not be reached, or did not answer in time, is not counted.
+   */
   async stopSessions(ids: readonly string[]): Promise<number> {
-    let stopped = 0;
-    for (const id of ids) {
-      if (!isWorking(this.records.get(id))) continue;
-      await this.stop(id).then(() => stopped++, () => undefined);
-    }
-    return stopped;
+    const view = await this.workspace.view();
+    const working = new Set(view.sessions.filter((s) => s.runsOn && (s.state === 'running' || s.state === 'attention')).map((s) => s.id));
+    const stops = ids.map((id) => {
+      if (isWorking(this.records.get(id))) return this.stop(id).then(() => 1, () => 0);
+      if (working.has(id)) return this.held.perform('session.stop', { sessionId: id }).then(() => 1, () => 0);
+      return Promise.resolve(0);
+    });
+    return (await Promise.all(stops)).reduce<number>((n, one) => n + one, 0);
   }
 
   /**

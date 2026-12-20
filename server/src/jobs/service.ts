@@ -1,8 +1,6 @@
 import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
 import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { failedRemoteAction } from '../remote-actions.ts';
 import type { JobPreflightLine } from '../shared/job-preflight.ts';
-import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import type { JobVerdict } from '../connect/link/job-expectations.ts';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
@@ -26,7 +24,13 @@ export class JobsService {
   privateJob?: (job: Job) => Promise<boolean>;
   preflightHere?: (id: string, remote?: boolean) => Promise<JobPreflightLine[]>;
   runHere?: (id: string, runId: string, remote?: boolean) => Promise<{ sessionId: string }>;
-  ask?: (machine: string, op: 'job.preflight' | 'job.run', args: Record<string, unknown>) => Promise<RemoteAnswer>;
+  /** A pre-flight or test run on another computer of the job's list, through the funnel (`held.perform(op, args, { at })`). */
+  perform?: (machine: string, op: 'job.preflight' | 'job.run', args: { jobId: string; runId?: string }) => Promise<unknown>;
+
+  /** Whether this computer has the job (the funnel's `job`). */
+  async exists(id: string): Promise<boolean> {
+    return jobOf(await this.book.book(), id) !== null;
+  }
 
   async action(id: string, op: 'job.preflight' | 'job.run', input: Record<string, unknown>) {
     const job = jobOf(await this.book.book(), id);
@@ -43,12 +47,14 @@ export class JobsService {
         throw new Refused('Scheduled job actions are unavailable here.');
       }
       if (await this.privateJob?.(job)) throw new Refused('This job stays on this computer.');
-      const answer = await this.ask?.(machine, op, { jobId: id, ...(op === 'job.run' ? { runId } : {}) });
-      if (answer?.ok) return answer.result;
-      const name = this.computerName?.(machine) ?? 'That computer';
-      if (answer?.reached && answer.reason.includes('not something Kestrel Connect does')) throw new Refused(`Update Kestrel on ${name} to use scheduled job actions.`);
-      const refusal = failedRemoteAction(answer ?? { ok: false, reached: false, reason: '' }, name);
-      throw new Refused((refusal.body as { error: string }).error);
+      if (!this.perform) throw new Refused('Scheduled job actions on other computers are unavailable here.');
+      try {
+        return await this.perform(machine, op, { jobId: id, ...(op === 'job.run' ? { runId: runId as string } : {}) });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        if (reason.includes('not something Kestrel Connect does')) throw new Refused(`Update Kestrel on ${this.computerName?.(machine) ?? 'that computer'} to use scheduled job actions.`);
+        throw error;
+      }
     };
     if (op === 'job.run') return onMachine(machines[0]!);
     return Promise.all(machines.map(async (machine) => {

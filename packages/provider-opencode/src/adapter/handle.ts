@@ -8,7 +8,7 @@ import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage'
 import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import type { ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isTransportFailure, withinGrace } from '@kestrel/provider-opencode/transport';
+import { isTransportFailure, withinGrace } from '../transport.ts';
 import type { AgentAttachment, AgentEvent, AgentHandle, InputAnswer, InputOption, MidTurnMessage, StartOptions } from '@kestrel/agent-contract';
 import { AskDesk } from './asks.ts';
 import { call, clientFor, type OpencodeClient } from './client.ts';

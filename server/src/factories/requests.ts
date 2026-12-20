@@ -129,7 +129,7 @@ export interface FactoryRequestsDeps {
   offers(): Promise<MachineOffersView>;
   projects(): Promise<Project[]>;
   /** `late`: whether it took the request is not known (no answer in time, or the link dropped): never a refusal. */
-  ask(machine: string, args: FactoryRequestArgs): Promise<{ ok: true } | { ok: false; reason: string; late?: true }>;
+  sendTo(machine: string, args: FactoryRequestArgs): Promise<{ ok: true } | { ok: false; reason: string; late?: true }>;
   /** Whether a repository key names a project of this account that is kept off Kestrel Connect. */
   keyKeptOff(key: string): Promise<boolean>;
   arrivals: { list(): Promise<ArrivalRecord[]>; get(id: string): Promise<ArrivalRecord | null>; change: (id: string, fn: (held: ArrivalRecord | null) => { write: ArrivalRecord | null; answer: unknown }) => Promise<unknown>; onChange(l: () => void): () => void };
@@ -224,7 +224,7 @@ export class FactoryRequests {
     if (taker === 'here') await this.take(args, this.deps.machine());
     else {
       if (ask.waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, true);
-      const answer = await this.deps.ask(taker.machine.id, args);
+      const answer = await this.deps.sendTo(taker.machine.id, args);
       if (!answer.ok) {
         if (ask.waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, false);
         throw new Refused(`${taker.machine.name} could not take the request: ${answer.reason}`);
@@ -311,10 +311,10 @@ export class FactoryRequests {
       // the same key, which that computer records at most once. Once any try's outcome is unknown, a later refusal does
       // not take the record or the expectation away: the first try may have been taken.
       let unknown = !!again;
-      let answer = await this.deps.ask(taker.machine.id, args);
+      let answer = await this.deps.sendTo(taker.machine.id, args);
       if (!answer.ok && answer.late) {
         unknown = true;
-        answer = await this.deps.ask(taker.machine.id, args);
+        answer = await this.deps.sendTo(taker.machine.id, args);
       }
       if (answer.ok) {
         await save([...others, record]);

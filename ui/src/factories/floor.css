@@ -800,11 +800,6 @@
 .floor .stage-path .sep {
   margin-right: 4px;
 }
-.floor .run-controls {
-  display: flex;
-  gap: 8px;
-  margin: -8px 0 18px;
-}
 .floor .line > .end {
   white-space: nowrap;
 }

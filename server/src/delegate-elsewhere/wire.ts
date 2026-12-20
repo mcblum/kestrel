@@ -12,12 +12,16 @@ import { Runner } from '../background/runner.ts';
 type Connect = Omit<Parameters<typeof connectPort>[0], 'view'> & { view(): { link: ConnectLink; computerName: string }; onChange(listener: (view: { link: ConnectLink }) => void): () => void };
 
 /** Wires it; the function returned unwires it. */
-export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'elsewhereReports' | 'notice' | 'snapshot'>, workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'background' | 'elsewhere' | 'updateElsewhere'>, connect: Connect): () => void {
+export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'elsewhereReports' | 'runLeads' | 'notice' | 'snapshot' | 'held'>, workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'background' | 'elsewhere' | 'updateElsewhere'>, connect: Connect): () => void {
   const port = connectPort(connect);
   runtime.useElsewhere(port);
-  const flush = () => void runtime.elsewhereReports.flush().catch((error: unknown) => console.error('[kestrel] could not send held reports', error));
+  // A run's events for its lead on another computer (workflows/run-lead.ts) are sent again at the same moments.
+  const flush = () => {
+    void runtime.elsewhereReports.flush().catch((error: unknown) => console.error('[kestrel] could not send held reports', error));
+    void runtime.runLeads.flush().catch((error: unknown) => console.error('[kestrel] could not send events to runs\' leads', error));
+  };
   let connected = connect.view().link.state === 'connected';
-  const watch = watchDelegates(workspace, port, async (id, text, level) => {
+  const watch = watchDelegates(workspace, runtime.held, async (id, text, level) => {
     await runtime.snapshot(id);
     runtime.notice(id, text, level);
   }, () => connected);
@@ -33,7 +37,7 @@ export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'el
     name: 'elsewhere-wake',
     failure: 'could not read held reports',
     pass: async (machines) => {
-      for (const machine of machines) if (await runtime.elsewhereReports.heldFor(machine)) return flush();
+      for (const machine of machines) if (await runtime.elsewhereReports.heldFor(machine) || await runtime.runLeads.heldFor(machine)) return flush();
     },
     merge: (a, b) => new Set([...a, ...b]),
     onError: (error) => console.error('[kestrel] could not read held reports', error),

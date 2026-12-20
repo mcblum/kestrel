@@ -7,7 +7,7 @@
 // It is two parts: the marks made on this computer (`own`), which it holds on Kestrel Connect as its record
 // (connect/link/seen-sync.ts), and the other computers' records as last read (`others`). What a window is sent
 // is all of them merged, per session the later mark.
-import { asMarks, mergeMarks, pruneMarks, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { asMarks, mergeMarks, seenOwner, pruneMarks, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
 import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import { sanitizeSeen, seenAll, type Seen } from '@kestrel/agent-contract/shared/unread';
 
@@ -15,6 +15,10 @@ import { sanitizeSeen, seenAll, type Seen } from '@kestrel/agent-contract/shared
 export const SEEN_MARKS_KEY = 'seen-marks';
 /** The other computers' records as last read from the account. */
 export const SEEN_ACCOUNT_KEY = 'seen-account';
+/** How far the account's seen list was read, kept with `SEEN_ACCOUNT_KEY` so a restart does not read every record again. */
+export const SEEN_FEED_KEY = 'seen-feed';
+/** This computer's marks as last sent, one record per session (seen-sync.ts): only what differs is sent again. */
+export const SEEN_SENT_KEY = 'seen-sent';
 /** Where the record was kept from 0.0.26 to 0.0.33, without when each mark was made; read once to move it. */
 export const SEEN_KEY = 'seen';
 const UI_STATE_KEY = 'ui-state';
@@ -50,6 +54,50 @@ const sameSeen = (a: Seen, b: Seen): boolean => {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
 };
+
+/** One session's marks from one computer, as its record says (replacing that session's marks from it). */
+export interface SessionMarks {
+  machine: string;
+  session: string;
+  marks: SeenMarks;
+}
+
+/** Where the account's seen list was read up to: `old`, the computers still writing only the whole record. */
+export interface SeenFeedMark {
+  scope: string;
+  seq: number;
+  at: number;
+  members: string[];
+  old: string[];
+}
+
+/** What this computer last sent as records per session, under the key scope it was sent with. */
+export interface SeenSent {
+  scope: string;
+  marks: SeenMarks;
+}
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+function asFeedMark(value: unknown): SeenFeedMark | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.scope !== 'string' || typeof v.seq !== 'number' || typeof v.at !== 'number') return null;
+  return { scope: v.scope, seq: v.seq, at: v.at, members: strings(v.members), old: strings(v.old) };
+}
+
+function asSent(value: unknown): SeenSent | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  return typeof v.scope === 'string' ? { scope: v.scope, marks: asMarks(v.marks) } : null;
+}
+
+/** A computer's marks with those of `sessions` replaced by what their records say. */
+function withSessions(before: SeenMarks, updates: readonly SessionMarks[]): SeenMarks {
+  const replaced = new Set(updates.map((u) => u.session));
+  const kept = Object.entries(before).filter(([id]) => !replaced.has(seenOwner(id)));
+  return Object.fromEntries([...kept, ...updates.flatMap((u) => Object.entries(u.marks))]);
+}
 
 interface Loaded {
   own: SeenMarks;
@@ -151,17 +199,52 @@ export class SeenStore {
    * The account's other computers' records as read (seen-sync.ts): `records` replaces those machines' marks,
    * and a machine not in `members` (it left the account) is dropped. Windows are told only when what they show changed.
    */
-  takeAccount(records: Readonly<Record<string, SeenMarks>>, members: readonly string[]): Promise<Seen> {
-    return this.change((l) => {
-      const keep = new Set(members);
-      const others = Object.fromEntries(Object.entries({ ...l.others, ...records }).filter(([machine]) => keep.has(machine)));
-      return { ...l, others };
+  /**
+   * The other computers' marks as read: `records` replaces a computer's marks whole (its whole record), then each of
+   * `sessions` replaces that session's marks from its computer. Computers not in `members` go. `feed`, when given, is
+   * stored after the marks, so a stop between the two reads some records again rather than skipping any.
+   */
+  takeAccount(records: Readonly<Record<string, SeenMarks>>, members: readonly string[], sessions: readonly SessionMarks[] = [], feed?: SeenFeedMark): Promise<Seen> {
+    return this.serial(async () => {
+      const after = await this.apply(await this.load(), (l) => {
+        const keep = new Set(members);
+        const whole: Record<string, SeenMarks> = Object.fromEntries(Object.entries({ ...l.others, ...records }).filter(([machine]) => keep.has(machine)));
+        const byMachine = new Map<string, SessionMarks[]>();
+        for (const u of sessions) if (keep.has(u.machine)) byMachine.set(u.machine, [...(byMachine.get(u.machine) ?? []), u]);
+        for (const [machine, updates] of byMachine) whole[machine] = withSessions(whole[machine] ?? {}, updates);
+        return { ...l, others: whole };
+      });
+      if (feed) await this.deps.settings.putSetting(SEEN_FEED_KEY, JSON.stringify(feed));
+      return after.seen;
     });
+  }
+
+  /** The other computers' marks as last read, by computer. */
+  async othersMarks(): Promise<Readonly<Record<string, SeenMarks>>> {
+    return (await this.serial(() => this.load())).others;
+  }
+
+  /** Where the account's seen list was read up to, or null (read it whole). */
+  async feedMark(): Promise<SeenFeedMark | null> {
+    return asFeedMark(parse(await this.deps.settings.getSetting(SEEN_FEED_KEY)));
+  }
+
+  /** This computer's marks as last sent per session, or null. */
+  async sent(): Promise<SeenSent | null> {
+    return asSent(parse(await this.deps.settings.getSetting(SEEN_SENT_KEY)));
+  }
+
+  noteSent(sent: SeenSent): Promise<void> {
+    return this.deps.settings.putSetting(SEEN_SENT_KEY, JSON.stringify(sent));
   }
 
   /** Signed out, or another account: nothing of the account's other computers stays. This computer's own marks do. */
   forgetAccount(): Promise<Seen> {
-    return this.change((l) => (Object.keys(l.others).length === 0 ? l : { ...l, others: {} }));
+    return this.serial(async () => {
+      await this.deps.settings.putSetting(SEEN_FEED_KEY, 'null');
+      await this.deps.settings.putSetting(SEEN_SENT_KEY, 'null');
+      return (await this.apply(await this.load(), (l) => (Object.keys(l.others).length === 0 ? l : { ...l, others: {} }))).seen;
+    });
   }
 
   /** Drops obsolete session marks while retaining run acknowledgements (`ids`: every session it knows of, here or on the account). */

@@ -1,0 +1,123 @@
+/* A run's page as design/run-cards drew it: the status card at the top, the Stage flow's cards in wrapping rows, and the
+   dialog of one visit. The cards themselves are the Overview canvas's (pages/session-canvas.css); only their size, the
+   tone by outcome, the number and the arrows between them are set here. */
+
+/* The status card: rows divided as one card. */
+.floor .run-status {
+  margin-bottom: 24px;
+  background: var(--s-paper);
+  border: 1px solid var(--s-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.floor .run-status-row { padding: 14px 16px; }
+.floor .run-status-row + .run-status-row { border-top: 1px solid var(--s-line); }
+.floor .run-status-head { display: flex; align-items: flex-start; gap: 12px; }
+.floor .run-status-head > .run-mark { margin-top: 2px; }
+.floor .run-status-what { flex: 1; min-width: 0; }
+.floor .run-status-what strong { display: block; font-size: 15px; font-weight: 600; line-height: 22px; }
+.floor .run-status-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 3px; font-size: 13px; line-height: 20px; color: var(--s-muted); }
+.floor .run-status-meta > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; }
+.floor .run-status-meta > span > :is(svg, .muted) { flex: none; white-space: nowrap; }
+.floor .run-status-meta b { font-weight: 600; color: var(--s-ink); }
+.floor .run-status-meta .muted { color: var(--s-muted); }
+.floor .run-status-line { display: block !important; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.floor .run-status-head > .secondary-button { flex: none; }
+.floor .run-status-gate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.floor .run-status-gate p { margin: 0; min-width: 0; }
+.floor .run-status-actions { display: flex; gap: 8px; margin-left: auto; }
+.floor .run-status-row.note { margin: 0; }
+.floor .run-status-request summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.floor .run-status-request summary::-webkit-details-marker { display: none; }
+.floor .run-status-request summary > svg:first-child { color: var(--s-muted); flex: none; }
+.floor .run-status-chevron { margin-left: auto; color: var(--s-muted); transition: transform .12s; }
+.floor .run-status-request[open] .run-status-chevron { transform: rotate(180deg); }
+.floor .run-status-request-text { margin: 10px 0 0 25px; white-space: pre-wrap; line-height: 20px; color: var(--s-muted); }
+
+/* Stage flow. */
+.kestrel .floor .stage-flow { margin-top: 24px; }
+.floor .stage-flow-count { font-size: 13px; color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.floor .stage-flow-grid {
+  --card-height: 100%;
+  --card-rows: 18px minmax(18px, auto) 18px 22px;
+  --card-padding: 12px 14px;
+  --title-lines: 2;
+  --flow-line: color-mix(in srgb, var(--s-muted) 55%, transparent);
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--card-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.floor .stage-flow-grid > li { position: relative; display: grid; min-width: 0; }
+.floor .stage-card[data-tone=done] { --tone: var(--s-green); }
+.floor .stage-card[data-tone=failed] { --tone: light-dark(#b43832, #f4988d); }
+.floor .stage-card[data-tone=live] { --tone: var(--s-accent); }
+.floor .stage-card[data-state=attention] .working-trace { --working-trace-color: var(--s-amber); }
+.floor .stage-card .canvas-meta { gap: 7px; }
+.floor .stage-card .canvas-state .run-mark { color: inherit; }
+.floor .stage-card-open { flex: none; align-self: center; margin-inline-start: auto; color: var(--s-muted); }
+/* The stage's place: a circle, and a diamond for a gate, as the workflow's flow rail draws them. */
+.floor .stage-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.floor .stage-number.gate { min-width: 0; width: 15px; padding: 0; border-radius: 2px; transform: rotate(45deg) scale(.86); }
+.floor .stage-number.gate > span { transform: rotate(-45deg) scale(1.16); }
+
+/* An arrow between cards of a row, in the gap before the card. */
+.floor .stage-arrow {
+  position: absolute;
+  top: 50%;
+  left: calc(4px - var(--card-gap));
+  width: calc(var(--card-gap) - 8px);
+  height: 1px;
+  background: var(--flow-line);
+  color: var(--flow-line);
+}
+.floor .stage-arrow.repeat { background: repeating-linear-gradient(90deg, var(--flow-line) 0 3px, transparent 3px 6px); }
+.floor .stage-arrow > svg { position: absolute; right: -5px; top: -5.5px; }
+/* From the end of the row above (its last card's middle) to the start of this one, in the gap between the rows. */
+.floor .stage-elbow {
+  position: absolute;
+  top: calc(-1 * var(--card-gap));
+  left: 50%;
+  width: calc((100% + var(--card-gap)) * (var(--columns) - 1));
+  height: var(--card-gap);
+  color: var(--flow-line);
+  pointer-events: none;
+}
+.floor .stage-elbow::before,
+.floor .stage-elbow::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid var(--flow-line); }
+.floor .stage-elbow::before { top: 0; left: 8px; right: 0; height: 50%; border-right-width: 1px; border-bottom-width: 1px; border-bottom-right-radius: 8px; }
+.floor .stage-elbow::after { top: calc(50% - 1px); left: 0; right: 8px; bottom: 2px; border-left-width: 1px; border-top-width: 1px; border-top-left-radius: 8px; }
+.floor .stage-elbow > svg { position: absolute; left: -5.5px; bottom: -4px; }
+/* One column: straight down. */
+.floor .stage-flow-grid[data-columns="1"] .stage-elbow::before { display: none; }
+.floor .stage-flow-grid[data-columns="1"] .stage-elbow::after { top: 2px; right: auto; border-top-width: 0; border-radius: 0; }
+/* The same stage again: dashed. */
+.floor .stage-elbow.repeat::before,
+.floor .stage-elbow.repeat::after { border-style: dashed; }
+
+/* The card whose visit is open in the split below: a neutral ring outside it (the cards' grid leaves it room). */
+.floor .stage-card { scroll-margin: 12px; }
+.floor .stage-card[data-selected] { outline: 1.5px solid color-mix(in srgb, var(--s-ink) 72%, transparent); outline-offset: 3px; }
+.floor .stage-card[data-selected] .stage-card-open { color: var(--s-ink); }

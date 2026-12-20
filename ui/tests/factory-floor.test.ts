@@ -15,12 +15,14 @@ import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememb
 const dir = new URL('../src/factories/', import.meta.url);
 const source = (file: string) => readFileSync(new URL(file, dir), 'utf8');
 
-test('manual routes offer local workflows by name or id and keep standalone starts available', () => {
+test('routes offer the workflows of the computer that does them, by name or id, and a start by hand every workflow', () => {
   const row = (id: string, on: string[]) => ({ id, factory: 'shop', def: { name: id, project: 'all', on } });
   const workflows = [row('any', []), row('named', ['Studio']), row('by-id', ['dev-a']), row('remote', ['Worker']),
     { ...row('other', []), factory: 'other' }, { ...row('built-in', []), builtIn: true }];
-  assert.deepEqual(routeWorkflows(workflows, 'shop', 'dev-a', 'studio').map(w => w.id), ['any', 'named', 'by-id']);
-  assert.deepEqual(routeWorkflows(workflows, 'shop', 'local').map(w => w.id), ['any', 'named', 'by-id', 'remote']);
+  assert.deepEqual(routeWorkflows(workflows, 'shop', { id: 'dev-a', name: 'studio' }).map(w => w.id), ['any', 'named', 'by-id']);
+  assert.deepEqual(routeWorkflows(workflows, 'shop', { id: 'local' }).map(w => w.id), ['any', 'named', 'by-id', 'remote']);
+  // Matt, 2026-12-20: a workflow that runs only on another computer is started from here, on one it runs on.
+  assert.deepEqual(routeWorkflows(workflows, 'shop').map(w => w.id), ['any', 'named', 'by-id', 'remote']);
 });
 
 function shipRun(): Run {
@@ -137,7 +139,8 @@ test('an agent page has the Overview tab first, remembered per agent, and New ag
 test('an arrival waiting on the user is answered on its page, and a stage question on its run\'s page', () => {
   assert.match(source('FactoryArrivals.tsx'), /a\.decision === 'asked' \? <AnswerCard/);
   assert.match(source('FactoryArrivals.tsx'), /answerArrival\(f\.id, a\.id, \{ project: p, workflow: w \}\)/);
-  assert.match(source('RunFloor.tsx'), /actions\.reply\(session, text\.trim\(\)\)/);
+  // The stage's question is answered in its split, from the run's page (RunAsk.tsx).
+  assert.match(source('RunAsk.tsx'), /actions\.reply\(session, text\.trim\(\)\)/);
 });
 
 test('the factory routes survive a round trip', () => {

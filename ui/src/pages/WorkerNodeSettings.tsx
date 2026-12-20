@@ -222,7 +222,7 @@ export function WorkerNodeSettings({ connection, lastHeard, version, updateLine,
           <button type="button" className="secondary-button small" disabled={disabled || !canUpdate} onClick={() => void act(onUpdate)}>Update now</button>
           <button type="button" className="secondary-button small" disabled={disabled} onClick={() => void act(onRestart)}>Restart</button>
         </div>}
-        {!here && <p className="settings-help">Its terminal stays on {settings.name}: Kestrel never carries a terminal between computers. Use <code>kestrel node</code> there.</p>}
+        {!here && <p className="settings-help">A session’s terminal on {settings.name} opens from its Terminal pane here, in that session’s worktree. <code>kestrel node</code> is {settings.name}’s own command line, for the node itself.</p>}
       </header>
       <Status status={status} />
       <NodeSettings settings={settings} models={models} disabled={disabled} onChangeSetting={onChangeSetting} />

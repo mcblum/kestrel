@@ -11,7 +11,7 @@ export interface ElsewherePort {
   /** The account's other computers this one can ask (desktops and worker nodes). */
   computers(): Machine[];
   /** One operation of the closed list asked of `machine` over the sealed channel. */
-  ask(machine: string, op: ConnectOp, args: Record<string, unknown>, opts?: { timeoutMs?: number }): Promise<RemoteAnswer>;
+  ask(machine: string, op: ConnectOp, args: Record<string, unknown>, opts?: { timeoutMs?: number; fresh?: boolean }): Promise<RemoteAnswer>;
   /** Projects kept off Kestrel Connect here: their work never goes to another computer. */
   keptOff(): readonly string[];
 }

@@ -106,7 +106,7 @@ describe('stop_session', () => {
     expect(up.text).toMatch(/^"split" is not one of your sessions .* Tell the user; they can stop it themselves\.$/);
     expect((w.runtime.recordOf(w.b)?.kestrelRequests.size ?? 0)).toBe(0);
     expect(await w.stop(w.lead.id, w.b, 'late')).toEqual({ isError: true, text: '"Change B" is not running a turn, so there is nothing to stop.' });
-    expect(await w.stop(w.lead.id, 'nope', 'x')).toMatchObject({ isError: true, text: expect.stringMatching(/^No such session: nope/) });
+    expect(await w.stop(w.lead.id, 'nope', 'x')).toMatchObject({ isError: true, text: expect.stringMatching(/^No session nope is known/) });
   });
 });
 

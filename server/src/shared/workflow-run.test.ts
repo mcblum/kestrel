@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { asRun, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { asRun, checkHeadline, designCommentsText, HEADLINE_MAX, stepHeadline, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 
 const MIN = 60_000;
 const known = { roles: BUILT_IN_ROLES, agents: [{ id: 'qa1', name: 'QA' }] };
@@ -396,6 +396,20 @@ describe('workflowStep: a stage that asks the user (section 15, "A stage that as
   const building = () => play(start(), [[{ type: 'started' }, at(0)], [{ type: 'session', stage: 'build', session: 's-build' }, at(0)]]).run;
   const asking: RunEvent = { type: 'asking', stage: 'build', line: 'Is the bug in the form or the API?\nI can see both.', kind: 'question' };
 
+  it('keeps a design card\'s approval comments for the stages after it, through a save and load, never for its own session', () => {
+    const design: RunEvent = { type: 'asking', stage: 'build', line: 'Look at the design.', kind: 'design' };
+    const { run } = play(building(), [[design, at(1)], [{ type: 'approved', stage: 'build', comments: '- “Form”: Bigger.' }, at(2)]]);
+    expect(run.stages.build!.approvalComments).toBe('- “Form”: Bigger.');
+    const loaded = asRun(runJson(run))!;
+    expect(loaded.stages.build!.approvalComments).toBe('- “Form”: Bigger.');
+    expect(designCommentsText(loaded, 'build')).toEqual([]);
+    const other = Object.keys(loaded.def.stages).find((id) => id !== 'build')!;
+    expect(designCommentsText(loaded, other).join('\n')).toContain('- “Form”: Bigger.');
+    // A stage working in the designer's own session is the designer: nothing.
+    const same = { ...loaded, stages: { ...loaded.stages, [other]: { session: 's-build', runs: 1, tries: 1, report: null } } };
+    expect(designCommentsText(same, other)).toEqual([]);
+  });
+
   it('waits on the user: no try spent, no deadline, the history says what it asked', () => {
     const { run, acts } = play(building(), [[asking, at(10)]]);
     expect(acts).toEqual([{ type: 'none' }]);
@@ -499,5 +513,46 @@ describe('builderOf', () => {
     const run = play(start(), [{ type: 'started' }, { type: 'session', stage: 'build', session: 's-build' }, { type: 'report', stage: 'build', report: done('tests') }, { type: 'exit', stage: 'tests', code: 0, output: '' }, { type: 'session', stage: 'review', session: 's-review' }, { type: 'report', stage: 'review', report: done('ship') }, { type: 'answer', stage: 'ship', to: 'qa' }]).run;
     expect(builderOf(run, 'qa')).toBe('s-review');
     expect(builderOf(start(), 'qa')).toBeNull();
+  });
+});
+
+describe('a stage\'s one-line headline', () => {
+  it('is checked: required, one line, at most HEADLINE_MAX characters, spaces collapsed', () => {
+    expect(checkHeadline(undefined)).toMatchObject({ refusal: expect.stringContaining('Give a headline') });
+    expect(checkHeadline(42)).toMatchObject({ refusal: expect.stringContaining('Give a headline') });
+    expect(checkHeadline('a\nb')).toMatchObject({ refusal: expect.stringContaining('more than one line') });
+    expect(checkHeadline('x'.repeat(HEADLINE_MAX + 1))).toMatchObject({ refusal: expect.stringContaining(`keep it to ${HEADLINE_MAX}`) });
+    expect(checkHeadline(' Runner  11 found ')).toEqual({ headline: 'Runner 11 found' });
+    expect(checkHeadline('x'.repeat(HEADLINE_MAX))).toEqual({ headline: 'x'.repeat(HEADLINE_MAX) });
+  });
+
+  it('falls back, for a visit without one, to the first sentence of its words clipped to one line', () => {
+    expect(stepHeadline({ headline: 'Reported line', summary: 'Long words.' })).toBe('Reported line');
+    expect(stepHeadline({ summary: 'Runner 11 is on VM 144. It has 8 GiB.\nMore.' })).toBe('Runner 11 is on VM 144');
+    expect(stepHeadline({ summary: '\n\nFirst line without a stop\nsecond' })).toBe('First line without a stop');
+    expect(stepHeadline({ summary: 'Exit 0. output', report: 'The command wrote this. And more.' })).toBe('The command wrote this');
+    const long = stepHeadline({ summary: 'word '.repeat(40) });
+    expect(long.length).toBe(HEADLINE_MAX);
+    expect(long.endsWith('…')).toBe(true);
+    expect(stepHeadline({ summary: '' })).toBe('');
+  });
+
+  it('is kept on the visit a report records', () => {
+    const { run } = play(play(start(), happyPath.slice(0, 2)).run, [{ type: 'report', stage: 'build', report: { outcome: 'failed', to: null, headline: 'Will not compile', summary: 'It will not compile.', evidence: [] } }]);
+    expect(run.history.find((h) => h.stage === 'build')).toMatchObject({ headline: 'Will not compile' });
+  });
+
+  it('survives storage and sync: the visit and the stage report keep it apart from the summary, a broken one is dropped', () => {
+    const { run } = play(play(start(), happyPath.slice(0, 2)).run, [{ type: 'report', stage: 'build', report: { outcome: 'failed', to: null, headline: 'Custom headline', summary: 'A different first sentence. More.', evidence: [] } }]);
+    const back = asRun(JSON.parse(JSON.stringify(runJson(run))))!;
+    expect(back.history.find((h) => h.stage === 'build')).toMatchObject({ headline: 'Custom headline', summary: 'A different first sentence. More.' });
+    expect(back.stages.build!.report).toMatchObject({ headline: 'Custom headline' });
+    expect(stepHeadline(back.history.find((h) => h.stage === 'build')!)).toBe('Custom headline');
+    const raw = JSON.parse(JSON.stringify(runJson(run)));
+    raw.history = raw.history.map((h: { stage: string }) => (h.stage === 'build' ? { ...h, headline: 'two\nlines' } : h));
+    raw.stages.build.report.headline = 'x'.repeat(HEADLINE_MAX + 1);
+    const broken = asRun(raw)!;
+    expect(broken.history.find((h) => h.stage === 'build')!.headline).toBeUndefined();
+    expect(broken.stages.build!.report!.headline).toBeUndefined();
   });
 });

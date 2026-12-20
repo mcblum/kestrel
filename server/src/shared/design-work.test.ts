@@ -111,6 +111,8 @@ describe('what the session a Design part reports to is told', () => {
 
   it('what the user answered, and the refusals that name the card or the passes', () => {
     expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).toContain('answered “Looks right”: build on it.');
+    expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).not.toContain('comments');
+    expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1', comments: '- “Jobs”: Denser.' })).toMatch(/build on it\. They approved it with these comments, in their own words, for the build .*:\n- “Jobs”: Denser\.$/);
     expect(buildWaitsRefusal({ title: 'Checkout', designerId: 'd1' }, 'Make the checkout')).toContain('the card for “Checkout” (d1) in “Make the checkout” has not been answered “Looks right”');
     expect(passesStoppedRefusal(3)).toContain('3 feedback-driven redraws');
   });

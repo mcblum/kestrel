@@ -4,6 +4,7 @@ import { parseWorkflow, retargetWay, workflowText, type Workflow } from '@kestre
 import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { flowStatus } from './run-live.ts';
 import { requestStand } from '@kestrel/agent-contract/shared/factory-requests';
+import { unseenFailures } from './run-failures.ts';
 import { endingOf } from './factory-results.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
@@ -48,6 +49,48 @@ it('round trips opt-in stage archiving independently of quiet and refuses invali
   expect(define(JSON.parse(workflowText(def))).archiveOnSuccess).toBe(true);
   expect(checks().archiveOnSuccess).toBeUndefined();
   expect(problem({ ...def, archiveOnSuccess: 'yes' })).toContain('archiveOnSuccess');
+});
+
+describe('command exit codes that finish successfully', () => {
+  const probe = (endSuccessfullyOn: unknown = [10, 11]) => ({
+    name: 'Checks', quiet: true, start: 'due',
+    stages: {
+      due: { does: { command: 'probe' }, endSuccessfullyOn, to: [{ stage: 'check', when: 'Due', on: 'pass' }, { stage: 'end', when: 'Error', on: 'fail' }] },
+      check: { does: { command: 'check' }, to: [{ stage: 'end' }] },
+    },
+  });
+  const exit = (code: number, def = define(probe()), synthetic = false) => play(start(def), [
+    { type: 'started' }, { type: 'exit', stage: 'due', code, output: 'output', synthetic },
+  ]);
+
+  it.each([10, 11])('ends quietly on %i without entering the next stage or recording a failure', (code) => {
+    const def = define(JSON.parse(workflowText(define(probe()))));
+    const run = asRun(JSON.parse(JSON.stringify(runJson(exit(code, def)))))!;
+    expect(run.def.stages.due?.endSuccessfullyOn).toEqual([10, 11]);
+    expect(run.state).toBe('ended');
+    expect(run.stages.due?.report).toMatchObject({ outcome: 'done', to: 'end' });
+    expect(run.history).toMatchObject([{ stage: 'due', outcome: 'passed', to: 'end', summary: `Exit ${code}. output` }]);
+    expect(endingOf(run)).toBe('done');
+    expect(unseenFailures([run], {})).toEqual([]);
+    expect(runNotice(run)).toBeNull();
+  });
+
+  it('preserves pass and fail routing and never treats a host failure as a successful exit', () => {
+    expect(exit(0).at).toBe('check');
+    expect(endingOf(exit(1))).toBe('failed');
+    expect(endingOf(exit(10, define(probe([]))))).toBe('failed');
+    expect(define(probe(null)).stages.due?.endSuccessfullyOn).toBeUndefined();
+    expect(endingOf(exit(10, define(probe(null))))).toBe('failed');
+    expect(endingOf(exit(125, define(probe([125]))))).toBe('done');
+    expect(endingOf(exit(124, define(probe([124])), true))).toBe('failed');
+  });
+
+  it('rejects invalid codes and non-command stages', () => {
+    for (const invalid of [10, ['10'], [0], [-1], [1.5], [126], [127], [128], [143], [255], [256], [10, 10]]) {
+      expect(problem(probe(invalid))).toContain('due.endSuccessfullyOn');
+    }
+    expect(problem({ name: 'W', stages: { a: { does: { role: 'build' }, prompt: 'Build.', endSuccessfullyOn: [10], to: [{ stage: 'end' }] } } })).toContain('only a command');
+  });
 });
 
 describe('a way to the end that ends the run as failed', () => {

@@ -146,6 +146,12 @@ export interface WorkflowToolDeps {
   approve(sessionId: string, title: string, lines: string[]): Promise<boolean>;
   /** A run started here is recorded as an arrival of this session's making in its factory (factories/foreman.ts `fromSession`). */
   started?(sessionId: string, run: Run): Promise<void>;
+  /**
+   * A workflow that runs only on other computers of the account, started on one of them (Matt, 2026-12-20: no operation
+   * is only for the computer that holds it): the run started there, led by this session (workflows/run-lead.ts), and that
+   * computer's name.
+   */
+  startElsewhere?(sessionId: string, workflow: { id: string; factory: string; project: string; name: string }, text: string, options?: Record<string, unknown>): Promise<{ run: string; computer: string }>;
 }
 
 export interface WorkflowTools {
@@ -153,7 +159,7 @@ export interface WorkflowTools {
   workflowRead(args: { workflow: string }): Promise<ToolResult>;
   workflowPropose(args: { workflow?: string; definition: string; why?: string; factory?: string }): Promise<ToolResult>;
   workflowStart(args: { workflow: string; text?: string; options?: Record<string, unknown> }): Promise<ToolResult>;
-  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
+  stageReport(args: { outcome: string; to?: string; headline: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
 }
 
 export function workflowTools(sessionId: string, deps: WorkflowToolDeps): WorkflowTools {
@@ -189,6 +195,10 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
       const answered = (f.def.options ?? []).filter((o) => o.id in (args.options ?? {})).map((o) => `  ${o.label}: ${answerWords(o, given.answers[o.id])}`);
       const lines = [`• ${f.def.name}, version ${f.version}: ${Object.keys(f.def.stages).length} stages, ${sessions} of them sessions at this session's delegation depth`, ...(args.text ? [`  ${args.text.slice(0, 500)}`] : []), ...answered];
       if (!(await deps.approve(sessionId, `Start a run of ${f.def.name}`, lines))) return 'The user did not start it. Do not start it again unless they ask.';
+      if (deps.startElsewhere && !deps.runner.canRunHere(f.def.on)) {
+        const away = await deps.startElsewhere(sessionId, { id: f.id, factory: f.factory, project: f.def.project, name: f.def.name }, args.text ?? '', args.options);
+        return `Started run ${away.run} of "${f.def.name}" (version ${f.version}) on ${away.computer}, a computer it runs on. You lead it as a run started here: its cards come to this conversation, and you are told when the run finishes or stops. Do not do its stages' work yourself.`;
+      }
       const run = await deps.runner.start(f.id, sessionId, args.text ?? '', args.options);
       await deps.started?.(sessionId, run).catch((error: unknown) => console.error('[kestrel] could not record the run as an arrival', run.id, error));
       const waits = run.startWait ? ' It waits for the user to answer its options on a card before its first stage.' : '';

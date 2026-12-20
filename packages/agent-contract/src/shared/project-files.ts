@@ -29,6 +29,11 @@ export interface ProjectFile {
 /** As stored: a removed file keeps its row, marked, while its removal can still be undone. */
 export interface ProjectFileRow extends ProjectFile {
   removedAt?: number;
+  /**
+   * The add it was made by (`project.fileAdd`'s add id, with who asked): an add sent again finds this row instead of
+   * making another. Kept with the row only; never shown or sent (`shownFile`).
+   */
+  addKey?: string;
 }
 
 /** The refusal an agent's edit among a project's files gets, for every provider. */

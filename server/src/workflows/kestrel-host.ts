@@ -18,10 +18,12 @@ import { Refused } from '@kestrel/agent-contract/refused';
 import type { SessionRuntime } from '../runtime.ts';
 import { requestCardHome } from '../shared/request-cards.ts';
 import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
-import { ticketCardStand } from './step-actions.ts';
+import { attemptOf, ticketCardStand } from './step-actions.ts';
 import { STEP_CARD_GONE } from '@kestrel/agent-contract/shared/workflow-steps';
 import { kindOf } from '@kestrel/agent-contract/shared/roles';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { leadElsewhere, startsLikeInput, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { RUN_LEAD_TEXT_MAX, type RunLeadCardKind } from '@kestrel/agent-contract/shared/run-lead';
+import { closeRunCards } from './run-lead.ts';
 import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
 import type { Workspace } from '../workspace.ts';
 import { asGatePayload, GATE_KIND, cardAsksNow } from '../shared/workflow-gates.ts';
@@ -33,6 +35,7 @@ import { checksDesigns } from '@kestrel/agent-contract/shared/who-does-what';
 import { type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
 import { finishScheduledWorkspace } from './scheduled-workspace.ts';
 import type { WorkflowHost } from './runner.ts';
+import { readUsage } from '@kestrel/agent-contract/shared/details';
 
 export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: () => string, dataDir: string): WorkflowHost {
   /** Where a run's gate cards are shown: the top of the lead's tree, by the rule the design and verify cards use. */
@@ -41,18 +44,24 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     const state = await ws.state();
     return requestCardHome(run.lead, state.links, state.workstreams, (id) => state.sessions.some((s) => s.id === id));
   };
-  /** A run's open gate and options cards, taken down with a line. */
+  /** A run's open gate and options cards, taken down with a line: here, or by its lead's computer when led from there. */
   const closeOpen = async (run: Run, line: string): Promise<void> => {
+    const away = leadAway(run);
+    if (away) return rt.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'close', line });
     const home = await homeOf(run);
-    if (!home) return;
-    for (const card of await rt.suggestions.cardsIn(home)) {
-      if (card.kind === GATE_KIND && card.state === 'open' && asGatePayload(card.payload)?.runId === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
-      // A ticket step's card (workflows/step-actions.ts): nothing is changed on the tracker for a run that has stopped.
-      if (card.kind === TICKET_KIND && card.state === 'open' && card.payload.run === run.id) rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
-      // A decision card of the run's goes too (a report card stays: it says what happened).
-      const factoryCard = card.kind === CARD_KIND && card.state === 'open' ? asCardPayload(card.payload) : null;
-      if (factoryCard?.runId === run.id && factoryCard.mode === 'decision') rt.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
-    }
+    if (home) await closeRunCards(rt.suggestions, home, run.id, line);
+  };
+  /** The lead on another computer of a run led from there, which is given what a local lead is (workflows/run-lead.ts). */
+  const leadAway = (run: Run): { session: string; machine: string } | null => {
+    const away = leadElsewhere(run);
+    return away && away.machine !== machine() ? away : null;
+  };
+  /** A card for the lead: raised in its conversation here, or sent to its computer. */
+  const raiseFor = async (run: Run, kind: RunLeadCardKind, payload: object, again: boolean): Promise<boolean> => {
+    const away = leadAway(run);
+    if (!away) return false;
+    await rt.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'raise', kind, payload: { ...payload } as Record<string, unknown>, ...(again ? { again } : {}) });
+    return true;
   };
   const workingFolder = async (id: string, checkPlain = false): Promise<string | null> => {
     const state = await ws.state();
@@ -93,7 +102,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       }
       // A command-only arrival may have a workspace lead instead of a stage. Scheduled
       // workspaces have their own deletion path. Never take a session supplied by the caller.
-      if (run.lead && run.input.kind !== 'session' && run.input.kind !== 'schedule' && !run.input.chain && !ids.has(run.lead)) {
+      if (run.lead && startsLikeInput(run) && run.input.kind !== 'schedule' && !run.input.chain && !ids.has(run.lead)) {
         const detail = await ws.storedDetail(run.lead);
         if (detail?.workflowLead && !detail.agentSessionId && !detail.userSaid) ids.add(run.lead);
       }
@@ -163,6 +172,16 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     sendTurn: async (sessionId, text) => void (await rt.reply(sessionId, text, {}, { fromAgent: true })),
     stopTurn: (sessionId) => rt.stop(sessionId),
     working: (sessionId) => rt.isRunning(sessionId),
+    // What a stage's session runs on and has spent: the live record's, else what was stored for it (shared/stage-ran.ts).
+    stageRan: async (sessionId) => {
+      const session = (await ws.state()).sessions.find((s) => s.id === sessionId);
+      if (!session) return null;
+      const live = rt.recordOf(sessionId);
+      const stored = live ? null : await ws.storedDetail(sessionId);
+      const settings = live?.settings ?? stored?.settings;
+      const effort = settings?.effort?.trim();
+      return { ran: { agent: session.agent, model: settings?.model ?? '', ...(effort ? { effort } : {}) }, usage: live ? live.usage : readUsage(stored?.usage) };
+    },
     folderOf: (leadId) => workingFolder(leadId),
     holdWorktree: (leadId) => rt.holdForWorkflow(leadId),
     commandScratch: commandScratch(dataDir),
@@ -195,23 +214,25 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       } : vars;
       const outcome = await runScript({ kind: 'setup', script: bin ? stageScript(command, process.env.SHELL, pathVariable, platform) : command, cwd, vars: commandVars, timeoutMs, signal, ...(secrets && Object.keys(secrets).length ? { secrets } : {}) });
       if (outcome.status === 'ok') return { code: 0, output: outcome.tail };
-      if (outcome.status === 'failed') return { code: outcome.code ?? 1, output: outcome.tail };
-      if (outcome.status === 'timed-out') return { code: 124, output: `It passed its time limit. ${outcome.tail}` };
-      if (outcome.status === 'not-run') return { code: 127, output: outcome.reason };
-      return { code: 130, output: `It was stopped. ${outcome.tail}` };
+      if (outcome.status === 'failed') return { code: outcome.code ?? 1, synthetic: outcome.code === null, output: outcome.tail };
+      if (outcome.status === 'timed-out') return { code: 124, synthetic: true, output: `It passed its time limit. ${outcome.tail}` };
+      if (outcome.status === 'not-run') return { code: 127, synthetic: true, output: outcome.reason };
+      return { code: 130, synthetic: true, output: `It was stopped. ${outcome.tail}` };
     },
     raiseGate: async (run, stageId) => {
+      // A card gate is drawn as its Factory Card, from the snapshot the step took (docs/designs/factory-cards.md).
+      const card = run.def.stages[stageId]?.card ? decisionPayloadOf(run, stageId, Date.now()) : null;
+      if (run.def.stages[stageId]?.card && !card) throw new Refused('The card gate has no snapshot to show.');
+      if (await raiseFor(run, card ? CARD_KIND : GATE_KIND, card ?? gatePayloadOf(run, stageId), true)) return;
       // The run page can still show a gate when its lead is unavailable.
       if (!run.lead) return;
       const home = await homeOf(run);
       if (!home) throw new Refused('The session it started from is gone.');
       await closeOpen(run, 'Asked again');
-      // A card gate is drawn as its Factory Card, from the snapshot the step took (docs/designs/factory-cards.md).
-      const card = run.def.stages[stageId]?.card ? decisionPayloadOf(run, stageId, Date.now()) : null;
-      if (run.def.stages[stageId]?.card && !card) throw new Refused('The card gate has no snapshot to show.');
       await rt.suggestions.raise(home, run.lead, card ? { kind: CARD_KIND, ...card } : { kind: GATE_KIND, ...gatePayloadOf(run, stageId) });
     },
     raiseOptions: async (run) => {
+      if (await raiseFor(run, GATE_KIND, optionsPayloadOf(run), true)) return;
       // A run with no session to hang its card on (an input's, before its first stage) is asked on its page.
       const home = await homeOf(run);
       if (!home || !run.lead) return;
@@ -220,6 +241,12 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     },
     closeGates: (run, line) => closeOpen(run, line),
     closeStaleStepCards: async (run) => {
+      // Led from another computer: its ticket cards there of any try but the one the run is at now go.
+      const away = leadAway(run);
+      if (away) {
+        const live = run.at && ticketCardStand(run, run.at, attemptOf(run, run.at)) !== 'gone' ? attemptOf(run, run.at) : '';
+        return rt.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'stale', line: STEP_CARD_GONE, live });
+      }
       const home = await homeOf(run);
       if (!home) return;
       for (const card of await rt.suggestions.cardsIn(home)) {
@@ -229,12 +256,15 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     },
     raiseReportCard: async (run, stageId) => {
       const card = reportPayloadOf(run, stageId);
+      if (card && await raiseFor(run, CARD_KIND, card, false)) return;
       const home = await homeOf(run);
       if (!card || !home || !run.lead) return;
       await rt.suggestions.raise(home, run.lead, { kind: CARD_KIND, ...card });
     },
     hasAskCard: async (run) => {
-      // With no session to hang it on, the run's page asks: nothing is missing.
+      // With no session to hang it on, the run's page asks: nothing is missing. A lead elsewhere is sent its card, held
+      // until that computer answered (workflows/run-lead.ts): nothing is missing either.
+      if (leadAway(run)) return true;
       const home = await homeOf(run);
       if (!home || !run.lead) return true;
       // Only the card of what it waits on now counts: one left open from an earlier step is closed when this one is raised.
@@ -243,6 +273,8 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     tellLead: async (run, text) => {
       // Arrivals have their own notifications. A chained run reports through its parent workflow stage.
       if (run.input.kind !== 'session' || run.input.chain) return;
+      const away = leadAway(run);
+      if (away) return rt.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'tell', text: text.slice(0, RUN_LEAD_TEXT_MAX), ...(run.input.orchestrator ? { orchestrator: run.input.orchestrator } : {}) });
       const starter = run.input.session ?? run.lead;
       if (!starter) return;
       await Promise.all([

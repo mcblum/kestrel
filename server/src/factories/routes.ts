@@ -51,10 +51,12 @@ import type { HookCounts } from '../workflows/inputs/hook.ts';
 import type { FactoryHooks, HookOptions } from '../workflows/inputs/hooks-service.ts';
 import type { InputNote } from '../workflows/inputs/sources.ts';
 import { inputSummaryOf, type FactoriesService } from './service.ts';
-import type { Foreman } from './foreman.ts';
+import { arrivalAnswerOf, runMoveOf, type Foreman } from './foreman.ts';
+import type { HeldFunnel } from '@kestrel/held';
 
 /** What the user's hand on routing reaches (factories/foreman.ts). */
-export type ForemanApi = Pick<Foreman, 'fromYou' | 'answerFor' | 'move'>;
+/** The foreman's routes: a request typed to the factory and a start by hand, and the funnel for what is held anywhere. */
+export type ForemanApi = Pick<Foreman, 'fromYou' | 'startByHand'> & { perform: HeldFunnel['perform'] };
 
 type Answer = { status: number; body: unknown } | null;
 
@@ -198,10 +200,11 @@ export async function factoriesRoute(parts: readonly string[], method: string, b
     if (parts.length === 4 && parts[3] === 'start') {
       const b = await body();
       if (b.project === undefined || b.workflow === undefined) throw new Refused('Say the project and the workflow to start.');
-      return { status: 201, body: await foreman.fromYou(factory.id, { text: b.text ?? '', project: b.project, workflow: b.workflow, options: b.options }) };
+      return { status: 201, body: await foreman.startByHand(factory.id, { text: b.text ?? '', project: b.project, workflow: b.workflow, options: b.options }) };
     }
-    if (parts.length === 6 && parts[3] === 'arrivals' && parts[5] === 'answer') return { status: 200, body: await foreman.answerFor(parts[4]!, await body()) };
-    if (parts.length === 6 && parts[3] === 'runs' && parts[5] === 'move') return { status: 200, body: await foreman.move(parts[4]!, await body()) };
+    // An arrival and a run are answered and moved on the computer that holds them (Matt, 2026-12-20).
+    if (parts.length === 6 && parts[3] === 'arrivals' && parts[5] === 'answer') return { status: 200, body: await foreman.perform('arrival.answer', arrivalAnswerOf(parts[4]!, await body())) };
+    if (parts.length === 6 && parts[3] === 'runs' && parts[5] === 'move') return { status: 200, body: await foreman.perform('run.move', runMoveOf(parts[4]!, await body())) };
   }
   if (parts[3] === 'arrivals' && method === 'GET' && (parts.length === 4 || parts.length === 5)) {
     const before = parts[4] !== undefined ? Number(parts[4]) : null;
@@ -212,7 +215,8 @@ export async function factoriesRoute(parts: readonly string[], method: string, b
 }
 
 /** The drafts' routes (factories/drafts.ts). */
-export async function factoryDraftsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, drafts: FactoryDrafts): Promise<Answer> {
+/** A draft is started here; Approve, Request changes, Ask again and Discard go to the computer its session runs on. */
+export async function factoryDraftsRoute(parts: readonly string[], method: string, body: () => Promise<Record<string, unknown>>, drafts: Pick<FactoryDrafts, 'start'>, held: Pick<HeldFunnel, 'perform'>): Promise<Answer> {
   if (parts[1] !== 'factory-drafts' || method !== 'POST') return null;
   if (parts.length === 2) {
     const b = await body();
@@ -221,10 +225,14 @@ export async function factoryDraftsRoute(parts: readonly string[], method: strin
   const session = parts[2];
   if (parts.length !== 4 || !session) return null;
   switch (parts[3]) {
-    case 'approve': return { status: 200, body: await drafts.approve(session) };
-    case 'revise': return { status: 200, body: (await drafts.revise(session, (await body()).note), { ok: true }) };
-    case 'again': return { status: 200, body: (await drafts.again(session), { ok: true }) };
-    case 'discard': return { status: 200, body: (await drafts.discard(session), { ok: true }) };
+    case 'approve': return { status: 200, body: await held.perform('factory.draft', { session, action: 'approve' }) };
+    case 'revise': {
+      const note = (await body()).note;
+      if (typeof note !== 'string' || !note.trim()) throw new Refused('Say what the agent should change.');
+      return { status: 200, body: (await held.perform('factory.draft', { session, action: 'revise', note: note.trim() }), { ok: true }) };
+    }
+    case 'again': return { status: 200, body: (await held.perform('factory.draft', { session, action: 'again' }), { ok: true }) };
+    case 'discard': return { status: 200, body: (await held.perform('factory.draft', { session, action: 'discard' }), { ok: true }) };
     default: return null;
   }
 }

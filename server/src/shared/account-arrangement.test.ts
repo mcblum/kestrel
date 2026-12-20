@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountNames, arrangedElsewhere, arrangementPlan, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
+import { accountNames, arrangedElsewhere, arrangedProject, arrangedWorkstream, arrangementPlan, projectField, SET_ELSEWHERE, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
 import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
 import { keepSetBacks, setBackValue } from './arrangement-setback.ts';
 import { DEFAULT_COLOURS } from './colours.ts';
@@ -263,4 +263,95 @@ it('merges sidebar destination visibility independently across computers, includ
   const merged = mergeFields([fields(left), fields(right)]);
   expect(arrangementPlan(merged, left, names).orders?.menuHidden).toEqual({ jobs: true, updates: false });
   expect(arrangementPlan(merged, right, names).orders?.menuHidden).toEqual({ jobs: true, updates: false });
+});
+
+// Matt, 2026-12-20: "one account, one view": a workstream's name, objective and archive are the account's arrangement.
+describe('a workstream’s view', () => {
+  const ws = (over: Partial<NonNullable<LocalArrangement['workstreams']>[number]> = {}) => ({ id: 'w1', name: 'Invoice export', objective: 'Ship it', createdAt: 50, archived: false, sessionIds: ['s1'], ...over });
+
+  it('carries the name, objective and archive of each workstream with a session on the account, and none kept off', () => {
+    const fields = fieldsOfLocal(local({ workstreams: [ws(), ws({ id: 'w-off', sessionIds: ['hidden'] })] }), names);
+    expect(fields['w|w1|name']).toBe('Invoice export');
+    expect(fields['w|w1|objective']).toBe('Ship it');
+    expect(fields['w|w1|archived']).toBeNull();
+    expect(Object.keys(fields).some((k) => k.startsWith('w|w-off'))).toBe(false);
+    // A member on another computer travels, so a workstream with one is on the account.
+    expect(fieldsOfLocal(local({ workstreams: [ws({ sessionIds: ['hidden', 'elsewhere'] })] }), names)['w|w1|name']).toBe('Invoice export');
+  });
+
+  it('is cleared only by the computer that holds it, and is stamped from when it was made', () => {
+    const here = local({ workstreams: [ws()] });
+    expect(ownsField('w|w1|name', here, names)).toBe(true);
+    expect(ownsField('w|w2|name', here, names)).toBe(false);
+    expect(ownsField('w|w1|name', local({ workstreams: [ws({ sessionIds: ['hidden'] })] }), names)).toBe(false);
+    expect(setAtOf(here, {})('w|w1|name')).toBe(50);
+    expect(setAtOf(here, { 'w|w1|name': [60, 'Old'] })('w|w1|objective')).toBeUndefined();
+  });
+
+  it('is taken by the computer that holds it: renamed, described and archived as another computer set it', () => {
+    const merged = mergeFields([{ 'w|w1|name': [70, '  Invoices   v2 '], 'w|w1|objective': [70, ''], 'w|w1|archived': [71, true] }]);
+    const plan = arrangementPlan(merged, local({ workstreams: [ws()] }), names);
+    expect(plan.workstreams).toEqual([{ id: 'w1', name: 'Invoices v2', objective: '', archived: true }]);
+    expect(emptyPlan(plan)).toBe(false);
+    // Kept off: never taken from the account.
+    expect(arrangementPlan(merged, local({ workstreams: [ws({ sessionIds: ['hidden'] })] }), names).workstreams).toEqual([]);
+  });
+
+  it('changes nothing when the account says what this computer has', () => {
+    const own = stampSet({}, fieldsOfLocal(local({ workstreams: [ws({ archived: true })] }), names), 80);
+    expect(arrangementPlan(mergeFields([own]), local({ workstreams: [ws({ archived: true })] }), names).workstreams).toEqual([]);
+  });
+
+  it('says how another computer’s workstream is viewed, with when it was archived', () => {
+    expect(arrangedWorkstream({ 'w|w1|name': [5, 'New'], 'w|w1|archived': [9, true] }, 'w1')).toEqual({ name: 'New', archived: true, archivedAt: 9 });
+    expect(arrangedWorkstream({ 'w|w1|archived': [9, null], 'w|w1|name': [5, '   '] }, 'w1')).toEqual({ archived: false });
+    expect(arrangedWorkstream({}, 'w1')).toEqual({});
+  });
+});
+
+describe('a project’s name and archive (one account, one view)', () => {
+  const SHOP = `account|${REPO}`;
+  const withProjects = (over: Partial<LocalArrangement> = {}) =>
+    local({ projects: [{ id: 'shop', name: 'Shop', archived: false }, { id: 'secret', name: 'Secret', archived: false }, { id: 'notes', name: 'Notes', archived: true }], ...over });
+
+  it('carries this computer’s own, under its own computer, and nothing of a project kept off', () => {
+    const fields = fieldsOfLocal(withProjects(), names);
+    expect(fields[projectField(SHOP, 'name', 'mini-1')]).toBe('Shop');
+    expect(fields[projectField(SHOP, 'archived', 'mini-1')]).toBe(false);
+    expect(fields[projectField('machine|mini-1|notes', 'archived', 'mini-1')]).toBe(true);
+    expect(Object.keys(fields).some((k) => k.includes('secret'))).toBe(false);
+  });
+
+  it('stamps what this computer first tells the account as from before it, so it is never taken', () => {
+    const fields = fieldsOfLocal(withProjects(), names);
+    const book = stampChanges({ other: [5, 1] }, fields, () => false, 1000, setAtOf(withProjects(), { other: [5, 1] }));
+    expect(book[projectField(SHOP, 'name', 'mini-1')]).toEqual([BEFORE_THE_ACCOUNT, 'Shop']);
+    // Two computers' clones of one repository keep the names each gave it.
+    const clones: Fields = { ...book, [projectField(SHOP, 'name', 'laptop-2')]: [BEFORE_THE_ACCOUNT, 'Storefront'] };
+    expect(arrangedProject(clones, SHOP)).toEqual({});
+    expect(arrangementPlan(clones, withProjects(), names).projects).toEqual([]);
+  });
+
+  it('takes the latest rename or archive set after the account, from a computer that holds it or one that does not', () => {
+    const fields: Fields = {
+      [projectField(SHOP, 'name', 'laptop-2')]: [500, 'Storefront'],
+      [projectField(SHOP, 'name', SET_ELSEWHERE)]: [700, 'Shopfront'],
+      [projectField(SHOP, 'archived', SET_ELSEWHERE)]: [600, true],
+      [projectField('machine|mini-1|notes', 'archived', 'phone')]: [800, false],
+    };
+    expect(arrangedProject(fields, SHOP)).toEqual({ name: 'Shopfront', archived: true });
+    const plan = arrangementPlan(fields, withProjects(), names);
+    expect(plan.projects).toEqual([{ id: 'shop', name: 'Shopfront', archived: true }, { id: 'notes', archived: false }]);
+    expect(emptyPlan(plan)).toBe(false);
+  });
+
+  it('changes nothing once this computer has what the account says', () => {
+    const fields: Fields = { [projectField(SHOP, 'name', SET_ELSEWHERE)]: [700, 'Shop'] };
+    expect(arrangementPlan(fields, withProjects(), names).projects).toEqual([]);
+  });
+
+  it('never takes a blank name, and never clears a project’s field for not having it', () => {
+    expect(arrangedProject({ [projectField(SHOP, 'name', SET_ELSEWHERE)]: [700, '  '] }, SHOP)).toEqual({});
+    expect(ownsField(projectField(SHOP, 'name', 'laptop-2'), withProjects(), names)).toBe(false);
+  });
 });

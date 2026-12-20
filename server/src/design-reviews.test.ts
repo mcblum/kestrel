@@ -474,6 +474,80 @@ describe('one decision per drawing (design/workflow-inputs, "Design · select dr
     expect(await w.runtime.designs.refusal(hostId, 'build')).toBeNull();
   });
 
+  it('a screen approved with comments stays approved and is not redrawn: its comments go with “Looks right” to the starter, never to the designer', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    const screen = (d: Record<string, unknown>) => w.runtime.suggestions.answer(hostId, card().id, 'screen', undefined, undefined, JSON.stringify(d));
+    await screen({ approve: 'empty', comments: ['Make the run history text slightly larger.'] });
+    await screen({ approve: 'filled' });
+    // The comments are on the open card, so every window, a phone and a renewal see them.
+    expect((card().payload.drawings as (Drawing & { comments?: string[] })[]).map((d) => [d.key, d.state, d.comments ?? []])).toEqual([
+      ['empty', 'approved', ['Make the run history text slightly larger.']], ['filled', 'approved', []], ['error', 'waiting', []],
+    ]);
+    // Ask for revision on the last: today's per-screen send-back, its comments that drawing's note.
+    await w.runtime.suggestions.answer(hostId, card().id, 'return', undefined, undefined, JSON.stringify({ revise: { error: 'Say what is wrong, in red.' }, approve: ['empty', 'filled'] }));
+    await quiet(() => w.codex.turns.length === 2 && w.cards(hostId).length === 2, 'the redraw and its card');
+    const told = w.codex.turns[1]!.text;
+    expect(told).toContain('- “Error”: Say what is wrong, in red.');
+    expect(told).not.toContain('run history');
+    // The approved screen keeps its comments on the next pass's card, and is not redrawn.
+    expect((card().payload.drawings as (Drawing & { comments?: string[] })[]).map((d) => [d.key, d.state, d.comments ?? []])).toEqual([
+      ['empty', 'approved', ['Make the run history text slightly larger.']], ['filled', 'approved', []], ['error', 'revised', []],
+    ]);
+    const turns = w.claude.turns.length;
+    await screen({ approve: 'error', comments: ['Keep the red.'] });
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.claude.turns.length > turns, 'the starter hears the approval');
+    const heard = w.claude.turns.slice(turns).map((t) => t.text).join('\n');
+    expect(heard).toContain('answered “Looks right”: build on it. They approved it with these comments');
+    expect(heard).toContain('- “Empty”: Make the run history text slightly larger.');
+    expect(heard).toContain('- “Error”: Keep the red.');
+    expect(w.codex.turns).toHaveLength(2);
+  });
+
+  it('a design stage approved with comments: they go to the run, each beside its screen, before the designer is told, and never to the designer', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    const designerId = card().payload.designerId as string;
+    const order: string[] = [];
+    const kept: string[] = [];
+    w.runtime.workflowRunner.isStage = (id: string) => id === designerId;
+    w.runtime.workflowRunner.approvedWith = async (id: string, comments: string) => {
+      order.push('approved');
+      if (id === designerId) kept.push(comments);
+    };
+    await w.runtime.suggestions.answer(hostId, card().id, 'screen', undefined, undefined, JSON.stringify({ approve: 'empty', comments: ['Larger run history.'] }));
+    for (const key of ['filled', 'error']) await w.runtime.suggestions.answer(hostId, card().id, 'screen', undefined, undefined, JSON.stringify({ approve: key }));
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.codex.turns.length === 2, 'the stage is told');
+    order.push('told');
+    expect(order).toEqual(['approved', 'told']);
+    expect(kept).toEqual(['- “Empty”: Larger run history.']);
+    expect(w.codex.turns[1]!.text).toBe(designApprovedForStageText);
+    expect(w.codex.turns.some((t) => t.text.includes('Larger run history.'))).toBe(false);
+    expect(w.claude.turns.some((t) => t.text.includes('Larger run history.'))).toBe(false);
+  });
+
+  it('a phone’s Approve all carries the comments already on the card; removing the last comment, or reopening, keeps the decision honest', async () => {
+    const w = await world();
+    const { hostId, card } = await threeDrawings(w);
+    const screen = (d: Record<string, unknown>) => w.runtime.suggestions.answer(hostId, card().id, 'screen', undefined, undefined, JSON.stringify(d));
+    await screen({ approve: 'filled', comments: ['Tighter rows.', 'Bigger title.'] });
+    // One removed, then reopened: the screen is open again and keeps what is left of what was written on it.
+    await screen({ approve: 'filled', comments: ['Bigger title.'] });
+    await screen({ reopen: 'filled' });
+    expect((card().payload.drawings as (Drawing & { comments?: string[] })[])[1]).toMatchObject({ state: 'waiting', comments: ['Bigger title.'] });
+    // Too long together for one note: refused, with the reason.
+    await expect(screen({ approve: 'error', comments: ['x'.repeat(2500), 'y'.repeat(2500)] })).rejects.toThrow('longer together than 4000 characters');
+    const turns = w.claude.turns.length;
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve', undefined, undefined, undefined, { phone: true });
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.claude.turns.length > turns, 'the starter hears the approval');
+    expect(w.claude.turns.slice(turns).map((t) => t.text).join('\n')).toContain('- “Filled”: Bigger title.');
+  });
+
   it('refuses a drawing to revise with no note, a drawing the card does not have, and decisions with nothing to revise', async () => {
     const w = await world();
     const { hostId, card } = await threeDrawings(w);
@@ -571,8 +645,20 @@ describe('one decision per drawing (design/workflow-inputs, "Design · select dr
     const { hostId, card } = await threeDrawings(w);
     const designerId = card().payload.designerId as string;
     w.runtime.workflowRunner.isStage = (id: string) => id === designerId;
-    expect(await w.runtime.delegation.receiveDesignApprovalFromElsewhere(hostId, { id: designerId, title: 'Draw the form', finalPass: false })).toBeUndefined();
+    const order: string[] = [];
+    const kept: string[] = [];
+    w.runtime.workflowRunner.approvedWith = async (id: string, comments: string) => {
+      order.push('approved');
+      if (id === designerId) kept.push(comments);
+    };
+    // The card on the other computer approved it with a comment: it reaches the run, for the next stage, before the stage is told.
+    const comments = '- “Empty”: Larger run history.';
+    expect(await w.runtime.delegation.receiveDesignApprovalFromElsewhere(hostId, { id: designerId, title: 'Draw the form', finalPass: false, comments })).toBeUndefined();
     await quiet(() => w.codex.turns.length === 2, 'the stage is told');
+    order.push('told');
+    expect(order).toEqual(['approved', 'told']);
+    expect(kept).toEqual([comments]);
+    expect(w.codex.turns.some((t) => t.text.includes('Larger run history.'))).toBe(false);
     expect(w.codex.turns[1]!.text).toContain(designApprovedForStageText);
     // The lead is not told to build on it: the run moves when the stage reports.
     expect(w.claude.turns.some((t) => t.text.includes('answered “Looks right”: build on it.'))).toBe(false);

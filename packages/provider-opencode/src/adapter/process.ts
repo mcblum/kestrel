@@ -20,8 +20,8 @@ import { dirname, delimiter } from 'node:path';
 import { Tail } from '@kestrel/agent-host/agents/output-tail';
 import { findOpencode } from './binary.ts';
 import { startGate, type StartGate } from './one-at-a-time.ts';
-import { v2Config } from '@kestrel/provider-opencode/config';
-import type { OpencodeEndpoint, V2ClientOptions } from '@kestrel/provider-opencode/client';
+import { v2Config } from '../config.ts';
+import type { OpencodeEndpoint, V2ClientOptions } from '../client.ts';
 
 type Env = Record<string, string | undefined>;
 

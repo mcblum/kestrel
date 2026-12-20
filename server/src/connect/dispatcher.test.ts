@@ -19,6 +19,7 @@ import { MOVE_DECLINED } from '../shared/session-move.ts';
 import { ASIDE_REFUSAL, BYPASS_FROM_ELSEWHERE, COMPLETE_KEPT_OFF, CONNECT_OP_NAMES, CONNECT_PROTOCOL_VERSION, deskOnly, NEVER_REMOTE, phoneRefusal, type ConnectResponse, type Envelope } from '@kestrel/agent-contract/shared/connect-ops';
 import type { PullRequest } from '@kestrel/agent-contract/shared/details';
 import { sessionRoutes } from '../session-routes.ts';
+import { noSuchItem } from '@kestrel/agent-contract/shared/held';
 import { detailsSources } from '../details-api.ts';
 import { ready } from '@kestrel/agent-contract/shared/sourced';
 import { openSuggestions } from '@kestrel/agent-contract/shared/suggestions';
@@ -117,7 +118,12 @@ async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Pa
   const reviewStore = new FakeStore<ReviewRequestsView>(NO_REVIEW_REQUESTS);
   const ticketStore = new FakeStore<TicketsView>(NO_TICKETS);
   const lists = connectLists(runtime.reviewPrefs, reviewStore, ticketStore);
-  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: MAC, here: 'your Mac', send: (f) => sent.push(f), lists, keptOff: () => [], ...extra(workspace, runtime) });
+  const extras = extra(workspace, runtime);
+  // As start-server.ts does: the session page's routes are the runtime's, which the funnel's session operations call.
+  runtime.sessionRoute = extras.sessionRoute ?? null;
+  // As start.ts does: the funnel's handlers judge what is kept off Kestrel Connect by the same rule as the dispatcher.
+  if (extras.projectKeptOff) runtime.connectKeptOff = (id) => extras.projectKeptOff!(id);
+  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: MAC, here: 'your Mac', send: (f) => sent.push(f), lists, keptOff: () => [], ...extras });
   open.push(dispatcher);
   let n = 0;
   /** The phone asks; the answer's body comes back. */
@@ -225,7 +231,7 @@ describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) =>
     expect(await d.ask('session.reply', { sessionId: session.id, text: 'go', model: 'opus' })).toEqual({ ok: false, reason: NEVER_REMOTE['session.model'] });
     // What a desktop of the account may now ask of a session here is refused to a phone, as before (Matt, 2026-11-27).
     for (const op of CONNECT_OP_NAMES.filter(deskOnly)) expect(await d.ask(op, { sessionId: session.id })).toEqual({ ok: false, reason: phoneRefusal(op) });
-    expect(await d.ask('session.read', { sessionId: 'nope' })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
+    expect(await d.ask('session.read', { sessionId: 'nope' })).toEqual({ ok: false, reason: noSuchItem('session') });
     expect(await d.ask('session.read', { sessionId: session.id, before: 'gone', limit: 5 })).toMatchObject({ ok: false, reason: expect.stringMatching(/no longer in the conversation/) });
     expect(await d.ask('session.attach', { draftId: 'd1', name: 'a.sh', mediaType: 'text/x-sh', data: 'ZWNobw==' })).toMatchObject({ ok: false, reason: expect.stringMatching(/Only photos/) });
     expect(await d.ask('session.attach', { draftId: '..', name: 'a.png', mediaType: 'image/png', data: PNG })).toMatchObject({ ok: false });
@@ -346,7 +352,7 @@ describe('a pull request workflow and Mark complete from a phone (2026-12-10)', 
       expect(await d.ok('pr.cancelWorkflow', { sessionId: other.id, workflowId: 'other-flow' })).toEqual({});
       expect((await d.workspace.prWorkflowRecords())[other.id]).toMatchObject({ cancelled: true });
 
-      expect(await d.ask('pr.startWorkflow', { sessionId: 'nope', workflow: SKIP_ONLY })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
+      expect(await d.ask('pr.startWorkflow', { sessionId: 'nope', workflow: SKIP_ONLY })).toEqual({ ok: false, reason: noSuchItem('session') });
       // Merging stays at a computer.
       expect(await d.ask('pr.merge', { sessionId: session.id, number: 12, sha: 'a'.repeat(40), base: 'main', method: 'squash' })).toEqual({ ok: false, reason: phoneRefusal('pr.merge') });
       expect(await d.ask('pr.mergePreview', { sessionId: session.id, number: 12 })).toEqual({ ok: false, reason: phoneRefusal('pr.mergePreview') });
@@ -770,7 +776,7 @@ describe.each(SELECTABLE_AGENTS)('a suggestion card answered from a phone, for a
     const d = await desk();
     const { sessionId, card } = await suggested(d);
     expect((await d.ok('suggestion.dismiss', { sessionId, suggestionId: card.id })).suggestion).toMatchObject({ state: 'dismissed' });
-    expect(await d.ask('suggestion.dismiss', { sessionId: 'gone', suggestionId: card.id })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
+    expect(await d.ask('suggestion.dismiss', { sessionId: 'gone', suggestionId: card.id })).toEqual({ ok: false, reason: noSuchItem('session') });
     expect(await d.ask('suggestion.answer', { sessionId, suggestionId: 'nope', button: 'tag' })).toMatchObject({ ok: false, reason: expect.any(String) });
   });
 });
@@ -780,11 +786,14 @@ describe('a review card posted from a phone', () => {
   /** The runtime's ReviewReplies, over a host whose pull request is at `head`: gh and glab are never called. */
   async function reviewDesk(head: string) {
     const d = await desk();
+    // A session this computer runs, so the funnel finds it here; its review card is the fake host's.
+    const { id: r1 } = await d.start('claude', 'review it');
+    await d.settle();
     const calls: string[][] = [];
     let messages: ChatMessage[] = [];
-    const session = { id: 'r1', startedIn: d.project.id, worktreePath: '/w', worktreeDiscarded: false, review: { key: 'k', host: 'github', number: 12, sha: SHA, url: 'u' } } as Session;
+    const session = { id: r1, startedIn: d.project.id, worktreePath: '/w', worktreeDiscarded: false, review: { key: 'k', host: 'github', number: 12, sha: SHA, url: 'u' } } as Session;
     const replies = new ReviewReplies({
-      session: async (id) => (id === 'r1' ? session : undefined),
+      session: async (id) => (id === r1 ? session : undefined),
       messages: () => messages,
       showCard: (_id, card) => void (messages = [...messages.filter((m) => m.id !== card.id), { id: card.id, author: 'agent', time: '', text: '', review: card.review } as ChatMessage]),
       notice: () => undefined,
@@ -794,29 +803,29 @@ describe('a review card posted from a phone', () => {
       now: () => 1000,
     });
     Object.defineProperty(d.runtime, 'reviewReplies', { value: replies });
-    await replies.hostFor('r1').postReview({ verdict: 'approve', summary: 'Good.', findings: [{ brief: 'Nit.', priority: 'low', blocking: false }] });
-    return { ...d, calls, cardId: messages[0]!.id };
+    await replies.hostFor(r1).postReview({ verdict: 'approve', summary: 'Good.', findings: [{ brief: 'Nit.', priority: 'low', blocking: false }] });
+    return { ...d, r1, calls, cardId: messages[0]!.id };
   }
 
   it('posts it with the edits made on the phone, as Post does at the desk', async () => {
     const d = await reviewDesk(SHA);
-    const result = await d.ok('review.post', { sessionId: 'r1', cardId: d.cardId, verdict: 'comment', summary: 'Edited on the phone.' });
+    const result = await d.ok('review.post', { sessionId: d.r1, cardId: d.cardId, verdict: 'comment', summary: 'Edited on the phone.' });
     expect(result.review).toMatchObject({ verdict: 'comment', summary: 'Edited on the phone.', posted: { verdict: 'comment' } });
     expect(d.calls).toHaveLength(1);
-    expect(await d.ask('review.post', { sessionId: 'r1', cardId: d.cardId })).toEqual({ ok: false, reason: 'This review was already posted.' });
+    expect(await d.ask('review.post', { sessionId: d.r1, cardId: d.cardId })).toEqual({ ok: false, reason: 'This review was already posted.' });
   });
 
   it('never posts an approval for a commit other than the one reviewed', async () => {
     const d = await reviewDesk('b'.repeat(40));
-    expect(await d.ask('review.post', { sessionId: 'r1', cardId: d.cardId })).toMatchObject({ ok: false, reason: expect.stringMatching(/new commits since this review/) });
+    expect(await d.ask('review.post', { sessionId: d.r1, cardId: d.cardId })).toMatchObject({ ok: false, reason: expect.stringMatching(/new commits since this review/) });
     expect(d.calls).toEqual([]);
   });
 
   it('gives the desk\'s reasons for edits it cannot use', async () => {
     const d = await reviewDesk(SHA);
-    expect(await d.ask('review.post', { sessionId: 'r1', cardId: d.cardId, verdict: 'lgtm' })).toMatchObject({ ok: false, reason: expect.stringMatching(/verdict must be one of/) });
-    expect(await d.ask('review.post', { sessionId: 'r1', cardId: d.cardId, verdict: 'comment', withoutComment: true })).toMatchObject({ ok: false, reason: expect.stringMatching(/Only an approval/) });
-    expect(await d.ask('review.post', { sessionId: 'r1', cardId: 'nope' })).toEqual({ ok: false, reason: 'There is no such review in this session.' });
+    expect(await d.ask('review.post', { sessionId: d.r1, cardId: d.cardId, verdict: 'lgtm' })).toMatchObject({ ok: false, reason: expect.stringMatching(/verdict must be one of/) });
+    expect(await d.ask('review.post', { sessionId: d.r1, cardId: d.cardId, verdict: 'comment', withoutComment: true })).toMatchObject({ ok: false, reason: expect.stringMatching(/Only an approval/) });
+    expect(await d.ask('review.post', { sessionId: d.r1, cardId: 'nope' })).toEqual({ ok: false, reason: 'There is no such review in this session.' });
     expect(d.calls).toEqual([]);
   });
 });
@@ -919,7 +928,7 @@ describe.each(SELECTABLE_AGENTS)('the context window and Compact, for a %s sessi
     const other = await d.start(agent, 'another');
     await d.settle();
     expect(await d.ask('session.compact', { sessionId: other.id })).toEqual({ ok: false, reason: expect.stringMatching(/cannot compact a conversation from Kestrel\.$/) });
-    expect(await d.ask('session.compact', { sessionId: 'no-such-session' })).toEqual({ ok: false, reason: 'That session is no longer in Kestrel.' });
+    expect(await d.ask('session.compact', { sessionId: 'no-such-session' })).toEqual({ ok: false, reason: noSuchItem('session') });
   });
 });
 
@@ -1454,6 +1463,78 @@ describe('the day’s desk changes on a phone (2026-11-24)', () => {
     }
     expect(await d.ask('pins.set', { kind: 'session', id: aside.id, pinned: true })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
     expect(await d.ok('session.read', { sessionId: main.id })).toMatchObject({ sessionId: main.id });
+  });
+
+  it('a desktop of the account uses a sidebar as one here, and starts one; never pins or completes it (Matt, 2026-12-20)', async () => {
+    // The asking device is a desktop by the keyring, not by anything it says.
+    const d = await desk(() => ({ desk: { kindOf: (id: string) => (id === PHONE ? 'desktop' : null) } }));
+    const repo = await d.runtime.registerProject(makeRepo(), 'repo');
+    const main = await d.start('claude', 'Build it', repo.id);
+    await d.settle();
+    d.runtime.showCard(main.id, { type: 'card', id: 'round-1', roundFindings: ROUND });
+    const made = await d.ok('session.aside', { sessionId: main.id, at: 'round-1', key: 'round-1/f1', subject: { name: 'Finding #1', summary: 'Drafts are deleted after a week.' } });
+    const aside = made.session as Session;
+    expect(aside.aside).toMatchObject({ sessionId: main.id, key: 'round-1/f1', name: 'Finding #1' });
+    // Asked again with the same key: the same one.
+    expect((await d.ok('session.aside', { sessionId: main.id, at: 'round-1', key: 'round-1/f1' })).session.id).toBe(aside.id);
+    expect(await d.ok('session.read', { sessionId: aside.id, last: 10 })).toMatchObject({ sessionId: aside.id });
+    expect(await d.ok('session.watch', { sessionId: aside.id })).toEqual({ watching: true });
+    d.fakes.claude.hold = true;
+    expect(await d.ok('session.reply', { sessionId: aside.id, text: 'Is it right?' })).toMatchObject({ outcome: 'sent' });
+    await until(async () => (await d.workspace.state()).sessions.find((s) => s.id === aside.id)?.state === 'running', 'its turn runs');
+    expect(d.fakes.claude.turns.at(-1)!.text).toContain('Is it right?');
+    expect(await d.ok('session.stop', { sessionId: aside.id })).toEqual({ stopped: true });
+    d.fakes.claude.hold = false;
+    await d.settle();
+    expect(await d.ok('session.seen', { sessionId: aside.id })).toEqual({ seen: true });
+    // It is in no list, so nothing arranges it.
+    expect(await d.ask('pins.set', { kind: 'session', id: aside.id, pinned: true })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    expect(await d.ask('session.complete', { sessionId: aside.id, complete: true })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+  });
+
+  it('a sidebar follows its parent’s project, where the parent landed: switched off mid-turn, its live output and requests stop', async () => {
+    let off = false;
+    let landed = '';
+    const d = await desk(() => ({ desk: { kindOf: (id: string) => (id === PHONE ? 'desktop' : null) }, projectKeptOff: (id) => off && id === landed }));
+    const repo = await d.runtime.registerProject(makeRepo(), 'repo');
+    const other = await d.runtime.registerProject(makeRepo(), 'other');
+    landed = other.id;
+    const main = await d.start('claude', 'Build it', repo.id);
+    await d.settle();
+    d.runtime.showCard(main.id, { type: 'card', id: 'round-1', roundFindings: ROUND });
+    const aside = (await d.ok('session.aside', { sessionId: main.id, at: 'round-1' })).session as Session;
+    // The parent's work landed in the other project; the sidebar's own row still names the first.
+    await d.workspace.setLandedIn(main.id, other.id);
+    expect((await d.workspace.state()).sessions.find((s) => s.id === aside.id)?.landedIn ?? null).toBeNull();
+    expect(await d.ok('session.watch', { sessionId: aside.id })).toEqual({ watching: true });
+    d.fakes.claude.hold = true;
+    expect(await d.ok('session.reply', { sessionId: aside.id, text: 'Is it right?' })).toMatchObject({ outcome: 'sent' });
+    await until(async () => (await d.workspace.state()).sessions.find((s) => s.id === aside.id)?.state === 'running', 'its turn runs');
+    d.dispatcher.flush();
+    // Switched off while it answers: nothing more of it leaves, though its own project is still shared.
+    off = true;
+    const before = d.pushes().length;
+    const turn = d.fakes.claude.turns.at(-1)!;
+    turn.emit({ type: 'message', id: 'secret', text: 'kept here', delta: 'kept here', done: true });
+    d.fakes.claude.hold = false;
+    turn.done();
+    await d.settle();
+    d.dispatcher.flush();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(d.pushes().slice(before).filter((p) => p.body.sessionId === aside.id)).toEqual([]);
+    expect(await d.ask('session.read', { sessionId: aside.id, last: 10 })).toMatchObject({ ok: false, reason: expect.stringMatching(/kept off/) });
+    expect(await d.ask('session.reply', { sessionId: aside.id, text: 'more' })).toMatchObject({ ok: false, reason: expect.stringMatching(/kept off/) });
+  });
+
+  it('a phone is refused a sidebar held by another computer too, by the mark its head carries, and cannot start one', async () => {
+    const d = await desk();
+    const head = { id: 'remote-aside', runsOn: 'mini-1', title: 'Sidebar: Finding #1', agent: 'claude' as const, state: 'done' as const, note: '', project: null, repos: [], filing: 'hidden' as const, branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0, hostId: 'remote-main', aside: { sessionId: 'remote-main', at: 'm1', key: 'point:m1', summary: 'a point' } };
+    await d.workspace.account.started({ id: 'mini-1', name: 'Mac mini' }, head);
+    expect((await d.workspace.view()).sessions.some((s) => s.id === 'remote-aside' && s.aside)).toBe(true);
+    for (const [op, args] of [['session.read', {}], ['session.reply', { text: 'hi' }], ['session.stop', {}], ['session.watch', {}]] as const) {
+      expect(await d.ask(op, { sessionId: 'remote-aside', ...args })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    }
+    expect(await d.ask('session.aside', { sessionId: 'remote-main', at: 'm1' })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
   });
 });
 

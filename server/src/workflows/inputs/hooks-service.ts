@@ -40,7 +40,16 @@ export interface FactoryHooksDeps {
   workflowProject(workflow: string): Promise<string | null>;
   /** Told after this computer's hook secrets changed, so frames left for want of one are looked at again. */
   secretsChanged?(): void;
+  /** This computer's device id on the account; null without one. */
+  me?(): string | null;
+  /** The signing secret set or cleared on the computer that holds the hook's secrets, sealed to it through the funnel (`hook.signing`). */
+  signingThere?(machine: string, factoryId: string, inputId: string, signing: string | null): Promise<unknown>;
+  /** Where the `heldOn` backfill's version is kept on this computer (a setting); absent, it is not run. */
+  backfillMark?: { get(): Promise<string | null>; put(value: string): Promise<void> };
 }
+
+/** Raise to run the backfill of `heldOn` again on every computer. */
+export const HELD_ON_BACKFILL = '1';
 
 /** What making or changing an address takes. */
 export interface HookOptions {
@@ -103,7 +112,8 @@ export class FactoryHooks {
     const secret = newHookSecret();
     const address = await this.deps.address(id, secret);
     if (!address) throw new Refused(NO_ADDRESS);
-    const raw = { name: opts.name, on: opts.on ?? true, pin: opts.pin ?? null, collect: opts.collect ?? null, spec: { kind: 'hook', id, signature: opts.signature ?? null, dedupe: opts.dedupe ?? null } };
+    const me = this.deps.me?.() ?? null;
+    const raw = { name: opts.name, on: opts.on ?? true, pin: opts.pin ?? null, collect: opts.collect ?? null, spec: { kind: 'hook', id, signature: opts.signature ?? null, dedupe: opts.dedupe ?? null, ...(me ? { heldOn: me } : {}) } };
     // Checked as the factory will save it before anything is registered, so a refusal leaves nothing behind.
     const problem = await this.deps.factories.inputProblem(factoryId, null, raw);
     if (problem) throw new Refused(problem);
@@ -136,6 +146,9 @@ export class FactoryHooks {
     await this.deps.link.putHook(hook.spec.id, secret);
     const book = await this.deps.secrets.read();
     await this.deps.secrets.write({ ...book, [hook.spec.id]: { address: secret, signing: book[hook.spec.id]?.signing ?? null } });
+    // Rotated here: this computer holds its secrets from now on, and every computer's page says so.
+    const me = this.deps.me?.() ?? null;
+    if (me && hook.spec.heldOn !== me) await this.deps.factories.saveInput(factoryId, inputId, { name: hook.name, on: hook.on, pin: hook.pin, collect: hook.collect ?? null, spec: { ...hook.spec, heldOn: me } });
     return { input: inputId, address };
   }
 
@@ -151,21 +164,55 @@ export class FactoryHooks {
     const held = book[hook.spec.id];
     const signature = change.signature === undefined ? hook.spec.signature : change.signature;
     const dedupe = change.dedupe === undefined ? hook.spec.dedupe : change.dedupe;
+    // Held on another computer: its signing secret is set there, sealed to it; the rest is the account's, saved here.
+    const there = !held && change.signing !== undefined ? this.holderOf(hook) : null;
     const signing = change.signing === undefined ? (held?.signing ?? null) : change.signing;
-    if (change.signing !== undefined && !held) throw new Refused(NOT_HELD_HERE);
-    if (signature && signature !== hook.spec.signature && !signing) throw new Refused("Paste the sender's signing secret, or leave the signature header out.");
+    if (change.signing !== undefined && !held && !there) throw new Refused(NOT_HELD_HERE);
+    if (signature && signature !== hook.spec.signature && !signing && !(this.holderOf(hook) && change.signing === undefined)) throw new Refused("Paste the sender's signing secret, or leave the signature header out.");
     // A pin to the same workflow and project that carries no answers keeps the ones saved (a rename must not lose them).
     const samePin = change.pin && hook.pin && change.pin.workflow === hook.pin.workflow && change.pin.project === hook.pin.project;
     const pin = change.pin === undefined ? hook.pin : samePin && !change.pin!.options && hook.pin!.options ? { ...change.pin!, options: hook.pin!.options } : change.pin;
-    const next = { name: change.name ?? hook.name, on: change.on ?? hook.on, pin, collect: change.collect === undefined ? hook.collect ?? null : change.collect, spec: { kind: 'hook', id: hook.spec.id, signature, dedupe } };
-    if (JSON.stringify(next) !== JSON.stringify({ name: hook.name, on: hook.on, pin: hook.pin, collect: hook.collect ?? null, spec: { kind: 'hook', id: hook.spec.id, signature: hook.spec.signature, dedupe: hook.spec.dedupe } })) {
+    const heldOn = hook.spec.heldOn ? { heldOn: hook.spec.heldOn } : {};
+    const next = { name: change.name ?? hook.name, on: change.on ?? hook.on, pin, collect: change.collect === undefined ? hook.collect ?? null : change.collect, spec: { kind: 'hook', id: hook.spec.id, signature, dedupe, ...heldOn } };
+    if (JSON.stringify(next) !== JSON.stringify({ name: hook.name, on: hook.on, pin: hook.pin, collect: hook.collect ?? null, spec: { kind: 'hook', id: hook.spec.id, signature: hook.spec.signature, dedupe: hook.spec.dedupe, ...heldOn } })) {
       await this.deps.factories.saveInput(factoryId, inputId, next);
     }
+    // Set where it is held once the account's part is saved, so a refusal here sends nothing there.
+    if (there) await this.deps.signingThere!(there, factoryId, inputId, change.signing ?? null);
     if (held && signing !== held.signing) {
       await this.deps.secrets.write({ ...(await this.deps.secrets.read()), [hook.spec.id]: { ...held, signing } });
       this.deps.secretsChanged?.();
     }
     return (await this.state(factoryId)).find((h) => h.input === inputId)!;
+  }
+
+  /**
+   * Once per `HELD_ON_BACKFILL`, durably: names this computer as the holder of every address it holds the secret of and
+   * that says no holder yet (made before `heldOn`), so Clear and Replace reach it from any computer. The mark is written
+   * only after every save went through, so a stop or a failure part way runs it again. Null while this computer has no
+   * account id yet: the caller tries again.
+   */
+  async backfillHeldOn(): Promise<number | null> {
+    const me = this.deps.me?.() ?? null;
+    const mark = this.deps.backfillMark;
+    if (!mark || (await mark.get()) === HELD_ON_BACKFILL) return 0;
+    // No account id yet: null, and it is tried again.
+    if (!me) return null;
+    const book = await this.deps.secrets.read();
+    let named = 0;
+    for (const { factory, input } of await this.deps.factories.allInputs()) {
+      if (!isHook(input) || input.spec.heldOn || !book[input.spec.id]) continue;
+      await this.deps.factories.saveInput(factory.id, input.id, { name: input.name, on: input.on, pin: input.pin, collect: input.collect ?? null, spec: { ...input.spec, heldOn: me } });
+      named++;
+    }
+    await mark.put(HELD_ON_BACKFILL);
+    return named;
+  }
+
+  /** The other computer that holds a hook's secrets, when it says and one can be asked; null when it is this one or unknown. */
+  private holderOf(hook: HookOf): string | null {
+    const on = hook.spec.heldOn;
+    return on && on !== this.deps.me?.() && this.deps.signingThere ? on : null;
   }
 
   /** One address removed from the service and its factory: what was waiting in it is deleted. No other is touched. */
@@ -187,6 +234,8 @@ export class FactoryHooks {
 
   /** What a factory's page shows of its addresses: set or not set, and how many frames wait in each. */
   async state(factoryId: string, opts: { ask: boolean } = { ask: false }): Promise<FactoryHookState[]> {
+    // On first read too, for a computer that had no account id at startup.
+    await this.backfillHeldOn().catch(() => 0);
     const found = await this.deps.factories.withInputs(factoryId);
     const hooks = (found?.inputs ?? []).filter(isHook);
     if (hooks.length === 0) return [];
@@ -196,6 +245,7 @@ export class FactoryHooks {
       input: h.id, name: h.name, on: h.on, pin: h.pin, ...(h.collect ? { collect: h.collect } : {}),
       id: h.spec.id, address: Boolean(book[h.spec.id]), signature: h.spec.signature, signing: Boolean(book[h.spec.id]?.signing), dedupe: h.spec.dedupe,
       waiting: opts.ask ? (waiting.find((w) => w.id === h.spec.id)?.waiting ?? null) : null,
+      ...(h.spec.heldOn ? { heldOn: h.spec.heldOn } : {}),
     }));
   }
 

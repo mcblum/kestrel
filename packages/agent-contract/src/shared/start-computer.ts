@@ -152,8 +152,10 @@ export const notThereYet = (name: string): string => `Not on ${name} yet; it is 
  * else of the request. Anything changed since (the text, a file, the computer, the project, the agent, model or mode)
  * is a new start with a new id.
  */
-export function startKeyOf(sent: { machine: string; prompt: string; agent: string; projectId: string | null; model: string; mode: string; refs: unknown }): string {
-  return JSON.stringify([sent.machine, sent.prompt, sent.agent, sent.projectId, sent.model, sent.mode, sent.refs ?? null]);
+export function startKeyOf(sent: { machine: string; prompt: string; agent: string; projectId: string | null; model: string; mode: string; refs: unknown; folderId?: string | null; presetThere?: string; startBranch?: string; groupId?: string | null }): string {
+  const where = [sent.folderId ?? null, sent.presetThere ?? null, sent.startBranch ?? null, sent.groupId ?? null];
+  // A start with none of these keeps the key it had before them.
+  return JSON.stringify([sent.machine, sent.prompt, sent.agent, sent.projectId, sent.model, sent.mode, sent.refs ?? null, ...(where.some((w) => w !== null) ? [where] : [])]);
 }
 
 export const connectingTo = (name: string): string => `Connecting to ${name}…`;

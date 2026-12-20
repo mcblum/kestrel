@@ -12,6 +12,7 @@ import { askAgentText } from '../../shared/setup-agent.ts';
 import type { StepContext } from '../../setup-actions/steps.ts';
 import { until } from '../../test-agent.ts';
 import type { ConnectDeps } from './connect.ts';
+import type { SessionRuntime } from '../../runtime.ts';
 import { account, closeDesks } from './two-desks.ts';
 
 const TOKEN = 'tok-SECRET-4c1e9d2b';
@@ -79,6 +80,9 @@ function miniSetup() {
   return { setup, servers, written };
 }
 
+/** The asking computer's copy goes only through its funnel (@kestrel/held), as the route's does. */
+const viaFunnel = (runtime: SessionRuntime) => (op: Parameters<SessionRuntime['held']['perform']>[0], args: Record<string, unknown>, at: string, timeoutMs: number) => runtime.held.perform(op, args as never, { at, timeoutMs });
+
 let logged: string[] = [];
 beforeEach(() => {
   logged = [];
@@ -113,7 +117,7 @@ describe('Copy values from another computer', () => {
     expect(line.copy).toMatchObject({ offers: [{ id: a.laptop.id(), name: 'MacBook Pro', older: false }] });
     expect(JSON.stringify(list)).not.toSatisfy(holdsAValue);
 
-    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id());
+    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id(), viaFunnel(a.mini.runtime));
     const { card, report } = await answerOnLaptop(a, true);
     expect(card).toMatchObject({ from: { id: a.mini.id(), name: 'Mac mini' }, step: 'MCP server home-assistant', names: ['HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN', 'HOMEASSISTANT_EXTRA'] });
     expect(report).toEqual({ to: 'Mac mini', step: 'MCP server home-assistant', sent: ['HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN'], notThere: ['HOMEASSISTANT_EXTRA'] });
@@ -122,7 +126,7 @@ describe('Copy values from another computer', () => {
     expect(a.miniSetup.servers.get('home-assistant')).toEqual({ HOMEASSISTANT_URL: URL_VALUE, HOMEASSISTANT_TOKEN: TOKEN });
 
     // The settings file: its own step writes it, the values as its typed input.
-    const second = a.mini.desk.copyValues('file:~/.claude/settings.json', a.laptop.id());
+    const second = a.mini.desk.copyValues('file:~/.claude/settings.json', a.laptop.id(), viaFunnel(a.mini.runtime));
     await answerOnLaptop(a, true);
     expect((await second).copied).toEqual(['MY_TOKEN']);
     expect(a.miniSetup.written).toEqual([{ [`value:~/.claude/settings.json:${JSON.stringify(['env', 'MY_TOKEN'])}`]: SETTINGS_VALUE }]);
@@ -156,7 +160,7 @@ describe('Copy values from another computer', () => {
   it('Undo of a copy into a server already in the list clears exactly those values', async () => {
     const a = await desks();
     a.miniSetup.servers.set('home-assistant', { HOMEASSISTANT_EXTRA: 'typed here' });
-    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id());
+    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id(), viaFunnel(a.mini.runtime));
     await answerOnLaptop(a, true);
     const copied = await copying;
     expect(a.miniSetup.servers.get('home-assistant')).toEqual({ HOMEASSISTANT_EXTRA: 'typed here', HOMEASSISTANT_URL: URL_VALUE, HOMEASSISTANT_TOKEN: TOKEN });
@@ -166,7 +170,7 @@ describe('Copy values from another computer', () => {
 
   it('Deny there: nothing is copied, sent or recorded', async () => {
     const a = await desks();
-    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id());
+    const copying = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id(), viaFunnel(a.mini.runtime));
     const refused = copying.catch((e: unknown) => (e as Error).message);
     expect((await answerOnLaptop(a, false)).report).toBeNull();
     expect(await refused).toBe('MacBook Pro said no.');
@@ -177,7 +181,7 @@ describe('Copy values from another computer', () => {
 
   it('no answer there in time: nothing is copied', async () => {
     const a = await desks(laptopSetup(SETUP_ANSWERS, 300));
-    const refused = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id()).catch((e: unknown) => (e as Error).message);
+    const refused = a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id(), viaFunnel(a.mini.runtime)).catch((e: unknown) => (e as Error).message);
     await until(() => a.laptop.desk.values!.view().length === 1, 'the request is shown');
     expect(await refused).toBe('MacBook Pro did not answer within 2 minutes.');
     expect(a.laptop.desk.values!.view()).toEqual([]);
@@ -188,7 +192,7 @@ describe('Copy values from another computer', () => {
     const a = await desks(laptopSetup(null));
     const line = (await a.mini.desk.steps!.list()).lines.find((l) => l.id === 'mcp:home-assistant')!;
     expect(line.copy?.offers[0]).toMatchObject({ name: 'MacBook Pro', older: true });
-    await expect(a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id())).rejects.toThrow('Update Kestrel on MacBook Pro to copy values from it.');
+    await expect(a.mini.desk.copyValues('mcp:home-assistant', a.laptop.id(), viaFunnel(a.mini.runtime))).rejects.toThrow('Update Kestrel on MacBook Pro to copy values from it.');
     expect(a.laptop.desk.values!.view()).toEqual([]);
   });
 

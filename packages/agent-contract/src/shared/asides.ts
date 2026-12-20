@@ -54,6 +54,12 @@ export interface AsideOf {
   summary: string;
   /** The copy runs to the end of the conversation as it was when the sidebar started, because Kestrel has no record of where the point's turn ends. */
   whole?: true;
+  /**
+   * Its place in the order the computer that made it made sidebars: a count that only rises there and never repeats,
+   * whatever its clock does, so another computer can tell which of two sidebars of one parent and key is the newer
+   * (`AccountReplica`). Absent on one made before sidebars carried it.
+   */
+  order?: number;
 }
 
 export function sanitizeAside(value: unknown): AsideOf | null {
@@ -66,6 +72,7 @@ export function sanitizeAside(value: unknown): AsideOf | null {
     ...(typeof v.name === 'string' && v.name ? { name: v.name } : {}),
     summary: typeof v.summary === 'string' ? v.summary : '',
     ...(v.whole === true ? { whole: true as const } : {}),
+    ...(typeof v.order === 'number' && Number.isSafeInteger(v.order) && v.order > 0 ? { order: v.order } : {}),
   };
 }
 

@@ -70,12 +70,12 @@ function scanner(w: W, visits: (string | 'fail')[]) {
     const tools = turn.options.tools;
     const what = visits[visit++] ?? 'clean';
     if (what === 'fail') {
-      await tools.stageReport({ outcome: 'failed', summary: 'The scanner could not reach the inventory.' });
+      await tools.stageReport({ outcome: 'failed', headline: 'Stage reported', summary: 'The scanner could not reach the inventory.' });
     } else {
       // First a card with something executable in it: refused with its place, and the stage reports again.
-      const bad = await tools.stageReport({ outcome: 'done', to: 'review', summary: 'Found.', card: { ...findings[what], blocks: [{ type: 'text', text: 'x', onClick: 'run()' }] } });
+      const bad = await tools.stageReport({ outcome: 'done', to: 'review', headline: 'Stage reported', summary: 'Found.', card: { ...findings[what], blocks: [{ type: 'text', text: 'x', onClick: 'run()' }] } });
       answers.push(bad.text);
-      const good = await tools.stageReport({ outcome: 'done', to: 'review', summary: `Found: ${what}.`, card: findings[what] });
+      const good = await tools.stageReport({ outcome: 'done', to: 'review', headline: 'Stage reported', summary: `Found: ${what}.`, card: findings[what] });
       answers.push(good.text);
     }
     turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Reported.', delta: '', done: true });

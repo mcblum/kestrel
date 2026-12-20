@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { dataDir as resolveDataDir } from '../server/src/data-dir.ts';
+import { dataDir as resolveDataDir } from '@kestrel/server/data-dir';
 import { defineConfig, type Plugin } from 'vite';
 
 // The same rule the server uses, so the page reads the launch file the server wrote.

@@ -82,7 +82,8 @@ export function ArrivalsList({ f }: { f: FactorySummary }) {
 /** The answer card of an arrival waiting on the user: a project and workflow to route it to, or words for the foreman. */
 function AnswerCard({ f, a }: { f: FactorySummary; a: ArrivalSummary }) {
   const whole = useFactoryWhole(f.id);
-  const choices = useChoices(whole);
+  // The computer that took the arrival routes it, in a workflow that runs there.
+  const choices = useChoices(whole, a.machine);
   const [mini, setMini] = useRemembered(`arrival.${a.id}.card`, '');
   const [project, setProject] = useRemembered(`arrival.${a.id}.project`, '');
   const [workflow, setWorkflow] = useRemembered(`arrival.${a.id}.workflow`, '');

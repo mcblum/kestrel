@@ -468,3 +468,40 @@ describe('the changed notice', () => {
     });
   });
 });
+
+describe('bodies that ride the notice', () => {
+  const live = (list: string, id: string, seq: number, extra: Record<string, unknown> = {}) => ({ ...entry(list, id, seq), version: 7, ...extra });
+
+  it('a body with its generation is handed on, with the version; one without a generation, or a deletion, is not', () => {
+    const feed = new HeldFeed();
+    const plan = feed.noticed({ service: 'changed', seq: 5, after: null, read: [], held: [
+      live('A', 'a1', 3, { generation: 2, body: 'sealed-1' }),
+      live('A', 'a2', 4, { body: 'no-generation' }),
+      live('A', 'a3', 5, { generation: 2 }),
+      { ...entry('A', 'a4', 6, true), generation: 2, body: 'ignored' },
+    ] });
+    expect(plan.pushed).toEqual([{ id: 'a1', seq: 3, generation: 2, version: 7, body: 'sealed-1' }]);
+    expect(changedNoticeOf({ service: 'changed', seq: 5, after: null, read: [], held: [live('A', 'a1', 3, { generation: 2, body: 'x' })] }).held[0]).toMatchObject({ version: 7, generation: 2, body: 'x' });
+  });
+
+  it('a body older than this computer\'s own last write of the record is not handed on', async () => {
+    const s = service({ A: { changes: [], next: 1 } });
+    const feed = new HeldFeed();
+    const api = new HeldApi(s.call, feed.reader('r'), feed);
+    s.put.seq = 9;
+    await api.putRecord('a1', { generation: 2, session: null, project: null, list: 'A', body: 'mine' });
+    const plan = feed.noticed(notice(10, null, [live('A', 'a1', 8, { generation: 2, body: 'older' }), live('A', 'a1', 11, { generation: 2, body: 'newer' })] as never));
+    expect(plan.pushed.map((p) => p.body)).toEqual(['newer']);
+  });
+
+  it('a reader answered from the notice gets the change line, not the body it carried', async () => {
+    const s = service({ A: { changes: [], next: 2 } });
+    const feed = new HeldFeed();
+    const api = new HeldApi(s.call, feed.reader('r'), feed);
+    feed.noticed(notice(1, null));
+    await api.changes('A', 1);
+    feed.noticed({ service: 'changed', seq: 3, after: 1, read: [], held: [live('A', 'a1', 3, { generation: 2, body: 'sealed' })] });
+    const { changes } = await api.changes('A', 2);
+    expect(changes).toEqual([{ id: 'a1', seq: 3, version: 7, writer: 'device-2', deleted: false }]);
+  });
+});

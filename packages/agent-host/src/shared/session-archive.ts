@@ -47,6 +47,21 @@ function isCallersOwn(callerId: string, id: string, links: readonly Pick<Link, '
   return workstreams.some((w) => leadOf(w) === callerId && w.sessionIds.includes(id));
 }
 
+/**
+ * The sessions `session_status` reports to `callerId`, over the account's links and workstreams (never this computer's
+ * alone; Matt, 2026-12-20, one account, one view): everything under it by a link, on any computer, and every session of
+ * a workstream it leads (`archiveScope`'s `workstream`). The caller itself is left out.
+ */
+export function statusScope(
+  callerId: string,
+  links: readonly Link[],
+  workstreams: readonly Pick<Workstream, 'sessionIds'>[],
+): string[] {
+  const under = subtreeIds(callerId, links);
+  const led = workstreams.filter((w) => leadOf(w) === callerId).flatMap((w) => w.sessionIds);
+  return [...new Set([...under, ...led])].filter((id) => id !== callerId);
+}
+
 /** Said when an archive would take more sessions than were agreed to: some joined under it since. */
 export const MORE_UNDER_IT = 'More sessions are under it now than when the archive was asked for. Nothing was archived; ask again.';
 

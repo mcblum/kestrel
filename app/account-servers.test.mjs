@@ -89,3 +89,32 @@ test('an account store that will not start is said, and every other account stil
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('going to sleep tells every account server, and one that cannot answer holds up none of the others', async () => {
+  const { mkdir } = await import('node:fs/promises');
+  const root = await mkdtemp(join(tmpdir(), 'kestrel-account-servers-'));
+  await mkdir(join(root, 'desktop-accounts', '22222222-2222-4222-8222-222222222222'), { recursive: true });
+  let port = 31000;
+  const told = [];
+  const supervisor = accountServers({
+    root,
+    freePort: async () => ++port,
+    start: async () => ({ stop: async () => undefined }),
+    fetch: async (url, request) => {
+      const { port, pathname } = new URL(url);
+      if (pathname !== '/api/connect/sleeping') return Response.json({});
+      assert.equal(request.method, 'POST');
+      told.push(Number(port));
+      if (Number(port) === 31001) throw new Error('not answering');
+      return new Response(null, { status: 204 });
+    },
+  });
+  try {
+    await supervisor.start();
+    await supervisor.sleeping();
+    assert.deepEqual(told.sort(), [31001, 31002]);
+  } finally {
+    await supervisor.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

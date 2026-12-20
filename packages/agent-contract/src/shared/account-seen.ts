@@ -18,8 +18,13 @@ export type SeenMarks = Readonly<Record<string, SeenMark>>;
 
 /** The list every computer's record is in, before tagging. */
 export const SEEN_LIST = 'seen';
-/** What a computer's record is filed under, before tagging. */
+/** What a computer's whole record (the form before 2026-12-20) is filed under, before tagging. */
 export const seenLabel = (machineId: string): string => `seen|${machineId}`;
+/**
+ * What one session's marks made on a computer are filed under, before tagging (2026-12-20): a write then carries one
+ * session's marks, not all of them. The session's workflow and Scope of Work marks go with it (`seenOwner`).
+ */
+export const seenSessionLabel = (machineId: string, sessionId: string): string => `seen|${machineId}|${sessionId}`;
 const WORKFLOW_MARK = 'pr-workflow:';
 export const workflowSeenKey = (ref: string): string => WORKFLOW_MARK + ref;
 const WORKFLOW_CLOSED_MARK = 'pr-workflow-closed:';
@@ -109,22 +114,65 @@ export function asMarks(value: unknown): SeenMarks {
   return Object.fromEntries(kept.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX_MARKS).map(([id, [at, by]]) => [id, [at, by] as const]));
 }
 
-/** A computer's record as it is sealed: its marks and the computer, nothing else. */
+/**
+ * A computer's whole record as it is sealed: its marks and the computer. `split`: written by a computer that also
+ * writes a record per session, which a reader that knows them takes instead; one from before ignores the flag.
+ */
 export interface SeenRecord {
   v: 1;
   kind: 'seen';
   machine: Machine;
   marks: SeenMarks;
+  split?: true;
 }
 
-export const seenRecordOf = (machine: Machine, marks: SeenMarks): SeenRecord => ({ v: 1, kind: 'seen', machine: { id: machine.id, name: machine.name }, marks });
+export const seenRecordOf = (machine: Machine, marks: SeenMarks, split = false): SeenRecord => ({ v: 1, kind: 'seen', machine: { id: machine.id, name: machine.name }, marks, ...(split ? { split: true as const } : {}) });
+
+/** One session's marks made on a computer, as sealed: only marks that session owns (`seenOwner`). */
+export interface SeenSessionRecord {
+  v: 2;
+  kind: 'seen-session';
+  machine: Machine;
+  session: string;
+  marks: SeenMarks;
+}
+
+export const seenSessionRecordOf = (machine: Machine, session: string, marks: SeenMarks): SeenSessionRecord => ({ v: 2, kind: 'seen-session', machine: { id: machine.id, name: machine.name }, session, marks });
+
+/** A computer's marks grouped by the session that owns each (`seenOwner`). */
+export function marksBySession(marks: SeenMarks): Map<string, SeenMarks> {
+  const out = new Map<string, Record<string, SeenMark>>();
+  for (const [id, mark] of Object.entries(marks)) {
+    const owner = seenOwner(id);
+    const group = out.get(owner) ?? {};
+    group[id] = mark;
+    out.set(owner, group);
+  }
+  return out;
+}
+
+const machineIdOf = (r: Record<string, unknown>): string | null => {
+  const machine = typeof r.machine === 'object' && r.machine !== null ? (r.machine as Record<string, unknown>) : null;
+  return machine && typeof machine.id === 'string' && machine.id.length > 0 && machine.id.length < MAX_ID ? machine.id : null;
+};
+
+/** A session record as opened, or null; marks the session does not own are dropped. Writer and id are the caller's to check. */
+export function asSeenSessionRecord(raw: unknown): { machineId: string; session: string; marks: SeenMarks } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const machineId = machineIdOf(r);
+  const session = typeof r.session === 'string' && r.session.length > 0 && r.session.length < MAX_ID ? r.session : null;
+  if (r.kind !== 'seen-session' || !machineId || !session) return null;
+  const marks = Object.fromEntries(Object.entries(asMarks(r.marks)).filter(([id]) => seenOwner(id) === session));
+  return { machineId, session, marks };
+}
 
 /** A record as opened, or null when it is not one. Which machine may write it, and under which id, are the caller's to check. */
-export function asSeenRecord(raw: unknown): { machineId: string; marks: SeenMarks } | null {
+export function asSeenRecord(raw: unknown): { machineId: string; marks: SeenMarks; split: boolean } | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const machine = typeof r.machine === 'object' && r.machine !== null ? (r.machine as Record<string, unknown>) : null;
   const machineId = machine && typeof machine.id === 'string' && machine.id.length > 0 && machine.id.length < MAX_ID ? machine.id : null;
   if (r.kind !== 'seen' || !machineId) return null;
-  return { machineId, marks: asMarks(r.marks) };
+  return { machineId, marks: asMarks(r.marks), split: r.split === true };
 }

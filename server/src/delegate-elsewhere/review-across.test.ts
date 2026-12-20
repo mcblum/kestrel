@@ -442,9 +442,9 @@ describe('a fix for review findings given to a session on another computer', () 
 
   it('counts a report that arrives before the ask is answered here', async () => {
     const r = await reviewed(async (turn, w) => void (await retake(turn, w)));
-    const away = (r.w.laptop.runtime.delegation as unknown as { away: { ask: (...args: unknown[]) => Promise<{ queued: boolean }> } }).away;
-    const send = away.ask.bind(away);
-    vi.spyOn(away, 'ask').mockImplementationOnce(async (...args) => {
+    const away = (r.w.laptop.runtime.delegation as unknown as { away: { askSession: (...args: unknown[]) => Promise<{ queued: boolean }> } }).away;
+    const send = away.askSession.bind(away);
+    vi.spyOn(away, 'askSession').mockImplementationOnce(async (...args) => {
       const answer = await send(...args);
       // Its turn there has ended and its report was taken here, before the tool call returns.
       await until(async () => !(await r.w.laptop.workspace.elsewhere()).expects.some((e) => e.whoId === r.w.lead.id && e.as === 'asker'), 'its report to arrive first');

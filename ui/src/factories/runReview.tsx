@@ -16,7 +16,7 @@ import { runStage, runStatus } from './floorModel.ts';
 import { endedInFailure, stepReportText } from './runTrace.ts';
 import { useRunTitle } from './runTitles.ts';
 import { runSpan, clockOf, dayOf, isOpenRun } from './runWords.ts';
-import { isHere, useMachineHere, useMachineName } from './workflowPageData.ts';
+import { useMachineName } from './workflowPageData.ts';
 
 /** What a run reported: its last stage's words, or how it ended. */
 export function runReportOf(run: Run): string {
@@ -54,11 +54,11 @@ export function runSessionOf(run: Run): string | null {
 const runView = (run: Run, chat = false) => ({ kind: 'factories' as const, workflow: run.workflow.id, run: run.id, ...(chat ? { chat: true as const } : {}) });
 
 function RunSession({ run }: { run: Run }) {
-  const here = isHere(run, useMachineHere());
   const name = useMachineName(run.machine);
-  const reach = useSessionReach(runSessionOf(run), { name, here }, 'No session started this run.');
+  // The account's sessions are all in view wherever they run, so a run's session is found by its id alone.
+  const reach = useSessionReach(runSessionOf(run), { name, here: true }, 'No session started this run.');
   // An idle scheduled checkout is deleted after the run. Its results remain on the run.
-  if (run.input.kind === 'schedule' && run.state === 'ended' && (reach.kind === 'none' || reach.kind === 'elsewhere')) return null;
+  if (run.input.kind === 'schedule' && run.state === 'ended' && reach.kind === 'none') return null;
   return <SessionAccess reach={reach} readChat={(newTab) => openView(runView(run, true), newTab)} />;
 }
 
@@ -66,18 +66,6 @@ function RunSession({ run }: { run: Run }) {
 export function useJobRun(run: Run) {
   const jobs = useApp((s) => s.jobs);
   return useMemo(() => jobRunOfRun(jobs, run), [jobs, run]);
-}
-
-/** The report above a run's history on its page. */
-export function RunReportSection({ run }: { run: Run }) {
-  const result = runResult(run);
-  const text = runReportOf(run);
-  const scheduled = useJobRun(run);
-  return <PageSection title="Run report">
-    <ReportPanel tone={result.tone} toneLabel={result.words} heading={reportHeading(result.words, text)} text={text} brief={2}
-      actions={<RunSession run={run} />} note={workflowWords(run)} />
-    {scheduled && <p className="report-out"><a role="link" tabIndex={0} {...opener((newTab) => openView({ kind: 'jobs', id: scheduled.job.id, run: scheduled.row.occurrence }, newTab))}>View scheduled run ↗</a></p>}
-  </PageSection>;
 }
 
 /**

@@ -97,6 +97,17 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.detachFold': { childId: 'c1', foldId: 'f1', side: 'child' },
   'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
   'run.stop': { run: 'run-1', reason: 'Stopped by you.' },
+  'run.control': { run: 'run-1', control: 'answer', stage: 'approve', to: 'execute', answers: { size: '16384' }, revision: 'rev-1', note: 'Go ahead.' },
+  // Workstreams and session actions on any computer of the account (Matt, 2026-12-20).
+  'workstream.stop': { workstreamId: 'w1' },
+  'workstream.delete': { workstreamId: 'w1' },
+  'workstream.removeSession': { workstreamId: 'w1', sessionId: 's1' },
+  'workstream.addSession': { workstreamId: 'w1', sessionId: 's1', index: 1 },
+  'session.discardPreview': { sessionId: 's1' },
+  'session.discard': { sessionId: 's1', deleteBranch: true },
+  'session.diff': { sessionId: 's1', path: 'src/big.json' },
+  'session.draftSummary': { sessionId: 's1', projectName: 'Shop' },
+  'session.moveToProject': { sessionId: 's1', projectId: 'p1', summary: 'Carry on with the checkout.' },
   'run.note': { run: 'run-1', factory: 'factory', id: 'note-1', fromId: 's1', fromTitle: 'Stage', note: 'Group these two.' },
   'session.note': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', note: 'Use the dark theme.' },
   'session.wait': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', reason: 'the screenshots' },
@@ -108,7 +119,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'attachment.read': { sessionId: 's1', attachmentId: 'a1' },
   'file.read': { sessionId: 's1', messageId: 'file-1' },
   'design.shotRead': { sessionId: 's1', suggestionId: 'g1', index: 0 },
-  'design.approved': { sessionId: 's1', designerId: 's2', title: 'Checkout', finalPass: true },
+  'design.approved': { sessionId: 's1', designerId: 's2', title: 'Checkout', finalPass: true, comments: '- Bigger.' },
   'review.post': { sessionId: 's1', cardId: 'review-1', verdict: 'approve', withoutComment: true },
   'suggestion.answer': { sessionId: 's1', suggestionId: 'g1', button: 'accept', toggles: ['merge', 'watch'] },
   'suggestion.dismiss': { sessionId: 's1', suggestionId: 'g1' },
@@ -120,6 +131,9 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'setup.values.withdraw': { requestId: 'r1' },
   'vault.poll': { inventory: true },
   'session.checkTurn': { sessionId: 's1' },
+  'session.lessonFacts': { sessionId: 's1' },
+  'session.statusHere': { sessionId: 's1' },
+  'session.restoreBy': { sessionId: 's1', by: { sessionId: 'p1', title: 'Release' }, reason: 'one more fix' },
   'session.snapshot': { sessionId: 's1' },
   'session.details': { sessionId: 's1', section: 'pull-requests', refresh: true },
   'session.context': { sessionId: 's1' },
@@ -144,6 +158,8 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.reviewOf': { sessionId: 's1' },
   'session.review': { sessionId: 's1', comment: true },
   'session.fork': { sessionId: 's1', turn: 'm3' },
+  'session.aside': { sessionId: 's1', at: 'm3', key: 'point:m3', subject: { name: 'Finding #1', summary: 'A thing.' }, agent: 'codex' },
+  'session.followup': { sessionId: 's1', turn: 't3' },
   'queue.send': { sessionId: 's1' },
   'queue.remove': { sessionId: 's1', messageId: 'q1' },
   'background.stop': { sessionId: 's1', taskId: 't1' },
@@ -159,10 +175,25 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'node.restart': {},
   'computer.settings.set': { key: 'keepAwake', value: true },
   'computer.worktrees.remove': { sessionIds: ['s1', 's2'] },
+  'project.change': { projectId: 'account|example.test/acme/shop', change: 'scripts', value: { setup: '', archive: '' } },
+  'project.read': { projectId: 'account|example.test/acme/shop', what: 'setup' },
+  'agent.slashCommands': { agent: 'claude', projectId: 'p1', folderId: 'f1' },
+  'hook.signing': { factoryId: 'f1', inputId: 'i1', signing: 'whsec-example' },
+  'project.remove': { projectId: 'account|example.test/acme/shop' },
+  'project.fileAdd': { projectId: 'account|example.test/acme/shop', addId: 'add-1', name: 'notes.md', mediaType: 'text/markdown', data: 'aGVsbG8=' },
+  // Factories, runs and drafts held on any computer (Matt, 2026-12-20).
+  'factory.draft': { session: 'draft-1', action: 'revise', note: 'Call it Store.' },
+  'arrival.answer': { arrival: 'arrival-1', project: 'example.org/team/desktop', workflow: 'Feature', options: { size: '16384' } },
+  'run.move': { run: 'run-1', project: 'example.org/team/ios', workflow: 'iOS release' },
+  'run.start': { factory: 'factory-1', workflow: 'Desk build', project: 'example.org/team/desktop', text: 'Build it', lead: { session: '11111111-1111-4111-8111-111111111111', title: 'Fix the build', orchestrator: '00000000-0000-4000-8000-000000000000' } },
+  'run.lead': { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'factory-gate', payload: { runId: 'run-1', stage: 'ask', question: 'Go on?' }, again: true },
+  'run.ticket': { run: 'run-1', key: 'k-2', attempt: 'make:1:1', state: 'answered', line: 'Created PLAT-900', created: 'jira:PLAT-900' },
+  // Terminal and Run across computers.
+  'session.terminal': { sessionId: 's1', channel: 'c1', seq: 1, messages: [{ type: 'term-new', sessionId: 's1', cols: 80, rows: 24 }], ack: 0 },
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -222,6 +253,16 @@ describe('the operations', () => {
     ['findings.act', { sessionId: 's1', cardId: 'c1', findingIds: ['f1', 'bad id!'], action: 'fix' }, /at most 50 ids/],
     ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'archive' }, /action must be one of: fix, close, cancel, reopen/],
     ['reviewEnd.act', { sessionId: 's1', cardId: 'c1', action: 'fix', findingIds: Array.from({ length: 51 }, (_, i) => `f${i}`) }, /at most 50 ids/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise' }, /carries its kind and payload/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'factory-gate', payload: { stage: 'ask' } }, /names its run/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'factory-gate', payload: { runId: 'run-1', big: 'x'.repeat(64_001) } }, /payload is at most 64000/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'design', payload: { runId: 'run-1' } }, /kind must be one of: factory-gate, factory-card/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'tell' }, /carries what it is told/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'close' }, /line they go with/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'ticket', payload: { run: 'run-1', stage: 'make' } }, /names its run/],
+    ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'stale', live: 'make:1:2' }, /line they go with/],
+    ['run.ticket', { run: 'run-1', key: 'k-2', attempt: 'make:1:1', state: 'maybe', line: 'x' }, /state must be one of: answered, denied/],
+    ['run.start', { factory: 'f1', workflow: 'W', lead: { session: '11111111-1111-4111-8111-111111111111', host: 'x' } }, /takes only session, title and orchestrator/],
   ])('%s refuses bad arguments with a reason', (op, args, reason) => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);
@@ -428,14 +469,13 @@ describe('one session asking another across computers (Matt, 2026-11-29)', () =>
 
   it('a restore or compact from another computer\'s session names who; a phone\'s Restore and Compact name nobody', () => {
     const by = { sessionId: 'p1', title: 'Release' };
-    const restore = { sessionId: 's1', archived: false, by, reason: 'one more fix' };
-    expect(checkRequestFrom({ op: 'session.archive', args: restore }, true)).toMatchObject({ ok: true, value: { args: restore } });
-    expect(checkRequestFrom({ op: 'session.archive', args: restore }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
+    const restore = { sessionId: 's1', by, reason: 'one more fix' };
+    expect(checkRequestFrom({ op: 'session.restoreBy', args: restore }, true)).toMatchObject({ ok: true, value: { args: restore } });
     expect(checkRequestFrom({ op: 'session.archive', args: { sessionId: 's1', archived: false } }, false)).toMatchObject({ ok: true });
-    // by goes only with a restore, and a reason only with by.
-    expect(checkRequestFrom({ op: 'session.archive', args: { ...restore, archived: true } }, true)).toEqual({ ok: false, reason: 'by goes only with a restore (archived false).' });
-    expect(checkRequestFrom({ op: 'session.archive', args: { sessionId: 's1', archived: false, reason: 'x' } }, true)).toMatchObject({ ok: false });
-    expect(checkRequestFrom({ op: 'session.archive', args: { ...restore, reason: 'x'.repeat(CONTROL_REASON_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    // A restore names who, and the user's own Restore (session.archive) names nobody.
+    expect(checkRequestFrom({ op: 'session.restoreBy', args: { sessionId: 's1' } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.archive', args: { sessionId: 's1', archived: false, by } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.restoreBy', args: { ...restore, reason: 'x'.repeat(CONTROL_REASON_MAX + 1) } }, true)).toMatchObject({ ok: false });
     expect(checkRequestFrom({ op: 'session.compact', args: { sessionId: 's1', by } }, true)).toMatchObject({ ok: true });
     expect(checkRequestFrom({ op: 'session.compact', args: { sessionId: 's1', by } }, false)).toEqual({ ok: false, reason: BETWEEN_SESSIONS_FROM_PHONE });
   });
@@ -516,9 +556,11 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     ['pr.mergePreview', { sessionId: 's1', number: 0 }, /number must be/],
     ['session.role', { sessionId: 's1', role: 'review' }, /role must be one of/],
     ['node.settings.set', { key: 'sandboxAllow', value: true }, /not a setting another computer may change/],
+    ['project.change', { projectId: 'p1', change: 'rename', value: null }, /change must be one of/],
     ['node.settings.set', { key: 'mode', value: 'bypass' }, /never Bypass/],
     ['node.settings.set', { key: 'push', value: 'yes', extra: 1 }, /takes no extra/],
-    ['computer.settings.set', { key: 'sandboxAllow', value: true }, /not a setting another computer may change/],
+    ['computer.settings.set', { key: 'colour', value: true }, /not a setting another computer may change/],
+    ['computer.settings.set', { key: 'sandboxAllow', value: true }, /An always-allowed change is/],
     ['computer.settings.set', { key: 'mode', value: 'bypass' }, /never Bypass/],
     ['computer.worktrees.remove', { sessionIds: [] }, /sessionIds/],
   ])('%s refuses %j', (op, args, reason) => {
@@ -557,3 +599,16 @@ it('a Factory Card answer carries its form answers apart from its note, each wit
   expect(checkRequest({ op: 'suggestion.answer', args: { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', text: 'Looks right.', answers } })).toMatchObject({ ok: true, value: { args: { answers, text: 'Looks right.' } } });
 });
 
+
+describe('reviews.start: a request in the list, or a link a session elsewhere was asked to review', () => {
+  it('takes a key or a pull request link, with the auto switch', () => {
+    expect(checkRequest({ op: 'reviews.start', args: { key: 'github.com/acme/shop#1' } })).toMatchObject({ ok: true });
+    expect(checkRequest({ op: 'reviews.start', args: { pullRequest: 'https://github.com/acme/shop/pull/1', autoPermissions: true } })).toEqual({ ok: true, value: { op: 'reviews.start', args: { pullRequest: 'https://github.com/acme/shop/pull/1', autoPermissions: true } } });
+  });
+
+  it('refuses neither and both, saying to name one', () => {
+    for (const args of [{}, { key: 'github.com/acme/shop#1', pullRequest: 'https://github.com/acme/shop/pull/1' }]) {
+      expect(checkRequest({ op: 'reviews.start', args })).toEqual({ ok: false, reason: 'Name the review: its key, or the pull request\'s link (one of the two).' });
+    }
+  });
+});

@@ -156,3 +156,86 @@ describe('reading the bodies a notice names', () => {
     expect((await reads.records(s.call, ['a', 'gone'])).map((r) => r.id)).toEqual(['a']);
   });
 });
+
+describe('bodies pushed with the notice', () => {
+  const pushedOf = (id: string, seq: number, body = `${id}#${seq}`) => ({ id, seq, generation: 1, version: 3, body });
+
+  test('a read of the write a body was pushed for, or an earlier one, is answered without a request', async () => {
+    const s = service();
+    const reads = new RecordReads(0);
+    reads.pushed(pushedOf('a', 5));
+    expect(await reads.records(s.call, [{ id: 'a', seq: 5 }])).toMatchObject([{ id: 'a', seq: 5, version: 3, body: 'a#5' }]);
+    expect(await reads.records(s.call, [{ id: 'a', seq: 4 }])).toMatchObject([{ body: 'a#5' }]);
+    expect(s.reads).toEqual([]);
+  });
+
+  test('the version a body was pushed with reaches a reader that asks for versions', async () => {
+    const s = service();
+    const reads = new RecordReads(0);
+    reads.pushed(pushedOf('a', 5));
+    const api = new HeldApi(s.call, undefined, undefined, undefined, undefined, reads);
+    expect(await api.readRecords([{ id: 'a', seq: 5 }], true)).toEqual([{ id: 'a', generation: 1, session: null, project: null, bytes: 3, version: 3, body: 'a#5' }]);
+  });
+
+  test('a read of a later write than the body pushed, or one naming no write, goes to the service', async () => {
+    const s = service();
+    s.put('a');
+    s.put('a');
+    const reads = new RecordReads(0);
+    reads.pushed(pushedOf('a', 1));
+    expect((await reads.records(s.call, [{ id: 'a', seq: 2 }])).map((r) => r.body)).toEqual(['a@v2#2']);
+    expect((await reads.records(s.call, ['a'])).map((r) => r.body)).toEqual(['a@v2#2']);
+    expect(s.reads).toEqual([['a'], ['a']]);
+  });
+
+  test('a body pushed for an earlier write never replaces one kept from a later write', async () => {
+    const s = service();
+    const reads = new RecordReads(0);
+    reads.pushed(pushedOf('a', 7, 'seven'));
+    reads.pushed(pushedOf('a', 6, 'six'));
+    expect((await reads.records(s.call, [{ id: 'a', seq: 6 }])).map((r) => r.body)).toEqual(['seven']);
+    expect(s.reads).toEqual([]);
+  });
+
+  test('an answer to a read sent before a later body was pushed does not replace that body', async () => {
+    const s = service({ hold: true });
+    const first = s.put('a');
+    const reads = new RecordReads(0);
+    const reading = reads.records(s.call, [{ id: 'a', seq: first }]);
+    await vi.advanceTimersByTimeAsync(0);
+    // Written again while the read is on its way; the notice brings the new body before the read answers.
+    const second = s.put('a');
+    reads.pushed(pushedOf('a', second, 'pushed'));
+    s.release();
+    expect((await reading).map((r) => r.body)).toEqual(['a@v1#1']);
+    expect((await reads.records(s.call, [{ id: 'a', seq: second }])).map((r) => r.body)).toEqual(['pushed']);
+    expect(s.reads).toEqual([['a']]);
+  });
+
+  test('a read sent before a body was pushed and answered "not held" does not drop that body', async () => {
+    const s = service({ hold: true });
+    const reads = new RecordReads(0);
+    const reading = reads.records(s.call, [{ id: 'a', seq: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    const seq = s.put('a');
+    reads.pushed(pushedOf('a', seq, 'pushed'));
+    s.release();
+    expect(await reading).toEqual([]);
+    expect((await reads.records(s.call, [{ id: 'a', seq }])).map((r) => r.body)).toEqual(['pushed']);
+    expect(s.reads).toEqual([['a']]);
+  });
+
+  test('a later read replaces a pushed body, and a changed account forgets it', async () => {
+    const s = service();
+    const reads = new RecordReads(0);
+    reads.pushed(pushedOf('a', 1, 'pushed'));
+    s.put('a');
+    const second = s.put('a');
+    expect((await reads.records(s.call, [{ id: 'a', seq: second }])).map((r) => r.body)).toEqual([`a@v2#${second}`]);
+    expect((await reads.records(s.call, [{ id: 'a', seq: 1 }])).map((r) => r.body)).toEqual([`a@v2#${second}`]);
+    reads.pushed(pushedOf('b', 9));
+    reads.forget();
+    await reads.records(s.call, [{ id: 'b', seq: 9 }]);
+    expect(s.reads).toEqual([['a'], ['b']]);
+  });
+});

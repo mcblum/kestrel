@@ -15,9 +15,13 @@ import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import { isOwnLesson, type AgentLesson } from '@kestrel/agent-contract/shared/account-agents';
 
-/** Use live definitions so an open manual routing form follows changes to the workflow's computer list. */
-export function routeWorkflows(workflows: readonly { id: string; factory: string; builtIn?: boolean; def: Pick<Workflow, 'name' | 'project' | 'on'> }[], factory: string, here: string, name?: string) {
-  return workflows.filter(w => w.factory === factory && !w.builtIn && workflowRunsOn(w.def.on, here, name ? [name] : []))
+/**
+ * Use live definitions so an open manual routing form follows changes to the workflow's computer list. `on`: the computer
+ * whose workflows are offered (an arrival's or a run's, which does the route there), or every computer of the account
+ * when absent (a start by hand goes to a computer the workflow runs on; Matt, 2026-12-20).
+ */
+export function routeWorkflows(workflows: readonly { id: string; factory: string; builtIn?: boolean; def: Pick<Workflow, 'name' | 'project' | 'on'> }[], factory: string, on?: { id: string; name?: string | undefined }) {
+  return workflows.filter(w => w.factory === factory && !w.builtIn && (!on || workflowRunsOn(w.def.on, on.id, on.name ? [on.name] : [])))
     .map(w => ({ id: w.id, name: w.def.name, project: w.def.project }));
 }
 
@@ -54,11 +58,13 @@ export function runStatus(run: Run): RunStatus {
   return 'Waiting on you';
 }
 
-export const isHere = (run: Pick<Run, 'machine'>, here: string): boolean => run.machine === here || run.machine === 'local' || here === 'local';
 
-/** The action available from the Runs listing for a run on this computer. */
-export function listingControl(run: Run, machine: string): 'pause' | 'resume' | 'retry' | undefined {
-  if (!isHere(run, machine) || isBuiltInWorkflow(run.workflow.id)) return;
+/**
+ * The action available from the Runs listing for a run, on any computer of the account: the control is carried to the
+ * computer that runs it (`controlRun`). Matt, 2026-12-20: no control of a run is only for the computer that holds it.
+ */
+export function listingControl(run: Run): 'pause' | 'resume' | 'retry' | undefined {
+  if (isBuiltInWorkflow(run.workflow.id)) return;
   const status = runStatus(run);
   if (status === 'Running') return 'pause';
   if (status === 'Paused') return 'resume';

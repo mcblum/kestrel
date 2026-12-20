@@ -16,7 +16,7 @@ import { designBriefingText } from '@kestrel/agent-host/shared/design-work';
 import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/shared/design-review';
 import { WORKFLOW_FORMAT_WORDS } from '@kestrel/agent-contract/shared/workflow';
 import { DRAFT_TITLE_MAX } from '@kestrel/agent-contract/shared/factory-draft';
-import { SUMMARY_MAX as STAGE_SUMMARY_MAX } from '@kestrel/agent-contract/shared/workflow-run';
+import { HEADLINE_MAX as STAGE_HEADLINE_MAX, SUMMARY_MAX as STAGE_SUMMARY_MAX } from '@kestrel/agent-contract/shared/workflow-run';
 import { AGENT_TITLE_MAX } from '@kestrel/agent-host/shared/agent-title';
 import { WAIT_REASON_MAX } from '@kestrel/agent-contract/shared/waits';
 import { ARCHIVE_REASON_MAX } from '@kestrel/agent-host/shared/session-archive';
@@ -43,6 +43,11 @@ const machineField = z
   .string()
   .optional()
   .describe("Only when the user or project directs it. Match the requested computer to list_projects. Omit for local work. A remote part commits and pushes the caller’s branch first, then returns a branch for merge_part. If refused, report why. Never silently fall back to local execution.");
+
+const handoffMachineField = z
+  .string()
+  .optional()
+  .describe('The computer of the account the task moves to, by name (list_projects). Omit it: a project only another computer has goes to one that has it; one this computer has stays here. The new session starts there from its project\'s base.');
 
 const reply = (result: ToolResult) => ({
   ...(result.isError ? { isError: true } : {}),
@@ -115,8 +120,8 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'handoff',
-        'The whole task MOVES to another project (or another directory of your project) and you are finished with it: the new session takes it over and you will not hear back. Use it only when the user asks you to hand the task over or move it, or when this conversation as a whole belongs there and nothing is left to tell the user here. If the user expects the result here, keep this conversation and report back. Use delegate for new work in another project and ask_session for follow-ups on an existing delegated branch. Kestrel starts the session there (in its own worktree) with your summary as its first message, and links it to you. Write a self-contained summary: the goal, what you found, what is left, and give the new session a title of a few words. After it succeeds, stop working on this task.',
-        { project, folder, summary: z.string().describe('Everything the new session needs; it sees nothing else of this conversation.'), title: titleField, agent: agentField, archive_self: z.boolean().optional().describe('true when this session is in the wrong project altogether and has nothing left to do here: the user is asked whether to hand the task off and archive this session, and on a yes it is archived when this turn ends.') },
+        'The whole task MOVES to another project (or another directory of your project) and you are finished with it: the new session takes it over and you will not hear back. Use it only when the user asks you to hand the task over or move it, or when this conversation as a whole belongs there and nothing is left to tell the user here. If the user expects the result here, keep this conversation and report back. Use delegate for new work in another project and ask_session for follow-ups on an existing delegated branch. Kestrel starts the session there (in its own worktree) with your summary as its first message, and links it to you; a project only another computer of the account has starts it on that computer. Write a self-contained summary: the goal, what you found, what is left, and give the new session a title of a few words. After it succeeds, stop working on this task.',
+        { project, folder, summary: z.string().describe('Everything the new session needs; it sees nothing else of this conversation.'), title: titleField, agent: agentField, machine: handoffMachineField, archive_self: z.boolean().optional().describe('true when this session is in the wrong project altogether and has nothing left to do here: the user is asked whether to hand the task off and archive this session, and on a yes it is archived when this turn ends.') },
         (args) => guarded(() => host.handoff(args)),
       ),
       tool(
@@ -573,10 +578,11 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'stage_report',
-        `Only in a session that is a stage of a run under way (its opening says so, with its place and choices): say how the stage ended, as your last action. outcome "done" with \`to\`, one of the next stages your opening lists, when the work goes on; "failed" when it could not be done (it is tried again, or goes the stage's way for a failure); "blocked" when it cannot go on without a person, which stops the run and tells them. The run moves on when your turn ends. Refused, naming the choices, for a \`to\` that is not one of them, and in any other session.`,
+        `Only in a session that is a stage of a run under way (its opening says so, with its place and choices): say how the stage ended, as your last action, with a one-line headline and the whole report as summary. outcome "done" with \`to\`, one of the next stages your opening lists, when the work goes on; "failed" when it could not be done (it is tried again, or goes the stage's way for a failure); "blocked" when it cannot go on without a person, which stops the run and tells them. The run moves on when your turn ends. Refused, naming the choices, for a \`to\` that is not one of them, and in any other session.`,
         {
           outcome: z.enum(['done', 'failed', 'blocked']).describe('done, failed or blocked.'),
           to: z.string().optional().describe('With done, when the stage has more than one way on: the id of the next stage, one of those your opening lists.'),
+          headline: z.string().describe(`What the stage came to in one line of at most ${STAGE_HEADLINE_MAX} characters, as a session's title names it ("Runner 11 identified on VM 144"). Shown on the stage's card in the run. Refused when missing, longer, or more than one line.`),
           summary: z.string().describe(`What you did and what came of it, at most ${STAGE_SUMMARY_MAX.toLocaleString('en-US')} characters; the next stage is given it.`),
           evidence: z.array(z.string()).optional().describe('What shows it: commands run and their result, files changed, screenshots by path.'),
           card: z.record(z.string(), z.unknown()).optional().describe('Only when your opening says this stage reports a card: its data, each slot id with its value, plain text only. Checked against the card\'s template; a missing required slot or a value over its bound is refused, never cut short.'),

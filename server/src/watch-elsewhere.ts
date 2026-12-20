@@ -7,7 +7,7 @@
 // 126): asked earlier, it answers that the session does not exist, and that refusal stood under the message box. The
 // one rule is `AccountReplica.isProvisional`; once the start is made (`AccountReplica.onMade`) what was held back is
 // asked then, once.
-import type { RemoteSessions } from './connect/link/remote-sessions.ts';
+import type { RemoteAnswer, RemoteSessions } from './connect/link/remote-sessions.ts';
 import type { LivePatch, SessionView } from '@kestrel/agent-contract/model';
 import { mayBeAhead } from './remote-conversation.ts';
 import { notReachedRead, notReachedSettings, type Machine } from '@kestrel/agent-contract/shared/machines';
@@ -18,7 +18,11 @@ export interface FoundElsewhere {
 }
 
 export interface WatchElsewhereDeps {
-  remote: Pick<RemoteSessions, 'snapshot' | 'watch' | 'unwatch' | 'watching' | 'readPullRequests'>;
+  remote: Pick<RemoteSessions, 'showSnapshot' | 'watch' | 'unwatch' | 'watching' | 'readPullRequests'>;
+  /** `session.snapshot` through the funnel (sessions/held-answers.ts). */
+  snapshot: (sessionId: string) => Promise<RemoteAnswer>;
+  /** `pullRequests.read` of a computer, through the funnel (sessions/held-answers.ts). */
+  pullRequests: (machine: string) => Promise<RemoteAnswer>;
   /** The session as the window lists it and the computer that runs it; null for this computer's own, and for none. */
   find: (sessionId: string) => Promise<FoundElsewhere | null>;
   /** Some window here has it open. */
@@ -59,9 +63,10 @@ export class WatchElsewhere {
     this.watched.add(sessionId);
     // Opened in a window: what its page draws beside the conversation, and that computer's pull requests, asked once.
     if (first) {
-      void remote.readPullRequests(found.machine.id);
+      void remote.readPullRequests(found.machine.id, this.deps.pullRequests);
       this.track(
-        remote.snapshot(found.machine.id, sessionId).then((answer) => {
+        this.deps.snapshot(sessionId).then((answer) => {
+          remote.showSnapshot(sessionId, answer);
           // The model and mode row says why too, rather than vanishing (issue 79); null once that computer answered.
           if (answer.ok) this.deps.publish(sessionId, { unreached: null });
           else this.deps.publish(sessionId, { filesProblem: answer.reached ? answer.reason : notReachedRead('its changes', found.machine.name), unreached: answer.reached ? answer.reason : notReachedSettings(found.machine.name) });

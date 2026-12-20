@@ -156,3 +156,17 @@ describe('a desktop asking a job of a node whose account key is not open', () =>
     expect(here.confirmed).toEqual([]);
   });
 });
+
+// A card's decision made on a phone carries `phone: true` to the run, so a card answered at the desk refuses it. The
+// mark comes only from the device kind the transport authenticated (the card press, suggestion.answer); a phone cannot
+// send run.control itself, so it can never arrive with `phone: false` and skip the at-desk check.
+test('a phone cannot send run.control, with or without the phone mark', async () => {
+  const { ask, runtime } = computer();
+  const controls: unknown[] = [];
+  runtime.workflowRunner.control = (async (...args: unknown[]) => { controls.push(args); return null; }) as never;
+  const decision = { run: 'run-1', control: 'answer', stage: 'approve', to: 'execute', revision: 'rev-1' };
+  for (const args of [{ ...decision, phone: false }, decision, { ...decision, phone: true }]) {
+    expect(await ask('phone-1', 'run.control', args)).toEqual({ ok: false, reason: NEVER_REMOTE['between-sessions'] });
+  }
+  expect(controls).toEqual([]);
+});

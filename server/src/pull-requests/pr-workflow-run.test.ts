@@ -215,7 +215,7 @@ describe('stopping a pull request workflow from Factories', () => {
       await t.workspace.setPRWorkflow('author', reviewing('w-3'));
       const run = (await t.workspace.runs.get('w-3'))!;
       await t.workspace.runs.put({ ...run, machine: 'other' });
-      await expect(t.runner.control('w-3', { type: 'stop', reason: 'No' })).rejects.toThrow('another computer');
+      await expect(t.runner.control('w-3', { type: 'stop', reason: 'No' })).rejects.toThrow('That run is not on this computer');
     } finally {
       await t.close();
     }

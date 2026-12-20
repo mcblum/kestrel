@@ -20,12 +20,12 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { WebSocket } from 'ws';
-import { noFolderReason } from './scope-folder.ts';
-import { runnableBlock } from './shared/code-run.ts';
+import { noFolderReason } from '../scope-folder.ts';
+import { runnableBlock } from '../shared/code-run.ts';
 import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/shared/scope';
-import { waitForPreview, type PreviewWait, type ResolvedAction } from './saved-actions/run.ts';
+import { waitForPreview, type PreviewWait, type ResolvedAction } from '../saved-actions/run.ts';
 import type { TerminalClient, Terminals } from './terminals.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '../workspace.ts';
 
 const MAX_INPUT_CHARS = 100_000;
 const MAX_ID_CHARS = 40;
@@ -62,12 +62,16 @@ export interface ActionRunner {
   preview?: PreviewWait;
 }
 
-export function terminalSocket(ws: WebSocket, terminals: Terminals, folderOf: (key: string) => Promise<string | null | undefined>, actions?: ActionRunner, noteOf: (key: string) => Promise<string | null | undefined> = async () => null) {
+/** Where the socket's answers go: the window's WebSocket, or (terminal-across/host.ts) a desk's channel on another computer. */
+export type TerminalSink = WebSocket | ((payload: Record<string, unknown>) => void);
+
+export function terminalSocket(ws: TerminalSink, terminals: Terminals, folderOf: (key: string) => Promise<string | null | undefined>, actions?: ActionRunner, noteOf: (key: string) => Promise<string | null | undefined> = async () => null) {
   // This socket's attachments: terminal id -> the session it belongs to and where its output goes.
   const attached = new Map<string, { sessionId: string; client: TerminalClient }>();
   // Sessions whose terminal list this socket wants pushed when it changes.
   const listed = new Set<string>();
-  const say = (payload: object): void => {
+  const say = (payload: Record<string, unknown>): void => {
+    if (typeof ws === 'function') return ws(payload);
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
   };
   const sendList = (sessionId: string) => say({ type: 'term-list', sessionId, terminals: terminals.list(sessionId) });

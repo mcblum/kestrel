@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Scrollback, Terminals, terminalEnv } from './terminals.ts';
-import { numberTitles } from './shared/terminals.ts';
+import { numberTitles } from '../shared/terminals.ts';
 import { fakePty } from './terminal-test-support.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '../workspace.ts';
 
 const client = () => {
   const got: string[] = [];

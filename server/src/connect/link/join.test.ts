@@ -15,6 +15,7 @@ import { FakeAgents, type Quiescent, until, whenQuiet } from '../../test-agent.t
 import { ServiceRefusal } from './service.ts';
 import { Workspace } from '../../workspace.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
+import { wireElsewhere } from '../../delegate-elsewhere/wire.ts';
 import { JobsService } from '../../jobs/service.ts';
 import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import { newIdentity, newJoinNonce, publicIdentity, signJoinWelcome, type Identity } from '../keys.ts';
@@ -134,6 +135,8 @@ async function newDesk(service: FakeService, wires: Relay, name = 'Desk', setup?
     } : {}),
   });
   cleanup.push(() => desk.close());
+  // As start-server.ts does: the funnel (@kestrel/held) reaches the account's other computers through this desk.
+  cleanup.push(wireElsewhere(runtime, workspace, desk));
   quiets.push(workspace, fake);
   const count = service.sockets.length;
   await desk.start();

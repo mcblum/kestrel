@@ -14,6 +14,19 @@ export const NOTICE_FEEDS: ReadonlySet<NoticeFeed> = new Set(['expectations', 'h
 /** One entry of a notice: a change-feed line and the list it is in (or, deleted, the list it left). */
 export interface NoticeEntry extends HeldChange {
   list: string;
+  /** The generation the record is sealed under, when the service says (always with `body`). */
+  generation?: number;
+  /** The record's sealed text as the service stores it, when small enough to ride the notice (a write only). */
+  body?: string;
+}
+
+/** A body the notice carried, for the record reader to answer the read of that write with (record-reads.ts `pushed`). */
+export interface PushedBody {
+  id: string;
+  seq: number;
+  generation: number;
+  version?: number;
+  body: string;
 }
 
 export interface ChangedNotice {
@@ -30,6 +43,12 @@ export interface ChangedNotice {
 export interface NoticePlan {
   held: 'all' | ((reader: string) => boolean);
   feeds: ReadonlySet<NoticeFeed>;
+  /**
+   * The bodies the notice carried, but none older than this computer's own last write of the record. Each is the
+   * record as written by its `seq`, so it answers the read of that write whether the notice was chained or not; the
+   * caller hands on only those sealed under a generation it holds.
+   */
+  pushed: PushedBody[];
 }
 
 /** This computer's own writes, as the held API notes them (held-api.ts `putRecord`, `deleteRecord`). */
@@ -75,7 +94,32 @@ function entryOf(raw: unknown): NoticeEntry | null {
   if (r.deleted) return r.writer === null && r.version === null ? { list, id, seq, writer: null, deleted: true } : null;
   const writer = str(r.writer);
   const version = num(r.version);
-  return writer ? { list, id, seq, writer, deleted: false, ...(version !== null ? { version } : {}) } : null;
+  if (!writer) return null;
+  // A body is sealed under its generation: one without a whole generation is read as if it had none.
+  const generation = num(r.generation);
+  const body = typeof r.body === 'string' && r.body.length > 0 && generation !== null && Number.isInteger(generation) ? r.body : null;
+  return {
+    list, id, seq, writer, deleted: false,
+    ...(version !== null ? { version } : {}),
+    ...(generation !== null ? { generation } : {}),
+    ...(body !== null ? { body } : {}),
+  };
+}
+
+/** The bodies of the entries that carry one and are not older than this computer's own write of the record. */
+function pushedOf(entries: readonly NoticeEntry[], stale: (entry: NoticeEntry) => boolean): PushedBody[] {
+  const out: PushedBody[] = [];
+  for (const entry of entries) {
+    if (entry.deleted || entry.body === undefined || entry.generation === undefined || stale(entry)) continue;
+    out.push({ id: entry.id, seq: entry.seq, generation: entry.generation, body: entry.body, ...(typeof entry.version === 'number' ? { version: entry.version } : {}) });
+  }
+  return out;
+}
+
+/** The change-feed line of an entry: what a reader is answered with, without its list or the body it carried. */
+function changeOf(entry: NoticeEntry): HeldChange {
+  const { list: _list, generation: _generation, body: _body, ...change } = entry;
+  return change;
 }
 
 /** The notice as sent; one that says it carries entries but does not hold them in shape is read as from an older service. */
@@ -196,22 +240,24 @@ export class HeldFeed implements WriteLog {
     const notice = changedNoticeOf(raw);
     const chained = notice.after !== undefined && notice.after === this.last;
     this.last = notice.seq;
+    // Taken before anything is forgotten: the own writes are kept across it, and a body answers its own write either way.
+    const pushed = pushedOf(notice.held, (entry) => this.stale(entry.list, entry));
     if (!chained) {
       this.forget();
-      return { held: 'all', feeds: NOTICE_FEEDS };
+      return { held: 'all', feeds: NOTICE_FEEDS, pushed };
     }
     const feeds = new Set([...notice.read].filter((f): f is NoticeFeed => f !== 'held'));
     // An entry it could not read is a change it would skip: every list is read, as for `held`.
     if (notice.read.has('held') || notice.damaged) {
       this.forget();
-      return { held: 'all', feeds };
+      return { held: 'all', feeds, pushed };
     }
     const changed = new Set<string>();
     for (const entry of notice.held) {
       const state = this.lists.get(entry.list);
       // A list not read yet (or whose read failed) is read in full when its reader runs: that read covers this.
       if (!state || (!state.live && state.reading === 0)) continue;
-      const { list: _list, ...change } = entry;
+      const change = changeOf(entry);
       if (state.through !== null && change.seq <= state.through) continue;
       if (this.stale(entry.list, change)) continue;
       if (!state.inbox.some((c) => c.id === change.id && c.seq === change.seq)) state.inbox = [...state.inbox, change].sort((a, b) => a.seq - b.seq);
@@ -225,7 +271,7 @@ export class HeldFeed implements WriteLog {
         return changed.has(list) || !state || (!state.live && state.reading === 0);
       });
     };
-    return { held: due, feeds };
+    return { held: due, feeds, pushed };
   }
 
   reader(name: string): FeedReader {

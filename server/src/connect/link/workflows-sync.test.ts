@@ -56,7 +56,7 @@ it('carries a definition and a run to the other desk, which reads the run and is
   await exchange();
   const read = await mini.workspace.runs.get('w1');
   expect(read).toMatchObject({ machine: laptop.id(), workflow: { id, name: 'Ship it' }, at: 'build' });
-  await expect(there.runner.control('w1', { type: 'pause' })).rejects.toThrow(/is on another computer of the account; change it there/);
+  await expect(there.runner.control('w1', { type: 'pause' })).rejects.toThrow(/That run is not on this computer, so it was not changed here/);
   // Paused where it runs, and the other desk reads that too.
   here.host.t += 1_000;
   await here.runner.control('w1', { type: 'pause' });

@@ -535,7 +535,7 @@ describe('jobs service and scheduler', () => {
     const jobs = startJobs(workspace, runtime, {
       deviceIdHere: () => null, currentKeptOff: async () => [], onChange: () => () => {},
       jobExpectations: () => new JobExpectations(() => null, timers.now), onJobNotice: () => () => {},
-      jobComputerName: () => 'Computer', askJob: async () => ({ ok: false, reached: false, reason: 'Offline' }),
+      jobComputerName: () => 'Computer',
     }, true, { hostKind: 'app', hostPlatform: 'mac' }, timers);
     fake.script = async (turn) => {
       expect(turn.options).toMatchObject({ permission: 'auto' });
@@ -575,7 +575,7 @@ describe('jobs service and scheduler', () => {
     const jobs = startJobs(workspace, runtime, {
       deviceIdHere: () => null, currentKeptOff: async () => [], onChange: () => () => {},
       jobExpectations: () => new JobExpectations(() => null, timers.now), onJobNotice: () => () => {},
-      jobComputerName: () => 'Computer', askJob: async () => ({ ok: false, reached: false, reason: 'Offline' }),
+      jobComputerName: () => 'Computer',
     }, true, { hostKind: 'app', hostPlatform: 'mac' }, timers);
     const modes: unknown[] = [];
     const models: unknown[] = [];
@@ -636,7 +636,7 @@ describe('jobs service and scheduler', () => {
     const connect = {
       deviceIdHere: () => null, currentKeptOff: async () => [], onChange: () => () => {},
       jobExpectations: () => new JobExpectations(() => null, timers.now), onJobNotice: () => () => {},
-      jobComputerName: () => 'Computer', askJob: async () => ({ ok: false as const, reached: false, reason: 'Offline' }),
+      jobComputerName: () => 'Computer',
     };
     const open = () => startJobs(workspace, runtime, connect, true, { hostKind: 'app', hostPlatform: 'mac' }, timers);
     let jobs = open();
@@ -689,7 +689,7 @@ describe('jobs service and scheduler', () => {
     const connect = {
       deviceIdHere: () => null, currentKeptOff: async () => [], onChange: () => () => {},
       jobExpectations: () => new JobExpectations(() => null, timers.now), onJobNotice: () => () => {},
-      jobComputerName: () => 'Computer', askJob: async () => ({ ok: false as const, reached: false, reason: 'Offline' }),
+      jobComputerName: () => 'Computer',
     };
     const open = () => startJobs(workspace, runtime, connect, true, { hostKind: 'app', hostPlatform: 'mac' }, timers);
     let jobs = open();

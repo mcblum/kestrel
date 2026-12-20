@@ -85,13 +85,13 @@ function stages(w: W, opts: { triageAsks?: boolean } = {}) {
         turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Which browser?', delta: '', done: true });
         return;
       }
-      await tools.stageReport({ outcome: 'done', to: 'design', summary: 'Real and new: Firefox only.' });
+      await tools.stageReport({ outcome: 'done', to: 'design', headline: 'Stage reported', summary: 'Real and new: Firefox only.' });
       turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Reported.', delta: '', done: true });
       return;
     }
     if (stage === 'design') {
       if (turn.text.includes('looks right')) {
-        await tools.stageReport({ outcome: 'done', to: 'end', summary: 'The approved design.' });
+        await tools.stageReport({ outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'The approved design.' });
         turn.emit({ type: 'message', id: `d${turn.n}`, text: 'Reported.', delta: '', done: true });
         return;
       }

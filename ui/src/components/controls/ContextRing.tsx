@@ -160,7 +160,8 @@ export function ContextRing({ agent, sessionId, reportsContext, elsewhere }: Pro
       {open && (
         <Popup anchor={button} side="above" align="end" gap={6} className="ctx-pop" role="dialog" aria-label="Usage and context window">
           <AgentPlanUsage agent={agent} usage={plan} elsewhere={elsewhere} heading={`${agentLabel} plan usage`} />
-          {sessionId && !elsewhere && <SessionSpend agent={agent} sessionId={sessionId} />}
+          {/* A session held on another computer reads its spend there (session.details, usage); plan usage stays each computer's. */}
+          {sessionId && <SessionSpend agent={agent} sessionId={sessionId} />}
           <div className="ctx-section">
             {usage && summary ? <ContextDetails usage={usage} summary={summary} /> : (
               <>

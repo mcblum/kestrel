@@ -706,7 +706,7 @@ describe('asking a session that already exists', () => {
     await w.runtime.start({ agent: 'claude', projectId: w.a.id, prompt: 'try', permission: 'auto' });
     await w.settle();
     expect(answers[0]).toMatch(/That is this session/);
-    expect(answers[1]).toMatch(/No such session: nope/);
+    expect(answers[1]).toMatch(/No session nope is known/);
     expect(answers[2]).toMatch(/message is empty/);
     expect(w.agents.turns.filter((t) => t.text.startsWith('[Kestrel] The session'))).toHaveLength(0);
   });

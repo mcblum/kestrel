@@ -15,9 +15,11 @@ import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.
 export interface CardKindDeps {
   /** The person decided: the gate's way, its form's answers and what the decision carries. Throws `Refused` with the reason. */
   answer(runId: string, stage: string, to: string, answers: Record<string, unknown>, card: CardAnswer): Promise<void>;
-  /** The red × on a decision card: the run pauses at the gate. */
+  /** The red × on a decision card: the run pauses at the gate. Throws `Refused` with the reason; the card goes all the same. */
   decline(runId: string, stage: string, reason: string): Promise<void>;
 }
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const PUT_AWAY = 'put-away';
 const TO = 'to:';
@@ -60,8 +62,9 @@ export function cardKind(deps: CardKindDeps): SuggestionKind {
       if (!payload) throw new Error('A Factory Card without its run.');
       if (button === PUT_AWAY) {
         if (payload.mode === 'report') return { state: 'dismissed', line: `Read "${payload.title}"` };
-        await deps.decline(payload.runId, payload.stage, `Paused at "${payload.stageName}": you put its card away. Resume the run to decide.`);
-        return { state: 'dismissed', line: `Paused the run at "${payload.stageName}"` };
+        // The × always puts the card away; a pause the run's computer refused is said on its line, never dropped.
+        const problem = await deps.decline(payload.runId, payload.stage, `Paused at "${payload.stageName}": you put its card away. Resume the run to decide.`).then(() => null, messageOf);
+        return { state: 'dismissed', line: problem ? `Put away; the run was not paused: ${problem}` : `Paused the run at "${payload.stageName}"` };
       }
       const to = button.slice(TO.length);
       // Answers sent apart from the note (`meta.answers`), each within its own bound; else, as an older client sends them,

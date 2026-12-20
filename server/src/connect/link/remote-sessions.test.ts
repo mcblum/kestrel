@@ -7,18 +7,28 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SELECTABLE_AGENTS, type ChatMessage } from '@kestrel/agent-contract/model';
 import { until } from '../../test-agent.ts';
+import type { PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
+import { asRemotePage } from '@kestrel/agent-contract/shared/machines';
+import type { RemoteRead } from './remote-sessions.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 
 afterEach(closeDesks);
 
 const texts = (messages: { text: string }[]) => messages.map((m) => m.text);
+/** `session.read` over the transport itself (what the funnel's port carries), as a page. */
+async function readThere(a: Awaited<ReturnType<typeof account>>, sessionId: string, page: PageAsk, opts: { timeoutMs?: number } = {}): Promise<RemoteRead> {
+  const answer = await a.laptop.desk.remote.ask(a.mini.id(), 'session.read', { sessionId, ...page }, opts);
+  if (!answer.ok) return answer;
+  const found = asRemotePage(answer.result);
+  return found ? { ok: true, page: found } : { ok: false, reached: true, reason: 'not a page' };
+}
 const liveTexts = (w: Awaited<ReturnType<typeof laptopWindow>>, id: string) => w.live.filter((l) => l.sessionId === id).flatMap((l) => texts((l.patch.messages ?? []) as ChatMessage[]));
 
 describe.each(SELECTABLE_AGENTS)('a %s session that runs on another computer', (agent) => {
   it('is read from the account in the background and opens from that copy without asking its computer', async () => {
     const a = await account();
     const session = await remoteSession(a, agent, 3);
-    const w = await laptopWindow(a.laptop);
+    const w = await laptopWindow(a.laptop, true);
     const all = ['question 1', 'answer 1', 'question 2', 'answer 2', 'question 3', 'answer 3'];
 
     // Before anyone opens it, the conversation is already here.
@@ -60,7 +70,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session that runs on another computer', (
   it('a copy behind its head opens at once, and what its computer answers is laid over it', async () => {
     const a = await account();
     const session = await remoteSession(a, agent, 2);
-    const w = await laptopWindow(a.laptop);
+    const w = await laptopWindow(a.laptop, true);
     w.send({ type: 'watch', sessionId: session.id });
     // The head of the next turn arrives; its chunks are still on their way.
     a.service.held.withhold = (r) => r.list === null;
@@ -85,7 +95,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session that runs on another computer', (
   it('a turn running there is watched there, and its output streams to the window', async () => {
     const a = await account();
     const session = await remoteSession(a, agent, 1);
-    const w = await laptopWindow(a.laptop);
+    const w = await laptopWindow(a.laptop, true);
     w.send({ type: 'watch', sessionId: session.id });
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -114,7 +124,7 @@ describe('when the machine that runs it cannot be reached', () => {
   it('a whole copy never says so', async () => {
     const a = await account();
     const session = await remoteSession(a, 'claude', 2);
-    const w = await laptopWindow(a.laptop);
+    const w = await laptopWindow(a.laptop, true);
     await a.laptop.desk.replica!.settled();
     await a.mini.desk.setEnabled(false);
     const away = await w.get(`/api/sessions/${session.id}`);
@@ -126,7 +136,7 @@ describe('when the machine that runs it cannot be reached', () => {
   it('a copy behind its head says the machine did not answer once it did not, and never waits for it', async () => {
     const a = await account();
     const session = await remoteSession(a, 'codex', 1);
-    const w = await laptopWindow(a.laptop);
+    const w = await laptopWindow(a.laptop, true);
     a.service.held.withhold = (r) => r.list === null;
     await a.mini.runtime.reply(session.id, 'question 2');
     await a.mini.settle();
@@ -176,30 +186,30 @@ describe('what the caller believes', () => {
   it('a frame not sealed by the machine called is dropped, and the channel carries on', async () => {
     const a = await account();
     const session = await remoteSession(a, 'claude', 1);
-    expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 2 })).ok).toBe(true);
+    expect((await readThere(a, session.id, { last: 2 })).ok).toBe(true);
     // A forged response in the clear that claims a result is not believed.
     const forged = { v: 3, from: a.mini.id(), to: a.laptop.id(), kind: 'response', id: 'x1', replyTo: 'c999', body: { ok: true, result: { messages: [] } } };
     a.service.sockets.find((s) => s.deviceId === a.laptop.id() && s.closedWith === null)!.events.message(JSON.stringify(forged));
-    const again = await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 2 });
+    const again = await readThere(a, session.id, { last: 2 });
     expect(again.ok && texts(again.page.messages)).toEqual(['question 1', 'answer 1']);
   });
 
   it('a slow answer over an open channel does not stop the next ask', async () => {
     const a = await account();
     const session = await remoteSession(a, 'claude', 1);
-    expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 })).ok).toBe(true);
+    expect((await readThere(a, session.id, { last: 1 })).ok).toBe(true);
     let losing = true;
     a.relay.lose((text) => losing && text.includes(`"to":"${a.mini.id()}"`));
-    const slow = await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 }, { timeoutMs: 100 });
+    const slow = await readThere(a, session.id, { last: 1 }, { timeoutMs: 100 });
     expect(slow).toMatchObject({ ok: false, reached: false });
     losing = false;
-    expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 })).ok).toBe(true);
+    expect((await readThere(a, session.id, { last: 1 })).ok).toBe(true);
   });
 
   it('says a request that never left this computer was not sent, and one lost after it went is unknown', async () => {
     const a = await account();
     const session = await remoteSession(a, 'claude', 1);
-    expect((await a.laptop.desk.remote.read(a.mini.id(), session.id, { last: 1 })).ok).toBe(true);
+    expect((await readThere(a, session.id, { last: 1 })).ok).toBe(true);
     // Over the open channel, the answer lost: it may have been carried out there.
     let losing = true;
     a.relay.lose((text) => losing && text.includes(`"from":"${a.mini.id()}"`));

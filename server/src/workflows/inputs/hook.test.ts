@@ -26,8 +26,10 @@ import { Runs } from '../runs.ts';
 import { WorkflowsService } from '../service.ts';
 import { FakeHost } from '../test-host.ts';
 import { memoryHookSecrets, type HookSecretStore } from './hook-secrets.ts';
+import { HeldFunnel, registerComputers } from '@kestrel/held';
+import { registerHookOps } from './held-ops.ts';
 import { hookInputSource, hookNotices } from './hook.ts';
-import { ALL_KEPT_OFF, FactoryHooks, hookKeptOffRefusal, hooksFullRefusal } from './hooks-service.ts';
+import { ALL_KEPT_OFF, FactoryHooks, HELD_ON_BACKFILL, hookKeptOffRefusal, hooksFullRefusal } from './hooks-service.ts';
 import { Intake } from './intake.ts';
 import { InputSources } from './sources.ts';
 import { FakeExpectations } from './test-support.ts';
@@ -364,6 +366,72 @@ describe('an incoming hook', () => {
     await expect(a.hooks.create('shop', { name: 'Billing' })).rejects.toThrow(new Refused(hooksFullRefusal(1)));
     expect(held.hooksHeld.size).toBe(1);
     expect((await a.factories.inputs('shop')).map((i) => i.name)).toEqual(['Errors']);
+  });
+
+  it('replaces and clears the signing secret from another computer, sealed to the one that holds the address (one account, one view)', async () => {
+    const a = desk('dev-a', 'Studio');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const address = async (hook: string, secret: string) => `https://connect.example.test/h/${hook}/${secret}`;
+    const studio = new FactoryHooks({ factories: a.factories, link: a.link, secrets: a.secrets, address, limit: async () => null, keptOff: async () => null, workflowProject: async () => null, me: () => 'dev-a' });
+    const made = await studio.create('shop', { name: 'Support inbox' });
+    // The Studio's funnel answers `hook.signing` with its own hooks; the Worker's asks it by name through a port to it.
+    const atStudio = new HeldFunnel({ port: () => null });
+    registerComputers(atStudio, () => 'dev-a');
+    registerHookOps(atStudio, { here: () => 'Studio', hooks: () => studio });
+    const asked: string[] = [];
+    const atWorker = new HeldFunnel({ port: () => ({ ask: async (machine, op, args) => { asked.push(`${machine} ${op}`); try { return { ok: true, result: await atStudio.receive(op, args as never, 'dev-b') }; } catch (error) { return { ok: false, reached: true, reason: (error as Error).message }; } } }) });
+    // The Worker sees the same factory (the account's), and holds none of the address's secrets.
+    const worker = new FactoryHooks({ factories: a.factories, link: a.link, secrets: memoryHookSecrets(), address, limit: async () => null, keptOff: async () => null, workflowProject: async () => null, me: () => 'dev-b', signingThere: (machine, factoryId, inputId, signing) => atWorker.perform('hook.signing', { factoryId, inputId, signing }, { at: machine }) });
+    // Every computer registers the same handler, as the runtime does.
+    registerComputers(atWorker, () => 'dev-b');
+    registerHookOps(atWorker, { here: () => 'Worker', hooks: () => worker });
+    expect((await worker.state('shop'))[0]).toMatchObject({ heldOn: 'dev-a', address: false });
+
+    await worker.configure('shop', made.input, { signature: 'X-Signature', signing: 'whsec-new' });
+    expect(asked).toEqual(['dev-a hook.signing']);
+    const book = await a.secrets.read();
+    expect(Object.values(book)[0]).toMatchObject({ signing: 'whsec-new' });
+    expect((await studio.state('shop'))[0]).toMatchObject({ signature: 'X-Signature', signing: true });
+
+    await worker.configure('shop', made.input, { signature: null, signing: null });
+    expect(Object.values(await a.secrets.read())[0]).toMatchObject({ signing: null });
+    // A computer that holds nothing and is named by none is refused in words, and asks no one.
+    await expect(new FactoryHooks({ factories: a.factories, link: a.link, secrets: memoryHookSecrets(), address, limit: async () => null, keptOff: async () => null, workflowProject: async () => null, me: () => 'dev-a' }).configure('shop', made.input, { signing: 'x' })).rejects.toThrow('does not hold');
+    expect(asked).toHaveLength(2);
+  });
+
+  it('an address made before heldOn becomes controllable from another computer once its holder backfills, without Replace', async () => {
+    const a = desk('dev-a', 'Studio');
+    await a.factories.create({ name: 'Shop', projects: [REPO] });
+    const address = async (hook: string, secret: string) => `https://connect.example.test/h/${hook}/${secret}`;
+    const base = { factories: a.factories, link: a.link, address, limit: async () => null, keptOff: async () => null, workflowProject: async () => null };
+    // Made by a Kestrel from before: no computer is named as its holder.
+    const made = await new FactoryHooks({ ...base, secrets: a.secrets }).create('shop', { name: 'Support inbox' });
+    expect((await a.factories.inputs('shop'))[0]!.spec).not.toHaveProperty('heldOn');
+    const marks = new Map<string, string>();
+    const backfillMark = { get: async () => marks.get('m') ?? null, put: async (v: string) => void marks.set('m', v) };
+    let me: string | null = null;
+    const studio = new FactoryHooks({ ...base, secrets: a.secrets, me: () => me, backfillMark });
+    // No account id yet: it waits, marks nothing, and is tried again.
+    expect(await studio.backfillHeldOn()).toBeNull();
+    expect(marks.size).toBe(0);
+    me = 'dev-a';
+    expect(await studio.backfillHeldOn()).toBe(1);
+    expect(marks.get('m')).toBe(HELD_ON_BACKFILL);
+    // Once per version: a second run names nothing more.
+    expect(await studio.backfillHeldOn()).toBe(0);
+
+    const atStudio = new HeldFunnel({ port: () => null });
+    registerComputers(atStudio, () => 'dev-a');
+    registerHookOps(atStudio, { here: () => 'Studio', hooks: () => studio });
+    const atWorker = new HeldFunnel({ port: () => ({ ask: async (_m, op, args) => ({ ok: true, result: await atStudio.receive(op, args as never, 'dev-b') }) }) });
+    const worker = new FactoryHooks({ ...base, secrets: memoryHookSecrets(), me: () => 'dev-b', signingThere: (machine, factoryId, inputId, signing) => atWorker.perform('hook.signing', { factoryId, inputId, signing }, { at: machine }) });
+    registerComputers(atWorker, () => 'dev-b');
+    registerHookOps(atWorker, { here: () => 'Worker', hooks: () => worker });
+    // A computer that does not hold the secret names nobody: the backfill is only the holder's.
+    expect(await worker.state('shop')).toMatchObject([{ heldOn: 'dev-a' }]);
+    await worker.configure('shop', made.input, { signing: 'whsec-late' });
+    expect(Object.values(await a.secrets.read())[0]).toMatchObject({ signing: 'whsec-late' });
   });
 
   it('is refused with the reason, not an internal error, when Kestrel Connect is not connected', async () => {

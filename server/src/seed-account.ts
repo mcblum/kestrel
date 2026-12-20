@@ -13,7 +13,7 @@ import type { HeadRecord, Machine } from '@kestrel/agent-contract/shared/machine
 import type { AccountProject } from '@kestrel/agent-contract/shared/account-projects';
 import type { Workspace } from './workspace.ts';
 import { randomUUID } from 'node:crypto';
-import type { StartComputers } from './remote-start.ts';
+import type { StartComputers } from './remote-starts/start-elsewhere.ts';
 
 export const PREVIEW_MACHINE: Machine = { id: 'preview-studio', name: 'Studio Mac' };
 const BILLING = 'example.test/acme/billing';
@@ -66,35 +66,9 @@ export async function seedAccountPreview(workspace: Workspace, now: number = Dat
 export const PREVIEW_AWAY: Machine = { id: 'preview-laptop', name: 'Old Laptop' };
 
 /**
- * The computers New session may run on in the preview (issue 52): Studio Mac answers as a computer of the account
- * would (its agents and models; a start answers a new session's id, which is then listed here from the answer),
- * Old Laptop never answers. Nothing runs anywhere: the session started on Studio Mac has no conversation.
+ * The computers New session lists in the preview (issue 52). Each is asked through the funnel like any computer of the
+ * account; with no Kestrel Connect in the preview neither answers, so a start there says this computer is not connected.
  */
 export function previewStartComputers(): StartComputers {
-  return {
-    list: () => [PREVIEW_MACHINE, PREVIEW_AWAY],
-    ask: async (machine, op, args) => {
-      if (machine !== PREVIEW_MACHINE.id) return { ok: false, reached: false, reason: 'The relay says it is not connected.' };
-      if (op === 'session.startChoices') {
-        return {
-          ok: true,
-          result: {
-            here: PREVIEW_MACHINE.name,
-            allowed: true,
-            agents: ['claude', 'codex', 'opencode'],
-            presets: [],
-            start: { agent: 'claude', model: '', effort: '', fast: false, permission: 'ask' },
-            providers: [
-              { agent: 'claude', name: 'Claude', models: [{ id: '', name: 'Default (Opus 5.5)' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', name: 'Haiku 5.5', more: true }], default: '' },
-              { agent: 'codex', name: 'Codex', models: [{ id: '', name: 'Default' }], default: '' },
-            ],
-            missing: [{ agent: 'opencode', name: 'OpenCode', reason: `OpenCode is not installed on ${PREVIEW_MACHINE.name}.` }],
-          },
-        };
-      }
-      if (op === 'session.attach') return { ok: true, result: { id: randomUUID() } };
-      if (op === 'session.start') return { ok: true, result: { sessionId: randomUUID(), title: String(args.text ?? '').split('\n')[0]?.slice(0, 60) || 'New session', agent: args.agent ?? 'claude' } };
-      return { ok: false, reached: true, reason: `${PREVIEW_MACHINE.name} is a preview: it does not do that.` };
-    },
-  };
+  return { list: () => [PREVIEW_MACHINE, PREVIEW_AWAY] };
 }

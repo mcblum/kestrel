@@ -21,5 +21,5 @@ export function ScopeReceiptView({ receipt, shown, toggle }: { receipt: Pick<Sco
 
 export const ScopeReceiptCard = memo(function ScopeReceiptCard({ receipt }: { receipt: ScopeReceipt }) {
   const shown = useScopeColumnShown(receipt.sessionId);
-  return <ScopeReceiptView receipt={receipt} shown={shown} toggle={(from) => toggleScopeColumn(receipt.sessionId, !shown, from)} />;
+  return <ScopeReceiptView receipt={receipt} shown={shown} toggle={(from) => toggleScopeColumn(!shown, from)} />;
 });

@@ -5,7 +5,7 @@
 // answers as the SDK's does, so everything above this file is written once.
 import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk/v2';
 import type { OpencodeServer } from './process.ts';
-import { v2Client } from '@kestrel/provider-opencode/client';
+import { v2Client } from '../client.ts';
 
 export type { OpencodeClient };
 

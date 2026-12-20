@@ -102,12 +102,12 @@ function stages(w: W) {
     }
     if (stage !== 'design' && stage) {
       const to = /^- "(\w+)"/m.exec(turn.text)![1]!;
-      await tools.stageReport({ outcome: 'done', to, summary: `Did ${stage}.` });
+      await tools.stageReport({ outcome: 'done', to, headline: 'Stage reported', summary: `Did ${stage}.` });
       turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Reported.', delta: '', done: true });
       return;
     }
     if (turn.text.includes('looks right')) {
-      await tools.stageReport({ outcome: 'done', to: 'recheck', summary: 'The approved design.' });
+      await tools.stageReport({ outcome: 'done', to: 'recheck', headline: 'Stage reported', summary: 'The approved design.' });
       turn.emit({ type: 'message', id: `d${turn.n}`, text: 'Reported.', delta: '', done: true });
       return;
     }

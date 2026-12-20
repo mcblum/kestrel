@@ -1,29 +1,79 @@
-// Acting on a session that runs on another computer of the account (issue 47; account-sessions.md, section 9.2, and
-// "A session on another computer drawn as one here, as built"). The window calls the same routes for a session here or
-// there; for one there, http.ts hands the route to this module, which asks that computer the matching operation of the
-// closed list (`CONNECT_OPS`) over the caller's sealed channel. That computer's dispatcher carries it out by what its
-// own routes call, with its own checks; its refusal comes back here with its reason. A route with no operation is
-// refused with where the session runs (`remoteRefusal`). Nothing is held or retried when the computer cannot be reached
-// (issue 53): the action is refused, naming it, and the window keeps what was typed.
+// Acting on a session another computer of the account runs (account-sessions.md, section 9.2; Matt, 2026-12-20: "one
+// account, one view"). The window calls the same routes for a session here or there; for one there, http.ts hands the
+// route to this module, which maps it to the matching operation of the closed list (`CONNECT_OPS`) and carries it out
+// through the funnel (@kestrel/held: `perform`), which finds the computer that holds the session and runs the same
+// handler there. Its refusal comes back with its reason; an answer that never came is unknown, said as such (issue 53),
+// and the window keeps what was typed.
 import { randomUUID } from 'node:crypto';
-import { draftRefs } from './attachments/api.ts';
-import type { AttachmentStore } from './attachments/store.ts';
-import type { RemoteAnswer } from './connect/link/remote-sessions.ts';
-import { decodedSegment } from './request-fields.ts';
-import { checkRequest, SESSION_SECTIONS, type ConnectOp, type SessionSection } from '@kestrel/agent-contract/shared/connect-ops';
-import { refusedThere, remoteRefusal, unreachableRefusal, type Machine } from '@kestrel/agent-contract/shared/machines';
-import { tooLargeToBring } from './shared/remote-carry.ts';
+import { NotAnswered, type HeldFunnel } from '@kestrel/held';
+import { draftRefs } from '../attachments/api.ts';
+import type { AttachmentStore } from '../attachments/store.ts';
+import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
+import { decodedSegment } from '../request-fields.ts';
+import { checkRequest, heldOf, SESSION_SECTIONS, type ConnectOp, type SessionSection } from '@kestrel/agent-contract/shared/connect-ops';
+import { AT } from '@kestrel/agent-contract/shared/held';
+import { notCarriedRefusal, refusedThere, unreachableRefusal, type Machine } from '@kestrel/agent-contract/shared/machines';
+import { tooLargeToBring } from '../shared/remote-carry.ts';
 import { Refused } from '@kestrel/agent-contract/refused';
+import type { ElsewherePlacement } from '../arrange-elsewhere.ts';
+import { asideTitle, sanitizeAside } from '@kestrel/agent-contract/shared/asides';
+import { isSelectableAgent } from '@kestrel/agent-contract/model';
+import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import { FOLLOWUP_TIMEOUT_MS } from '../session-routes.ts';
+
+/** One operation asked of the computer that holds what it names, answered as the other computer answered it. */
+export type Ask = (op: ConnectOp, args: Record<string, unknown>) => Promise<RemoteAnswer>;
 
 export interface RemoteActionDeps {
-  /** Asks the session's machine one operation of the list (`RemoteSessions.ask`). */
-  ask: (machine: string, op: ConnectOp, args: Record<string, unknown>, opts?: { timeoutMs?: number }) => Promise<RemoteAnswer>;
+  /** The funnel's `perform`: the only way an operation on a held item is carried out (@kestrel/held). */
+  perform: HeldFunnel['perform'];
   /** This computer's drafts, whose files a reply carries there; null where there are none. */
   drafts: Pick<AttachmentStore, 'draftFiles' | 'removeDraft'> | null;
   /** A session that computer just made from this one (a fork): listed here at once, until its own head arrives. */
   listed?: (machine: Machine, fromSessionId: string, made: Body) => Promise<void>;
+  /**
+   * A sidebar that computer just made of this session: drawn in its pane here at once, until its own head arrives;
+   * `replaced`, the one it made again with another agent, which that computer said it deleted.
+   */
+  /**
+   * Draws a sidebar `machine` made at this window's word; answers the sidebar of that parent and key this computer knows
+   * is current when it is not the one made (a newer one replaced it there meanwhile), or null when it is.
+   */
+  listedAside?: (machine: Machine, parentId: string, made: Body, replaced: string | null) => Promise<Body | null>;
+  /** A project as the window lists it, as the computer that runs the session knows it (`projectOn`); null when it has none. */
+  projectThere?: (projectId: string, machine: string) => Promise<{ id: string; name: string } | null>;
+  /** Where the new session of a Move to project is put in the view (arrange-elsewhere.ts `placeElsewhere`). */
+  placed?: ElsewherePlacement;
   /** The encrypted account copy, available for an attachment read when its computer cannot be reached. */
   heldAttachment?: (machine: string, sessionId: string, attachmentId: string) => Promise<{ type: string; bytes: Buffer } | null>;
+}
+
+/**
+ * The funnel as an `Ask` for a session `machine` runs: an operation on the session finds its holder itself; one asked
+ * of a chosen computer (a draft's file, `by: AT`) goes to `machine`. A refusal keeps its reason; no answer is unknown.
+ */
+export function funnelAsk(perform: HeldFunnel['perform'], machine: Pick<Machine, 'id'>, timeoutMs?: number): Ask {
+  return async (op, args) => {
+    try {
+      const opts = { ...(heldOf(op)?.by === AT ? { at: machine.id } : {}), ...(timeoutMs ? { timeoutMs } : {}) };
+      return { ok: true, result: await perform(op, args as never, Object.keys(opts).length ? opts : undefined) };
+    } catch (error) {
+      if (error instanceof NotAnswered) return { ok: false, reached: false, reason: error.message, ...(error.late ? { late: true as const } : {}) };
+      if (error instanceof Refused) return { ok: false, reached: true, reason: error.message };
+      throw error;
+    }
+  };
+}
+
+/**
+ * The funnel's `attempt` as an `Ask` of `machine`, for a caller that names the computer (a start, its choices, the
+ * pictures it carries; `by: AT`): its refusal, its answer or that it was not reached, as the transport words them.
+ */
+export function attemptAsk(attempt: HeldFunnel['attempt'], machine: Pick<Machine, 'id'>): Ask {
+  return async (op, args) => {
+    const answer = await attempt(op, args as never, { at: machine.id });
+    return answer.ok ? { ok: true, result: answer.result } : { ok: false, reached: answer.reached, reason: answer.reason, ...(answer.late ? { late: true as const } : {}) };
+  };
 }
 
 export type ActionAnswer = { status: number; body?: unknown };
@@ -53,16 +103,6 @@ const field = (result: unknown, name: string): unknown => (typeof result === 'ob
 const asIs = (result: unknown): ActionAnswer => ({ status: 200, body: result });
 const created = (result: unknown): ActionAnswer => ({ status: 201, body: result });
 const nothing = (): ActionAnswer => ({ status: 204 });
-/**
- * An archive done, or its project's archive script failing there: then the same 409 a session here answers, with the
- * script's output, so the window offers to archive without it (`skipScript`).
- */
-const archived = (result: unknown): ActionAnswer => {
-  const failed = field(result, 'archiveScript') as { reason?: unknown; output?: unknown } | undefined;
-  if (Array.isArray(field(result, 'changed'))) return { status: 200, body: result };
-  if (!failed || typeof failed.reason !== 'string') return { status: 204 };
-  return { status: 409, body: { error: failed.reason, archiveScript: { output: typeof failed.output === 'string' ? failed.output : '' } } };
-};
 /** A file's bytes as that computer sent them, or that it was too large to bring over, naming where it is. */
 const bytes = (result: unknown, machine: Machine): RemoteRouteAnswer => {
   const type = field(result, 'type');
@@ -112,6 +152,8 @@ function readRoute({ parts, url, sessionId }: Asked): Mapped | null {
       return { op: 'session.documentPlace', args: { sessionId, ...path }, shape: asIs };
     case 'raw':
       return { op: 'session.raw', args: { sessionId, ...path }, shape: bytes };
+    case 'diff':
+      return { op: 'session.diff', args: { sessionId, ...path }, shape: asIs };
     case 'review':
       return { op: 'session.reviewOf', args: { sessionId }, shape: asIs };
     default:
@@ -126,8 +168,6 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
       return { op: 'session.answer', args: { sessionId, ...given(body, ['requestId', 'optionId', 'text', 'answers', 'confirmed', 'cancelled']) }, shape: nothing };
     case 'stop':
       return { op: 'session.stop', args: { sessionId }, shape: nothing };
-    case 'archive':
-      return { op: 'session.archive', args: { sessionId, archived: body.archived !== false, ...(body.skipScript === true ? { skipScript: true } : {}), ...(body.receipt === true ? { receipt: true } : {}), ...(body.exactRestore === true ? { exactRestore: true } : {}) }, shape: archived };
     case 'compact':
       return { op: 'session.compact', args: { sessionId }, shape: asIs };
     case 'autopilot':
@@ -140,14 +180,14 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
       return { op: 'findings.act', args: { sessionId, ...given(body, ['cardId', 'findingId', 'findingIds', 'action', 'text', 'answers', 'comments']) }, shape: asIs };
     case 'review-end':
       return { op: 'reviewEnd.act', args: { sessionId, ...given(body, ['cardId', 'action', 'findingIds']) }, shape: asIs };
-    case 'tags':
-      return { op: 'session.tag', args: { sessionId, tag: body.tag, on: true }, shape: asIs };
     case 'role':
       return { op: 'session.role', args: { sessionId, ...given(body, ['role', 'brief']) }, shape: asIs };
     case 'review':
       return { op: 'session.review', args: { sessionId, comment: body.comment === true }, shape: asIs };
     case 'fork':
       return { op: 'session.fork', args: { sessionId, ...given(body, ['turn']) }, shape: created };
+    case 'asides':
+      return { op: 'session.aside', args: { sessionId, ...given(body, ['at', 'key', 'subject', 'agent']) }, shape: asIs };
     case 'pr-workflow':
       if (body.action === 'cancel') return { op: 'pr.cancelWorkflow', args: { sessionId, ...given(body, ['workflowId']) }, shape: nothing };
       if (body.action === 'resume') return { op: 'pr.resumeWorkflow', args: { sessionId, ...given(body, ['index', 'number', 'workflowId']) }, shape: nothing };
@@ -169,18 +209,21 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
 /** The operation a session route maps to, or null when the list has none for it. */
 export function mapRoute(asked: Asked): Mapped | null {
   const { parts, method, body, sessionId } = asked;
-  if (parts.length === 3 && method === 'PATCH') return { op: 'session.rename', args: { sessionId, title: typeof body.title === 'string' ? body.title.trim() : body.title }, shape: nothing };
+  // Its title, tags, group and archive are the account's arrangement (arrange-elsewhere.ts), taken before this.
   if (parts.length === 3 && method === 'DELETE') return { op: 'session.delete', args: { sessionId }, shape: nothing };
   if (parts[3] === 'review' && parts[4] === 'stop' && parts.length === 5 && method === 'POST') return { op: 'session.stopReview', args: { sessionId, ...given(body, ['reviewerId']) }, shape: nothing };
   if (parts.length === 6) return itemRoute(asked);
+  // A tool's picture in the conversation, from the session's media folder there.
+  if (parts.length === 5 && parts[3] === 'media' && parts[4] && method === 'GET') return { op: 'media.read', args: { sessionId, name: decodedSegment(parts[4]) }, shape: bytes };
   if (parts.length === 5 && parts[3] === 'attachments' && parts[4] && method === 'GET') {
     return { op: 'attachment.read', args: { sessionId, attachmentId: decodedSegment(parts[4]) }, shape: bytes };
   }
+  // A followup checklist made from a finished reply, where the session runs; it joins the account's followups.
+  if (parts.length === 5 && parts[3] === 'followup' && parts[4] && method === 'POST') return { op: 'session.followup', args: { sessionId, turn: decodedSegment(parts[4]) }, shape: asIs };
   if (parts.length === 5 && parts[3] === 'queue' && parts[4]) {
     if (method === 'POST' && parts[4] === 'send') return { op: 'queue.send', args: { sessionId }, shape: nothing };
     if (method === 'DELETE') return { op: 'queue.remove', args: { sessionId, messageId: decodedSegment(parts[4]) }, shape: nothing };
   }
-  if (parts.length === 5 && parts[3] === 'tags' && parts[4] && method === 'DELETE') return { op: 'session.tag', args: { sessionId, tag: decodedSegment(parts[4]), on: false }, shape: asIs };
   if (parts.length !== 4) return null;
   if (method === 'GET') return readRoute(asked);
   return method === 'POST' ? actionRoute(asked) : null;
@@ -191,19 +234,16 @@ export function mapRoute(asked: Asked): Mapped | null {
  * reached (503). Never without words: a refusal with an empty reason says that it refused (`refusedThere`).
  */
 export function failedRemoteAction(answer: Extract<RemoteAnswer, { ok: false }>, machineName: string): ActionAnswer {
+  // Asked, and no answer came in time: unknown, never said as not done (the funnel's words say so).
+  if (!answer.reached && answer.late) return { status: 504, body: { error: answer.reason } };
   return answer.reached ? { status: 409, body: { error: refusedThere(machineName, answer.reason) } } : { status: 503, body: { error: unreachableRefusal(machineName, answer.reason) } };
 }
 
 /** Asks one operation, checked first against the list as the other computer will check it. */
-export async function asked(machine: Pick<Machine, 'id' | 'name'>, op: ConnectOp, args: Body, deps: RemoteActionDeps): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
+export async function asked(machine: Pick<Machine, 'id' | 'name'>, op: ConnectOp, args: Body, ask: Ask): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
   const checked = checkRequest({ op, args });
   if (!checked.ok) return { ok: false, answer: { status: 400, body: { error: checked.reason } } };
-  let answer = await deps.ask(machine.id, op, args);
-  if (op === 'session.archive' && args.receipt === true && !answer.ok && answer.reached && answer.reason === 'session.archive takes no receipt.') {
-    const legacyArgs = { ...args };
-    delete legacyArgs.receipt;
-    answer = await deps.ask(machine.id, op, legacyArgs);
-  }
+  const answer = await ask(op, args);
   return answer.ok ? answer : { ok: false, answer: failedRemoteAction(answer, machine.name) };
 }
 
@@ -212,9 +252,9 @@ export async function asked(machine: Pick<Machine, 'id' | 'name'>, op: ConnectOp
  * refuses them. A picture goes as a phone's photo does (`session.attach`); with `anyFile`, any other file the message
  * box takes goes too (`session.attachFile`, a desktop's). A start elsewhere carries pictures only.
  */
-export async function sendFiles(machine: Machine, body: Body, deps: RemoteActionDeps, anyFile = false): Promise<{ ok: true; attached: { draftId: string; attachments: string[] } | null } | { ok: false; answer: ActionAnswer }> {
+export async function sendFiles(machine: Machine, body: Body, drafts: RemoteActionDeps['drafts'], ask: Ask, anyFile = false): Promise<{ ok: true; attached: { draftId: string; attachments: string[] } | null } | { ok: false; answer: ActionAnswer }> {
   const refs = draftRefs(body);
-  const files = refs ? (deps.drafts ?? noDrafts()).draftFiles(refs) : [];
+  const files = refs ? (drafts ?? noDrafts()).draftFiles(refs) : [];
   const notPicture = anyFile ? undefined : files.find((f) => f.attachment.kind !== 'image');
   if (notPicture) return { ok: false, answer: { status: 409, body: { error: `Only pictures can go with a message to a session on ${machine.name}. ${notPicture.attachment.name} is not one.` } } };
   if (files.length === 0) return { ok: true, attached: null };
@@ -222,7 +262,7 @@ export async function sendFiles(machine: Machine, body: Body, deps: RemoteAction
   const ids: string[] = [];
   for (const { attachment, bytes: data } of files) {
     const op = attachment.kind === 'image' ? 'session.attach' : 'session.attachFile';
-    const sent = await asked(machine, op, { draftId, name: attachment.name, mediaType: attachment.mediaType, data: data.toString('base64') }, deps);
+    const sent = await asked(machine, op, { draftId, name: attachment.name, mediaType: attachment.mediaType, data: data.toString('base64') }, ask);
     if (!sent.ok) return sent;
     const id = field(sent.result, 'id');
     if (typeof id !== 'string') return { ok: false, answer: { status: 502, body: { error: `${machine.name} did not say where it kept ${attachment.name}.` } } };
@@ -232,7 +272,7 @@ export async function sendFiles(machine: Machine, body: Body, deps: RemoteAction
 }
 
 /** As `sendFiles`, pictures only: what a start on another computer carries. */
-export const sendPictures = (machine: Machine, body: Body, deps: RemoteActionDeps) => sendFiles(machine, body, deps);
+export const sendPictures = (machine: Machine, body: Body, drafts: RemoteActionDeps['drafts'], ask: Ask) => sendFiles(machine, body, drafts, ask);
 
 /**
  * A reply, with its files and the model, effort, fast mode or mode that ride on it, as the window's own reply carries
@@ -245,14 +285,55 @@ async function reply(machine: Machine, sessionId: string, body: Body, deps: Remo
   const change = given(body, ['model', 'permission', 'effort', 'fast', 'agent']);
   const checked = checkRequest({ op: 'session.reply', args: { sessionId, text: typeof body.text === 'string' && body.text.trim() ? body.text : 'x', ...change } });
   if (!checked.ok) return { status: 400, body: { error: checked.reason } };
-  const files = await sendFiles(machine, body, deps, true);
+  const ask = funnelAsk(deps.perform, machine);
+  const files = await sendFiles(machine, body, deps.drafts, ask, true);
   if (!files.ok) return files.answer;
   const text = typeof body.text === 'string' && body.text.trim() ? body.text : '';
-  const went = await asked(machine, 'session.reply', { sessionId, text, ...(files.attached ?? {}), ...change }, deps);
+  const went = await asked(machine, 'session.reply', { sessionId, text, ...(files.attached ?? {}), ...change }, ask);
   if (!went.ok) return went.answer;
   const refs = draftRefs(body);
   if (refs) deps.drafts?.removeDraft(refs.draftId);
   return { status: 200, body: { outcome: field(went.result, 'outcome') } };
+}
+
+/**
+ * How long a sidebar may take to be made there: the agent's own SDK copies the conversation (a fork), which can take
+ * longer than an ordinary request's deadline.
+ */
+export const ASIDE_OPEN_TIMEOUT_MS = 2 * 60_000;
+
+/** Operations whose work there outlasts an ordinary request's deadline, and how long each is waited for. */
+const SLOW_OPS: Partial<Record<ConnectOp, number>> = { 'session.followup': FOLLOWUP_TIMEOUT_MS, 'session.aside': ASIDE_OPEN_TIMEOUT_MS };
+
+/** How long the summary for a move may take there: a whole turn of its agent. */
+export const DRAFT_SUMMARY_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Move to another project, for a session there: the project the window chose, as that computer knows it, then its
+ * agent's summary (`session.draftSummary`, waited for as a turn) or the move (`session.moveToProject`), both there.
+ */
+async function moveRoute(machine: Machine, sessionId: string, what: 'draft-summary' | 'move-to-project', body: Body, deps: RemoteActionDeps): Promise<ActionAnswer> {
+  const chosen = typeof body.projectId === 'string' ? await deps.projectThere?.(body.projectId, machine.id) : null;
+  if (!chosen) return { status: 400, body: { error: `projectId must be a project ${machine.name} has.` } };
+  if (what === 'draft-summary') {
+    const done = await asked(machine, 'session.draftSummary', { sessionId, projectName: chosen.name }, funnelAsk(deps.perform, machine, DRAFT_SUMMARY_TIMEOUT_MS));
+    return done.ok ? asIs(done.result) : done.answer;
+  }
+  // The group chosen in the window (or null, the Sessions list): one of the view's, checked before anything is asked.
+  const groupId = body.groupId === undefined ? undefined : body.groupId;
+  if (groupId !== undefined && groupId !== null && typeof groupId !== 'string') return { status: 400, body: { error: 'groupId must be a group’s id, or null.' } };
+  if (groupId !== undefined && deps.placed) {
+    const refusal = await deps.placed.refusal(body.projectId as string, groupId);
+    if (refusal) return { status: 409, body: { error: refusal } };
+  }
+  const done = await asked(machine, 'session.moveToProject', { sessionId, projectId: chosen.id, summary: typeof body.summary === 'string' ? body.summary : '' }, funnelAsk(deps.perform, machine));
+  if (!done.ok) return done.answer;
+  const made = (done.result as { id?: unknown } | null)?.id;
+  if (groupId !== undefined && deps.placed && typeof made === 'string') {
+    // The move is done there; a group that could not be set leaves the session where that computer put it.
+    await deps.placed.put(made, groupId).catch((error: unknown) => console.error('[kestrel] could not put the moved session in its group', error));
+  }
+  return created(done.result);
 }
 
 function noDrafts(): never {
@@ -260,15 +341,16 @@ function noDrafts(): never {
 }
 
 /**
- * Answers `/api/sessions/:id/...` for a session that runs on `machine`: carried out there through its operation, or
- * refused with where it runs when the list has none. Reading its conversation is the route's own (remote-conversation.ts).
+ * Answers `/api/sessions/:id/...` for a session that runs on `machine`: carried out there through its operation by
+ * the funnel, or refused saying it is not carried yet when the list has none. Reading its conversation is the route's own (remote-conversation.ts).
  */
 export async function remoteActionRoute(parts: readonly string[], method: string, readBody: () => Promise<Body>, sessionId: string, machine: Machine, deps: RemoteActionDeps, url: URL = new URL('http://kestrel/')): Promise<RemoteRouteAnswer> {
   const body = method === 'GET' || method === 'DELETE' ? {} : await readBody();
   if (method === 'POST' && parts.length === 4 && parts[3] === 'reply') return reply(machine, sessionId, body, deps);
+  if (method === 'POST' && parts.length === 4 && (parts[3] === 'draft-summary' || parts[3] === 'move-to-project')) return moveRoute(machine, sessionId, parts[3], body, deps);
   const mapped = mapRoute({ parts, method, url, body, sessionId });
-  if (!mapped) return { status: 409, body: { error: remoteRefusal(machine.name) } };
-  const done = await asked(machine, mapped.op, mapped.args, deps);
+  if (!mapped) return { status: 409, body: { error: notCarriedRefusal(machine.name) } };
+  const done = await asked(machine, mapped.op, mapped.args, funnelAsk(deps.perform, machine, SLOW_OPS[mapped.op]));
   if (!done.ok) {
     if (done.answer.status === 503 && mapped.op === 'attachment.read' && typeof mapped.args.attachmentId === 'string') {
       const held = await deps.heldAttachment?.(machine.id, sessionId, mapped.args.attachmentId);
@@ -278,5 +360,42 @@ export async function remoteActionRoute(parts: readonly string[], method: string
   }
   const answer = mapped.shape(done.result, machine);
   if (mapped.op === 'session.fork' && 'body' in answer && deps.listed) await deps.listed(machine, sessionId, (answer.body ?? {}) as Body);
-  return answer;
+  const aside = mapped.op === 'session.aside' && 'body' in answer ? field(answer.body, 'session') : undefined;
+  const replaced = mapped.op === 'session.aside' && 'body' in answer ? field(answer.body, 'replaced') : undefined;
+  if (!aside || typeof aside !== 'object' || !deps.listedAside || !('body' in answer)) return answer;
+  // Answered late, after a newer sidebar of the same point replaced this one there: the window opens the current one.
+  const current = await deps.listedAside(machine, sessionId, aside as Body, typeof replaced === 'string' && replaced ? replaced : null);
+  if (!current) return answer;
+  const { replaced: _replaced, ...rest } = (answer.body ?? {}) as Body;
+  return { ...answer, body: { ...rest, session: current } };
+}
+
+/**
+ * The head a sidebar that `machine` just made of `parent` is drawn from here until that computer's own arrives: the
+ * parent's place, the sidebar's own id, title, agent and mark, nothing of a conversation yet. Null when what came back
+ * is not a sidebar of that parent.
+ */
+export function asideHeadFrom(parent: AccountHead, made: Body, now: number): AccountHead | null {
+  const aside = sanitizeAside(made.aside);
+  const id = typeof made.id === 'string' && made.id ? made.id : null;
+  if (!id || !aside || aside.sessionId !== parent.id || !isSelectableAgent(made.agent)) return null;
+  const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, ...place } = parent;
+  const createdAt = typeof made.createdAt === 'number' ? made.createdAt : now;
+  return {
+    ...place,
+    id,
+    title: typeof made.title === 'string' && made.title ? made.title.slice(0, 200) : asideTitle(aside),
+    agent: made.agent,
+    state: 'done',
+    note: '',
+    hostId: parent.id,
+    aside,
+    filing: 'hidden',
+    request: null,
+    createdAt,
+    updatedAt: createdAt,
+    lastActivityAt: createdAt,
+    messages: 0,
+    chunks: 0,
+  };
 }

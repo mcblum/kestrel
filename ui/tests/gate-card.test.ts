@@ -185,12 +185,12 @@ test('the options a run waits for: Run options, Start run, Cancel before start',
   assert.match(html, /disabled="">Start run</);
 });
 
-test('a run on another computer says where to answer, with no red and no form', async () => {
-  const html = await renderCard('RemoteAskCard', { gate: gate(), run: undefined, docked: false, machine: 'Studio desktop', history: { shown: true, toggle: noop } });
-  assert.match(html, /wa-signal">Waiting on Studio desktop</);
-  assert.match(html, /Open this run on <b>Studio desktop<\/b> to answer the review handoff\./);
-  assert.doesNotMatch(html, /data-color="red"/);
-  assert.match(html, />Hide run history</);
+test('a run on another computer is answered on its card like any other: no "Open this run on" card', async () => {
+  const html = await renderCard('AskCard', { gate: gate(), run: run('r1', { machine: 'studio-desktop' }), docked: false, onAnswer: noop, onExit: noop });
+  assert.doesNotMatch(html, /Open this run on|Waiting on studio/i);
+  assert.match(html, /Waiting on you/);
+  assert.match(html, /primary-button/);
+  assert.equal(readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8').includes('RemoteAskCard'), false);
 });
 
 test('answered and read-only: what was chosen, by whom, when, and where the run went', async () => {

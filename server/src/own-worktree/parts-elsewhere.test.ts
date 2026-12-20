@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
-import { NO_ELSEWHERE, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { gitTooOld, partNotOnOrigin, partNotReported, partWorking, type PartElsewhere } from '@kestrel/agent-contract/shared/own-worktree';
+import { NO_ELSEWHERE, unknownSession, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { gitTooOld, notAPart, partOfAnother, partNotOnOrigin, partNotReported, partWorking, type PartElsewhere } from '@kestrel/agent-contract/shared/own-worktree';
 import type { Session, SessionState } from '@kestrel/agent-contract/model';
 import { OwnWorktreeParts, type PartsDeps } from './parts.ts';
 import { trialMerge, tryMergeInWorktree } from './merge.ts';
@@ -64,6 +64,8 @@ function parts(r: ReturnType<typeof repos>, part: Partial<PartElsewhere>, state:
     setOwnWorktree: async () => { throw new Error('a part elsewhere has no session row here'); },
     elsewhere: async () => record,
     setPartElsewhere: async (childId, next) => { record = { ...record, children: record.children.map((c) => (c.childId === childId ? { ...c, part: next } : c)) }; },
+    // The account's view: a part of the workstream that another session started, on another computer.
+    accountSession: async (id) => (id === 'other-part' ? { title: 'Lexer', machine: 'Build box', starter: { id: 'member', title: 'Member' } } : id === 'lone' ? { title: 'Lone', machine: 'Build box', starter: null } : null),
     headState: async () => state,
     scratch: () => scratch,
     ...(trial ? { trial } : {}),
@@ -117,6 +119,17 @@ describe('merge_part for a part on another computer', () => {
     const r = repos();
     await expect(parts(r, {}, 'running').service.merge('lead', ID)).rejects.toThrow(partWorking('Parser'));
     await expect(parts(r, {}, 'done').service.merge('lead', ID)).rejects.toThrow(partNotReported('Parser', 'Mac mini'));
+  });
+
+  it('names who merges a part another session started on another computer, and says an unknown id may not be published yet', async () => {
+    const r = repos();
+    const p = parts(r, {});
+    const before = untouched(r.here);
+    await expect(p.service.merge('lead', 'other-part')).rejects.toThrow(partOfAnother('Lexer', 'Build box', 'Member', 'member'));
+    await expect(p.service.merge('lead', 'lone')).rejects.toThrow(notAPart('Lone', 'lone'));
+    await expect(p.service.merge('lead', 'nobody')).rejects.toThrow(unknownSession('nobody'));
+    expect(unknownSession('nobody')).toMatch(/not published it here yet, or in a project kept off Kestrel Connect/);
+    expect(untouched(r.here)).toEqual(before);
   });
 
   it('merges the same way when git is older than 2.38 (the throwaway worktree)', async () => {

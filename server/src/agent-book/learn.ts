@@ -4,7 +4,7 @@
 // back and the user's own words when they said so, both taken by Kestrel as they were written, never the agent's
 // retelling; the finding or the claim, in the agent's words. In Ask first the `lesson` card asks; in Keep, and prune
 // the lesson is kept at once and the card is a line with Undo. The same for Claude, Codex and OpenCode.
-import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { ChatMessage, Link, Session } from '@kestrel/agent-contract/model';
 import type { LessonPlaces } from '@kestrel/agent-host/shared/agent-brief';
 import { lessonWhereText, type LessonWhere } from '@kestrel/agent-contract/shared/account-agents';
 import { Refused } from '@kestrel/agent-contract/refused';
@@ -12,6 +12,7 @@ import { LESSON_NOTE_MAX, LESSON_SOURCES, type LessonSource } from '@kestrel/age
 import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import { startLinkOf } from '@kestrel/agent-contract/tree';
+import { unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { ToolResult } from '@kestrel/agent-contract';
 import { LESSON_KIND } from './lesson-kind.ts';
 import type { AgentsService } from './service.ts';
@@ -27,20 +28,49 @@ export interface AgentLearnArgs {
   path?: string;
 }
 
+/** What only the computer that runs a session knows for agent_learn (runtime.ts `lessonFactsHere`). */
+export interface LessonFacts {
+  sentBackNote: string | null;
+  typed: string | null;
+  places: LessonPlaces;
+}
+
+const LESSON_TEXT_MAX = 20_000;
+const textOrNull = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= LESSON_TEXT_MAX);
+
+/** Another computer's answer to `session.lessonFacts`, read as `LessonFacts`; null when it is not one. Pure. */
+export function lessonFactsOf(answer: unknown): LessonFacts | null {
+  if (typeof answer !== 'object' || answer === null) return null;
+  const a = answer as Record<string, unknown>;
+  const p = a.places as Record<string, unknown> | null | undefined;
+  if (!textOrNull(a.sentBackNote) || !textOrNull(a.typed) || typeof p !== 'object' || p === null) return null;
+  if (!textOrNull(p.notesPath) || typeof p.mayWrite !== 'boolean' || typeof p.knowledge !== 'boolean') return null;
+  return { sentBackNote: a.sentBackNote, typed: a.typed, places: { notesPath: p.notesPath, mayWrite: p.mayWrite, knowledge: p.knowledge } };
+}
+
 export interface AgentLearnDeps {
   /** Where the session's agent may put a lesson: its notes path, whether it may write, whether a knowledge base is in use (runtime.ts `lessonPlaces`). */
   places(session: Session): Promise<LessonPlaces>;
   /** The name of the project a session works in, or null. */
   projectName(session: Session): Promise<string | null>;
-  state(): Promise<WorkspaceState>;
+  /**
+   * The account's sessions and the links between them (the view's, with the children this computer started on others),
+   * never this computer's alone: a session started on another computer learns as one started here (Matt, 2026-12-20).
+   */
+  account(): Promise<{ sessions: readonly Session[]; links: readonly Link[] }>;
   book: Pick<AgentsService, 'learn' | 'view'>;
   /** The note the user last sent a designer's work back with, verbatim, or null. */
   sentBackNote(sessionId: string): Promise<string | null>;
-  /** A session's conversation, or null. */
-  messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
+  /** What the user last typed in a session, as they typed it, or null (`typedByUser`; read where the session runs). */
+  lastTyped(sessionId: string): Promise<string | null>;
   /** The suggestions: the card in Ask first, the line with Undo in Keep, and prune. */
   suggest(sessionId: string, args: Record<string, unknown>): Promise<ToolResult>;
   act(sessionId: string, args: Record<string, unknown>): Promise<{ line?: string }>;
+}
+
+/** What the user last typed in a conversation, as they typed it, or null: one rule for here and the holder's side. */
+export function lastTypedOf(messages: readonly ChatMessage[] | null): string | null {
+  return messages?.findLast(typedByUser)?.text ?? null;
 }
 
 /** What Kestrel takes as having taught the lesson, or why it cannot. */
@@ -51,7 +81,7 @@ async function taughtBy(kind: LessonSource, target: string, what: string, deps: 
     return note.slice(0, LESSON_NOTE_MAX);
   }
   if (kind === 'user') {
-    const typed = (await deps.messages(target))?.findLast(typedByUser)?.text.trim();
+    const typed = (await deps.lastTyped(target))?.trim();
     if (!typed) throw new Refused('The user has typed nothing in that session, so they did not teach this. Say what did.');
     return typed.slice(0, LESSON_NOTE_MAX);
   }
@@ -79,11 +109,11 @@ async function whereOf(args: AgentLearnArgs, session: Session, deps: AgentLearnD
 export function agentLearnTool(sessionId: string, deps: AgentLearnDeps): (args: AgentLearnArgs) => Promise<ToolResult> {
   return async (args) => {
     try {
-      const state = await deps.state();
+      const account = await deps.account();
       const target = (args.session ?? '').trim() || sessionId;
-      if (target !== sessionId && startLinkOf(target, state.links)?.parentId !== sessionId) throw new Refused('A session learns only for its own agent or for the agent of a session it started; that session is neither.');
-      const session = state.sessions.find((s) => s.id === target);
-      if (!session) throw new Refused('There is no such session here.');
+      const session = account.sessions.find((s) => s.id === target);
+      if (!session) throw new Refused(unknownSession(target, 'name a session you started, or leave session out for your own agent'));
+      if (target !== sessionId && startLinkOf(target, account.links)?.parentId !== sessionId) throw new Refused('A session learns only for its own agent or for the agent of a session it started; that session is neither.');
       const whose = target === sessionId ? 'This session' : `“${session.title}”`;
       if (!session.ranBy) throw new Refused(`${whose} was not run by an agent of the account's book, so there is no agent to learn this. Lessons are for the agents agent_list names.`);
       const agent = (await deps.book.view()).agents.find((a) => a.id === session.ranBy!.id);

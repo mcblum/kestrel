@@ -2,7 +2,7 @@
 // on what they have not seen), the one check on an answer, the screens it pairs, the spend in words, and what leaves
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
-import { draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
+import { approvalCommentCount, approvalCommentsText, draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, drawingKey, screenDecisionText, screenDrawing, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 
@@ -165,6 +165,96 @@ describe('one decision per drawing', () => {
     expect(next.drawings.map((d) => [d.name, d.state, d.revisions ?? 0])).toEqual([['Empty', 'approved', 0], ['Filled', 'approved', 0], ['Error', 'revised', 1]]);
     expect(next.shots.map((s) => s.ref)).toEqual(['/w/empty-light.png', '/w/empty-dark.png', '/w/filled-light.png', '/w/2/error-light.png']);
     expect(drawingCount(next.drawings)).toEqual({ total: 3, revised: 1 });
+  });
+
+  // A pass redrawn with its dark picture handed over before the light one, each captioned by its appearance first
+  // ("Dark · Failed run"): the card must read back with the names the pass gave its drawings, or the window approves a
+  // screen by a key the card does not have, is refused, and moves between the open screens for ever.
+  it('a pair redrawn dark first reads back from its card as the drawing it is: each screen approved is recorded, then Looks right', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}/${name}`, handed: id });
+    const one = passDrawings([handed('failed.png', 'Dark · Failed run', 'm1'), handed('report.png', 'Dark · Report', 'm2'), handed('running.png', 'Dark · Running', 'm3')], null);
+    const decisions = { 'dark · failed run': { note: 'Spacing.' }, 'dark · report': { note: 'A sidebar.' }, 'dark · running': 'approved' as const };
+    const redraw = [handed('failed.png', 'Dark · Failed run', 'm4'), handed('failed-light.png', 'Light · Failed run', 'm5'), handed('report.png', 'Dark · Report', 'm6'), handed('report-light.png', 'Light · Report', 'm7')];
+    const two = passDrawings(redraw, { drawings: one.drawings, decisions, shots: one.shots, pass: 1 });
+    expect(two.drawings.map((d) => [d.key, d.state])).toEqual([['dark · failed run', 'revised'], ['dark · report', 'revised'], ['dark · running', 'approved']]);
+    // Every screen on the card, as a window or a phone reads it back from the card's own screenshots, is a drawing on it.
+    const r = result({ shots: two.shots });
+    let drawings = two.drawings;
+    const cardNow = () => ({ payload: { ...r, drawings, pass: two.pass } as Record<string, unknown>, buttons: designButtons(designShows(r)) });
+    for (const screen of screensOf(two.shots)) {
+      const key = screenDrawing(screen, drawings)?.key ?? drawingKey(screen.name);
+      expect(screenDecisionRefusal(cardNow(), screenDecisionText({ approve: key }))).toBeNull();
+      drawings = decideScreen(drawings, { approve: key }, two.pass);
+    }
+    expect(drawings.every((d) => d.state === 'approved')).toBe(true);
+    expect(designAnswerRefusal(cardNow(), DESIGN_ANSWER.approve, undefined)).toBeNull();
+  });
+
+  it('a card stored with a pair in the other order (light first) still finds each screen’s drawing, by its pictures', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}`, handed: id });
+    const light = handed('failed-light.png', 'Light · Failed run', 'm5');
+    const dark = handed('failed.png', 'Dark · Failed run', 'm4');
+    const stored: DesignDrawing = { key: 'dark · failed run', name: 'Dark · Failed run', state: 'revised', versions: [{ pass: 2, shots: [light, dark] }] };
+    const [screen] = screensOf([light, dark]);
+    expect(screen!.name).toBe('Light · Failed run');
+    expect(screenDrawing(screen!, [stored])).toBe(stored);
+    // A screen of other pictures is not it.
+    expect(screenDrawing(screensOf([handed('other-light.png', 'Light · Other', 'm9')])[0]!, [stored])).toBeUndefined();
+    // And the next pass still carries it: an approved drawing is kept even though its card names its pair the other way.
+    const next = passDrawings([handed('extra.png', 'Extra', 'm10')], { drawings: [{ ...stored, state: 'approved', approved: 2 }], decisions: { 'dark · failed run': 'approved' }, shots: [light, dark], pass: 2 });
+    expect(next.drawings.map((d) => [d.key, d.state])).toEqual([['dark · failed run', 'approved'], ['extra', 'waiting']]);
+  });
+
+  // Review round 1, finding 3: the redraw of a screen sent back comes in the other appearance order, so its pair is named
+  // from the other caption. It is still that drawing, revised, with its note and its history, never a new waiting screen.
+  it('a screen sent back and redrawn with its appearances in the other order is still that drawing, revised, with its history', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}/${name}`, handed: id });
+    const one = passDrawings([handed('failed.png', 'Dark · Failed run', 'm1'), handed('failed-light.png', 'Light · Failed run', 'm2'), handed('report.png', 'Report', 'm3')], null);
+    expect(one.drawings.map((d) => d.key)).toEqual(['dark · failed run', 'report']);
+    const decisions = { 'dark · failed run': { note: 'Spacing.' }, report: 'approved' as const };
+    const two = passDrawings([handed('failed-light.png', 'Light · Failed run', 'm4'), handed('failed.png', 'Dark · Failed run', 'm5')], { drawings: one.drawings, decisions, shots: one.shots, pass: 1 });
+    expect(two.drawings.map((d) => [d.key, d.name, d.state, d.note ?? '', d.versions?.length])).toEqual([
+      ['dark · failed run', 'Dark · Failed run', 'revised', 'Spacing.', 2],
+      ['report', 'Report', 'approved', '', 1],
+    ]);
+    // The card reads back each screen as its drawing.
+    expect(screensOf(two.shots).map((s) => screenDrawing(s, two.drawings)?.key)).toEqual(['dark · failed run', 'report']);
+  });
+
+  // Review round 2, finding 4: a redraw whose file matches one drawing's pair but whose name is another drawing's exactly
+  // belongs to the one it is named for; each screen handed over is attached to one drawing only.
+  it('a screen named for one drawing is never also taken by another drawing through its file', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}/${name}`, handed: id });
+    const one = passDrawings([handed('a.png', 'Dark · Alpha', 'm1'), handed('a-light.png', 'Light · Alpha', 'm2'), handed('b-light.png', 'Beta', 'm3')], null);
+    expect(one.drawings.map((d) => d.key)).toEqual(['dark · alpha', 'beta']);
+    const decisions = { 'dark · alpha': { note: 'Spacing.' }, beta: { note: 'Bigger.' } };
+    // Beta redrawn into a file of Alpha's pair name: by its name it is Beta's, and Alpha was not redrawn.
+    const two = passDrawings([handed('a-dark.png', 'Beta', 'm4')], { drawings: one.drawings, decisions, shots: one.shots, pass: 1 });
+    expect(two.drawings.map((d) => [d.key, d.state, d.versions?.length])).toEqual([['beta', 'revised', 2]]);
+    expect(two.drawings.filter((d) => d.versions?.at(-1)?.shots.some((x) => x.handed === 'm4'))).toHaveLength(1);
+  });
+
+  // Review round 3, finding 5: a file name is reused for an unrelated screen. Its caption names another screen, so it is
+  // a new drawing, never a redraw of the one that used the file before, with that one's note and history.
+  it('an unrelated screen handed over in a file another drawing used before is a new drawing', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}/${name}`, handed: id });
+    const one = passDrawings([handed('view-dark.png', 'Dark · Checkout', 'm1')], null);
+    const decisions = { 'dark · checkout': { note: 'Bigger total.' } };
+    const two = passDrawings([handed('view-dark.png', 'Dark · New report', 'm2')], { drawings: one.drawings, decisions, shots: one.shots, pass: 1 });
+    expect(two.drawings.map((d) => [d.key, d.state, d.versions?.length])).toEqual([['dark · new report', 'waiting', 1]]);
+  });
+
+  // Review round 4, finding 5 again: only an appearance label is taken out of a name, never a word of the screen's name,
+  // and a file is matched only for a drawing that is a light and dark pair.
+  it('standalone screens whose names differ only by a theme word inside the name are different drawings', () => {
+    const handed = (name: string, caption: string, id: string): DesignShot => ({ ...shot(name, caption), ref: `/w/${id}/${name}`, handed: id });
+    const one = passDrawings([handed('view-dark.png', 'Dark · Light settings', 'm1')], null);
+    const decisions = { 'dark · light settings': { note: 'Bigger.' } };
+    const two = passDrawings([handed('view-dark.png', 'Dark · Dark settings', 'm2')], { drawings: one.drawings, decisions, shots: one.shots, pass: 1 });
+    expect(two.drawings.map((d) => [d.key, d.state, d.versions?.length])).toEqual([['dark · dark settings', 'waiting', 1]]);
+    // Even under the same name without its label, a lone picture in a reused file is not a redraw of another lone picture.
+    const three = passDrawings([handed('view-dark.png', 'Light · Checkout', 'm3')], { drawings: passDrawings([handed('view-dark.png', 'Dark · Checkout', 'm4')], null).drawings, decisions: { 'dark · checkout': { note: 'Total.' } }, shots: [handed('view-dark.png', 'Dark · Checkout', 'm4')], pass: 1 });
+    expect(three.drawings.map((d) => [d.key, d.state])).toEqual([['light · checkout', 'waiting']]);
   });
 
   it('after a plain note, nothing is carried: the new pass is looked at whole', () => {
@@ -357,5 +447,55 @@ describe('isNewPass', () => {
     expect(isNewPass({ shots: [], live: { kind: 'browser', url: 'http://localhost:5173' } }, true)).toBe(false);
     expect(isNewPass({ shots: [shot], live: null }, true)).toBe(true);
     expect(isNewPass({ shots: [], live: { kind: 'widget', title: 'Checkout' } }, true)).toBe(true);
+  });
+});
+
+describe('approved with comments (design/review-comments)', () => {
+  const drawings: DesignDrawing[] = [
+    { key: 'jobs', name: 'Jobs', state: 'waiting', versions: [{ pass: 1, shots: [] }] },
+    { key: 'detail', name: 'Detail', state: 'revised', versions: [{ pass: 2, shots: [] }] },
+  ];
+  const cardOf = (ds: DesignDrawing[]) => ({ payload: { drawings: ds } as Record<string, unknown>, buttons: designButtons('screenshots') });
+
+  it('approving with comments keeps them on the drawing; approving again replaces them; reopening keeps them; none clears them', () => {
+    const one = decideScreen(drawings, { approve: 'detail', comments: ['Bigger.', 'Calmer.'] }, 2);
+    expect(one[1]).toMatchObject({ state: 'approved', approved: 2, arrived: 'revised', comments: ['Bigger.', 'Calmer.'] });
+    const two = decideScreen(one, { approve: 'detail', comments: ['Calmer.'] }, 2);
+    expect(two[1]).toMatchObject({ state: 'approved', approved: 2, comments: ['Calmer.'] });
+    const reopened = decideScreen(two, { reopen: 'detail' }, 2);
+    expect(reopened[1]).toMatchObject({ state: 'revised', comments: ['Calmer.'] });
+    expect(decideScreen(reopened, { reopen: 'detail', comments: [] }, 2)[1]!.comments).toBeUndefined();
+    // Approving without comments leaves any there.
+    expect(decideScreen(reopened, { approve: 'detail' }, 2)[1]).toMatchObject({ state: 'approved', comments: ['Calmer.'] });
+  });
+
+  it('reads comments from a decision and a stored card, made safe', () => {
+    expect(readScreenDecision(screenDecisionText({ approve: 'jobs', comments: ['  A.  ', '', 'B.'] }))).toEqual({ approve: 'jobs', comments: ['A.', 'B.'] });
+    expect(readScreenDecision('{"reopen":"jobs"}')).toEqual({ reopen: 'jobs' });
+    expect(drawingsOfPayload([{ key: 'jobs', name: 'Jobs', state: 'approved', approved: 1, comments: ['A.', 3, ' '] }])[0]!.comments).toEqual(['A.']);
+  });
+
+  it('refuses comments that are not words or too long for one note', () => {
+    expect(screenDecisionRefusal(cardOf(drawings), '{"approve":"jobs","comments":"A."}')).toContain('did not arrive in a form');
+    expect(screenDecisionRefusal(cardOf(drawings), screenDecisionText({ approve: 'jobs', comments: ['x'.repeat(3000), 'y'.repeat(1500)] }))).toContain('“Jobs” are longer together than 4000 characters');
+    expect(screenDecisionRefusal(cardOf(drawings), screenDecisionText({ approve: 'jobs', comments: ['Fine.'] }))).toBeNull();
+  });
+
+  it('the approval text names each screen beside its comments, and a card of one screen lists them alone', () => {
+    const approved = decideScreen(decideScreen(drawings, { approve: 'jobs', comments: ['Denser.'] }, 2), { approve: 'detail', comments: ['Bigger.'] }, 2);
+    expect(approvalCommentsText(approved)).toBe('- “Jobs”: Denser.\n- “Detail”: Bigger.');
+    expect(approvalCommentCount(approved)).toBe(2);
+    expect(approvalCommentsText([{ name: 'Jobs', comments: ['Denser.'] }])).toBe('- Denser.');
+    expect(approvalCommentsText(drawings)).toBe('');
+  });
+
+  it('a pass after a send-back carries an approved screen’s comments; never into the note to the designer', () => {
+    const shot = (name: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}` });
+    const first = passDrawings([shot('jobs-light.png'), shot('detail-light.png')], null);
+    const decided = decideScreen(first.drawings, { approve: 'jobs', comments: ['Denser.'] }, 1);
+    const decisions = { jobs: 'approved' as const, detail: { note: 'Wider.' } };
+    expect(sendBackText(decided, decisions)).not.toContain('Denser');
+    const next = passDrawings([shot('detail-light.png')], { drawings: decided, decisions, shots: first.shots, pass: 1 });
+    expect(next.drawings.map((d) => [d.key, d.state, d.comments ?? []])).toEqual([['jobs', 'approved', ['Denser.']], ['detail', 'revised', []]]);
   });
 });

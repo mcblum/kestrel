@@ -11,10 +11,12 @@
 // never leaves a session listed (if it did start there after all, its own head lists it when it arrives). A computer
 // from before answers with an id of its own: the head made here is taken back and one put under that id instead.
 import { randomUUID } from 'node:crypto';
-import { draftRefs } from './attachments/api.ts';
+import type { HeldFunnel } from '@kestrel/held';
+import { draftRefs } from '../attachments/api.ts';
 import type { Agent, Project } from '@kestrel/agent-contract/model';
-import { asked, failedRemoteAction, sendPictures, type ActionAnswer, type Body, type RemoteActionDeps } from './remote-actions.ts';
-import { BYPASS_FROM_ELSEWHERE, checkRequest } from '@kestrel/agent-contract/shared/connect-ops';
+import { asked, attemptAsk, failedRemoteAction, sendPictures, type ActionAnswer, type Body, type RemoteActionDeps } from '../sessions/remote-actions.ts';
+import { BYPASS_FROM_ELSEWHERE, checkRequest, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
 import { asStartChoices, cloneOn, doesNotHave, projectOn, startMayHaveHappened, type RemoteStartChoices } from '@kestrel/agent-contract/shared/start-computer';
 
@@ -28,13 +30,14 @@ export const START_TIMEOUT_MS = 60_000;
 /** A start that got no answer in time is asked once more, with the same id, before anything is said (item 81). */
 export const START_TRIES = 2;
 
-/** The account's other computers a session may start on, and how one is asked an operation (Kestrel Connect's caller). */
+/** The account's other computers a session may start on; each is asked through the funnel (@kestrel/held). */
 export interface StartComputers {
   list: () => Machine[];
-  ask: RemoteActionDeps['ask'];
 }
 
-export interface RemoteStartDeps extends RemoteActionDeps {
+export interface RemoteStartDeps extends Pick<RemoteActionDeps, 'drafts'> {
+  /** The funnel a start is asked through (@kestrel/held, `session.start` by name). */
+  held: Pick<HeldFunnel, 'attempt'>;
   timeoutMinutes?: number;
   /** The projects as the window lists them (`Workspace.view()`), to find the project's id on that computer. */
   projects: readonly Project[];
@@ -64,11 +67,12 @@ const startIdOf = (body: Body): string => (typeof body.startId === 'string' && c
  * answer came in time: that computer answers a repeat with the session the first made. When the last try is late
  * too, it may have started there, and the words say so.
  */
-export async function askStart(machine: Machine, args: Body, deps: Pick<RemoteStartDeps, 'ask' | 'startTimeoutMs'>): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
+export async function askStart(machine: Machine, args: Body, deps: Pick<RemoteStartDeps, 'held' | 'startTimeoutMs'>): Promise<{ ok: true; result: unknown } | { ok: false; answer: ActionAnswer }> {
   const checked = checkRequest({ op: 'session.start', args });
   if (!checked.ok) return { ok: false, answer: { status: 400, body: { error: checked.reason } } };
   for (let tries = 1; ; tries++) {
-    const answer = await deps.ask(machine.id, 'session.start', args, { timeoutMs: deps.startTimeoutMs ?? START_TIMEOUT_MS });
+    // Asked of that computer by name, through the funnel (@kestrel/held): the only way a start reaches it.
+    const answer = await deps.held.attempt('session.start', args as never, { at: machine.id, timeoutMs: deps.startTimeoutMs ?? START_TIMEOUT_MS });
     if (answer.ok) return answer;
     // Older receivers reject unknown fields before creating a session.
     if (args.timeoutMinutes !== undefined && answer.reached && answer.reason === 'session.start takes no timeoutMinutes.') {
@@ -94,8 +98,6 @@ const refused = (status: number, error: string): ActionAnswer => ({ status, body
 function bodyRefusal(body: Body, machine: Machine): string | null {
   if (body.permission === 'bypass') return BYPASS_FROM_ELSEWHERE;
   if (body.permission !== 'ask' && body.permission !== 'auto') return `A session on ${machine.name} starts in Manual or Auto from here.`;
-  if (body.folderId !== undefined && body.folderId !== null) return `The folder is chosen on ${machine.name}: a session started there from here starts in its project's default folder.`;
-  if (body.groupId !== undefined && body.groupId !== null) return `A session on ${machine.name} cannot be put in a group here yet.`;
   if (body.purpose !== undefined) return `Set up this computer's agent runs on the computer it sets up.`;
   return null;
 }
@@ -105,8 +107,9 @@ function bodyRefusal(body: Body, machine: Machine): string | null {
  * switch is off, or it cannot start the agent asked for. No operation takes back a picture sent for a start it then
  * refuses, so a start it is known to refuse sends none. Asked only when there are pictures to send.
  */
-async function knownRefusal(machine: Machine, body: Body, deps: RemoteActionDeps): Promise<ActionAnswer | null> {
-  const choices = await asked(machine, 'session.startChoices', {}, deps);
+async function knownRefusal(machine: Machine, body: Body, deps: Pick<RemoteStartDeps, 'held'>): Promise<ActionAnswer | null> {
+  // Asked of that computer by name, through the funnel (@kestrel/held).
+  const choices = await asked(machine, 'session.startChoices', {}, attemptAsk(deps.held.attempt.bind(deps.held), machine));
   if (!choices.ok) return choices.answer;
   const there = asStartChoices(choices.result);
   if (!there) return null;
@@ -195,14 +198,21 @@ async function startThere(machine: Machine, body: Body, text: string, theirs: st
     const known = await knownRefusal(machine, body, deps);
     if (known) return failed(known);
   }
-  const pictures = await sendPictures(machine, body, deps);
+  // A picture goes to that computer's draft as a phone's photo does, asked of it by name through the funnel.
+  const pictures = await sendPictures(machine, body, deps.drafts, attemptAsk(deps.held.attempt.bind(deps.held), machine));
   if (!pictures.ok) return failed(pictures.answer);
+  const presetId = typeof body.presetId === 'string' && body.presetId ? body.presetId : null;
   const args: Body = {
     text,
     ...(theirs !== null ? { projectId: theirs } : {}),
-    ...(body.agent !== undefined ? { agent: body.agent } : {}),
-    ...(body.agent !== undefined && typeof body.model === 'string' ? { model: body.model } : {}),
+    // A preset of that computer's brings its own agent and model.
+    ...(body.agent !== undefined && !presetId ? { agent: body.agent } : {}),
+    ...(body.agent !== undefined && !presetId && typeof body.model === 'string' ? { model: body.model } : {}),
     mode: body.permission,
+    // Its folder, preset and starting branch as that computer offered them (`session.startChoices`): its own ids.
+    ...(typeof body.folderId === 'string' && body.folderId ? { folderId: body.folderId } : {}),
+    ...(presetId ? { presetId } : {}),
+    ...(typeof body.startBranch === 'string' && body.startBranch ? { base: body.startBranch } : {}),
     ...(deps.timeoutMinutes !== undefined ? { timeoutMinutes: deps.timeoutMinutes } : {}),
     ...(pictures.attached ?? {}),
     startId,

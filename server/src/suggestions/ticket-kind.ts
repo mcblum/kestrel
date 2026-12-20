@@ -35,13 +35,17 @@ export interface TicketKindDeps {
   comment(key: string, body: string): Promise<void>;
   /** Create a ticket in the tracker named (a workflow's create-ticket step). Throws a `Refused` with the reason. */
   create?(tracker: string, ticket: NewTicket): Promise<Ticket>;
-  /** A card a workflow's step raised was answered: the run waiting on it looks again. */
-  stepAnswered?(run: string): void;
+  /**
+   * A card a workflow's step raised was answered: the run waiting on it looks again. `step` is the card's try and what the
+   * press did (`pressed`, absent when it failed), with the run's computer when that is another (`runOn`, set by
+   * workflows/run-lead.ts when the run's lead is here and the run there): the answer is sent there.
+   */
+  stepAnswered?(run: string, step?: { stage: string; attempt: string; runOn?: string; pressed?: Pressed }): void;
   /**
    * How a card a workflow's step raised stands with its run now (workflows/step-actions.ts `ticketCardStand`): asked at
    * the moment of an Allow, before anything is changed on the tracker.
    */
-  stepStand?(step: { run: string; stage: string; attempt: string }): Promise<'live' | 'paused' | 'gone'>;
+  stepStand?(step: { run: string; stage: string; attempt: string; runOn?: string }): Promise<'live' | 'paused' | 'gone'>;
   /** Where an Allow on a step's card is tracked while it changes the tracker, and what it did (`StepPresses`). */
   presses?: StepPresses;
 }
@@ -153,7 +157,7 @@ async function keepAlways(save: () => Promise<unknown>): Promise<string> {
 /** What a step's card carries to find its run again. */
 function stepOfPayload(payload: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const key of ['run', 'stage', 'attempt'] as const) if (typeof payload[key] === 'string' && payload[key]) out[key] = payload[key] as string;
+  for (const key of ['run', 'stage', 'attempt', 'runOn'] as const) if (typeof payload[key] === 'string' && payload[key]) out[key] = payload[key] as string;
   return out;
 }
 
@@ -166,15 +170,18 @@ export function ticketKind(deps: TicketKindDeps): SuggestionKind {
       // A step's card changes the tracker only while its run is still at the try that raised it: a run that was skipped
       // past it, tried it again or stopped has left the card behind, and an Allow on it then changes nothing.
       if (run && deps.stepStand && (button === 'allow' || button === 'always')) {
-        const stand = await deps.stepStand({ run, stage: str(suggestion.payload.stage), attempt: str(suggestion.payload.attempt) });
+        const stand = await deps.stepStand({ run, stage: str(suggestion.payload.stage), attempt: str(suggestion.payload.attempt), ...(str(suggestion.payload.runOn) ? { runOn: str(suggestion.payload.runOn) } : {}) });
         // Not a Refused: the card is taken down with this line (suggestions/service.ts).
         if (stand === 'gone') throw new Error(STEP_CARD_GONE);
         if (stand === 'paused') throw new Refused(STEP_CARD_PAUSED);
       }
       const stage = str(suggestion.payload.stage);
       const attempt = str(suggestion.payload.attempt);
+      const runOn = str(suggestion.payload.runOn);
+      let result: Pressed | undefined;
       const work = (async () => {
         const pressed = await kind.press(ctx, suggestion, button, ...rest);
+        result = pressed;
         // Changed on the tracker: kept for this visit, so a try of it started meanwhile does not change it again.
         if (run && pressed.state === 'answered' && attempt) {
           const created = pressed.payload?.created;
@@ -185,7 +192,7 @@ export function ticketKind(deps: TicketKindDeps): SuggestionKind {
       try {
         return await (run && stage && deps.presses ? deps.presses.track(run, stage, work) : work);
       } finally {
-        if (run) deps.stepAnswered?.(run);
+        if (run) deps.stepAnswered?.(run, { stage, attempt, ...(runOn ? { runOn } : {}), ...(result ? { pressed: result } : {}) });
       }
     },
   };

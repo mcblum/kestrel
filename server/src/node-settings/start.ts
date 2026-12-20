@@ -121,6 +121,10 @@ function computerExtras(w: NodeSettingsWiring): ComputerExtras {
         return workspace.patchDefaultSetup({ mcpServers: on ? [...new Set([...mcpServers, name])] : mcpServers.filter((n) => n !== name) });
       },
     },
+    sandbox: runtime.sandboxAllow,
+    commitSigning: runtime.commitSigning,
+    storageReminder: runtime.notifications,
+    artifacts: () => runtime.artifacts.storage(),
     fixed: async () => {
       const [allow, signing] = await Promise.all([runtime.sandboxAllow.view(), runtime.commitSigning.prefs()]);
       return { sandboxAllowed: allow.entries.length, sandboxInherit: allow.inherit === true, ...(allow.sandboxOff ? { sandboxOff: true } : {}), commitSigning: signing.allowed };

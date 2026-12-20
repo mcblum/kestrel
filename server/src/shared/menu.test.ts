@@ -72,9 +72,9 @@ describe('sidebar menu', () => {
     expect(session).not.toContain('Show in Finder');
     expect(session).toContain('Copy path');
   });
-  it('on a project only another computer has: its page and a new tab, and nothing that needs it here', () => {
-    expect(labels(sidebarMenu({ kind: 'project', projectId: 'account|x', name: 'Billing', sessionCount: 1, away: true }))).toEqual(['Open project page', 'Open in new tab']);
-    expect(labels(sidebarMenu({ kind: 'project', projectId: 'account|x', name: 'Billing', sessionCount: 1, away: true, onPage: true }))).toEqual(['Open in new tab']);
+  it('on a project only another computer has: everything as for its own, its path copied naming that computer, Remove on the computers that hold it; no import (it reads this computer’s own files)', () => {
+    expect(labels(sidebarMenu({ kind: 'project', projectId: 'account|x', name: 'Billing', sessionCount: 1, away: true, awayOn: 'Mac mini', path: '/srv/billing' }))).toEqual(['New session in Billing', 'New group in Billing', 'Open project page', 'Open in new tab', 'Rename Billing', 'Copy path (on Mac mini)', 'Settings…', 'Archive', 'Remove']);
+    expect(labels(sidebarMenu({ kind: 'project', projectId: 'account|x', name: 'Billing', sessionCount: 1, away: true, onPage: true }))).toEqual(['New session in Billing', 'New group in Billing', 'Open in new tab', 'Rename Billing', 'Settings…', 'Archive', 'Remove']);
   });
   it('on a project: new session and group in it, its page, a new tab, rename, on disk, settings, archive, remove', () => {
     const empty = sidebarMenu({ kind: 'project', projectId: 'p', name: 'Wren', sessionCount: 0, path: '/code/p' });
@@ -143,7 +143,6 @@ describe('sidebar menu', () => {
   it('a workstream’s menu marks its unread sessions read, here or held elsewhere', () => {
     const w = { kind: 'workstream', workstreamId: 'w', name: 'Launch' } as const;
     expect(sidebarMenu({ ...w, unreadAlong: ['a', 'b'] }).find((m) => m.id === 'mark-read')!.action).toEqual({ type: 'mark-read', sessionIds: ['a', 'b'] });
-    expect(sidebarMenu({ ...w, unreadAlong: ['a'], elsewhere: 'Changed on Mac mini.' }).find((m) => m.id === 'mark-read')!.disabled).toBeUndefined();
     expect(sidebarMenu({ ...w, unreadAlong: [] }).some((m) => m.id === 'mark-read')).toBe(false);
   });
   it('a working session can be stopped, but not archived or deleted', () => {
@@ -223,12 +222,11 @@ describe('a workstream’s menu', () => {
     expect(ids({ kind: 'workstream', workstreamId: 'w', name: 'Invoices', onPage: true })).not.toContain('open-workstream');
   });
 
-  it('of a workstream another computer holds, allows status changes and explains disabled actions (issue 83)', () => {
-    const hint = '“Invoices” is on Mac mini, so it can only be changed there.';
-    const menu = sidebarMenu({ kind: 'workstream', workstreamId: 'w', name: 'Invoices', running: true, elsewhere: hint });
-    expect(menu.filter((i) => !i.disabled).map((i) => i.id)).toEqual(['open-workstream', 'open-new-tab', 'complete-workstream']);
-    expect(menu.filter((i) => i.disabled).every((i) => i.hint === hint && !i.action)).toBe(true);
-    expect(menu.map((i) => i.id)).not.toContain('stop-workstream');
+  // Matt, 2026-12-20: "one account, one view": a workstream another computer holds has the same menu as one held here.
+  it('of a workstream another computer holds, is the same menu as one held here (issue 83)', () => {
+    const menu = sidebarMenu({ kind: 'workstream', workstreamId: 'w', name: 'Invoices', running: true });
+    expect(menu.filter((i) => i.disabled).map((i) => i.id)).toEqual([]);
+    expect(menu.map((i) => i.id)).toEqual(expect.arrayContaining(['rename-workstream', 'stop-workstream', 'complete-workstream']));
   });
 
   it('marks complete or not, and archives or restores, as it stands; archiving is disabled, with the reason, while sessions are at work', () => {

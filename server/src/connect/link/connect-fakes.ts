@@ -114,8 +114,30 @@ export interface FakeSocket extends RelaySocket {
 
 /** What one write or delete adds to the next `changed` notice: a held entry, or a feed to read. */
 export interface FakeChange {
-  held?: { list: string; id: string; seq: number; version: number | null; writer: string | null; deleted: boolean };
+  held?: { list: string; id: string; seq: number; version: number | null; writer: string | null; deleted: boolean; generation?: number; body?: string };
   read?: 'held' | 'expectations' | 'hooks';
+}
+
+/** The largest sealed body that rides a notice, and the most a notice may hold (kestrel-connect.md, "Small sealed bodies ride the notice"). */
+export const NOTICE_BODY_BYTES = 64 * 1024;
+export const NOTICE_BYTES = 1024 * 1024;
+
+type NoticeHeld = NonNullable<FakeChange['held']>;
+
+/** The entries as the service sends them: bodies only when `push`, in seq order, while each fits and the notice stays in bounds. */
+function noticeHeld(held: readonly NoticeHeld[], push: boolean): Record<string, unknown>[] {
+  const bare = held.map(({ body: _body, generation: _generation, ...entry }) => entry);
+  if (!push) return bare;
+  let size = Buffer.byteLength(JSON.stringify(bare));
+  return held.map((entry, i) => {
+    const plain = bare[i]!;
+    if (entry.deleted || entry.body === undefined || entry.generation === undefined) return plain;
+    const bytes = Buffer.byteLength(entry.body);
+    const extra = bytes + 40;
+    if (bytes > NOTICE_BODY_BYTES || size + extra > NOTICE_BYTES) return { ...plain, generation: entry.generation };
+    size += extra;
+    return { ...plain, generation: entry.generation, body: entry.body };
+  });
 }
 
 /** A notice carries at most this many held entries; past it, it says to read the held lists. */
@@ -211,7 +233,7 @@ export class FakeService implements ConnectService {
         const held = mine.flatMap((n) => (n.change?.held ? [n.change.held] : []));
         const read = new Set(mine.flatMap((n) => (n.change?.read ? [n.change.read] : [])));
         if (held.length > NOTICE_ENTRIES_MAX) read.add('held');
-        message = { ...message, after: socket.lastChanged ?? null, held: held.slice(0, NOTICE_ENTRIES_MAX), read: [...read] };
+        message = { ...message, after: socket.lastChanged ?? null, held: noticeHeld(held.slice(0, NOTICE_ENTRIES_MAX), this.held.pushBodies), read: [...read] };
         socket.lastChanged = seq;
       }
       const sent = this.held.noticeOverride?.(message, socket.deviceId) ?? message;
@@ -277,6 +299,8 @@ export class FakeHeldService {
   notices: { to: string[]; message: Record<string, unknown>; change?: FakeChange }[] = [];
   /** Sends the `changed` notice with the entries (the service after 2026-12-16); off, the old one with `seq` only. */
   changeNotices = true;
+  /** Small sealed bodies ride the `changed` notice's entries (the service after 2026-12-20); off, entries carry none. */
+  pushBodies = false;
   /** Changes a `changed` notice before it is sent (a test of a broken chain or a notice that says to read). */
   noticeOverride: ((message: Record<string, unknown>, deviceId: string) => Record<string, unknown>) | null = null;
   generation: number | null = null;
@@ -759,7 +783,12 @@ export class FakeHeldService {
         const record = { id, generation: b.generation as number, session: (b.session as string | null) ?? null, project: (b.project as string | null) ?? null, body: b.body as string, bytes, seq: ++this.seq, version: (before?.version ?? 0) + 1, writer: deviceId, list };
         this.records.set(id, record);
         this.tombstones.delete(id);
-        if (list) this.changed(deviceId, { held: { list, id, seq: record.seq, version: record.version, writer: deviceId, deleted: false } });
+        // A write that leaves its list out takes the record out of it: that list's feed shows it deleted.
+        if (before?.list && before.list !== list) {
+          this.tombstones.set(id, { list: before.list, seq: record.seq });
+          this.changed(deviceId, { held: { list: before.list, id, seq: record.seq, version: null, writer: null, deleted: true } });
+        }
+        if (list) this.changed(deviceId, { held: { list, id, seq: record.seq, version: record.version, writer: deviceId, deleted: false, generation: record.generation, body: record.body } });
         return { record: { id, generation: b.generation, bytes, seq: record.seq, version: record.version, list }, usage: { bytes: this.used(), limit: this.limit } };
       }
       case 'GET /held/changes': {

@@ -15,7 +15,7 @@ import { testTempDir } from '../../test-temp.ts';
 import { FakeAgents, quiesce, quiesceWith, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { detailsSources } from '../../details-api.ts';
-import { sessionRoutes } from '../../session-routes.ts';
+import { sessionRoutes, type SessionRouteDeps } from '../../session-routes.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { connectLists } from '../lists.ts';
 import { FakeIdentity, FakeRelay, FakeService, fakeListener, tokensFor } from './connect-fakes.ts';
@@ -57,6 +57,10 @@ export interface DeskOptions {
   accountVault?: boolean;
   /** Carries Kestrel Artifacts (artifacts-sync.ts). */
   artifacts?: boolean;
+  /** Who writes a followup checklist from a reply (session-routes.ts); none: the route says no model is available. */
+  followupAsks?: SessionRouteDeps['followupAsks'];
+  /** At most how often the phone's records are written (held.ts), as the app passes `PHONE_RECORDS_MS`. */
+  phoneRecordsMs?: number;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -70,7 +74,8 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const settings = memorySettings();
   // The session page's routes, as index.ts builds them; sample pull requests, so no host is asked.
   const details = detailsSources(true);
-  const page = sessionRoutes({ workspace, runtime, details: { sources: details, sample: true } });
+  const page = sessionRoutes({ workspace, runtime, details: { sources: details, sample: true }, ...(opts.followupAsks ? { followupAsks: opts.followupAsks } : {}) });
+  runtime.sessionRoute = page.route;
   // Its lists as the app's dispatcher has them, pull requests and all (start.ts).
   const lists = connectLists(runtime.reviewPrefs, null, null, { store: details.store, prefs: runtime.gitPrefs, workspace });
   await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
@@ -102,6 +107,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),
     callTimeoutMs: 400,
+    ...(opts.phoneRecordsMs !== undefined ? { phoneRecordsMs: opts.phoneRecordsMs } : {}),
     ...(setup ? { setup } : {}),
   });
   cleanup.push(() => desk.close());

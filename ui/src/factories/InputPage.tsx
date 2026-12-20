@@ -4,6 +4,7 @@
 // Next runs, then "What should happen each time?"; a ticket's tracker and label; a webhook's options), then Remove input.
 // What is typed is a draft under the page's one Save bar, kept per factory and input across navigation; saving goes
 // through the factory's input routes (shared/factory-inputs.ts) and returns to the list.
+import { useMachineName } from '../machines.ts';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { FactoryInputSummary, FactorySummary } from '@kestrel/server/factories';
 import { scheduleProblem } from '@kestrel/agent-contract/shared/job-schedule';
@@ -79,6 +80,8 @@ function InputEditor({ f, input }: { f: FactorySummary; input: FactoryInputSumma
   const scheduled = form.kind === 'schedule';
   const projectName = (key: string) => projectNameOf(key, scopes);
   const hook = input?.kind === 'hook' ? state?.hooks.find((h) => h.input === input.id) : undefined;
+  // The computer that holds its secrets, when it is another one: named, and its options are changed there through the funnel.
+  const heldOn = useMachineName(hook && !hook.address ? hook.heldOn : undefined);
   const status = state?.inputs.find((x) => x.id === input?.id);
   const dropped = Object.entries(status?.dropped ?? {}).filter(([, n]) => (n ?? 0) > 0);
   const problem = inputProblem(form, f.inputs.filter((i) => i.id !== input?.id), workflows) ?? (scheduled ? unread ?? scheduleProblem(form.schedule) : null);
@@ -184,9 +187,9 @@ function InputEditor({ f, input }: { f: FactorySummary; input: FactoryInputSumma
       {form.kind === 'pull-request' && <small>Receive pull requests when someone asks you to review them.</small>}
       {form.kind === 'hook' && !input && <small>When you save, Kestrel creates a webhook URL for the sending service. Copy it when it appears. Kestrel shows it only once.</small>}
       {input?.kind === 'hook' && <>
-        <small>{hook?.address ? 'The webhook URL is set on this computer.' : 'The webhook URL is not set on this computer.'}{hook?.waiting ? ` ${hook.waiting} waiting.` : ''}
+        <small>{hook?.address ? 'The webhook URL is set on this computer.' : heldOn ? `The webhook URL is held on ${heldOn}. It was shown once, when it was made; Replace webhook URL makes a new one held here.` : 'The webhook URL is not set on this computer.'}{hook?.waiting ? ` ${hook.waiting} waiting.` : ''}
           {dropped.length > 0 && ` Dropped here: ${dropped.map(([why, n]) => `${n} ${HOOK_DROP_WORDS[why] ?? why}`).join(', ')}.`}</small>
-        {hook?.address && <HookOptions factory={f.id} input={input.id} name={input.name} hook={hook} saved={refresh} collectField={false} />}
+        {(hook?.address || heldOn) && hook && <HookOptions factory={f.id} input={input.id} name={input.name} hook={hook} saved={refresh} collectField={false} />}
         <button type="button" className="secondary-button" onClick={() => void rotate()}>Replace webhook URL</button>
       </>}
       {input && <button type="button" className="secondary-button" onClick={() => void remove()}>Remove input</button>}

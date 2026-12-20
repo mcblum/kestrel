@@ -1,40 +1,35 @@
 // A run’s current stage, decisions and recorded history.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bot, CirclePause, CircleStop, Monitor } from 'lucide-react';
-import { flowStatus } from '@kestrel/server/run-live';
+import { ArrowUpRight } from 'lucide-react';
 import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { isBuiltInWorkflow, PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { actions } from '../store.ts';
-import { opener, openSession } from '../route.ts';
-import { RunResult } from './RunResult.tsx';
+import { AskHere } from './RunAsk.tsx';
+import { atGate } from './stageSplitModel.ts';
+import { opener, openSession, openView } from '../route.ts';
 import { RunArtifactsSection } from './RunArtifacts.tsx';
-import { RunReportSection } from './runReview.tsx';
-import { useAgent, useScopes } from './agentsData.ts';
+import { useJobRun } from './runReview.tsx';
+import { useScopes } from './agentsData.ts';
 import { usePushedArrivals } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';
-import { askedByRun, canStopRun, isSessionOrigin, decisionLabel, needsYou, runStage, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
-import { RunMark } from './RunMarks.tsx';
-import { RunTrace } from './RunTrace.tsx';
-import { commandReport, endedInFailure, stageSessions } from './runTrace.ts';
-import { runLine } from './workflowsData.ts';
+import { askedByRun, canStopRun, isSessionOrigin, decisionLabel, needsYou, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
+import { stageSessions } from './runTrace.ts';
+import { flowEvents, StageFlow, type StageSelection } from './StageFlow.tsx';
+import { RunStatusCard } from './RunStatusCard.tsx';
 import { runReference, runSpan } from './runWords.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { useRunProject, useRunTitle } from './runTitles.ts';
-import { useRemembered } from './remembered.ts';
-import { answerGate, answerOptions, controlRun, isHere, useMachineHere, useMachineName, useRun, type RunControl } from './workflowPageData.ts';
-import { asGatePayload, CONTINUE, gatePayloadOf, optionsPayloadOf } from '@kestrel/server/workflow-gates';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
-import { AskCard, GateReceipt, PausedAskCard, RemoteAskCard, type HistoryToggle } from '../components/WorkflowAskCard.tsx';
+import { controlRun, useRun, type RunControl } from './workflowPageData.ts';
 import { DesignReview } from '../components/DesignReview.tsx';
 import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
 import { rootOf } from '@kestrel/agent-contract/tree';
 import { requestCardHome } from '@kestrel/server/request-cards';
 import { VerifyReport } from '../components/VerifyReport.tsx';
-import { DecisionCardView, CardBlocks } from '../components/FactoryCardView.tsx';
-import { decisionPayloadOf, reportPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { CardBlocks } from '../components/FactoryCardView.tsx';
+import { reportPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
 import '../styles/factory-card-view.css';
 import { hostTerms, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
 import { VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
@@ -49,60 +44,22 @@ const CARD_LABEL: Partial<Record<RunStatus, string>> = { 'Agent question': 'Agen
 function StopButton({ run: w }: { run: Run }) {
   const [confirming, setConfirming] = useState(false);
   if (!canStopRun(w)) return null;
-  return <button type="button" className="secondary-button small" onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void controlRun(w.id, 'stop'); }}>{confirming ? 'Confirm stop' : 'Stop run'}</button>;
-}
-
-function Controls({ run: w }: { run: Run }) {
-  const status = flowStatus(w);
-  const run = (control: RunControl) => void controlRun(w.id, control);
-  return <div className="run-controls">
-    {status !== 'stopped' && status !== 'paused' && <button type="button" className="secondary-button small" onClick={() => run('pause')}>Pause</button>}
-    <button type="button" className="secondary-button small" onClick={() => run('retry')}>Retry stage</button>
-    <button type="button" className="secondary-button small" onClick={() => run('skip')}>Skip stage</button>
-  </div>;
+  return <button type="button" className="secondary-button small" onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void controlRun(w.id, 'stop'); }}>{confirming ? 'Confirm stop' : 'Stop workflow'}</button>;
 }
 
 /**
- * A gate, or the options a run waits for, on the run's page: the card Design drew (WorkflowAskCard.tsx), answered here
- * through the run's routes; on another computer it says where to answer; paused at it, Resume; just answered, its receipt.
+ * The workflow's own controls, at the right of the run's title (design/stage-split): Pause or Resume workflow and the
+ * two-step Stop workflow, from any computer (each carried to the one that runs it). A stopped or ended run
+ * has none: its Retry is in the split of the stage it stopped at. Retry and Skip belong to that stage, never here.
  */
-function AskHere({ run: w, here, machine, history }: { run: Run; here: boolean; machine: string; history: HistoryToggle }) {
-  const gateAt = w.at && w.def.stages[w.at] && stageKind(w.def.stages[w.at]!.does) === 'gate' ? w.at : null;
-  // A card gate (docs/designs/factory-cards.md): its snapshot's card, answered with the revision it shows.
-  const card = gateAt && w.def.stages[gateAt]!.card?.from && w.state === 'waiting' && !w.ask && !w.wait ? decisionPayloadOf(w, gateAt, Date.now()) : null;
-  if (card) {
-    if (!here) return <p className="note"><Monitor aria-hidden /> Open this run on {machine} to decide “{card.title}”.</p>;
-    return <DecisionCardView payload={card} compact={false} busy={false}
-      onDecide={(d, note, answers) => void answerGate(w.id, card.stage, d.id.replace(/^to:/, ''), card.form?.length ? answers : undefined, { revision: card.revision, ...(note ? { note } : {}) })}
-      onExit={() => void controlRun(w.id, 'pause')} />;
-  }
-  const payload = w.startWait ? optionsPayloadOf(w) : gateAt && (w.state === 'waiting' || (w.state === 'paused' && w.paused?.from === 'waiting')) ? gatePayloadOf(w, gateAt) : null;
-  const gate = payload ? asGatePayload(payload) : null;
-  if (gate && w.state === 'waiting' && !w.ask && !w.wait) {
-    if (!here) return <RemoteAskCard gate={gate} run={w} docked={false} machine={machine} history={history} />;
-    return <AskCard gate={gate} run={w} docked={false}
-      onAnswer={(button, answers) => void (gate.options ? answerOptions(w.id, answers) : answerGate(w.id, gate.stage, button === CONTINUE ? null : button.replace(/^to:/, ''), gate.form?.length ? answers : undefined))}
-      onExit={() => void (gate.options ? controlRun(w.id, 'stop', { reason: 'Not started: you put away its options.' }) : controlRun(w.id, 'pause'))} />;
-  }
-  if (gate && w.state === 'paused' && here) return <PausedAskCard gate={gate} run={w} docked={false} onResume={() => void controlRun(w.id, 'resume')} />;
-  // The receipt stays until the run has more to say than the answer: while its next stage is under way.
-  const answered = w.history.at(-1);
-  if (answered?.outcome === 'answered') return <GateReceipt run={w} step={answered} docked={false} history={history} />;
-  return null;
-}
-
-/** A stage's question, answered here as the user's message to the stage's session. */
-function QuestionCard({ run: w, session }: { run: Run; session: string }) {
-  const ask = w.ask!;
-  const stage = w.def.stages[ask.stage]?.name ?? ask.stage;
-  const [minimized, minimize] = useCardMinimized(`factory.ask.${w.id}.${ask.at}`);
-  const [text, setText] = useRemembered(`ask.${w.id}.${ask.at}`, '');
-  const send = async () => { if (await actions.reply(session, text.trim())) setText(''); };
-  return <InteractionCard title={ask.line} label={`Agent question · ${stage}`} minimized={minimized} onMinimize={minimize}
-    cancel={PAUSE_RUN} onExit={() => void controlRun(w.id, 'pause')}
-    footer={<div className="interaction-card-actions"><button type="button" className="primary-button" disabled={!text.trim()} onClick={() => void send()}>Answer and continue</button></div>}>
-    <label>Your answer<textarea value={text} rows={2} onChange={(e) => setText(e.target.value)} placeholder="Reply to the agent…" /></label>
-  </InteractionCard>;
+export function RunControls({ run: w }: { run: Run }) {
+  const onCard = isBuiltInWorkflow(w.workflow.id);
+  const run = (control: RunControl) => void controlRun(w.id, control);
+  return <>
+    {!onCard && (w.state === 'running' || w.state === 'waiting') && <button type="button" className="secondary-button small" onClick={() => run('pause')}>Pause workflow</button>}
+    {!onCard && w.state === 'paused' && <button type="button" className="secondary-button small" onClick={() => run('resume')}>Resume workflow</button>}
+    <StopButton run={w} />
+  </>;
 }
 
 /**
@@ -131,10 +88,9 @@ function CardElsewhere({ run: w, session, label }: { run: Run; session: string; 
   </InteractionCard>;
 }
 
-function Waiting({ run: w, status, here }: { run: Run; status: RunStatus; here: boolean }) {
-  if (!here || !needsYou(status)) return null;
+function Waiting({ run: w, status }: { run: Run; status: RunStatus }) {
+  if (!needsYou(status)) return null;
   const session = w.ask?.session ?? null;
-  if (status === 'Agent question' && session) return <Section title="Stage conversation"><QuestionCard run={w} session={session} /></Section>;
   if (status === 'Design review' && session) return <DesignHere run={w} designer={session} fallback={<CardElsewhere run={w} session={session} label={CARD_LABEL[status]!} />} />;
   return null;
 }
@@ -172,86 +128,51 @@ function ReportedCards({ run }: { run: Run }) {
   </Section>;
 }
 
-/** The current stage stays visible even when history is folded. */
-export function RunStageCard({ run: w, here }: { run: Run; here: boolean }) {
-  const status = runStatus(w);
-  const onCard = isBuiltInWorkflow(w.workflow.id);
+/** The sessions of the stage the run is on: who asked for it, its lead, the stage's own. */
+function RunSessions({ run: w }: { run: Run }) {
   const { lead, requester, stage } = stageSessions(w);
   const session = requester || lead || stage;
-  return <div className="run-outcome current-stage">
-    <div role="status"><RunMark status={status} /><strong>{runStage(w)}</strong>
-      {status !== 'Running' && <span>{status}</span>}
-    </div>
+  return <>
     {session && <a role="link" tabIndex={0} {...opener(newTab => openSession(session, newTab))}>
       {requester ? 'Requesting session' : lead ? 'Lead session' : 'Stage session'} ↗
     </a>}
     {stage && stage !== session && <a role="link" tabIndex={0} {...opener(newTab => openSession(stage, newTab))}>Stage session ↗</a>}
-    {here && !onCard && <Controls run={w} />}
-    <StopButton run={w} />
-  </div>;
+  </>;
 }
 
-/** Final outcome of a built-in run. */
-function Outcome({ run: w, status }: { run: Run; status: RunStatus }) {
-  const failed = endedInFailure(w);
-  const stage = runStage(w);
-  // Ended by a way that ends it as failed: over, with what its last stage said, as a finished run shows it.
-  const over = status === 'Finished' || status === 'Failed';
-  const head = over ? status : failed ? `Failed at ${stage}` : `${status} at ${stage}`;
-  const command = commandReport(w);
-  let text = runLine(w);
-  if (command && status === 'Finished') text = '';
-  if (command && failed && text.startsWith('The command of ') && text.endsWith('so the run stopped.')) {
-    text = `The command exited with code ${command.code}. No retries remain.`;
-  }
-  return <div className="run-outcome" role="status">
-    <RunMark status={status} failed={failed} />
-    <div><strong>{head}</strong>{text && text !== head && text !== status && text !== stage && (over ? <RunResult text={text} /> : <div>{text}</div>)}</div>
-  </div>;
-}
-
-export function RunFloor({ run: w, workflow, factory }: { run: Run; workflow: WorkflowSummary; factory: { id: string; builtIn: boolean } }) {
-  const machineHere = useMachineHere();
-  const elsewhere = useMachineName(w.machine);
-  const here = isHere(w, machineHere);
+export function RunFloor({ run: w, workflow, factory, selection }: { run: Run; workflow: WorkflowSummary; factory: { id: string; builtIn: boolean }; selection: StageSelection }) {
   const status = runStatus(w);
   const onCard = isBuiltInWorkflow(w.workflow.id);
-  const stageAt = w.at ? w.def.stages[w.at] : undefined;
-  const agentId = stageAt && 'agent' in stageAt.does ? stageAt.does.agent : '';
-  const agent = useAgent(agentId)?.def.name ?? (agentId ? 'Unknown agent' : null);
   const over = w.state === 'ended' || w.state === 'stopped';
   const askedBy = askedByRun(w);
-  const request = w.input.text.trim();
-  const [shown, show] = useRemembered(`run-history.${w.id}`, '1');
-  const history = { shown: shown === '1', toggle: () => show(shown === '1' ? '0' : '1') };
+  const scheduled = useJobRun(w);
+  const last = flowEvents(w).at(-1);
   return <div className="reading">
-    {!over ? <RunStageCard run={w} here={here} /> : onCard ? <Outcome run={w} status={status} /> : <RunReportSection run={w} />}
-    {!over && onCard && (decisionLabel(w) ? <RunDecision key={w.id} run={w} detail /> : here && <p className="note">{PR_CONTROL_REFUSAL}</p>)}
-    {!onCard && request && (w.input.kind === 'schedule' || request.length > 100 || request.includes('\n')) && <details className="run-request">
-      <summary>Original request</summary>
-      <blockquote>{request}</blockquote>
-    </details>}
     <div className="decision run-links">
-      {agent && <span title={agentId}><Bot aria-hidden /> {agent}</span>}
-      <span className="end" />
+      {!over && <RunSessions run={w} />}
+      {over && w.lead && <a role="link" tabIndex={0} {...opener((newTab) => openSession(w.lead!, newTab))}>Open session ↗</a>}
       <To view={{ kind: 'factories', workflow: workflow.id }}>Workflow ↗</To>
       {w.input.chain && w.input.chain.run !== askedBy && !isSessionOrigin(w.input.chain.run) && <RunLink id={w.input.chain.run} words={(name) => `Started by ${name}`} />}
       {startedRuns(w).map((id) => <RunLink key={id} id={id} words={(name) => `Started ${name}`} />)}
       {askedBy && <RunLink id={askedBy} words={(name) => `Asked by ${name}`} />}
       {sentRequests(w).map((r) => <AskedLink key={r.arrival} {...r} />)}
       <RequestLink run={w} />
-      {over && onCard && w.lead && <a role="link" tabIndex={0} {...opener((newTab) => openSession(w.lead!, newTab))}>Open session ↗</a>}
-      {w.state !== 'ended' && !factory.builtIn && here && <To view={{ kind: 'factories', factory: factory.id, section: 'move', item: w.id }}>Move run</To>}
+      {scheduled && <a role="link" tabIndex={0} {...opener((newTab) => openView({ kind: 'jobs', id: scheduled.job.id, run: scheduled.row.occurrence }, newTab))}>Scheduled run ↗</a>}
+      {w.state !== 'ended' && !factory.builtIn && <To view={{ kind: 'factories', factory: factory.id, section: 'move', item: w.id }}>Move run</To>}
     </div>
-    {here && !onCard && (w.state === 'stopped' || w.state === 'paused') && <div className="notice">{w.state === 'paused' ? <CirclePause aria-hidden /> : <CircleStop aria-hidden />}{w.state === 'paused' ? 'Paused.' : 'Stopped.'}{w.state === 'stopped' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'retry')}>Retry stage</button>}{w.state === 'paused' && <button type="button" className="secondary-button small" onClick={() => void controlRun(w.id, 'resume')}>Resume</button>}</div>}
-    {!onCard && <div className="wa-region"><AskHere run={w} here={here} machine={elsewhere} history={history} /></div>}
+    <RunStatusCard run={w} last={last} selection={selection}>
+      {!over && onCard && (decisionLabel(w) ? <div className="run-status-row"><RunDecision key={w.id} run={w} detail /></div> : <p className="run-status-row note">{PR_CONTROL_REFUSAL}</p>)}
+    </RunStatusCard>
+    {/* A gate is answered in its stage's split; the options a run waits for, and a gate's receipt, stay here. */}
+    {!onCard && !atGate(w) && <div className="wa-region"><AskHere run={w} /></div>}
     {!onCard && w.state === 'waiting' && w.wait && <p className="note">{w.wait.line}</p>}
     {w.notes?.map((note) => <p className="note" key={note.id}>From {note.fromTitle}: {note.text}</p>)}
-    <Waiting run={w} status={status} here={here && !onCard} />
+    {!onCard && <Waiting run={w} status={status} />}
     {!onCard && <RunArtifactsSection run={w} />}
     {!onCard && <RunVerification run={w} />}
     {!onCard && <ReportedCards run={w} />}
-    {history.shown && <RunTrace run={w} />}
+    {/* Always shown: the flow is the run's page, so no preference (an older history choice) hides it. */}
+    <StageFlow run={w} selection={selection} />
   </div>;
 }
 

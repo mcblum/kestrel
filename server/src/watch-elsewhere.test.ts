@@ -12,9 +12,10 @@ import type { LivePatch, SessionView } from '@kestrel/agent-contract/model';
 import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
 import { memoryPersistence } from './persistence/memory.ts';
 import { RemoteConversations } from './remote-conversation.ts';
-import { remoteStartRoute } from './remote-start.ts';
+import { remoteStartRoute } from './remote-starts/start-elsewhere.ts';
 import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
 import { WatchElsewhere } from './watch-elsewhere.ts';
+import { fakeFunnel } from './held/test-funnel.ts';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };
 const NO_SUCH_SESSION = 'That session is no longer in Kestrel.';
@@ -33,11 +34,13 @@ function laptop() {
   const published: { sessionId: string; patch: LivePatch }[] = [];
   const watchedThere = new Set<string>();
   let snapshotAnswer: RemoteAnswer = { ok: false, reached: true, reason: NO_SUCH_SESSION };
+  // The funnel's session.snapshot, as http.ts hands it to the watch.
+  const snapshot = async (sessionId: string): Promise<RemoteAnswer> => {
+    asked.push({ op: 'session.snapshot', sessionId });
+    return snapshotAnswer;
+  };
   const remote = {
-    snapshot: async (_machine: string, sessionId: string): Promise<RemoteAnswer> => {
-      asked.push({ op: 'session.snapshot', sessionId });
-      return snapshotAnswer;
-    },
+    showSnapshot: () => undefined,
     watch: (_machine: string, sessionId: string) => {
       asked.push({ op: 'session.watch', sessionId });
       watchedThere.add(sessionId);
@@ -63,6 +66,8 @@ function laptop() {
   const windowWatches = new Set<string>();
   const watch = new WatchElsewhere({
     remote,
+    snapshot,
+    pullRequests: async () => ({ ok: true, result: { pullRequests: {} } }),
     find,
     isWatched: (id) => windowWatches.has(id),
     publish: (sessionId, patch) => published.push({ sessionId, patch }),
@@ -113,7 +118,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const start = heldStart(l.asked);
     const startId = randomUUID();
     const sent = remoteStartRoute({ machine: MINI.id, agent, projectId: null, prompt: 'fix the build', permission: 'ask', startId }, MINI, {
-      ask: start.ask,
+      held: fakeFunnel(start.ask),
       drafts: null,
       projects: [],
       reposOf: async () => [],
@@ -152,7 +157,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const start = heldStart(l.asked);
     const startId = randomUUID();
     const sent = remoteStartRoute({ machine: MINI.id, agent, projectId: null, prompt: 'fix the build', permission: 'ask', startId }, MINI, {
-      ask: start.ask,
+      held: fakeFunnel(start.ask),
       drafts: null,
       projects: [],
       reposOf: async () => [],
@@ -179,7 +184,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const project = { id: 'p1', name: 'Shop' } as never;
     const started = startThere(
       { machine: MINI, project, projectThere: 'p-there', repos: [], startId, title: 'Fix the build', text: 'fix the build', agent, role: null, mode: 'auto', link: { parentId: 'parent-1', parentTitle: 'Caller', computer: 'Laptop', kind: 'delegate', depth: 0 }, from: null },
-      { port, started: (m, head) => l.replica.started(m, head), withdraw: (id) => l.replica.withdraw(id), answered: (id) => l.replica.answered(id), now: () => 1000 },
+      { held: fakeFunnel(port.ask), started: (m, head) => l.replica.started(m, head), withdraw: (id) => l.replica.withdraw(id), answered: (id) => l.replica.answered(id), now: () => 1000 },
     );
     // Asked, or refused before it was asked (the test's own mistake): either way the test goes on.
     await Promise.race([start.arrived, started]);
@@ -200,7 +205,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const start = heldStart(l.asked);
     const startId = randomUUID();
     void remoteStartRoute({ machine: MINI.id, agent, projectId: null, prompt: 'fix the build', permission: 'ask', startId }, MINI, {
-      ask: start.ask,
+      held: fakeFunnel(start.ask),
       drafts: null,
       projects: [],
       reposOf: async () => [],
@@ -284,11 +289,13 @@ describe('a window that closes while the start is being confirmed', () => {
     let looked = 0;
     let reads = 0;
     const watch = new WatchElsewhere({
+      pullRequests: async (): Promise<RemoteAnswer> => ({ ok: true, result: { pullRequests: {} } }),
+      snapshot: async (): Promise<RemoteAnswer> => {
+        asked.push('session.snapshot');
+        return { ok: true, result: {} };
+      },
       remote: {
-        snapshot: async (): Promise<RemoteAnswer> => {
-          asked.push('session.snapshot');
-          return { ok: true, result: {} };
-        },
+        showSnapshot: () => undefined,
         watch: () => void asked.push('session.watch'),
         unwatch: () => undefined,
         watching: () => false,

@@ -14,15 +14,16 @@ import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.
 export interface GateKindDeps {
   /** The user answered the gate: its way (null when the card picks it) and its form's answers. Throws `Refused` with the reason. */
   answer(runId: string, stage: string, to: string | null, answers: Record<string, unknown>): Promise<void>;
-  /** The red × at a gate: the run pauses there. */
+  /** The red × at a gate: the run pauses there. Throws `Refused` with the reason; the card goes all the same. */
   decline(runId: string, stage: string, reason: string): Promise<void>;
   /** The user answered the options a run waits for. Throws `Refused` with the reason. */
   options(runId: string, answers: Record<string, unknown>): Promise<void>;
-  /** The red × on the options card: the run, never started, stops. */
+  /** The red × on the options card: the run, never started, stops. Throws `Refused` with the reason; the card goes all the same. */
   stop(runId: string, reason: string): Promise<void>;
 }
 
 const STOP = 'stop';
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export { GATE_KIND, CONTINUE };
 
@@ -54,11 +55,12 @@ export function gateKind(deps: GateKindDeps): SuggestionKind {
       if (!gate) throw new Error('A gate card without its run.');
       if (button === STOP) {
         if (gate.options) {
-          await deps.stop(gate.runId, `Not started: you put away its options.`);
-          return { state: 'dismissed', line: `Did not start ${gate.workflow}` };
+          // The × always puts the card away; a stop the run's computer refused is said on its line, never dropped.
+          const problem = await deps.stop(gate.runId, `Not started: you put away its options.`).then(() => null, messageOf);
+          return { state: 'dismissed', line: problem ? `Put away; the run was not stopped: ${problem}` : `Did not start ${gate.workflow}` };
         }
-        await deps.decline(gate.runId, gate.stage, `Paused at the gate "${gate.stageName}": you put its card away. Resume the run to answer it.`);
-        return { state: 'dismissed', line: `Paused the run at "${gate.stageName}"` };
+        const problem = await deps.decline(gate.runId, gate.stage, `Paused at the gate "${gate.stageName}": you put its card away. Resume the run to answer it.`).then(() => null, messageOf);
+        return { state: 'dismissed', line: problem ? `Put away; the run was not paused: ${problem}` : `Paused the run at "${gate.stageName}"` };
       }
       const answers = answersOfText(text);
       if (gate.options) {

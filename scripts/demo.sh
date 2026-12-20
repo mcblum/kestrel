@@ -15,6 +15,8 @@
 #                             (its own data, ~/.kestrel-demo-story-reviews)
 #   pnpm demo --tickets       the demo with a sample sprint of tickets to work (its own data,
 #                             ~/.kestrel-demo-tickets): open Tickets in the top menu
+#   pnpm demo --factory-runs  a factory's runs: failed after a retried review, waiting at a gate, running elsewhere
+#                             (its own data, ~/.kestrel-demo-factory-runs)
 #   pnpm demo --pr-workflow   pull request workflows at different steps: one asking, three under way, one
 #                             ready for a pull request (its own data, ~/.kestrel-demo-pr-workflow)
 #   pnpm demo --design-review the demo with one open design card of three screens, to try its full-screen
@@ -45,6 +47,7 @@ reviews=0
 tickets=0
 prworkflow=0
 designreview=0
+factoryruns=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) fresh=1 ;;
@@ -55,14 +58,18 @@ for arg in "$@"; do
     --tickets) tickets=1 ;;
     --pr-workflow) prworkflow=1 ;;
     --design-review) designreview=1 ;;
+    --factory-runs) factoryruns=1 ;;
     --light) export KESTREL_APP_THEME=light ;;
     --dark) export KESTREL_APP_THEME=dark ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
 
-if [ "$designreview" = 1 ]; then
+if [ "$factoryruns" = 1 ]; then
+  export KESTREL_DEMO_SCENE=factory-runs
+  DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-factory-runs}"
+elif [ "$designreview" = 1 ]; then
   export KESTREL_DEMO_SCENE=design-review
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-design-review}"
 elif [ "$prworkflow" = 1 ]; then

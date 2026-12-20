@@ -4,6 +4,7 @@ import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
 import { Workspace } from '../workspace.ts';
 import type { ElsewherePort } from './port.ts';
 import { watchDelegates } from './turn-watch.ts';
+import { fakeFunnel } from '../held/test-funnel.ts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -18,7 +19,7 @@ async function fixture(timeoutMinutes = 2) {
   const ask = vi.fn<ElsewherePort['ask']>().mockResolvedValue({ ok: false, reached: false, reason: 'offline' });
   const notify = vi.fn(async () => {});
   let online = true;
-  const watch = watchDelegates(ws, { ask, here: () => null, computers: () => [machine], keptOff: () => [] }, notify, () => online);
+  const watch = watchDelegates(ws, fakeFunnel(ask, machine.id), notify, () => online);
   return { ws, machine, head, ask, notify, watch, link(value: boolean) { online = value; watch.reset(); } };
 }
 

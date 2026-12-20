@@ -258,7 +258,7 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
       await setSessionAutopilot(action.sessionId, { on: action.on, ...(action.merge === undefined ? {} : { merge: action.merge }), ...(action.watch === undefined ? {} : { watch: action.watch }) });
       return;
     case 'reveal':
-      await actions.reveal(action.path);
+      await actions.reveal(action.path, action.sessionId);
       return;
     case 'copy':
       await navigator.clipboard.writeText(action.text).then(() => action.key && markCopied(action.key), () => undefined);
@@ -298,7 +298,10 @@ export async function runMenuAction(action: MenuAction, newTab = false): Promise
     case 'remove-project':
       {
         const project = appStore.get().workspace?.projects.find((p) => p.id === action.projectId);
-        if (project && (await askDialog(`Remove “${project.name}” from Kestrel? The folder on disk is not touched.`, 'Remove project'))) await actions.removeProject(action.projectId);
+        // One held on other computers is removed from Kestrel on each of them (`project.remove`); their folders stay.
+        const on = project?.away ? (project.elsewhere?.machines.map((m) => m.name).join(' and ') || 'the computers that hold it') : null;
+        const asked = project && (on ? `Remove “${project.name}” from Kestrel on ${on}? Its folders there are not touched.` : `Remove “${project.name}” from Kestrel? The folder on disk is not touched.`);
+        if (project && asked && (await askDialog(asked, 'Remove project'))) await actions.removeProject(action.projectId);
       }
       return;
     case 'rename-folder':

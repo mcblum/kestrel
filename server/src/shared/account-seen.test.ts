@@ -77,7 +77,8 @@ describe('merging what was seen', () => {
     expect(asMarks({ s1: [1, 2], s2: [1], s3: 'x', s4: [-1, 2], s5: [1, Infinity] })).toEqual({ s1: [1, 2] });
     expect(asMarks(null)).toEqual({});
     const record = seenRecordOf({ id: 'mini-1', name: 'Mac mini' }, { s1: [1, 2] });
-    expect(asSeenRecord(JSON.parse(JSON.stringify(record)))).toEqual({ machineId: 'mini-1', marks: { s1: [1, 2] } });
+    expect(asSeenRecord(JSON.parse(JSON.stringify(record)))).toEqual({ machineId: 'mini-1', marks: { s1: [1, 2] }, split: false });
+    expect(asSeenRecord({ ...record, split: true })?.split).toBe(true);
     expect(asSeenRecord({ ...record, kind: 'project' })).toBeNull();
     expect(asSeenRecord({ ...record, machine: {} })).toBeNull();
   });

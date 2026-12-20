@@ -10,7 +10,7 @@ import { CornerDownLeft, MessagesSquare, X } from 'lucide-react';
 import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle } from '@kestrel/agent-contract/shared/asides';
 import type { Agent, ChatMessage, Session, SessionSettings } from '@kestrel/agent-contract/model';
 import type { Controls } from '@kestrel/agent-contract/shared/tabs';
-import { openAside } from '../asides.ts';
+import { openAside, paneAside } from '../asides.ts';
 import { asideSlot, draftKeys, switchRefusal } from '../aside-draft.ts';
 import { toasts } from '../toasts.ts';
 import { draftFiles } from './attachments/draftStore.ts';
@@ -35,11 +35,32 @@ const NO_SESSIONS: readonly Session[] = [];
 /** What the box has picked and not sent yet: another agent (only before anything is asked), a model, effort or fast mode. */
 type Picked = Partial<Pick<SessionSettings, 'model' | 'effort' | 'fast'>> & { agent?: Agent };
 
-export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string | null; onUse: (text: string) => void; /** Shows another sidebar of the same session. */ onShow: (id: string) => void; /** Closes the pane; the sidebar is kept. */ onClose: () => void }) {
-  const aside = useApp((s) => (asideId ? s.sessionsById.get(asideId) : undefined));
-  const parentId = aside?.aside?.sessionId;
+interface AsidePaneProps {
+  /** The session whose page this is: the parent of every sidebar the pane shows. */
+  sessionId: string;
+  /** The sidebar chosen for the pane, and its key when known (`PaneState.asideKey`). */
+  asideId: string | null;
+  asideKey: string | null;
+  onUse: (text: string) => void;
+  /** Shows another sidebar of the same session, with its key. */
+  onShow: (id: string, key?: string | null) => void;
+  /** Closes the pane; the sidebar is kept. */
+  onClose: () => void;
+}
+
+export function AsidePane({ sessionId, asideId: chosen, asideKey, onUse, onShow, onClose }: AsidePaneProps) {
   // The parent's sidebars, newest first: the same workspace list every view reads.
   const all = useApp((s) => s.workspace?.sessions ?? NO_SESSIONS);
+  // The one chosen, or, once its row is replaced (made again on the computer the session runs on, perhaps from another
+  // desktop, after this pane opened it), the one with its key that replaced it.
+  const asideId = useMemo(() => paneAside(all, sessionId, chosen, asideKey), [all, sessionId, chosen, asideKey]);
+  const aside = useApp((s) => (asideId ? s.sessionsById.get(asideId) : undefined));
+  const parentId = aside?.aside?.sessionId;
+  const shownKey = aside?.aside?.key ?? null;
+  // The pane's choice follows what it shows, and keeps its key, so a later replacement is followed too.
+  useEffect(() => {
+    if (asideId && (asideId !== chosen || (shownKey && shownKey !== asideKey))) onShow(asideId, shownKey ?? asideKey);
+  }, [asideId, chosen, shownKey, asideKey, onShow]);
   const siblings = useMemo(() => (parentId ? all.filter((x) => x.aside?.sessionId === parentId).sort((a, b) => b.createdAt - a.createdAt) : NO_SESSIONS), [all, parentId]);
   const stored = useApp((s) => (asideId ? s.details.get(asideId) : undefined));
   const live = useApp((s) => (asideId ? s.live.get(asideId) : undefined));
@@ -97,7 +118,7 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
     // does not go comes back where the box and a reload read it.
     const moved = target !== asideId ? draftKeyOf.follow(slot, asideId, target) : null;
     if (moved && moved !== asideId) draftFiles.rekey(asideId, moved);
-    if (target !== asideId) onShow(target);
+    if (target !== asideId) onShow(target, of.key);
     const sent = await actions.reply(target, text, change, files);
     if (sent) setPicked({});
     return sent;
@@ -108,7 +129,7 @@ export function AsidePane({ asideId, onUse, onShow, onClose }: { asideId: string
       <div className="pane-head">
         <MessagesSquare className="aside-pane-icon" aria-hidden />
         {siblings.length > 1 && asideId ? (
-          <select className="aside-pane-pick" aria-label={`Which ${ASIDE_WORD}`} value={asideId} onChange={(e) => onShow(e.target.value)}>
+          <select className="aside-pane-pick" aria-label={`Which ${ASIDE_WORD}`} value={asideId} onChange={(e) => onShow(e.target.value, all.find((x) => x.id === e.target.value)?.aside?.key ?? null)}>
             {siblings.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.aside ? asideTitle(x.aside) : x.title}

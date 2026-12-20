@@ -96,7 +96,7 @@ describe('the workflow tools', () => {
   });
 
   it('refuses a stage report from a session that is no stage', async () => {
-    const r = await tools.stageReport({ outcome: 'done', to: 'end', summary: 'x' });
+    const r = await tools.stageReport({ outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'x' });
     expect(r.isError).toBe(true);
   });
 });

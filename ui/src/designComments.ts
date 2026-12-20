@@ -99,3 +99,50 @@ export function strayCommentsText(comments: readonly DesignComment[], screens: r
   const quoted = names.map((n) => `“${n}”`).join(', ');
   return `${names.length === 1 ? 'A comment is' : 'Comments are'} on ${quoted}, which ${names.length === 1 ? 'is' : 'are'} no longer on this card. Edit ${names.length === 1 ? 'it' : 'them'} to another screen or the whole design, or remove ${names.length === 1 ? 'it' : 'them'}, to send.`;
 }
+
+// ---- comments posted screen by screen (design/review-comments/revision, signed off 2026-12-20) --------------------------
+//
+// A comment is posted on a screen with Enter and decides nothing. Until it goes, it is the person's draft (`DesignComment`
+// with the screen's name, kept by the design's draft id). Approving the screen with comments puts them on the card (its
+// drawing's `comments`), where they stay through Reopen; the draft's copy is let go once the card shows it
+// (`settledDrafts`), read from the card as every window sees it.
+
+/** A comment shown on a screen: on the card (given with its approval, or kept through Reopen), or the person's own draft. */
+export interface PostedComment {
+  body: string;
+  /** Where it is: the card's drawing (`index` into its comments), or the draft (`index` into the draft's comments). */
+  on: 'card' | 'draft';
+  index: number;
+}
+
+/** A screen's comments in the order written: the card's, then the draft's not yet on the card. */
+export function postedOn(name: string, onCard: readonly string[] | undefined, drafts: readonly DesignComment[]): PostedComment[] {
+  const card = (onCard ?? []).map((body, index) => ({ body, on: 'card' as const, index }));
+  const own = drafts.flatMap((c, index) => (c.screen === name && !(onCard ?? []).includes(c.body) ? [{ body: c.body, on: 'draft' as const, index }] : []));
+  return [...card, ...own];
+}
+
+/** The draft without the comments the card now holds on their screen (approved with them, wherever that was done). */
+export function settledDrafts(drafts: readonly DesignComment[], drawings: readonly { name: string; comments?: readonly string[] }[]): DesignComment[] {
+  return drafts.filter((c) => !drawings.some((d) => d.name === c.screen && d.comments?.includes(c.body)));
+}
+
+/** The text typed in each screen's comment box and not posted yet, by screen name; anything unreadable is none. */
+export function readTyped(raw: string): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(raw || '{}');
+    return isRecord(parsed) ? Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '')) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The screens asked to be revised, by drawing key; anything unreadable is none. */
+export function readMarks(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? [...new Set(parsed.filter((k): k is string => typeof k === 'string'))] : [];
+  } catch {
+    return [];
+  }
+}

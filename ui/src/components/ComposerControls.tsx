@@ -149,7 +149,7 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
   const switchComputer = (next: string | null) => {
     const nextStatus = next ? offers(next) : null;
     const projectId = projectAfterSwitch(projects, value.projectId, next, nextStatus?.state === 'ready' ? nextStatus.choices : null);
-    const { folderId: _folder, groupId: _group, ...rest } = value;
+    const { folderId: _folder, groupId: _group, presetThere: _preset, ...rest } = value;
     // Back here: the agent's choices as this computer remembers them; there, that computer's (RemoteAgentControls).
     const base = next === null ? switchAgent({ ...rest, groupId: null }, value.agent, tabsView().remembered) : { ...rest, groupId: null };
     onChange({ ...base, projectId, machine: next });
@@ -165,7 +165,22 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
   ) : (
     <ProjectPicker value={value.projectId} onSelect={(id) => onChange({ ...value, projectId: id, folderId: undefined })} {...(machine ? { projects: projectsOn(projects, machine, offered), computer: machineName ?? undefined, ...(offered ? { cloned: (p: Project) => (projectOn(p, machine) === undefined && cloneOn(p, offered) ? notThereYet(machineName ?? 'that computer') : null) } : {}) } : {})} />
   );
-  const remote = (part: 'agent' | 'model') => <RemoteAgentControls part={part} agent={value.agent} model={value.model} status={status} onChange={(next) => onChange({ ...value, ...next, effort: '', fast: false, modelChosen: true })} />;
+  // The folder there: that computer's folders of the project, by name, as it offered them; its default until one is picked.
+  const listedProject = machine && value.projectId ? projects.find((p) => p.id === value.projectId) : undefined;
+  const theirsId = listedProject && machine ? projectOn(listedProject, machine) : undefined;
+  const foldersThere = (theirsId && offered?.projects.find((p) => p.id === theirsId)) || null;
+  const folderThere = !fixed && foldersThere && foldersThere.folders.length > 1 ? (
+    <span className="ctl ctl-folder" title={`Folder: ${foldersThere.folders.find((f) => f.id === (value.folderId ?? foldersThere.defaultFolderId))?.name ?? 'its default'}. Where the session works on ${machineName}. The project's other folders stay readable.`}>
+      <select aria-label="Folder" value={value.folderId ?? foldersThere.defaultFolderId ?? ''} onChange={(e) => onChange({ ...value, folderId: e.target.value || null })}>
+        {foldersThere.folders.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </select>
+    </span>
+  ) : null;
+  const remote = (part: 'agent' | 'model') => <RemoteAgentControls part={part} agent={value.agent} model={value.model} status={status} presetThere={value.presetThere} onChange={(next) => onChange({ ...value, ...next, effort: '', fast: false, modelChosen: true })} />;
   return (
     <div className="ctl-set">
       {/* The computer first: it decides which agents and projects there are (Matt, 2026-11-26). */}
@@ -189,11 +204,13 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
       <span className="ctl-where">
         {item('Project', project, hasProject ? projectName : `Unscoped. No repository: it works in a scratch folder${machineName ? ` on ${machineName}` : ''} and hands changes to a project`, 'ctl-project')}
         {!fixed && !machine && <FolderPicker controls={value} onSelect={(folderId) => onChange({ ...value, folderId })} />}
-        {!machine && !elsewhere && showEnvironmentControl() &&
+        {folderThere}
+        {/* Where it runs: this computer, or for a running session another computer's, named (one account, one view). */}
+        {!machine && showEnvironmentControl() &&
           item(
             'Environment',
             <span className="ctl-fixed">
-              <Laptop aria-hidden /> {ENVIRONMENTS[0]!.label}
+              <Laptop aria-hidden /> {elsewhere ? elsewhereName : ENVIRONMENTS[0]!.label}
             </span>,
           )}
       </span>
@@ -202,7 +219,11 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
         {machine ? (
           remote('model')
         ) : elsewhere ? (
-          <ModelControl models={modelsThere(status, value.agent, value.model)} value={value} running onChange={(s) => onChange({ ...value, ...s })} />
+          <>
+            {/* The account's presets, as for a session here; what it picks rides on the next message there. */}
+            <PresetControl projectAgents={projectAgents} value={value} running={!choosesAgent} onChange={(next) => onChange(projectAgents ? projectAgents.plainPreset(next) : next)} />
+            <ModelControl models={modelsThere(status, value.agent, value.model)} value={value} running onChange={(s) => onChange({ ...value, ...s })} />
+          </>
         ) : (
           <>
             {/* Whose agent can still be chosen takes another agent's preset whole (its model, effort and fast mode). */}

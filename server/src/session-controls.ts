@@ -14,9 +14,11 @@ import type { ToolResult } from '@kestrel/agent-contract';
 import type { ElsewhereDelegation } from './delegate-elsewhere/delegate.ts';
 import { checkAgentTitle } from '@kestrel/agent-host/shared/agent-title';
 import { sessionField } from './shared/account-arrangement.ts';
-import { idsOf, notReached } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { idsOf, notReached, unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import { archiveScope, restoredLine as backInTheSidebar } from '@kestrel/agent-host/shared/session-archive';
 import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
+import { NotAnswered } from '@kestrel/held';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
 import { restoredOnAccountTold } from './shared/archive-refusal.ts';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import {
@@ -84,8 +86,10 @@ export class SessionControls {
   async restore(caller: Session, a: { session?: string; reason?: string }): Promise<ToolResult> {
     const reason = this.reasonOf(a.reason);
     const target = await this.target(caller.id, a.session, 'restore', { archived: true });
+    // Another computer's session: its archive is the account's field (session.archive is not held), set back here.
     if (target.machine && (await archivesOnAccount(this.ws, target.id))) return this.restoreOnAccount(caller, { ...target, machine: target.machine });
-    if (target.machine) await this.there('restore_session', target, 'session.archive', { sessionId: target.id, archived: false, by: by(caller), ...(reason ? { reason } : {}) });
+    // One with no head on the account: its own restore, asked of the computer that holds it through the funnel.
+    if (target.machine) await this.there('restore_session', target, 'session.restoreBy', { sessionId: target.id, by: by(caller), ...(reason ? { reason } : {}) });
     else await this.restoreFor(target.id, by(caller), reason);
     return { text: `Restored "${target.title}" (${target.id})${target.machine ? ` on ${target.machine.name}` : ''}, with the sessions its archive took along. It is back in the user's sidebar; nothing was started.` };
   }
@@ -220,7 +224,7 @@ export class SessionControls {
     const state = await this.ws.state();
     const here: Pick<SessionView, 'id' | 'title'> | undefined = state.sessions.find((s) => s.id === id) ?? (opts.archived ? state.archived.sessions.find((s) => s.id === id) : undefined);
     const found = away ?? here;
-    if (!found) throw new Refused(`No such session: ${id}. session_status lists the sessions you started.`);
+    if (!found) throw new Refused(unknownSession(id));
     const { links, workstreams } = await this.away.relations();
     // An archived session's links are out of the state: the stored ones say who started it.
     const stored = !away && opts.archived && !state.sessions.some((s) => s.id === id) ? (await this.ws.archivePlan(id, { refuse: false })).links : [];
@@ -230,15 +234,20 @@ export class SessionControls {
     return { id, title: found.title, machine: away?.machine ?? null };
   }
 
-  /** One operation asked of the computer `target` runs on; refused with that computer's reason, or `notReached`'s. */
-  private async there(tool: ToolName, target: { title: string; machine: Machine | null }, op: 'session.archive' | 'session.compact' | 'session.commands' | 'session.unqueue', args: Record<string, unknown>): Promise<unknown> {
-    const machine = target.machine!;
-    const port = this.rt.elsewhere;
-    if (!port) throw new Refused(`"${target.title}" runs on ${machine.name}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was done.`);
-    const answer = await port.ask(machine.id, op, args);
-    if (answer.ok) return answer.result;
-    if (!answer.reached) throw new Refused(notReached(tool, target.title, machine.name, answer.reason));
-    throw new Refused(`${machine.name} refused it: ${answer.reason}`);
+  /**
+   * One operation on a session another computer runs, through the funnel (@kestrel/held), which finds that computer
+   * and runs the same handler there; refused with its reason, or, with no answer, `notReached`'s (unknown, not done).
+   */
+  private async there<K extends 'session.compact' | 'session.commands' | 'session.unqueue' | 'session.restoreBy'>(tool: ToolName, target: { title: string; machine: Machine | null }, op: K, args: ConnectOpArgs[K]): Promise<unknown> {
+    const name = target.machine?.name ?? 'The computer that runs it';
+    if (!this.rt.elsewhere) throw new Refused(notConnectedTold(target.title, name));
+    try {
+      return await this.rt.held.perform(op, args);
+    } catch (error) {
+      if (error instanceof NotAnswered) throw new Refused(notReached(tool, target.title, name, error.message));
+      if (error instanceof Refused) throw new Refused(`${name} refused it: ${error.message}`);
+      throw error;
+    }
   }
 
   private reasonOf(raw: string | undefined): string | undefined {
@@ -265,3 +274,4 @@ export class SessionControls {
 }
 
 const by = (caller: Pick<Session, 'id' | 'title'>): By => ({ sessionId: caller.id, title: caller.title });
+const notConnectedTold = (title: string, machineName: string) => `"${title}" runs on ${machineName}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was done.`;

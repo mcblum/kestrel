@@ -5,6 +5,7 @@
 import type { ReportBody } from '@kestrel/agent-contract/shared/delegation-report';
 import { DESIGN_SHOTS_MAX, sanitizeDesignResult, type DesignResult } from '@kestrel/agent-contract/shared/design-review';
 import { randomUUID } from 'node:crypto';
+import type { ApprovedDesign } from '../design-reviews.ts';
 import { isSelectableAgent, type Agent, type Project, type Session } from '@kestrel/agent-contract/model';
 import { Refused } from '@kestrel/agent-contract/refused';
 import type { SessionRuntime } from '../runtime.ts';
@@ -19,7 +20,7 @@ import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderTher
 import { unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
 import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
 // Starting a review launches its reviewer there, as a start does: it gets a start's wait, not a call's.
-import { START_TIMEOUT_MS } from '../remote-start.ts';
+import { START_TIMEOUT_MS } from '../remote-starts/start-elsewhere.ts';
 import type { NoteOutcome } from '@kestrel/agent-contract/shared/notes';
 import type { Link, SessionState } from '@kestrel/agent-contract/model';
 import type { ReportTo } from './reports.ts';
@@ -33,7 +34,11 @@ import { carryOut, childBranch, planFor } from './carry.ts';
 import { isBranchName, ownWorktreeRefusal, type PartElsewhere } from '@kestrel/agent-contract/shared/own-worktree';
 import { kindWrites, partKind } from '@kestrel/agent-contract/shared/roles';
 import { startThere, type StartThere } from './start.ts';
+import { REPORT_MAX } from '@kestrel/agent-contract/shared/delegation-report';
 import type { UserSaid } from '@kestrel/agent-contract/shared/user-said';
+
+/** The operations the agent tools carry to a session on another computer through the funnel (delegate-elsewhere/held-ops.ts). */
+type HeldSessionOp = 'session.ask' | 'session.note' | 'session.wait' | 'session.reviewBy' | 'session.stop' | 'design.approved';
 
 /** A task as the agent gave it (delegation.ts's `Brief`), with the computer it names. */
 export interface ElsewhereBrief {
@@ -65,6 +70,24 @@ export interface RemoteTask {
   wasGuest: boolean;
   /** A Design or Build part from the caller's pushed commit: it comes back by `merge_part` (shared/own-worktree.ts). */
   part: boolean;
+}
+
+/** How long `session_status` waits for the computer that runs a session to say what only it knows. */
+const STATUS_THERE_MS = 4000;
+/** The longest last message a row carries from there (a report's own cut, with room for its note). */
+const STATUS_MESSAGE_MAX = REPORT_MAX + 400;
+
+/** One session as `session_status` reports it; `runsOn` only for one another computer runs. */
+export interface StatusRow {
+  id: string;
+  title: string;
+  project: string | null;
+  runsOn?: string;
+  agent: Agent | null;
+  state: SessionState | 'unknown';
+  note: string;
+  filesChanged: number | null;
+  lastMessage: string;
 }
 
 /** What the tool answer says of one task sent to another computer. */
@@ -225,7 +248,8 @@ export class ElsewhereDelegation {
       const startId = assignment?.id ?? randomUUID();
       const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(inheritsCommands ? { inheritsCommands } : {}), ...(t.completion === 'record' ? { completion: t.completion } : {}) };
       // A part (shared/own-worktree.ts): where it branched from, kept on this side of the link; it merges back into the caller's worktree.
-      const part: PartElsewhere | null = t.part && from ? { intoId: callerId, from } : null;
+      // Into the worktree the caller works in: its host's when the caller is a guest there, as for a part here.
+      const part: PartElsewhere | null = t.part && from ? { intoId: this.rt.recordOf(callerId)?.guest?.hostId ?? callerId, from } : null;
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
@@ -265,7 +289,7 @@ export class ElsewhereDelegation {
   }
 
   private startDeps() {
-    return { port: this.rt.elsewhere!, started: (m: Machine, head: Parameters<Workspace['account']['started']>[1]) => this.ws.account.started(m, head), withdraw: (id: string) => this.ws.account.withdraw(id), answered: (id: string) => this.ws.account.answered(id), now: Date.now };
+    return { held: this.rt.held, started: (m: Machine, head: Parameters<Workspace['account']['started']>[1]) => this.ws.account.started(m, head), withdraw: (id: string) => this.ws.account.withdraw(id), answered: (id: string) => this.ws.account.answered(id), now: Date.now };
   }
 
   // ---- list_projects and session_status ------------------------------------------------------
@@ -288,16 +312,40 @@ export class ElsewhereDelegation {
     return { computers, elsewhere };
   }
 
-  /** `session_status` rows for the caller's children on other computers, from their heads here. */
-  async statusRows(callerId: string, id?: string): Promise<object[]> {
-    const record = await this.ws.elsewhere();
-    const mine = record.children.filter((c) => c.parentId === callerId && (id === undefined || c.childId === id));
-    if (mine.length === 0) return [];
-    const view = await this.ws.view();
-    return mine.map((c) => {
-      const s = view.sessions.find((x) => x.id === c.childId);
-      return { id: c.childId, title: s?.title ?? c.title, project: c.project, runsOn: c.machine.name, agent: s?.agent ?? null, state: s?.state ?? 'unknown', note: s?.note ?? `Not heard from ${c.machine.name} yet.`, filesChanged: null, lastMessage: c.lastReport ?? '' };
-    });
+  /**
+   * One `session_status` row for a session another computer runs, from its head in the account's view and, for a child
+   * this computer started there, the record of it (its last report, and a row before its head arrives). Who may see it
+   * is the caller's (`statusScope`); null when neither knows it. What only its computer knows (files changed, its last
+   * message when it is no child of this one) is `statusHere` there.
+   */
+  async statusRow(id: string): Promise<StatusRow | null> {
+    const [view, record] = await Promise.all([this.ws.view(), this.ws.elsewhere()]);
+    const s = view.sessions.find((x) => x.id === id && x.runsOn !== undefined);
+    const c = record.children.find((x) => x.childId === id);
+    if (!s && !c) return null;
+    const machine = c?.machine.name ?? (await this.machineName(s!.runsOn!));
+    const project = c?.project ?? view.projects.find((p) => p.id === (s!.landedIn ?? s!.startedIn))?.name ?? null;
+    const there = s ? await this.statusThere(id) : null;
+    return { id, title: s?.title ?? c!.title, project, runsOn: machine, agent: s?.agent ?? null, state: s?.state ?? 'unknown', note: s?.note ?? `Not heard from ${machine} yet.`, filesChanged: there?.filesChanged ?? null, lastMessage: there?.lastMessage || c?.lastReport || '' };
+  }
+
+  /**
+   * What only the computer that runs a session knows of its row (`session.statusHere`, through the funnel), within
+   * STATUS_THERE_MS; null when it did not answer in time or refused, so a row never waits on a computer that is away.
+   */
+  private async statusThere(id: string): Promise<{ filesChanged: number | null; lastMessage: string } | null> {
+    const answer = await this.rt.held.attempt('session.statusHere', { sessionId: id }, { timeoutMs: STATUS_THERE_MS }).catch(() => null);
+    if (!answer?.ok || !answer.result || typeof answer.result !== 'object') return null;
+    const { filesChanged, lastMessage } = answer.result as Record<string, unknown>;
+    return {
+      filesChanged: Number.isSafeInteger(filesChanged) && (filesChanged as number) >= 0 ? (filesChanged as number) : null,
+      lastMessage: typeof lastMessage === 'string' ? lastMessage.slice(0, STATUS_MESSAGE_MAX) : '',
+    };
+  }
+
+  /** The name the account gives the computer `id`. */
+  private async machineName(id: string): Promise<string> {
+    return this.rt.elsewhere?.computers().find((m) => m.id === id)?.name ?? (await this.ws.account.machines()).find((m) => m.id === id)?.name ?? 'another computer';
   }
 
   /** Whether `id` is a child of the caller on another computer. */
@@ -330,19 +378,29 @@ export class ElsewhereDelegation {
    */
   async relayDesignNote(designerId: string, note: string): Promise<string | null> {
     const where = await this.whereRuns(designerId);
-    const port = this.rt.elsewhere;
     if (!where) return 'that session is not on another computer of the account.';
-    if (!port) return `it runs on ${where.machine.name}, and Kestrel Connect is not connected on this computer.`;
-    const answer = await port.ask(where.machine.id, 'session.reply', { sessionId: designerId, text: note, relay: true });
+    if (!this.rt.elsewhere) return `it runs on ${where.machine.name}, and Kestrel Connect is not connected on this computer.`;
+    // Through the funnel (@kestrel/held), which finds the computer that runs it as `whereRuns` does.
+    const answer = await this.rt.held.attempt('session.reply', { sessionId: designerId, text: note, relay: true });
     if (answer.ok) return null;
     return answer.reached ? answer.reason : `${where.machine.name} did not answer (${answer.reason}).`;
   }
 
-  async approveDesign(target: { id: string; title: string; machine: Machine }, designer: { id: string; title: string; finalPass: boolean }): Promise<string | undefined> {
-    const result = await this.askThere('ask_session', target, 'design.approved', {
-      sessionId: target.id, designerId: designer.id, title: designer.title, finalPass: designer.finalPass,
+  /**
+   * The approval to the computer the starter runs on, with the comments the user approved with. A computer whose Kestrel
+   * predates them refuses the field: the approval goes again without it (it must not be lost for its comments), and the
+   * card's line says the comments did not go.
+   */
+  async approveDesign(target: { id: string; title: string; machine: Machine }, designer: ApprovedDesign): Promise<string | undefined> {
+    const args = { sessionId: target.id, designerId: designer.id, title: designer.title, finalPass: designer.finalPass };
+    let left = '';
+    const result = await (designer.comments ? this.askThere('ask_session', target, 'design.approved', { ...args, comments: designer.comments }) : this.askThere('ask_session', target, 'design.approved', args)).catch(async (error: unknown) => {
+      if (!designer.comments || !(error instanceof Refused) || !error.message.includes('design.approved takes no comments.')) throw error;
+      left = `Your comments did not go with it: ${target.machine.name} runs an older Kestrel. Write them in “${target.title}”.`;
+      return this.askThere('ask_session', target, 'design.approved', args);
     }) as { deferred?: unknown } | null;
-    return typeof result?.deferred === 'string' ? result.deferred : undefined;
+    const deferred = typeof result?.deferred === 'string' ? result.deferred : '';
+    return [deferred, left].filter(Boolean).join(' ') || undefined;
   }
 
   /** The links across computers this computer made (its children elsewhere), with the view's: for who may note or stop whom. */
@@ -351,11 +409,14 @@ export class ElsewhereDelegation {
     return { links: [...view.links, ...childLinks(record)], workstreams: [...view.workstreams, ...view.archivedWorkstreams] };
   }
 
-  /** One operation asked of the computer `target` runs on; refused with that computer's reason, or `notReached`'s. */
-  private async askThere(tool: AcrossTool, target: { title: string; machine: Machine }, op: 'session.ask' | 'session.note' | 'session.wait' | 'session.stop' | 'session.reviewBy' | 'design.approved', args: Record<string, unknown>, opts: { timeoutMs?: number } = {}): Promise<unknown> {
+  /**
+   * One operation asked of the computer `target` runs on, through the funnel (@kestrel/held); refused with that
+   * computer's reason, or `notReached`'s when it was not reached (unknown, never a refusal).
+   */
+  private async askThere(tool: AcrossTool, target: { title: string; machine: Machine }, op: HeldSessionOp, args: Record<string, unknown>, opts: { timeoutMs?: number } = {}): Promise<unknown> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused(`"${target.title}" runs on ${target.machine.name}, and Kestrel Connect is not connected on this computer, so it cannot be asked. Nothing was sent.`);
-    const answer = await port.ask(target.machine.id, op, args, opts);
+    const answer = await this.rt.held.attempt(op, args as never, opts);
     if (answer.ok) return answer.result;
     if (!answer.reached) throw new Refused(notReached(tool, target.title, target.machine.name, answer.reason));
     // A computer whose Kestrel predates the operation refuses it as one not on its list: said as that.
@@ -370,7 +431,7 @@ export class ElsewhereDelegation {
    * the work is sent without it, and its report cannot be told from that of another request to the same session;
    * `untracked` is called before it is sent that way.
    */
-  async ask(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string, completion?: ElsewhereBrief['completion'], askId?: string, untracked?: () => void): Promise<{ queued: boolean; tracked: boolean }> {
+  async askSession(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, message: string, completion?: ElsewhereBrief['completion'], askId?: string, untracked?: () => void): Promise<{ queued: boolean; tracked: boolean }> {
     const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'asker' as const, at: Date.now() };
     await this.ws.updateElsewhere((r) => withAsk(r, expect, askId));
     const args = { fromId: caller.id, fromTitle: caller.title, toId: target.id, message, ...(completion === 'record' ? { completion } : {}) };
@@ -420,7 +481,7 @@ export class ElsewhereDelegation {
     const expect = record.expects.find((e) => e.whoId === callerId && e.targetId === targetId && e.as === 'waiter');
     if (!expect) return false;
     await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
-    await this.rt.elsewhere?.ask(expect.machine.id, 'session.wait', { fromId: callerId, fromTitle: 'Session', toId: targetId, clear: true }).catch(() => undefined);
+    await this.rt.held.attempt('session.wait', { fromId: callerId, fromTitle: 'Session', toId: targetId, clear: true }).catch(() => undefined);
     return true;
   }
 

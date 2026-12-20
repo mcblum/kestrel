@@ -125,7 +125,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       // SCRIPTED: a design stage that draws: its drawings handed over, then its card waits; a send-back redraws the
       // drawings it names; "Looks right" has it report to its first choice.
       if (drawing && /said it looks right/.test(text)) {
-        void tools.stageReport({ outcome: 'done', to: drawing.choices[0], summary: 'The drawings were approved.' })
+        void tools.stageReport({ outcome: 'done', to: drawing.choices[0], headline: 'Drawings approved', summary: 'The drawings were approved.' })
           .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
         return;
       }
@@ -152,7 +152,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
         if (failing) failedStages.add(key);
         say(failing ? 'Working on the stage, and this try will fail.' : `Working on the stage, then on to "${choices[0]}".`);
         timers.push(setTimeout(() => {
-          void tools.stageReport(failing ? { outcome: 'failed', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], summary: `Scripted work done; on to "${choices[0]}".` })
+          void tools.stageReport(failing ? { outcome: 'failed', headline: 'Asked to fail', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], headline: 'Scripted work done', summary: `Scripted work done; on to "${choices[0]}".` })
             .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
         }, 6000));
         return;

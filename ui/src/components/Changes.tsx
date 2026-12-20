@@ -4,8 +4,7 @@ import { useWorkingTree } from '../workingTree.ts';
 import { FileCode } from 'lucide-react';
 import { Diff, getChangeKey, Hunk, parseDiff, type FileData } from 'react-diff-view';
 import 'react-diff-view/style/index.css';
-import { tooLargeToBring } from '@kestrel/server/remote-carry';
-import { useFilesElsewhere } from './HeldElsewhere.tsx';
+import { call } from '../store.ts';
 import type { ChangedFile, SessionDetail } from '@kestrel/agent-contract/model';
 import { uncommittedCount, uncommittedFilesText } from '@kestrel/server/commit-request';
 import type { GitStatus } from '@kestrel/agent-contract/shared/details';
@@ -46,11 +45,42 @@ function OneFileDiff({ file, path, viewType, markLine }: { file: FileData; path:
 }
 
 // The diff itself is react-diff-view; only the colours are ours (see app.css, code-tokens.css).
-const FileDiffView = memo(function FileDiffView({ file, viewType, markLine }: { file: ChangedFile; viewType: DiffViewType; markLine?: number }) {
+/**
+ * A diff left out when the session's changes were carried from the computer that runs it (shared/remote-carry.ts
+ * `heldBack`): brought over alone when asked (`session.diff`), or why it could not be.
+ */
+function HeldBackDiff({ file, sessionId, viewType, markLine }: { file: ChangedFile; sessionId?: string; viewType: DiffViewType; markLine?: number }) {
+  const [loaded, setLoaded] = useState<{ path: string; diff: string } | null>(null);
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  if (loaded?.path === file.path) return <FileDiffView file={{ path: file.path, status: file.status, diff: loaded.diff }} viewType={viewType} markLine={markLine} />;
+  const size = `${Math.max(1, Math.round((file.heldBack ?? 0) / 1024))} KB`;
+  const load = () => {
+    if (!sessionId) return;
+    setState({ busy: true, error: null });
+    call<{ diff: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/diff?path=${encodeURIComponent(file.path)}`).then(
+      (answer) => {
+        setLoaded({ path: file.path, diff: answer.diff });
+        setState({ busy: false, error: null });
+      },
+      (error: unknown) => setState({ busy: false, error: error instanceof Error ? error.message : String(error) }),
+    );
+  };
+  return (
+    <div className="muted pad">
+      <p>This diff ({size}) was too large to bring over with the rest of the changes.</p>
+      {sessionId && (
+        <button type="button" className="secondary-button small" disabled={state.busy} onClick={load}>
+          {state.busy ? 'Loading…' : 'Load this diff'}
+        </button>
+      )}
+      {state.error && <p role="alert">{state.error}</p>}
+    </div>
+  );
+}
+
+const FileDiffView = memo(function FileDiffView({ file, viewType, markLine, sessionId }: { file: ChangedFile; viewType: DiffViewType; markLine?: number; sessionId?: string }) {
   const parsed = useMemo(() => parseDiff(file.diff), [file.diff]);
-  // A diff too large to carry from the computer the session runs on stays there, and says so (shared/remote-carry.ts).
-  const machine = useFilesElsewhere();
-  if (file.heldBack !== undefined) return <p className="muted pad">{tooLargeToBring('This diff', machine ?? 'the computer it runs on')}</p>;
+  if (file.heldBack !== undefined) return <HeldBackDiff file={file} sessionId={sessionId} viewType={viewType} markLine={markLine} />;
   return (
     <div className={`diff-wrap diff-${viewType}`}>
       {parsed.map((f) => (
@@ -152,7 +182,7 @@ export function ChangesView({ files, resetKey, empty, against, menu, focusFor }:
       </div>
       <div className="changes-diff-scroll" ref={diffScroll}>
         {/* The line asked for is marked only in the file it was asked for in. */}
-        <FileDiffView file={file} viewType={viewType} markLine={markLine} />
+        <FileDiffView file={file} viewType={viewType} markLine={markLine} sessionId={focusFor} />
       </div>
     </>
   );

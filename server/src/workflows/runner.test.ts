@@ -48,7 +48,7 @@ describe('the workflow runner', () => {
   const current = async () => (await service.runs.get('w1'))!;
   /** A stage's session reports and ends its turn. */
   const reportAndEnd = async (session: string, outcome: 'done' | 'failed', to?: string) => {
-    await runner.report(session, { outcome, to, summary: `${session} ${outcome}` });
+    await runner.report(session, { outcome, to, headline: 'Stage reported', summary: `${session} ${outcome}` });
     runner.turnEnded(session, null);
     await settle();
   };
@@ -154,7 +154,7 @@ describe('the workflow runner', () => {
     await save();
     await runner.start('Fix it', 'lead', 'Broken.');
     await settle();
-    await runner.report('s1', { outcome: 'done', to: 'tests', summary: 'Fixed.' });
+    await runner.report('s1', { outcome: 'done', to: 'tests', headline: 'Stage reported', summary: 'Fixed.' });
     await settle();
     expect(host.commands).toEqual([]);
     runner.turnEnded('s1', null);
@@ -166,9 +166,24 @@ describe('the workflow runner', () => {
     await save();
     await runner.start('Fix it', 'lead', 'Broken.');
     await settle();
-    await expect(runner.report('s1', { outcome: 'done', to: 'ship', summary: 'x' })).rejects.toThrow('Choose one of: "tests"');
-    await expect(runner.report('nobody', { outcome: 'done', to: 'tests', summary: 'x' })).rejects.toThrow('only for a session that is a stage');
+    await expect(runner.report('s1', { outcome: 'done', to: 'ship', headline: 'Stage reported', summary: 'x' })).rejects.toThrow('Choose one of: "tests"');
+    await expect(runner.report('nobody', { outcome: 'done', to: 'tests', headline: 'Stage reported', summary: 'x' })).rejects.toThrow('only for a session that is a stage');
     expect(runner.turnEnded('nobody', null)).toBe(false);
+  });
+
+  it('refuses a report without a one-line headline, or with one too long, and keeps a good one on the visit', async () => {
+    await save();
+    await runner.start('Fix it', 'lead', 'Broken.');
+    await settle();
+    await expect(runner.report('s1', { outcome: 'done', to: 'tests', summary: 'Fixed.' })).rejects.toThrow('Give a headline');
+    await expect(runner.report('s1', { outcome: 'done', to: 'tests', headline: '   ', summary: 'Fixed.' })).rejects.toThrow('Give a headline');
+    await expect(runner.report('s1', { outcome: 'done', to: 'tests', headline: 'x'.repeat(81), summary: 'Fixed.' })).rejects.toThrow('is 81 characters; keep it to 80');
+    await expect(runner.report('s1', { outcome: 'done', to: 'tests', headline: 'Fixed\nand tested', summary: 'Fixed.' })).rejects.toThrow('more than one line');
+    expect(runner.holdsReport('s1')).toBe(false);
+    await runner.report('s1', { outcome: 'done', to: 'tests', headline: '  Button   wired to the store ', summary: 'Fixed the handler.\n\nIt now saves.' });
+    runner.turnEnded('s1', null);
+    await settle();
+    expect((await current()).history.find((h) => h.stage === 'build')).toMatchObject({ headline: 'Button wired to the store', summary: 'Fixed the handler.\n\nIt now saves.' });
   });
 
   it('a turn without a report is tried again, then the run stops', async () => {
@@ -269,7 +284,7 @@ describe('the workflow runner', () => {
       await reportAndEnd('s1', 'done', 'design');
       host.designs.set('s2', 'Look at the design: Save button');
       // It reported in the same turn it drew: the card still holds it.
-      await runner.report('s2', { outcome: 'done', to: 'qa', summary: 'Drawn.' });
+      await runner.report('s2', { outcome: 'done', to: 'qa', headline: 'Stage reported', summary: 'Drawn.' });
       runner.turnEnded('s2', null);
       await settle();
       expect(await current()).toMatchObject({ state: 'waiting', at: 'design', ask: { kind: 'design', line: 'Look at the design: Save button' } });
@@ -300,6 +315,40 @@ describe('the workflow runner', () => {
       await settle();
       await reportAndEnd('s2', 'done', 'qa');
       expect((await current()).answers.design).toMatchObject({ outcome: 'approved', sentBack: 1, drawings: 3, revisedDrawings: 1 });
+    });
+
+    it('comments given with a design stage\'s approval reach the stage that runs next, beside each screen, never the designer', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'design');
+      host.designs.set('s2', 'Look at the design: Save button');
+      runner.turnEnded('s2', null);
+      await settle();
+      // Approved with comments: kept on the run before the designer is told to report.
+      await runner.approvedWith('s2', '- “Save button”: Make the label bolder.\n- “Error”: Keep the red.');
+      await settle();
+      host.designs.delete('s2');
+      runner.turnStarted('s2');
+      await settle();
+      expect(host.turns.filter((t) => t.session === 's2').some((t) => t.text.includes('bolder'))).toBe(false);
+      await reportAndEnd('s2', 'done', 'qa');
+      const brief = host.briefs.get('s3')!;
+      expect(brief).toContain('The user approved the design of the stage');
+      expect(brief).toContain('- “Save button”: Make the label bolder.\n- “Error”: Keep the red.');
+      // The designer's own opening never carried them (it started before), and its record keeps them for a later stage.
+      expect(host.briefs.get('s2')).not.toContain('bolder');
+      expect((await current()).stages.design!.approvalComments).toContain('Keep the red.');
+    });
+
+    it('an approval\'s comments are kept only while the design stage waits on its card', async () => {
+      await asks();
+      await runner.start('Bug reports', 'lead', 'Broken.');
+      await settle();
+      await reportAndEnd('s1', 'done', 'design');
+      await runner.approvedWith('s2', '- “Save button”: Too late.');
+      await settle();
+      expect((await current()).stages.design!.approvalComments).toBeUndefined();
     });
 
     it('a verify stage with no way for a failure waits on the user\'s choice; accepting it passes the stage', async () => {
@@ -363,7 +412,7 @@ describe('the workflow runner', () => {
       host.asks.delete('s1');
       again.turnStarted('s1');
       await settle();
-      await again.report('s1', { outcome: 'done', to: 'end', summary: 'Already reported.' });
+      await again.report('s1', { outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'Already reported.' });
       again.turnEnded('s1', null);
       await settle();
       expect((await current()).state).toBe('ended');

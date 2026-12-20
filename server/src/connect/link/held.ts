@@ -1,7 +1,7 @@
 import { localJobCard } from '@kestrel/agent-contract/shared/suggestions';
 import { withheldCardMessages } from '@kestrel/agent-contract/shared/factory-card-payload';
 import { scopeReceiptsTravelling } from '@kestrel/agent-contract/shared/scope-of-work';
-import { shownOverConnect } from '../../shared/connect-visibility.ts';
+import { parentsIn, shownOverConnect } from '../../shared/connect-visibility.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
 // encrypted copy on the service so a phone can read while this computer is asleep, and takes the
@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { Refused } from '@kestrel/agent-contract/refused';
+import { ASIDE_REFUSAL } from '@kestrel/agent-contract/shared/connect-ops';
 import type { ContextShown, SessionRuntime } from '../../runtime.ts';
 import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
 import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
@@ -27,7 +28,7 @@ import type { ConnectHeld } from '@kestrel/agent-contract/shared/connect';
 import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
 import { awaitsContinuing, sendOrder } from '@kestrel/agent-host/shared/imported-sessions';
 import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/shared/open-cards';
-import { asOpenCards, HEAD_MARKS_MAX, headLabel, HEADS_LIST } from '@kestrel/agent-contract/shared/machines';
+import { asOpenCards, HEAD_MARKS_MAX, headKindOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/shared/machines';
 import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/shared/account-workstreams';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, tagOf } from '../account-key.ts';
@@ -42,6 +43,17 @@ import { realTimers, Runner, type Timers } from '../../background/runner.ts';
 export const CHUNK_MESSAGES = 50;
 export const SETTLE_MS = 1_000;
 export const STREAM_MS = 5_000;
+/**
+ * The records only a phone reads (the index and the reviews, tickets and pull-requests records) are written when they
+ * change and at most this often, plus at once when the app quits or the computer goes to sleep (`flushPhone`), so the
+ * phone's copy is at most this old (2026-12-20, decision 4 of the sealed fan-out design: the index, 100s of KB, was
+ * rewritten on every pass while only the phone reads it).
+ */
+export const PHONE_RECORDS_MS = 30_000;
+/** How long quitting waits for the phone's records to be written before it goes on without them. */
+export const PHONE_FLUSH_MS = 3_000;
+/** How many passes a flush of the phone's records runs within its wait before it gives up. */
+const FLUSH_TRIES = 3;
 export const RETRY_MS = 30_000;
 /** While a pass runs, its progress is written to the queue file at most this often (and once as the pass ends). */
 export const PROGRESS_SAVE_MS = 10_000;
@@ -174,6 +186,8 @@ export interface HeldDeps {
   now?(): number;
   settleMs?: number;
   streamMs?: number;
+  /** At most how often the phone's records are written: `PHONE_RECORDS_MS` in the app; left out, on every pass that changed them. */
+  phoneMs?: number;
   /** Writes this computer's project records (project-sync.ts); none in tests of conversations alone. */
   projects?: ProjectUploader;
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -185,6 +199,8 @@ export interface HeldDeps {
 interface HeldEntry {
   id: string;
   project: { id: string; name: string } | null;
+  /** A sidebar's mark (`heldWanted`): its head goes under a kind of its own, and no phone is told of it. */
+  aside?: unknown;
   [field: string]: unknown;
 }
 interface HeldEntries {
@@ -206,8 +222,34 @@ const marksOf = (held: HeldSession | undefined): { marks?: string[] } => (held &
 /** A session whose project was kept off while it was being sent: its upload stops there (`sendOwed`). */
 class KeptOffNow extends Error {}
 
-/** A sidebar is listed nowhere and drawn only in its pane at the desk: never held (kestrel-connect.md, "Sidebars"); nor is a session of a project kept off. */
-const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): SessionView[] => state.sessions.filter((s) => !s.aside && !s.jobRun?.private && !keptOff.has(projectOfSession(s) ?? NO_PROJECT));
+/**
+ * The sessions held on Kestrel Connect: none of a project kept off, nor a private job's run. A sidebar is held with its
+ * parent (Matt, 2026-12-20: a sidebar of a session on another computer works as one here), so the account's other
+ * desktops draw it in its pane and read it as any session there; its head goes under a kind of its own
+ * (`ASIDE_HEAD_KIND`) and it is left out of the index and lists a phone reads (`phoneHeld`), so a phone never sees one.
+ */
+const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): SessionView[] => {
+  const shown = (s: SessionView) => !s.jobRun?.private && !keptOff.has(projectOfSession(s) ?? NO_PROJECT);
+  const parents = new Map(state.sessions.filter((s) => !s.aside && shown(s)).map((s) => [s.id, s]));
+  return state.sessions.flatMap((s) => {
+    if (!s.aside) return parents.has(s.id) ? [s] : [];
+    const parent = parents.get(s.aside.sessionId);
+    return parent ? [inParentsProject(s, parent)] : [];
+  });
+};
+
+/**
+ * A sidebar as it is held: in its parent's project (where the parent landed, which may not be where both started), so
+ * every check of what is kept off and every record's project tag is the parent's, and switching that project off takes
+ * the sidebar with it at once.
+ */
+function inParentsProject(aside: SessionView, parent: SessionView): SessionView {
+  const project = projectOfSession(parent);
+  return { ...aside, startedIn: parent.startedIn, landedIn: parent.landedIn, filing: { ...aside.filing, projectId: project } };
+}
+
+/** What a phone reads of what is held: no sidebar (a desk feature: "panes are never offered to a phone"). */
+const phoneHeld = <T extends { aside?: unknown }>(sessions: readonly T[]): T[] => sessions.filter((s) => !s.aside);
 
 /** The files a conversation names: attachments by id, pictures by file name. */
 function filesOf(messages: readonly ChatMessage[]): { attachments: Attachment[]; images: string[] } {
@@ -228,6 +270,17 @@ export class HeldConversations {
   private readonly runner: Runner;
   private delivering: Promise<void> | null = null;
   private lastRunAt = 0;
+  /** When each of the phone's records (the index, each list) was last written, in this run. */
+  private readonly phoneAt = new Map<string, number>();
+  /**
+   * Asks to write the phone's records whatever their last write (quitting, going to sleep), counted; `phoneServed` is
+   * the last ask a pass that started after it answered in full, and `passAsked` the asks the pass under way answers.
+   */
+  private phoneAsked = 0;
+  private phoneServed = 0;
+  private passAsked = 0;
+  /** A phone record differs from what was sent and waits for its time. */
+  private phoneOwed = new Set<string>();
   private problem: string | null = null;
   private usage: HeldUsage | null = null;
   private lastUploadAt: number | null = null;
@@ -299,6 +352,49 @@ export class HeldConversations {
 
   private streamMs(): number {
     return this.deps.streamMs ?? STREAM_MS;
+  }
+
+  /**
+   * Whether the phone's record `kind`, which differs from what was sent, may be written now. When not, it is owed and a
+   * pass comes back when its time is up (a retry's timer: nothing waits on it as owed work).
+   */
+  private phoneDue(kind: string): boolean {
+    const wait = this.passAsked > this.phoneServed ? 0 : (this.phoneAt.get(kind) ?? -Infinity) + (this.deps.phoneMs ?? 0) - this.now();
+    if (wait <= 0) return true;
+    this.phoneOwed.add(kind);
+    this.runner.later(wait, undefined, { retry: true });
+    return false;
+  }
+
+  private phoneWritten(kind: string): void {
+    this.phoneAt.set(kind, this.now());
+    this.phoneOwed.delete(kind);
+  }
+
+  /**
+   * The app is quitting or the computer is going to sleep: the phone's records that wait for their time are written now,
+   * and so is a change still settling before its pass (which may change them), waited for at most `waitMs`, so the
+   * phone's copy while this computer is away is the latest. With nothing owed and nothing settling, nothing is sent.
+   */
+  async flushPhone(waitMs = PHONE_FLUSH_MS): Promise<void> {
+    if (this.phoneOwed.size === 0 && !this.runner.busy()) return;
+    const ask = ++this.phoneAsked;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(() => ((timedOut = true), resolve()), waitMs)));
+    try {
+      // A pass under way started before the ask and does not answer it: it ends, then one is run now that does. A pass
+      // that cannot reach the service answers nothing; it is tried a few times within the wait, then left.
+      for (let tries = 0; tries < FLUSH_TRIES && this.phoneServed < ask && !timedOut; tries++) {
+        await Promise.race([this.runner.passEnded(), late]);
+        if (this.phoneServed >= ask || timedOut) break;
+        this.runner.later(0);
+        this.runner.flush();
+        await Promise.race([this.runner.passEnded(), late]);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   view(): ConnectHeld {
@@ -394,6 +490,8 @@ export class HeldConversations {
   }
 
   private async pass(): Promise<void> {
+    // The asks to write the phone's records now made before this pass began are the ones it answers.
+    this.passAsked = this.phoneAsked;
     await this.loaded;
     const api = this.deps.api();
     const key = this.deps.key();
@@ -476,6 +574,8 @@ export class HeldConversations {
     });
     await this.uploadHeadsAndIndex(api, key, desk, [...entries.sessions, ...archivedHeads], entries, tag);
     await this.uploadLists(api, key, desk.id, state, wantNow, [...nowOff], tag);
+    // Asked to write the phone's records now, and every one that was owed went.
+    if (this.phoneOwed.size === 0) this.phoneServed = Math.max(this.phoneServed, this.passAsked);
     this.problem = null;
     this.deps.changed();
   }
@@ -598,7 +698,8 @@ export class HeldConversations {
   private async sharedIds(): Promise<Set<string>> {
     const state = await this.deps.source.state();
     const keptOff = (project: string | null) => this.deps.prefs([project ?? NO_PROJECT]).keptOff.includes(project ?? NO_PROJECT);
-    return new Set([...state.sessions, ...state.archived.sessions].filter((s) => shownOverConnect(s, keptOff)).map((s) => s.id));
+    const parentOf = parentsIn(state);
+    return new Set([...state.sessions, ...state.archived.sessions].filter((s) => shownOverConnect(s, keptOff, parentOf)).map((s) => s.id));
   }
 
   /** Whether a run's cards stay at the desk, as the dispatcher's rule: its project kept off now, or the run not known here. */
@@ -708,7 +809,7 @@ export class HeldConversations {
       const held = this.q.held[s.id];
       const count = held?.count ?? 0;
       const openCards = asOpenCards(held?.openCards, published);
-      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
+      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.aside ? { aside: s.aside } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
         ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),
         ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),
@@ -732,7 +833,7 @@ export class HeldConversations {
   private async uploadHeadsAndIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, sessions: HeldEntries['sessions'], entries: HeldEntries, tag: (label: string) => string): Promise<void> {
     const list = tag(HEADS_LIST);
     const heads = this.headsRefused ? [] : sessions.flatMap((session) => {
-      const content = { v: 1, kind: 'head', machine: desk, session };
+      const content = { v: 1, kind: headKindOf(session), machine: desk, session };
       const h = hash(JSON.stringify(content));
       const project = session.project?.id ?? NO_PROJECT;
       // Kept off since the heads were listed: not sent.
@@ -740,7 +841,7 @@ export class HeldConversations {
       return [{ session: session.id, h, id: tag(headLabel(session.id)), place: { generation: key.generation, session: tag(`session|${desk.id}|${session.id}`), project: tag(`project|${desk.id}|${project}`), list }, value: content }];
     });
     const index = this.indexContent(desk, entries);
-    const indexOwed = index.h !== this.q.indexHash;
+    const indexOwed = index.h !== this.q.indexHash && this.phoneDue('index');
     const writes = [...heads, ...(indexOwed ? [{ id: tag(`index|${desk.id}`), place: { generation: key.generation, session: null, project: null }, value: { ...index.content, asOf: this.now() } }] : [])];
     const results = writes.length > 1 ? await api.putValues(writes, key) : null;
     if (!results) {
@@ -763,7 +864,10 @@ export class HeldConversations {
       if (result) this.lastUploadAt = this.now();
       const head = heads.find((h) => h.id === write.id);
       if (head) heldHeads = { ...heldHeads, [head.session]: head.h };
-      else indexHash = index.h;
+      else {
+        indexHash = index.h;
+        this.phoneWritten('index');
+      }
     }
     this.q = { ...this.q, heads: heldHeads, indexHash, ...(indexHash === index.h ? { contexts: entries.contexts } : {}) };
     await this.progress();
@@ -785,7 +889,7 @@ export class HeldConversations {
     if (this.headsRefused) return;
     const list = tag(HEADS_LIST);
     for (const session of sessions) {
-      const content = { v: 1, kind: 'head', machine: desk, session };
+      const content = { v: 1, kind: headKindOf(session), machine: desk, session };
       const h = hash(JSON.stringify(content));
       if (this.q.heads[session.id] === h) continue;
       // Kept off since the heads were listed: not sent.
@@ -809,15 +913,16 @@ export class HeldConversations {
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
   private indexContent(desk: { id: string; name: string }, { sessions }: HeldEntries): { content: object; h: string } {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
-    const content = { v: 1, kind: 'index', desk, sessions: sessions.map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...entry }) => entry), deliveries: this.q.deliveries };
+    const content = { v: 1, kind: 'index', desk, sessions: phoneHeld(sessions).map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...entry }) => entry), deliveries: this.q.deliveries };
     return { content, h: hash(JSON.stringify(content)) };
   }
 
   private async uploadIndex(api: HeldApi, key: ReadyKey, desk: { id: string; name: string }, entries: HeldEntries, tag: (label: string) => string): Promise<void> {
     const { contexts } = entries;
     const { content, h } = this.indexContent(desk, entries);
-    if (h === this.q.indexHash) return;
+    if (h === this.q.indexHash || !this.phoneDue('index')) return;
     await this.put(api, key, tag(`index|${desk.id}`), { ...content, asOf: this.now() }, null, null);
+    this.phoneWritten('index');
     this.q = { ...this.q, indexHash: h, contexts };
     await this.progress();
   }
@@ -832,13 +937,15 @@ export class HeldConversations {
     const held = {
       ...heldLists(await lists.reviews(), lists.tickets(), keptOff, (id) => projectOf.get(id) ?? null),
       // Only the sessions the index holds: no kept-off project, no archived session, no sidebar.
-      'pull-requests': heldPullRequests(await lists.pullRequests(), new Set(want.map((s) => s.id))),
+      'pull-requests': heldPullRequests(await lists.pullRequests(), new Set(phoneHeld(want).map((s) => s.id))),
     };
     for (const kind of ['reviews', 'tickets', 'pull-requests'] as const) {
       const content = { v: 1, kind, desk: deskId, [kind === 'pull-requests' ? 'pullRequests' : kind]: held[kind] };
       const h = hash(JSON.stringify(content));
-      if (h === this.q.listHashes[kind]) continue;
-      if (!(await this.put(api, key, tag(`${kind}|${deskId}`), { ...content, asOf: this.now() }, null, null))) continue;
+      if (h === this.q.listHashes[kind] || !this.phoneDue(kind)) continue;
+      const sent = await this.put(api, key, tag(`${kind}|${deskId}`), { ...content, asOf: this.now() }, null, null);
+      this.phoneWritten(kind);
+      if (!sent) continue;
       this.q = { ...this.q, listHashes: { ...this.q.listHashes, [kind]: h } };
       await this.progress();
     }
@@ -900,6 +1007,8 @@ export class HeldConversations {
       const state = await this.deps.source.state();
       const session = state.sessions.find((s) => s.id === sessionId) ?? state.archived.sessions.find((s) => s.id === sessionId);
       if (!session) throw new Refused('That session is no longer in Kestrel.');
+      // Left by a phone, which is never shown a sidebar.
+      if (session.aside) throw new Refused(ASIDE_REFUSAL);
       const project = projectOfSession(session) ?? NO_PROJECT;
       if (this.deps.prefs([project]).keptOff.includes(project)) throw new Refused('That session is kept off Kestrel Connect.');
       if (!text.trim() && files.length === 0) throw new Refused('The message was empty.');

@@ -32,7 +32,6 @@ export interface ForkContext {
   agent: Agent;
   /** A turn is running or waits on the user: no turn can be forked from now. */
   busy: boolean;
-  remote?: boolean;
 }
 
 interface Props {
@@ -65,8 +64,8 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
   // of the account shows here at once (the followups are the account's, server/src/followups/service.ts).
   const row = useApp((s) => (where ? s.followups?.rows.find((candidate) => candidate.id === where.id) : undefined));
   const shown = row ?? followup;
-  // A checklist is made from a reply on the computer the session runs on; here one it has is shown and checked.
-  const canCreate = Boolean(where && !fork?.remote);
+  // Made from the reply wherever the session runs (server: the funnel's `session.followup`), and shown and checked here.
+  const canCreate = Boolean(where);
   const expanded = Boolean(shown && open);
 
   async function create() {

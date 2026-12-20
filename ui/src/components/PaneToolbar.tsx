@@ -35,8 +35,8 @@ export interface PaneButtonExtras {
 }
 
 /**
- * `onBlocked`: a press on a pane that cannot work here says why (a session on another computer: "The terminal is on Mac mini.").
- * `after`: buttons at the toolbar's end, after Simulator (a session's Scope of Work, scope/ScopeButton.tsx).
+ * `onBlocked`: a press on a pane that cannot work here says why (a session on another computer: "The simulator is Mac mini’s own screen, …").
+ * `after`: buttons at the toolbar's end, after Simulator (a session's Outputs).
  */
 export function PaneToolbar({ open, onToggle, extras = {}, onBlocked, after }: { open: OpenPanes; onToggle: (pane: PaneId) => void; extras?: PaneButtonExtras; onBlocked?: (reason: string) => void; after?: ReactNode }) {
   return (

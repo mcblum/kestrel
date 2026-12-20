@@ -111,7 +111,8 @@ export interface Workstream {
   archivedAt?: number | null;
   /**
    * Set on a workstream another computer of the account holds (shared/account-workstreams.ts): that computer. It is
-   * drawn here as it is there, and changed only there (`remoteWorkstreamRefusal`). Never stored.
+   * drawn here as it is there and changed from here as there: its live operations through the funnel, its name,
+   * objective and archive as the account's arrangement (Matt, 2026-12-20). Never stored.
    */
   heldOn?: Machine;
 }

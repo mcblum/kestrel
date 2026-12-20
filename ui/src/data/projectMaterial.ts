@@ -6,12 +6,12 @@
 // the answer really changed. The text is never pushed itself.
 import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
+import type { ElsewhereFile, ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
 import { act, appStore, call, projectMaterialSocket, putResource, sendBytes } from '../store.ts';
 import { fetchResource } from './resources.ts';
 import { materialPathsOf } from '../projectMaterialPaths.ts';
 import { toasts } from '../toasts.ts';
-import { removeWithUndo } from '../projectFilesPlan.ts';
+import { removeWithUndo, withoutElsewhere } from '../projectFilesPlan.ts';
 
 const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}`;
 export const instructionsPath = (projectId: string) => `${base(projectId)}/instructions`;
@@ -54,7 +54,8 @@ const held = (projectId: string): ProjectFilesView | null => {
 /** Add files chosen or dropped, one after another; each refusal is said, and the rest still go. */
 export async function addProjectFiles(projectId: string, files: readonly File[]): Promise<void> {
   for (const file of files) {
-    const query = new URLSearchParams({ name: file.name });
+    // One add id per file: a project held elsewhere adds it once however often it is resent (`project.fileAdd`).
+    const query = new URLSearchParams({ name: file.name, addId: crypto.randomUUID() });
     const answer = await act(() => sendBytes<FileAnswer>(`${filesPath(projectId)}?${query}`, file, { 'Content-Type': file.type || 'application/octet-stream' }));
     if (answer) putResource(filesPath(projectId), ready(answer.files));
   }
@@ -67,6 +68,23 @@ export function removeProjectFile(projectId: string, file: ProjectFile): Promise
   return removeWithUndo(file, {
     held: () => held(projectId),
     put: (view) => putResource(filesPath(projectId), ready(view)),
+    remove: () => answered(() => call<FileAnswer>(route, { method: 'DELETE' })),
+    restore: () => answered(() => call<FileAnswer>(`${route}/restore`, { method: 'POST' })),
+    toast: (message, undo) => toasts.show(message, undo),
+  });
+}
+
+/**
+ * Remove another computer's file of the project: removed on exactly that computer, gone from the list at once, with
+ * Undo in the toast, as for one of this computer's own.
+ */
+export function removeElsewhereFile(projectId: string, file: ElsewhereFile): Promise<void> {
+  const route = `${filesPath(projectId)}/elsewhere/${encodeURIComponent(file.on.id)}/${encodeURIComponent(file.id)}`;
+  const answered = async (work: () => Promise<FileAnswer>) => (await act(work))?.files ?? null;
+  return removeWithUndo(file, {
+    held: () => held(projectId),
+    put: (view) => putResource(filesPath(projectId), ready(view)),
+    without: (view) => withoutElsewhere(view, file),
     remove: () => answered(() => call<FileAnswer>(route, { method: 'DELETE' })),
     restore: () => answered(() => call<FileAnswer>(`${route}/restore`, { method: 'POST' })),
     toast: (message, undo) => toasts.show(message, undo),

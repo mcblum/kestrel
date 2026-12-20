@@ -68,7 +68,7 @@ describe('a sidebar about a finding', () => {
     const w = await world();
     const main = await w.withCard();
     const aside = await w.runtime.asides.open(main.id, aboutFinding(1));
-    expect(aside.aside).toEqual({ sessionId: main.id, at: CARD, key: findingAsideKey(CARD, 'f1'), name: 'Finding #1', summary: 'Drafts are deleted after a week.' });
+    expect(aside.aside).toEqual({ sessionId: main.id, at: CARD, key: findingAsideKey(CARD, 'f1'), name: 'Finding #1', summary: 'Drafts are deleted after a week.', order: 1 });
     expect(w.agents.forks).toHaveLength(1);
     const state = await w.workspace.state();
     const row = state.sessions.find((s) => s.id === main.id)!;
@@ -393,10 +393,13 @@ describe('a sidebar from any point of a conversation', () => {
     const main = await w.withCard();
     const said = w.runtime.overlay(main.id)!.messages.find((m) => m.author === 'you')!;
     const aside = await w.runtime.asides.open(main.id, { at: said.id! });
-    expect(aside.aside).toEqual({ sessionId: main.id, at: said.id, key: `point:${said.id}`, summary: 'Build it' });
+    expect(aside.aside).toEqual({ sessionId: main.id, at: said.id, key: `point:${said.id}`, summary: 'Build it', order: 1 });
     expect(aside.title).toBe('Sidebar: Build it');
     expect((await w.workspace.storedDetail(aside.id))?.inbox?.[0]).toContain('about this point in the conversation');
     expect((await w.runtime.asides.open(main.id, { at: said.id! })).id).toBe(aside.id);
+    // The next one made here comes after it in this computer's order, kept with the sessions, even once this one is gone.
+    await w.workspace.deleteSession(aside.id);
+    expect((await w.runtime.asides.open(main.id, { at: said.id! })).aside?.order).toBe(2);
   });
 
   it('copies the conversation as it was at that point: cut at the end of the turn it is in', async () => {

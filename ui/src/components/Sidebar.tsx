@@ -4,6 +4,7 @@ import { useTicketLink } from './TicketsLink.tsx';
 import { CalendarClock } from 'lucide-react';
 import { useFactoriesOn } from '../factoriesSwitch.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
+import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/server/archiving';
 import { SidebarAccount } from './SidebarAccount.tsx';
@@ -642,10 +643,9 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
   // It also takes a Sessions-list group (which moves into the project), and one of its own
   // sessions dragged out of one of its groups (which leaves the group).
   const [over, setOver] = useDragHighlight(false);
-  // Only another computer has it: listed, opened, never dropped into, renamed or started in here.
+  // Only another computer has it: marked, and otherwise dropped into, renamed and started in as this computer's own.
   const elsewhere = project.away ? notHere.mark(project) : null;
   const takes = (event: DragEvent): boolean => {
-    if (elsewhere) return false;
     if (carries(event, GROUP_MIME)) return draggedGroupProject() === null;
     if (!carries(event, SESSION_MIME)) return false;
     const id = draggingId(SESSION_MIME);
@@ -693,7 +693,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
           draggable={!renaming}
           onDragStart={startDrag(PROJECT_MIME, project.id)}
           {...foldClick(view, () => (only ? openPath({ kind: 'project', id: project.id }, [path, pathStep('project', project.id)]) : tabActions.toggleCollapsed(key)))}
-          onDoubleClick={() => !elsewhere && actions.startRename(project.id)}
+          onDoubleClick={() => actions.startRename(project.id)}
         >
           <span className="repo-icon" aria-hidden>{project.name[0]}</span>
           <span className={`fold-label${renaming ? '' : waitsClass(rowWaits(rawDots))}`}>{renaming ? <RenameInput label="Project name" value={project.name} onDone={(name) => name !== project.name && void actions.renameProject(project.id, name)} /> : project.name}</span>
@@ -707,7 +707,7 @@ function ProjectBlock({ project, workspace, homes, leaveOut, route, activeId, on
         </button>
         {!renaming && <RowOpen view={view} name={project.name} what="project" />}
         {!renaming && <RowMore kind="project" id={project.id} name={project.name} />}
-        {!renaming && !elsewhere && <RowPlus container={{ projectId: project.id }} name={project.name} />}
+        {!renaming && <RowPlus container={{ projectId: project.id }} name={project.name} />}
       </div>
       {open && groups.map((group) => <FolderBlock key={group.id} group={group} tree={orderTree(homes.trees[group.id] ?? [], lookup, mode, order)} route={route} activeId={activeId} />)}
       {!open && activeId && <KeptInProject activeId={activeId} rows={rows} groups={groups} homes={homes} route={route} path={pathOf(path, pathStep('project', project.id))} />}
@@ -991,6 +991,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
         <span className="sidebar-wordmark">kestrel</span>
         <div className="brand-actions">
           <SidebarPlanUsage />
+          <ScopeButton sessionId={activeId} className="brand-button" />
           <FollowupsButton className="brand-button" />
           <WorkflowsButton className="brand-button" />
           <button type="button" className="brand-button brand-search" onClick={onSwitch} title={`Search${searchShortcut ? ` ${searchShortcut}` : ''}`} aria-label="Search">

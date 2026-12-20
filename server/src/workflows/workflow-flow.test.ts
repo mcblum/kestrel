@@ -79,7 +79,7 @@ async function world(stages: number) {
 async function builds(turn: Turn, reports: ToolText[]): Promise<void> {
   writeFileSync(join(turn.options.directory, `form-${turn.n}.ts`), `export const n = ${turn.n};\n`);
   turn.emit({ type: 'tool', id: `edit-${turn.n}`, name: 'Edit', summary: 'Edit form', status: 'finished', paths: [`form-${turn.n}.ts`] });
-  reports.push((await turn.options.tools.stageReport({ outcome: 'done', to: 'tests', summary: `Change ${turn.n} made.`, evidence: [`form-${turn.n}.ts`] })) as ToolText);
+  reports.push((await turn.options.tools.stageReport({ outcome: 'done', to: 'tests', headline: 'Stage reported', summary: `Change ${turn.n} made.`, evidence: [`form-${turn.n}.ts`] })) as ToolText);
   turn.emit({ type: 'message', id: `b${turn.n}`, text: 'Done.', delta: '', done: true });
 }
 
@@ -132,7 +132,7 @@ describe('a workflow run through the runtime', () => {
       },
     });
     w.codex.script = async (turn) => {
-      await turn.options.tools.stageReport({ outcome: 'done', to: 'verify', summary: 'Checked.' });
+      await turn.options.tools.stageReport({ outcome: 'done', to: 'verify', headline: 'Stage reported', summary: 'Checked.' });
     };
     w.opencode.script = tries;
     await w.runtime.workflowRunner.start('Check it', lead.id, 'Check the form.');
@@ -193,7 +193,7 @@ describe('a workflow run through the runtime', () => {
     w.codex.script = async (turn) => {
       rec.handle = null;
       if (state === 'stopped') await w.workspace.setState(lead.id, 'done', 'Stopped', { stopped: true });
-      await turn.options.tools.stageReport({ outcome: 'blocked', summary: 'Missing the approved operation.' });
+      await turn.options.tools.stageReport({ outcome: 'blocked', headline: 'Stage reported', summary: 'Missing the approved operation.' });
     };
     await w.runtime.workflowRunner.start('Fix it', lead.id, 'Check the form.');
     await quiet(async () => (await w.run())?.state === 'stopped', 'the stage reported a blocker');
@@ -346,7 +346,7 @@ describe('a workflow run through the runtime', () => {
     w.codex.script = (turn) => builds(turn, []);
     w.opencode.script = async (turn) => {
       await turn.options.tools.verifyReport({ claims: [{ claim: 'Saving keeps the draft', result: 'could not try', note: 'There is no browser backend.' }] });
-      await turn.options.tools.stageReport({ outcome: 'done', to: 'end', summary: 'It passed.' });
+      await turn.options.tools.stageReport({ outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'It passed.' });
     };
     const session = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Fix the form', permission: 'auto', byUser: true });
     await quiet(() => w.gates(session.id).some((g) => g.state === 'open'), 'the gate');

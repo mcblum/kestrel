@@ -69,3 +69,30 @@ test('the card in the conversation sends decisions per drawing where the comment
   assert.match(wiring, /DESIGN_ANSWER\.sendBack, undefined, undefined, decisionsText\(view, a\.comments\) \?\? a\.note\)/);
   assert.match(floor, /<DesignReview sessionId=\{home\} suggestion=\{card\}/);
 });
+
+// The card that would not take an approval (a pass redrawn dark picture first): its pair is stored light first, so its
+// screen reads as "Light · Failed run" while the drawing is "Dark · Failed run". The card must approve the drawing it
+// has, by its key, or the server refuses it and the card moves between its open screens without recording anything.
+test('a pair stored in the other order is the drawing it is: approved by its key, named as the drawing, commented on by that name', () => {
+  const at = (name: string, caption: string, id: string) => ({ ...shot(name, caption), ref: `/w/${id}`, handed: id });
+  const failed = [at('failed-light.png', 'Light · Failed run', 'm5'), at('failed.png', 'Dark · Failed run', 'm4')];
+  const report = [at('report-light.png', 'Light · Report', 'm7'), at('report.png', 'Dark · Report', 'm6')];
+  const running = at('running.png', 'Dark · Running', 'm3');
+  const drawings = [
+    { key: 'dark · failed run', name: 'Dark · Failed run', state: 'revised', note: 'Spacing.', revisions: 1, versions: [{ pass: 1, shots: [failed[1]] }, { pass: 2, shots: failed }] },
+    { key: 'dark · report', name: 'Dark · Report', state: 'revised', note: 'A sidebar.', revisions: 1, versions: [{ pass: 1, shots: [report[1]] }, { pass: 2, shots: report }] },
+    { key: 'dark · running', name: 'Dark · Running', state: 'approved', approved: 1, versions: [{ pass: 1, shots: [running] }] },
+  ];
+  const view = designCardView(card(result({ shots: [...failed, ...report, running] }), {}, { drawings, pass: 2 }))!;
+  assert.deepEqual(view.drawings.map((d) => [d.key, d.name, d.state]), [
+    ['dark · failed run', 'Dark · Failed run', 'revised'],
+    ['dark · report', 'Dark · Report', 'revised'],
+    ['dark · running', 'Dark · Running', 'approved'],
+  ]);
+  assert.deepEqual(view.screens.map((s) => s.name), ['Dark · Failed run', 'Dark · Report', 'Dark · Running']);
+  assert.equal(view.drawings[0]!.versions.length, 2);
+  // A comment written on that screen goes back as that drawing's note.
+  assert.deepEqual(JSON.parse(decisionsText(view, [{ screen: 'Dark · Failed run', body: 'Tighter.' }, { screen: 'Dark · Report', body: 'Wider.' }])!), {
+    revise: { 'dark · failed run': 'Tighter.', 'dark · report': 'Wider.' }, approve: ['dark · running'],
+  });
+});

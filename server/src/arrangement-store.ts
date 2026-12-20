@@ -26,6 +26,7 @@ import { SCRIPT_TIMEOUT_MS } from './shared/project-scripts.ts';
 import type { ColourSettings } from './shared/colours.ts';
 import { sanitizeSidebar, type SidebarPrefs } from '@kestrel/agent-contract/shared/sidebar';
 import { readArchived, saveArchived } from './workspace-settings.ts';
+import { nameTakenBy } from './project-record.ts';
 
 /** Where the book is kept. */
 export const ARRANGEMENT_KEY = 'arrangement';
@@ -294,10 +295,11 @@ export class ArrangementStore {
 
   /** This computer's arrangement now. */
   async local(): Promise<LocalArrangement> {
-    const [groups, sessions, tags, archived, raw, colours, dismissed] = await Promise.all([this.db.listGroups(), this.db.listSessions(), this.db.listTags(), readArchived(this.db), this.db.getSetting(UI_STATE_KEY), this.colours?.current() ?? null, this.dismissed?.current() ?? null]);
+    const [groups, sessions, tags, archived, raw, colours, dismissed, workstreams, projects] = await Promise.all([this.db.listGroups(), this.db.listSessions(), this.db.listTags(), readArchived(this.db), this.db.getSetting(UI_STATE_KEY), this.colours?.current() ?? null, this.dismissed?.current() ?? null, this.db.listWorkstreams(), this.db.listProjects()]);
     const tagsOf = new Map<string, string[]>();
     for (const { sessionId, tag } of tags) tagsOf.set(sessionId, [...(tagsOf.get(sessionId) ?? []), tag]);
     const archivedGroups = new Set(archived.groups);
+    const archivedProjects = new Set(archived.projects);
     const archivedSessions = new Set(archived.sessions);
     const archivedWith = archivedWithOf(archived.along);
     const state = uiState(raw);
@@ -308,15 +310,17 @@ export class ArrangementStore {
         return { id: s.id, ...(s.markedComplete ? { markedComplete: true } : {}), groupId: s.groupId, tags: tagsOf.get(s.id) ?? [], title: s.title, createdAt: s.createdAt, archived: archivedSessions.has(s.id), ...(top ? { archivedWith: top } : {}) };
       }),
       takesArchives: this.archives !== null,
+      projects: projects.map((p) => ({ id: p.id, name: p.name, archived: archivedProjects.has(p.id) })),
       orders: ordersOf(sanitizeSidebar(state.sidebar)),
       colours,
       dismissed,
+      workstreams: workstreams.map((w) => ({ id: w.id, name: w.name, objective: w.objective, createdAt: w.createdAt, archived: w.archivedAt != null, sessionIds: w.sessionIds })),
     };
   }
 
   /** This computer takes the account's arrangement, as `arrangementPlan` worked it out. */
   async take(plan: ArrangementPlan): Promise<void> {
-    if (plan.groups.put.length + plan.groups.remove.length + plan.sessions.length > 0) await this.takeTables(plan);
+    if (plan.groups.put.length + plan.groups.remove.length + plan.sessions.length + (plan.workstreams?.length ?? 0) + (plan.projects?.length ?? 0) > 0) await this.takeTables(plan);
     if (plan.orders) await this.takeOrders(plan.orders);
     if (plan.colours && this.colours) await this.colours.take(plan.colours);
     if (plan.dismissed && this.dismissed) await this.dismissed.take(plan.dismissed);
@@ -343,6 +347,15 @@ export class ArrangementStore {
         await tx.deleteGroup(id);
         archived = setArchived(archived, 'group', id, false);
       }
+      // A project renamed or archived on another computer of the account. A name another project here has already is
+      // left as it is (two projects of one name would be told apart by nothing); the next rename anywhere is taken.
+      const projects = plan.projects?.length ? await tx.listProjects() : [];
+      for (const change of plan.projects ?? []) {
+        const here = projects.find((p) => p.id === change.id);
+        if (!here) continue;
+        if (change.name && !nameTakenBy(projects, change.name, change.id)) await tx.renameProject(change.id, change.name);
+        if (change.archived !== undefined) archived = setArchived(archived, 'project', change.id, change.archived);
+      }
       if (archived !== before) await saveArchived(tx, archived);
       const sessions = new Set((await tx.listSessions()).map((s) => s.id));
       for (const change of plan.sessions) {
@@ -351,6 +364,15 @@ export class ArrangementStore {
         if (change.tags) await tx.setTags(change.id, change.tags);
         if (change.markedComplete !== undefined) await tx.updateSession(change.id, { markedComplete: change.markedComplete });
         if (change.title) await tx.updateSession(change.id, { title: change.title });
+      }
+      // A workstream's view, as another computer of the account set it (its name, objective, archive). Archiving it there
+      // was checked there against the sessions as drawn (`archiveRefusal`); it archives the grouping only, as here.
+      for (const change of plan.workstreams ?? []) {
+        await tx.updateWorkstream(change.id, {
+          ...(change.name !== undefined ? { name: change.name } : {}),
+          ...(change.objective !== undefined ? { objective: change.objective } : {}),
+          ...(change.archived !== undefined ? { archivedAt: change.archived ? now : null } : {}),
+        });
       }
     });
     this.changed();

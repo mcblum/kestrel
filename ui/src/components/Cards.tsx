@@ -125,7 +125,7 @@ function FileSummary({ file, sessionId, ext }: { file: FileCard; sessionId: stri
       subject={file.name} meta={file.caption}
       action={<>
         <button type="button" className="secondary-button" title={`Open ${file.path} in a tab`} aria-label={`Open ${file.name}`} {...fileOpener(sessionId, file.path)}>Open</button>
-        <button type="button" className="copy-button" aria-label={showInManager()} onClick={() => void actions.reveal(file.path)}>
+        <button type="button" className="copy-button" aria-label={showInManager()} onClick={() => void actions.reveal(file.path, sessionId)}>
           <FolderOpen aria-hidden />
         </button>
         <CopyButton value={file.path} label="path" />
@@ -163,7 +163,7 @@ export const FileCardView = memo(function FileCardView({ file, sessionId }: { fi
         )}
         {note && <span className="file-card-note">{note}</span>}
         <span className="file-card-actions">
-          <button type="button" className="copy-button" aria-label={showInManager()} onClick={() => void actions.reveal(file.path)}>
+          <button type="button" className="copy-button" aria-label={showInManager()} onClick={() => void actions.reveal(file.path, sessionId)}>
             <FolderOpen aria-hidden />
           </button>
           <CopyButton value={file.path} label="path" />

@@ -32,7 +32,17 @@ export interface StepHostDeps {
   remember?(ticket: Ticket): Promise<void>;
   /** The Allows on step cards under way and what they did, shared with the ticket kind (suggestions/ticket-kind.ts). */
   presses?: StepPresses;
+  /**
+   * A run led from another computer (workflows/run-lead.ts): its lead there, null for one led here. Its ticket card is
+   * raised there (`raiseAway`, as `run.lead`) and read from the answer that computer sent back (`awayState`).
+   */
+  leadAway?(run: Run): { session: string; machine: string } | null;
+  raiseAway?(away: { session: string; machine: string }, run: Run, args: Record<string, unknown>): Promise<void>;
+  awayState?(run: string, attempt: string): Promise<TicketCardState>;
 }
+
+/** A ticket card on the lead's computer, as a step keeps it (`StepRecord.card`): the try it was raised for. */
+const AWAY = 'lead:';
 
 const noRequest = (name: string): string => `No pull request is open for this run's branch, so "${name}" has nothing to act on. Put an "open-draft" or "open-request" stage before it.`;
 
@@ -64,6 +74,12 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     },
     tickets: {
       async propose(run, stage, attempt, proposal) {
+        const away = deps.leadAway?.(run);
+        if (away && deps.raiseAway) {
+          // Shown in the lead's conversation there, which takes what an earlier try changed and any standing answer.
+          await deps.raiseAway(away, run, { ...proposal, ...(proposal.change === 'create' ? {} : { key: proposal.ticket }), run: run.id, stage, attempt });
+          return { card: `${AWAY}${attempt}` };
+        }
         const home = await homeOf(run);
         // An Allow on an earlier try's card of this visit may still be changing the tracker (Try again was pressed
         // meanwhile): this run steps aside, never holding up the other runs' steps, and the Allow's end wakes it
@@ -88,7 +104,8 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
       },
       ...(deps.held ? { held: deps.held } : {}),
       ...(deps.remember ? { remember: deps.remember } : {}),
-      async card(_run, ref): Promise<TicketCardState> {
+      async card(run, ref): Promise<TicketCardState> {
+        if (ref.startsWith(AWAY)) return deps.awayState ? deps.awayState(run.id, ref.slice(AWAY.length)) : { state: 'open' };
         const cut = ref.indexOf('|');
         const card = (await deps.cardsIn(ref.slice(0, cut))).find((c) => c.id === ref.slice(cut + 1));
         if (!card) return { state: 'denied', line: 'The ticket card is gone, so nothing was changed.' };

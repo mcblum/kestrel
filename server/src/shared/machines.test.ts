@@ -1,7 +1,7 @@
 // What another machine sends is read through these parsers only (machines.ts), and the line a remote
 // conversation shows when its copy is behind and its machine did not answer.
 import { describe, expect, it } from 'vitest';
-import { asOpenCards, asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneThere } from '@kestrel/agent-contract/shared/machines';
+import { asOpenCards, asHeadRecord, chunksToRead, conversationStamp, asRemotePage, asRemotePatch, notAnsweredText, notReachedSettings, paneOnItsOwnScreen } from '@kestrel/agent-contract/shared/machines';
 
 describe('notAnsweredText', () => {
   const at = new Date(2026, 10, 25, 14, 2).getTime();
@@ -123,8 +123,7 @@ describe('a head’s chunk marks (a message changed in place)', () => {
 
 describe('what stays on the computer a session runs on', () => {
   it('names the pane and the computer', () => {
-    expect(paneThere('terminal', 'Mac mini')).toBe('The terminal is on Mac mini.');
-    expect(paneThere('browser', 'Mac mini')).toBe('The browser pane is on Mac mini.');
-    expect(paneThere('simulator', 'Mac mini')).toBe('The simulator is on Mac mini.');
+    expect(paneOnItsOwnScreen('browser', 'Mac mini')).toBe('The browser pane is Mac mini’s own screen, which its agent drives, so it is not drawn on this one.');
+    expect(paneOnItsOwnScreen('simulator', 'Mac mini')).toBe('The simulator is Mac mini’s own screen, which its agent drives, so it is not drawn on this one.');
   });
 });

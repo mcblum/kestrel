@@ -268,7 +268,7 @@ describe.each([
     const of = { sessionId: 'main', at: 'card', key: 'finding:card:f1', name: 'Finding #1', summary: 'It drops the draft.' };
     const detail = { messages: [], files: [], agentOutput: '', kestrelTools: 'unknown' as const };
     const aside = await ws.addAside('main', { title: 'Sidebar: Finding #1', agent: 'claude', startedIn: 'bellbird', aside: of }, detail);
-    expect((await db.getSession(aside.id))!.aside).toEqual(of);
+    expect((await db.getSession(aside.id))!.aside).toEqual({ ...of, order: 1 });
     expect((await db.getSession('main'))!.aside).toBeUndefined();
     const state = await ws.state();
     expect(state.sessions.find((s) => s.id === aside.id)!.filing.status).toBe('hidden');
@@ -1865,6 +1865,14 @@ describe.each([
     expect(await db.deleteProjectFile('bellbird', 'f2')).toBe(true);
     expect(await db.deleteProjectFile('bellbird', 'f2')).toBe(false);
     expect((await db.listProjectFiles('platform')).map((f) => f.id)).toEqual(['f3']);
+  });
+
+  test('keeps the add a file row was made by, and never shows it', async () => {
+    await db.putProjectFile('bellbird', { ...row('f1', 'a.md', 10), addKey: 'laptop-1|add-1' });
+    expect((await db.listProjectFiles('bellbird'))[0]!.addKey).toBe('laptop-1|add-1');
+    expect(await ws.projectMaterial.files('bellbird')).toEqual([row('f1', 'a.md', 10)]);
+    await db.putProjectFile('bellbird', { ...row('f1', 'a.md', 10), addKey: 'laptop-1|add-1', removedAt: 20 });
+    expect((await db.listProjectFiles('bellbird'))[0]).toMatchObject({ addKey: 'laptop-1|add-1', removedAt: 20 });
   });
 
   test('a write in a transaction that fails is not kept', async () => {

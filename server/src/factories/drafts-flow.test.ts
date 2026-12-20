@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { DRAFT_EXAMPLE_WORKFLOW, DRAFTING_PURPOSE, NO_DRAFT_NOTE, type DraftRecord } from '@kestrel/agent-contract/shared/factory-draft';
+import { DRAFT_EXAMPLE_WORKFLOW, DRAFTING_PURPOSE, draftKey, NO_DRAFT_NOTE, type DraftRecord } from '@kestrel/agent-contract/shared/factory-draft';
+import { stampSet, type FieldValue } from '@kestrel/agent-contract/shared/arrangement';
 import type { Agent } from '@kestrel/agent-contract/model';
 import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { FakeAgents, type Quiescent, type Turn, whenQuiet } from '../test-agent.ts';
@@ -21,6 +22,7 @@ import { Workspace } from '../workspace.ts';
 import { FactoryHooks } from '../workflows/inputs/hooks-service.ts';
 import { memoryHookSecrets } from '../workflows/inputs/hook-secrets.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
+import { linkComputers } from './test-link.ts';
 
 /** A key-shaped value, put together so no key shape sits in the source (the public tree's check). */
 const KEY = ['sk-ant-api03', 'abcdefghijklmnopqrstuvwxyz0123456789abcdefghijkl'].join('-');
@@ -257,6 +259,54 @@ describe('a factory drafted by an agent', () => {
     expect((await w.record(session)).state).toBe('discarded');
     await quiet(async () => (await w.workspace.state()).archived.sessions.some((s) => s.id === session), 'archived');
     await expect(w.runtime.factoryDrafts.revise(session, 'More')).rejects.toThrow('This draft was discarded.');
+  });
+
+  // Matt, 2026-12-20: no operation is only for the computer that holds the item. Another computer of the account shows
+  // the draft (its record travels) and approves, revises, asks again and discards it as here, through the funnel
+  // (`factory.draft`) to the computer the draft's session runs on, which refuses a draft that is not its own.
+  describe('from another computer of the account', () => {
+    async function pair() {
+      const desk = await world();
+      const other = await world();
+      const link = linkComputers({ runtime: desk.runtime, id: 'desk-a', name: 'Desk A' }, { runtime: other.runtime, id: 'desk-b', name: 'Desk B' });
+      /** The record as it reaches the other computer: the same fields, kept in its own book. */
+      const travel = async (session: string) => {
+        const r = await desk.record(session);
+        await other.workspace.factoryDrafts.change((book, now) => ({ book: stampSet(book, { [draftKey(session)]: JSON.stringify(r) as FieldValue }, now), answer: undefined }));
+      };
+      desk.drafter((turn) => handOver(turn, shopDraft()));
+      const { session } = await desk.runtime.factoryDrafts.start('A shop factory.', null);
+      await desk.settled(session);
+      await travel(session);
+      return { desk, other, link, session };
+    }
+
+    it('revises and approves a draft whose session runs there, done there', async () => {
+      const { desk, other, link, session } = await pair();
+      await other.runtime.held.perform('factory.draft', { session, action: 'revise', note: 'Call it Store.' });
+      expect(link.asked).toEqual([{ from: 'desk-b', to: 'desk-a', op: 'factory.draft', args: { session, action: 'revise', note: 'Call it Store.' } }]);
+      expect(desk.fakes.claude.turns.at(-1)?.text).toContain('Call it Store.');
+      await desk.settled(session);
+      const applied = await other.runtime.held.perform('factory.draft', { session, action: 'approve' }) as { factory: string };
+      expect((await desk.runtime.factories.factory(applied.factory)).name).toBe('Shop');
+      expect((await desk.record(session)).state).toBe('applied');
+    });
+
+    it('discards it there, and the computer asked refuses a draft that is not its own', async () => {
+      const { desk, other, session } = await pair();
+      await other.runtime.held.perform('factory.draft', { session, action: 'discard' });
+      expect((await desk.record(session)).state).toBe('discarded');
+      await expect(other.runtime.held.receive('factory.draft', { session, action: 'discard' }, 'desk-a')).rejects.toThrow('not on this computer');
+    });
+
+    it('says so when the computer that holds it cannot be reached, and nothing changes', async () => {
+      const { desk, other, link, session } = await pair();
+      link.offline.add('desk-a');
+      await expect(other.runtime.held.perform('factory.draft', { session, action: 'discard' })).rejects.toThrow('Desk A is offline.');
+      other.runtime.elsewhere = null;
+      await expect(other.runtime.held.perform('factory.draft', { session, action: 'discard' })).rejects.toThrow(/not connected to the account/);
+      expect((await desk.record(session)).state).toBe('ready');
+    });
   });
 
   it('refuses The Nest, an empty request and one with a secret, and says why no agent can draft', async () => {

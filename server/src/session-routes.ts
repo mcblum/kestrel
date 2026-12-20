@@ -37,6 +37,11 @@ export const RAW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export type Body = Record<string, unknown>;
 export type RouteAnswer = { status: number; body?: unknown } | { status: 200; type: string; bytes: Buffer };
+/** How long one model is given to write a followup checklist from a reply. */
+export const FOLLOWUP_ASK_MS = 30_000;
+/** How long making a followup may take, every model tried in turn: what a remote request for one waits (remote-actions.ts). */
+export const FOLLOWUP_TIMEOUT_MS = SIDE_ASK_AGENTS.length * FOLLOWUP_ASK_MS + 15_000;
+
 export type SessionRoute = (parts: readonly string[], method: string, url: URL, read: () => Promise<Body>) => Promise<RouteAnswer | null>;
 
 export interface SessionRouteDeps {
@@ -244,7 +249,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
           let followup: Followup | null;
           try {
             const { text } = await ask.ask({
-              instruction: FOLLOWUP_INSTRUCTION, input: reply, model: ask.agent === 'claude' ? TITLE_MODEL : '', timeoutMs: 30_000,
+              instruction: FOLLOWUP_INSTRUCTION, input: reply, model: ask.agent === 'claude' ? TITLE_MODEL : '', timeoutMs: FOLLOWUP_ASK_MS,
             });
             followup = readFollowup(text, reply);
           } catch {

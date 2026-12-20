@@ -83,19 +83,19 @@ function stages(w: W, verifyPlan: () => string) {
     ran.push(stage);
     openings[stage] = turn.text;
     const say = () => turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Reported.', delta: '', done: true });
-    if (stage === 'assess') await tools.stageReport({ outcome: 'done', to: 'inspect', summary: 'Two targets.' });
+    if (stage === 'assess') await tools.stageReport({ outcome: 'done', to: 'inspect', headline: 'Stage reported', summary: 'Two targets.' });
     if (stage === 'inspect') {
       const plan = ran.filter((s) => s === 'inspect').length === 1 ? PLAN_A : PLAN_B;
       // First a card that does not check: refused with the place, and the stage reports again.
-      const bad = await tools.stageReport({ outcome: 'done', to: 'authorize', summary: 'Plan.', card: { ...planCard(plan), risk: { level: 'severe', text: 'x' } } });
+      const bad = await tools.stageReport({ outcome: 'done', to: 'authorize', headline: 'Stage reported', summary: 'Plan.', card: { ...planCard(plan), risk: { level: 'severe', text: 'x' } } });
       if (bad.isError) refusals.push(bad.text);
-      await tools.stageReport({ outcome: 'done', to: 'authorize', summary: 'Plan ready.', card: planCard(plan) });
+      await tools.stageReport({ outcome: 'done', to: 'authorize', headline: 'Stage reported', summary: 'Plan ready.', card: planCard(plan) });
     }
     if (stage === 'verify') {
-      const first = await tools.stageReport({ outcome: 'done', to: 'end', summary: 'Verified.', card: verifyCard(verifyPlan()) });
+      const first = await tools.stageReport({ outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'Verified.', card: verifyCard(verifyPlan()) });
       if (first.isError) {
         refusals.push(first.text);
-        await tools.stageReport({ outcome: 'failed', summary: 'The plan differs from the approved one.' });
+        await tools.stageReport({ outcome: 'failed', headline: 'Stage reported', summary: 'The plan differs from the approved one.' });
       }
     }
     say();
@@ -172,7 +172,7 @@ describe('Factory Cards through the runtime', () => {
     const original = w.codex.script!;
     w.codex.script = async (turn: Turn) => {
       if (/\(inspect\) of the workflow/.test(turn.text)) {
-        await turn.options.tools.stageReport({ outcome: 'done', to: 'authorize', summary: 'Plan.', card: { ...planCard(PLAN_A), changes: { files: [{ path: 'etc/logrotate.conf', patch: '@@ -1,1 +1,1 @@\n-rotate 4\n+rotate 7' }] } } });
+        await turn.options.tools.stageReport({ outcome: 'done', to: 'authorize', headline: 'Stage reported', summary: 'Plan.', card: { ...planCard(PLAN_A), changes: { files: [{ path: 'etc/logrotate.conf', patch: '@@ -1,1 +1,1 @@\n-rotate 4\n+rotate 7' }] } } });
         turn.emit({ type: 'message', id: `t${turn.n}`, text: 'Reported.', delta: '', done: true });
         return;
       }

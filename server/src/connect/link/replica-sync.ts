@@ -33,6 +33,14 @@ export const WHOLE_AFTER_MS = 25 * 24 * 60 * 60 * 1000;
  */
 export const PREFETCH_AT_ONCE = 2;
 
+/**
+ * How long a session's head must go without changing before its chunks are read in the background (2026-12-20, Matt's
+ * decision 3 of the sealed fan-out design): while another computer streams it, its head changes every few seconds and
+ * reading the last chunk each time cost every desktop a read per pass. The head itself (and so the list) is current at
+ * once; the conversation is read when it is opened here, or once it has settled.
+ */
+export const SETTLED_MS = 30_000;
+
 /** How long opening a conversation waits for the service when the kept copy is behind: then what is kept is shown, and the read carries on. */
 export const OPEN_WAIT_MS = 1_500;
 
@@ -47,6 +55,8 @@ export interface ReplicaSyncDeps {
   /** The account's other computers that are in the keyring this computer accepted. */
   machines(): Machine[];
   now?(): number;
+  /** How long a head must be still before its conversation is read unasked: `SETTLED_MS` in the app; left out, at once. */
+  settledMs?: number;
   /** Run before each read of the heads: what was seen is read first, so a session arrives already seen (seen-sync.ts). */
   before?(): Promise<void>;
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -73,6 +83,10 @@ export class ReplicaSync {
   private readonly fetching = new Map<string, Promise<boolean>>();
   /** A pass has read the heads since this computer started or signed in: the replica says which sessions exist. */
   private current = false;
+  /** When each session's head last changed, as read from the feed in this run (a whole read notes nothing). */
+  private readonly changedAt = new Map<string, number>();
+  /** The sessions a window here has open: read as soon as they are behind, settled or not. */
+  private readonly open = new Set<string>();
 
   constructor(private readonly deps: ReplicaSyncDeps) {
     const shared = { registry: deps.registry ?? null, ...(deps.timers ? { timers: deps.timers } : {}) };
@@ -117,6 +131,20 @@ export class ReplicaSync {
     void this.prefetcher.run();
   }
 
+  /** A window here opened a session (or closed its last view of it): an open one is read whenever it is behind. */
+  watched(sessionId: string, open: boolean): void {
+    if (!open) {
+      this.open.delete(sessionId);
+      return;
+    }
+    this.open.add(sessionId);
+    this.prefetch();
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
   /** Resolves when the background reading under way (and any asked for meanwhile) is done. For tests and the dev seed. */
   async settled(): Promise<void> {
     while (this.reader.busy() || this.prefetcher.busy()) await Promise.all([this.reader.settled(), this.prefetcher.settled()]);
@@ -126,7 +154,15 @@ export class ReplicaSync {
     if (!this.deps.api() || !this.deps.key()) return;
     const [heads, marks] = await Promise.all([this.deps.replica.heads(), this.deps.replica.detailMarks()]);
     // An archived session's conversation is no longer held: the copy kept here stays as it is.
-    const behind = heads.filter((h) => !h.archived && marks.get(h.id)?.stamp !== conversationStamp(h)).sort((a, b) => newestFirst(keyOf(a.id, () => a), keyOf(b.id, () => b)));
+    const stale = heads.filter((h) => !h.archived && marks.get(h.id)?.stamp !== conversationStamp(h));
+    // A head that changed within the settle time is left until it settles, unless the session is open here.
+    const settle = this.deps.settledMs ?? 0;
+    const now = this.now();
+    const waitFor = (h: AccountHead) => (this.open.has(h.id) ? 0 : Math.max(0, (this.changedAt.get(h.id) ?? -Infinity) + settle - now));
+    const behind = stale.filter((h) => waitFor(h) === 0).sort((a, b) => newestFirst(keyOf(a.id, () => a), keyOf(b.id, () => b)));
+    const waiting = stale.map(waitFor).filter((ms) => ms > 0);
+    // Come back when the first settles: a retry's timer, so nothing waits on it as owed work.
+    if (waiting.length > 0) this.prefetcher.later(Math.min(...waiting), undefined, { retry: true });
     const worker = async () => {
       for (let head = behind.shift(); head; head = behind.shift()) {
         // The link went down or the person signed out: the next pass starts again where the copies stand.
@@ -175,6 +211,11 @@ export class ReplicaSync {
       } catch {
         // Not something this account's key opens: left out.
       }
+    }
+    // A head that changed since the last reading (not on a whole read, which says nothing of when) starts its settle time.
+    if (since > 0 && heads.length > 0) {
+      const before = new Map((await this.deps.replica.heads()).map((h) => [h.id, conversationStamp(h)]));
+      for (const { head } of heads) if (before.get(head.id) !== conversationStamp(head)) this.changedAt.set(head.id, now);
     }
     const deleted = new Set([...last.values()].filter((c) => c.deleted).map((c) => c.id));
     const gone = deleted.size > 0 ? (await this.deps.replica.heads()).filter((h) => deleted.has(tag(headLabel(h.id)))).map((h) => h.id) : [];
@@ -241,6 +282,7 @@ export class ReplicaSync {
     await this.reader.passEnded();
     await this.prefetcher.passEnded();
     this.current = false;
+    this.changedAt.clear();
     await this.deps.replica.clear();
   }
 

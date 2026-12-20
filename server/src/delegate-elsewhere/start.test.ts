@@ -8,6 +8,7 @@ import { unknownNestedField, type ConnectOp } from '@kestrel/agent-contract/shar
 import { userSaidOf } from '@kestrel/agent-contract/shared/user-said';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { NO_USER_SAID, startThere, type StartThere } from './start.ts';
+import { fakeFunnel } from '../held/test-funnel.ts';
 
 const mini = { id: 'mini', name: 'Mac mini' };
 const image: Attachment = { id: 'img-1', name: 'sketch.png', mediaType: 'image/png', size: 3, kind: 'image' };
@@ -18,7 +19,7 @@ function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => Remot
   const asked: { op: ConnectOp; args: Record<string, unknown> }[] = [];
   const s: StartThere = { timeoutMinutes: 72, machine: mini, project: { id: 'p', name: 'Shop' } as Project, projectThere: 'p-there', repos: [], startId, title: 'Look', text: 'Draw it.', agent: 'codex', role: 'design', mode: 'auto', from: null, said: { said, here: 'MacBook Pro', bytes: () => bytes } };
   const deps = {
-    port: { here: () => null, computers: () => [mini], keptOff: () => [], ask: async (_m: string, op: ConnectOp, args: Record<string, unknown>) => (asked.push({ op, args }), answer(op, args)) },
+    held: fakeFunnel(async (_m: string, op: ConnectOp, args: Record<string, unknown>) => (asked.push({ op, args }), answer(op, args))),
     started: async () => {},
     withdraw: async () => {},
     answered: () => {},

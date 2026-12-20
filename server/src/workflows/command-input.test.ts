@@ -21,7 +21,7 @@ const print = windows
   ? `echo %${env.json}% & type "%${env.json}%" & type "%${env.text}%"`
   : `printf '%s\\n' "$${env.json}"; cat "$${env.json}" "$${env.text}"`;
 
-async function setup(command: string, runCommand: WorkflowHost['runCommand'], gate = false, mode?: 'notes' | 'quiet') {
+async function setup(command: string, runCommand: WorkflowHost['runCommand'], gate = false, mode?: 'notes' | 'quiet', endSuccessfullyOn?: number[]) {
   const dir = testTempDir('workflow-command');
   const fake = new FakeHost();
   const delivered: { session: string; text: string }[] = [];
@@ -44,7 +44,7 @@ async function setup(command: string, runCommand: WorkflowHost['runCommand'], ga
     start: gate ? 'prepare' : 'command',
     stages: {
       ...(gate ? { prepare: { does: { role: 'build' }, prompt: 'Prepare.', to: [{ stage: 'check' }] }, check: { does: { gate: true }, prompt: 'Continue?', form: [{ id: 'okay', label: 'Okay', kind: 'toggle' }], to: [{ stage: 'command', when: 'Continue' }] } } : {}),
-      command: { does: { command }, to: [{ stage: mode === 'notes' ? 'next' : 'end' }] },
+      command: { does: { command }, endSuccessfullyOn, to: [{ stage: mode === 'notes' ? 'next' : 'end' }] },
       ...(mode === 'notes' ? { next: { does: { role: 'build' }, prompt: 'Continue.', to: [{ stage: 'end' }] } } : {}),
     },
   });
@@ -59,7 +59,7 @@ describe('command stage input files', () => {
     await service.save(saved.id, { ...workflow.def, on: ['Worker'] });
     const start = () => runner.startArrival({ factory: workflow.factory, kind: 'you', text, key: 'request', data: {}, from: 'factory', id: 'request' },
       { workflow: saved.id, project: 'example.com/app' }, null);
-    await expect(start()).rejects.toThrow(/runs on Worker.*Choose a workflow that runs here/);
+    await expect(start()).rejects.toThrow(/runs on Worker.*Choose a workflow that runs on this computer for it/);
     expect(await service.runs.list()).toEqual([]);
     expect(fake.leads).toHaveLength(0);
     runner.computerNames = () => ['Worker'];
@@ -112,7 +112,7 @@ describe('command stage input files', () => {
         { workflow: saved.id, project: 'example.com/app', options }, 'watermark', source);
     }
     const session = kind === 'typed' ? 's1' : 'lead1';
-    await runner.report(session, { outcome: 'done', to: 'check', summary: 'Prepared.' });
+    await runner.report(session, { outcome: 'done', to: 'check', headline: 'Stage reported', summary: 'Prepared.' });
     runner.turnEnded(session, null);
     await background.quiesce();
     await runner.control('run-1', { type: 'answer', stage: 'check', to: 'command', answers: { okay: true } });
@@ -171,6 +171,16 @@ describe('command stage input files', () => {
     expect(delivered).toEqual([{ session: 's1', text: 'Include this ticket.' }, { session: 's1', text: 'Another ticket.' }]);
     expect((await service.runs.get('run-1'))?.notes).toMatchObject([{ id: 'note-1', session: 's1' }, { id: 'note-2', session: 's1' }]);
     expect(fake.turns).toEqual([]);
+  });
+
+  it.each([false, true])('only accepts a matching exit from the command itself (synthetic %s)', async (synthetic) => {
+    const { runner, background, service, fake } = await setup('probe', async () => ({ code: 124, synthetic, output: '' }), false, 'notes', [124]);
+    await runner.start('Process input', 'lead', 'Start');
+    await background.quiesce();
+    const run = (await service.runs.get('run-1'))!;
+    expect(run.state).toBe(synthetic ? 'stopped' : 'ended');
+    expect(run.history.at(-1)?.outcome).toBe(synthetic ? 'exited' : 'passed');
+    expect(fake.started).toEqual([]);
   });
 
   it.each([0, 7])('a quiet workflow exit %s still reports to its calling session', async (code) => {

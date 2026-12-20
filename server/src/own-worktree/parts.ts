@@ -7,9 +7,9 @@ import { headCommit, oneAtATime } from '../git.ts';
 import { Refused } from '@kestrel/agent-contract/refused';
 import { archiveScope } from '@kestrel/agent-host/shared/session-archive';
 import { branchFrom, ownPlan, worktreeFacts } from '../delegate-elsewhere/carry.ts';
-import type { ChildElsewhere, ElsewhereFrom, ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { unknownSession, type ChildElsewhere, type ElsewhereFrom, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import {
-  conflictTold, intoDirtyOverlap, intoGuestWriting, intoNoBranch, intoNoWorktree, intoUnderWay, mergedTold, notAPart, notYourPart,
+  conflictTold, partOfAnother, intoDirtyOverlap, intoGuestWriting, intoNoBranch, intoNoWorktree, intoUnderWay, mergedTold, notAPart, notYourPart,
   notYourWorktree, ownCommitMessage, ownReportLine, partDirty, partNoBranch, partNotReported, partWorking, unchangedSinceConflict, writerBusy,
   type OwnWorktree, type PartElsewhere, type PartMerge,
 } from '@kestrel/agent-contract/shared/own-worktree';
@@ -34,6 +34,11 @@ export interface PartsDeps {
   elsewhere(): Promise<ElsewhereRecord>;
   /** A part on another computer's record changed (how a merge went). */
   setPartElsewhere(childId: string, part: PartElsewhere): Promise<void>;
+  /**
+   * A session the account's view knows that is neither this computer's nor a child this computer started elsewhere: its
+   * title, the computer it runs on and the session that started it (by the account's links). Null when none knows it.
+   */
+  accountSession(id: string): Promise<{ title: string; machine: string; starter: { id: string; title: string } | null } | null>;
   /** A session on another computer's state as its head here says it; null when no head was read. */
   headState(id: string): Promise<SessionState | null>;
   /** Kestrel's scratch folder: where an older git tries a merge in a throwaway worktree. */
@@ -99,7 +104,7 @@ export class OwnWorktreeParts {
     if (!part) {
       const away = (await this.deps.elsewhere()).children.find((c) => c.childId === partId);
       if (away) return this.mergeElsewhere(callerId, away, sessions);
-      throw new Refused(`No such session: ${partId}. session_status lists the sessions you started.`);
+      throw new Refused(await this.unknownPart(callerId, partId));
     }
     const own = part.ownWorktree;
     if (!own) throw new Refused(notAPart(part.title, part.id));
@@ -118,6 +123,20 @@ export class OwnWorktreeParts {
     const worktree = part.worktreePath;
     const branch = part.branch;
     return oneAtATime(into.worktreePath, async () => this.mergeNow({ title: part.title, branch, head: await headCommit(worktree), own, save: (next) => this.deps.setOwnWorktree(part.id, next) }, into));
+  }
+
+  /**
+   * Why a part neither this computer runs nor started elsewhere cannot be merged by the caller. A part's record is kept
+   * by the computer of the session that started it, and its branch merges into that session's worktree there, by that
+   * session (one writer per worktree), wherever the part ran: a part of the caller's workstream started by another
+   * session is merged by that session, asked with ask_session. Only a session no computer of the account has published
+   * is said to be unknown.
+   */
+  private async unknownPart(callerId: string, partId: string): Promise<string> {
+    const known = await this.deps.accountSession(partId);
+    if (!known) return unknownSession(partId);
+    if (!known.starter || known.starter.id === callerId) return notAPart(known.title, partId);
+    return partOfAnother(known.title, known.machine, known.starter.title, known.starter.id);
   }
 
   /**

@@ -5,7 +5,7 @@
 // cleared only when the card that owns it is answered, read from the card itself as every window and phone sees it,
 // never from whichever request happened to come back: an answer given on a phone clears it, and an answer that comes
 // back late never clears what was written on the card after it. Pure, so the rule is tested apart from the card.
-import { draftGoesOn, RENEWED_LINE } from '@kestrel/agent-contract/shared/design-review';
+import { designDraftId, draftGoesOn, RENEWED_LINE } from '@kestrel/agent-contract/shared/design-review';
 
 /** What the rule reads of a design card. */
 export interface DraftCard {
@@ -18,7 +18,8 @@ export interface DraftCard {
 }
 
 /** The parts of a draft, and what each is when there is none. */
-export const DRAFT_PARTS = { comments: '[]', commentEditor: '', commentsOpen: '', large: '', screen: '', appearance: '', zoom: '', version: '', approvedOpen: '' } as const;
+// `typed`: what is in each screen's comment box, not posted yet; `revise`: the screens asked to be revised (designComments.ts).
+export const DRAFT_PARTS = { comments: '[]', commentEditor: '', commentsOpen: '', large: '', screen: '', appearance: '', zoom: '', version: '', approvedOpen: '', typed: '', revise: '' } as const;
 export type DraftPart = keyof typeof DRAFT_PARTS;
 
 /**
@@ -26,6 +27,13 @@ export type DraftPart = keyof typeof DRAFT_PARTS;
  * is in: by its draft id (server `designDraftId`; for a card from before, its conversation and designer, as it was kept).
  */
 export const openDesignKey = (draftId: string): string => `design-review.open.${draftId}`;
+/**
+ * The review a card's screen and version on show are kept for (designRounds.ts `stampKept`): an open card's draft id, which
+ * a renewal keeps and an answer ends, so the person keeps their place across renewals (Matt, 2026-12-20) and the pass after
+ * an answer opens on what changed; an answered card is the record of its own pass.
+ */
+export const reviewIdOf = (card: { id: string; sessionId: string; state: string; payload: Record<string, unknown> }): string => (card.state === 'open' ? designDraftId(card) : card.id);
+
 /** Where a card kept its own draft before drafts were the design's (and where an answered card keeps its choices). */
 export const cardKey = (cardId: string): string => `design-review.${cardId}`;
 

@@ -5,7 +5,7 @@ import { account, closeDesks } from './two-desks.ts';
 afterEach(closeDesks);
 
 it('syncs a job’s repository key, merges edits, and propagates deletion', async () => {
-  const { laptop, mini } = await account({}, { jobs: true });
+  const { laptop, mini, quiesce } = await account({}, { jobs: true });
   const here = new JobsService(laptop.workspace.jobs, laptop.id);
   const there = new JobsService(mini.workspace.jobs, mini.id);
   const project = 'example.org/team/project';
@@ -16,18 +16,23 @@ it('syncs a job’s repository key, merges edits, and propagates deletion', asyn
   });
   const job = made[0]!;
   await laptop.desk.jobs!.run();
+  // The other desk reads the write when its notice arrives (a reader already up to date answers from the notices).
+  await quiesce();
   await mini.desk.jobs!.run();
   expect(await there.view()).toMatchObject([{ id: job.id, def: { project } }]);
 
   await Promise.all([here.pause(job.id), there.edit(job.id, { on: [mini.id()] })]);
   await laptop.desk.jobs!.run();
+  await quiesce();
   await mini.desk.jobs!.run();
+  await quiesce();
   await laptop.desk.jobs!.run();
   expect(await here.view()).toMatchObject([{ paused: true, on: [mini.id()] }]);
   expect(await there.view()).toMatchObject([{ paused: true, on: [mini.id()] }]);
 
   await there.delete(job.id);
   await mini.desk.jobs!.run();
+  await quiesce();
   await laptop.desk.jobs!.run();
   expect(await here.view()).toEqual([]);
 });

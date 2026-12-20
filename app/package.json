@@ -1,7 +1,7 @@
 {
   "name": "@kestrel/app",
   "private": true,
-  "version": "0.4.4",
+  "version": "0.4.5",
   "type": "module",
   "main": "main.mjs",
   "scripts": {
@@ -17,5 +17,10 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11"
+  },
+  "nx": {
+    "tags": [
+      "type:app"
+    ]
   }
 }

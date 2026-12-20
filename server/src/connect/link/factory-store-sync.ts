@@ -19,6 +19,11 @@ const RETRY_MS = 30_000;
 const epochSuffix = (epoch?: number) => epoch === undefined ? '' : `|epoch:${epoch}`;
 const listOf = (key: ReadyKey, factory: string, epoch?: number) => tagOf(key.idKey, `factory-store|${factory}${epochSuffix(epoch)}`);
 const withdrawalOf = (key: ReadyKey, factory: string) => tagOf(key.idKey, `factory-store-withdrawal|${factory}`);
+/**
+ * The list every factory's withdrawal marker is written in, so a change to one reaches the other computers in the
+ * `changed` notice (and wakes this reader) instead of each computer reading every marker on a timer.
+ */
+const withdrawalsListOf = (key: ReadyKey) => tagOf(key.idKey, 'factory-store-withdrawals');
 const idOf = (key: ReadyKey, item: StoreAddress, epoch?: number) => tagOf(key.idKey, `factory-store|${item.factory}|${item.collection}|${item.id}${epochSuffix(epoch)}`);
 
 type Sharing = { at: number; withdrawn: boolean; owner?: string };
@@ -44,16 +49,33 @@ export class FactoryStoreSync {
   private readonly withdrawals = new Map<string, number>();
   private readonly held = new Map<string, string>();
   private readonly positions = new Map<string, StoreAddress>();
-
+  /**
+   * The withdrawal markers as last read, by factory, while `markersList` is the list they are followed in: read each
+   * directly once per connection (`relinked`), then again only when the markers' list or the factory's own list says
+   * one may have changed. A computer from before the list writes its marker outside it, which the list shows as the
+   * record leaving it (read again), or, for a marker never listed, is seen on the next connection or factory change.
+   */
+  private markers = new Map<string, SharingMarker | null>();
+  private markersList: string | null = null;
+  private markersSeq = 0;
+  /** A record was refused since the passes last ran out of work, and stays owed: tried again after `RETRY_MS`. */
+  private refusedOwed = false;
   constructor(private readonly deps: FactoryStoreSyncDeps) {
     this.runner = new Runner({
       registry: deps.registry, name: 'factory-store-sync', failure: 'could not sync the factory store',
       pass: async () => {
         try {
+          // Nothing left to do: the next pass comes from a write here, a notice naming a followed list, or a new
+          // connection, never a timer. Only a marker that could not be held is tried again later.
+          // A refusal holds across the passes that continue a batch (`positions`) and is answered once they end.
           if (await this.pass()) this.kick();
-          else this.runner.later(RETRY_MS, undefined, { retry: true });
+          else {
+            if (this.held.size > 0 || this.refusedOwed) this.runner.later(RETRY_MS, undefined, { retry: true });
+            this.refusedOwed = false;
+          }
         } catch (error) {
           this.runner.later(RETRY_MS, undefined, { retry: true });
+          this.refusedOwed = false;
           throw error;
         }
       },
@@ -70,6 +92,32 @@ export class FactoryStoreSync {
     this.runner.later(DEBOUNCE_MS, undefined);
   }
 
+  /** A new connection to the service: every withdrawal marker is read again on the next pass. */
+  relinked(): void {
+    this.markersList = null;
+    this.kick();
+  }
+
+  /**
+   * The factory's withdrawal marker as last known, brought up to date from the markers' list: on the first pass of a
+   * connection (or under a new key) every factory's marker is read; after that only those the list says changed.
+   */
+  private async knownWithdrawal(api: HeldApi, key: ReadyKey, factory: string, factories: ReadonlySet<string>): Promise<SharingMarker | null> {
+    const list = withdrawalsListOf(key);
+    if (this.markersList !== list) {
+      const { next } = await api.changes(list, 0);
+      this.markers = new Map();
+      for (const f of factories) this.markers.set(f, await this.withdrawal(api, key, f));
+      this.markersList = list;
+      this.markersSeq = next;
+    } else {
+      const { changes, next } = await api.changes(list, this.markersSeq);
+      const changed = new Set(changes.map((c) => c.id));
+      for (const f of factories) if (changed.has(withdrawalOf(key, f)) || !this.markers.has(f)) this.markers.set(f, await this.withdrawal(api, key, f));
+      this.markersSeq = next;
+    }
+    return this.markers.get(factory) ?? null;
+  }
   close(): Promise<void> {
     this.unsubscribe();
     return this.runner.close();
@@ -99,7 +147,9 @@ export class FactoryStoreSync {
   private async publishSharing(api: HeldApi, key: ReadyKey, factory: string, decision: Sharing & { epoch?: number }, version: number | null): Promise<void> {
     const id = withdrawalOf(key, factory);
     const body = sealRecord(key.adk, 'record', id, key.generation, decision);
-    await api.putRecord(id, { generation: key.generation, session: null, project: null, ifVersion: version, body });
+    // Forgotten first: whatever the answer, the next pass reads it again.
+    this.markers.delete(factory);
+    await api.putRecord(id, { generation: key.generation, session: null, project: null, list: withdrawalsListOf(key), ifVersion: version, body });
   }
 
   private async deleteHeldItem(api: HeldApi, id: string): Promise<void> {
@@ -151,7 +201,7 @@ export class FactoryStoreSync {
     for (const factory of factories) {
       const cursorList = listOf(key, factory);
       const decision = sharing?.get(factory);
-      let marker = await this.withdrawal(api, key, factory);
+      let marker = await this.knownWithdrawal(api, key, factory, factories);
       // What an earlier pass may have written under an epoch it could not confirm, settled whether or not anything is
       // pending now.
       await this.settle(api, factory, marker, unsettled[factory]);
@@ -165,7 +215,9 @@ export class FactoryStoreSync {
           // Nothing is removed before the marker is held: a computer that has yet to read the factory's change would
           // take the removals as deletions and lose its own copy. The book's decision already blocks uploads here; the
           // marker is tried again on the next pass, and what holds it up is kept for whoever asks (`waiting`).
+          // Another computer wrote the marker first: read again and decide on the next pass.
           if (error.code !== 'record-changed') this.held.set(factory, error.message);
+          else more = true;
           continue;
         }
         this.held.delete(factory);
@@ -202,10 +254,17 @@ export class FactoryStoreSync {
       const newest = new Map(changes.map((change) => [change.id, change]));
       const wanted = [...newest.values()].filter((change) => !change.deleted);
       const held = await api.readRecords(wanted);
-      const latest = await this.withdrawal(api, key, factory);
-      if (latest?.withdrawn || latest?.epoch !== marker?.epoch) {
-        more = true;
-        continue;
+      const reading = feed.more || feed.changes.length > changes.length;
+      // Something of the factory changed, or a whole scan is about to end (which prunes every local row it did not
+      // see): its marker is read first. A withdrawal by a computer from before the markers' list shows here first, as
+      // its records being removed, and a sweep must never be taken as the records being gone. Otherwise nothing is read.
+      if (changes.length > 0 || (!reading && scan !== undefined)) {
+        const latest = await this.withdrawal(api, key, factory);
+        this.markers.set(factory, latest);
+        if (latest?.withdrawn || latest?.epoch !== marker?.epoch) {
+          more = true;
+          continue;
+        }
       }
       if (held.length !== wanted.length) {
         // An item can disappear between metadata and bodies. Re-read the feed before
@@ -213,7 +272,6 @@ export class FactoryStoreSync {
         more = true;
         continue;
       }
-      const reading = feed.more || feed.changes.length > changes.length;
       const seq = reading ? changes.at(-1)?.seq ?? since : feed.next;
       const bodies = new Map(held.map((record) => [record.id, record]));
       await this.deps.store.takeIn(factory, [...newest.values()].map((change) => ({
@@ -243,6 +301,8 @@ export class FactoryStoreSync {
     }
     const remote = new Map((await api.readRecords(items.map((item) => idOf(key, item, epoch)), true)).map((row) => [row.id, row]));
     const before = await this.withdrawal(api, key, factory);
+    // What was read is what is known: the next pass starts from it, not from a marker this one found out of date.
+    this.markers.set(factory, before);
     if (before?.withdrawn || before?.epoch !== epoch) return true;
     const sending: { item: StoredStoreItem; write: HeldWrite }[] = [];
     for (const candidate of items) {
@@ -257,6 +317,7 @@ export class FactoryStoreSync {
     }
     const current = async () => {
       const marker = await this.withdrawal(api, key, factory);
+      this.markers.set(factory, marker);
       return !marker?.withdrawn && marker?.epoch === epoch;
     };
     // Noted before anything is sent: whatever happens next, even a restart, these ids are settled against the marker.
@@ -274,7 +335,12 @@ export class FactoryStoreSync {
       if (!result || result.outcome === 'unknown') continue;
       if (result.outcome === 'written') await this.deps.store.delivered(item, result.id, null);
       else if (result.error.code === 'record-changed') this.kick();
-      else await this.deps.store.delivered(item, result.id, result.error.message);
+      else {
+        // Refused (the account full, say): it stays owed and is tried again after a while, as nothing else may wake
+        // this reader when room is made.
+        this.refusedOwed = true;
+        await this.deps.store.delivered(item, result.id, result.error.message);
+      }
     }
     if (failure) throw failure;
     if (items.length === WRITE_BATCH) {

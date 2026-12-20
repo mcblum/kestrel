@@ -123,9 +123,9 @@ export function SessionCardBody({ session, lineage, dotLabel }: { session: Sessi
     );
   }, [session, projects, group, dotLabel, tree]);
   const machine = useMachineName(session.runsOn);
-  // A branch's changes and pull request are read from its worktree, which only its own computer has.
-  const hasBranch = !!lines.branch && !machine;
-  const broughtIn = useBroughtIn(session.id) && !machine;
+  // A branch's changes and pull request, read from its worktree through the session's routes, wherever it runs.
+  const hasBranch = !!lines.branch;
+  const broughtIn = useBroughtIn(session.id);
   return (
     <>
       <div className="card-line">
@@ -175,7 +175,7 @@ export function SessionCardBody({ session, lineage, dotLabel }: { session: Sessi
         </>
       )}
       {/* Its worktree, opened where the work is done (Matt, 2026-11-19). Not for one that was discarded. */}
-      {tree && !session.runsOn && (
+      {tree && (
         <>
           <div className="menu-sep" role="separator" />
           <CardOpenIn scope={session.id} />

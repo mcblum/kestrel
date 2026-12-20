@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
-import { removedText, removeWithUndo, withoutFile, type RemoveSteps } from '../src/projectFilesPlan.ts';
+import { removedText, removeWithUndo, withoutElsewhere, withoutFile, type RemoveSteps } from '../src/projectFilesPlan.ts';
 
 const file = (id: string, size: number): ProjectFile => ({ id, name: `${id}.md`, size, mediaType: 'text/markdown', addedAt: 1, sha256: 'a'.repeat(64) });
 const view = (...files: ProjectFile[]): ProjectFilesView => ({ files, total: files.reduce((n, f) => n + f.size, 0), max: 200 });
@@ -59,4 +59,14 @@ test('the list without a file takes its size off the total, and a file not in it
   assert.deepEqual(withoutFile(view(a, file('b', 5)), a), view(file('b', 5)));
   const only = view(file('b', 5));
   assert.equal(withoutFile(only, a), only);
+});
+
+test('another computer\'s file leaves the list at once, and only that computer\'s copy of it', async () => {
+  const there = { id: 'f1', name: 'spec.md', size: 4, addedAt: 1, projectId: 'q9', note: null };
+  const start: ProjectFilesView = { ...view(), elsewhere: [{ ...there, on: { id: 'node-1', name: 'Node' } }, { ...there, on: { id: 'mini-1', name: 'Mac mini' } }] };
+  const run = steps(start, { remove: start, restore: start });
+  await removeWithUndo(there, { ...run.s, without: (v) => withoutElsewhere(v, { id: 'f1', on: { id: 'node-1' } as never }) });
+  assert.deepEqual(run.puts[0]!.elsewhere!.map((f) => f.on.id), ['mini-1']);
+  assert.deepEqual(run.asked, ['remove']);
+  assert.equal(run.toasts[0]!.message, removedText('spec.md'));
 });

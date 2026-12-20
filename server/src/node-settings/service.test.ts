@@ -1,5 +1,8 @@
 // A worker node's settings, changed from another computer's page: each key carried out by the setting's own store, and
 // Restart refused while a turn runs. Stand-ins for every store; nothing is restarted.
+import { SandboxAllowList } from '../sandbox-allow/store.ts';
+import { CommitSigning } from '../commit-signing/prefs.ts';
+import { NotifyPrefsStore } from '../notifications/prefs.ts';
 import { describe, expect, test } from 'vitest';
 import { Refused } from '@kestrel/agent-contract/refused';
 import { NodeProjectPrefsStore } from '../project-clone/prefs.ts';
@@ -189,6 +192,11 @@ function extras(rows: WorktreeRow[] = []) {
     env: { text: async () => env, setText: async (t) => (env = t) },
     mcp: { switches: async () => [...mcp].map(([name, on]) => ({ name, on })), set: async (name, on) => mcp.set(name, on) },
     fixed: async () => ({ sandboxAllowed: 3, sandboxInherit: false, commitSigning: true }),
+    // The stores themselves, as start.ts hands them over.
+    sandbox: new SandboxAllowList({ context: async () => ({ home: '/home/someone', forbidden: [] }) as never }),
+    commitSigning: new CommitSigning({ detect: { run: async () => ({ code: 1, stdout: '' }) } as never }),
+    storageReminder: new NotifyPrefsStore(),
+    artifacts: async () => ({ here: { bytes: 2048, count: 3 } }),
     worktrees: async () => rows,
     removeWorktrees: async (ids) => (removed.push([...ids]), { removed: ids.length, failed: [] }),
     disk: () => ({ level: 'warn', free: 10 * 1024 ** 3, total: 500 * 1024 ** 3 }),
@@ -229,9 +237,33 @@ describe("a computer's settings (worker-nodes.md section 18)", () => {
     await expect(s.setComputer('mcp', { name: 'nope', on: true })).rejects.toThrow('There is no MCP server called “nope”');
     await s.setComputer('env', { name: 'EDITOR', value: 'nano' });
     expect(e.env()).toBe(`EDITOR=nano\nAPI_TOKEN=${FAKE_KEY}`);
-    await expect(s.setComputer('env', { name: 'OTHER', value: FAKE_KEY })).rejects.toThrow('looks like a secret');
+    // A secret is set too (it came sealed to this computer alone), and published only as set.
+    const published = await s.setComputer('env', { name: 'OTHER', value: FAKE_KEY });
+    expect(published.settings.env).toContainEqual({ name: 'OTHER', value: null });
+    expect(JSON.stringify(published)).not.toContain(FAKE_KEY);
+    await s.setComputer('env', { name: 'OTHER', value: null });
     await s.setComputer('env', { name: 'EDITOR', value: null });
     expect(e.env()).toBe(`API_TOKEN=${FAKE_KEY}`);
+  });
+
+  test('the sandbox and signing rows are set from another computer by their own stores, and published', async () => {
+    const { s } = node({ kind: 'app', extras: extras().x });
+    expect((await s.setComputer('sandboxInherit', true)).settings.sandboxInherit).toBe(true);
+    expect((await s.setComputer('sandboxOff', true)).settings.sandboxOff).toBe(true);
+    expect((await s.setComputer('commitSigning', false)).settings.commitSigning).toBe(false);
+    const added = await s.setComputer('sandboxAllow', { command: 'git commit' });
+    expect(added.settings.sandboxAllow).toEqual([{ id: 'command:git commit', label: 'git commit' }]);
+    expect((await s.setComputer('sandboxAllow', { remove: 'command:git commit' })).settings.sandboxAllow).toEqual([]);
+    await expect(s.setComputer('sandboxAllow', { remove: 'command:gone' })).rejects.toThrow('not on the always-allowed list');
+  });
+
+  test('the worktree clean-up reminder is set from another computer by its own store, and its artifacts storage is published', async () => {
+    const { s } = node({ kind: 'app', extras: extras().x });
+    const before = await s.computer();
+    expect(before.settings.storageReminder).toEqual({ enabled: true, thresholdGB: 20 });
+    expect(before.artifacts).toEqual({ here: { bytes: 2048, count: 3 } });
+    expect((await s.setComputer('storageReminder', { enabled: false, thresholdGB: 50 })).settings.storageReminder).toEqual({ enabled: false, thresholdGB: 50 });
+    await expect(s.setComputer('storageReminder', { enabled: true, thresholdGB: 0 })).rejects.toThrow('greater than zero');
   });
 
   test('without the stores, the new keys and Remove are refused with the reason', async () => {

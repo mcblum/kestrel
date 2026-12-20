@@ -29,7 +29,7 @@ describe('the workflows service for the workflow page', () => {
     const { service, runner, host } = setup();
     const { id } = await service.save(null, def(1));
     await runner.start(id, 'lead', 'Work');
-    await runner.report('s1', { outcome: 'done', to: 'decide', summary: 'Built.', evidence: [] });
+    await runner.report('s1', { outcome: 'done', to: 'decide', headline: 'Stage reported', summary: 'Built.', evidence: [] });
     await runner.turnEnded('s1', null);
     await runner.control('w1', { type: 'answer', stage: 'decide', to: 'build' });
     host.t += 1000;
@@ -65,12 +65,17 @@ describe('the workflows service for the workflow page', () => {
     expect((await service.workflow(id)).version).toBe(2);
   });
 
-  it('carries a Stop to the computer that runs the run, and every other control to this computer\'s runner', async () => {
+  it('carries every control of a run to the computer that runs it, Stop and the rest alike', async () => {
     const { service, runner } = setup();
-    const stopRun = vi.fn(async (id: string, reason?: string) => ({ id, reason }));
-    expect(await workflowsRoute(['api', 'runs', 'w9', 'stop'], 'POST', async () => ({}), service, runner, stopRun))
-      .toEqual({ status: 200, body: { id: 'w9', reason: 'Stopped by you.' } });
-    await expect(workflowsRoute(['api', 'runs', 'w9', 'pause'], 'POST', async () => ({}), service, runner, stopRun)).rejects.toThrow();
-    expect(stopRun).toHaveBeenCalledTimes(1);
+    const controlRun = vi.fn(async (id: string, event: unknown) => ({ id, event }));
+    const route = (control: string, body: Record<string, unknown> = {}) => workflowsRoute(['api', 'runs', 'w9', control], 'POST', async () => body, service, runner, controlRun);
+    expect(await route('stop')).toEqual({ status: 200, body: { id: 'w9', event: { type: 'stop', reason: 'Stopped by you.' } } });
+    expect(await route('skip', { to: 'open' })).toEqual({ status: 200, body: { id: 'w9', event: { type: 'skip', to: 'open' } } });
+    for (const control of ['retry', 'pause', 'resume']) await route(control);
+    await route('answer', { stage: 'approve', to: 'execute', revision: 'rev-1' });
+    await route('options', { answers: { operation: 'inspect' } });
+    expect(controlRun.mock.calls.map(([, event]) => (event as { type: string }).type)).toEqual(['stop', 'skip', 'retry', 'pause', 'resume', 'answer', 'options']);
+    expect(controlRun.mock.calls[5]![1]).toEqual({ type: 'answer', stage: 'approve', to: 'execute', card: { revision: 'rev-1' } });
+    expect(await route('nonsense')).toBeNull();
   });
 });

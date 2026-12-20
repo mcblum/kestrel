@@ -1,8 +1,8 @@
 import { ServiceRefusal } from './service.ts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FactoryStore } from '../../factories/store.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { openRecord } from '../account-key.ts';
+import { openRecord, tagOf } from '../account-key.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { FactoryStoreSync } from './factory-store-sync.ts';
 import { BATCH_WRITES_RECHECK_MS, HeldApi, type ServiceCall } from './held-api.ts';
@@ -10,6 +10,9 @@ import { BATCH_WRITES_RECHECK_MS, HeldApi, type ServiceCall } from './held-api.t
 const key = { generation: 1, adk: Buffer.alloc(32, 1), idKey: Buffer.alloc(32, 2) };
 const address = { factory: 'factory', collection: 'tickets', id: 'A' };
 const runners: FactoryStoreSync[] = [];
+/** The list the withdrawal markers are written in; everything else listed is a store item. */
+const markersList = tagOf(key.idKey, 'factory-store-withdrawals');
+const isItem = (record: { list: string | null }) => record.list !== null && record.list !== markersList;
 
 function computer(service: FakeHeldService, device: string, factoryIds = ['factory'], db = memoryPersistence(), paged?: 'supported' | 'rejected', uploadRefusal?: () => ServiceRefusal | undefined) {
   let clock = 10;
@@ -175,12 +178,12 @@ describe('per-record factory store sync', () => {
     };
     await left.sync.pass().catch(() => undefined);
     left.hooks.beforePut = undefined;
-    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
     // This computer reads the restore from its factory book, as it would.
     left.sharing.set('factory', { at: 30, withdrawn: false });
     // Nothing from the old epoch is left; the next passes write every record once under the new one.
     while (await left.sync.pass()) { /* Upload under the new epoch. */ }
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(20);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(20);
     while (await right.sync.pass()) { /* Read it. */ }
     expect(await right.store.count('factory', 'tickets')).toBe(20);
   });
@@ -215,11 +218,11 @@ describe('per-record factory store sync', () => {
     await expect(left.sync.pass()).rejects.toThrow('ECONNREFUSED');
     left.hooks.beforePut = left.hooks.beforeRead = undefined;
     // The writes go together: the one held back by the restore landed on the old list after its sweep.
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(1);
     left.sharing.set('factory', { at: 30, withdrawn: false });
     await left.sync.pass();
     while (await left.sync.pass()) { /* Upload under the new epoch. */ }
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(4);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(4);
   });
 
   it('settles the writes of earlier groups when the marker cannot be read between groups, on a pass with nothing to upload, after a restart', async () => {
@@ -250,17 +253,17 @@ describe('per-record factory store sync', () => {
     await expect(left.sync.pass()).rejects.toThrow('ECONNREFUSED');
     expect(left.writes).toHaveLength(8);
     left.hooks.beforePut = left.hooks.beforeRead = undefined;
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(1);
     // Kestrel restarts: a new uploader over the same database. It has not read the restore from its book yet, so it
     // uploads nothing; the stray write still goes.
     await left.sync.close();
     const restarted = computer(held, 'left', ['factory'], db);
     await restarted.sync.pass();
-    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
     expect(await restarted.store.unsettledWrites()).toEqual({});
     restarted.sharing.set('factory', { at: 30, withdrawn: false });
     while (await restarted.sync.pass()) { /* Upload under the new epoch. */ }
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(12);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(12);
   });
 
   it('retains both writes when merging would exceed a record bound', async () => {
@@ -325,8 +328,9 @@ describe('per-record factory store sync', () => {
     expect(await right.sync.ready('factory', key)).toBe(false);
     expect(await right.sync.pass()).toBe(true);
     expect(await right.sync.ready('factory', key)).toBe(false);
-    expect(right.feeds[0]!.includes('paged=1')).toBe(paged !== undefined);
-    if (paged === 'rejected') expect(right.feeds[1]!.includes('paged=1')).toBe(false);
+    const itemFeeds = right.feeds.filter((path) => !path.includes(`list=${encodeURIComponent(markersList)}`));
+    expect(itemFeeds[0]!.includes('paged=1')).toBe(paged !== undefined);
+    if (paged === 'rejected') expect(itemFeeds[1]!.includes('paged=1')).toBe(false);
     expect(await right.store.collections('factory')).toMatchObject([{ count: 100 }]);
     await right.sync.close();
     const resumed = computer(held, 'right', ['factory'], db, paged);
@@ -367,11 +371,11 @@ describe('per-record factory store sync', () => {
     await stale.sync.pass();
     await left.store.delete('factory', 'tickets', 'B');
     await left.sync.pass();
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(2);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(2);
     enabled.length = 0;
     left.sharing.set('factory', { at: 20, withdrawn: true, ...(cause === 'kept off' ? { owner: 'left' } : {}) });
     await left.sync.pass();
-    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
     expect(held.tombstones.size).toBe(2);
     expect(await left.store.get('factory', 'tickets', 'A')).toMatchObject({ fields: { seen: false } });
 
@@ -381,14 +385,14 @@ describe('per-record factory store sync', () => {
     await stale.sync.pass();
     expect(stale.writes).toEqual([]);
     expect(await stale.store.get('factory', 'tickets', 'A')).toMatchObject({ fields: { seen: true } });
-    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
 
     if (cause === 'kept off') {
       enabled.push('factory');
       left.sharing.set('factory', { at: 30, withdrawn: false });
       while (await left.sync.pass()) { /* Finish publishing the restored store. */ }
       expect(await left.store.get('factory', 'tickets', 'A')).toMatchObject({ fields: { seen: false } });
-      expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+      expect([...held.records.values()].filter(isItem)).toHaveLength(1);
     }
   });
 
@@ -408,7 +412,7 @@ describe('per-record factory store sync', () => {
     enabled.length = 0;
     left.sharing.set('factory', { at: 20, withdrawn: true, owner: 'left' });
     expect(await left.sync.pass()).toBe(false);
-    expect([...held.records.values()].filter((item) => item.list)).toHaveLength(1);
+    expect([...held.records.values()].filter(isItem)).toHaveLength(1);
     expect(left.sync.waiting().get('factory')).toContain('full');
     // The other computer still has the old policy and reads the feed: nothing was removed, so it loses nothing.
     await stale.sync.pass();
@@ -418,7 +422,7 @@ describe('per-record factory store sync', () => {
     full = false;
     while (await left.sync.pass()) { /* Finish the sweep. */ }
     expect(left.sync.waiting().size).toBe(0);
-    expect([...held.records.values()].filter((item) => item.list)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
     await stale.sync.pass();
     expect(await stale.store.get('factory', 'tickets', 'A')).toMatchObject({ fields: { seen: false } });
   });
@@ -432,3 +436,164 @@ describe('per-record factory store sync', () => {
     expect(await store.get('factory', 'tickets', 'A')).not.toBeNull();
   });
 });
+
+describe('the withdrawal markers, followed through their list', () => {
+  const markerReads = (held: FakeHeldService, from: number) => held.calls.slice(from).filter((call) => call.includes('/held/records/read'));
+
+  it('a pass with nothing changed reads no marker after the first of a connection, and a new connection reads them again', async () => {
+    const held = service();
+    const left = computer(held, 'left', ['factory', 'other']);
+    await left.store.put('factory', 'tickets', 'A', { state: 'new' }, 'Left');
+    while (await left.sync.pass()) { /* Settle. */ }
+    // The next pass reads back this computer's own upload from the factory's list (a change, so its marker is read).
+    await left.sync.pass();
+    const mark = held.calls.length;
+    for (let i = 0; i < 5; i++) await left.sync.pass();
+    expect(markerReads(held, mark)).toEqual([]);
+    left.sync.relinked();
+    const again = held.calls.length;
+    await left.sync.pass();
+    expect(markerReads(held, again)).toHaveLength(2);
+  });
+
+  it('writes the marker in the markers list, and another computer reads it when the list says it changed', async () => {
+    const held = service();
+    const enabled = ['factory'];
+    const left = computer(held, 'left', enabled);
+    const right = computer(held, 'right');
+    await left.store.put('factory', 'tickets', 'A', { state: 'new' }, 'Left');
+    while (await left.sync.pass()) { /* Settle. */ }
+    while (await right.sync.pass()) { /* Settle. */ }
+    enabled.length = 0;
+    left.sharing.set('factory', { at: 20, withdrawn: true, owner: 'left' });
+    while (await left.sync.pass()) { /* Withdraw. */ }
+    expect([...held.records.values()].filter((r) => r.list === markersList)).toHaveLength(1);
+    const mark = held.calls.length;
+    await right.sync.pass();
+    // Read because the markers' list named it; then nothing more is taken in or sent under the withdrawn policy.
+    expect(markerReads(held, mark).length).toBeGreaterThan(0);
+    await right.store.put('factory', 'tickets', 'B', { state: 'late' }, 'Right');
+    while (await right.sync.pass()) { /* Nothing goes up. */ }
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
+  });
+
+  it('a marker a computer from before the list writes outside it is read again when it leaves the list', async () => {
+    const held = service();
+    const enabled = ['factory'];
+    const left = computer(held, 'left', enabled);
+    const right = computer(held, 'right');
+    await left.store.put('factory', 'tickets', 'A', { state: 'new' }, 'Left');
+    while (await left.sync.pass()) { /* Settle. */ }
+    // A restore by this computer writes a listed marker.
+    left.sharing.set('factory', { at: 15, withdrawn: true, owner: 'left' });
+    enabled.length = 0;
+    while (await left.sync.pass()) { /* Withdraw. */ }
+    while (await right.sync.pass()) { /* Settle. */ }
+    const marker = [...held.records.values()].find((r) => r.list === markersList)!;
+    // An older computer rewrites the marker without a list (withdrawn again, a later decision).
+    const { sealRecord } = await import('../account-key.ts');
+    held.addDevice('old', 'old', 'desktop');
+    await held.call('old', 'PUT', `/held/records/${encodeURIComponent(marker.id)}`, { generation: 1, session: null, project: null, body: sealRecord(key.adk, 'record', marker.id, 1, { at: 40, withdrawn: true, owner: 'old' }) });
+    const mark = held.calls.length;
+    await right.sync.pass();
+    expect(markerReads(held, mark).length).toBeGreaterThan(0);
+  });
+
+  it('arms no timer when a pass has nothing to do', async () => {
+    vi.useFakeTimers();
+    try {
+      const held = service();
+      const left = computer(held, 'left');
+      await left.store.put('factory', 'tickets', 'A', { state: 'new' }, 'Left');
+      left.sync.kick();
+      await vi.advanceTimersByTimeAsync(1000);
+      const mark = held.calls.length;
+      expect(mark).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(held.calls.slice(mark)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** An older computer's marker: written outside the markers' list, as computers from before it do. */
+  async function oldMarker(held: FakeHeldService, value: { at: number; withdrawn: boolean; owner: string; epoch?: number }) {
+    const { sealRecord } = await import('../account-key.ts');
+    const id = tagOf(key.idKey, 'factory-store-withdrawal|factory');
+    held.addDevice('old', 'old', 'desktop');
+    await held.call('old', 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: 1, session: null, project: null, body: sealRecord(key.adk, 'record', id, 1, value) });
+  }
+
+  it('reads the marker before a whole scan with nothing in it ends, so an older computer\'s sweep never prunes the local copy', async () => {
+    const held = service();
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    await left.store.put('factory', 'tickets', 'A', { seen: false }, 'Left');
+    await left.store.put('factory', 'tickets', 'B', { seen: false }, 'Left');
+    while (await left.sync.pass()) { /* Settle. */ }
+    while (await right.sync.pass()) { /* Settle, caching the marker (none). */ }
+    // An older computer withdraws the factory: an unlisted marker, then every record swept, and their deletions purged.
+    await oldMarker(held, { at: 50, withdrawn: true, owner: 'old' });
+    for (const record of [...held.records.values()].filter(isItem)) await held.call('old', 'DELETE', `/held/records/${record.id}`);
+    held.tombstones.clear();
+    right.time(30 * 86_400_000);
+    await right.sync.pass();
+    expect(right.feeds.some((path) => path.includes('since=0'))).toBe(true);
+    expect(await right.store.get('factory', 'tickets', 'A')).not.toBeNull();
+    expect(await right.store.get('factory', 'tickets', 'B')).not.toBeNull();
+  });
+
+  it('keeps the marker an upload found changed, so the next passes do not read it all again', async () => {
+    const held = service();
+    const right = computer(held, 'right');
+    while (await right.sync.pass()) { /* Settle. */ }
+    await oldMarker(held, { at: 50, withdrawn: true, owner: 'old' });
+    await right.store.put('factory', 'tickets', 'A', { state: 'late' }, 'Right');
+    expect(await right.sync.pass()).toBe(true);
+    const mark = held.calls.length;
+    await right.sync.pass();
+    await right.sync.pass();
+    expect(markerReads(held, mark)).toEqual([]);
+    expect([...held.records.values()].filter(isItem)).toEqual([]);
+  });
+
+  it('tries a whole refused batch again after a while, across the pass that continues it', async () => {
+    vi.useFakeTimers();
+    try {
+      const held = service();
+      let full = true;
+      const left = computer(held, 'left', ['factory'], memoryPersistence(), undefined, () => (full ? new ServiceRefusal(507, 'storage-full', 'The service’s held storage is full.') : undefined));
+      // Exactly one full batch: the pass that sends it continues from its last row, finds nothing after it, and stops.
+      await left.store.putMany('factory', 'tickets', Array.from({ length: 100 }, (_, i) => ({ id: `A-${i}`, fields: { i } })), 'Left');
+      left.sync.kick();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect([...held.records.values()].filter(isItem)).toEqual([]);
+      full = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect([...held.records.values()].filter(isItem)).toHaveLength(100);
+      expect((await left.store.pending('factory', 200)).length).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries a refused record again after a while, with no other change to wake it', async () => {
+    vi.useFakeTimers();
+    try {
+      const held = service();
+      let full = true;
+      const left = computer(held, 'left', ['factory'], memoryPersistence(), undefined, () => (full ? new ServiceRefusal(507, 'storage-full', 'The service’s held storage is full.') : undefined));
+      await left.store.put('factory', 'tickets', 'A', { state: 'new' }, 'Left');
+      left.sync.kick();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([...held.records.values()].filter(isItem)).toEqual([]);
+      full = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect([...held.records.values()].filter(isItem)).toHaveLength(1);
+      expect((await left.store.pending('factory', 10)).length).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+

@@ -43,28 +43,45 @@ test('the proposal picture comes from the one layout, held per definition, and t
   assert.equal(existsSync(new URL('../src/preview/factory-flow/main.jsx', import.meta.url)), false);
 });
 
-test('the controls are the runner\'s routes; a gate is answered with its card\'s choices; Stop asks first and a historical definition becomes a draft', () => {
+test('the controls are the runner\'s routes, for runs on any computer; a gate is answered with its card\'s choices; Stop asks first and a historical definition becomes a draft', () => {
   const data = source('workflowPageData.ts');
   assert.match(data, /\/api\/runs\/\$\{encodeURIComponent\(id\)\}\/\$\{what\}/);
   assert.match(data, /runPath\(id, 'answer'\)/);
   const page = source('RunFloor.tsx');
   // The gate is the drawn card (WorkflowAskCard.tsx), built from the run as its conversation's card is.
-  assert.match(page, /gatePayloadOf\(w, /);
-  assert.match(page, /answerGate\(/);
+  assert.match(source('RunAsk.tsx'), /gatePayloadOf\(w, /);
+  assert.match(source('RunAsk.tsx'), /answerGate\(/);
   assert.match(page, /if \(!confirming\) return setConfirming\(true\); setConfirming\(false\); void controlRun\(w\.id, 'stop'\)/);
-  // Stop stays on the card even when history is hidden or the run is controlled elsewhere.
+  // The workflow's controls sit at the right of the run's title: Pause or Resume workflow and Stop workflow (asked
+  // twice), from any computer. Retry and Skip are the stage's, in its split, never in this row.
   assert.match(page, /<StopButton run=\{w\} \/>/);
   assert.match(page, /Confirm stop/);
+  assert.match(page, /'Stop workflow'/);
+  assert.match(page, /\{!onCard && \(w\.state === 'running' \|\| w\.state === 'waiting'\) && <button.*>Pause workflow</);
+  assert.match(page, /\{!onCard && w\.state === 'paused' && <button.*>Resume workflow</);
+  assert.doesNotMatch(page, /Retry stage|Skip stage/);
+  assert.match(source('WorkflowPage.tsx'), /<PageHeader title=\{title\} line=\{line\} actions=\{<RunControls run=\{run\} \/>\} \/>/);
   assert.match(source('DefinitionTab.tsx'), /setRaw\(workflowText\(def\)\)/);
-  // Another computer's run is read here and its controls replaced by where it is controlled.
-  assert.match(page, /here && !onCard && <Controls/);
-  assert.match(source('WorkflowPage.tsx'), /Runs on \{elsewhere\}/);
-  assert.match(source('WorkflowPage.tsx'), /Read only here · Control on/);
+  // Every control works on a run another computer holds (Matt, 2026-12-20): the route carries it there (`run.control`).
+  const split = source('StageSplit.tsx');
+  const ask = source('RunAsk.tsx');
+  for (const text of [page, split, ask, source('WorkflowPage.tsx')]) {
+    assert.doesNotMatch(text, /\bhere\b &&|if \(!here\)|RemoteAskCard|Open this run on|Answer on \{|Read only/);
+  }
+  assert.doesNotMatch(readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8'), /Open this run on/);
+  // A stopped run offers Retry and Skip in its stage's split, wherever it is held.
+  assert.match(split, /visitActions\(run, current, !isBuiltInWorkflow\(run\.workflow\.id\)\)/);
+  assert.match(split, /controlRun\(run\.id, 'skip'\)\}>Skip stage/);
+  assert.match(source('WorkflowPage.tsx'), /<ControlledOn machines=\{elsewhere\} \/>/);
   // The built-in pull request workflow: its runs are controlled from their card, and the workflow is not changed.
   assert.match(page, /const onCard = isBuiltInWorkflow\(w\.workflow\.id\)/);
   assert.match(page, /PR_CONTROL_REFUSAL/);
   assert.match(source('WorkflowPage.tsx'), /!workflow\.builtIn && <button.*>Ask an agent</);
   assert.match(source('WorkflowPage.tsx'), /BUILT_IN_REFUSAL/);
+});
+
+test('the Flow view shows successful command exits as routes to Finish', () => {
+  assert.match(source('FlowTab.tsx'), /'command' in stage\.does && !!stage\.endSuccessfullyOn\?\.length && <div className="wf-route">\s*<span>Exit \{stage\.endSuccessfullyOn\.join\(', '\)\}<\/span>\s*<ArrowRight[^>]+>\s*<span>Finish<\/span>/);
 });
 
 test('run setup, active runs, tab, open stage and version are remembered per workflow', () => {
@@ -76,8 +93,11 @@ test('run setup, active runs, tab, open stage and version are remembered per wor
   for (const key of ['filter', 'search', 'back']) assert.ok(source('WorkflowRuns.tsx').includes('`${page}.runs.' + key + '`'));
   assert.match(source('DefinitionTab.tsx'), /useRemembered\(`factory\.\$\{workflow\.id\}\.version`/);
   assert.match(readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8'), /useCardMinimized\(minimizedKey\(gate\)\)/);
-  assert.match(source('RunFloor.tsx'), /useRemembered\(`run-history\.\$\{/);
-  assert.match(source('RunFloor.tsx'), /useRemembered\(`ask\.\$\{w\.id\}\.\$\{ask\.at\}`/);
+  // The stage flow is the run page itself: always shown, with no older history choice that could hide it for good.
+  assert.doesNotMatch(source('RunFloor.tsx'), /run-history/);
+  assert.match(source('RunFloor.tsx'), /\n    <StageFlow run=\{w\} selection=\{selection\} \/>/);
+  assert.doesNotMatch(source('RunAsk.tsx') + source('StageSplit.tsx'), /history=\{/);
+  assert.match(source('RunAsk.tsx'), /useRemembered\(`ask\.\$\{w\.id\}\.\$\{ask\.at\}`/);
 });
 
 test("a run's history counts each visit to a stage as its try and ends where it is now", () => {
@@ -225,7 +245,7 @@ test('a run report reads a command by its own report file, else by whether it pa
   const parsed = parseWorkflow({
     name: 'Compatibility',
     stages: {
-      check: { name: 'Check', retries: 0, does: { command: 'check' }, to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'investigate', when: 'Failed', on: 'fail' }] },
+      check: { name: 'Check', retries: 0, endSuccessfullyOn: [10], does: { command: 'check' }, to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'investigate', when: 'Failed', on: 'fail' }] },
       investigate: { does: { role: 'build' }, prompt: 'Look.', retries: 0, to: [{ stage: 'end' }] },
     },
   }, { roles: BUILT_IN_ROLES, agents: [] });
@@ -236,6 +256,10 @@ test('a run report reads a command by its own report file, else by whether it pa
   const exited = (code: number, report?: string) => workflowStep(started, { type: 'exit', stage: 'check', code, output: 's, and the choices"}]},"ui":{"total":496}}', ...(report ? { report } : {}) }, 2).run;
   const passed = exited(0);
   assert.equal(stepReportText(passed, passed.history.at(-1)!), 'Command passed (exit 0).');
+  const idle = exited(10);
+  assert.equal(runStatus(idle), 'Finished');
+  assert.equal(stepReportText(idle, idle.history.at(-1)!), 'Command passed (exit 10).');
+  assert.equal(traceOf(idle)[0]!.headline, 'Command passed');
   const failed = exited(3);
   assert.equal(stepReportText(failed, failed.history.at(-1)!), 'Command failed (exit 3).');
   const written = exited(0, 'All 8 versions passed\nDeferred: 9');
@@ -249,7 +273,7 @@ test('a run report reads a command by its own report file, else by whether it pa
 });
 
 test('a stopped run is never counted as active on the stage flow', async () => {
-  const { openRunsLabel } = await import('../../server/src/shared/run-live.ts');
+  const { openRunsLabel } = await import('@kestrel/server/run-live');
   assert.equal(openRunsLabel({ open: 3, stopped: 3 }), '3 stopped');
   assert.equal(openRunsLabel({ open: 3, stopped: 1 }), '2 active · 1 stopped');
   assert.equal(openRunsLabel({ open: 2, stopped: 0 }), '2 active');
@@ -275,4 +299,81 @@ test('a command report keeps the output’s own leading whitespace: only the eng
   const summary = 'Exit 1. \n\n    indented line\n  next';
   assert.equal(summary.slice(exit.exec(summary)![0].length), '\n\n    indented line\n  next');
   assert.equal('Exit 0.'.slice(exit.exec('Exit 0.')![0].length), '');
+});
+
+test("each visit of a run carries one line for its card: the headline it reported, else a clipped first sentence", () => {
+  const parsed = parseWorkflow({
+    name: 'Ship',
+    stages: {
+      build: { name: 'Build', does: { role: 'build' }, prompt: 'Build.', to: [{ stage: 'check' }] },
+      check: { name: 'Check', does: { command: 'pnpm test' }, to: [{ stage: 'end' }] },
+    },
+  }, { roles: BUILT_IN_ROLES, agents: [] });
+  assert.ok(parsed.ok);
+  let w: Run = newRun({ id: 'w', workflow: { id: 'f', version: 1, name: 'Ship' }, def: parsed.workflow, machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: 'Ship it.', session: 'l' } }, 0);
+  for (const e of [{ type: 'started' }, { type: 'session', stage: 'build', session: 'sb' },
+    { type: 'report', stage: 'build', report: { outcome: 'done', to: 'check', headline: 'Runner 11 found on VM 144', summary: 'I looked.\nIt is there.', evidence: [] } }] as RunEvent[]) w = workflowStep(w, e, 1000).run;
+  const reported = traceOf(w);
+  assert.deepEqual(reported.map((e) => [e.stage, e.headline, e.step, e.live]), [['build', 'Runner 11 found on VM 144', 'done', false], ['check', '', null, true]]);
+  // An older run's visit, with no headline: its first sentence.
+  const older = { ...w, history: w.history.map((h) => ({ ...h, headline: undefined, summary: 'Runner 11 is on VM 144. It has 8 GiB of memory.' })) };
+  assert.equal(traceOf(older)[0]!.headline, 'Runner 11 is on VM 144');
+  // A command without words of its own says how it exited; its own report file's first sentence otherwise.
+  const ran = workflowStep(w, { type: 'exit', stage: 'check', code: 3, output: 'boom' }, 2000).run;
+  assert.equal(traceOf(ran).find((e) => e.stage === 'check')!.headline, 'Command failed (exit 3)');
+  const wrote = workflowStep(w, { type: 'exit', stage: 'check', code: 0, output: 'ok', report: 'All 8 suites passed. Deferred: 9' }, 2000).run;
+  const check = traceOf(wrote).find((e) => e.stage === 'check')!;
+  assert.equal(check.headline, 'All 8 suites passed');
+  assert.equal(check.report, 'All 8 suites passed. Deferred: 9');
+});
+
+test("a run's page is the drawn status card and Stage flow: one action, the request folded in the card, a split per visit", () => {
+  const floor = source('RunFloor.tsx');
+  const card = source('RunStatusCard.tsx');
+  const flow = source('StageFlow.tsx');
+  const split = source('StageSplit.tsx');
+  const model = source('stageSplitModel.ts');
+  const ask = source('RunAsk.tsx');
+  assert.match(floor, /<RunStatusCard run=\{w\}/);
+  assert.match(floor, /<StageFlow run=\{w\} selection=\{selection\} \/>/);
+  assert.equal(existsSync(new URL('RunTrace.tsx', dir)), false);
+  assert.equal(existsSync(new URL('StageDialog.tsx', dir)), false);
+  // The original request is folded inside the card, its fold remembered; its one action opens the stage's split.
+  assert.match(card, /<details className="run-status-row run-status-request"/);
+  assert.match(card, /useRemembered\(`run-request\.\$\{run\.id\}`/);
+  assert.match(card, /onClick=\{\(\) => selection\.show\(last\.key\)\}>\{action\}</);
+  for (const words of ['View gate', 'View request', 'View stage']) assert.ok(card.includes(`'${words}'`));
+  assert.doesNotMatch(card, /answerGate/);
+  // The cards are the Overview canvas's, with its working trace on the card the run is on; the open card is remembered,
+  // says it is expanded and names the split it controls.
+  assert.match(flow, /className="canvas-card stage-card"/);
+  assert.match(flow, /<span className="working-trace" aria-hidden \/>/);
+  assert.match(flow, /import '\.\.\/pages\/session-canvas\.css'/);
+  assert.match(flow, /useRemembered\(`run-stage-open\.\$\{run\.id\}`/);
+  assert.match(flow, /aria-expanded=\{selected\} aria-controls=\{selected \? STAGE_SPLIT_ID : undefined\}/);
+  assert.match(flow, /scrollIntoView\(\{ block: 'nearest' \}\)/);
+  assert.match(flow, /focus\(\{ preventScroll: true \}\)/);
+  // The split is the page's lower pane, sized by the shared DragDivider with its height remembered, under a page that
+  // scrolls on its own.
+  assert.match(source('WorkflowPage.tsx'), /lower=\{<StageSplit key=\{run\.id\} run=\{run\} selection=\{selection\} \/>\}/);
+  assert.match(source('Floor.tsx'), /<main className="page split"><div className="page-upper">\{paper\}<\/div>\{lower\}<\/main>/);
+  assert.match(split, /<DragDivider ref=\{marker\} orientation="horizontal" label="Resize stage details"/);
+  assert.match(split, /useRemembered\(HEIGHT_KEY, ''\)/);
+  assert.match(split, /onReset=\{\(\) => store\(''\)\}/);
+  assert.match(split, /e\.key !== 'Escape'/);
+  assert.match(split, /<div className="stage-split-steps" role="group" aria-label="Move between stages">/);
+  assert.match(split, /<ChevronLeft aria-hidden \/><span>Previous<\/span>/);
+  assert.match(split, /<span>Next<\/span><ChevronRight aria-hidden \/>/);
+  assert.match(split, /onClick=\{selection\.close\}>Close<\/button>/);
+  assert.match(split, /<SessionAccess reach=\{reach\}/);
+  assert.doesNotMatch(split, /Read only/);
+  // Retry and Skip on the visit the run is at now only, never Retry at a gate, nothing while paused; wherever it is held.
+  assert.match(model, /if \(!current \|\| !controllable \|\| run\.state === 'paused'/);
+  // A gate is answered in its split (its own answers, or its card); a stage's permission request with the session's own
+  // ApprovalDecision, the same card a Needs you row answers.
+  assert.match(split, /simpleGateOf\(run\) \? <GateAnswers/);
+  assert.match(split, /<StageRequest run=\{run\} session=\{run\.ask\.session\} \/>/);
+  assert.match(ask, /<ApprovalDecision sessionId=\{session\} card=\{card\} \/>/);
+  assert.match(ask, /answerGate\(run\.id, gate\.stage/);
+  assert.match(floor, /!onCard && !atGate\(w\) && <div className="wa-region"><AskHere/);
 });

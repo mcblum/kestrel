@@ -1,5 +1,5 @@
 import type { RunNote } from '@kestrel/agent-contract/shared/notes';
-import { endedFailed, failedFinish, quietFinish } from '@kestrel/agent-contract/shared/workflow-run';
+import { endedFailed, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/shared/workflow-run';
 import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/shared/factory-card-view';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
@@ -35,12 +35,14 @@ import { commandInputOf } from '@kestrel/agent-contract/shared/workflow-command-
 import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '@kestrel/agent-contract/shared/command-artifacts';
 import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
 import { redactSecrets } from '@kestrel/agent-contract/shared/command-secrets';
+import { spendOf, withTrySpend, type SessionSpend, type StageRan, type StageSpend } from '@kestrel/agent-contract/shared/stage-ran';
 import { unsupportedAction } from '../shared/request-actions.ts';
 import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
 import { Refused } from '@kestrel/agent-contract/refused';
+import { notHeldHere } from '@kestrel/agent-contract/shared/held';
 import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
-import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, checkHeadline, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
 import { stageNotRunningRefusal } from '@kestrel/agent-contract/shared/factory-requests';
 import type { FactoryRequests } from '../factories/requests.ts';
@@ -72,6 +74,13 @@ const OUTPUT_KEPT = 1_500;
 const REPORT_READ_MAX = 16_384;
 
 /** What a verify stage handed over with `verify_report`, as the runner reads it (verify-reports.ts `take`). */
+/** The session that asked for a run (`run.start` with a lead), and the computer that holds it when that is not this one. */
+export interface RunLedBy {
+  session: string;
+  machine?: string;
+  orchestrator?: string;
+}
+
 export interface HandedClaims {
   claims: { claim: string; result: string; note: string; shots?: DesignShot[] }[];
   summary: string;
@@ -110,6 +119,11 @@ export interface WorkflowHost {
   /** Whether the session's turn is under way now. */
   working(sessionId: string): boolean;
   /**
+   * What a stage's session runs on (its coding agent, model and effort) and what it reported spending so far, or null
+   * when this computer does not know the session (shared/stage-ran.ts). Absent: no stage records what it ran on.
+   */
+  stageRan?(sessionId: string): Promise<{ ran: StageRan; usage: SessionSpend | null } | null>;
+  /**
    * Holds the worktree the lead works in through one step (start, command launch, result delivery), so the clean-up
    * cannot take it in between; resolves once a removal of it under way has finished. The release is called once.
    */
@@ -129,7 +143,7 @@ export interface WorkflowHost {
   commandScratch?: string;
   commandContext?(run: Run): Promise<{ project: string; source: { name: string; at: number } | null }>;
   /** `secrets` (environment variable → value, also in `vars`) are blanked from the output as printed, before it is cut. */
-  runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal, secrets?: Record<string, string>): Promise<{ code: number; output: string }>;
+  runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal, secrets?: Record<string, string>): Promise<{ code: number; output: string; synthetic?: boolean }>;
   /**
    * The values of a command stage's Vault secrets (environment variable → value), read on this computer for the run's
    * project; refused with the reason when one cannot be read. Absent where there is no Vault: such a stage is refused.
@@ -324,8 +338,10 @@ export class WorkflowRunner {
   private machineFor(def: Pick<Run['def'], 'name' | 'on'>, source: 'session' | 'arrival'): string {
     const machine = this.host.machine();
     if (!this.canRunHere(def.on, machine)) {
-      const advice = source === 'session' ? 'Start it from a session on one of those computers.'
-        : 'Choose a workflow that runs here or send the request to one of those computers.';
+      // A start by hand or with workflow_start goes to one of those computers first (Foreman.startByHand); what is left
+      // here is a route of an arrival this computer took, which the foreman offers only from workflows that run here.
+      const advice = source === 'session' ? 'Start it with workflow_start or from the factory, which start it on one of those computers.'
+        : 'Choose a workflow that runs on this computer for it.';
       throw new Refused(`"${def.name}" runs on ${def.on.join(', ')}, and this is not one of them. ${advice}`);
     }
     return machine;
@@ -369,7 +385,7 @@ export class WorkflowRunner {
    * null when its first stage is its own lead. Its stages run in Auto, never Bypass. Refused, with the reason, before
    * anything is stored.
    */
-  async startArrival(arrival: { factory: string; kind: SwitchedInputKind | 'you'; text: string; key: string; from: string; data: Record<string, ArrivalValue>; id: string; source?: { name: string; at: number } | undefined }, route: { workflow: string; project: string }, lead: string | null, movedFrom?: string, options?: unknown, askFirst = false): Promise<Run> {
+  async startArrival(arrival: { factory: string; kind: SwitchedInputKind | 'you'; text: string; key: string; from: string; data: Record<string, ArrivalValue>; id: string; source?: { name: string; at: number } | undefined }, route: { workflow: string; project: string }, lead: string | null, movedFrom?: string, options?: unknown, askFirst = false, ledBy?: RunLedBy): Promise<Run> {
     if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
     const f = await this.service.workflow(route.workflow);
     if (f.factory !== arrival.factory) throw new Refused(`"${f.def.name}" is not a workflow of the factory this came to.`);
@@ -381,9 +397,13 @@ export class WorkflowRunner {
     // A request from another factory's run carries how deep it is (shared/factory-requests.ts): the chain bound counts across.
     const fromRun = typeof arrival.data.fromRun === 'string' ? arrival.data.fromRun : null;
     const chain = fromRun && typeof arrival.data.depth === 'number' ? { chain: { run: fromRun, stage: typeof arrival.data.fromStage === 'string' ? arrival.data.fromStage : '', workflowName: typeof arrival.data.fromWorkflow === 'string' ? arrival.data.fromWorkflow : '', depth: arrival.data.depth } } : {};
-    const input = { kind, text: arrival.text, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
+    // Asked for by a session (`workflow_start` from another computer, shared/run-lead.ts): led by that session as a run
+    // started here is, its definition as a session's run has it.
+    const input: RunInput = ledBy
+      ? { kind: 'session', text: arrival.text, session: ledBy.session, ...(ledBy.machine ? { leadOn: ledBy.machine } : {}), ...(ledBy.orchestrator ? { orchestrator: ledBy.orchestrator } : {}) }
+      : { kind, text: arrival.text, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
     const given = optionsGiven(f.def.options ?? [], options);
-    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: defForArrival(f.def, kind), machine, lead, project, input }, this.host.now());
+    const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: ledBy ? f.def : defForArrival(f.def, kind), machine, lead: ledBy?.machine ? null : (ledBy?.session ?? lead), project, input }, this.host.now());
     await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
     return (await this.service.runs.get(run.id)) ?? run;
   }
@@ -477,7 +497,7 @@ export class WorkflowRunner {
     const run = await this.service.runs.get(id);
     const module = run ? this.moduleFor(run) : null;
     if (run && event.type === 'stop' && module?.stopRun) {
-      if (!runIsMine(run, this.host.machine())) throw new Refused('That run is on another computer of the account; change it there.');
+      if (!runIsMine(run, this.host.machine())) throw new Refused(notHeldHere('run'));
       if (run.state === 'ended' || run.state === 'stopped') throw new Refused('The run is not running.');
       await module.stopRun(run, event.reason);
       return (await this.service.runs.get(id)) ?? run;
@@ -502,7 +522,7 @@ export class WorkflowRunner {
    * `stage_report`: checked against the stage's choices and held until the stage's turn ends. Refused for a session
    * that is no stage of a running run here, naming the choices when `to` is not one of them.
    */
-  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; summary?: unknown; evidence?: unknown; card?: unknown }): Promise<string> {
+  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; headline?: unknown; summary?: unknown; evidence?: unknown; card?: unknown }): Promise<string> {
     const found = await this.stageOf(sessionId);
     if (!found) throw new Refused('stage_report is only for a session that is a stage of a run under way, which this session is not. Say what you did in your reply instead.');
     const { run, id, stage } = found;
@@ -516,9 +536,11 @@ export class WorkflowRunner {
     }
     const summary = typeof raw.summary === 'string' ? raw.summary.trim().slice(0, SUMMARY_MAX) : '';
     if (!summary) throw new Refused('Give a short summary of what the stage did.');
+    const line = checkHeadline(raw.headline);
+    if ('refusal' in line) throw new Refused(line.refusal);
     const evidence = Array.isArray(raw.evidence) ? raw.evidence.filter((e): e is string => typeof e === 'string' && e.length > 0 && e.length < 1000).slice(0, EVIDENCE_MAX) : [];
     const card = raw.outcome === 'done' ? reportCardOf(run, id, raw.card) : undefined;
-    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, summary, evidence, ...(card ? { card } : {}) } });
+    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, headline: line.headline, summary, evidence, ...(card ? { card } : {}) } });
     const notes = card ? composedReportNotes(run.def, id, card) : [];
     return [`Recorded: ${raw.outcome}${raw.outcome === 'done' ? `, on to "${to}"` : ''}.`, ...notes, 'End your turn now; the run moves on when it ends.'].join(' ');
   }
@@ -572,6 +594,14 @@ export class WorkflowRunner {
   /** The user put a stage's card away unanswered, or it cannot be answered any more: its run is paused there. */
   declined(sessionId: string, reason: string): Promise<void> {
     return this.forAsk(sessionId, (run) => ({ type: 'declined', stage: run.ask!.stage, reason }));
+  }
+
+  /**
+   * The user approved a design stage's card with comments: they are kept on the stage's record for the stages after it
+   * (`designCommentsText`), never sent to the designer. Called before the designer is told to report.
+   */
+  approvedWith(sessionId: string, comments: string): Promise<void> {
+    return this.forAsk(sessionId, (run) => ({ type: 'approved', stage: run.ask!.stage, comments }));
   }
 
   /** The user accepted a verify stage's claims on its card: the stage passes, by its pass way. */
@@ -731,7 +761,7 @@ export class WorkflowRunner {
       if (before && runIsMine(before, me) && before.workflow.id !== PR_WORKFLOW_ID) {
         const { act } = workflowStep(before, event, now);
         // A first session stage already brings its lead up through the session runtime.
-        if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && before.input.kind === 'session')) {
+        if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && !startsLikeInput(before))) {
           try {
             const lead = await this.host.prepareLead(before);
             if (lead.release) releases.push(lead.release);
@@ -743,11 +773,14 @@ export class WorkflowRunner {
         }
       }
     }
+    const reading = await this.tryReading(id, fresh);
     const stepped = await this.service.runs.change<Refused | { run: Run; act: RunAct }>(id, (stored) => {
       const run = stored ?? fresh;
       if (!run) return { write: null, answer: new Refused(NO_SUCH) };
-      if (!runIsMine(run, me)) return { write: null, answer: new Refused(`That run is on another computer of the account; change it there.`) };
+      if (!runIsMine(run, me)) return { write: null, answer: new Refused(notHeldHere('run')) };
       let result = workflowStep(run, event, now);
+      // What the try this step ended ran on and spent, kept on its line (shared/stage-ran.ts).
+      if (result.run !== run) result = { ...result, run: withTrySpend(run, result.run, (stage) => (reading?.stage === stage ? reading.spend : null)) };
       if (result.run !== run && prepared) result = { ...result, run: { ...result.run, lead: prepared } };
       if (result.run !== run && preparationError) {
         result = workflowStep(result.run, { type: 'stop', reason: preparationError, internal: true }, now);
@@ -771,6 +804,26 @@ export class WorkflowRunner {
     if (result.act.type !== 'tell') await this.deliverRunNotes(result.run);
     await this.carry(result.run, result.act);
     return result;
+  }
+
+  /**
+   * The spend so far of the session of the try under way at the run's stage, read before a step that may end it, or null
+   * when no try there records what it ran on (a gate, a command, an older run) or the session is not known here.
+   */
+  private async tryReading(id: string, fresh?: Run): Promise<{ stage: string; spend: StageSpend } | null> {
+    if (!this.host.stageRan) return null;
+    const run = (await this.service.runs.get(id)) ?? fresh;
+    const stage = run?.at;
+    if (!run || !stage || !run.stages[stage]?.ran || !runIsMine(run, this.host.machine())) return null;
+    const session = sessionOfStage(run, stage);
+    const known = session ? await this.host.stageRan(session).catch(() => null) : null;
+    return known ? { stage, spend: spendOf(known.usage) } : null;
+  }
+
+  /** The event that records what a try of a session stage begins on, or null when that is not known here. */
+  private async ranEvent(run: Run, stage: string, session: string): Promise<RunEvent | null> {
+    const known = await this.host.stageRan?.(session).catch(() => null);
+    return known ? { type: 'ran', stage, ran: known.ran, usage: known.usage } : null;
   }
 
   private async deliverRunNotes(run: Run): Promise<void> {
@@ -797,10 +850,14 @@ export class WorkflowRunner {
     switch (act.type) {
       case 'start-session':
         return this.startSession(run, act.stage, act.text);
-      case 'send-turn':
+      case 'send-turn': {
         this.stageSessions.add(act.session);
+        // What this try begins on, and the session's spend so far as its baseline: recorded before its turn can end.
+        const ran = await this.ranEvent(run, act.stage, act.session);
+        if (ran) this.queue.unshift({ run: run.id, event: ran });
         await this.host.sendTurn(act.session, act.text).catch((error: unknown) => this.queueStop(run, `The stage "${run.def.stages[act.stage]!.name}" could not be given its turn: ${messageOf(error)}`));
         return;
+      }
       case 'run-command':
         return this.runCommand(run, act.stage, act.command, act.timeoutMinutes);
       case 'run-action':
@@ -857,7 +914,7 @@ export class WorkflowRunner {
 
   private async startSession(run: Run, stage: string, text: string): Promise<void> {
     const s = run.def.stages[stage]!;
-    const fromInput = run.input.kind !== 'session';
+    const fromInput = startsLikeInput(run);
     if (!run.lead && !(fromInput && run.project)) return this.queueStop(run, 'It has no session to start its stages from.');
     const started = (id: string) => {
       this.stageSessions.add(id);
@@ -871,7 +928,11 @@ export class WorkflowRunner {
         : await this.host.startLead(run.project!, { does: s.does, brief: text, title, readOnly: s.readOnly === true, factory: run.inFactory?.id ?? null }, started);
       this.stageSessions.add(id);
       // Recorded before anything else of this run is taken: its turn may end at any moment.
-      this.queue.unshift({ run: run.id, event: { type: 'session', stage, session: id } });
+      const recorded = { run: run.id, event: { type: 'session', stage, session: id } as RunEvent };
+      this.queue.unshift(recorded);
+      // Then what it runs on, straight after its session (or first, when that was taken meanwhile).
+      const ran = await this.ranEvent(run, stage, id);
+      if (ran) this.queue.splice(this.queue.indexOf(recorded) + 1, 0, { run: run.id, event: ran });
     } catch (error) {
       this.queueStop(run, `The stage "${s.name}" could not start: ${messageOf(error)}`);
     }
@@ -879,7 +940,7 @@ export class WorkflowRunner {
 
   private async runCommand(run: Run, stage: string, command: string, minutes: number): Promise<void> {
     const cwd = run.lead ? await this.host.folderOf(run.lead) : null;
-    if (!cwd) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 127, output: 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.' } });
+    if (!cwd) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 127, output: 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.' } });
     await this.removeCommandInput(run.id);
     // Read before anything is written: a secret this computer cannot read stops the stage with the reason, and the
     // command never runs without it.
@@ -890,7 +951,7 @@ export class WorkflowRunner {
         if (!this.host.commandSecrets) throw new Refused('Kestrel Vault is unavailable on this computer, so the stage\'s secrets cannot be read.');
         secrets = await this.host.commandSecrets(run, named);
       } catch (error) {
-        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 126, output: messageOf(error) } });
         return;
       }
     }
@@ -905,7 +966,7 @@ export class WorkflowRunner {
       });
       if (!this.host.commandScratch) files.remove = () => clearCommandScratch(root);
     } catch (error) {
-      this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+      this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 126, output: messageOf(error) } });
       return;
     }
     // The artifacts it names, at the run's versions, into its private folder: one that cannot be supplied stops the
@@ -919,7 +980,7 @@ export class WorkflowRunner {
         files.vars[COMMAND_INPUT_ENV.artifactsDir] = folder;
       } catch (error) {
         await files.remove().catch(() => undefined);
-        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, code: 126, output: messageOf(error) } });
+        this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 126, output: messageOf(error) } });
         return;
       }
     }
@@ -931,8 +992,8 @@ export class WorkflowRunner {
     const work = this.host
       .runCommand(cwd, command, minutes * MINUTE, { ...files.vars, ...secrets }, abort.signal, secrets)
       .finally(() => this.commandTokens.delete(token))
-      .catch((error: unknown) => ({ code: 126, output: messageOf(error) }))
-      .then(async ({ code, output: printed }) => {
+      .catch((error: unknown) => ({ code: 126, synthetic: true, output: messageOf(error) }))
+      .then(async ({ code, synthetic, output: printed }) => {
         // Nothing the command printed carries a secret's value into the run, its history or a notification: the host
         // blanks the output as printed; this pass covers what it added and a host that did not.
         const output = redactSecrets(printed, secrets);
@@ -943,7 +1004,7 @@ export class WorkflowRunner {
         const written = redactSecrets(await files.readReport(REPORT_READ_MAX + longest), secrets).slice(0, REPORT_READ_MAX).trim();
         await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
         if (abort.signal.aborted) return;
-        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}) }, commandSignal: abort.signal });
+        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, synthetic, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}) }, commandSignal: abort.signal });
         await this.runner.run();
         if (this.commandInputs.get(run.id)?.abort === abort) this.commandInputs.delete(run.id);
       });

@@ -115,6 +115,9 @@ importers:
       nx:
         specifier: 24.1.1
         version: 24.1.1(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
 
   app:
     dependencies:
@@ -162,6 +165,12 @@ importers:
         version: 24.19.2
 
   packages/git-defaults: {}
+
+  packages/held:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
 
   packages/provider-claude:
     dependencies:
@@ -245,6 +254,9 @@ importers:
       '@kestrel/git-defaults':
         specifier: workspace:*
         version: link:../packages/git-defaults
+      '@kestrel/held':
+        specifier: workspace:*
+        version: link:../packages/held
       '@kestrel/provider-claude':
         specifier: workspace:*
         version: link:../packages/provider-claude

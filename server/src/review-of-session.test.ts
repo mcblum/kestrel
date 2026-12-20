@@ -234,7 +234,7 @@ describe('a review named by another session is refused, with the reason', () => 
 
   it('when it names a session that does not exist, or a project that is not that session’s', async () => {
     const { runtime, sub, ask } = await ledWorld();
-    expect((await ask({ role: 'review', session: 'nobody' })).text).toBe('No such session: nobody. session_status lists the sessions you started.');
+    expect((await ask({ role: 'review', session: 'nobody' })).text).toMatch(/^No session nobody is known on this computer or in the account's view\. Check the id \(session_status/);
     await runtime.registerProject(makeRepo(), 'other');
     expect((await ask({ role: 'review', session: sub.id, project: 'other' })).text).toBe('"Build the page" works in app, not in the project you named. Leave project out: the review runs in that session\'s worktree.');
   });

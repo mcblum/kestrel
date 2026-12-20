@@ -1,5 +1,6 @@
 // The Followups and PR workflows buttons, before Search in the sidebar's head and on the folded rail (Matt,
 // 2026-12-06): the right-hand columns are the window's, not a session's, so they open from the window's own chrome.
+// The Scope of Work's button sits left of Followups (scope/ScopeButton.tsx).
 // Each opens or closes its column, and shows pressed while it is open.
 import { GitPullRequestArrow, ListChecks } from 'lucide-react';
 import type { FollowupRow } from '@kestrel/server/followups';

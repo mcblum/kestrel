@@ -70,7 +70,7 @@ export type MenuAction =
   /** Mark these sessions read at once: a row's Mark as read, which takes along what is drawn under it (`unreadAlong`). */
   | { type: 'mark-read'; sessionIds: readonly string[] }
   /** Show a folder in Finder (or copy its path where there is no Finder). */
-  | { type: 'reveal'; path: string }
+  | { type: 'reveal'; path: string; /** A session's folder: on another computer, its path is copied instead (store `reveal`). */ sessionId?: string }
   /** `key`: who to tell it was copied (the button that opened the menu shows a tick). */
   | { type: 'copy'; text: string; what: string; key?: string }
   | { type: 'rename-folder'; groupId: string }
@@ -249,8 +249,14 @@ export type MenuTarget =
       onPage?: boolean;
       /** The apps that can open its folder; no Open in items without them. */
       openIn?: OpenInApps;
-      /** Only another computer of the account has it: it can be opened and nothing else (account-sessions.md, 10.2). */
+      /**
+       * Only another computer of the account has it: everything as for this computer's own, carried to a computer that
+       * holds it; its path is copied (it names a folder there), and importing (which reads this computer's own agent
+       * histories into a project here) and Remove (this computer's own registration of it) are left out.
+       */
       away?: boolean;
+      /** For a project only another computer has: that computer's name, said beside its path. */
+      awayOn?: string;
     }
   | {
       kind: 'folder';
@@ -295,8 +301,6 @@ export type MenuTarget =
       complete?: boolean;
       /** It is archived: the menu offers Restore. */
       archived?: boolean;
-      /** Another computer holds it: where, in a few words (`remoteWorkstreamShort`), used for actions that require that computer’s window. */
-      elsewhere?: string | null;
       /** Its lead, and whether it is pinned: a workstream is pinned by its lead's pin (shared/workstream-homes.ts). */
       lead?: { sessionId: string; pinned: boolean };
     }
@@ -367,7 +371,8 @@ function pathItems(path: string | null | undefined, canReveal = true, scope?: Sc
   const copy: MenuItem = { id: 'copy-path', label: 'Copy path', action: { type: 'copy', text: path, what: 'path' } };
   const open = scope ? openInItems(scope, openIn) : [];
   // Worded for a Mac here; the page words it for the computer it is on (ui ContextMenu, `REVEAL_ID`).
-  return canReveal ? [...open, { id: REVEAL_ID, label: showInFileManager('mac'), action: { type: 'reveal', path } }, copy] : [...open, copy];
+  const sessionId = scope?.kind === 'session' ? { sessionId: scope.id } : {};
+  return canReveal ? [...open, { id: REVEAL_ID, label: showInFileManager('mac'), action: { type: 'reveal', path, ...sessionId } }, copy] : [...open, copy];
 }
 
 /**
@@ -398,19 +403,25 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         item.openNewTab({ kind: 'project', id: p }),
         ...markReadItem(target.unreadAlong ?? []),
       ];
-      // Its name, folders, settings and archive are its computer's; a session in it is started there (issue 52).
-      if (target.away) return open;
+      // A project only another computer has: the same, its session started on a computer that holds it (issue 52) and
+      // its name, settings and archive carried there (one account, one view).
+      const away = target.away === true;
+      const path = away
+        ? (target.path ? [{ id: 'copy-path', label: `Copy path (on ${target.awayOn ?? 'another computer'})`, action: { type: 'copy', text: target.path, what: 'path' } } satisfies MenuItem] : [])
+        : pathItems(target.path, target.canReveal, { kind: 'project', id: p }, target.openIn);
       return [
         { ...item.newSession({ projectId: p }), label: `New session in ${target.name}` },
         { ...item.newFolder(p), label: `New group in ${target.name}` },
-        item.importSessions(p),
+        ...(away ? [] : [item.importSessions(p)]),
         { ...open[0]!, separatorBefore: true },
         ...open.slice(1),
         { id: 'rename', label: `Rename ${target.name}`, action: { type: 'rename', kind: 'project', id: p }, separatorBefore: true },
-        ...pathItems(target.path, target.canReveal, { kind: 'project', id: p }, target.openIn),
+        ...path,
         { id: 'project-settings', label: 'Settings…', action: { type: 'project-settings', projectId: p }, separatorBefore: true },
         { id: 'archive', label: 'Archive', action: { type: 'archive', kind: 'project', id: p }, disabled: target.running === true, separatorBefore: true },
-        { id: 'remove-project', label: 'Remove', action: { type: 'remove-project', projectId: p }, disabled: target.sessionCount > 0 },
+        // Removed on every computer that holds it, through the funnel (`project.remove`). Import reads this computer's own
+        // agents' session files, so it is offered only for a project here.
+        ...([{ id: 'remove-project', label: 'Remove', action: { type: 'remove-project', projectId: p }, disabled: target.sessionCount > 0 } satisfies MenuItem]),
       ];
     }
     case 'folder': {
@@ -504,17 +515,6 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
         action: { type: 'set-workstream-status', workstreamId: w, status: target.complete ? 'active' : 'complete' },
         separatorBefore: true,
       };
-      // Status changes are sent to the computer holding the workstream.
-      if (target.elsewhere) {
-        const hint = target.elsewhere;
-        return [
-          ...open,
-          { id: 'rename-workstream', label: `Rename ${target.name}`, disabled: true, hint, separatorBefore: true },
-          status,
-          { id: target.archived ? 'restore-workstream' : 'archive-workstream', label: target.archived ? 'Restore workstream' : 'Archive workstream', disabled: true, hint },
-          { id: 'delete-workstream', label: 'Delete workstream', disabled: true, hint, separatorBefore: true },
-        ];
-      }
       // Like a group's: open · rename · stop · delete. No "New session": a session joins by being delegated to.
       return [
         ...open,

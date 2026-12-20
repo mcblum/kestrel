@@ -5,11 +5,15 @@
 //   g|<group>                {createdAt, auto}; null once deleted       g|<group>|name, |project, |archived
 //   s|<session>|group        the group it is in, null for none           s|<session>|tags, |title
 //   s|<session>|archived     true archived in its own right, null not, or set back (shared/account-archive.ts)
+//   w|<workstream>|name, |objective, |archived                          a workstream's view (Matt, 2026-12-20)
 //   o|order, o|projects, o|tags, o|workstreams, o|menu, o|mode           the sidebar's orders, each one value
 //   menu|<destination>|hidden                                      each top destination independently
 //   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
 //   d|<request key>          true while a review request is dismissed
 //   p|<kind>:<id>, o|pins    the pins (shared/account-pins.ts)
+//   pj|<project>|name|<computer>, pj|<project>|archived|<computer>      a project's name and archive, one per computer
+//                            that holds it, and `account` for one set from a computer that does not; the latest
+//                            set after the account wins (`arrangedProject`)
 //
 // Ids: sessions and groups are UUIDs made once, the same on every computer, so a group is one group everywhere: two
 // groups of the same name made on two computers stay two groups (nothing merges by name). A project travels under the
@@ -24,13 +28,14 @@
 import type { Group } from '@kestrel/agent-contract/model';
 import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from './account-archive.ts';
 import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
-import { BEFORE_THE_ACCOUNT, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
+import { BEFORE_THE_ACCOUNT, later, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
 import { sanitizeColours, type ColourSettings } from './colours.ts';
 import type { PinRef } from '@kestrel/agent-contract/shared/pins';
 import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
 import type { SessionOrder } from '@kestrel/agent-contract/shared/session-order';
 import { MENU_ITEMS, type MenuHidden, type MenuItem } from '@kestrel/agent-contract/shared/sidebar';
 import { parseTag, tagKey } from '@kestrel/session-tags';
+import { workstreamName, workstreamObjective } from '@kestrel/agent-contract/shared/workstreams';
 
 /** The project id a session with none is kept off under (connect/link/held.ts's `NO_PROJECT`). */
 const NO_PROJECT = 'none';
@@ -49,6 +54,8 @@ export interface ArrangementPlaces {
 
 /** How this computer's things are named on the account, and back. */
 export interface AccountNames {
+  /** This computer's id on the account. */
+  me: string;
   /** The name a project travels under; null when it stays here (kept off, or not a project this computer knows). */
   project(id: string): string | null;
   /** A travelling project name as this computer has it: a repository this computer has is its own project's id. */
@@ -103,7 +110,7 @@ export function accountNames(places: ArrangementPlaces, me: string, keptOff: rea
     return project(ref.id);
   };
   const pinIn = (ref: PinRef): string => (ref.kind === 'project' ? projectIn(ref.id) : ref.id);
-  return { project, projectIn, sessionStays, groupStays, reviewStays, pin, pinIn };
+  return { me, project, projectIn, sessionStays, groupStays, reviewStays, pin, pinIn };
 }
 
 /** The sidebar's orders that are the account's (shared/sidebar.ts): the rest of the sidebar is this window's. */
@@ -126,6 +133,19 @@ export interface LocalGroup extends Omit<Group, 'projectId'> {
   archived: boolean;
 }
 
+/**
+ * One workstream this computer holds: what of it is the account's view (its name, objective and whether it is archived;
+ * Matt, 2026-12-20: "one account, one view"), and its sessions, by which it stays here when none of them travels.
+ */
+export interface LocalWorkstream {
+  id: string;
+  name: string;
+  objective: string;
+  createdAt: number;
+  archived: boolean;
+  sessionIds: readonly string[];
+}
+
 /** This computer's arrangement, as it is now. A part that is null is not known here yet and is left alone. */
 export interface LocalArrangement {
   groups: readonly LocalGroup[];
@@ -139,14 +159,70 @@ export interface LocalArrangement {
    * sessions' archives are neither stamped nor taken: the field is left as the account has it.
    */
   takesArchives?: boolean;
+  /** This computer's own projects, archived ones included, with their names; absent where it is not known. */
+  projects?: readonly { id: string; name: string; archived: boolean }[] | null;
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: readonly string[] | null;
+  /** The workstreams this computer holds; left out, none of them is the account's from here (and none is taken). */
+  workstreams?: readonly LocalWorkstream[];
 }
 
 export const groupField = (id: string, field?: 'name' | 'project' | 'archived'): string => (field ? `g|${id}|${field}` : `g|${id}`);
 export const sessionField = (id: string, field: 'group' | 'tags' | 'title' | 'complete' | 'archived'): string => (field === 'archived' ? archivedField(id) : `s|${id}|${field}`);
+/** A field of a workstream's view: `w|<id>|name`, `w|<id>|objective`, `w|<id>|archived`. */
+export const workstreamField = (id: string, field: 'name' | 'objective' | 'archived'): string => `w|${id}|${field}`;
+/**
+ * A workstream stays here when none of its sessions travels (each is a sidebar or of a project kept off): its head is
+ * published by no session, so no other computer draws it. A session this computer does not have (a child on another
+ * computer) travels.
+ */
+const workstreamStays = (w: Pick<LocalWorkstream, 'sessionIds'>, names: AccountNames): boolean => w.sessionIds.length > 0 && w.sessionIds.every((id) => names.sessionStays(id));
 const COLOUR_PROJECT = 'c|p|';
+const PROJECT = 'pj|';
+
+export type ProjectFieldName = 'name' | 'archived';
+/** The computer part of a project's field set by a computer that does not hold the project: one for all of them, the later winning. */
+export const SET_ELSEWHERE = 'account';
+/**
+ * A project's name or archive as one computer set it (`project`: the name it travels under). Every computer that holds
+ * the project writes its own; another computer sets its own when it renames or archives a project it only lists.
+ */
+export const projectField = (project: string, field: ProjectFieldName, computer: string): string => `${PROJECT}${project}|${field}|${computer}`;
+
+/** The project, field and computer of a `pj|` key, or null when it is not one. The project name may hold `|`. */
+function projectKeyOf(key: string): { project: string; field: ProjectFieldName; computer: string } | null {
+  if (!key.startsWith(PROJECT)) return null;
+  const parts = key.slice(PROJECT.length).split('|');
+  if (parts.length < 3) return null;
+  const computer = parts.pop()!;
+  const field = parts.pop()!;
+  if (field !== 'name' && field !== 'archived') return null;
+  return { project: parts.join('|'), field, computer };
+}
+
+/**
+ * How the account names and archives a project (`project`: the name it travels under): the latest value any computer
+ * set after it knew the account. What each computer had before (stamped `BEFORE_THE_ACCOUNT`) is never taken, so two
+ * computers' clones of one repository keep the names each gave them until one of them is renamed.
+ */
+export function arrangedProject(fields: Fields, project: string): { name?: string; archived?: boolean } {
+  let name: Stamped | undefined;
+  let archived: Stamped | undefined;
+  for (const [key, stamped] of Object.entries(fields)) {
+    const k = projectKeyOf(key);
+    if (!k || k.project !== project || stamped[0] <= BEFORE_THE_ACCOUNT) continue;
+    if (k.field === 'name' && typeof stamped[1] === 'string') name = later(name, stamped);
+    if (k.field === 'archived' && typeof stamped[1] === 'boolean') archived = later(archived, stamped);
+  }
+  const out: { name?: string; archived?: boolean } = {};
+  const named = name ? text(name[1]) : null;
+  if (named) out.name = named.slice(0, PROJECT_NAME_MAX);
+  if (archived) out.archived = archived[1] === true;
+  return out;
+}
+/** The longest project name (Workspace.renameProject). */
+export const PROJECT_NAME_MAX = 80;
 const COLOUR_TAG = 'c|t|';
 const COLOUR_WORKSTREAM = 'c|w|';
 const COLOURS_ON = 'c|ws';
@@ -176,6 +252,18 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
     if (s.markedComplete) out[sessionField(s.id, 'complete')] = true;
     const archived = local.takesArchives ? ownArchiveValue(s) : undefined;
     if (archived !== undefined) out[archivedField(s.id)] = archived;
+  }
+  for (const w of local.workstreams ?? []) {
+    if (workstreamStays(w, names)) continue;
+    out[workstreamField(w.id, 'name')] = w.name;
+    out[workstreamField(w.id, 'objective')] = w.objective;
+    out[workstreamField(w.id, 'archived')] = w.archived ? true : null;
+  }
+  for (const p of local.projects ?? []) {
+    const name = names.project(p.id);
+    if (!name) continue;
+    out[projectField(name, 'name', names.me)] = p.name;
+    out[projectField(name, 'archived', names.me)] = p.archived;
   }
   // This computer has compared its archives with the book: its own mark, never sent (`sendable`).
   if (local.takesArchives) out[ARCHIVES_COMPARED] = true;
@@ -215,18 +303,22 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
 export function setAtOf(local: LocalArrangement, book: Fields | null): SetAt {
   if (book === null) return () => BEFORE_THE_ACCOUNT;
   const known = new Set<string>();
-  for (const key of Object.keys(book)) if (key.startsWith('s|') || key.startsWith('g|')) known.add(thingOf(key));
+  const isThing = (key: string) => key.startsWith('s|') || key.startsWith('g|') || key.startsWith('w|');
+  for (const key of Object.keys(book)) if (isThing(key)) known.add(thingOf(key));
   const made = new Map<string, number>();
   for (const s of local.sessions) made.set(`s|${s.id}`, s.createdAt);
   for (const g of local.groups) made.set(`g|${g.id}`, g.createdAt);
+  for (const w of local.workstreams ?? []) made.set(`w|${w.id}`, w.createdAt);
   return (key) => {
-    if (!key.startsWith('s|') && !key.startsWith('g|')) return undefined;
+    // A project's name and archive as this computer first tells the account: what it had, never a change to take.
+    if (key.startsWith(PROJECT)) return BEFORE_THE_ACCOUNT;
+    if (!isThing(key)) return undefined;
     const thing = thingOf(key);
     return known.has(thing) ? undefined : made.get(thing);
   };
 }
 
-/** The session or group a `s|` or `g|` field is about, as `s|<id>` or `g|<id>`. */
+/** The session, group or workstream a `s|`, `g|` or `w|` field is about, as `s|<id>`, `g|<id>` or `w|<id>`. */
 const thingOf = (key: string): string => key.split('|', 2).join('|');
 
 /** Whether a field is this computer's to clear when it no longer has it: what it holds and is on the account. */
@@ -239,6 +331,10 @@ export function ownsField(key: string, local: LocalArrangement, names: AccountNa
     if (!session || names.sessionStays(id)) return false;
     // An archive is this computer's to clear only while it takes them, and not for a session another's archive took along.
     return key !== archivedField(id) || (Boolean(local.takesArchives) && ownArchiveValue(session) !== undefined);
+  }
+  if (key.startsWith('w|')) {
+    const w = local.workstreams?.find((x) => x.id === idOf(key));
+    return Boolean(w && !workstreamStays(w, names));
   }
   if (key.startsWith(COLOUR_PROJECT)) return local.colours !== null && !stayingProjectName(key.slice(COLOUR_PROJECT.length), names);
   if (key.startsWith('c|')) return local.colours !== null;
@@ -290,8 +386,20 @@ export interface ArrangementPlan {
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: string[] | null;
+  /** This computer's projects renamed, archived or restored to hold the account's (`arrangedProject`), with only what changes. */
+  projects?: { id: string; name?: string; archived?: boolean }[];
   /** This computer's sessions archived or restored to hold the account's archives, carried out by the runtime (shared/account-archive.ts). */
   archives: ArchiveAction[];
+  /** This computer's workstreams whose name, objective or archive change, with only what changes. */
+  workstreams?: WorkstreamChange[];
+}
+
+/** What of one workstream this computer holds changes to hold the account's view of it. */
+export interface WorkstreamChange {
+  id: string;
+  name?: string;
+  objective?: string;
+  archived?: boolean;
 }
 
 const value = (fields: Fields, key: string): FieldValue | undefined => fields[key]?.[1];
@@ -443,10 +551,58 @@ export function arrangementPlan(merged: Fields, local: LocalArrangement, names: 
     if (Object.keys(change).length > 1) sessions.push(change);
   }
   const archives = local.takesArchives ? archiveActions(merged, local.sessions, names.sessionStays) : [];
-  return { groups: { put: groups.put, remove: groups.remove }, sessions, orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names), archives };
+  return { groups: { put: groups.put, remove: groups.remove }, sessions, projects: projectsPlan(merged, local, names), orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names), archives, workstreams: workstreamsPlan(merged, local.workstreams ?? [], names) };
 }
 
-export const emptyPlan = (plan: ArrangementPlan): boolean => plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && plan.archives.length === 0;
+function projectsPlan(merged: Fields, local: LocalArrangement, names: AccountNames): NonNullable<ArrangementPlan['projects']> {
+  const out: NonNullable<ArrangementPlan['projects']> = [];
+  for (const p of local.projects ?? []) {
+    const name = names.project(p.id);
+    if (!name) continue;
+    const said = arrangedProject(merged, name);
+    const change: NonNullable<ArrangementPlan['projects']>[number] = { id: p.id };
+    if (said.name !== undefined && said.name !== p.name) change.name = said.name;
+    if (said.archived !== undefined && said.archived !== p.archived) change.archived = said.archived;
+
+    if (Object.keys(change).length > 1) out.push(change);
+  }
+  return out;
+}
+
+function workstreamsPlan(merged: Fields, local: readonly LocalWorkstream[], names: AccountNames): WorkstreamChange[] {
+  const out: WorkstreamChange[] = [];
+  for (const w of local) {
+    if (workstreamStays(w, names)) continue;
+    const said = arrangedWorkstream(merged, w.id);
+    const change: WorkstreamChange = { id: w.id };
+    if (said.name !== undefined && said.name !== w.name) change.name = said.name;
+    if (said.objective !== undefined && said.objective !== w.objective) change.objective = said.objective;
+    if (said.archived !== undefined && said.archived !== w.archived) change.archived = said.archived;
+    if (Object.keys(change).length > 1) out.push(change);
+  }
+  return out;
+}
+
+/**
+ * How the account says a workstream is viewed: its name, its objective and whether it is archived, where it says
+ * (Matt, 2026-12-20: "one account, one view"). `archivedAt` is when the archive was set, for the view of a workstream
+ * another computer holds. Read here and nowhere else, by the computer that holds it and by every other.
+ */
+export function arrangedWorkstream(fields: Fields, id: string): { name?: string; objective?: string; archived?: boolean; archivedAt?: number } {
+  const out: ReturnType<typeof arrangedWorkstream> = {};
+  const name = value(fields, workstreamField(id, 'name'));
+  if (typeof name === 'string' && workstreamName(name)) out.name = workstreamName(name);
+  const objective = value(fields, workstreamField(id, 'objective'));
+  if (typeof objective === 'string') out.objective = workstreamObjective(objective);
+  const archived = fields[workstreamField(id, 'archived')];
+  if (archived) {
+    out.archived = archived[1] === true;
+    if (out.archived) out.archivedAt = archived[0];
+  }
+  return out;
+}
+
+export const emptyPlan = (plan: ArrangementPlan): boolean => (plan.projects?.length ?? 0) === 0 && plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && plan.archives.length === 0 && !plan.workstreams?.length;
 
 /** How the account arranges a session another computer runs: its group, tags and the title set for it, where it says. */
 export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string; markedComplete?: boolean } {

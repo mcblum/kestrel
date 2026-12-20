@@ -68,7 +68,7 @@ describe('a request to another factory through the runtime', () => {
       if (turn.options.sessionTools?.includes('foreman_route')) {
         await turn.options.tools.foremanRoute({ action: 'start', starts: [{ project, workflow: 'Diagnostics', options: { operation: 'inventory' } }] });
       } else {
-        await turn.options.tools.stageReport({ outcome: 'done', to: 'end', summary: 'Inventory verified.' });
+        await turn.options.tools.stageReport({ outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'Inventory verified.' });
       }
     };
     await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Inspect', permission: 'auto', byUser: true });

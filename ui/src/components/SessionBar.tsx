@@ -9,7 +9,7 @@ import { SessionTicketChip } from './TicketChip.tsx';
 import { useProjectTint } from '../colours.ts';
 import { FamilyChip } from './FamilyChip.tsx';
 import { ExternalLink, Folder, Monitor, Plug, TriangleAlert, FolderGit2 } from 'lucide-react';
-import { paneThere } from '@kestrel/agent-contract/shared/machines';
+import { paneOnItsOwnScreen } from '@kestrel/agent-contract/shared/machines';
 import { useMachineName } from '../machines.ts';
 import { serverStateText } from '@kestrel/agent-contract/shared/mcp-servers';
 import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
@@ -28,7 +28,6 @@ import { PullRequestSummary, type PullRequestSource } from './PullRequestView.ts
 import { CreatePullRequestButton } from './CreatePullRequestButton.tsx';
 import { useWorktreeMenu } from './WorktreeConfirmations.tsx';
 import { PaneToolbar } from './PaneToolbar.tsx';
-import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { OutputsButton } from './OutputsButton.tsx';
 import { useRequestSide, useWorkingTree } from '../workingTree.ts';
 import { PullRequestGroup } from './PullRequestGroup.tsx';
@@ -153,9 +152,10 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
   const descendantRequests = requestTree.children.length > 0;
 
   const branch = tree.tree?.branch ?? null;
-  // A session on another computer: its terminal, browser and simulator are there, and their icons say so.
+  // A session on another computer: its terminal opens here like any other; its browser and simulator are that
+  // computer's own screen, and their icons say so.
   const machine = useMachineName(session.runsOn);
-  const there = machine ? { terminal: paneThere('terminal', machine), browser: paneThere('browser', machine), simulator: paneThere('simulator', machine) } : undefined;
+  const there = machine ? { browser: paneOnItsOwnScreen('browser', machine), simulator: paneOnItsOwnScreen('simulator', machine) } : undefined;
   const button = requestButton({ ...(session.review ? { review: session.review } : {}), branch, worktreeDiscarded: !tree.tree }, pullRequests.value, git);
   return (
     <header className="session-bar session-head">
@@ -200,13 +200,13 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
             ...(there ? { disabled: there } : {}),
           }}
           onBlocked={actions.showError}
-          after={<><ScopeButton sessionId={session.id} /><OutputsButton sessionId={session.id} /></>}
+          after={<OutputsButton sessionId={session.id} />}
         />
       </div>
       {/* Line two, quieter: where it works, the work it is part of (its workstream, or the sessions it started) with their requests, and its git state. Tags are in Details. */}
       <div className="bar-line bar-line-where">
         {machine && (
-          <span className="bar-item" title={`This session runs on ${machine}. Its files, terminal and agent are there`}>
+          <span className="bar-item" title={`This session runs on ${machine}. Its files, shells and agent are there; its terminal opens here`}>
             <Monitor aria-hidden />
             Runs on {machine}
           </span>

@@ -41,6 +41,7 @@ import { underCount, withUnder } from '@kestrel/server/session-archive';
 import { subtreeIds } from '@kestrel/agent-contract/tree';
 import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/server/archiving';
 import { toasts } from './toasts.ts';
+import { whereIsMachine } from '@kestrel/agent-contract/shared/machines';
 import type { BearingsView } from '@kestrel/server/bearings-status';
 import type { FollowupsView } from '@kestrel/server/followups';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
@@ -740,6 +741,13 @@ const MAX_RESOURCES = 300;
 
 // ---- transport ------------------------------------------------------------------
 
+/** A path on another computer's disk, copied here with why no app of this computer can use it (`what` it cannot be). */
+async function copiedFromElsewhere(path: string, runsOn: string, what: string): Promise<void> {
+  const machine = whereIsMachine(runsOn, current().workspace?.machines ?? []).name;
+  await navigator.clipboard.writeText(path).catch(() => undefined);
+  toasts.show(`Copied the path. It is on ${machine}, so it cannot be ${what} on this computer.`);
+}
+
 export async function call<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   if (!launch) throw new Error('Kestrel server is not running');
   const res = await fetch(`http://127.0.0.1:${launch.port}${path}`, { ...init, headers: { Authorization: `Bearer ${launch.token}`, ...(init?.body ? { 'Content-Type': 'application/json' } : {}) } });
@@ -1299,7 +1307,15 @@ export const actions = {
     ),
 
   /** Open the folder a pane shows (a session's worktree, a project's folder) in an app on this Mac; a refusal shows in the error line. */
-  openFolder: (scope: string, app: string) => act(() => call('/api/open-folder', { method: 'POST', body: JSON.stringify({ scope, app }) })),
+  /**
+   * Open a folder in an app of this computer. A session another computer runs has its folder on that computer's disk,
+   * which no app here can open (Matt, 2026-12-20): its path is copied, and a toast says why, as Show in Finder does.
+   */
+  openFolder: async (scope: string, app: string): Promise<unknown> => {
+    const away = current().sessionsById.get(scope);
+    if (away?.runsOn && away.worktreePath) return copiedFromElsewhere(away.worktreePath, away.runsOn, 'opened in an app');
+    return act(() => call('/api/open-folder', { method: 'POST', body: JSON.stringify({ scope, app }) }));
+  },
   /** "Stop command" from a command's menu: a refusal shows in the error line. */
   stopCommandFromMenu: (id: string, commandId: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/commands/${encodeURIComponent(commandId)}/stop`, { method: 'POST', body: '{}' })),
 
@@ -1312,9 +1328,9 @@ export const actions = {
   deleteGroup: (id: string, unpinSessions = false) => act(() => call(`/api/groups/${encodeURIComponent(id)}${unpinSessions ? '?unpinSessions=1' : ''}`, { method: 'DELETE' })),
   createSession: (input: { projectAgent?: string | null; projectRole?: string; prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; startBranch?: string; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; teaches?: string; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
   /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
-  startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
+  startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string; folderId?: string; presetId?: string; startBranch?: string; groupId?: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
     try {
-      return await call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify({ ...input, groupId: null }) });
+      return await call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify({ groupId: null, ...input }) });
     } catch (error) {
       return { error: messageFor(error) };
     }
@@ -1519,8 +1535,14 @@ export const actions = {
     const worktree = session.worktreePath ? `\n\nIts worktree folder is removed too, with anything in it that was never committed. Its branch is deleted only if its commits are already in the main checkout's branch; otherwise it stays in the repository.` : '';
     if (await askDialog(`Delete “${session.title}” for good? Its conversation cannot be brought back.${worktree}`, 'Delete session')) void act(() => call(`/api/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' }));
   },
-  /** Show a folder in Finder; in a browser, where there is none, copy its path. */
-  async reveal(path: string): Promise<void> {
+  /**
+   * Show a folder in Finder; in a browser, where there is none, copy its path. A path of a session another computer runs
+   * (`sessionId`) is on that computer, and this computer's Finder cannot show it (Matt, 2026-12-20): its path is copied,
+   * and a toast says why, rather than revealing whatever this computer has at that path.
+   */
+  async reveal(path: string, sessionId?: string): Promise<void> {
+    const runsOn = sessionId ? current().sessionsById.get(sessionId)?.runsOn : undefined;
+    if (runsOn) return copiedFromElsewhere(path, runsOn, 'shown in a folder');
     if (window.kestrelShell) await window.kestrelShell.reveal(path);
     else await navigator.clipboard.writeText(path).catch(() => undefined);
   },

@@ -59,9 +59,8 @@ export function RowIcons({ session, hasDot }: { session: Asker; hasDot: boolean 
   // A guest's row shows the worktree it works in: its host's changes and pull request.
   const tree = useWorkingTree(session);
   const side = useRequestSide(session);
-  // A session on another computer shows its pull request as that computer sent it (held in the store, never asked per
-  // row); its change counts are read from its worktree there, so a row does not ask that computer for them.
-  if (!session.runsOn && asksForChanges(hasDot, { branch: side.branch, worktreePath: tree.tree?.path ?? null })) return <RequestAndChanges session={session} />;
+  // A session on another computer too: its change counts come from its worktree there, through the same route.
+  if (asksForChanges(hasDot, { branch: side.branch, worktreePath: tree.tree?.path ?? null })) return <RequestAndChanges session={session} />;
   if (asksForRequest(hasDot, side.branch)) return <RequestOnly session={session} />;
   return null;
 }

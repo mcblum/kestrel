@@ -93,6 +93,16 @@ export interface HeldUsage {
  * alone (a `PUT`), and only it, so a record the service already took is not written twice.
  */
 export const BATCH_UNSUPPORTED = 'batch-unsupported';
+/** A record of a batch the service never tried (an earlier one's outcome was unknown): safe to send again alone. */
+export const BATCH_NOT_WRITTEN = 'not-written';
+/**
+ * A record of a batch the service failed on unexpectedly, which may have been written: never sent again blindly. It is
+ * read; holding exactly what was sent, it was written. Otherwise a write conditional on a version (`ifVersion`) is sent
+ * again on that same condition, so a write by another device since is refused, not overwritten; an unconditional write
+ * is answered with this code as its refusal (nothing proves the body there is older than this one), and the caller
+ * keeps it owed, as for any refusal.
+ */
+export const BATCH_OUTCOME_UNKNOWN = 'outcome-unknown';
 const unsent = (write: HeldWrite): HeldWriteResult => ({ id: write.id, error: new ServiceRefusal(404, BATCH_UNSUPPORTED, 'Kestrel Connect did not take the rest of the batch write; it is written one record at a time.') });
 
 const obj = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {});
@@ -317,11 +327,15 @@ export class HeldApi {
         return null;
       }
       const results = list(answer.results);
+      const again: { at: number; record: HeldWrite; unknown: boolean }[] = [];
       batch.forEach((record, at) => {
         const row = obj(results[at]);
         const error = obj(row.error);
         if (str(row.id) !== record.id) {
           out.push({ id: record.id, error: new ServiceRefusal(502, 'bad-answer', 'Kestrel Connect did not answer for this record.') });
+        } else if (error.code === BATCH_NOT_WRITTEN || error.code === BATCH_OUTCOME_UNKNOWN) {
+          again.push({ at: out.length, record, unknown: error.code === BATCH_OUTCOME_UNKNOWN });
+          out.push({ id: record.id });
         } else if (str(error.code)) {
           out.push({ id: record.id, error: new ServiceRefusal(409, error.code as string, str(error.message) ?? 'Kestrel Connect refused the record.') });
         } else {
@@ -330,6 +344,29 @@ export class HeldApi {
           out.push({ id: record.id });
         }
       });
+      // Not the record's own refusal: settled alone, where a refusal is its own. A failure to reach the service fails
+      // the call, as a failed batch would.
+      const unknown = again.filter((a) => a.unknown).map((a) => a.record.id);
+      const held = unknown.length > 0 ? await this.readFresh(unknown) : new Map<string, HeldRecord>();
+      for (const { at, record, unknown: maybe } of again) {
+        const { id, ...body } = record;
+        const now = held.get(id);
+        if (maybe && now?.body === record.body) {
+          // It was written: noted as the write it was.
+          if (record.list && now.seq !== undefined) this.writes?.wrote(record.list, id, now.seq);
+          continue;
+        }
+        if (maybe && body.ifVersion === undefined) {
+          out[at] = { id, error: new ServiceRefusal(409, BATCH_OUTCOME_UNKNOWN, 'Kestrel Connect could not say whether this record was written, and another body is there now; it is sent again on the next pass.') };
+          continue;
+        }
+        try {
+          await this.putSealed(id, body);
+        } catch (error) {
+          if (!(error instanceof ServiceRefusal)) throw error;
+          out[at] = { id, error };
+        }
+      }
     }
     return out;
   }
@@ -389,6 +426,19 @@ export class HeldApi {
       return records.map(({ version, seq: _seq, ...record }) => (includeVersion && version !== undefined ? { ...record, version } : record));
     }
     return this.readEach(ids.map((want) => (typeof want === 'string' ? want : want.id)), includeVersion);
+  }
+
+  /** Records as the service holds them now, with version and seq, never from what was read before. */
+  private async readFresh(ids: readonly string[]): Promise<Map<string, HeldRecord>> {
+    const out = new Map<string, HeldRecord>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const answer = obj(await this.call('POST', '/held/records/read', { ids: ids.slice(i, i + 100) }));
+      for (const raw of list(answer.records)) {
+        const record = asRecord(raw, true, true);
+        if (record) out.set(record.id, record);
+      }
+    }
+    return out;
   }
 
   private async readEach(ids: readonly string[], includeVersion: boolean): Promise<HeldRecord[]> {

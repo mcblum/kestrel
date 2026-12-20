@@ -9,15 +9,15 @@
 // - Instructions: the later edit wins (`laterInstructions`). Files: this computer's own, then every other
 //   computer's that this one does not have (by SHA-256), read from Kestrel Connect when that computer holds
 //   them, else named as being there.
-// - A project held on another computer is changed only there: the views say why, and the routes refuse.
+// - A change to a file or the instructions is carried to the computer that has them (projects/held-ops.ts).
 import { join } from 'node:path';
 import type { Project } from '@kestrel/agent-contract/model';
 import { isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
 import type { AccountProjects } from '../account-projects.ts';
 import type { Workspace } from '../workspace.ts';
-import { changedThereText, fileNotHereText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
+import { fileNotHereText, fileOnItsWayText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
 import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
+import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFile, type ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
 import type { InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
 import type { FilesHere, HeldProjectFiles } from '../connect/link/project-files-held.ts';
 import type { ProjectFileStore } from './files.ts';
@@ -61,6 +61,39 @@ export class AccountMaterial {
     });
   }
 
+  /** `machineId`'s copy of the project the view lists as `projectId`: its own id for it and its name, or null when it has none. */
+  async copyOn(projectId: string, machineId: string): Promise<{ id: string; name: string } | null> {
+    const project = await this.project(projectId);
+    if (!project) return null;
+    const others = project.away ? (project.elsewhere?.machines ?? []) : (project.alsoOn ?? []);
+    const found = others.find((m) => m.id === machineId);
+    return found?.projectId ? { id: found.projectId, name: found.name ?? machineId } : null;
+  }
+
+  /**
+   * What the Files tab shows right after a file change was confirmed, as this computer shows it (its own files from its
+   * store, the other computers' as listed). A change another computer (`machine`) confirmed is put in at once: that
+   * computer's record of the project may reach this one later than its answer, and until then would still list a file
+   * just removed, or not yet one just added or put back. The record, when it comes, says the same.
+   */
+  async filesViewAfter(projectId: string, done: { machine: string | null; file: ProjectFile | null; removed: boolean }): Promise<ProjectFilesView | null> {
+    const view = await this.filesView(projectId);
+    const { machine, file } = done;
+    if (!view || machine === null || !file) return view;
+    const copy = await this.copyOn(projectId, machine);
+    if (!copy) return view;
+    const rest = (view.elsewhere ?? []).filter((f) => !(f.on.id === machine && f.id === file.id));
+    if (done.removed) return { ...view, elsewhere: rest };
+    const project = await this.project(projectId);
+    const there = project ? (await this.there(project)).find((t) => t.machine.id === machine) : undefined;
+    // Whether it can be opened here is the file's own entry in that computer's record to say (withheld for a key, or its
+    // bytes not held), as elsewherePath decides Open. Until the entry arrives it cannot be opened, and says so.
+    const entry = there?.material.files.find((f) => f.id === file.id);
+    const held = there?.material.filesHeld ?? false;
+    const note = entry ? fileNotHereText(entry, copy.name, held) : held ? fileOnItsWayText(copy.name) : filesAwayText(copy.name);
+    return { ...view, elsewhere: [...rest, { id: file.id, name: file.name, size: file.size, addedAt: file.addedAt, on: { id: machine, name: copy.name }, projectId: copy.id, note }] };
+  }
+
   /** Which instructions a session of the project runs with. */
   async chosen(project: Project): Promise<ChosenInstructions> {
     const here = project.away ? null : await this.deps.workspace.projectMaterial.stored(project.id);
@@ -75,9 +108,9 @@ export class AccountMaterial {
     const chosen = await this.chosen(project);
     const withheldThere = chosen.withheldOn ? [instructionsWithheldText(chosen.withheldOn)] : [];
     if (project.away) {
-      const names = (project.elsewhere?.machines ?? []).map((m) => m.name);
+      // Edited here like any project's: the change is carried to a computer that holds it (projects/held-ops.ts).
       const instructions = chosen.text !== null && chosen.updatedAt !== null ? { text: chosen.text, updatedAt: chosen.updatedAt } : null;
-      return { instructions, readOnly: changedThereText(names), notes: [...(chosen.from ? [`Written on ${chosen.from.name}.`] : []), ...withheldThere] };
+      return { instructions, notes: [...(chosen.from ? [`Written on ${chosen.from.name}.`] : []), ...withheldThere] };
     }
     const own = await this.deps.workspace.projectMaterial.instructions(projectId);
     const notes = [...(own && holdsKey(own.text) ? [WITHHELD_HERE] : []), ...(chosen.from ? [newerThereText(chosen.from.name)] : []), ...withheldThere];
@@ -104,8 +137,8 @@ export class AccountMaterial {
     if (!project) return isAwayProjectId(projectId) ? null : this.deps.files.view(projectId);
     const there = await this.there(project);
     if (project.away) {
-      const names = (project.elsewhere?.machines ?? []).map((m) => m.name);
-      return { files: [], total: 0, max: PROJECT_FILES_MAX, elsewhere: this.elsewhere(there, new Set()), readOnly: changedThereText(names) };
+      // A file's bytes are more than one request between computers carries: adding one waits for a computer that holds it.
+      return { files: [], total: 0, max: PROJECT_FILES_MAX, elsewhere: this.elsewhere(there, new Set()) };
     }
     const view = await this.deps.files.view(projectId);
     const withheld = await this.deps.files.withheld(projectId, view.files);

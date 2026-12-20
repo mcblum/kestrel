@@ -56,13 +56,13 @@ export function reportHeading(title: string, text: string | null | undefined): s
 export type SessionReach =
   | { kind: 'none'; words: string }
   | { kind: 'live'; id: string }
-  | { kind: 'archived'; id: string }
-  | { kind: 'elsewhere'; machine: string | null };
+  | { kind: 'archived'; id: string };
 
 /**
- * How the session of a run can be reached from here: live (here or on another computer, opened normally), archived (read
- * here, whichever computer ran it: the account holds its conversation), not listed here and run on another computer
- * (named), or not at all.
+ * How the session of a run can be reached from here: live (here or on another computer, opened in the normal session
+ * view, which reads it from the computer that holds it), archived (read here, whichever computer ran it: the account
+ * holds its conversation), or not at all. A run on another computer whose session is not listed here yet is opened the
+ * same way (Matt, 2026-12-20: one account, one view).
  */
 export function useSessionReach(id: string | null, owner: { name: string | null; here: boolean }, none = 'No session was started.'): SessionReach {
   const archived = useApp((s) => (id ? s.workspace?.archived.sessions.find((x) => x.id === id) : undefined));
@@ -76,14 +76,13 @@ export function sessionReachOf(found: { archived?: { runsOn?: string | null }; l
   if (!id) return { kind: 'none', words: none };
   if (found.archived) return { kind: 'archived', id };
   if (found.live) return { kind: 'live', id };
-  if (!owner.here) return { kind: 'elsewhere', machine: owner.name };
+  if (!owner.here) return { kind: 'live', id };
   return { kind: 'none', words: 'This run’s session is no longer kept on this computer.' };
 }
 
 /** The session part of a panel's actions. `readChat` opens the archived chat at this occurrence. */
 export function SessionAccess({ reach, readChat }: { reach: SessionReach; readChat: (newTab: boolean) => void }) {
   if (reach.kind === 'none') return <span className="muted">{reach.words}</span>;
-  if (reach.kind === 'elsewhere') return <span className="muted">{reach.machine ? `This run’s chat is available only on ${reach.machine}.` : 'This run’s chat is not available on this computer.'}</span>;
   if (reach.kind === 'archived') return <a role="link" tabIndex={0} className="report-link" {...opener(readChat)}><MessagesSquare size={15} aria-hidden />Read archived chat</a>;
   return <a role="link" tabIndex={0} className="report-link" {...opener((newTab) => openSession(reach.id, newTab))}>Open session<ArrowUpRight size={14} aria-hidden /></a>;
 }

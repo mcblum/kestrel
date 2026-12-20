@@ -21,7 +21,7 @@
 import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from '@kestrel/agent-contract/shared/account-projects';
 import { remoteLinks, remoteWorkstreams } from '@kestrel/agent-contract/shared/account-workstreams';
-import { arrangedElsewhere } from './shared/account-arrangement.ts';
+import { arrangedElsewhere, arrangedProject, arrangedWorkstream } from './shared/account-arrangement.ts';
 import { accountArchive, type ArchiveFact } from './shared/account-archive.ts';
 import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from './shared/archive-refusal.ts';
 import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
@@ -92,8 +92,10 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     ...(head.jobRun ? { jobRun: head.jobRun } : {}),
     ...(head.ranBy ? { ranBy: head.ranBy } : {}),
     ...(head.hostId ? { hostId: head.hostId } : {}),
+    // A sidebar of a session there: drawn in its pane beside that session, and listed nowhere, as one here is.
+    ...(head.aside ? { aside: head.aside } : {}),
     runsOn: head.runsOn,
-    filing: { projectId: head.filing === 'unscoped' ? null : projectId, status: projectId === null && head.filing !== 'hidden' ? 'unscoped' : head.filing, discarded: false },
+    filing: { projectId: head.filing === 'unscoped' ? null : projectId, status: head.aside ? 'hidden' : projectId === null && head.filing !== 'hidden' ? 'unscoped' : head.filing, discarded: false },
     folderId: null,
     tags: arranged.tags ?? NO_TAGS,
     request: head.request,
@@ -101,6 +103,15 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
 }
 
 type Elsewhere = NonNullable<Project['elsewhere']>;
+
+/**
+ * The computer a project only others have is carried out on from here: the first that holds it (in the order the view
+ * lists them) among `reachable`, the account's other computers; null when none of them is.
+ */
+export function holderOf(project: Pick<Project, 'elsewhere'>, reachable: readonly Pick<Machine, 'id'>[]): Elsewhere['machines'][number] | null {
+  const ids = new Set(reachable.map((m) => m.id));
+  return project.elsewhere?.machines.find((m) => ids.has(m.id)) ?? null;
+}
 
 /**
  * The projects this computer lists but has no folder of, by the id each is listed under, and where each
@@ -180,6 +191,21 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
     const groupId = said.groupId && (groupsShown.has(said.groupId) || inArchivedGroup) ? said.groupId : null;
     (archivedOnAccount(head.id) || inArchivedGroup ? remoteArchived : remote).push(viewOf(head, projectId, { ...said, groupId }));
   }
+  // A project only another computer has is named and archived as the account says (`arrangedProject`): renamed or
+  // archived from any computer. An archived one is out of sight with its sessions, as this computer's own are.
+  const awayShown: Project[] = [];
+  const awayArchived: Project[] = [];
+  for (const project of away.byId.values()) {
+    const said = arranged ? arrangedProject(arranged, project.id) : {};
+    const drawn = said.name && said.name !== project.name ? { ...project, name: said.name } : project;
+    (said.archived ? awayArchived : awayShown).push(drawn);
+  }
+  if (awayArchived.length > 0) {
+    const gone = new Set(awayArchived.map((p) => p.id));
+    const inSight = (s: SessionView) => !s.startedIn || !gone.has(s.startedIn);
+    remote.splice(0, remote.length, ...remote.filter(inSight));
+    remoteArchived.splice(0, remoteArchived.length, ...remoteArchived.filter(inSight));
+  }
   if (remote.length === 0 && remoteArchived.length === 0 && away.byId.size === 0 && alsoOn.size === 0) return state;
   const sessions = remote.length > 0 ? [...state.sessions, ...remote] : state.sessions;
   const inGroup = (groupId: string | null) => sessions.filter((s) => s.groupId === groupId && !listedNowhere(s)).map((s) => s.id);
@@ -193,16 +219,16 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
   const extraLinks = remoteLinks(shownHeads, own).filter((l) => !hiddenIds.has(l.childId) && !hiddenIds.has(l.parentId));
   const links = extraLinks.length > 0 ? [...state.links, ...extraLinks] : state.links;
   const ownWorkstreams = new Set([...state.workstreams, ...state.archivedWorkstreams].map((w) => w.id));
-  const elsewhere = remoteWorkstreams(shownHeads, machines, ownWorkstreams, new Set(sessions.map((s) => s.id)));
+  const elsewhere = remoteWorkstreams(shownHeads, machines, ownWorkstreams, new Set(sessions.map((s) => s.id)), arranged ? (id) => arrangedWorkstream(arranged, id) : undefined);
   return {
     ...state,
-    projects: away.byId.size > 0 ? [...ownProjects, ...away.byId.values()] : ownProjects,
+    projects: awayShown.length > 0 ? [...ownProjects, ...awayShown] : ownProjects,
     sessions,
     links,
     trees: remote.length > 0 ? { ...state.trees, ungrouped: buildTree(inGroup(null), links), ...Object.fromEntries(regrouped.map((g) => [g, buildTree(inGroup(g), links)])) } : state.trees,
     ...(elsewhere.active.length > 0 ? { workstreams: [...state.workstreams, ...elsewhere.active] } : {}),
     ...(elsewhere.archived.length > 0 ? { archivedWorkstreams: [...state.archivedWorkstreams, ...elsewhere.archived] } : {}),
-    ...(remoteArchived.length > 0 ? { archived: { ...state.archived, sessions: [...state.archived.sessions, ...remoteArchived] } } : {}),
+    ...(remoteArchived.length > 0 || awayArchived.length > 0 ? { archived: { ...state.archived, sessions: remoteArchived.length > 0 ? [...state.archived.sessions, ...remoteArchived] : state.archived.sessions, projects: awayArchived.length > 0 ? [...state.archived.projects, ...awayArchived] : state.archived.projects } } : {}),
     machines: machines.filter((m) => remote.some((s) => s.runsOn === m.id) || remoteArchived.some((s) => s.runsOn === m.id)),
   };
 }

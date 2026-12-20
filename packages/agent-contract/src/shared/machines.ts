@@ -8,6 +8,7 @@ import { asReviewMark, type ReviewMark } from './review-requests.ts';
 import { isPermissionLevel } from './permissions.ts';
 import type { PullRequestState } from './details.ts';
 import type { OpenCards } from './open-cards.ts';
+import { ASIDE_KEY_MAX, sanitizeAside, SUBJECT_NAME_MAX, SUBJECT_SUMMARY_MAX, type AsideOf } from './asides.ts';
 
 const AGENTS: readonly Agent[] = ['claude', 'codex', 'opencode'];
 const STATES: readonly SessionState[] = ['running', 'attention', 'done', 'interrupted'];
@@ -41,6 +42,12 @@ export interface AccountHead {
   project: { id: string; name: string } | null;
   /** Set on a guest: the session whose worktree it works in. */
   hostId?: string;
+  /**
+   * Set on a sidebar (shared/asides.ts): where it comes from. It travels only in a record of its own kind
+   * (`ASIDE_HEAD_KIND`), which a computer from before sidebars travelled leaves out, so no older computer lists one.
+   * Every list leaves it out here as it does a sidebar of this computer's (filing.ts `listedNowhere`).
+   */
+  aside?: AsideOf;
   review?: ReviewMark;
   /** The repositories its project is, as every computer names them (repo-keys.ts); empty for a plain folder. */
   repos: string[];
@@ -100,6 +107,13 @@ export interface HeadRecord {
 
 /** What a head's record is filed under, before tagging: its id, and the list every head is in. */
 export const headLabel = (sessionId: string): string => `head|${sessionId}`;
+/**
+ * The kind of a sidebar's head record (Matt, 2026-12-20: a sidebar of a session on another computer works as one here).
+ * Not `head`: a computer from before sidebars travelled opens only that kind, so it never lists a sidebar as a session.
+ */
+export const ASIDE_HEAD_KIND = 'aside-head';
+/** The kind a head is sent under: a sidebar's its own (`ASIDE_HEAD_KIND`), every other session's `head`. */
+export const headKindOf = (head: { aside?: unknown }): string => (head.aside ? ASIDE_HEAD_KIND : 'head');
 export const HEADS_LIST = 'heads';
 
 /** One held chunk of a conversation: its place and its messages. */
@@ -215,6 +229,14 @@ function linkAndWorkstream(r: Record<string, unknown>): Pick<AccountHead, 'link'
   return { ...(link ? { link } : {}), ...(workstream ? { workstream } : {}) };
 }
 
+/** A sidebar's mark as another machine sent it, each part within what a sidebar of this one may hold; or null. */
+function asAsideMark(raw: unknown): AsideOf | null {
+  const aside = sanitizeAside(raw);
+  if (!aside || !headId(aside.sessionId) || !headId(aside.at) || !aside.key || aside.key.length > ASIDE_KEY_MAX) return null;
+  if ((aside.name?.length ?? 0) > SUBJECT_NAME_MAX || aside.summary.length > SUBJECT_SUMMARY_MAX) return null;
+  return aside;
+}
+
 /**
  * A head's record as opened, or null when it is not one. Which machine may say it runs the session, and
  * which record id it must be under, are the caller's to check.
@@ -223,9 +245,15 @@ export function asHeadRecord(raw: unknown): HeadRecord | null {
   const r = obj(raw);
   const machine = r && obj(r.machine);
   const id = machine && text(machine.id);
-  if (!r || !machine || !id || r.kind !== 'head') return null;
+  if (!r || !machine || !id || (r.kind !== 'head' && r.kind !== ASIDE_HEAD_KIND)) return null;
   const head = asHead(r.session, id);
-  return head && { machine: { id, name: text(machine.name) || 'Another computer' }, head };
+  if (!head) return null;
+  const named = { id, name: text(machine.name) || 'Another computer' };
+  // A sidebar's mark is taken only from a record of its kind, whose parent it names as its host; any other head has none.
+  if (r.kind === 'head') return { machine: named, head };
+  const aside = asAsideMark(obj(r.session)?.aside);
+  if (!aside || aside.sessionId !== head.hostId || head.archived) return null;
+  return { machine: named, head: { ...head, aside } };
 }
 
 /** A held chunk as opened, or null when it is not chunk `n` of that session. */
@@ -313,9 +341,9 @@ function asFiles(raw: readonly unknown[]): ChangedFile[] {
   });
 }
 
-/** Why something that needs a session's own machine is refused on another, naming where it runs. */
-export function remoteRefusal(machineName: string): string {
-  return `This session runs on ${machineName}. That can only be done there.`;
+/** Why a route Kestrel does not carry to another computer yet is refused for a session that computer runs. */
+export function notCarriedRefusal(machineName: string): string {
+  return `Kestrel does not carry this to a session ${machineName} runs yet. Update Kestrel on both computers.`;
 }
 
 /**
@@ -384,12 +412,18 @@ export function whereIsMachine(id: string, machines: readonly Machine[]): Machin
   return machines.find((m) => m.id === id) ?? { id, name: 'another computer' };
 }
 
-/** The panes that stay on the computer a session runs on: its shells, its browser and its simulator are that computer's. */
-export type PaneThere = 'terminal' | 'browser' | 'simulator';
-const PANE_THERE: Record<PaneThere, string> = { terminal: 'The terminal', browser: 'The browser pane', simulator: 'The simulator' };
+/**
+ * The panes drawn from the screen of the computer a session runs on, which is why they are not drawn on another one:
+ * the browser pane is that computer's own browser window, which its agent drives, and the simulator is that computer's
+ * own simulator. Neither has a picture another computer can be given (the one technical exception to "one account, one
+ * view" for panes; docs/designs/kestrel.md, "A terminal of a session on another computer"). A session's terminal is
+ * not one of them: it opens from any desk of the account (server/src/terminals/across/).
+ */
+export type OwnScreenPane = 'browser' | 'simulator';
+const OWN_SCREEN_PANE: Record<OwnScreenPane, string> = { browser: 'The browser pane', simulator: 'The simulator' };
 
-/** Why such a pane, or running a code block, cannot be had here: "The terminal is on Mac mini." */
-export const paneThere = (pane: PaneThere, machine: string): string => `${PANE_THERE[pane]} is on ${machine}.`;
+/** Why such a pane is not drawn here: "The browser pane is Mac mini’s own screen, which its agent drives, so it is not drawn on this one." */
+export const paneOnItsOwnScreen = (pane: OwnScreenPane, machine: string): string => `${OWN_SCREEN_PANE[pane]} is ${machine}’s own screen, which its agent drives, so it is not drawn on this one.`;
 
 /**
  * Where a session runs: here, or on another machine of the account, online or not. A session with no

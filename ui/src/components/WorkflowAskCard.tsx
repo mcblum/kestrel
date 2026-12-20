@@ -150,18 +150,6 @@ export function AskCard({ gate, run, docked, busy = false, onAnswer, onExit }: C
   </InteractionCard>;
 }
 
-/** A run another computer holds, waiting on this card: it is answered there. */
-export function RemoteAskCard({ gate, run, docked, history, machine }: Common & { gate: GatePayload; machine: string }) {
-  const context = useContext(gate, run);
-  const [minimized, minimize] = useCardMinimized(minimizedKey(gate));
-  return <InteractionCard title={splitQuestion(gate.question).title} compact={docked} className="workflow-ask" label={docked ? undefined : gate.options ? 'Run options' : 'Workflow gate'}
-    headerAction={<Signal text={`Waiting on ${machine}`} waiting={false} />} context={context} onExit={null}
-    minimized={minimized} onMinimize={minimize} minimizedStatus={{ marker: <span className="wa-dot" />, title: gate.stageName, preview: `Waiting on ${machine}` }}
-    footer={<HistoryButton history={history} />}>
-    <p>Open this run on <b>{machine}</b> to answer the {gate.stageName.toLowerCase()}.</p>
-  </InteractionCard>;
-}
-
 /** The card of a run paused at it: Resume returns to the decision, with the answers kept. */
 export function PausedAskCard({ gate, run, docked, onResume }: Common & { gate: GatePayload; onResume: () => void }) {
   const context = useContext(gate, run);

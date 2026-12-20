@@ -15,7 +15,7 @@ import { sqlitePersistence } from '../../persistence/sqlite.ts';
 import type { Persistence } from '../../persistence/types.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { conversationStamp, type Machine } from '@kestrel/agent-contract/shared/machines';
 import { FakeAgents } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { connectLists } from '../lists.ts';
@@ -26,7 +26,7 @@ import { FakeHeldService } from './connect-fakes.ts';
 import { HeldApi } from './held-api.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { DEFAULT_HELD_PREFS, HeldConversations, heldSource, type HeldPrefs } from './held.ts';
-import { PREFETCH_AT_ONCE, ReplicaSync } from './replica-sync.ts';
+import { PREFETCH_AT_ONCE, ReplicaSync, SETTLED_MS } from './replica-sync.ts';
 
 const LAPTOP = 'laptop-1';
 const MINI = 'mini-1';
@@ -95,7 +95,7 @@ describe.each([
   ['memory', () => memoryPersistence()],
 ])('the replica on %s', (_name, makeDb) => {
   /** The laptop: its own database and workspace, and the sync that reads the others. */
-  function laptop(service: FakeHeldService, keys: AccountKeys, opts: { online?: () => boolean; machines?: () => Machine[]; signedIn?: () => boolean; now?: () => number } = {}) {
+  function laptop(service: FakeHeldService, keys: AccountKeys, opts: { online?: () => boolean; machines?: () => Machine[]; signedIn?: () => boolean; now?: () => number; settledMs?: number } = {}) {
     const db: Persistence = makeDb();
     const workspace = new Workspace(db);
     let changes = 0;
@@ -108,6 +108,7 @@ describe.each([
       desk: () => ({ id: LAPTOP }),
       machines: opts.machines ?? (() => [MINI_MACHINE]),
       now: opts.now,
+      ...(opts.settledMs !== undefined ? { settledMs: opts.settledMs } : {}),
     });
     closing.push(() => sync.close());
     return { db, workspace, sync, changes: () => changes };
@@ -266,6 +267,48 @@ describe.each([
     await l.sync.run();
     await l.sync.settled();
     expect(service.calls.slice(reads).some((c) => c.includes('/held/records/read'))).toBe(false);
+  });
+
+  it('reads a changed conversation in the background only once its head has settled, or at once when it is open here', async () => {
+    const { service, keys } = await account();
+    const m = await mini(service, keys);
+    const one = await m.runtime.start({ agent: 'claude', projectId: m.project.id, prompt: 'one' });
+    const two = await m.runtime.start({ agent: 'codex', projectId: m.project.id, prompt: 'two' });
+    await m.settle();
+    await m.held.run();
+    let clock = 1_000_000;
+    const l = laptop(service, keys, { now: () => clock, settledMs: SETTLED_MS });
+    // The first reading says nothing of when heads changed: both are read in the background at once.
+    await l.sync.run();
+    await l.sync.settled();
+    const stamp = async (id: string) => (await l.workspace.account.detailMark(id))?.stamp;
+    const head = async (id: string) => conversationStamp((await l.workspace.account.head(id))!);
+    expect(await stamp(one.id)).toBe(await head(one.id));
+    const before = await head(one.id);
+
+    // Both take another turn: the heads (and so the list) are current at once, the conversations are not read.
+    await m.runtime.reply(one.id, 'again');
+    await m.runtime.reply(two.id, 'again');
+    await m.settle();
+    await m.held.run();
+    const reads = service.calls.length;
+    await l.sync.run();
+    await l.sync.settled();
+    expect(await head(one.id)).not.toBe(before);
+    expect(await stamp(one.id)).not.toBe(await head(one.id));
+    expect(service.calls.slice(reads).filter((c) => c.includes('/held/records/read'))).toHaveLength(1);
+
+    // Opened in a window here: read now, settled or not; the other waits.
+    l.sync.watched(one.id, true);
+    await l.sync.settled();
+    expect(await stamp(one.id)).toBe(await head(one.id));
+    expect(await stamp(two.id)).not.toBe(await head(two.id));
+
+    // Once the head has gone the settle time without changing, the next round reads it.
+    clock += SETTLED_MS;
+    l.sync.prefetch();
+    await l.sync.settled();
+    expect(await stamp(two.id)).toBe(await head(two.id));
   });
 
   it('answers nothing for a session it has no head of', async () => {

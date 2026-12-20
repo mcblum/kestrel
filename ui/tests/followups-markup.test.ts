@@ -15,6 +15,12 @@ test('Bearings has Daily brief, Activity and Followups tabs, and Still open link
   assert.match(source('bearings/DailyBrief.tsx'), /followupForMoment\(s\.followups\.rows, row\)/);
 });
 
+test('a followup is made from a reply wherever its session runs: no control hidden by the computer (Matt, 2026-12-20)', () => {
+  const foot = source('components/TurnFoot.tsx');
+  assert.match(foot, /const canCreate = Boolean\(where\);/);
+  assert.doesNotMatch(foot, /remote/);
+});
+
 test('every followup card reads the one row in the store and checks through the one action', () => {
   assert.match(source('components/TurnFoot.tsx'), /s\.followups\?\.rows\.find/);
   assert.match(source('followups/FollowupCard.tsx'), /checkItem\(where, item/);

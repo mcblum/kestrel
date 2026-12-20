@@ -390,7 +390,7 @@ export interface KestrelToolHost {
   /** Register a folder the agent found on disk as a project, after the user approves. */
   addProject(args: { path: string; name?: string }): Promise<ToolResult>;
   /** The caller is finished with this work and all of it belongs in another project: start a linked session there and stop here. It does not report back. */
-  handoff(args: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string }): Promise<ToolResult>;
+  handoff(args: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult>;
   /** A session with no project moves itself into one, keeping its conversation, after the user approves. */
   moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
   /** `start`: the user asked in a message they typed since the card was offered to start the waiting workflow. */
@@ -467,7 +467,7 @@ export interface KestrelToolHost {
   /** `verify_report`: a part whose role is of kind verify hands over what it tried (verify-reports.ts). */
   verifyReport(args: { claims?: unknown; summary?: unknown }): Promise<ToolResult>;
   /** `stage_report` (workflows/runner.ts `report`): a stage of a run under way says how it ended and where the work goes next. */
-  stageReport(args: { outcome: string; to?: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
+  stageReport(args: { outcome: string; to?: string; headline: string; summary: string; evidence?: string[]; card?: Record<string, unknown> }): Promise<ToolResult>;
   /** `workflow_list`, `workflow_read`: the account's workflows and one whole, with its runs. Read only. */
   workflowList(): Promise<ToolResult>;
   workflowRead(args: { workflow: string }): Promise<ToolResult>;

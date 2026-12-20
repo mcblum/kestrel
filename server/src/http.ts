@@ -12,11 +12,11 @@ import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from
 import { canonicalHost } from '@kestrel/agent-contract/shared/host-terms';
 import { parseRequestRef, requestHome } from './review-requests/convert.ts';
 import { originUrl } from './git.ts';
-import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute } from './arrange-elsewhere.ts';
+import { archiveElsewhere, archivesOnAccount, arrangeElsewhereRoute, placeElsewhere } from './arrange-elsewhere.ts';
 import { importRoute } from './import/routes.ts';
 import { autopilotRoute } from './pull-requests/autopilot-api.ts';
 import { WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from '@kestrel/agent-contract/shared/workstreams';
-import { remoteWorkstreamRefusal } from '@kestrel/agent-contract/shared/account-workstreams';
+import { arrangeWorkstreamElsewhere, isViewPatch } from './workstreams/arrange-elsewhere.ts';
 import { landingRoute, worktreesRoute } from './landing-api.ts';
 // HTTP and WebSocket API. Thin: checks access, validates input, calls the Workspace.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -25,18 +25,20 @@ import { attachBearings, bearingsRoute } from './bearings/routes.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from '@kestrel/agent-contract/model';
-import { conversationStamp, remoteRefusal, whereIsMachine, type Machine } from '@kestrel/agent-contract/shared/machines';
-import { notChangedHereRefusal, notHereRefusal } from '@kestrel/agent-contract/shared/account-projects';
+import { conversationStamp, whereIsMachine, type Machine } from '@kestrel/agent-contract/shared/machines';
+import { notHereRefusal } from '@kestrel/agent-contract/shared/account-projects';
 import { thisComputer } from '@kestrel/agent-contract/shared/platform';
 import { isPermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import { sanitize } from '@kestrel/agent-contract/shared/tabs';
 import { readFileSync } from 'node:fs';
 import { attachmentRoute, draftRefs } from './attachments/api.ts';
 import { projectMaterialRoute } from './project-material/api.ts';
-import { Terminals } from './terminals.ts';
+import { removeAwayProject } from './projects/away-routes.ts';
+import { Terminals } from './terminals/terminals.ts';
+import { TerminalHost, TerminalRelay } from './terminals/across/index.ts';
 import { terminalFolder } from './scope-folder.ts';
 import { scopeKey } from '@kestrel/agent-contract/shared/scope';
-import { terminalSocket, type TerminalMessage } from './terminal-socket.ts';
+import { terminalSocket, type TerminalMessage } from './terminals/terminal-socket.ts';
 import { BrowserBridge, isBrowserMessage } from './browser-bridge.ts';
 import { simRoute } from './sim-api.ts';
 import { windowThingOf } from './window-routes.ts';
@@ -113,13 +115,17 @@ import { RemoteConversations } from './remote-conversation.ts';
 import { WatchElsewhere } from './watch-elsewhere.ts';
 import { chosenFolderHere, folderHere } from './account-project-here.ts';
 import { createProject, existingFolder } from './project-store.ts';
-import { asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './remote-actions.ts';
-import { remoteStartRoute, type StartComputers } from './remote-start.ts';
+import { PROJECT_NAME_MAX, projectField, sessionField, SET_ELSEWHERE, type ProjectFieldName } from './shared/account-arrangement.ts';
+import { holderOf } from './account-view.ts';
+import { awayProjectRoute, awayScriptsRoute } from './projects/away-routes.ts';
+import { asideHeadFrom, asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './sessions/remote-actions.ts';
+import { pullRequestsHeld, readHeld, snapshotHeld } from './sessions/held-answers.ts';
+import { remoteStartRoute, type StartComputers } from './remote-starts/start-elsewhere.ts';
 import { asStartChoices, cannotStartOn, cloneOn, projectOn, unreachableStart, type StartComputerAnswer } from '@kestrel/agent-contract/shared/start-computer';
 import { checkAccess, LOOPBACK_HOST, type AccessPolicy } from './security.ts';
 import { mcpSessionOf, serveSessionMcp } from './kestrel-mcp.ts';
 import { LiveChannel } from './live-channel.ts';
-import { ASIDE_KEY_MAX, checkSubject } from '@kestrel/agent-contract/shared/asides';
+import { ASIDE_KEY_MAX, ASIDE_WORD, checkSubject } from '@kestrel/agent-contract/shared/asides';
 import { FINDING_ACTIONS, isFindingAction } from './finding-actions.ts';
 import { FINDING_IDS_MAX, findingTargetsProblem } from '@kestrel/agent-contract/shared/findings';
 import { isReviewEndAction, REVIEW_END_ACTIONS } from './review-end.ts';
@@ -130,6 +136,7 @@ import { matchingPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import type { SessionRuntime } from './runtime.ts';
 import { failureMarks, RUNS_SEEN_MAX } from './shared/run-failures.ts';
 import { Refused, type Workspace } from './workspace.ts';
+import { NotAnswered } from '@kestrel/held';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
 import { ARTIFACT_COMMAND_MAX_BYTES } from './shared/artifact-command.ts';
@@ -363,16 +370,27 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   /** A project another computer of the account has and no folder of this one is (account-view.ts), or null. */
   async function awayProject(id: unknown): Promise<Project | null> {
     if (typeof id !== 'string' || id.length === 0) return null;
-    return (await workspace.view()).projects.find((p) => p.id === id && p.away) ?? null;
+    const view = await workspace.view();
+    // An archived one too: it is restored, renamed or opened from Archived like any other.
+    return [...view.projects, ...view.archived.projects].find((p) => p.id === id && p.away) ?? null;
   }
   const here = () => thisComputer(options.fileOpen?.platform ?? hostPlatform());
+
+  /**
+   * Renames or archives a project only another computer has, here: the account's field for it set from a computer that
+   * does not hold it, stamped now (shared/account-arrangement.ts, `projectField`). Nothing is asked of the computers that
+   * hold it; each takes it from the account when it next reads it.
+   */
+  async function arrangeAwayProject(project: Project, field: ProjectFieldName, value: string | boolean): Promise<void> {
+    await workspace.arrangement.setElsewhere({ [projectField(project.id, field, SET_ELSEWHERE)]: value });
+  }
 
   /**
    * Remote conversations: the account's copy at once, the other computer asked only when it may have more, and
    * what it answers sent on the session's live channel (remote-conversation.ts).
    */
   const remoteConversations = new RemoteConversations({
-    read: options.connect ? (machine, id, page, opts) => options.connect!.remote.read(machine, id, page, opts) : null,
+    read: options.connect && runtime ? (_machine, id, page, opts) => readHeld(runtime.held, id, page, opts) : null,
     kept: async (id) => {
       const kept = await options.connect?.replica?.conversation(id);
       if (kept) return { messages: kept.messages, current: kept.current, readAt: kept.readAt, stamp: conversationStamp(kept.head), ...(kept.head.settings ? { settings: kept.head.settings } : {}) };
@@ -405,22 +423,57 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     workspace.account.answered(made.id);
   }
 
-  /** How a session on another computer is acted on there, or null with no account to ask through. */
-  function remoteDeps(): RemoteActionDeps | null {
-    const remote = options.connect?.remote;
-    return remote ? { ask: (machine, op, args) => remote.ask(machine, op, args), drafts: runtime?.attachments ?? null, listed: listedThere } : null;
+  /**
+   * A sidebar another computer just made of one of its sessions at this window's word: drawn in its pane here at once,
+   * from the parent's head, until its own head arrives in the change feed. Never over a head that computer sent.
+   */
+  async function listedAsideThere(machine: Machine, parentId: string, made: Record<string, unknown>, replaced: string | null): Promise<Record<string, unknown> | null> {
+    // Made again with another agent: the one that computer said it replaced is gone, whether or not its head ever
+    // reached the feed. Only that one: a late answer never takes away a newer sidebar of the same key.
+    if (replaced) await workspace.account.replaced(machine.id, [replaced]);
+    const parent = await workspace.account.head(parentId);
+    const head = parent && asideHeadFrom(parent, made, Date.now());
+    if (!head?.aside) return null;
+    // Never one dropped here already (replaced, or deleted in the feed), nor one a newer sidebar of the same parent and
+    // key replaced: a late answer does not bring it back, and the window is given the current one instead.
+    await workspace.account.started(machine, head);
+    workspace.account.answered(head.id);
+    const of = head.aside;
+    const listed = (await workspace.view()).sessions.filter((s) => s.aside && s.aside.sessionId === of.sessionId && s.aside.key === of.key);
+    if (listed.some((s) => s.id === head.id)) return null;
+    const current = listed.sort((a, b) => (b.aside!.order ?? 0) - (a.aside!.order ?? 0))[0];
+    if (!current) throw new Refused(`That ${ASIDE_WORD} was replaced on ${machine.name} in the meantime. Open it again.`);
+    return current as unknown as Record<string, unknown>;
   }
 
-  /** The account's other computers a session may be started on from here, and how each is asked; none with no account. */
-  const startSource: StartComputers | null = options.startComputers ?? (options.connect ? { list: () => options.connect!.otherComputers(), ask: (machine, op, args, opts) => options.connect!.remote.ask(machine, op, args, opts) } : null);
+  /** A project as the window lists it, as `machine` knows it (its id there and its name), or null when it has none. */
+  async function projectThere(projectId: string, machine: string): Promise<{ id: string; name: string } | null> {
+    const project = (await workspace.view()).projects.find((p) => p.id === projectId);
+    const there = project ? projectOn(project, machine) : undefined;
+    return project && there ? { id: there, name: project.name } : null;
+  }
+  /** Why a session another computer runs cannot be acted on from here: no agent runtime, so no funnel to carry it. */
+  const NO_RUNTIME_TO_CARRY = 'Kestrel has no agent runtime running here, so it cannot reach the computer that runs this session.';
+  /** How a session on another computer is acted on there, through the funnel, or null with no runtime. */
+  function remoteDeps(): RemoteActionDeps | null {
+    return runtime ? { perform: (op, args, opts) => runtime.held.perform(op, args, opts), drafts: runtime.attachments, listed: listedThere, listedAside: listedAsideThere, projectThere, placed: placeElsewhere(workspace) } : null;
+  }
+
+  /** The account's other computers a session may be started on from here (each asked through the funnel); none with no account. */
+  const startSource: StartComputers | null = options.startComputers ?? (options.connect ? { list: () => options.connect!.otherComputers() } : null);
   const otherComputers = (): Machine[] => startSource?.list() ?? [];
 
   /** A New session sent to another computer of the account (remote-start.ts), or refused with why it cannot go. */
   async function startElsewhere(body: Record<string, unknown>): Promise<ActionAnswer> {
     const machine = typeof body.machine === 'string' ? otherComputers().find((m) => m.id === body.machine) : undefined;
-    const deps = startSource ? { ask: startSource.ask, drafts: runtime?.attachments ?? null } : null;
+    const deps = startSource && runtime ? { held: runtime.held, drafts: runtime.attachments } : null;
     if (!machine || !deps) return { status: 409, body: { error: 'That computer is not one of your account’s, or Kestrel Connect is not connected. Start the session here, or try again when it is.' } };
-    return remoteStartRoute(body, machine, {
+    // Its group is the account's arrangement (arrange-elsewhere.ts `placeElsewhere`): checked before it starts, set once it has.
+    const groupId = typeof body.groupId === 'string' && body.groupId ? body.groupId : null;
+    const placed = placeElsewhere(workspace);
+    const misplaced = groupId ? await placed.refusal(typeof body.projectId === 'string' ? body.projectId : null, groupId) : null;
+    if (misplaced) return { status: 409, body: { error: misplaced } };
+    const answer = await remoteStartRoute(body, machine, {
       ...deps,
       timeoutMinutes: await workspace.sessionTimeoutMinutes(),
       projects: (await workspace.view()).projects,
@@ -433,6 +486,22 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       offersOf: async (m) => (await workspace.accountOffers.view())[m.id]?.offers ?? null,
       ...(options.startTimeoutMs ? { startTimeoutMs: options.startTimeoutMs } : {}),
     });
+    const id = (answer.body as { id?: unknown } | undefined)?.id;
+    if (groupId && answer.status === 201 && typeof id === 'string') await placed.put(id, groupId);
+    return answer;
+  }
+
+  /** What a computer of the account offers a New session, asked through the funnel (remote-starts/held-ops.ts); never directly. */
+  async function askStartChoices(machine: string, timeoutMs?: number): Promise<{ ok: true; result: unknown } | { ok: false; reason: string | null }> {
+    if (!runtime) return { ok: false, reason: null };
+    try {
+      return { ok: true, result: await runtime.held.perform('session.startChoices', {}, { at: machine, ...(timeoutMs ? { timeoutMs } : {}) }) };
+    } catch (error) {
+      // Not answered (not reached, or late): the caller says it in its own words; a refusal carries that computer's.
+      if (error instanceof NotAnswered) return { ok: false, reason: null };
+      if (error instanceof Refused) return { ok: false, reason: error.message };
+      throw error;
+    }
   }
 
   /** What another computer offers a New session from here: its published record, else its live `session.startChoices`; or why neither. */
@@ -443,8 +512,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // awake. It is asked directly only when it has published nothing (a Kestrel from before it did).
     const published = (await workspace.accountOffers.view())[machine.id];
     if (published) return { ok: true, choices: published.offers };
-    const answer = await startSource.ask(machine.id, 'session.startChoices', {});
-    if (!answer.ok) return { ok: false, reason: answer.reached ? answer.reason : unreachableStart(machine.name) };
+    const answer = await askStartChoices(machine.id);
+    if (!answer.ok) return { ok: false, reason: answer.reason ?? unreachableStart(machine.name) };
     const choices = asStartChoices(answer.result);
     return choices ? { ok: true, choices } : { ok: false, reason: `${machine.name} answered with something Kestrel cannot read. Update Kestrel there.` };
   }
@@ -456,6 +525,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   const elsewhereRemote = options.connect?.remote;
   const elsewhereWatch = elsewhereRemote && new WatchElsewhere({
     remote: elsewhereRemote,
+    snapshot: (id) => (runtime ? snapshotHeld(runtime.held, id) : Promise.resolve({ ok: false, reached: false, reason: NO_RUNTIME_TO_CARRY })),
+    pullRequests: (machine) => (runtime ? pullRequestsHeld(runtime.held, machine) : Promise.resolve({ ok: false, reached: false, reason: NO_RUNTIME_TO_CARRY })),
     find: (id) => remoteSession(id),
     isWatched: (id) => live.isWatched(id),
     publish: (id, patch) => live.publish(id, patch),
@@ -465,6 +536,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   // What a test's quiesce() waits out (background/registry.ts): the snapshots and reads it asks, and its listeners' watches.
   const unregisterWatch = elsewhereWatch ? workspace.background.register(elsewhereWatch) : () => undefined;
   async function watchElsewhere(id: string, watched: boolean): Promise<void> {
+    // Open here: the account's copy of its conversation is read whenever it is behind, not only once it has settled.
+    options.connect?.replica?.watched(id, watched);
     await elsewhereWatch?.watch(id, watched);
   }
   // A start there was made, or taken back: what a window held back is asked now, or nothing is.
@@ -530,6 +603,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const answer = await sessionPage.route(parts, method, url, () => readJson(req));
       if (answer && !('bytes' in answer)) return send(req, res, answer.status, answer.body);
     }
+    // A session's outputs are the account's artifacts, read here wherever the session runs (kestrel-artifacts.md, section 7).
+    if (runtime && method === 'GET' && parts[1] === 'sessions' && parts.length === 4 && parts[3] === 'outputs') {
+      const outputs = await artifactRoutes(parts, method, url, () => readJson(req), runtime.artifactRouteDeps());
+      if (outputs) return send(req, res, outputs.status, outputs.body);
+    }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
@@ -543,7 +621,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const elsewhere = await madeElsewhere(listedElsewhere);
     if (elsewhere) {
       const deps = remoteDeps();
-      if (!deps) return send(req, res, 409, { error: remoteRefusal(elsewhere.machine.name) });
+      if (!deps) return send(req, res, 409, { error: NO_RUNTIME_TO_CARRY });
       const held = options.connect?.held;
       if (held && !elsewhere.archived) deps.heldAttachment = (machine, sessionId, attachmentId) => held.readAttachment(machine, sessionId, attachmentId);
       const answer = await remoteActionRoute(parts, method, () => readJson(req, sessionBodyBytes(parts, method)), elsewhere.session.id, elsewhere.machine, deps, url);
@@ -566,7 +644,26 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const path = await chosenFolderHere(notHere, existingFolder(str((await readJson(req)).path, 'path', 4096)));
       return send(req, res, 200, await createProject(workspace, { name: notHere.name, folders: [path] }));
     }
-    if (notHere) return send(req, res, 409, { error: notChangedHereRefusal(notHere, here()) });
+    // Its name and its archive are the account's (`arrangedProject`): set here as a field, drawn so by every device at
+    // once, and taken by each computer that holds it when it next reads the account.
+    if (notHere && method === 'PATCH' && parts.length === 3) {
+      const name = str((await readJson(req)).name, 'name', PROJECT_NAME_MAX).trim();
+      if (!name) throw new Refused('A project needs a name.');
+      await arrangeAwayProject(notHere, 'name', name);
+      return send(req, res, 204);
+    }
+    // Its setup, folders, instructions and files: read from and carried out by a computer that holds it (projects/away-routes.ts).
+    if (notHere && runtime) {
+      const answer = await awayProjectRoute(notHere.id, parts, method, () => readJson(req), (args) => runtime.held.perform('project.change', args));
+      if (answer) return send(req, res, answer.status, answer.body);
+    }
+    // Remove: on every computer that holds it, each asked by name through the funnel. What did not go is said by name.
+    if (notHere && runtime && method === 'DELETE' && parts.length === 3) {
+      const failed = await removeAwayProject(notHere, (machine) => runtime.held.perform('project.remove', { projectId: notHere.id }, { at: machine }));
+      return failed ? send(req, res, 409, { error: failed }) : send(req, res, 204);
+    }
+    // Adding a file, here or to a project held elsewhere, goes on to project-material/api.ts: one route, through the
+    // funnel (`project.fileAdd`), under the add id the window made so a retry adds it once.
 
     if (method === 'GET' && parts[1] === 'state' && parts.length === 2) return send(req, res, 200, await currentStateJson());
     // The shell's quit check (app/quit-guard.mjs): what quitting would stop, by the one rule (shared/quit-check.ts).
@@ -637,7 +734,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         return send(req, res, 200, (await runtime.nodeSettings.desktopUpdate()) ?? {});
       }
     }
-    const connected = options.connect ? await connectRoute(parts, method, () => readJson(req), options.connect, workspace.accountOffers, runtime?.nodeSettings ?? undefined) : null;
+    const connected = options.connect ? await connectRoute(parts, method, () => readJson(req), options.connect, workspace.accountOffers, runtime ? (op, args, at, timeoutMs) => runtime.held.perform(op, args as never, { at, ...(timeoutMs ? { timeoutMs } : {}) }) : undefined, runtime?.nodeSettings ?? undefined) : null;
     if (connected) return send(req, res, connected.status, connected.body);
 
     const onboarding = await onboardingRoute(parts, method, () => readJson(req), workspace.onboarding);
@@ -662,6 +759,25 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const startBase = runtime ? await startBaseRoute(parts, method, () => readJson(req), workspace, runtime.startBase, (projectId) => runtime.gitDefaults.of(projectId)) : null;
     if (startBase) return send(req, res, startBase.status, startBase.body);
     // A project's setup and archive scripts (project-scripts/api.ts).
+    // For a project only other computers have, read from and carried out by one that holds it (projects/away-routes.ts),
+    // laid over this computer's own projects' scripts.
+    if (runtime && parts[1] === 'project-scripts' && parts.length === 2 && method === 'GET' && url.searchParams.has('project')) {
+      const asked = url.searchParams.get('project');
+      const own = await runtime.projectScripts.scripts.all();
+      if (!(await awayProject(asked))) return send(req, res, 200, { scripts: own });
+      const theirs = (await runtime.held.perform('project.read', { projectId: asked!, what: 'scripts' })) as { scripts?: Record<string, unknown> };
+      return send(req, res, 200, { scripts: { ...own, ...(theirs.scripts ?? {}) } });
+    }
+    if (runtime && parts[1] === 'project-scripts' && parts.length === 2 && method === 'PUT') {
+      const body = await readJson(req);
+      if (await awayProject(body.projectId)) {
+        const answer = await awayScriptsRoute(body, (args) => runtime.held.perform('project.change', args));
+        const theirs = (answer.body as { scripts?: Record<string, unknown> }).scripts ?? {};
+        return send(req, res, answer.status, { scripts: { ...(await runtime.projectScripts.scripts.all()), ...theirs } });
+      }
+      const answer = await projectScriptsRoute(parts, method, async () => body, workspace, runtime.projectScripts.scripts);
+      if (answer) return send(req, res, answer.status, answer.body);
+    }
     const projectScripts = runtime ? await projectScriptsRoute(parts, method, () => readJson(req), workspace, runtime.projectScripts.scripts) : null;
     if (projectScripts) return send(req, res, projectScripts.status, projectScripts.body);
     // Settings → Workflow → Keep awake (keep-awake/api.ts).
@@ -705,7 +821,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           if (!project) return [];
           const others = runtime?.elsewhere && !runtime.elsewhere.keptOff().includes(project.id)
             ? await Promise.all(otherComputers().map(async machine => {
-              const response = await runtime.elsewhere!.ask(machine.id, 'session.startChoices', {}, { timeoutMs: 2500 });
+              const response = await askStartChoices(machine.id, 2500);
               const choices = response.ok ? asStartChoices(response.result) : null;
               if (!choices || (!choices.agents.length && !choices.providers.length) || cannotStartOn(machine.name, { state: 'ready', choices })) return null;
               if (projectOn(project, machine.id) === undefined && !cloneOn(project, choices)) return null;
@@ -766,12 +882,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     }
     // The account's workflows and the workflows held here (workflows/routes.ts).
     // A gate's answer from the run page may carry a whole form, as a suggestion's answer may (`FORM_ANSWER_BODY_BYTES`).
-    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner, (id, reason) => runtime.stopRun(id, reason)) : null;
+    const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner, (id, event) => runtime.controlRun(id, event)) : null;
     if (workflows) return send(req, res, workflows.status, workflows.body);
     // The account's factories (factories/routes.ts).
-    const factories = runtime ? await factoriesRoute(parts, method, () => readJson(req), runtime.factories, { hooks: runtime.factoryHooks, counts: (f, i) => runtime.hookCounts(f, i), notes: (f) => runtime.inputNotes(f), collected: async (f) => await runtime.factoryStoreLocation(f) === 'waiting' ? null : workspace.factoryStore.collected(f) }, runtime.foreman) : null;
+    const factories = runtime ? await factoriesRoute(parts, method, () => readJson(req), runtime.factories, { hooks: runtime.factoryHooks, counts: (f, i) => runtime.hookCounts(f, i), notes: (f) => runtime.inputNotes(f), collected: async (f) => await runtime.factoryStoreLocation(f) === 'waiting' ? null : workspace.factoryStore.collected(f) }, { fromYou: (f, b) => runtime.foreman.fromYou(f, b), startByHand: (f, b) => runtime.foreman.startByHand(f, b), perform: (op, args, opts) => runtime.held.perform(op, args, opts) }) : null;
     if (factories) return send(req, res, factories.status, factories.body);
-    const drafts = runtime ? await factoryDraftsRoute(parts, method, () => readJson(req), runtime.factoryDrafts) : null;
+    const drafts = runtime ? await factoryDraftsRoute(parts, method, () => readJson(req), runtime.factoryDrafts, runtime.held) : null;
     if (drafts) return send(req, res, drafts.status, drafts.body);
     const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
@@ -961,7 +1077,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A project's instructions and files (project-material/api.ts). A failure is logged without the request's
     // address or the error's text, which could name a file: nothing from them goes into a log.
     if (runtime && parts[1] === 'projects' && (parts[3] === 'instructions' || parts[3] === 'files')) {
-      const material = await projectMaterialRoute(parts, method, req, url, () => readJson(req), { material: workspace.projectMaterial, files: runtime.projectFiles, across: runtime.accountMaterial, open: (path) => openInDefaultApp(fileOpen, path) }).catch((error: unknown) => {
+      const material = await projectMaterialRoute(parts, method, req, url, () => readJson(req), { material: workspace.projectMaterial, files: runtime.projectFiles, across: runtime.accountMaterial, open: (path) => openInDefaultApp(fileOpen, path), carry: { fileAdd: (args) => runtime.held.performWhere('project.fileAdd', args), change: (args) => runtime.held.performWhere('project.change', args) } }).catch((error: unknown) => {
         if (error instanceof Refused || error instanceof BadRequest) throw error;
         console.error('[kestrel] project files request failed', method, (error as { code?: string }).code ?? 'unknown error');
         return { status: 500, body: { error: 'Kestrel could not do that with the project’s files.' } };
@@ -996,7 +1112,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const projectRole = optionalId(body.projectRole, 'projectRole');
         if ((projectAgent || projectRole) && (!runtime || body.machine || body.purpose || body.teaches)) throw new BadRequest('Choose a project agent for a regular local session.');
         const startBranch = body.startBranch === undefined ? undefined : str(body.startBranch, 'startBranch', 200);
-        if (startBranch !== undefined && (!runtime || body.machine != null || body.purpose || body.teaches || body.base !== undefined || body.rememberBase !== undefined)) {
+        if (startBranch !== undefined && (!runtime || body.purpose || body.teaches || body.base !== undefined || body.rememberBase !== undefined)) {
           throw new BadRequest('Choose a starting branch for a regular local session only.');
         }
         // The New session box named another computer of the account: started there (remote-start.ts, issue 52).
@@ -1004,8 +1120,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           const answer = await startElsewhere(body);
           return send(req, res, answer.status, answer.body);
         }
+        // A project only other computers have: started on one of them that holds it and Kestrel Connect lists.
         const startIn = await awayProject(body.projectId);
-        if (startIn) return send(req, res, 409, { error: notHereRefusal(startIn, here()) });
+        if (startIn) {
+          const holder = holderOf(startIn, otherComputers());
+          if (!holder) return send(req, res, 409, { error: notHereRefusal(startIn, here()) });
+          const answer = await startElsewhere({ ...body, machine: holder.id });
+          return send(req, res, answer.status, answer.body);
+        }
         const agent = body.agent as Agent;
         if (!isSelectableAgent(agent)) throw new BadRequest(`agent must be ${SELECTABLE_AGENTS.join(', ')}`);
         if (runtime) {
@@ -1122,7 +1244,11 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const beside = (await workspace.state()).projects.flatMap((p) => p.folders.map((f) => f.path));
       return send(req, res, 200, { folder: away ? await folderHere(away, beside) : null });
     }
-    // What of the user's Claude Code setup a project's sessions get, and the MCP servers on offer.
+    // What of the user's Claude Code setup a project's sessions get, and the MCP servers on offer; for a project only
+    // other computers have, what one that holds it answers.
+    if (runtime && method === 'GET' && parts[1] === 'projects' && parts.length === 4 && parts[3] === 'setup' && (await awayProject(decodedSegment(parts[2]!)))) {
+      return send(req, res, 200, await runtime.held.perform('project.read', { projectId: decodedSegment(parts[2]!), what: 'setup' }));
+    }
     if (parts[1] === 'projects' && parts.length === 4 && parts[3] === 'setup') {
       const project = (await workspace.state()).projects.find((p) => p.id === parts[2]);
       if (!project) return send(req, res, 404, { error: 'No such project' });
@@ -1154,23 +1280,18 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       // it out when it next reads the account, or sets it back with why (issue 123). Nothing is asked of it, so there
       // is no wait for a session whose start it has not answered yet: its field is set at once like any other.
       const archiveBody = { archived: body.archived !== false, skipScript: body.skipScript === true, receipt: body.receipt === true, exactRestore: body.exactRestore === true };
-      if (found && (await archivesOnAccount(workspace, id))) {
+      if (found) {
         if (body.receipt === true && body.archived !== false) {
           return send(req, res, 200, await workspace.archiveAccountMember(id));
         }
         await archiveElsewhere(workspace, id, body.archived !== false);
         return send(req, res, 204);
       }
-      // What is still asked of that computer waits until it has made the session (issue 126).
-      const away = await madeElsewhere(found);
-      if (away) {
-        const deps = remoteDeps();
-        if (!deps) return send(req, res, 409, { error: remoteRefusal(away.machine.name) });
-        const answer = await remoteActionRoute(['api', 'sessions', id, 'archive'], 'POST', async () => archiveBody, id, away.machine, deps, url);
-        return 'bytes' in answer ? send(req, res, 500, { error: 'The archive could not be done.' }) : send(req, res, answer.status, answer.body);
-      }
       const awayP = body.kind === 'project' ? await awayProject(id) : null;
-      if (awayP) return send(req, res, 409, { error: notChangedHereRefusal(awayP, here()) });
+      if (awayP) {
+        await arrangeAwayProject(awayP, 'archived', body.archived !== false);
+        return send(req, res, 204);
+      }
       // A session's own archive runs its project's archive script first; a failure stops the archive
       // and says why, and the same request with `skipScript` archives without it.
       if (body.kind === 'session') {
@@ -1188,6 +1309,15 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (parts[1] === 'agents' && method === 'GET') {
       if (parts.length === 4 && parts[3] === 'models' && runtime && isSelectableAgent(parts[2])) return send(req, res, 200, await runtime.models(parts[2] as Agent));
       // What "/" offers in the new-session box, for the agent and project chosen there.
+      // Aimed at another computer of the account: that computer's commands, asked through the funnel (remote-starts/held-ops.ts).
+      const slashOn = url.searchParams.get('machine');
+      if (parts.length === 4 && parts[3] === 'slash-commands' && runtime && isSelectableAgent(parts[2]) && slashOn) {
+        const listed = url.searchParams.get('projectId') ? (await workspace.view()).projects.find((p) => p.id === url.searchParams.get('projectId')) : null;
+        const theirs = listed ? projectOn(listed, slashOn) : null;
+        const folderId = url.searchParams.get('folderId');
+        const args = { agent: parts[2] as Agent, ...(theirs ? { projectId: theirs } : {}), ...(theirs && folderId ? { folderId } : {}) };
+        return send(req, res, 200, await runtime.held.perform('agent.slashCommands', args, { at: slashOn }));
+      }
       if (parts.length === 4 && parts[3] === 'slash-commands' && runtime && isSelectableAgent(parts[2])) return send(req, res, 200, { commands: await runtime.draftSlashCommands(parts[2] as Agent, url.searchParams.get('projectId') || null, url.searchParams.get('folderId') || null) });
       return send(req, res, 200, runtime ? await runtime.agentAvailability() : { available: [], notes: {}, signIn: [] });
     }
@@ -1281,19 +1411,20 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (parts[1] === 'workstreams' && parts[2]) {
       const id = decodedSegment(parts[2]);
       const patch = method === 'PATCH' && parts.length === 3 ? await readJson(req) : null;
-      // Route a status-only change to the computer that holds the workstream.
-      if (method !== 'GET') {
-        const view = await workspace.view();
-        const elsewhere = [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === id);
-        if (elsewhere?.heldOn && patch && Object.keys(patch).every(k => k === 'status' || k === 'receipt') && Object.hasOwn(patch, 'status')) {
-          const deps = remoteDeps();
-          if (deps) {
-            const result = await asked(elsewhere.heldOn, 'workstream.setStatus', { workstreamId: id, status: patch.status }, deps);
-            return result.ok ? send(req, res, patch.receipt ? 200 : 204, patch.receipt ? result.result : undefined) : send(req, res, result.answer.status, result.answer.body);
-          }
-        }
-        const refusal = elsewhere ? remoteWorkstreamRefusal(elsewhere) : null;
-        if (refusal) throw new Refused(refusal);
+      // Its live operations (status, Stop all, delete, membership) go through the funnel to the computer that holds it,
+      // this one or another (workstreams/held-ops.ts); with no runtime there is no funnel, and only this computer's own.
+      const live = (op: 'workstream.setStatus' | 'workstream.stop' | 'workstream.delete' | 'workstream.removeSession' | 'workstream.addSession', args: Record<string, unknown>, here: () => Promise<unknown>): Promise<unknown> => (runtime ? runtime.held.perform(op, args as never) : here());
+      const view = method === 'GET' ? null : await workspace.view();
+      const elsewhere = view ? [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === id && w.heldOn) : undefined;
+      if (elsewhere && patch) {
+        const { status, receipt, ...rest } = patch;
+        if (status !== undefined && status !== 'active' && status !== 'complete') throw new BadRequest('status must be "active" or "complete"');
+        const changed = status !== undefined ? await live('workstream.setStatus', { workstreamId: id, status }, async () => undefined) : undefined;
+        // Its name, objective and archive are the account's view of it: set here, nothing asked of its computer (workstreams/arrange-elsewhere.ts).
+        const viewed = isViewPatch({ ...rest }) ? await arrangeWorkstreamElsewhere(workspace, elsewhere, { ...rest, ...(receipt !== undefined ? { receipt } : {}) }) : null;
+        if (receipt === true && status !== undefined && Object.keys(rest).length === 0) return send(req, res, 200, changed);
+        if (receipt === true && viewed && rest.archived === true && Object.keys(rest).length === 1) return send(req, res, 200, viewed);
+        return send(req, res, 204);
       }
       if (patch) {
         const body = patch;
@@ -1301,7 +1432,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         // Complete is the work's status; archiving is whether it is still in the sidebar. Separate things.
         if (body.status !== undefined) {
           if (body.status !== 'active' && body.status !== 'complete') throw new BadRequest('status must be "active" or "complete"');
-          const receipt = await workspace.setWorkstreamStatus(id, body.status);
+          const receipt = await live('workstream.setStatus', { workstreamId: id, status: body.status }, () => workspace.setWorkstreamStatus(id, body.status as 'active' | 'complete'));
           if (body.receipt === true && Object.keys(body).every(k => k === 'status' || k === 'receipt')) return send(req, res, 200, receipt);
         }
         if (body.archived !== undefined) {
@@ -1316,20 +1447,22 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         }
         return send(req, res, 204);
       }
-      if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'stop') return send(req, res, 200, { stopped: await runtime.delegation.stopWorkstream(id) });
+      if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'stop') return send(req, res, 200, await live('workstream.stop', { workstreamId: id }, async () => undefined));
       if (method === 'DELETE' && parts.length === 5 && parts[3] === 'sessions') {
-        return send(req, res, 200, await workspace.removeFromWorkstream(id, decodeURIComponent(parts[4]!)));
+        const sessionId = decodeURIComponent(parts[4]!);
+        return send(req, res, 200, await live('workstream.removeSession', { workstreamId: id, sessionId }, () => workspace.removeFromWorkstream(id, sessionId)));
       }
       // Undo of the above: the session back at the place it had.
       if (method === 'POST' && parts.length === 4 && parts[3] === 'sessions') {
         const body = (await readJson(req)) as { sessionId?: unknown; index?: unknown };
         if (typeof body.sessionId !== 'string' || !body.sessionId) throw new BadRequest('sessionId must be a session id');
         if (typeof body.index !== 'number' || !Number.isInteger(body.index) || body.index < 0) throw new BadRequest('index must be a whole number of at least 0');
-        await workspace.addBackToWorkstream(id, body.sessionId, body.index);
+        const { sessionId, index } = body as { sessionId: string; index: number };
+        await live('workstream.addSession', { workstreamId: id, sessionId, index }, () => workspace.addBackToWorkstream(id, sessionId, index));
         return send(req, res, 204);
       }
       if (method === 'DELETE' && parts.length === 3) {
-        await workspace.deleteWorkstream(id);
+        await live('workstream.delete', { workstreamId: id }, () => workspace.deleteWorkstream(id));
         return send(req, res, 204);
       }
       return send(req, res, 404, { error: 'Not found' });
@@ -1380,6 +1513,35 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   // A deleted session's shells go with it, whoever asked for the delete.
   const unsubscribeDeleted = sessionPage.onDeleted((id) => terminals.kill(id));
   const folderOf = async (key: string) => runtime && terminalFolder((await workspace.state()).projects, key, (k) => runtime.folderOf(k));
+  const actionRunner = runtime && { resolve: (key: string, actionId: string) => resolveAction({ state: () => workspace.state(), actions: () => runtime.savedActions.all(), env: () => runtime.projectEnv.all(), folderOf: async (k) => (await folderOf(k)) || null }, key, actionId), preview: options.actionPreview };
+  const noteOf = async (key: string) => (runtime ? runtime.folderNote(key) : null);
+  // Terminal across computers: a session held elsewhere has its shells there, carried over Kestrel Connect (terminals/across/).
+  const sessionOf = async (id: string) => (await workspace.state()).sessions.find((s) => s.id === id);
+  const hereName = () => runtime?.elsewhere?.here()?.name ?? 'this computer';
+  const terminalsAcross = runtime && {
+    host: new TerminalHost({
+      terminals, folderOf, noteOf, actions: actionRunner || undefined,
+      heldHere: async (id) => {
+        const session = await sessionOf(id);
+        return !!session && !session.runsOn;
+      },
+      push: (device, frame) => runtime.terminalPush?.(device, frame),
+      here: hereName,
+    }),
+    relay: new TerminalRelay({
+      holderOf: async (id) => {
+        const runsOn = (await sessionOf(id))?.runsOn;
+        return runsOn ? whereIsMachine(runsOn, runtime.elsewhere?.computers() ?? []) : null;
+      },
+      perform: (request) => runtime.held.perform('session.terminal', request),
+      here: hereName,
+    }),
+  };
+  // What a desk asks of a session's terminal held here reaches this host through the funnel (terminals/held-ops.ts).
+  if (runtime && terminalsAcross) runtime.terminalsAcross = terminalsAcross;
+  // A project removed from another computer takes its page's shells here with it, as this computer's own Remove does.
+  if (runtime) runtime.projectRemovedHere = (id) => terminals.kill(scopeKey({ kind: 'project', id }));
+  const unsubscribeTerminalFrames = terminalsAcross && options.connect?.remote.onTerminal((from, frame) => terminalsAcross.relay.receive(from, frame));
 
   /** One directory, or one file, inside a scope's folder (scope-folder.ts). */
   
@@ -1405,7 +1567,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   };
   sockets.on('connection', (ws: WebSocket) => {
     ws.on('error', (error) => console.error('[kestrel] socket error', error));
-    const terminal = terminalSocket(ws, terminals, folderOf, runtime && { resolve: (key, actionId) => resolveAction({ state: () => workspace.state(), actions: () => runtime.savedActions.all(), env: () => runtime.projectEnv.all(), folderOf: async (k) => (await folderOf(k)) || null }, key, actionId), preview: options.actionPreview }, async (key) => (runtime ? runtime.folderNote(key) : null));
+    const terminalHere = terminalSocket(ws, terminals, folderOf, actionRunner || undefined, noteOf);
+    const terminal = terminalsAcross ? terminalsAcross.relay.socket({ say: (payload) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(payload)), buffered: () => ws.bufferedAmount }, terminalHere) : terminalHere;
     // The agent's browser calls, performed by the window that shows the session (browser-bridge.ts).
     const bridge = runtime?.browser.backend;
     const browser = bridge instanceof BrowserBridge ? bridge.connect((payload) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(payload))) : undefined;
@@ -1693,6 +1856,8 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         cliUpdates?.close();
         runtime?.sim.simulator.close();
         live.close();
+        unsubscribeTerminalFrames?.();
+        terminalsAcross?.host.close();
         terminals.closeAll();
         if (pending) clearTimeout(pending);
         if (importsPending) clearTimeout(importsPending);

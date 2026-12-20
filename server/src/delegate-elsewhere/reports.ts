@@ -11,6 +11,7 @@ import type { Workspace } from '../workspace.ts';
 import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import type { ElsewherePort } from './port.ts';
+import type { HeldFunnel } from '@kestrel/held';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { designOut, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
@@ -21,6 +22,8 @@ export interface ReportsDeps {
   registry?: Background | null;
   workspace: Pick<Workspace, 'elsewhere' | 'updateElsewhere'>;
   port: () => ElsewherePort | null;
+  /** The funnel each report, picture and release is asked through (@kestrel/held), of the computer it is for. */
+  held: () => Pick<HeldFunnel, 'attempt'>;
   /** A line in the reporting session's own conversation when the other computer refused its report to its parent. */
   notice: (sessionId: string, text: string, level: 'warning') => void;
   now?: () => number;
@@ -82,7 +85,7 @@ export class ElsewhereReports {
    * When a picture cannot go, none of that result's go, and the card there says where they are. 'asleep' when that
    * computer did not answer at all: the report waits for the next try.
    */
-  private async designAhead(port: ElsewherePort, machineId: string, results: readonly DesignResult[]): Promise<{ design: DesignResult[]; draftId?: string } | 'asleep'> {
+  private async designAhead(held: Pick<HeldFunnel, 'attempt'>, machineId: string, results: readonly DesignResult[]): Promise<{ design: DesignResult[]; draftId?: string } | 'asleep'> {
     const here = this.deps.here?.() ?? 'another computer';
     const draftId = randomUUID();
     let sent = 0;
@@ -93,7 +96,7 @@ export class ElsewhereReports {
         const bytes = this.deps.shotBytes?.(shot) ?? null;
         if (!bytes) break;
         const type = /\.svg$/i.test(shot.name) ? 'image/svg+xml' : /\.jpe?g$/i.test(shot.name) ? 'image/jpeg' : /\.gif$/i.test(shot.name) ? 'image/gif' : /\.webp$/i.test(shot.name) ? 'image/webp' : 'image/png';
-        const answer = await port.ask(machineId, 'session.attach', { draftId, name: shot.name, mediaType: type, data: bytes.toString('base64') });
+        const answer = await held.attempt('session.attach', { draftId, name: shot.name, mediaType: type, data: bytes.toString('base64') }, { at: machineId });
         if (!answer.ok && !answer.reached) return 'asleep';
         const id = answer.ok ? (answer.result as { id?: unknown } | null)?.id : undefined;
         if (typeof id !== 'string') break;
@@ -108,11 +111,11 @@ export class ElsewhereReports {
   }
 
   private async flushOnce(): Promise<void> {
-    const port = this.deps.port();
-    if (!port) return;
+    if (!this.deps.port()) return;
+    const held = this.deps.held();
     const { outbox, releases } = await this.deps.workspace.elsewhere();
     for (const { machine, childId, foldId, side } of releases ?? []) {
-      const answer = await port.ask(machine, 'session.detachFold', { childId, foldId, side });
+      const answer = await held.attempt('session.detachFold', { childId, foldId, side }, { at: machine });
       if (answer.ok || answer.reached) {
         await this.deps.workspace.updateElsewhere((r) => ({ ...r, releases: r.releases?.filter((item) => item.foldId !== foldId) }));
       }
@@ -120,20 +123,21 @@ export class ElsewhereReports {
     const asleep = new Set<string>();
     for (const report of outbox) {
       if (asleep.has(report.machine.id)) continue;
-      const carried = report.design?.length ? await this.designAhead(port, report.machine.id, report.design) : null;
+      const carried = report.design?.length ? await this.designAhead(held, report.machine.id, report.design) : null;
       if (carried === 'asleep') {
         asleep.add(report.machine.id);
         continue;
       }
       const args = { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) };
       const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}), ...(report.branch ? { branch: report.branch } : {}) };
-      let answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
+      const ask = (body: Record<string, unknown>) => held.attempt('session.report', body as never, { at: report.machine.id });
+      let answer = await ask({ ...args, ...extras });
       // Older computers reject unknown request fields before delivering anything: sent again without each they name.
       for (let tries = 0; tries < 3 && !answer.ok; tries += 1) {
         const unknown = Object.keys(extras).find((field) => !answer.ok && answer.reason === `session.report takes no ${field}.`);
         if (!unknown) break;
         delete extras[unknown];
-        answer = await port.ask(report.machine.id, 'session.report', { ...args, ...extras });
+        answer = await ask({ ...args, ...extras });
       }
       // Not reached, or taken but not yet kept there (a design's card could not be saved): kept for the next try, and
       // nothing more is sent to that computer now.

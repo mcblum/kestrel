@@ -8,7 +8,7 @@
 // comment on the whole design, or on a card from before drawings were items, it goes as the one note.
 import { memo, useLayoutEffect, useMemo } from 'react';
 import { readCardSetting, saveCardSetting } from '../cardMinimized.ts';
-import { cardKey, DRAFT_PARTS, draftAction, hasOwnDraft, openDesignKey, type DraftCard, type DraftPart } from '../designDraft.ts';
+import { cardKey, DRAFT_PARTS, reviewIdOf, draftAction, hasOwnDraft, openDesignKey, type DraftCard, type DraftPart } from '../designDraft.ts';
 import { DESIGN_KIND, designDraftId } from '@kestrel/agent-contract/shared/design-review';
 import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
 import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/agent-contract/shared/design-review';
@@ -24,6 +24,12 @@ import { useCompletionPrefs } from '../completionPrefs.ts';
 
 const NO_PICTURES: PictureRef[] = [];
 
+/** A screen approved or reopened, by the drawing key the card view gives, with the comments it keeps when they change. */
+export function screenDecision(key: string, decision: 'approve' | 'reopen', comments?: readonly string[]): string {
+  const kept = comments ? { comments: [...comments] } : {};
+  return screenDecisionText(decision === 'approve' ? { approve: key, ...kept } : { reopen: key, ...kept });
+}
+
 export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion; docked?: boolean }) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
@@ -36,7 +42,8 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   const screens = view.screens.map((s) => ({ name: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
   // Each drawing's history, its older pictures fetched with the rest; one that could not be had ('') says so and stays readable.
   const drawings: CardDrawing[] = view.legacy ? [] : view.drawings.map((d) => ({
-    key: d.key, name: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}),
+    key: d.key, name: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}), ...(d.comments ? { comments: d.comments } : {}),
+    ...(view.answer?.kind === 'returned' && d.decision && d.decision !== 'approved' ? { sentBack: true } : {}),
     versions: d.versions.map((v) => {
       const gone = !v.unavailable && v.variants.length > 0 && v.variants.every((x) => urls[x.picture] === '');
       return { ...v, variants: gone ? [] : v.variants.map((x) => ({ label: x.label, url: urls[x.picture] ?? '' })), ...(gone ? { unavailable: PICTURE_GONE } : {}) };
@@ -55,6 +62,8 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
     <DesignReviewCard
       title={view.title}
       stateKey={stateKey}
+      // The screen and version on show are the person's place in this review: kept across renewals, new after an answer.
+      reviewId={reviewIdOf(suggestion)}
       first={prefs.state === 'ready' ? prefs.value.designFirst : 'light'}
       designer={view.designer}
       model={view.model}
@@ -71,7 +80,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       {...(view.answer ? { answer: view.answer } : {})}
       {...(submission ? { submissionStatus: submission.sent ? 'Sent' : 'Sending…' } : {})}
       onAnswer={answer}
-      {...(drawings.length ? { drawings, onScreen: (key: string, decision: 'approve' | 'reopen') => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecisionText(decision === 'approve' ? { approve: key } : { reopen: key })) } : {})}
+      {...(drawings.length ? { drawings, onScreen: (key: string, decision: 'approve' | 'reopen', comments?: readonly string[]) => suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecision(key, decision, comments)).then((r) => r !== undefined) } : {})}
       onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       onCancel={() => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.cancel)}
       // The card is drawn in the designer's own session too (MirroredCards.tsx): there opening it changes nothing, so the

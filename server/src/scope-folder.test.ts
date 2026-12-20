@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { noFolderReason, scopeFolder, type ScopeFolderSource } from './scope-folder.ts';
-import { terminalFolder } from './terminal-socket.ts';
+import { terminalFolder } from './terminals/terminal-socket.ts';
 
 const source: ScopeFolderSource = {
   sessionFolder: async (id) => (id === 's1' ? '/worktrees/s1' : null),

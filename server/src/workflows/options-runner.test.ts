@@ -75,14 +75,14 @@ describe('the runner with options and gates that ask', () => {
   it('refuses stage_report naming a way closed for the answers, and names the ones open', async () => {
     await runner.start('review flow', 'lead', '', { order: 'review' });
     await settle();
-    await expect(runner.report('s1', { outcome: 'done', to: 'ask', summary: 'Good.' })).rejects.toThrow('"ask" is not open to this stage for this run\'s answers. Choose one of: "end" (Open the request.).');
-    await expect(runner.report('s1', { outcome: 'done', to: 'end', summary: 'Good.' })).resolves.toContain('on to "end"');
+    await expect(runner.report('s1', { outcome: 'done', to: 'ask', headline: 'Stage reported', summary: 'Good.' })).rejects.toThrow('"ask" is not open to this stage for this run\'s answers. Choose one of: "end" (Open the request.).');
+    await expect(runner.report('s1', { outcome: 'done', to: 'end', headline: 'Stage reported', summary: 'Good.' })).resolves.toContain('on to "end"');
   });
 
   it('keeps a gate waiting with its form across a restart, and takes its answer after it', async () => {
     await runner.start('review flow', 'lead', '', { order: 'draft' });
     await settle();
-    await runner.report('s1', { outcome: 'done', to: 'ask', summary: 'Good.' });
+    await runner.report('s1', { outcome: 'done', to: 'ask', headline: 'Stage reported', summary: 'Good.' });
     runner.turnEnded('s1', null);
     await settle();
     expect(host.gates).toEqual(['ask']);
@@ -103,7 +103,7 @@ describe('the runner with options and gates that ask', () => {
   it('raises a gate\'s card again after a restart when it is not there, and leaves one that is', async () => {
     await runner.start('review flow', 'lead', '', { order: 'draft' });
     await settle();
-    await runner.report('s1', { outcome: 'done', to: 'ask', summary: 'Good.' });
+    await runner.report('s1', { outcome: 'done', to: 'ask', headline: 'Stage reported', summary: 'Good.' });
     runner.turnEnded('s1', null);
     await settle();
     expect(await current()).toMatchObject({ state: 'waiting', at: 'ask', lead: 'lead' });

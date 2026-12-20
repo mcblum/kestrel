@@ -31,7 +31,7 @@ const COMPACT_WAIT_MS = 5 * 60_000;
 /** How long before a run's catch-up window ends its hold is given up, so the run still starts inside the window. */
 const HOLD_MARGIN_MS = 30_000;
 
-type ConnectForJobs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'onChange' | 'jobExpectations' | 'onJobNotice' | 'jobComputerName' | 'askJob'> & Partial<Pick<KestrelConnect, 'otherComputers'>>;
+type ConnectForJobs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'onChange' | 'jobExpectations' | 'onJobNotice' | 'jobComputerName'> & Partial<Pick<KestrelConnect, 'otherComputers'>>;
 
 export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect: ConnectForJobs, enabled: boolean, host: Pick<PreflightOptions, 'hostKind' | 'hostPlatform' | 'clones'>, timers: Timers = realTimers) {
   const service = new JobsService(workspace.jobs, () => connect.deviceIdHere() ?? LOCAL_JOB_MACHINE, () => timers.now(), async (key) => {
@@ -252,7 +252,7 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     if (remote && await service.privateJob!(await getJob(id))) throw new Refused('This job stays on its own computer.');
     return scheduler.testRun(id, runId);
   };
-  service.ask = (machine, op, args) => connect.askJob(machine, op, args);
+  service.perform = (machine, op, args) => runtime.held.perform(op, args as never, { at: machine, timeoutMs: op === 'job.preflight' ? 30_000 : 60_000 });
   const off = connect.onChange(() => { scheduler.kick(); service.refresh(); });
   return { service, close: async () => { off(); offNotice(); await reader.close(); await scheduler.close(); } };
 }

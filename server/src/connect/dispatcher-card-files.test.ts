@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
+import { notHeldHere } from '@kestrel/agent-contract/shared/held';
 import { checkRequestFrom, NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
 import { NOT_THERE, OPENS_AT_COMPUTER, TOO_LARGE } from './card-files.ts';
 import { designCard, desk, PNG, refused } from './test-card-desk.ts';
@@ -101,10 +102,10 @@ describe('file.read: the file a card shows, by the message, never by a path', ()
     expect(await d.ask('file.read', { sessionId: session.id, messageId: big.id })).toEqual(refused(TOO_LARGE));
   });
 
-  it('says a session on another computer has its files there', async () => {
+  it('reads a card file only where the session is held: another computer asked for one held elsewhere says to ask its holder', async () => {
     const d = await desk();
     await d.db.putAccountSessions([{ id: 'far', runsOn: 'mini', title: 'On the mini', agent: 'claude', state: 'done', note: '', project: null, repos: [], filing: 'unscoped', branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0 }]);
-    expect(await d.ask('file.read', { sessionId: 'far', messageId: 'm1' })).toEqual(refused('That session runs on another computer, and its files are there, not on your Mac. Open it from another computer.'));
+    expect(await d.ask('file.read', { sessionId: 'far', messageId: 'm1' })).toEqual(refused(notHeldHere('session')));
   });
 
   it('takes no path: an extra field is refused as for every op, and a path op stays refused', () => {

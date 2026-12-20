@@ -46,6 +46,10 @@
 .dr-full-shot{margin:0;min-width:0;min-height:0;display:flex;padding:24px;overflow:auto}
 .dr-full-shot img{flex:none;margin:auto;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 5px #0002)}
 .dr-full-shot.zoomed img{height:auto;max-width:none}
+.dr-full-shot{overscroll-behavior:contain}
+.dr-full-shot.draggable{cursor:grab;touch-action:none}
+.dr-full-shot.dragging{cursor:grabbing;user-select:none}
+.dr-full-shot img{-webkit-user-drag:none}
 .dr-rail{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--s-paper);font-size:13px}
 .kestrel .dr-rail h2{font-size:16px;font-weight:600;line-height:1.35;letter-spacing:-.3px;overflow-wrap:anywhere;margin:4px 0 7px}
 .kestrel .dr-rail h3{font-size:13px;font-weight:600;margin:0}
@@ -137,3 +141,13 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .kestrel .composer-dock .design-review .dr-timeline{max-height:none;overflow:visible}
 /* Full screen has no card shell: its Cancel design review (CancelReview, the shared `card-cancel` link) closes the stacked actions, at their left. */
 .kestrel .dr-rail-actions>.card-cancel{order:99;justify-self:start;min-height:30px;padding:0;font-size:12px}
+/* The comment box under a screen's history (design/review-comments/revision): the shared textarea look, its post arrow
+   (the shared icon-button) inside its lower right. Docked it leads the footer, above the Cancel row; in full screen it
+   heads the sidebar's footer, above the decisions. */
+.dr-comment-box{position:relative;min-width:0}
+.kestrel .dr-comment-box textarea{box-sizing:border-box;width:100%;margin:0;min-height:54px;max-height:110px;resize:none;padding:9px 40px 9px 10px;line-height:1.4;font:inherit;font-size:13px;color:var(--s-ink);background:var(--s-paper);border:1px solid var(--s-line);border-radius:5px;field-sizing:content}
+.dr-comment-box .icon-button{position:absolute;right:8px;bottom:8px;width:24px;height:24px;display:grid;place-items:center}
+.dr-comment-box .icon-button svg{width:14px;height:14px}
+.dr-comment-box .icon-button:disabled{opacity:.4}
+.kestrel .design-review .interaction-card-footer>.dr-comment-box{width:100%;margin-bottom:10px}
+.kestrel .dr-footer .dr-unposted{justify-self:start;padding:0;font-size:12px;text-decoration:underline}

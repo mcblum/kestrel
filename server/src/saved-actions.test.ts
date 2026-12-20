@@ -9,8 +9,8 @@ import { savedActionsRoute } from './saved-actions/api.ts';
 import { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import { resolveAction, waitForPreview, type ActionDeps } from './saved-actions/run.ts';
 import { actionFolderProblem, actionsProblem, previewUrlProblem, sanitizeActionsByProject, type SavedAction } from './shared/saved-actions.ts';
-import { fakePty } from './terminal-test-support.ts';
-import { Terminals } from './terminals.ts';
+import { fakePty } from './terminals/terminal-test-support.ts';
+import { Terminals } from './terminals/terminals.ts';
 import { Refused, Workspace } from './workspace.ts';
 
 const tempDir = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `kestrel-${name}-`)));

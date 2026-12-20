@@ -72,7 +72,7 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
       </div>
       {open ? children : <>
         {(stage.prompt || 'command' in stage.does) && <p className="wf-summary">{'command' in stage.does ? <code>{stage.does.command}</code> : stage.prompt}</p>}
-        {ways.length > 0 && <div className="wf-routes"><strong>Routing</strong>{ways.map(([target, number], i) => {
+        {(ways.length > 0 || !!stage.endSuccessfullyOn?.length) && <div className="wf-routes"><strong>Routing</strong>{ways.map(([target, number], i) => {
           const way = stage.to[i]!;
           const Arrow = number && number <= index + 1 ? CornerUpLeft : ArrowRight;
           return <div className="wf-route" key={i}>
@@ -82,7 +82,13 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
               ? <a href={`#workflow-stage-${way.stage}`} onClick={event => { event.preventDefault(); follow(way.stage); }}>{number}. {target}</a>
               : <span>{target}</span>}
           </div>;
-        })}</div>}
+        })}
+          {'command' in stage.does && !!stage.endSuccessfullyOn?.length && <div className="wf-route">
+            <span>Exit {stage.endSuccessfullyOn.join(', ')}</span>
+            <ArrowRight size={14} aria-hidden />
+            <span>Finish</span>
+          </div>}
+        </div>}
         {'command' in stage.does && secretRowsOf(stage).length > 0 && <div className="wf-routes"><strong>Vault secrets</strong>
           {secretRowsOf(stage).map(([env, key], i) => <div className="wf-route" key={i}><code>{env}</code><span>from {key || 'no key chosen'}</span></div>)}</div>}
         {'command' in stage.does && (stage.artifacts?.length ?? 0) > 0 && <div className="wf-routes"><strong>Artifacts</strong>

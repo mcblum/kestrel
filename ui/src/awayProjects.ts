@@ -2,7 +2,7 @@
 // listed in the sidebar and on their page, never offered where a folder here is needed (a picker, a setting
 // about this computer's projects). The words come from one place, shared/account-projects.ts.
 import type { Project } from '@kestrel/agent-contract/model';
-import { notChangedHereRefusal, notHereMark, notHereRefusal, notHereText } from '@kestrel/agent-contract/shared/account-projects';
+import { notHereMark, notHereRefusal, notHereText } from '@kestrel/agent-contract/shared/account-projects';
 import { thisComputer } from './platform.ts';
 import { useApp } from './store.ts';
 
@@ -33,6 +33,4 @@ export const notHere = {
   refusal: (project: Project): string => notHereRefusal(project, thisComputer()),
   /** Why it has no folder to show here: "Billing is not on this Mac". */
   noFolder: (project: Project): string => (project.elsewhere?.repos.length ? `${project.name} is not on ${thisComputer()}` : `${project.name} is only on ${project.elsewhere?.machines[0]?.name ?? 'another computer'}`),
-  /** Why renaming, archiving or setting it up is refused here. */
-  unchanged: (project: Project): string => notChangedHereRefusal(project, thisComputer()),
 };

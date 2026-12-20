@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '@kestrel/agent-contract/model';
-import { convertAsk, hostKindOf, noProjectFor, parseRequestRef, requestHome } from './convert.ts';
+import { awayProjectOf, convertAsk, hostKindOf, noProjectFor, parseRequestRef, requestHome } from './convert.ts';
 
 describe('what the user named', () => {
   it('a GitHub pull request link, whatever page of it', () => {
@@ -64,5 +64,20 @@ describe('the words', () => {
     expect(ask.title).toBe('Make this a review session?');
     expect(ask.detail).toContain('This session would be removed and that one would take its place.');
     expect(ask.detail).toContain('Decline to have the review here as ordinary text.');
+  });
+});
+
+describe('a request in a project only another computer holds', () => {
+  const away = (repos: string[]): Project => ({ id: 'acct:p', name: 'Shop', folders: [], away: true, elsewhere: { machines: [{ id: 'm2', name: 'Mini' }], repos, folders: [] } });
+  const ref = parseRequestRef('https://github.com/Acme/Shop/pull/3')!;
+
+  it('is the away project whose repositories include it, whatever the case', () => {
+    expect(awayProjectOf(ref, [away(['gitlab.example.com/acme/shop']), away(['github.com/acme/shop'])])?.elsewhere?.repos).toEqual(['github.com/acme/shop']);
+  });
+
+  it('is none for a project of this computer, another repository, or a bare number', () => {
+    const here: Project = { id: 'p', name: 'Shop', folders: [], elsewhere: { machines: [], repos: ['github.com/acme/shop'], folders: [] } };
+    expect(awayProjectOf(ref, [here, away(['github.com/acme/other'])])).toBeNull();
+    expect(awayProjectOf(parseRequestRef('3')!, [away(['github.com/acme/shop'])])).toBeNull();
   });
 });

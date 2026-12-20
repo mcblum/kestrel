@@ -1,0 +1,18 @@
+{
+  "name": "@kestrel/held",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@kestrel/agent-contract": "workspace:*"
+  },
+  "scripts": {
+    "test-unit": "node --test src/funnel.test.ts"
+  },
+  "nx": {
+    "tags": [
+      "type:host"
+    ]
+  }
+}

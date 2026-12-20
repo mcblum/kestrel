@@ -113,8 +113,10 @@ export function NewSessionComposer({
   const machine = tabId && controls.machine && others?.some((m) => m.id === controls.machine) ? controls.machine : null;
   const machineName = machine ? others!.find((m) => m.id === machine)!.name : null;
   const sentMode = machineName ? remoteMode(controls.permission, machineName) : null;
-  // What "/" offers is asked of this computer's agent; another computer's is not asked from here.
-  const slashPath = machine ? null : `/api/agents/${controls.agent}/slash-commands?projectId=${encodeURIComponent(controls.projectId ?? '')}&folderId=${encodeURIComponent(chosen.folder?.id ?? '')}`;
+  // What "/" offers is asked of the agent of the computer the box is aimed at: here, or that computer through the funnel.
+  const slashPath = machine
+    ? `/api/agents/${controls.agent}/slash-commands?machine=${encodeURIComponent(machine)}&projectId=${encodeURIComponent(controls.projectId ?? '')}&folderId=${encodeURIComponent(controls.folderId ?? '')}`
+    : `/api/agents/${controls.agent}/slash-commands?projectId=${encodeURIComponent(controls.projectId ?? '')}&folderId=${encodeURIComponent(chosen.folder?.id ?? '')}`;
   const offered = useResource(slashPath, asCommands, '', hasCommands).value;
   const slash = useSlashMenu(text, offered.state === 'ready' ? offered.value : undefined, busy, (next) => {
     update(next);
@@ -124,7 +126,7 @@ export function NewSessionComposer({
   const allPresets = useSessionPresets();
   const presetsHidden = usePresetsHidden();
   const modelPresets = useWhoDoesWhat().presets;
-  const presetsHere = offerPresets && Boolean(tabId) && !machine && !draft.teaches && !draft.purpose;
+  const presetsHere = offerPresets && Boolean(tabId) && !draft.teaches && !draft.purpose;
   const projectNames = useApp((s) => s.workspace?.projects);
   const runnerOf = usePresetRunner();
   const focusTask = () => requestAnimationFrame(() => input.current?.focus());
@@ -236,7 +238,7 @@ export function NewSessionComposer({
         </div>
         <div className="composer-under" inert={!tabId && busy}>
           <ComposerControls value={controls} mode="new" projectAgents={projectAgents} readOnly={readOnly} onChange={editControls} computers={Boolean(tabId)} showContext />
-          {!machine && groups.length > 0 && (
+          {groups.length > 0 && (
             <span className="ctl ctl-group" title={`Group: ${groups.find((g) => g.id === groupId)?.name ?? 'none'}. Add the session to a group`}>
               <select aria-label="Group" value={groupId ?? ''} onChange={(e) => onChange({ ...draft, groupId: e.target.value || null })}>
                 <option value="">No group</option>

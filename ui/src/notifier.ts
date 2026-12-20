@@ -84,7 +84,7 @@ function openTarget(target: string): void {
   else if ('ticketKey' in named) openView({ kind: 'ticket', id: named.ticketKey });
   else if ('scopeOf' in named) {
     openSession(named.scopeOf);
-    setApp({ scopeColumn: withScopeColumnOpen(appStore.get().scopeColumn, named.scopeOf, true) });
+    setApp({ scopeColumn: withScopeColumnOpen(appStore.get().scopeColumn, true) });
   } else if ('runId' in named) openView({ kind: 'factories', run: named.runId, ...(named.workflowId ? { workflow: named.workflowId } : {}) });
   else openSession(named.sessionId);
 }

@@ -77,7 +77,10 @@ export function workflowInputSources(deps: WorkflowInputWiringDeps): WorkflowInp
       pullRequestInputSource(deps.reviewRequests),
       hook,
     ],
-    hooks: new FactoryHooks({ factories: runtime.factories, link, secrets, address: (id, secret) => connect.hookAddress(id, secret), limit: () => connect.hooksPerAccount().catch(() => null), keptOff, workflowProject, secretsChanged: notices.secretsChanged }),
+    hooks: new FactoryHooks({ factories: runtime.factories, link, secrets, address: (id, secret) => connect.hookAddress(id, secret), limit: () => connect.hooksPerAccount().catch(() => null), keptOff, workflowProject, secretsChanged: notices.secretsChanged,
+      me: () => runtime.elsewhere?.here()?.id ?? null,
+      signingThere: (machine, factoryId, inputId, signing) => runtime.held.perform('hook.signing', { factoryId, inputId, signing }, { at: machine }),
+      backfillMark: { get: () => workspace.readSetting('hooks-held-on'), put: (value) => workspace.writeSetting('hooks-held-on', value) } }),
     hookCounts: (factory, input) => hook.counts(factory, input),
   };
 }

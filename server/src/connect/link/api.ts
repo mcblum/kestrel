@@ -38,11 +38,11 @@
 //   DELETE /api/connect/setup/sent             200 { undo }: the record is emptied; the token puts it back
 //   POST   /api/connect/setup/sent/restore { token }  200 SentEntry[]: Undo of the above | 409
 import { Refused } from '@kestrel/agent-contract/refused';
-import { failedRemoteAction, type ActionAnswer } from '../../remote-actions.ts';
+import { failedRemoteAction, type ActionAnswer } from '../../sessions/remote-actions.ts';
+import type { NodeSettingsOps } from '../../node-settings/service.ts';
 import type { KestrelConnect } from './connect.ts';
 import type { AccountOffers } from '../../account-offers.ts';
-import type { NodeSettingsOps } from '../../node-settings/service.ts';
-import { unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
+import { unknownThere, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
 import { isComputerKind, type ConnectDevice } from '@kestrel/agent-contract/shared/connect';
 import { asNodePublished } from '@kestrel/agent-contract/shared/node-facts';
 import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
@@ -130,12 +130,13 @@ async function setupStepRoute(part: string, method: string, readBody: ReadBody, 
 }
 
 /** Copying set-up values (onboarding.md section 19): the button here, and the request card for another computer's ask. */
-async function valuesRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect): Promise<ConnectAnswer | null> {
+async function valuesRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, perform?: PerformAt): Promise<ConnectAnswer | null> {
   const values = connect.values;
   if (parts[3] === 'copy' && parts.length === 4 && method === 'POST') {
     const body = await readBody();
     if (typeof body.line !== 'string' || typeof body.from !== 'string') return { status: 400, body: { error: 'line must name a line and from the computer to copy from.' } };
-    return { status: 200, body: await connect.copyValues(body.line, body.from) };
+    if (!perform) return { status: 409, body: { error: 'Copying set-up values is unavailable in this copy of Kestrel.' } };
+    return { status: 200, body: await connect.copyValues(body.line, body.from, perform) };
   }
   if (!values) return null;
   if (parts[3] === 'value-requests' && parts.length === 4 && method === 'GET') return { status: 200, body: values.view() };
@@ -155,19 +156,20 @@ async function valuesRoute(parts: readonly string[], method: string, readBody: R
 }
 
 /** `offers`: this computer's copy of the account's offers records, where a node's answer to a change of its settings is held. */
-export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, local?: NodeSettingsOps): Promise<ConnectAnswer | null> {
+export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, perform?: PerformAt, local?: Pick<NodeSettingsOps, 'desktopUpdate' | 'published'>): Promise<ConnectAnswer | null> {
   if (parts[1] !== 'connect' || parts.length > 5) return null;
   try {
     const identityChange = parts[2] === 'sign-in' || parts[2] === 'sign-out' || parts[2] === 'accounts';
-    if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers, local);
-    return await connect.accountRequest(() => connectRouteInner(parts, method, readBody, connect, offers, local));
+    if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers, perform, local);
+    return await connect.accountRequest(() => connectRouteInner(parts, method, readBody, connect, offers, perform, local));
   } catch (error) {
     if (error instanceof Refused) return { status: 409, body: { error: error.message } };
     throw error;
   }
 }
 
-async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, local?: NodeSettingsOps): Promise<ConnectAnswer | null> {
+async function connectRouteInner(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, perform?: PerformAt, local?: Pick<NodeSettingsOps, 'desktopUpdate' | 'published'>): Promise<ConnectAnswer | null> {
+  const unavailable: ConnectAnswer = { status: 409, body: { error: 'Computer settings are unavailable here.' } };
   try {
     if (parts[2] === 'vault' && connect.secretSync) return await vaultRoute(parts, method, readBody, connect.secretSync);
     if (parts.length === 2) {
@@ -179,6 +181,11 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
         throw new Refused('The Connect account changed. Set its machine link again.');
       }
       return { status: 200, body: await connect.setEnabled(body.enabled) };
+    }
+    // The computer is going to sleep (the app's shell says so): the records a phone reads while it is away go now.
+    if (parts[2] === 'sleeping' && parts.length === 3 && method === 'POST') {
+      await connect.held?.flushPhone();
+      return { status: 204 };
     }
     if (parts[2] === 'desktop-summary' && parts.length === 3 && method === 'GET') {
       const { accounts, account, accountSignIn, accountError } = connect.view();
@@ -225,7 +232,7 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
     if (parts[2] === 'setup') {
       const steps = connect.steps;
       if (parts.length === 3 && method === 'GET') return { status: 200, body: steps ? await steps.list() : await connect.setupList() };
-      const copying = await valuesRoute(parts, method, readBody, connect);
+      const copying = await valuesRoute(parts, method, readBody, connect, perform);
       if (copying) return copying;
       if (parts.length === 4 && steps) {
         const step = await setupStepRoute(parts[3]!, method, readBody, steps);
@@ -237,16 +244,16 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
       }
       return null;
     }
-    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return await updateNodeRoute(connect, parts[3] as string);
+    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return perform ? await updateNodeRoute(connect, perform, parts[3] as string) : unavailable;
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings') {
       const id = parts[3] as string;
-      if (method === 'POST') return await computerSettingRoute(connect, offers ?? null, id, await readBody(), local);
+      if (method === 'POST') return perform ? await computerSettingRoute(connect, perform, offers ?? null, id, await readBody()) : unavailable;
       if (method === 'GET' && local && connect.view().devices.some((d) => d.id === id && d.here && d.inAccount && isComputerKind(d.kind))) {
         return { status: 200, body: (await local.desktopUpdate()) ?? await local.published() };
       }
     }
-    if (parts[2] === 'devices' && parts.length === 6 && parts[4] === 'worktrees' && parts[5] === 'remove' && method === 'POST') return await computerWorktreesRoute(connect, parts[3] as string, await readBody(), local);
-    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'restart' && method === 'POST') return await restartNodeRoute(connect, parts[3] as string);
+    if (parts[2] === 'devices' && parts.length === 6 && parts[4] === 'worktrees' && parts[5] === 'remove' && method === 'POST') return perform ? await computerWorktreesRoute(connect, perform, parts[3] as string, await readBody()) : unavailable;
+    if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'restart' && method === 'POST') return perform ? await restartNodeRoute(connect, perform, parts[3] as string) : unavailable;
     if (parts[2] === 'sign-in' && method === 'POST') {
       if (parts.length === 3) return { status: 200, body: await connect.signIn() };
       if (parts[3] !== 'add' || parts.length !== 4) return null;
@@ -299,24 +306,44 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
 }
 
 /**
- * Update now on a worker node of the account (worker-nodes.md 4.2): `node.update` asked of that node, whose answer
- * (`UpdateNowAnswer`) says whether it started or which running turns it waits for. Only a node of the account, never
- * this computer; the node's own reason when it refuses, or that it could not be reached.
+ * How these routes carry out an operation asked of a computer of the account (`by: AT`): only through the funnel
+ * (@kestrel/held), which runs it here when `at` is this computer and asks that computer otherwise. A refusal, or a
+ * computer that cannot be reached, throws `Refused` with the reason.
  */
-export async function updateNodeRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, id: string): Promise<ActionAnswer> {
+export type PerformAt = (op: ConnectOp, args: Record<string, unknown>, at: string, timeoutMs?: number) => Promise<unknown>;
+
+type Asked = { ok: true; result: unknown } | { ok: false; reason: string };
+
+async function asked(perform: PerformAt, op: ConnectOp, args: Record<string, unknown>, at: string): Promise<Asked> {
+  try {
+    return { ok: true, result: await perform(op, args, at) };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, reason: error.message };
+    throw error;
+  }
+}
+
+const refusedBy = (answer: { reason: string }): ActionAnswer => ({ status: 409, body: { error: answer.reason } });
+
+/**
+ * Update now on a worker node of the account (worker-nodes.md 4.2): `node.update` asked of that node, whose answer
+ * (`UpdateNowAnswer`) says whether it started or which running turns it waits for. Only a node of the account; the
+ * node's own reason when it refuses, or that it could not be reached.
+ */
+export async function updateNodeRoute(connect: Pick<KestrelConnect, 'view'>, perform: PerformAt, id: string): Promise<ActionAnswer> {
   const device = nodeOf(connect, id, 'it is updated as an app');
   if ('status' in device) return device;
-  const answer = await connect.remote.ask(id, 'node.update', {});
-  return answer.ok ? { status: 200, body: answer.result } : failedRemoteAction(answer, device.name);
+  const answer = await asked(perform, 'node.update', {}, id);
+  return answer.ok ? { status: 200, body: answer.result } : refusedBy(answer);
 }
 
 /** Where a node's answer to a change of its settings is held (account-offers.ts). */
 export type NodeAnswers = Pick<AccountOffers, 'takeNodeAnswer' | 'takeComputerAnswer'>;
 
-/** A worker node of the account by id, or the refusal: never this computer, a phone, a desktop or a device not let in. */
+/** A worker node of the account by id, or the refusal: never a phone, a desktop or a device not let in. */
 function nodeOf(connect: Pick<KestrelConnect, 'view'>, id: string, asApp: string): ConnectDevice | ActionAnswer {
   const device = connect.view().devices.find((d) => d.id === id);
-  if (!device || !device.inAccount || device.here) return { status: 409, body: { error: 'That device is not a worker node of your account.' } };
+  if (!device || !device.inAccount) return { status: 409, body: { error: 'That device is not a worker node of your account.' } };
   if (device.kind !== 'node') return { status: 409, body: { error: `${device.name} is not a worker node: ${asApp}.` } };
   return device;
 }
@@ -324,37 +351,33 @@ function nodeOf(connect: Pick<KestrelConnect, 'view'>, id: string, asApp: string
 /**
  * One setting of a computer of the account, from Settings with it picked (worker-nodes.md 18.3): `computer.settings.set`
  * with one key of the closed list and one value, checked here first so a request that computer would refuse for its
- * shape or its kind is not sent. Its answer is what it publishes now, held at once in this computer's copy of its
- * record so the page shows it; its refusal is said in its own words, and a computer that cannot be reached is named. A
- * computer from before section 18 is asked `node.settings.set` for the keys it had.
+ * shape or its kind is not sent, and carried by the funnel to that computer, this one included. Its answer is what it
+ * publishes now, held at once in this computer's copy of its record so the page shows it; its refusal is said in its
+ * own words. A computer from before section 18 is asked `node.settings.set` for the keys it had.
  */
-export async function computerSettingRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, offers: NodeAnswers | null, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'setComputer'>): Promise<ActionAnswer> {
+export async function computerSettingRoute(connect: Pick<KestrelConnect, 'view'>, perform: PerformAt, offers: NodeAnswers | null, id: string, body: Record<string, unknown>): Promise<ActionAnswer> {
   const refusal = computerSettingRefusal(body.key, body.value);
   if (refusal || !isComputerSettingKey(body.key)) return { status: 400, body: { error: refusal ?? 'Unknown computer setting.' } };
   const device = connect.view().devices.find((d) => d.id === id);
   if (!device?.inAccount || !isComputerKind(device.kind)) return { status: 409, body: { error: 'That device is not a computer of your account.' } };
   const kindRefusal = computerSettingRefusal(body.key, body.value, device.kind === 'node' ? 'node' : 'desktop');
   if (kindRefusal) return { status: 409, body: { error: kindRefusal } };
-  if (device.here) {
-    if (!local) return { status: 409, body: { error: 'Computer settings are unavailable here.' } };
-    return { status: 200, body: await local.setComputer(body.key, body.value) };
-  }
-  const answer = await connect.remote.ask(id, 'computer.settings.set', { key: body.key, value: body.value });
+  const answer = await asked(perform, 'computer.settings.set', { key: body.key, value: body.value }, id);
   if (!answer.ok) {
-    if (answer.reached && unknownThere('computer.settings.set', answer.reason)) return olderSetting(connect, offers, id, device, body.key, body.value);
-    return failedRemoteAction(answer, device.name);
+    if (!device.here && unknownThere('computer.settings.set', answer.reason)) return olderSetting(perform, offers, id, device, body.key, body.value);
+    return refusedBy(answer);
   }
   const published = asComputerPublished(answer.result);
-  if (published) await offers?.takeComputerAnswer(id, published);
+  if (published && !device.here) await offers?.takeComputerAnswer(id, published);
   return { status: 200, body: published ?? answer.result };
 }
 
 /** A computer from before section 18: the keys it had, by the operation it knows. */
-async function olderSetting(connect: Pick<KestrelConnect, 'remote'>, offers: NodeAnswers | null, id: string, device: ConnectDevice, key: string, value: unknown): Promise<ActionAnswer> {
+async function olderSetting(perform: PerformAt, offers: NodeAnswers | null, id: string, device: ConnectDevice, key: string, value: unknown): Promise<ActionAnswer> {
   const update = `Update ${device.name} to change its settings from here.`;
   if (!isNodeSettingKey(key) || (device.kind !== 'node' && key !== UPDATE_SETTING)) return { status: 409, body: { error: update } };
-  const answer = await connect.remote.ask(id, 'node.settings.set', { key, value });
-  if (!answer.ok) return answer.reached && unknownThere('node.settings.set', answer.reason) ? { status: 409, body: { error: update } } : failedRemoteAction(answer, device.name);
+  const answer = await asked(perform, 'node.settings.set', { key, value }, id);
+  if (!answer.ok) return unknownThere('node.settings.set', answer.reason) ? { status: 409, body: { error: update } } : refusedBy(answer);
   const published = device.kind === 'node' ? asNodePublished(answer.result) : asDesktopUpdateSettings(answer.result);
   if (published) await offers?.takeNodeAnswer(id, published);
   return { status: 200, body: published ?? answer.result };
@@ -362,26 +385,22 @@ async function olderSetting(connect: Pick<KestrelConnect, 'remote'>, offers: Nod
 
 /**
  * Settings → Storage's Remove with a computer picked (worker-nodes.md 18.3): `computer.worktrees.remove` there, which
- * removes only what loses nothing and says why for the rest; this computer's own through `local`.
+ * removes only what loses nothing and says why for the rest; this computer's own the same way, through the funnel.
  */
-export async function computerWorktreesRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, id: string, body: Record<string, unknown>, local?: Pick<NodeSettingsOps, 'removeWorktrees'>): Promise<ActionAnswer> {
+export async function computerWorktreesRoute(connect: Pick<KestrelConnect, 'view'>, perform: PerformAt, id: string, body: Record<string, unknown>): Promise<ActionAnswer> {
   const ids = body.sessionIds;
   if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string')) return { status: 400, body: { error: 'Choose the worktrees to remove.' } };
   const device = connect.view().devices.find((d) => d.id === id);
   if (!device?.inAccount || !isComputerKind(device.kind)) return { status: 409, body: { error: 'That device is not a computer of your account.' } };
-  if (device.here) {
-    if (!local) return { status: 409, body: { error: 'Worktrees cannot be removed here.' } };
-    return { status: 200, body: await local.removeWorktrees(ids as string[]) };
-  }
-  const answer = await connect.remote.ask(id, 'computer.worktrees.remove', { sessionIds: ids });
-  if (!answer.ok) return answer.reached && unknownThere('computer.worktrees.remove', answer.reason) ? { status: 409, body: { error: `Update ${device.name} to remove its worktrees from here.` } } : failedRemoteAction(answer, device.name);
+  const answer = await asked(perform, 'computer.worktrees.remove', { sessionIds: ids }, id);
+  if (!answer.ok) return !device.here && unknownThere('computer.worktrees.remove', answer.reason) ? { status: 409, body: { error: `Update ${device.name} to remove its worktrees from here.` } } : refusedBy(answer);
   return { status: 200, body: answer.result };
 }
 
 /** Restart a worker node (`node.restart`): refused there while a turn runs, naming the sessions. */
-export async function restartNodeRoute(connect: Pick<KestrelConnect, 'view' | 'remote'>, id: string): Promise<ActionAnswer> {
+export async function restartNodeRoute(connect: Pick<KestrelConnect, 'view'>, perform: PerformAt, id: string): Promise<ActionAnswer> {
   const device = nodeOf(connect, id, 'it is restarted as an app');
   if ('status' in device) return device;
-  const answer = await connect.remote.ask(id, 'node.restart', {});
-  return answer.ok ? { status: 200, body: answer.result } : failedRemoteAction(answer, device.name);
+  const answer = await asked(perform, 'node.restart', {}, id);
+  return answer.ok ? { status: 200, body: answer.result } : refusedBy(answer);
 }

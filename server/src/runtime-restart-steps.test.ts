@@ -266,7 +266,7 @@ describe.each(AGENTS)('Kestrel’s own cards over a restart, for %s', (agent) =>
     const askCard = asked.openCard(asking.id)!;
     await asked.restart((ws) => ws.deleteSession(target.targetId!));
     await asked.runtime.answer(asking.id, askCard.id, { optionId: 'allow' });
-    expect((await asked.cardAfter(asking.id))!.resolved).toContain(`Not done: No such session: ${target.targetId}`);
+    expect((await asked.cardAfter(asking.id))!.resolved).toContain(`Not done: No session ${target.targetId} is known on this computer or in the account's view.`);
 
     // The folder it was to add is gone.
     const folder = makeRepo();

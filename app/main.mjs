@@ -518,6 +518,8 @@ async function boot() {
   });
   // The update's Restart asks the quit guard too: Install later leaves the download where it is.
   updater = startUpdater({ send: (state) => win?.webContents.send('kestrel:update', state), beforeRestart: restartForUpdate, showMessage: showShellMessage });
+  // Going to sleep (macOS, Windows and Linux): the phone's copy of what this computer holds is written first.
+  powerMonitor.on('suspend', () => void accounts?.sleeping());
   // macOS and Linux tell the app the system is shutting down or logging out. On a Mac, before-quit
   // follows as well, and whichever asks first, the one dialog is shared with the system's time limit.
   if (platform !== 'windows') {

@@ -24,7 +24,7 @@ import { SessionTable } from './SessionTable.tsx';
 import { viewTitle } from './viewTitle.ts';
 import { openCreateProject } from '../projectNav.ts';
 import { ProjectFolderLine } from './ProjectFolderLine.tsx';
-import { AWAY_TABS, ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
+import { ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
 import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
@@ -53,7 +53,8 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   const empty = emptyState({ view: view.kind, shown: rows.length, unfiltered: inScope.length, projects: workspace.projects.length, sessions: workspace.sessions.length });
   const newSession = (newTab: boolean) => void runMenuAction(item.newSession(view.kind === 'project' ? { projectId: view.id } : view.kind === 'group' ? { groupId: view.id } : {}).action!, newTab);
 
-  // Only another computer of the account has it: no folder, settings or changes here (account-sessions.md, 10.2).
+  // Only another computer of the account has it: every tab and control as for this computer's own, each carried to a
+  // computer that holds it (projects/held-ops.ts); only its line says where it is.
   const elsewhere = project?.away ? project : null;
   const line = elsewhere ? (
     <ProjectElsewhereLine project={elsewhere} />
@@ -93,10 +94,10 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   );
   const projectAgents = useProjectAgents(project?.id);
   // On the Agents tab's landing page the header's action makes an agent, through the same chooser as the empty tile.
-  const agentsLanding = !!project && !elsewhere && view.kind === 'project' && tab === 'agents' && !view.agent;
+  const agentsLanding = !!project && view.kind === 'project' && tab === 'agents' && !view.agent;
   const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
   // A project's Artifacts tab: the library with this project fixed, Add file at the head in place of New session.
-  const artifactsTab = !!project && !elsewhere && tab === 'artifacts';
+  const artifactsTab = !!project && tab === 'artifacts';
   const addFile = (newTab: boolean) => project && openView({ kind: 'artifacts', add: true, owner: { kind: 'project', id: project.id } }, newTab);
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
@@ -112,12 +113,13 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
         line={line}
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).
-        mark={project && !elsewhere ? <ProjectColourPicker projectId={project.id} name={project.name} /> : tagged ? <TagColourPicker tag={view.id} /> : undefined}
+        mark={project ? <ProjectColourPicker projectId={project.id} name={project.name} /> : tagged ? <TagColourPicker tag={view.id} /> : undefined}
       />
-      {project && !elsewhere ? (
+      {project ? (
         <>
           <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
+            {elsewhere && <ProjectElsewhereAdd project={elsewhere} />}
             {sessions}
           </ProjectPanel>
           {tab === 'instructions' && (
@@ -139,25 +141,6 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
               <ProjectSettingsTab project={project} section={view.kind === 'project' ? view.section : undefined} />
-            </ProjectPanel>
-          )}
-        </>
-      ) : elsewhere ? (
-        // Held on another computer: its instructions and files as published there, read only (issue 92).
-        <>
-          <ProjectTabs projectId={elsewhere.id} tab={tab === 'settings' || tab === 'artifacts' || tab === 'agents' ? 'sessions' : tab} tabs={AWAY_TABS} />
-          <ProjectPanel projectId={elsewhere.id} tab="sessions" shown={tab === 'sessions' || tab === 'settings' || tab === 'artifacts' || tab === 'agents'}>
-            <ProjectElsewhereAdd project={elsewhere} />
-            {sessions}
-          </ProjectPanel>
-          {tab === 'instructions' && (
-            <ProjectPanel projectId={elsewhere.id} tab="instructions" shown>
-              <ProjectInstructionsTab project={elsewhere} />
-            </ProjectPanel>
-          )}
-          {tab === 'files' && (
-            <ProjectPanel projectId={elsewhere.id} tab="files" shown>
-              <ProjectFilesTab project={elsewhere} />
             </ProjectPanel>
           )}
         </>

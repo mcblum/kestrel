@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { depthOf, workflowLinkId } from '@kestrel/agent-contract/tree';
 import type { Workstream } from '@kestrel/agent-contract/model';
-import { asHeadLink, asHeadWorkstream, headLinkOf, headWorkstreamOf, remoteLinks, remoteWorkstreamRefusal, remoteWorkstreams, type HeadWorkstream } from '@kestrel/agent-contract/shared/account-workstreams';
+import { asHeadLink, asHeadWorkstream, headLinkOf, headWorkstreamOf, remoteLinks, remoteWorkstreams, type HeadWorkstream } from '@kestrel/agent-contract/shared/account-workstreams';
 import { asHeadRecord } from '@kestrel/agent-contract/shared/machines';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
@@ -59,7 +59,6 @@ describe('merging the copies', () => {
   it('is one workstream by its id, the copy its lead’s head carries winning, marked with the computer that holds it', () => {
     const merged = remoteWorkstreams([head('child', copy({ name: 'Stale' }), 9), head('lead', copy(), 1)], [MINI], new Set(), shown);
     expect(merged.active).toEqual([{ ...copy(), heldOn: MINI }]);
-    expect(remoteWorkstreamRefusal(merged.active[0]!)).toBe('“Invoice export” is on Mac mini, so it can only be changed there.');
   });
 
   it('without the lead’s copy, takes the copy of the head updated last', () => {
@@ -78,7 +77,12 @@ describe('merging the copies', () => {
     expect(remoteLinks([{ id: 'child', link: { parentId: 'lead', kind: 'delegate' } }, { id: 'mine', link: { parentId: 'x', kind: 'fork' } }, { id: 'lead' }], new Set(['mine']))).toEqual([{ id: 'account|child', parentId: 'lead', childId: 'child', kind: 'delegate' }]);
   });
 
-  it('a workstream of this computer is changed here', () => {
-    expect(remoteWorkstreamRefusal({ name: 'Mine' })).toBeNull();
+  // Matt, 2026-12-20: its name, objective and archive set from any computer are laid over the head's copy.
+  it('lays the account’s arrangement of it over the head’s copy', () => {
+    const said = (id: string) => (id === 'w1' ? { name: 'Exports', objective: '', archived: true, archivedAt: 9 } : {});
+    const merged = remoteWorkstreams([head('lead', copy())], [MINI], new Set(), shown, said);
+    expect(merged).toEqual({ active: [], archived: [{ ...copy({ name: 'Exports', objective: '', archivedAt: 9 }), heldOn: MINI }] });
+    const restored = remoteWorkstreams([head('lead', copy({ archivedAt: 7 }))], [MINI], new Set(), shown, () => ({ archived: false }));
+    expect(restored.active.map((w) => w.archivedAt)).toEqual([null]);
   });
 });

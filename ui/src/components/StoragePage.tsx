@@ -2,6 +2,7 @@
 // worktrees with Remove for those chosen that lose nothing, this computer's reminder threshold and the account's
 // automatic removal. This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another
 // computer's from its offers record, read-only when it cannot be reached.
+import type { StorageReminderPrefs } from '@kestrel/agent-contract/shared/stale-worktrees';
 import { AlertTriangle } from 'lucide-react';
 import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/agent-contract/shared/computer-settings';
 import { sizeText } from '@kestrel/agent-contract/shared/stale-worktrees';
@@ -32,6 +33,8 @@ export interface StorageViewProps {
   /** Shown in place of the table while the rows are not known. */
   loading?: string | null;
   onRemove: (sessionIds: readonly string[]) => Promise<void>;
+  /** Another computer's: its artifacts storage as it published it (GET /api/artifacts/storage's answer), and its clean-up reminder, set there. */
+  there?: { artifacts: unknown; reminder: StorageReminderPrefs | null; setReminder: (next: StorageReminderPrefs) => Promise<unknown> };
 }
 
 const HELP = (
@@ -113,8 +116,8 @@ export function StorageView(props: StorageViewProps) {
         </section>
       )}
       <WorktreesSection {...props} />
-      {computer.here && <ArtifactsStorage />}
-      <StorageCleanup here={computer.here} />
+      {computer.here ? <ArtifactsStorage /> : props.there && <ArtifactsRows raw={props.there.artifacts} />}
+      <StorageCleanup here={computer.here} {...(props.there ? { there: { name: computer.name, reminder: props.there.reminder, set: props.there.setReminder, readOnly } } : {})} />
     </div>
   );
 }
@@ -128,7 +131,14 @@ const asArtifacts = (raw: unknown) => {
 function ArtifactsStorage() {
   const loaded = useResource(ARTIFACTS_STORAGE_PATH, asArtifacts).value;
   if (loaded.state !== 'ready') return null;
-  const { rows, notes } = artifactsStorageRows(loaded.value);
+  return <ArtifactsRows raw={loaded.value} />;
+}
+
+/** The Artifacts section from a storage answer: this computer's, or another's as it published it. */
+function ArtifactsRows({ raw }: { raw: unknown }) {
+  const storage = asArtifactsStorage(raw);
+  if (!storage) return null;
+  const { rows, notes } = artifactsStorageRows(storage);
   return (
     <section className="settings-section storage-section">
       <div className="scope-heading"><h2>Artifacts</h2></div>

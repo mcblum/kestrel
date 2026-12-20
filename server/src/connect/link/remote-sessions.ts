@@ -1,7 +1,7 @@
-// Conversations that run on another computer of the account, read from that computer while it can be reached
-// (account-sessions.md, section 9.2: "replica, then `session.watch` on a channel when the machine is up").
-// Everything is asked through the closed list the other computer's dispatcher already carries out
-// (`session.read`, `session.watch`, `session.unwatch`); nothing is added to it.
+// Conversations that run on another computer of the account, followed live while it can be reached
+// (account-sessions.md, section 9.2: "replica, then `session.watch` on a channel when the machine is up"). Reads of a
+// conversation and its snapshot go through the funnel (sessions/held-answers.ts); a watch is a subscription to that
+// computer's pushes (`session.watch`, `session.unwatch`, notHeld in connect-ops.ts) and is told here.
 //
 // - Its live output reaches only the window's per-session live channel, never the workspace state: `onLive`.
 // - A push is believed only for a session this computer watches on the computer that sent it.
@@ -11,8 +11,7 @@ import type { LivePatch } from '@kestrel/agent-contract/model';
 import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
 import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
 import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import type { PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
-import { asRemotePage, asRemotePatch, type RemotePage } from '@kestrel/agent-contract/shared/machines';
+import { asRemotePatch, type RemotePage } from '@kestrel/agent-contract/shared/machines';
 import { CALL_TIMEOUT_MS, CallFailed, CallNotSent, CallTimedOut, DeskCaller, type CallerDeps } from './caller.ts';
 
 /** What another computer said to `session.read`: a page, its refusal, or that it could not be reached. */
@@ -49,6 +48,8 @@ export class RemoteSessions {
   /** The computers whose pull requests were read since their channel opened: each sends them again when they change. */
   private readonly readingRequests = new Set<string>();
   private readonly requestListeners = new Set<(machine: string, lookups: RemotePullRequests) => void>();
+  /** How pull requests are read (through the funnel), as last given: a channel opened again reads them again with it. */
+  private requestReader: ((machine: string) => Promise<RemoteAnswer>) | null = null;
 
   constructor(
     private readonly caller: Pick<DeskCaller, 'request'>,
@@ -72,35 +73,25 @@ export class RemoteSessions {
     }
   }
 
-  /** One page of a session's conversation, from the computer that runs it. `fresh`: the person asked again. */
-  async read(machine: string, sessionId: string, page: PageAsk, opts: { fresh?: boolean; timeoutMs?: number } = {}): Promise<RemoteRead> {
-    const answer = await this.ask(machine, 'session.read', { sessionId, ...page }, { timeoutMs: opts.timeoutMs ?? this.readTimeoutMs, ...(opts.fresh ? { fresh: true } : {}) });
-    if (!answer.ok) return answer;
-    const found = asRemotePage(answer.result);
-    return found ? { ok: true, page: found } : { ok: false, reached: true, reason: 'That computer answered with something that is not a conversation.' };
-  }
-
   /**
-   * What a window showing a session there starts from beside its conversation (`session.snapshot`: files, the model and
-   * mode, queue, commands), handed to the live listeners as a patch. Asked once when a window opens it; nothing waits
-   * for it, and a computer that cannot be reached leaves the page saying so.
+   * What a window showing a session there starts from beside its conversation (`session.snapshot`, asked through the
+   * funnel by watch-elsewhere.ts), handed to the live listeners as a patch.
    */
-  async snapshot(machine: string, sessionId: string): Promise<RemoteAnswer> {
-    const answer = await this.ask(machine, 'session.snapshot', { sessionId });
-    if (!answer.ok) return answer;
+  showSnapshot(sessionId: string, answer: RemoteAnswer): void {
+    if (!answer.ok) return;
     const patch = asRemotePatch(answer.result);
     if (patch) for (const listener of this.listeners) listener(sessionId, patch);
-    return answer;
   }
 
   /**
-   * That computer's pull requests, read once per channel (`pullRequests.read`): it sends them again whenever they
-   * change, as it does for a phone that read them, so they are never asked on a timer.
+   * That computer's pull requests, read once per channel (`pullRequests.read`, asked through the funnel by `read`): it
+   * sends them again whenever they change, as it does for a phone that read them, so they are never asked on a timer.
    */
-  async readPullRequests(machine: string): Promise<void> {
+  async readPullRequests(machine: string, read: (machine: string) => Promise<RemoteAnswer>): Promise<void> {
+    this.requestReader = read;
     if (this.readingRequests.has(machine)) return;
     this.readingRequests.add(machine);
-    const answer = await this.ask(machine, 'pullRequests.read', {});
+    const answer = await read(machine);
     const lookups = answer.ok ? asRemotePullRequests(answer.result) : null;
     if (!lookups) {
       this.readingRequests.delete(machine);
@@ -142,9 +133,22 @@ export class RemoteSessions {
     return () => this.listeners.delete(listener);
   }
 
+  /** Terminal and Run across computers: a frame of a session's terminal output, from the computer holding it. */
+  private readonly terminalListeners = new Set<(from: string, frame: unknown) => void>();
+
+  onTerminal(listener: (from: string, frame: unknown) => void): () => void {
+    this.terminalListeners.add(listener);
+    return () => this.terminalListeners.delete(listener);
+  }
+
   /** A push from a computer this one called. */
   push(from: string, body: unknown): void {
     const b = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    // Checked against the channel it was opened on, and its sender, by the terminal relay (terminal-across/relay.ts).
+    if (b.type === 'terminal') {
+      for (const listener of this.terminalListeners) listener(from, body);
+      return;
+    }
     // Its pull requests again, believed only from a computer whose requests this one read.
     if (b.type === 'pull-requests' && this.readingRequests.has(from)) {
       const lookups = asRemotePullRequests(b.pullRequests);
@@ -161,7 +165,7 @@ export class RemoteSessions {
   opened(machine: string): void {
     for (const [sessionId, on] of this.watched) if (on === machine) this.tell(machine, sessionId, 'session.watch');
     // A new channel has read nothing there yet: its pull requests are read again, so they are sent again as they change.
-    if (this.readingRequests.delete(machine)) void this.readPullRequests(machine);
+    if (this.readingRequests.delete(machine) && this.requestReader) void this.readPullRequests(machine, this.requestReader);
   }
 
   /** A computer asked for a new channel: opened again at once when something there is watched. */

@@ -18,10 +18,17 @@
 //   until it is answered: the answer routes directly or goes back to the foreman as its next turn; red declines.
 // - The user's hand: a workflow started by hand, a request typed to the factory, an answer for the foreman on any arrival
 //   that needs the user, and a run moved to another project or workflow (`move`).
+// - From any computer of the account (Matt, 2026-12-20): an answer on an arrival another computer took and a move of a
+//   run of one go through the funnel (`arrival.answer`, `run.move`; factories/held-ops.ts) to that computer, and a
+//   workflow started by hand that runs only on other computers to one of them (`run.start`, `startByHand`); the computer
+//   asked does it with `answerHere`, `moveHere` or `startHere`, only for what it holds or runs.
 //
 // Every pass goes through the one background runner; the arrivals are written only through their store's queue.
 import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/refused';
+import type { ArrivalAnswerArgs, ConnectOpArgs, RunStartArgs, RunStartLead } from '@kestrel/agent-contract/shared/connect-ops';
+import type { RunLedBy } from '../workflows/runner.ts';
+import { workflowRunsOn } from '@kestrel/agent-contract/shared/workflow';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
 import { arrivalId, arrivalIsMine, arrivalSummaryOf, firstLineOf, REASON_MAX, type ArrivalBy, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
@@ -56,9 +63,20 @@ interface Busy {
   turn: Parameters<typeof foremanTurnText>[1];
 }
 
-type Rt = Pick<SessionRuntime, 'start' | 'reply' | 'compact' | 'contextUsage' | 'availableAgents' | 'isRunning' | 'suggestions' | 'workflowRunner' | 'workflows' | 'factories' | 'whoDoesWhat' | 'agentScopes'> & { agentBook?: { switch: { on: boolean; onChange(listener: (on: boolean) => void): () => void } } };
+type Rt = Pick<SessionRuntime, 'held' | 'elsewhere' | 'start' | 'reply' | 'compact' | 'contextUsage' | 'availableAgents' | 'isRunning' | 'suggestions' | 'workflowRunner' | 'workflows' | 'factories' | 'whoDoesWhat' | 'agentScopes'> & { agentBook?: { switch: { on: boolean; onChange(listener: (on: boolean) => void): () => void } } };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+/** A page's answer body read to what `arrival.answer` carries: strings and an options object only. */
+export function arrivalAnswerOf(arrival: string, body: Record<string, unknown>): ArrivalAnswerArgs {
+  const options = obj(body.options);
+  const decline = body.decline === undefined ? undefined : (str(body.decline) ?? true);
+  return { arrival, ...(str(body.project) ? { project: str(body.project) } : {}), ...(str(body.workflow) ? { workflow: str(body.workflow) } : {}), ...(options ? { options } : {}), ...(typeof body.text === 'string' ? { text: body.text } : {}), ...(decline !== undefined ? { decline } : {}) };
+}
+/** A page's move body read to what `run.move` carries. */
+export const runMoveOf = (run: string, body: Record<string, unknown>): ConnectOpArgs['run.move'] => ({ run, ...(str(body.project) ? { project: str(body.project) } : {}), ...(str(body.workflow) ? { workflow: str(body.workflow) } : {}) });
 
 export class Foreman {
   private readonly runner: Runner;
@@ -356,7 +374,7 @@ export class Foreman {
   }
 
   /** The routes started for an arrival, each its own run; the arrival says the decision, who made it, the routes and the runs. */
-  private async startRoutes(a: ArrivalRecord, routes: ArrivalRoute[], by: ArrivalBy, lead: string | null, movedFrom?: { run: string; reason: string }): Promise<string> {
+  private async startRoutes(a: ArrivalRecord, routes: ArrivalRoute[], by: ArrivalBy, lead: string | null, movedFrom?: { run: string; reason: string }, ledBy?: RunLedBy): Promise<string> {
     const runs: string[] = [];
     const failures: string[] = [];
     const kind = a.source.kind === 'you' || a.source.kind === 'session' || a.source.kind === 'workflow' || a.source.kind === 'factory' ? 'you' as const : a.source.kind;
@@ -366,7 +384,7 @@ export class Foreman {
       try {
         // A manual answer picks a route only. Show the options before applying a default operation.
         const manual = by === 'you' && a.decision === 'asked' && !route.options;
-        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst || manual);
+        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst || manual, ledBy);
         runs.push(run.id);
       } catch (error) {
         failures.push(`${route.workflowName} in ${route.project}: ${messageOf(error)}`);
@@ -423,7 +441,7 @@ export class Foreman {
   private async waiting(id: string): Promise<ArrivalRecord> {
     const a = await this.ws.arrivals.get(id);
     if (!a) throw new Refused('That arrival is no longer here.');
-    if (!arrivalIsMine(a, this.machine())) throw new Refused('That arrival was taken by another computer of the account; answer it there.');
+    if (!arrivalIsMine(a, this.machine())) throw new Refused('That arrival is not on this computer.');
     if (a.decision !== 'asked') throw new Refused('That arrival was already decided.');
     return a;
   }
@@ -446,6 +464,19 @@ export class Foreman {
     return (await this.ws.arrivals.get(id))!;
   }
 
+  /** Where an arrival is held: the computer that took it (the funnel's `arrival`); null for none. */
+  async holder(id: string): Promise<{ here: true } | { here: false; machine: string } | null> {
+    const a = await this.ws.arrivals.get(id);
+    if (!a) return null;
+    return arrivalIsMine(a, this.machine()) ? { here: true } : { here: false, machine: a.machine };
+  }
+
+  /** `arrival.answer` on the computer that took the arrival. */
+  async answerHere(args: ArrivalAnswerArgs): Promise<ArrivalRecord> {
+    const { arrival, ...body } = args;
+    return this.answerFor(arrival, body);
+  }
+
   private async openCard(a: ArrivalRecord): Promise<{ suggestion: Awaited<ReturnType<Rt['suggestions']['cardsIn']>>[number]; payload: ForemanQuestionPayload } | null> {
     const session = await this.lastAnySession(a.factory);
     if (!session) return null;
@@ -454,18 +485,50 @@ export class Foreman {
   }
 
   /** The user's own: a request typed to the factory (`route` absent), which goes to the foreman; or a workflow started by hand in a project. */
-  async fromYou(factoryId: string, body: { text?: unknown; project?: unknown; workflow?: unknown; options?: unknown }): Promise<ArrivalRecord> {
+  async fromYou(factoryId: string, body: { text?: unknown; project?: unknown; workflow?: unknown; options?: unknown }, asked?: { by: RunLedBy; title: string }): Promise<ArrivalRecord> {
     const f = await this.factory(factoryId);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     const byHand = body.workflow !== undefined || body.project !== undefined;
     if (!text && !byHand) throw new Refused('Say what you ask the factory for.');
-    const choice = byHand ? routeChoice([{ project: body.project, workflow: body.workflow, options: body.options }], await this.choices(f.id)) : null;
+    const choices = await this.choices(f.id);
+    const choice = byHand ? routeChoice([{ project: body.project, workflow: body.workflow, options: body.options }], choices) : null;
     if (choice && 'refusal' in choice) throw new Refused(choice.refusal);
-    const a = await this.record(f.id, { kind: 'you', name: 'you', input: null, label: 'you' }, text, null,
-      choice ? { decision: 'routed', by: 'you', routes: choice.routes, runs: [] } : undefined);
-    if (choice) await this.startRoutes(a, choice.routes, 'you', null);
+    // A session's start (`workflow_start` from another computer) is recorded as fromSession records one made here.
+    const source = asked && choice
+      ? { kind: 'session' as const, name: asked.title.slice(0, 80), input: null, label: `the session "${asked.title.slice(0, 60)}"` }
+      : { kind: 'you' as const, name: 'you', input: null, label: 'you' };
+    const a = await this.record(f.id, source, text, null,
+      choice ? { decision: 'routed', by: asked ? 'session' : 'you', routes: choice.routes, runs: [] } : undefined);
+    if (choice) await this.startRoutes(a, choice.routes, asked ? 'session' : 'you', null, undefined, asked?.by);
     else this.kick();
     return (await this.ws.arrivals.get(a.id))!;
+  }
+
+  /**
+   * A workflow started by hand, from any computer of the account: here when it runs here, else through the funnel on a
+   * computer it runs on (`run.start`), which does it with `startHere` (Matt, 2026-12-20).
+   */
+  async startByHand(factoryId: string, body: { text?: unknown; project?: unknown; workflow?: unknown; options?: unknown }, lead?: RunStartLead): Promise<ArrivalRecord> {
+    const f = await this.factory(factoryId);
+    const away = (await this.choices(f.id)).elsewhere?.find((w) => w.id === body.workflow || w.name === body.workflow);
+    if (!away) return this.fromYou(f.id, body);
+    const at = (this.rt.elsewhere?.computers() ?? []).find((c) => workflowRunsOn(away.on, c.id, [c.name]))?.id;
+    if (!at) throw new Refused(`"${away.name}" runs on ${away.on.join(', ')}, and no computer of the account by that name has been heard from. Change the workflow's computers on its Definition tab, or connect one of them.`);
+    const options = obj(body.options);
+    // By name, which is unique in the account, as a person names it.
+    const args: RunStartArgs = { factory: f.id, workflow: away.name, ...(str(body.project) ? { project: str(body.project) } : {}), ...(typeof body.text === 'string' ? { text: body.text } : {}), ...(options ? { options } : {}), ...(lead ? { lead } : {}) };
+    return (await this.rt.held.perform('run.start', args, { at })) as ArrivalRecord;
+  }
+
+  /** `run.start` asked of this computer: only for a workflow that runs here. */
+  async startHere(args: RunStartArgs, from: string | null = null): Promise<ArrivalRecord> {
+    const { factory, lead, ...body } = args;
+    const choices = await this.choices(factory);
+    if (!choices.workflows.some((w) => w.id === body.workflow || w.name === body.workflow)) throw new Refused('That workflow does not run on this computer.');
+    if (lead && body.workflow === undefined) throw new Refused('A session starts a workflow by naming it.');
+    // The asking session leads the run from its own computer (`from`, shared/run-lead.ts); one asked here leads it here.
+    const by: RunLedBy | undefined = lead ? { session: lead.session, ...(from ? { machine: from } : {}), ...(lead.orchestrator ? { orchestrator: lead.orchestrator } : {}) } : undefined;
+    return this.fromYou(factory, body, by ? { by, title: lead?.title || 'Session' } : undefined);
   }
 
   /**
@@ -532,7 +595,7 @@ export class Foreman {
     if (!run) throw new Refused('There is no such run.');
     const arrival = run.input.arrival ? await this.ws.arrivals.get(run.input.arrival) : null;
     if (!arrival) throw new Refused('Only a run of something that came into a factory can be moved; start this one again instead.');
-    if (!arrivalIsMine(arrival, this.machine())) throw new Refused('That run is on another computer of the account; move it there.');
+    if (!arrivalIsMine(arrival, this.machine())) throw new Refused('That run is not on this computer.');
     if (run.state === 'ended') throw new Refused('That run is over; start the work again instead of moving it.');
     const choices = await this.choices(arrival.factory);
     const choice = routeChoice([{ project: to.project, workflow: to.workflow }], choices);
@@ -544,6 +607,12 @@ export class Foreman {
     const moved = (await this.ws.arrivals.get(arrival.id))!;
     const next = await this.rt.workflows.runs.get(moved.runs.at(-1)!);
     return next!;
+  }
+
+  /** `run.move` on the computer that runs the run (and took its arrival). */
+  moveHere(args: ConnectOpArgs['run.move']): Promise<Run> {
+    const { run, ...to } = args;
+    return this.move(run, to);
   }
 
   /** What `factory_read` says of the foreman: who runs it and what it last decided. */
