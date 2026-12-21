@@ -212,10 +212,12 @@ export interface ForemanRouteArgs {
   reason?: string;
 }
 
-/** What `factory_request` takes (factories/requests.ts): the other factory, what is asked, the project it concerns, whether to wait. */
+/** What `factory_request` takes (factories/requests.ts): the other factory, what is asked, its title, the project it concerns, whether to wait. */
 export interface FactoryRequestToolArgs {
   factory: string;
   request: string;
+  /** A plain one-line title naming the outcome (shared/request-title.ts): what the arrival and its run are called. */
+  title?: string;
   project?: string;
   wait?: boolean;
 }

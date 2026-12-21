@@ -5,7 +5,8 @@ import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/shared/wo
 import { answerWords } from '@kestrel/agent-contract/shared/workflow-fields';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/shared/arrivals';
 import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
-import { endedFailed, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { endedFailed, failedEndStage, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { shortLineOf } from '@kestrel/agent-contract/shared/request-title';
 import { endingOf } from '@kestrel/server/factory-results';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/shared/pr-workflow';
@@ -68,7 +69,7 @@ export function listingControl(run: Run): 'pause' | 'resume' | 'retry' | undefin
   const status = runStatus(run);
   if (status === 'Running') return 'pause';
   if (status === 'Paused') return 'resume';
-  if (status === 'Stopped') return 'retry';
+  if (status === 'Stopped' || failedEndStage(run)) return 'retry';
 }
 
 /**
@@ -104,14 +105,16 @@ export type RequestLookups = ReadonlyMap<string, Sourced<PullRequestLookup>>;
 /**
  * What a run is called. A pull request workflow's run by its request, as the composer's card names it: the PR store's
  * title for its number, else the title it opened with, else its number. Scheduled runs take the saved input name
- * because the scheduler can supply generic text. Chained runs inherit the source but have their own brief.
+ * because the scheduler can supply generic text. Chained runs inherit the source but have their own brief. A run started
+ * for a request to another factory takes the request's title; any other run the short line of what it was given (its
+ * first line, a leading "Label:" or "(...)" preamble dropped, clipped at a word; shared/request-title.ts).
  */
 export function runTitle(run: Pick<Run, 'input' | 'workflow' | 'data' | 'lead'>, requests?: RequestLookups): string {
   if (run.input.kind === 'schedule' && !run.input.chain && run.workflow.id !== PR_WORKFLOW_ID) {
     return run.input.sourceName?.trim() || run.workflow.name;
   }
+  if (run.workflow.id !== PR_WORKFLOW_ID) return run.input.title?.trim() || shortLineOf(run.input.text) || run.workflow.name;
   const given = firstLine(run.input.text);
-  if (run.workflow.id !== PR_WORKFLOW_ID) return given.length > 100 ? `${given.slice(0, 99).trimEnd()}…` : given || run.workflow.name;
   const number = typeof run.data?.number === 'number' ? run.data.number : undefined;
   const lookup = run.lead ? requests?.get(run.lead) : undefined;
   const stored = lookup?.state === 'ready' && number !== undefined ? lookup.value.pullRequests.find((pr) => pr.number === number)?.title : undefined;

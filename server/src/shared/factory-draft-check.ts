@@ -193,6 +193,8 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
     factories: world.factories.filter((f) => f.id !== home.id).map((f) => ({ id: f.id, name: f.name, projects: f.projects })),
     home: { id: home.id, name: home.name },
     ...(Object.keys(library).length > 0 ? { cards: library } : {}),
+    // A stage's "Runs on" names one of Who does what's presets.
+    presets: world.who.presets.map((p) => ({ id: p.id, name: p.name })),
   };
   const out: DraftPlan['workflows'] = [];
   for (const w of draft.workflows) {

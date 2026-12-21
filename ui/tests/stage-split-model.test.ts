@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { asRun, HISTORY_MAX, newRun, runJson, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { visitActions } from '../src/factories/stageSplitModel.ts';
+import { isCurrentVisit, isFailedEndVisit, visitActions } from '../src/factories/stageSplitModel.ts';
+import { listingControl } from '../src/factories/floorModel.ts';
 import { traceOf } from '../src/factories/runTrace.ts';
 
 const parsed = parseWorkflow({
@@ -43,6 +44,29 @@ test('a gate the run waits at is answered, not retried; stopped at it, Retry rai
   // Nothing on a visit that is not the current one, or on a run held on another computer.
   assert.deepEqual(visitActions(stopped, false, true), { retry: false, skip: false, primaryRetry: false });
   assert.deepEqual(visitActions(stopped, true, false), { retry: false, skip: false, primaryRetry: false });
+});
+
+test('a run ended as failed by a stage\'s failure way offers Retry on that visit and its row, and reopens there', () => {
+  const p = parseWorkflow({ name: 'Probe', start: 'check', stages: { check: { name: 'Check', does: { command: 'probe' }, retries: 0, to: [{ stage: 'end', when: 'It works', on: 'pass' }, { stage: 'end', when: 'It fails', on: 'fail', as: 'failed' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+  if (!p.ok) throw new Error(p.problem);
+  const run0 = newRun({ id: 'r2', workflow: { id: 'w2', version: 1, name: 'Probe' }, def: p.workflow, machine: 'm1', lead: null, project: null, input: { kind: 'you', text: 'Probe.' } } as Parameters<typeof newRun>[0], 1_000);
+  const ended = step(step(run0, { type: 'started' } as RunEvent, 2_000), { type: 'exit', stage: 'check', code: 1, output: 'no' } as RunEvent, 3_000);
+  assert.equal(ended.endedAs, 'failed');
+  const events = traceOf(ended);
+  const last = events.length - 1;
+  assert.equal(isCurrentVisit(ended, events, last), false);
+  assert.equal(isFailedEndVisit(ended, events, last), true);
+  assert.deepEqual(visitActions(ended, true, true), { retry: true, skip: false, primaryRetry: true });
+  assert.deepEqual(visitActions(ended, true, false), { retry: false, skip: false, primaryRetry: false });
+  assert.equal(listingControl(ended), 'retry');
+  const reopened = step(ended, { type: 'retry' } as RunEvent, 4_000);
+  assert.equal(reopened.at, 'check');
+  assert.equal(reopened.state, 'running');
+  // A run that ended well offers nothing.
+  const fine = step(reopened, { type: 'exit', stage: 'check', code: 0, output: '' } as RunEvent, 5_000);
+  assert.equal(fine.state, 'ended');
+  assert.equal(listingControl(fine), undefined);
+  assert.equal(isFailedEndVisit(fine, traceOf(fine), traceOf(fine).length - 1), false);
 });
 
 test('a visit keeps its key while the run updates and once it reports, so an open stage stays open', () => {

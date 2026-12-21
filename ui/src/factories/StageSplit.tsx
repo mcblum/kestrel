@@ -24,7 +24,7 @@ import { modelWords, spendWords, type StageRan, type StageSpend } from '@kestrel
 import { useCapabilities } from '../components/controls/useCapabilities.ts';
 import { AskHere, GateAnswers, StageRequest } from './RunAsk.tsx';
 import { simpleGateOf } from './RunStatusCard.tsx';
-import { atGate, durationWords, factsWidth, FACTS_MAX, FACTS_MIN, isCurrentVisit, SPLIT_STEP, splitHeight, splitMax, SPLIT_MIN, STAGE_SPLIT_ID, visitActions, visitDuration } from './stageSplitModel.ts';
+import { atGate, durationWords, factsWidth, FACTS_MAX, FACTS_MIN, isCurrentVisit, isFailedEndVisit, SPLIT_STEP, splitHeight, splitMax, SPLIT_MIN, STAGE_SPLIT_ID, visitActions, visitDuration } from './stageSplitModel.ts';
 import '../styles/inbox-list.css';
 import './stage-split.css';
 
@@ -103,7 +103,7 @@ function Facts({ run, events, at, machine }: Place) {
   const badge = badgeOf(run, e);
   const reach = useSessionReach(e.session, { name: machine, here: true }, 'This stage had no session.');
   const current = isCurrentVisit(run, events, at);
-  const actions = visitActions(run, current, !isBuiltInWorkflow(run.workflow.id));
+  const actions = visitActions(run, current || isFailedEndVisit(run, events, at), !isBuiltInWorkflow(run.workflow.id));
   const took = visitDuration(run, events, at, Date.now());
   const when = `${new Date(e.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${clockOf(e.at)}`;
   return <div className="stage-split-facts">

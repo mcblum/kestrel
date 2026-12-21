@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { asRun, checkHeadline, designCommentsText, HEADLINE_MAX, stepHeadline, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { asRun, failedEndStage, checkHeadline, designCommentsText, HEADLINE_MAX, stepHeadline, workflowStep, newRun, nextTimeout, sessionOfStage, stageOpening, waitsOn, runGroup, runJson, runNotice, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 
 const MIN = 60_000;
 const known = { roles: BUILT_IN_ROLES, agents: [{ id: 'qa1', name: 'QA' }] };
@@ -265,6 +265,48 @@ describe('workflowStep: the user\'s controls', () => {
     expect(acts[0]).toMatchObject({ type: 'send-turn', stage: 'build' });
     expect(run.state).toBe('running');
     expect(run.stages.build!.tries).toBe(1);
+  });
+
+  it('retry reopens a run that ended as failed at the stage whose failure ended it, keeping its history', () => {
+    const f = define({
+      name: 'Probe', start: 'prep',
+      stages: {
+        prep: { does: { command: 'true' }, retries: 0, to: [{ stage: 'check', on: 'pass' }] },
+        check: { does: { command: 'probe' }, retries: 0, to: [{ stage: 'end', when: 'It works', on: 'pass' }, { stage: 'end', when: 'It fails', on: 'fail', as: 'failed' }] },
+      },
+    });
+    const ended = play(start(f), [{ type: 'started' }, { type: 'exit', stage: 'prep', code: 0, output: '' }, { type: 'exit', stage: 'check', code: 1, output: 'no puppet' }]).run;
+    expect(ended).toMatchObject({ state: 'ended', endedAs: 'failed', at: null });
+    const { run, acts } = play(ended, [{ type: 'retry' }]);
+    expect(acts[0]).toMatchObject({ type: 'run-command', stage: 'check' });
+    expect(run).toMatchObject({ state: 'running', at: 'check' });
+    expect(run.endedAs).toBeUndefined();
+    expect(run.endedAt).toBeUndefined();
+    expect(run.history.length).toBe(ended.history.length);
+    expect(run.reopened).toBe(1);
+    expect(asRun(JSON.parse(JSON.stringify(runJson(run))))?.reopened).toBe(1);
+    expect(run.stages.check!.tally?.retries).toBe((ended.stages.check!.tally?.retries ?? 0) + 1);
+    const again = play(run, [{ type: 'exit', stage: 'check', code: 0, output: '' }]).run;
+    expect(again).toMatchObject({ state: 'ended', endedAs: 'done' });
+  });
+
+  it('a session stage that reports failed goes by its fail way, its line says where, and retry reopens it there', () => {
+    const f = define({
+      name: 'Probe', start: 'investigate',
+      stages: { investigate: { does: { role: 'build' }, prompt: 'Look.', to: [{ stage: 'end', when: 'Found it', on: 'pass' }, { stage: 'end', when: 'Could not', on: 'fail', as: 'failed' }] } },
+    });
+    const ended = play(start(f), [{ type: 'started' }, { type: 'report', stage: 'investigate', report: { outcome: 'failed', to: null, summary: 'Could not reproduce.', evidence: [] } }]).run;
+    expect(ended).toMatchObject({ state: 'ended', endedAs: 'failed' });
+    expect(ended.history.at(-1)).toMatchObject({ stage: 'investigate', outcome: 'failed', to: 'end' });
+    expect(failedEndStage(ended)).toBe('investigate');
+    const { run, acts } = play(ended, [{ type: 'retry' }]);
+    expect(acts[0]).toMatchObject({ stage: 'investigate' });
+    expect(run).toMatchObject({ state: 'running', at: 'investigate', reopened: 1 });
+  });
+
+  it('a run that ended well is not retried', () => {
+    const ended = play(start(), happyPath).run;
+    expect(workflowStep(ended, { type: 'retry' }, ended.updatedAt + 1).act).toEqual({ type: 'tell', words: 'The run has ended, so there is no stage to try again.' });
   });
 
   it('skip moves on to the first way out, or the one named', () => {

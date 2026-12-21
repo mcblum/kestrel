@@ -7,6 +7,7 @@ import { jumpToStage } from './FlowTab.tsx';
 import { useAgents, useRoles } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
+import { useWhoDoesWhatResource } from '../whoDoesWhat.ts';
 import { writeWorkflowVersion } from './workflowPageData.ts';
 
 export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: string) => void, onSaved?: () => void) {
@@ -18,6 +19,9 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
   const agents = useAgents();
   const factories = useFactories();
   const workflows = useWorkflows();
+  const who = useWhoDoesWhatResource();
+  // A stage's Runs on is checked against the presets once they are loaded; until then it is taken as written.
+  const presets = who.state === 'ready' ? who.value.presets : null;
   const known = useMemo(() => ({
     roles,
     agents: agents.map(agent => ({ id: agent.id, name: agent.def.name })),
@@ -28,7 +32,8 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
       id: target.id, name: target.def.name, options: target.def.options ?? [], starts: startsOf(target.def.stages),
     })),
     builtIn: (id: string) => workflows.some(target => target.id === id && target.builtIn),
-  }), [roles, agents, factories, workflows, workflow.factory, workflow.id]);
+    ...(presets ? { presets: presets.map(preset => ({ id: preset.id, name: preset.name })) } : {}),
+  }), [roles, agents, factories, workflows, workflow.factory, workflow.id, presets]);
   const visual = useRef<{ text: string; def: Workflow }>(null);
   const [saving, setSaving] = useState(false);
   const [savedText, setSavedText] = useState<string>();

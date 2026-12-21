@@ -33,7 +33,7 @@ import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, report
 import { stageAsk } from '../shared/stage-asks.ts';
 import { checksDesigns } from '@kestrel/agent-contract/shared/who-does-what';
 import { type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
-import { finishScheduledWorkspace } from './scheduled-workspace.ts';
+import { finishScheduledWorkspace, saveFindings } from './scheduled-workspace.ts';
 import type { WorkflowHost } from './runner.ts';
 import { readUsage } from '@kestrel/agent-contract/shared/details';
 
@@ -127,6 +127,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       }
     },
     finishScheduledWorkspace: (lead, runs) => finishScheduledWorkspace(rt, ws, lead, runs),
+    saveFindings: (run) => saveFindings(rt, run),
     prepareLead: async (run) => {
       const state = await ws.state();
       const lead = state.sessions.find((s) => s.id === run.lead);
@@ -138,7 +139,11 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         }
         return { lead: lead.id };
       }
-      if (run.lead && !lead) throw new Refused('The run’s lead is gone. Start the run again in a project with a folder.');
+      // A lead is never replaced: a fresh checkout would leave behind what its branch holds. One only archived is restored
+      // first; a scheduled run that ended as failed keeps its workspace for a while (runner.ts `RETRY_WORKSPACE_KEEP_MS`).
+      const archived = run.lead && !lead ? state.archived.sessions.some((s) => s.id === run.lead) : false;
+      if (archived) throw new Refused('The run’s lead is archived. Restore it, then retry the stage.');
+      if (run.lead && !lead) throw new Refused('The run’s workspace is gone (a scheduled run that failed keeps it for 7 days). Start the run again.');
       if (!run.project) throw new Refused('Choose a project with a folder before starting this workflow.');
       // Held from before its worktree exists, so the clean-up never sees the new checkout unclaimed; the runner lets go
       // once the run is stored with this lead.
@@ -156,6 +161,9 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         release();
         throw error;
       });
+      // What a request the foreman routed causes stays one piece of work, nested with the foreman: each run's own lead
+      // joins the foreman's workstream, as its stage sessions did when the foreman led the run.
+      if (lead?.purpose === 'foreman') await ws.joinRequestWorkstream(lead.id, [session.id], run.def.name).catch(() => false);
       return { lead: session.id, release };
     },
     projectFor: async (repository) => {

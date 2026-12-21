@@ -21,7 +21,7 @@ import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl, worktreeState } from './git.ts';
 import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome, awayProjectOf, type RequestRef } from './review-requests/convert.ts';
-import { routedNotice, routedRunners, type RoutedRunners } from './shared/smart-routing.ts';
+import { routedNotice, routedRunners, stagePresetFor, type RoutedRunners } from './shared/smart-routing.ts';
 import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 import { agentRunners, localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
 import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contract/shared/account-factories';
@@ -150,9 +150,11 @@ type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief
 const CONTINUE_HERE = 'Nothing was delegated. Continue the requested work in this session. Do not propose another delegation for this work.';
 const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were started. Do not propose it again.';
 
-type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null };
+type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null; /** A run's stage: the Who does what preset its "Runs on" names, used first when it can run (shared/workflow.ts `WorkflowStage.preset`). */ stagePreset?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; /** The role the task was given for (shared/roles.ts), resolved from its name. */ role: RolePart | null; /** The agent of the account's book that fills the role (`whoDoes`), the version of its instructions and its factory. */ agentOf?: PartAgent & { name: string }; /** The factory the part was resolved in (`factoryForPart`); absent with none. */ factory?: string; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved'] };
+/** A stage's "Runs on" preset first, then the runners it would have had, each once: those are what it falls back to. */
+const stageFirst = (staged: ModelPreset, runners: readonly ModelPreset[]): RoutedRunners => ({ runners: [staged, ...runners.filter((p) => p.id !== staged.id)], top: staged });
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
 type Hosted = { guest: Guest; host: Session } | null;
 type Target = { project: Project; folder: ProjectFolder | null };
@@ -456,12 +458,15 @@ export class Delegation {
     const named = task.agentId ? (book.agents.find((a) => a.id === task.agentId) ?? null) : null;
     if (task.agentId && !named) throw new Refused('That agent is no longer in the account\'s book. Tell the user; the workflow names it.');
     const filled = named ?? whoDoes(def.id, place.keys, place.factory, book.agents, place.localProject);
+    // A workflow stage's "Runs on" preset goes first when it can run; otherwise the order is today's, untouched.
+    const staged = stagePresetFor(who, task.stagePreset, this.rt.availableAgents(), this.rt.planUsage.view(), Date.now());
     if (filled) {
       const runners = agentRunners(filled, who?.presets ?? []);
-      const routed = who && role ? this.routed(who, role, runners) : { runners, top: runners[0] };
+      const routed = staged ? stageFirst(staged, runners) : who && role ? this.routed(who, role, runners) : { runners, top: runners[0] };
       if (!routed.top) throw new Refused(`${partLabel(part)} work goes to the agent "${filled.def.name}", and none of the presets it names exists here. Tell the user; they can change its runner on its page.`);
       return { ...this.pick(caller, part, routed, ask, who, canChooseModel, `the agent "${filled.def.name}"`), agentOf: { id: filled.id, version: filled.text.version, name: filled.def.name, factory: filled.def.factory ?? undefined } };
     }
+    if (staged) return this.pick(caller, part, stageFirst(staged, who && role ? runnersOf(who, role) : []), ask, who, canChooseModel, `${partLabel(part)} work`);
     if (!role) return { agent: this.agentFor(caller, task.agent), preset: null, role: part, ask: false };
     // The role's presets in the order to try them: the user's, or by remaining usage where they switched that on.
     const routed = who ? this.routed(who, role) : { runners: [] };
@@ -3310,7 +3315,7 @@ export class Delegation {
    * part for the caller's own project goes), filed and confined by the rules every child has, in the lead's mode by
    * `childPermission`. `started` is told its id before its first turn can end. Refused with the reason.
    */
-  async startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null }, started: (id: string) => void): Promise<string> {
+  async startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null; preset?: string }, started: (id: string) => void): Promise<string> {
     const lead = await this.session(leadId);
     const state0 = await this.ws.state();
     // A run the foreman routed works in the project it chose, not the foreman's (factories/foreman.ts).
@@ -3329,7 +3334,7 @@ export class Delegation {
     } else if ('role' in does) role = does.role;
     else throw new Refused('Only a role or agent stage is a session.');
     await this.designRefusal(leadId, [role], book.roles);
-    const resolved = await this.resolveTasks(lead, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief: stage.brief, role, ...(agentId ? { agentId } : {}), factory: stage.factory ?? null }], false, project.id);
+    const resolved = await this.resolveTasks(lead, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief: stage.brief, role, ...(agentId ? { agentId } : {}), factory: stage.factory ?? null, ...(stage.preset ? { stagePreset: stage.preset } : {}) }], false, project.id);
     await this.ws.checkLimits(leadId, 1, { depth: false });
     const id = randomUUID();
     started(id);
@@ -3346,7 +3351,7 @@ export class Delegation {
    * so; never Bypass and never a mode that waits on an approval (Factories design, section 6). It is the workflow's lead.
    * Refused with the reason.
    */
-  async startInputLead(projectId: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null }, started: (id: string) => void): Promise<string> {
+  async startInputLead(projectId: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null; preset?: string }, started: (id: string) => void): Promise<string> {
     const state = await this.ws.state();
     const project = state.projects.find((p) => p.id === projectId);
     if (!project) throw new Refused('The project the workflow works in is not on this computer.');
@@ -3358,7 +3363,7 @@ export class Delegation {
     if (!role) throw new Refused('Only a role or agent stage is a session.');
     // Nobody started it: the runner is the role's (or the agent's), and with none, the first connected agent's own choice.
     const caller = { agent: this.rt.availableAgents()[0] ?? 'claude' } as Session;
-    const runner = this.runnerFor(caller, { project: project.name, brief: stage.brief, role, ...(named ? { agentId: named.id } : {}) }, await this.rt.whoDoesWhat.current(), false, book, await this.placeOf(project, stage.factory ?? null));
+    const runner = this.runnerFor(caller, { project: project.name, brief: stage.brief, role, ...(named ? { agentId: named.id } : {}), ...(stage.preset ? { stagePreset: stage.preset } : {}) }, await this.rt.whoDoesWhat.current(), false, book, await this.placeOf(project, stage.factory ?? null));
     const id = randomUUID();
     started(id);
     // It is the role's part as a delegated one is (a design stage raises its card, a verify stage hands over claims).

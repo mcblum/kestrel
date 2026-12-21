@@ -12,6 +12,7 @@ import { looseAnswers, type Answers } from './workflow-fields.ts';
 import { keepFields, type Fields, type FieldValue } from './arrangement.ts';
 import { holdsKey } from './project-material-record.ts';
 import { REQUEST_ARRIVAL_KEPT_MS } from './request-receipts.ts';
+import { cleanRequestTitle, shortLineOf } from './request-title.ts';
 import { ARRIVAL_DATA_MAX, ARRIVAL_DATA_KEY_MAX, ARRIVAL_DATA_VALUE_MAX, ARRIVAL_FROM_MAX, ARRIVAL_KEY_MAX, ARRIVAL_TEXT_MAX, arrivalHoldsKey, type ArrivalValue, type SwitchedInputKind } from './workflow-input.ts';
 
 export const ARRIVALS_LIST = 'arrivals';
@@ -72,6 +73,11 @@ export interface ArrivalRecord {
   factory: string;
   key: string;
   source: ArrivalSource;
+  /**
+   * A request's one-line title (shared/request-title.ts), given by the agent that asked or made by the request stage;
+   * absent on older records and on every other source. Agent-supplied: cleaned and capped wherever it is read.
+   */
+  title?: string;
   text: string;
   data: Record<string, ArrivalValue>;
   /** The repository it says it is about, when it says (a review request). */
@@ -105,8 +111,12 @@ export function arrivalId(factory: string, key: string): string {
 
 const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** The first line of what arrived, for a list a page filters and searches. */
-export const firstLineOf = (a: Pick<ArrivalRecord, 'text' | 'source'>): string => clip((a.text.split('\n').find((l) => l.trim()) ?? a.source.label).trim(), FIRST_LINE_MAX);
+/**
+ * What an arrival is called in a list a page filters and searches: its title, else the short line of what arrived (its
+ * first line, a leading preamble dropped, clipped at a word), else where it came from.
+ */
+export const firstLineOf = (a: Pick<ArrivalRecord, 'text' | 'source'> & { title?: string | undefined }): string =>
+  clip(cleanRequestTitle(a.title) ?? (shortLineOf(a.text) || a.source.label.trim()), FIRST_LINE_MAX);
 
 // ---- reading back -------------------------------------------------------------------------------------------------------
 
@@ -126,11 +136,13 @@ export function asArrival(raw: unknown): ArrivalRecord | null {
     else if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) data[k.slice(0, ARRIVAL_DATA_KEY_MAX)] = v;
   }
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const title = cleanRequestTitle(r.title);
   return {
     id: r.id.slice(0, 80),
     factory: r.factory.slice(0, 80),
     key: r.key.slice(0, ARRIVAL_KEY_MAX),
     source: { kind: s.kind as ArrivalSourceKind, name: str(s.name, 80), input: typeof s.input === 'string' ? s.input.slice(0, 40) : null, label: str(s.label, ARRIVAL_FROM_MAX) },
+    ...(title ? { title } : {}),
     text: str(r.text, ARRIVAL_TEXT_MAX),
     data,
     repository: typeof r.repository === 'string' ? r.repository.slice(0, 300) : null,
@@ -244,7 +256,7 @@ export interface ArrivalPrivacy {
 export function arrivalStays(a: ArrivalRecord, keptOff: readonly string[]): boolean {
   if (a.repository && keptOff.includes(a.repository)) return true;
   if (a.routes.some((r) => keptOff.includes(r.project))) return true;
-  return arrivalHoldsKey(a) || holdsKey(a.source.label) || holdsKey(a.reason ?? '');
+  return arrivalHoldsKey(a) || holdsKey(a.source.label) || holdsKey(a.reason ?? '') || holdsKey(a.title ?? '');
 }
 
 /** What leaves this computer: its own arrivals, named by its id, less those that stay; the newest ARRIVALS_SENT per factory. */

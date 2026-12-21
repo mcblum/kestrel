@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, unlinkSync, mkdtempSync, realpathSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPIRED_RELEASE_RETRY_MS, RETRY_WORKSPACE_GONE, RETRY_WORKSPACE_KEEP_MS } from '../workflows/runner.ts';
 import { addFolder, setDefaultFolder } from '../project-store.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
@@ -125,7 +126,9 @@ describe("a factory's foreman", () => {
     // Its session is the factory's foreman, read-only, and the run is led by it; it was told its factory's list.
     const [foreman] = await w.foremen();
     expect(foreman).toMatchObject({ purpose: 'foreman', foremanOf: w.factory });
-    expect(run.lead).toBe(foreman!.id);
+    // Routed by it; led by a workspace lead of the run's own, so its stages share one branch (not the read-only foreman).
+    expect(a.by).toBe('foreman');
+    expect(run.lead).not.toBe(foreman!.id);
     const started = w.claude.starts[0]!.options;
     expect(started.instruction).toContain('You are the foreman of the factory "Kestrel"');
     expect(started.instruction).toContain('Phone things go to iOS.');
@@ -134,6 +137,38 @@ describe("a factory's foreman", () => {
     expect(started.sessionTools).toContain('foreman_route');
     expect(w.said.texts[0]).toContain('Ship the phone build');
     expect(w.said.tool.every((t) => !t.isError)).toBe(true);
+  });
+
+  it('gives a routed run its own workspace lead before its first session stage, so what that stage commits is on the branch later stages check', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      name: 'Change', project: 'all', start: 'build',
+      stages: {
+        build: { does: { role: 'build' }, prompt: 'Make the change.', to: [{ stage: 'check' }] },
+        check: { does: { command: 'git rev-parse --abbrev-ref HEAD' }, to: [{ stage: 'end', when: 'Checked', on: 'pass' }, { stage: 'end', when: 'Not checked', on: 'fail', as: 'failed' }] },
+      },
+      limits: { stages: 5, minutes: 60 },
+    }, w.factory);
+    w.codex.script = async (turn) => {
+      await turn.options.tools.stageReport({ outcome: 'done', to: 'check', headline: 'Changed', summary: 'Changed.' });
+    };
+    w.foreman((turn) => route(turn, [{ project: 'Desktop', workflow: 'Change' }]));
+    const arrival = await w.arrive('Raise the runner concurrency to 2.');
+    await quiet(async () => (await w.runs()).some((r) => r.workflow.id === id && r.state === 'ended'), 'the run ended');
+    const run = (await w.runs()).find((r) => r.workflow.id === id)!;
+    expect((await w.arrival(arrival)).runs).toEqual([run.id]);
+    const [foreman] = await w.foremen();
+    expect(run.lead).not.toBe(foreman!.id);
+    const sessions = (await w.workspace.state()).sessions;
+    const lead = sessions.find((s) => s.id === run.lead)!;
+    const build = sessions.find((s) => s.id === run.stages.build!.session)!;
+    // The build stage worked in the run's lead's worktree, as its guest: not a worktree of its own.
+    expect(lead.worktreePath).toEqual(expect.any(String));
+    expect(build.worktreePath).toBeNull();
+    expect(w.runtime.recordOf(build.id)?.guest?.hostId ?? build.hostId).toBe(lead.id);
+    // The command after it ran on that same branch.
+    expect(run.history.find((h) => h.stage === 'check')).toMatchObject({ outcome: 'passed' });
+    expect(run.history.find((h) => h.stage === 'check')!.summary).toContain(lead.branch!);
   });
 
   it('offers only workflows that run here to the foreman and the user, and rechecks manual answers', async () => {
@@ -733,6 +768,17 @@ ${mode === 'login' ? `. "${profile}"
     const prepared = w.runtime.recordOf(lead.id)!;
     expect(lead.filing.status).toBe('hidden');
     expect(lead.worktreePath).toBeTruthy();
+    if (failed) {
+      // Ended as failed at its stage: kept for Retry stage until its time is up, then released by the next sweep.
+      await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+      await w.runtime.workflowRunner.boot();
+      expect(await w.workspace.storedDetail(lead.id)).toBeTruthy();
+      // Its findings are published when it fails, not held back with the workspace.
+      expect((await w.runtime.workflowArtifacts.ofRun((await w.runs())[0]!)).made).toHaveLength(1);
+      const [kept] = await w.runs();
+      await w.workspace.runs.put({ ...kept!, endedAt: kept!.endedAt! - RETRY_WORKSPACE_KEEP_MS - 1000 });
+      await w.runtime.workflowRunner.boot();
+    }
     await quiet(async () => !(await w.workspace.storedDetail(lead.id)), 'scheduled workspace deleted');
     expect(prepared.persistTimer).toBeNull();
     expect(existsSync(lead.worktreePath!)).toBe(false);
@@ -844,6 +890,152 @@ ${mode === 'login' ? `. "${profile}"
     expect((await w.workspace.state()).sessions.some(s => s.id === stage)).toBe(true);
   });
 
+  it('keeps the workspace of a scheduled run that ended as failed and can retry, and Retry stage runs again in it, on its branch', async () => {
+    const w = await world();
+    const saved = await w.runtime.workflows.save(null, {
+      ...oneStage('Scheduled probe'), quiet: true,
+      stages: { build: { does: { command: 'git rev-parse --abbrev-ref HEAD; exit 1' },
+        to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'end', when: 'Handled', on: 'fail', as: 'failed' }] } },
+    }, w.factory);
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: saved.id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    await w.runtime.workflowRunner.boot();
+    const lead = (await w.workspace.state()).sessions.find((s) => s.id === run.lead)!;
+    // Kept, as a stopped run's is: its branch and anything on it are there for the retry.
+    expect(await w.workspace.storedDetail(lead.id)).toBeTruthy();
+    expect(existsSync(lead.worktreePath!)).toBe(true);
+    expect(await w.runtime.workflowRunner.control(run.id, { type: 'retry' })).toMatchObject({ state: 'running', at: 'build', lead: lead.id });
+    await quiet(async () => (await w.runs())[0]!.state === 'ended', 'the retry ended');
+    const [after] = await w.runs();
+    expect(after!.history.filter((h) => h.stage === 'build').map((h) => h.summary)).toEqual([expect.stringContaining(lead.branch!), expect.stringContaining(lead.branch!)]);
+  });
+
+  it('keeps a scheduled run\'s workspace and its investigating session for Retry stage, which takes that session up again', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), quiet: true, stages: {
+        build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'investigate', on: 'fail', when: 'Investigate' }] },
+        investigate: { does: { role: 'build' }, prompt: 'Investigate.', to: [{ stage: 'end', when: 'Found it', on: 'pass' }, { stage: 'end', when: 'Could not', on: 'fail', as: 'failed' }] },
+      },
+    }, w.factory);
+    let reports = 0;
+    w.codex.script = async (turn) => {
+      reports += 1;
+      await turn.options.tools.stageReport(reports === 1 ? { outcome: 'failed', headline: 'Not found', summary: 'Could not reproduce.' } : { outcome: 'done', to: 'end', headline: 'Found', summary: 'Found it.' });
+    };
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    await w.runtime.workflowRunner.boot();
+    const [ended] = await w.runs();
+    expect(ended).toMatchObject({ endedAs: 'failed' });
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    const investigator = ended!.stages.investigate!.session!;
+    await w.runtime.workflowRunner.control(run.id, { type: 'retry' });
+    await quiet(async () => (await w.runs())[0]!.state === 'ended', 'the retry ended');
+    const [after] = await w.runs();
+    expect(after).toMatchObject({ endedAs: 'done', lead: run.lead });
+    expect(after!.stages.investigate!.session).toBe(investigator);
+    // Done now: the workspace is released as any finished scheduled run's is.
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'workspace released after success');
+  });
+
+  it('refuses Retry stage on a failed scheduled run once its keep time is up, changing nothing, and releases its workspace with no other run ending', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), quiet: true, stages: {
+        build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'investigate', on: 'fail', when: 'Investigate' }] },
+        investigate: { does: { role: 'build' }, prompt: 'Investigate.', to: [{ stage: 'end', when: 'Found it', on: 'pass' }, { stage: 'end', when: 'Could not', on: 'fail', as: 'failed' }] },
+      },
+    }, w.factory);
+    w.codex.script = async (turn) => { await turn.options.tools.stageReport({ outcome: 'failed', headline: 'Not found', summary: 'Could not reproduce.' }); };
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [ended] = await w.runs();
+    const turns = w.codex.turns.length;
+    // Its week is up while this server kept running: no boot, and no other scheduled run ends.
+    const aged = { ...ended!, endedAt: ended!.endedAt! - RETRY_WORKSPACE_KEEP_MS - 1000 };
+    await w.workspace.runs.put(aged);
+    await expect(w.runtime.workflowRunner.control(run.id, { type: 'retry' })).rejects.toThrow(RETRY_WORKSPACE_GONE);
+    expect((await w.runs())[0]).toEqual(aged);
+    expect(w.codex.turns.length).toBe(turns);
+    void (w.runtime.workflowRunner as unknown as { runner: { run(): Promise<void> } }).runner.run();
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'workspace released when its time was up');
+    await expect(w.runtime.workflowRunner.control(run.id, { type: 'retry' })).rejects.toThrow(RETRY_WORKSPACE_GONE);
+  });
+
+  it('tries again to release an expired workspace a working guest held, once the guest is idle, with no other run ending', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), quiet: true, stages: {
+        build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'investigate', on: 'fail', when: 'Investigate' }] },
+        investigate: { does: { role: 'build' }, prompt: 'Investigate.', to: [{ stage: 'end', when: 'Found it', on: 'pass' }, { stage: 'end', when: 'Could not', on: 'fail', as: 'failed' }] },
+      },
+    }, w.factory);
+    w.codex.script = async (turn) => { await turn.options.tools.stageReport({ outcome: 'failed', headline: 'Not found', summary: 'Could not reproduce.' }); };
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [ended] = await w.runs();
+    const guest = ended!.stages.investigate!.session!;
+    expect((await w.workspace.state()).sessions.find((s) => s.id === guest)?.hostId).toBe(run.lead);
+    // At expiry the investigating guest is working again: the workspace stays.
+    await w.workspace.setState(guest, 'running');
+    await w.workspace.runs.put({ ...ended!, endedAt: ended!.endedAt! - RETRY_WORKSPACE_KEEP_MS - 1000 });
+    const kick = () => void (w.runtime.workflowRunner as unknown as { runner: { run(): Promise<void> } }).runner.run();
+    kick();
+    await quiet(async () => true, 'the expiry pass');
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    // The guest goes idle; the next pass after the retry delay releases it, though no scheduled run ends.
+    await w.workspace.setState(guest, 'done');
+    const real = Date.now.bind(Date);
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + EXPIRED_RELEASE_RETRY_MS + 1000);
+    try {
+      kick();
+      await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'workspace released once the guest was idle');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('tries again to release an expired workspace whose guest had a reply being admitted at expiry, before it looked busy', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, {
+      ...oneStage('Probe'), quiet: true, stages: {
+        build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'investigate', on: 'fail', when: 'Investigate' }] },
+        investigate: { does: { role: 'build' }, prompt: 'Investigate.', to: [{ stage: 'end', when: 'Found it', on: 'pass' }, { stage: 'end', when: 'Could not', on: 'fail', as: 'failed' }] },
+      },
+    }, w.factory);
+    w.codex.script = async (turn) => { await turn.options.tools.stageReport({ outcome: 'failed', headline: 'Not found', summary: 'Could not reproduce.' }); };
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
+      { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [ended] = await w.runs();
+    const guest = ended!.stages.investigate!.session!;
+    // The guest is idle ("done"), but a reply to it is being admitted, through the real admission boundary.
+    let admitted!: () => void;
+    const admission = w.runtime.asides.admit(guest, () => new Promise<void>((resolve) => { admitted = resolve; }));
+    expect((await w.workspace.state()).sessions.find((s) => s.id === guest)?.state).toBe('done');
+    await w.workspace.runs.put({ ...ended!, endedAt: ended!.endedAt! - RETRY_WORKSPACE_KEEP_MS - 1000 });
+    const kick = () => void (w.runtime.workflowRunner as unknown as { runner: { run(): Promise<void> } }).runner.run();
+    kick();
+    await quiet(async () => true, 'the expiry pass');
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    // The reply was only admitted and left nothing: the next pass after the retry delay releases the workspace.
+    admitted();
+    await admission;
+    const real = Date.now.bind(Date);
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + EXPIRED_RELEASE_RETRY_MS + 1000);
+    try {
+      kick();
+      await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'workspace released after the admission');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps the agent investigation and saves its findings before deleting the scheduled lead', async () => {
     const w = await world();
     const { id } = await w.runtime.workflows.save(null, {
@@ -854,6 +1046,11 @@ ${mode === 'login' ? `. "${profile}"
     }, w.factory);
     const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' },
       { workflow: id, project: DESKTOP }, null);
+    // Ended as failed at its stage, so kept for Retry stage until its time is up.
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [kept] = await w.runs();
+    await w.workspace.runs.put({ ...kept!, endedAt: kept!.endedAt! - RETRY_WORKSPACE_KEEP_MS - 1000 });
+    await w.runtime.workflowRunner.boot();
     await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'investigation workspace released');
     const [ended] = await w.runs();
     const [record] = await w.runtime.artifacts.list();

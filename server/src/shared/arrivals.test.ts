@@ -35,7 +35,25 @@ describe('an arrival', () => {
   it('is listed by its first line', () => {
     expect(firstLineOf(record(3))).toBe('TypeError 3');
     expect(firstLineOf({ text: '', source: record(1).source })).toBe('the address Errors');
-    expect(firstLineOf({ text: 'y'.repeat(500), source: record(1).source }).length).toBe(FIRST_LINE_MAX);
+    expect(firstLineOf({ text: 'y'.repeat(500), source: record(1).source }).length).toBeLessThanOrEqual(FIRST_LINE_MAX);
+  });
+
+  it('is listed by its title when it has one, and else by a short line with its preamble dropped', () => {
+    const long = 'Requested outcome (approved by Matt): the Ubuntu GitLab runner gitlab-runner03 (GitLab runner id 11) runs with 16 GiB.';
+    expect(firstLineOf({ text: long, source: record(1).source, title: 'Runner 03: 16 GiB' })).toBe('Runner 03: 16 GiB');
+    expect(firstLineOf({ text: long, source: record(1).source })).toBe('The Ubuntu GitLab runner gitlab-runner03 (GitLab runner id…');
+    expect(newestPerFactory([record(1, { text: long, title: 'Runner 03: 16 GiB' })])[0]!.firstLine).toBe('Runner 03: 16 GiB');
+  });
+
+  it('keeps its title through a store and a sync, cleaned and bounded, and an older record has none', () => {
+    const a = record(1, { title: 'Runner 03: concurrency 2' });
+    const b = record(2, { title: 'DNS for shop' });
+    expect(asArrival(JSON.parse(JSON.stringify(a)))!.title).toBe('Runner 03: concurrency 2');
+    expect(arrivalsOfFields(arrivalsAsFields([a, b])).map((x) => [x.id, x.title])).toEqual([['a1', 'Runner 03: concurrency 2'], ['a2', 'DNS for shop']]);
+    expect(asArrival({ ...a, title: 'two\nlines\u0007 here' })!.title).toBe('two lines here');
+    expect(asArrival({ ...a, title: 'x '.repeat(200) })!.title!.length).toBeLessThanOrEqual(60);
+    expect('title' in asArrival(record(3))!).toBe(false);
+    expect('title' in asArrival({ ...a, title: '  ' })!).toBe(false);
   });
 });
 
@@ -78,6 +96,7 @@ describe('across the account', () => {
       record(2, { routes: [{ workflow: 'w1', workflowName: 'Triage', project: 'example.com/private' }] }),
       record(3, { text: `token ${key}` }),
       record(4, { reason: `failed: ${key}` }),
+      record(6, { title: `use ${key}` }),
     ];
     expect(arrivalsOfFields(travellingArrivals(arrivalsAsFields([...stays, record(5)]), privacy)).map((a) => a.id)).toEqual(['a5']);
   });

@@ -1027,7 +1027,9 @@ export class SessionRuntime implements McpSessions {
     });
     this.workflows = new WorkflowsService(workspace.workflows, workspace.runs, async () => {
       const view = await this.agentBook.view();
-      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })) };
+      // A stage's "Runs on" names one of Who does what's presets (shared/workflow.ts `presetOf`).
+      const presets = (await this.whoDoesWhat.current()).presets.map((p) => ({ id: p.id, name: p.name }));
+      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })), presets };
     });
     this.factories = new FactoriesService(workspace.factories, this.agentBook, this.workflows, () => this.agentScopes(), undefined, workspace.background);
     this.factories.useArrivals(workspace.arrivals);
@@ -1159,7 +1161,7 @@ export class SessionRuntime implements McpSessions {
       },
       arrivals: workspace.arrivals,
       runs: this.workflows.runs,
-      record: (factory, source, key, text, repository, data) => this.foreman.fromFactory(factory, source, key, text, repository, data),
+      record: (factory, source, key, text, repository, data, title) => this.foreman.fromFactory(factory, source, key, text, repository, data, title),
       send: (runId, event) => this.workflowRunner.act(runId, event),
       deliver: (sessionId, text, wake) => this.delegation.deliver(sessionId, text, undefined, !wake),
       deliverKept: (sessionId, text, wake) => this.deliverKept(sessionId, text, wake),
@@ -2142,11 +2144,17 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** The idle checkout has no agent turn, design or verification cards. Never force its removal. */
-  async deleteScheduledWorkspace(id: string, guests: string[]): Promise<void> {
-    await this.asides.deleteIfIdle([id, ...guests], async () => {
+  /**
+   * Deletes a scheduled run's idle workspace and its guests: `deleted`; `busy` when a reply to one of them is being
+   * admitted or work is queued, to try again later; `taken` when the lead took a turn of its own, never this cleanup's.
+   */
+  async deleteScheduledWorkspace(id: string, guests: string[]): Promise<'deleted' | 'busy' | 'taken'> {
+    return this.asides.deleteIfIdle([id, ...guests], async () => {
       const live = this.recordOf(id);
-      if (live && (!live.unstarted || live.agentSessionId || live.queue.items.length)) return;
+      if (live?.queue.items.length) return 'busy' as const;
+      if (live && (!live.unstarted || live.agentSessionId)) return 'taken' as const;
       await this.checkouts.deleteSession(id, true);
+      return 'deleted' as const;
     });
   }
 
@@ -3093,7 +3101,9 @@ export class SessionRuntime implements McpSessions {
     const live = state.sessions.find((x) => x.id === id);
     const session = live ?? state.archived.sessions.find((x) => x.id === id);
     if (!session) return null;
-    const project = state.projects.find((p) => p.id === session.startedIn) ?? null;
+    // The project it is in now: one it was moved into once it started (`landedIn`), as a run it starts takes.
+    const projectId = session.landedIn ?? session.startedIn ?? null;
+    const project = state.projects.find((p) => p.id === projectId) ?? null;
     const keys = project ? (project.away ? (project.elsewhere?.repos ?? []) : await this.workspace.repos.ofProject(project)) : [];
     const runs = await this.workflows.runs.list();
     let depth: number | undefined;
@@ -3107,7 +3117,7 @@ export class SessionRuntime implements McpSessions {
         if (isStage && (run.state === 'running' || run.state === 'waiting' || run.state === 'paused')) inActiveWorkflow = true;
       }
     }
-    const keptOff = this.connectKeptOff?.(session.startedIn ?? null) ?? false;
+    const keptOff = this.connectKeptOff?.(projectId) ?? false;
     return { id, title: session.title, projectName: project?.name ?? null, keys, ...(session.purpose ? { purpose: session.purpose } : {}), archived: !live, depth: depth ?? 0, inActiveWorkflow, keptOff };
   }
 
@@ -3497,7 +3507,7 @@ export class SessionRuntime implements McpSessions {
     const host: KestrelToolHost = { factoriesOn: () => this.agentBook.switch.on, factoryStore: (args) => this.factoryStoreTool(sessionId, args), runNote: (args) => this.runNote(sessionId, args), jobReport: async (report) => {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
-    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given), startElsewhere: (id, w, text, options) => this.startWorkflowElsewhere(id, w, text, options) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given), startElsewhere: (id, w, text, options) => this.startWorkflowElsewhere(id, w, text, options) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, title: args.title ?? null, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }

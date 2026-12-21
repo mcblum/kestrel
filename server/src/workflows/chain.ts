@@ -3,7 +3,7 @@
 // depth and the runs under way), kept under `data.chained`, and then either the stage passes at once (it hands over)
 // or the run waits on the other one, its time not counted, and passes when that one ends or fails when it stops. Like
 // every action, what came of it goes back to the engine as an event; nothing here chooses a stage.
-import { endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { stageKind, type FactoryCall, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
 import { chainText, chainWaitLine } from '@kestrel/agent-contract/shared/workflow-chain';
 import { requestHandedLine, requestWaitLine } from '@kestrel/agent-contract/shared/factory-requests';
@@ -32,7 +32,7 @@ function requestAt(run: Run): { stage: string; name: string; prompt: string; cal
   return { stage: run.at, name: stage.name, prompt: stage.prompt, call: stage.does as FactoryCall };
 }
 
-/** The requests a run's request stages sent, by stage and try: their arrivals. */
+/** The requests a run's request stages sent, by the stage's try (`attemptOf`): their arrivals. */
 const requestsOf = (run: Run): Record<string, string> => (run.data.requests ?? {}) as Record<string, string>;
 
 /** The runs a run's workflow stages started, by stage and try. */
@@ -57,21 +57,23 @@ export class ChainActions implements WorkflowActions {
   private async request(run: Run, send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {
     const at = requestAt(run);
     if (!at || run.state !== 'running') return;
-    const key = `${at.stage}:${run.stages[at.stage]?.tries ?? 1}`;
+    // Keyed by the stage's try as Retry stage and a new visit tell it apart (`attemptOf`): its try count alone starts again.
+    const attempt = attemptOf(run, at.stage);
+    const key = attempt;
     const requests = requestsOf(run);
     if (requests[key]) return;
     let sent: { arrival: string; factoryName: string };
     try {
       sent = await this.host.sendRequest(run, at.stage, chainText(run, at.prompt));
     } catch (error) {
-      await send(run.id, { type: 'action', stage: at.stage, result: { outcome: 'failed', reason: error instanceof Error ? error.message : String(error) } });
+      await send(run.id, { type: 'action', stage: at.stage, result: { outcome: 'failed', reason: error instanceof Error ? error.message : String(error) }, attempt });
       return;
     }
     const data = { requests: { ...requests, [key]: sent.arrival } };
     const result = at.call.waits
       ? { outcome: 'waiting' as const, wait: { line: requestWaitLine(sent.factoryName, null), tone: 'working' as const, on: { arrival: sent.arrival } }, data }
       : { outcome: 'done' as const, summary: requestHandedLine(sent.factoryName), data };
-    await send(run.id, { type: 'action', stage: at.stage, result });
+    await send(run.id, { type: 'action', stage: at.stage, result, attempt });
   }
 
   private async look(run: Run, send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {

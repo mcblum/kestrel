@@ -70,7 +70,8 @@ test('the controls are the runner\'s routes, for runs on any computer; a gate is
   }
   assert.doesNotMatch(readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8'), /Open this run on/);
   // A stopped run offers Retry and Skip in its stage's split, wherever it is held.
-  assert.match(split, /visitActions\(run, current, !isBuiltInWorkflow\(run\.workflow\.id\)\)/);
+  // Retry and Skip on the visit the run is at, and Retry stage on the visit whose failure ended it (isFailedEndVisit).
+  assert.match(split, /visitActions\(run, current \|\| isFailedEndVisit\(run, events, at\), !isBuiltInWorkflow\(run\.workflow\.id\)\)/);
   assert.match(split, /controlRun\(run\.id, 'skip'\)\}>Skip stage/);
   assert.match(source('WorkflowPage.tsx'), /<ControlledOn machines=\{elsewhere\} \/>/);
   // The built-in pull request workflow: its runs are controlled from their card, and the workflow is not changed.

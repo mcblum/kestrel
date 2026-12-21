@@ -24,6 +24,7 @@ import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction
 import { ASKS_MAX, BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from './delegate-elsewhere.ts';
 import { NOTE_MAX } from './notes.ts';
 import { REQUEST_TEXT_MAX } from './factory-requests.ts';
+import { REQUEST_TITLE_MAX } from './request-title.ts';
 import { readPRWorkflow, type PRWorkflowChoices } from './pr-workflow.ts';
 import { readWorkflowRemember, type WorkflowRemember } from './pr-workflow-parts.ts';
 import { WAIT_REASON_MAX } from './waits.ts';
@@ -483,6 +484,8 @@ export interface FactoryRequestArgs {
   key: string;
   factory: string;
   text: string;
+  /** Its one-line title (shared/request-title.ts); left out by an older computer and for a kept-off session's request. */
+  title?: string;
   project?: string;
   label: string;
   fromFactoryName: string;
@@ -1267,9 +1270,9 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a request to another factory does when this computer takes it (FactoryRequests.take), from a run on the asking computer',
     who: 'desk', held: { kind: 'computer', by: AT },
     never: 'between-sessions',
-    fields: ['key', 'factory', 'text', 'project', 'label', 'fromFactoryName', 'fromRun', 'fromWorkflow', 'fromStage', 'fromSession', 'waits', 'depth'],
+    fields: ['key', 'factory', 'text', 'title', 'project', 'label', 'fromFactoryName', 'fromRun', 'fromWorkflow', 'fromStage', 'fromSession', 'waits', 'depth'],
     check: (a) => all({
-      key: id(a, 'key'), factory: id(a, 'factory'), text: text(REQUEST_TEXT_MAX + 400)(a, 'text'), project: optional(a, 'project', text(300)), label: text(300)(a, 'label'),
+      key: id(a, 'key'), factory: id(a, 'factory'), text: text(REQUEST_TEXT_MAX + 400)(a, 'text'), title: optional(a, 'title', text(REQUEST_TITLE_MAX * 2)), project: optional(a, 'project', text(300)), label: text(300)(a, 'label'),
       fromFactoryName: text(200)(a, 'fromFactoryName'), fromRun: id(a, 'fromRun'), fromWorkflow: text(200, true)(a, 'fromWorkflow'), fromStage: optional(a, 'fromStage', id), fromSession: id(a, 'fromSession'),
       waits: flag(a, 'waits'), depth: typeof a.depth === 'number' && Number.isInteger(a.depth) && a.depth >= 1 && a.depth <= 10 ? { ok: true, value: a.depth } : fail('depth must be a whole number from 1 to 10.'),
     }),
@@ -1438,6 +1441,9 @@ export const ASIDE_REFUSAL = NEVER_REMOTE.aside!;
 /** Why no other session's tool (ask_session, send_note, wait_for, fold_session) acts on a sidebar, here or held elsewhere. */
 export const ASIDE_FROM_SESSIONS = 'A sidebar is the user\'s side conversation: no other session acts on it.';
 
+/** The refusal for an argument an operation does not take; the same words on every release, so a sender can recognise it. */
+export const unknownFieldRefusal = (op: string, field: string): string => `${op} takes no ${field.slice(0, 60)}.`;
+
 /** Checks a decrypted request body against the list. Anything not on it is refused with a reason. */
 export function checkRequest(raw: unknown): Checked<ConnectRequest> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return fail('A request must be an object with op and args.');
@@ -1449,7 +1455,7 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return fail('args must be an object.');
   const spec = CONNECT_OPS[op];
   const extra = Object.keys(args).find((k) => !spec.fields.includes(k));
-  if (extra) return fail(`${op} takes no ${extra.slice(0, 60)}.`);
+  if (extra) return fail(unknownFieldRefusal(op, extra));
   const checked = spec.check(args as Args);
   if (!checked.ok) return checked;
   const value = op === 'session.read' ? { sessionId: checked.value.sessionId, page: checked.value.page } : checked.value;

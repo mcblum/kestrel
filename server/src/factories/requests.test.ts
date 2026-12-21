@@ -5,13 +5,14 @@ import { NO_FIELDS, type Fields } from '@kestrel/agent-contract/shared/arrangeme
 import { bookWithNewFactory } from '@kestrel/agent-contract/shared/account-factories';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { attemptOf, newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import { arrivalId, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
 import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
-import type { FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { ChainActions } from '../workflows/chain.ts';
+import { unknownFieldRefusal, type FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
 import { Refused } from '@kestrel/agent-contract/refused';
-import { ARCHIVED_SESSION_REFUSAL, carriedOf, factoryRequestReply, RESEND_WINDOW_MS, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, OPEN_REQUESTS_PER_SESSION, OWN_FACTORY_REFUSAL, ownProjectFactoryRefusal, purposeRefusal, REQUESTS_PER_RUN, REQUESTS_PER_SESSION, noComputerRefusal, SESSION_REQUEST_WAIT_MS, sessionOriginRun, sessionSentKey, type CarriedOutcome } from '@kestrel/agent-contract/shared/factory-requests';
-import { FactoryRequests, sentOf, type FactoryRequestsDeps, type RequestingSession } from './requests.ts';
+import { ARCHIVED_SESSION_REFUSAL, carriedOf, carriedText, factoryRequestReply, RESEND_WINDOW_MS, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, OPEN_REQUESTS_PER_SESSION, OWN_FACTORY_REFUSAL, ownProjectFactoryRefusal, purposeRefusal, REQUESTS_PER_RUN, REQUESTS_PER_SESSION, noComputerRefusal, SESSION_REQUEST_WAIT_MS, sessionOriginRun, sessionSentKey, type CarriedOutcome } from '@kestrel/agent-contract/shared/factory-requests';
+import { FactoryRequests, isCurrentRequest, sentOf, type FactoryRequestsDeps, type RequestingSession } from './requests.ts';
 import type { Project } from '@kestrel/agent-contract/model';
 
 const CONFIG = 'example.com/ops/config';
@@ -79,8 +80,8 @@ function computer(me: string, opts: { keysHere?: string[]; targets?: string[][];
       onChange: (l) => (arrivalListeners.add(l), () => arrivalListeners.delete(l)),
     },
     runs: { list: async () => [...runs.values()], get: async (id) => runs.get(id) ?? null, onChange: (l) => (runListeners.add(l), () => runListeners.delete(l)) },
-    record: async (factory, source, key, text, repository, data) => {
-      const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source, text, data, repository, at: now, updatedAt: now, machine: me, decision: 'pending', by: null, reason: null, routes: [], runs: [] };
+    record: async (factory, source, key, text, repository, data, title) => {
+      const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source, ...(title ? { title } : {}), text, data, repository, at: now, updatedAt: now, machine: me, decision: 'pending', by: null, reason: null, routes: [], runs: [] };
       arrivals.set(a.id, a);
       return a;
     },
@@ -250,6 +251,101 @@ describe('the outcome', () => {
     expect(finals[0]!.event).toMatchObject({ stage: 'dns', result: { outcome: 'done' } });
   });
 
+  it('moves a request stage only by the request of its current try: after Retry stage, the earlier request\'s outcome is told and moves nothing', async () => {
+    const c = computer('mac');
+    let t = 10;
+    const step = async (id: string, event: RunEvent) => {
+      const next = workflowStep(c.runs.get(id)!, event, (t += 1)).run;
+      c.runs.set(id, next);
+      return next;
+    };
+    const chain = new ChainActions({
+      startChained: async () => { throw new Error('no workflow stage here'); },
+      runOf: async (id) => c.runs.get(id) ?? null,
+      sendRequest: async (run, stage, words) => c.requests.send({ run, stage, session: run.lead!, words, factory: 'Infrastructure', waits: true }),
+    });
+    const base = c.run();
+    await chain.pass([base], step);
+    const a = c.runs.get(base.id)!.wait!.on!.arrival!;
+    // The user tries the stage again while A's run there is still going: the real control, then the stage sends B.
+    await step(base.id, { type: 'retry' });
+    await chain.pass([c.runs.get(base.id)!], step);
+    const b = c.runs.get(base.id)!.wait?.on?.arrival;
+    expect(b).toBeTruthy();
+    expect(b).not.toBe(a);
+    const routed = (id: string) => newRun({ id, workflow: { id: 'w9', version: 1, name: 'DNS entry' }, def, machine: 'mac', lead: 'foreman', project: 'p-cfg', input: { kind: 'you', text: '', session: null } }, 0);
+    c.runs.set('ra', { ...routed('ra'), state: 'ended', endedAs: 'failed', at: null });
+    c.runs.set('rb', { ...routed('rb'), state: 'running', at: 'build' });
+    c.decide(a, { decision: 'routed', runs: ['ra'] });
+    c.decide(b!, { decision: 'routed', runs: ['rb'] });
+    await c.pass();
+    await c.pass();
+    expect(c.events.filter((e) => e.event.type === 'action')).toEqual([]);
+    expect(c.runs.get(base.id)).toMatchObject({ state: 'waiting', at: 'dns' });
+    expect(c.delivered).toEqual([{ session: 'lead-1', text: expect.stringContaining('an earlier request this run sent'), wake: false }]);
+    c.runs.set('rb', { ...routed('rb'), state: 'ended', at: null });
+    await c.pass();
+    await c.pass();
+    expect(c.events.filter((e) => e.event.type === 'action')).toHaveLength(1);
+    expect(c.runs.get(base.id)).toMatchObject({ state: 'ended' });
+  });
+
+  it('takes an outcome of a run from before (its request kept under stage and try) arriving after Retry stage, before the new send, as an earlier try\'s', async () => {
+    const c = computer('mac');
+    const base = c.run();
+    const a = await c.requests.send({ run: base, stage: 'dns', session: 'lead-1', words: 'A DNS entry.', factory: 'Infrastructure', waits: true });
+    const sent = c.runs.get(base.id) ?? base;
+    // As an older release left it: waiting on A, kept under `dns:1`.
+    c.runs.set(base.id, { ...sent, state: 'waiting', wait: { line: 'Waiting.', tone: 'working', on: { arrival: a.arrival } }, data: { ...sent.data, requests: { 'dns:1': a.arrival } } } as Run);
+    // The real control: the wait is cleared, and the retried stage's own send has not been made yet.
+    c.runs.set(base.id, workflowStep(c.runs.get(base.id)!, { type: 'retry' }, 50).run);
+    expect(c.runs.get(base.id)).toMatchObject({ state: 'running', at: 'dns', wait: null });
+    const ra = newRun({ id: 'ra', workflow: { id: 'w9', version: 1, name: 'DNS entry' }, def, machine: 'mac', lead: 'foreman', project: 'p-cfg', input: { kind: 'you', text: '', session: null } }, 0);
+    c.runs.set('ra', { ...ra, state: 'ended', at: null });
+    c.decide(a.arrival, { decision: 'routed', runs: ['ra'] });
+    await c.pass();
+    await c.pass();
+    expect(c.events.filter((e) => e.event.type === 'action')).toEqual([]);
+    expect(c.runs.get(base.id)).toMatchObject({ state: 'running', at: 'dns' });
+    expect(c.delivered).toEqual([{ session: 'lead-1', text: expect.stringContaining('an earlier request this run sent'), wake: false }]);
+  });
+
+  it('drops an action stamped with an earlier try of the stage, as the run applies it', () => {
+    const c = computer('mac');
+    const atDns = c.run();
+    const before = attemptOf(atDns, 'dns');
+    const retried = workflowStep(atDns, { type: 'retry' }, 5).run;
+    expect(attemptOf(retried, 'dns')).not.toBe(before);
+    expect(workflowStep(retried, { type: 'action', stage: 'dns', result: { outcome: 'done', summary: 'Old.' }, attempt: before }, 6).run).toBe(retried);
+    // A run from before kept its request under `stage:tries`: the arrival it waits on decides.
+    const legacy = { ...atDns, state: 'waiting', wait: { line: 'Waiting.', tone: 'working', on: { arrival: 'a-old' } }, data: { requests: { 'dns:1': 'a-old' } } } as Run;
+    expect(isCurrentRequest(legacy, 'dns', 'a-old')).toBe(true);
+    expect(isCurrentRequest({ ...legacy, wait: { ...legacy.wait!, on: { arrival: 'a-new' } } }, 'dns', 'a-old')).toBe(false);
+  });
+
+  it.each(['ended', 'moved on'] as const)('tells a calling run that has %s of a later outcome after Retry stage there, without moving any stage', async (after) => {
+    const c = computer('mac');
+    let run = { ...c.run(), state: 'waiting', wait: { line: 'Waiting.', tone: 'working', on: {} } } as Run;
+    c.runs.set(run.id, run);
+    const sent = await c.requests.send({ run, stage: 'dns', session: 'lead-1', words: 'A DNS entry.', factory: 'Infrastructure', waits: true });
+    const routed = newRun({ id: 'r9', workflow: { id: 'w9', version: 1, name: 'DNS entry' }, def, machine: 'mac', lead: 'foreman', project: 'p-cfg', input: { kind: 'you', text: '', session: null } }, 0);
+    c.runs.set('r9', { ...routed, state: 'ended', endedAs: 'failed', at: null });
+    c.decide(sent.arrival, { decision: 'routed', runs: ['r9'] });
+    await c.pass();
+    expect(c.events.filter((e) => e.event.type === 'action').map((e) => (e.event as Extract<RunEvent, { type: 'action' }>).result.outcome)).toEqual(['failed']);
+    // The calling run took that failure and went on (or ended) before the other factory's run was tried again.
+    run = c.runs.get(run.id)!;
+    c.runs.set(run.id, after === 'ended' ? { ...run, state: 'ended', at: null } : { ...run, state: 'running', at: 'build' });
+    c.runs.set('r9', { ...routed, state: 'running', at: 'build', reopened: 1 });
+    await c.pass();
+    c.runs.set('r9', { ...routed, state: 'ended', at: null, reopened: 1 });
+    await c.pass();
+    await c.pass();
+    expect(c.events.filter((e) => e.event.type === 'action')).toHaveLength(1);
+    expect(c.delivered).toEqual([{ session: 'lead-1', text: expect.stringContaining('A later outcome of a request this run sent'), wake: false }]);
+    expect(c.delivered[0]!.text).toContain('finished your request');
+  });
+
   it('fails the stage with the reason when the foreman declines, and says once that it waits on the user when nobody can route it', async () => {
     const c = computer('mac');
     const run = { ...c.run(), state: 'waiting', wait: { line: 'Waiting.', tone: 'working', on: {} } } as Run;
@@ -376,6 +472,43 @@ describe('a request from an ordinary session (no stage of a run)', () => {
     expect(finals[0]!.text).toContain('The user stopped it.');
     // Nothing joins a workstream: there is no sending run.
     expect(c.joined).toHaveLength(0);
+  });
+
+  it('tells the session again when the routed run, failed and told, is reopened by Retry stage and ends again', async () => {
+    const c = computer('mac', { sessions: { 's-plain': me() } });
+    const sent = await c.requests.sendFromSession({ session: 's-plain', words: 'Grow the runner pool.', factory: 'Infrastructure', waits: true });
+    const routed = newRun({ id: 'r9', workflow: { id: 'w9', version: 1, name: 'Runner capacity' }, def, machine: 'mac', lead: 'foreman', project: 'p-cfg', input: { kind: 'you', text: '', session: null } }, 0);
+    c.runs.set('r9', { ...routed, state: 'ended', endedAs: 'failed', at: null });
+    c.decide(sent.arrival, { decision: 'routed', runs: ['r9'] });
+    await c.pass();
+    await c.pass();
+    expect(c.delivered.filter((d) => d.wake).map((d) => d.text)).toEqual([expect.stringContaining('could not do your request')]);
+    // Reopened: under way again, nothing new is said.
+    c.runs.set('r9', { ...routed, state: 'running', at: 'build', reopened: 1 });
+    await c.pass();
+    expect(c.delivered.filter((d) => d.wake)).toHaveLength(1);
+    // Ended well this time: told once more, once.
+    c.runs.set('r9', { ...routed, state: 'ended', at: null, reopened: 1 });
+    await c.pass();
+    await c.pass();
+    const finals = c.delivered.filter((d) => d.wake).map((d) => d.text);
+    expect(finals).toHaveLength(2);
+    expect(finals[1]).toContain('finished your request');
+    expect(c.arrivals.get(sent.arrival)!.data.told).toBe(1);
+    expect((await c.requests.sentBySession('s-plain'))[0]).toMatchObject({ told: true, gen: 1 });
+  });
+
+  it('takes a later generation from another computer after one was told, once, and never an older one', async () => {
+    const c = computer('mac', { sessions: { 's-plain': me() } });
+    const sent = await c.requests.sendFromSession({ session: 's-plain', words: 'Grow the runner pool.', factory: 'Infrastructure', waits: true });
+    const first: CarriedOutcome = { arrival: sent.arrival, factoryName: 'Infrastructure', run: sessionOriginRun('s-plain'), stage: null, outcome: { result: 'failed', summary: 'Puppet is missing.', runs: ['r9'] } };
+    const second = carriedOf(carriedText({ ...first, outcome: { result: 'done', summary: 'Concurrency is 2.', runs: ['r9'] }, gen: 1 }))!;
+    expect(second.gen).toBe(1);
+    await c.requests.received(first, true);
+    await c.requests.received(second, true);
+    await c.requests.received(second, true);
+    await c.requests.received(first, true);
+    expect(c.delivered.map((d) => d.text)).toEqual([expect.stringContaining('Puppet is missing.'), expect.stringContaining('Concurrency is 2.')]);
   });
 
   it('delivers a report sent again only once, and ignores one about an arrival the session never sent', async () => {
@@ -755,5 +888,96 @@ describe('a request from an ordinary session (no stage of a run)', () => {
       // And the other way round: a waited request resent without wait still says to end the turn.
       expect(factoryRequestReply({ factoryName: 'Infrastructure', machine: { name: 'Worker 1' }, run: null, waits: true }, false)).toContain('End your turn');
     });
+  });
+});
+describe('a request\'s title', () => {
+  /** The run's sessions as this computer knows them: in a project kept off Kestrel Connect when `keptOff`. */
+  const stageSessions = (keptOff = false): Record<string, RequestingSession> => Object.fromEntries(['s-build', 'lead-1'].map((id) => [id, { id, title: 'Build stage title', projectName: 'app', keys: [APP], archived: false, depth: 0, keptOff }]));
+  const me = (over: Partial<RequestingSession> = {}): RequestingSession => ({ id: 's-plain', title: 'Plan the move', projectName: 'app', keys: [APP], archived: false, depth: 0, keptOff: false, ...over });
+  const away = { id: 'p9', name: 'config', away: true, alsoOn: [], elsewhere: { repos: [CONFIG], machines: [{ id: 'node-1', projectId: 'p9' }] } } as unknown as Project;
+  const key = ['glpat-', 'AbCdEfGhIjKlMnOpQrSt'].join('');
+
+  it('goes with a request a session of a stage gives, here and to another computer, as one clean line', async () => {
+    const c = computer('mac', { sessions: stageSessions() });
+    const sent = await c.requests.send({ run: c.run(), stage: null, session: 's-build', words: 'Long preamble: a DNS entry.', title: '  DNS for\nshop\u0007 ', factory: 'Infrastructure', waits: false });
+    expect(c.arrivals.get(sent.arrival)!.title).toBe('DNS for shop');
+    const far = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away], sessions: stageSessions() });
+    await far.requests.send({ run: far.run(), stage: null, session: 's-build', words: 'A DNS entry.', title: 'DNS for shop', factory: 'Infrastructure', waits: false });
+    expect(far.asked[0]!.args.title).toBe('DNS for shop');
+  });
+
+  it('is made from the workflow and the stage for a request stage that gives none', async () => {
+    const c = computer('mac', { sessions: stageSessions() });
+    const sent = await c.requests.send({ run: c.run(), stage: 'dns', session: 'lead-1', words: 'A DNS entry.', factory: 'Infrastructure', waits: true });
+    expect(c.arrivals.get(sent.arrival)!.title).toBe('Ship a service: dns');
+  });
+
+  it.each([
+    ['a stage session\'s own request', null, 's-build', 'DNS for shop'],
+    ['a request stage', 'dns', 'lead-1', undefined],
+  ] as const)('is never sent, nor the session\'s title, from a run whose session is kept off Kestrel Connect: %s', async (_what, stage, session, title) => {
+    const far = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away], sessions: stageSessions(true) });
+    await far.requests.send({ run: far.run({}, stage ? 'dns' : 'build'), stage, session, words: 'A DNS entry.', ...(title ? { title } : {}), factory: 'Infrastructure', waits: false });
+    const args = far.asked[0]!.args;
+    expect(args.title).toBeUndefined();
+    expect(args.label).not.toContain('"Build"');
+    // A session this computer does not know is treated alike.
+    const unknown = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away] });
+    await unknown.requests.send({ run: unknown.run({}, stage ? 'dns' : 'build'), stage, session, words: 'A DNS entry.', title: 'DNS for shop', factory: 'Infrastructure', waits: false });
+    expect(unknown.asked[0]!.args.title).toBeUndefined();
+  });
+
+  it.each([
+    ['a stage session\'s own request', null, 's-build', 'DNS for shop'],
+    ['a request stage', 'dns', 'lead-1', undefined],
+  ] as const)('is never sent, nor the session\'s title, from a run in a project kept off Kestrel Connect whose session is not: %s', async (_what, stage, session, title) => {
+    // The run's project (p-app) is kept off; its sessions read as shared, and the project asked for (none here) is shared.
+    const far = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away], sessions: stageSessions(), keptOff: ['p-app'] });
+    await far.requests.send({ run: far.run({}, stage ? 'dns' : 'build'), stage, session, words: 'A DNS entry.', ...(title ? { title } : {}), factory: 'Infrastructure', waits: false });
+    expect(far.asked[0]!.args.title).toBeUndefined();
+    expect(far.asked[0]!.args.label).not.toContain('Build stage title');
+  });
+
+  it.each(['a run', 'a session'] as const)('goes from %s to a computer on a release without titles: refused for the title alone, sent once more under the same key without it', async (from) => {
+    // What that release answers: its check of the arguments, as `checkRequest` words it, carried back through the funnel.
+    const old = { ok: false as const, reason: `Worker could not do it: ${unknownFieldRefusal('factory.request', 'title')}` };
+    const c = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away], sessions: { ...stageSessions(), 's-plain': me() }, askAnswers: [old, { ok: true }] });
+    const sent = from === 'a run'
+      ? await c.requests.send({ run: c.run({}, 'build'), stage: null, session: 's-build', words: 'A DNS entry.', title: 'DNS for shop', factory: 'Infrastructure', project: CONFIG, waits: true })
+      : await c.requests.sendFromSession({ session: 's-plain', words: 'A DNS entry.', title: 'DNS for shop', factory: 'Infrastructure', project: CONFIG, waits: true });
+    expect(c.asked).toHaveLength(2);
+    expect(c.asked[0]!.args.title).toBe('DNS for shop');
+    expect(c.asked[1]!.args).toEqual((({ title: _t, ...rest }) => rest)(c.asked[0]!.args));
+    expect(sent.arrival).toBe(arrivalId('f-infra', c.asked[1]!.args.key));
+    // Any other refusal is not retried, and a request without a title is never sent twice.
+    const other = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away], sessions: stageSessions(), askAnswers: [{ ok: false, reason: 'Factories is off there.' }] });
+    expect(await refusal(other.requests.send({ run: other.run({}, 'build'), stage: null, session: 's-build', words: 'A DNS entry.', title: 'DNS for shop', factory: 'Infrastructure', project: CONFIG, waits: false }))).toContain('Factories is off there.');
+    expect(other.asked).toHaveLength(1);
+  });
+
+  it('is refused with a key shape in it, from a run, a session or another computer', async () => {
+    const c = computer('mac', { sessions: { 's-plain': me() } });
+    expect(await refusal(c.requests.send({ run: c.run(), stage: null, session: 's-build', words: 'A DNS entry.', title: `use ${key}`, factory: 'Infrastructure', waits: false }))).toBe(KEY_REFUSAL);
+    expect(await refusal(c.requests.sendFromSession({ session: 's-plain', words: 'Grow.', title: `use ${key}`, factory: 'Infrastructure', waits: false }))).toBe(KEY_REFUSAL);
+    const base: FactoryRequestArgs = { key: 'request:k9', factory: 'f-infra', text: 'A DNS entry.', title: `use ${key}`, label: 'x', fromFactoryName: 'a session', fromRun: sessionOriginRun('s-x'), fromWorkflow: '', fromSession: 's-x', waits: false, depth: 1 };
+    expect(await refusal(c.requests.take(base, 'node-1'))).toBe(KEY_REFUSAL);
+    expect(c.arrivals.size).toBe(0);
+  });
+
+  it('is cleaned again when another computer\'s request is taken here', async () => {
+    const c = computer('mac');
+    const base: FactoryRequestArgs = { key: 'request:k8', factory: 'f-infra', text: 'A DNS entry.', title: 'DNS\r\nfor shop', label: 'x', fromFactoryName: 'a session', fromRun: sessionOriginRun('s-x'), fromWorkflow: '', fromSession: 's-x', waits: false, depth: 1 };
+    const { arrival } = await c.requests.take(base, 'node-1');
+    expect(c.arrivals.get(arrival)!.title).toBe('DNS for shop');
+  });
+
+  it('goes with an ordinary session\'s request, and never with one whose project is kept off Kestrel Connect', async () => {
+    const c = computer('mac', { sessions: { 's-plain': me() } });
+    const sent = await c.requests.sendFromSession({ session: 's-plain', words: 'Grow the disk.', title: 'Disk: 40 GiB', factory: 'Infrastructure', waits: false });
+    expect(c.arrivals.get(sent.arrival)!.title).toBe('Disk: 40 GiB');
+    const kept = computer('mac', { sessions: { 's-plain': me({ keptOff: true }) }, keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away] });
+    await kept.requests.sendFromSession({ session: 's-plain', words: 'Grow the disk.', title: 'Plan the move: disk', factory: 'Infrastructure', waits: false });
+    expect(kept.asked[0]!.args).not.toHaveProperty('title');
+    expect(JSON.stringify(kept.asked[0]!.args)).not.toContain('Plan the move');
   });
 });

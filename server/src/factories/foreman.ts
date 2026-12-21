@@ -384,7 +384,7 @@ export class Foreman {
       try {
         // A manual answer picks a route only. Show the options before applying a default operation.
         const manual = by === 'you' && a.decision === 'asked' && !route.options;
-        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst || manual, ledBy);
+        const run = await this.rt.workflowRunner.startArrival({ factory: a.factory, kind, text: a.text.slice(0, ARRIVAL_TEXT_MAX), ...(a.title ? { title: a.title } : {}), key: a.key, from: a.source.label, data: a.data, id: a.id, source: { name: a.source.name, at: a.at } }, route, lead, movedFrom?.run, route.options, askFirst || manual, ledBy);
         runs.push(run.id);
       } catch (error) {
         failures.push(`${route.workflowName} in ${route.project}: ${messageOf(error)}`);
@@ -563,22 +563,24 @@ export class Foreman {
    * an arrival of this factory under the key the asking computer chose, waiting for the foreman like anything unpinned.
    * Taken once: a key already recorded is answered with that arrival.
    */
-  async fromFactory(factory: string, source: ArrivalRecord['source'], key: string, text: string, repository: string | null, data: ArrivalRecord['data']): Promise<ArrivalRecord> {
+  async fromFactory(factory: string, source: ArrivalRecord['source'], key: string, text: string, repository: string | null, data: ArrivalRecord['data'], title?: string | null): Promise<ArrivalRecord> {
     await this.factory(factory);
+    // Its title rides on the source's arrival (the requests' own check cleaned it and refused a key shape).
+    const titled = title ? { title } : {};
     // Inserted only when no arrival has that key, in one change: two copies of one request (a resend after a timeout
     // overlapping the first) never write over an arrival already decided or routed, and only the new one is kicked.
-    const { arrival, inserted } = await this.record(factory, source, text, repository, undefined, { key, data }, true);
+    const { arrival, inserted } = await this.record(factory, source, text, repository, undefined, { key, data, ...titled }, true);
     if (inserted) this.kick();
     return arrival;
   }
 
-  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided?: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'>, given?: { key: string; data: ArrivalRecord['data'] }): Promise<ArrivalRecord>;
-  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'> | undefined, given: { key: string; data: ArrivalRecord['data'] }, onlyNew: true): Promise<{ arrival: ArrivalRecord; inserted: boolean }>;
-  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided?: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'>, given?: { key: string; data: ArrivalRecord['data'] }, onlyNew?: true): Promise<ArrivalRecord | { arrival: ArrivalRecord; inserted: boolean }> {
+  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided?: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'>, given?: { key: string; data: ArrivalRecord['data']; title?: string }): Promise<ArrivalRecord>;
+  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'> | undefined, given: { key: string; data: ArrivalRecord['data']; title?: string }, onlyNew: true): Promise<{ arrival: ArrivalRecord; inserted: boolean }>;
+  private async record(factory: string, source: ArrivalRecord['source'], text: string, repository: string | null, decided?: Pick<ArrivalRecord, 'decision' | 'by' | 'routes' | 'runs'>, given?: { key: string; data: ArrivalRecord['data']; title?: string }, onlyNew?: true): Promise<ArrivalRecord | { arrival: ArrivalRecord; inserted: boolean }> {
     const now = this.now();
     const key = given?.key ?? `${source.kind}|${randomUUID()}`;
     const bounded = boundedArrival({ factory, input: '', text, data: given?.data ?? {}, key, from: { kind: 'hook', label: source.label, repository } });
-    const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source, text: bounded.text, data: given ? bounded.data : {}, repository, at: now, updatedAt: now, machine: this.machine(), decision: 'pending', by: null, reason: null, routes: [], runs: [], ...decided };
+    const a: ArrivalRecord = { id: arrivalId(factory, key), factory, key, source, ...(given?.title ? { title: given.title } : {}), text: bounded.text, data: given ? bounded.data : {}, repository, at: now, updatedAt: now, machine: this.machine(), decision: 'pending', by: null, reason: null, routes: [], runs: [], ...decided };
     if (onlyNew) {
       return this.ws.arrivals.change<{ arrival: ArrivalRecord; inserted: boolean }>(a.id, (held) => (held ? { write: null, answer: { arrival: held, inserted: false } } : { write: a, answer: { arrival: a, inserted: true } }));
     }

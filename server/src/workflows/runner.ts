@@ -1,5 +1,5 @@
 import type { RunNote } from '@kestrel/agent-contract/shared/notes';
-import { endedFailed, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/shared/workflow-run';
+import { endedFailed, failedEndStage, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/shared/workflow-run';
 import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/shared/factory-card-view';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
@@ -104,12 +104,13 @@ export interface WorkflowHost {
    */
   /** `factory`: the run's, which the stage's agent is looked for in (shared/account-factories.ts `whoDoes`). */
   /** `project`: the project the stage works in when it is not the lead's (a run the foreman routed to another project). */
-  startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null }, started: (id: string) => void): Promise<string>;
+  /** `preset`: the stage's "Runs on" preset (shared/workflow.ts `WorkflowStage.preset`), used when it can run on this computer. */
+  startStage(leadId: string, stage: { does: StageDoes; brief: string; title: string; auto?: boolean; factory?: string | null; project?: string | null; preset?: string }, started: (id: string) => void): Promise<string>;
   /**
    * The first stage of a run an input started: a session of its own in the project, in Auto or read-only, which is
    * the run's lead. `started` is called with its id as soon as it exists. Refused with the reason.
    */
-  startLead(project: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null }, started: (id: string) => void): Promise<string>;
+  startLead(project: string, stage: { does: StageDoes; brief: string; title: string; readOnly: boolean; factory?: string | null; preset?: string }, started: (id: string) => void): Promise<string>;
   /** The project here that holds a repository, by its key: its id, or null when there is none on this computer. */
   projectFor(repository: string): Promise<string | null>;
   /** A turn for a stage's session that exists. */
@@ -137,7 +138,9 @@ export interface WorkflowHost {
   /** Only the sessions created for this run. */
   archiveRunSessions?(run: Run): Promise<void>;
   /** Release an idle, automatically prepared checkout once its last run ends. */
-  finishScheduledWorkspace?(lead: string, runs: Run[]): Promise<void>;
+  finishScheduledWorkspace?(lead: string, runs: Run[]): Promise<'done' | 'kept'>;
+  /** A scheduled run's findings artifact, kept when it ends as failed whether or not its workspace is kept. */
+  saveFindings?(run: Run): Promise<void>;
   /** Where a command stage runs, or null when the lead has no working folder. */
   folderOf(leadId: string): Promise<string | null>;
   commandScratch?: string;
@@ -224,7 +227,26 @@ export interface WorkflowActions {
 /** `fresh`: a run not stored yet, which its first event (`started`) stores already stepped, in the one write. */
 type Item = { run: string; event: RunEvent; fresh?: Run; commandSignal?: AbortSignal; answer?: (result: { run: Run; act: RunAct } | Error) => void } | { turn: string; failed: string | null };
 
+/**
+ * How long a scheduled run that ended as failed through a stage's failure way keeps its workspace for Retry stage. After
+ * that it is released as a finished run's is, and Retry stage refuses with the reason.
+ */
+export const RETRY_WORKSPACE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How soon an expired workspace that something stopped for now (a guest still working) is tried again. */
+export const EXPIRED_RELEASE_RETRY_MS = 10 * 60 * 1000;
+
+export const RETRY_WORKSPACE_GONE = 'A scheduled run that failed keeps its workspace for Retry stage for 7 days, and this one’s is gone. Start the run again.';
+
+/** A run whose workspace is kept for Retry stage: ended as failed at a stage (`failedEndStage`), within the keep time. */
+export const keepsForRetry = (run: Run, now: number): boolean =>
+  failedEndStage(run) !== null && run.endedAt !== undefined && now - run.endedAt < RETRY_WORKSPACE_KEEP_MS;
+
 export class WorkflowRunner {
+  /** Leads `releaseExpiredWorkspaces` released (or found not its to release) in this process. */
+  private readonly expiredDone = new Set<string>();
+  /** Leads whose expired workspace something stopped for now: when to try again. */
+  private readonly expiredRetryAt = new Map<string, number>();
   private readonly queue: Item[] = [];
   private readonly runner: Runner;
   /** Sessions that are stages of a run here: what `turnEnded` answers for at once. */
@@ -385,7 +407,7 @@ export class WorkflowRunner {
    * null when its first stage is its own lead. Its stages run in Auto, never Bypass. Refused, with the reason, before
    * anything is stored.
    */
-  async startArrival(arrival: { factory: string; kind: SwitchedInputKind | 'you'; text: string; key: string; from: string; data: Record<string, ArrivalValue>; id: string; source?: { name: string; at: number } | undefined }, route: { workflow: string; project: string }, lead: string | null, movedFrom?: string, options?: unknown, askFirst = false, ledBy?: RunLedBy): Promise<Run> {
+  async startArrival(arrival: { factory: string; kind: SwitchedInputKind | 'you'; text: string; title?: string; key: string; from: string; data: Record<string, ArrivalValue>; id: string; source?: { name: string; at: number } | undefined }, route: { workflow: string; project: string }, lead: string | null, movedFrom?: string, options?: unknown, askFirst = false, ledBy?: RunLedBy): Promise<Run> {
     if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
     const f = await this.service.workflow(route.workflow);
     if (f.factory !== arrival.factory) throw new Refused(`"${f.def.name}" is not a workflow of the factory this came to.`);
@@ -397,11 +419,13 @@ export class WorkflowRunner {
     // A request from another factory's run carries how deep it is (shared/factory-requests.ts): the chain bound counts across.
     const fromRun = typeof arrival.data.fromRun === 'string' ? arrival.data.fromRun : null;
     const chain = fromRun && typeof arrival.data.depth === 'number' ? { chain: { run: fromRun, stage: typeof arrival.data.fromStage === 'string' ? arrival.data.fromStage : '', workflowName: typeof arrival.data.fromWorkflow === 'string' ? arrival.data.fromWorkflow : '', depth: arrival.data.depth } } : {};
+    // A request's title names the run in the Runs listing and on its page (shared/request-title.ts).
+    const titleOf = arrival.title ? { title: arrival.title } : {};
     // Asked for by a session (`workflow_start` from another computer, shared/run-lead.ts): led by that session as a run
     // started here is, its definition as a session's run has it.
     const input: RunInput = ledBy
-      ? { kind: 'session', text: arrival.text, session: ledBy.session, ...(ledBy.machine ? { leadOn: ledBy.machine } : {}), ...(ledBy.orchestrator ? { orchestrator: ledBy.orchestrator } : {}) }
-      : { kind, text: arrival.text, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
+      ? { kind: 'session', text: arrival.text, ...titleOf, session: ledBy.session, ...(ledBy.machine ? { leadOn: ledBy.machine } : {}), ...(ledBy.orchestrator ? { orchestrator: ledBy.orchestrator } : {}) }
+      : { kind, text: arrival.text, ...titleOf, session: null, key: arrival.key, from: arrival.from, data: arrival.data, arrival: arrival.id, ...(arrival.source ? { sourceName: arrival.source.name, arrivalAt: arrival.source.at } : {}), ...(movedFrom ? { movedFrom } : {}), ...chain };
     const given = optionsGiven(f.def.options ?? [], options);
     const run = newRun({ id: this.newId(), workflow: { id: f.id, version: f.version, name: f.def.name }, inFactory: await this.service.factoryOf(f.factory), def: ledBy ? f.def : defForArrival(f.def, kind), machine, lead: ledBy?.machine ? null : (ledBy?.session ?? lead), project, input }, this.host.now());
     await this.begin(run, { type: 'started', ...given, ...(askFirst ? { askFirst } : {}) });
@@ -465,7 +489,7 @@ export class WorkflowRunner {
    * requests.ts, "a request from an ordinary session"): its own bound, and the outcome comes back to it. A stage of a run
    * that is not running now is refused. Refused with the reason.
    */
-  async requestFrom(sessionId: string, ask: { factory: string; words: string; project?: string | null; waits: boolean }): Promise<{ arrival: string; factoryName: string; machine: { id: string; name: string }; run: Run | null; uncertain?: string; waits?: boolean }> {
+  async requestFrom(sessionId: string, ask: { factory: string; words: string; title?: string | null; project?: string | null; waits: boolean }): Promise<{ arrival: string; factoryName: string; machine: { id: string; name: string }; run: Run | null; uncertain?: string; waits?: boolean }> {
     if (!this.factoriesOn()) throw new Refused(FACTORIES_OFF);
     if (!this.requests) throw new Refused('Requests to other factories are not wired on this computer.');
     const found = await this.stageOf(sessionId);
@@ -504,6 +528,7 @@ export class WorkflowRunner {
     }
     const held = module?.controlRefusal?.(run!) ?? null;
     if (held) throw new Refused(held);
+    if (run && event.type === 'retry') await this.checkRetryWorkspace(run);
     return new Promise((resolve, reject) => {
       this.queue.push({
         run: id,
@@ -628,25 +653,42 @@ export class WorkflowRunner {
     if (found) await this.send(found.run.id, event(found.run));
   }
 
-  private async finishWorkspaces(runs: Run[], only?: string): Promise<void> {
-    if (!this.host.finishScheduledWorkspace) return;
+  /** Releases every scheduled workspace whose runs are all done with it; the leads something stopped for now (`kept`). */
+  private async finishWorkspaces(runs: Run[]): Promise<Set<string>> {
+    const kept = new Set<string>();
+    if (!this.host.finishScheduledWorkspace) return kept;
     const groups = new Map<string, Run[]>();
     for (const run of runs) {
-      if (!run.lead || (only && run.lead !== only)) continue;
+      if (!run.lead) continue;
       const group = groups.get(run.lead);
       if (group) group.push(run);
       else groups.set(run.lead, [run]);
     }
     const me = this.host.machine();
+    const now = this.host.now();
     for (const [lead, sharing] of groups) {
-      // Stopped runs can still be retried. A child may also keep working after its parent ends.
-      if (sharing.some(r => r.state !== 'ended' || r.input.kind !== 'schedule' || !runIsMine(r, me))) continue;
+      // Stopped runs can still be retried, and so can a run that ended as failed through a stage's failure way (Retry stage
+      // reopens it there, in this workspace, with its branch and its stages' sessions): a stopped one keeps it, a failed one
+      // for RETRY_WORKSPACE_KEEP_MS after it ended. A child may also keep working after its parent ends.
+      if (sharing.some(r => r.state !== 'ended' || keepsForRetry(r, now) || r.input.kind !== 'schedule' || !runIsMine(r, me))) continue;
       try {
-        await this.host.finishScheduledWorkspace(lead, sharing);
+        if ((await this.host.finishScheduledWorkspace(lead, sharing)) === 'kept') kept.add(lead);
       } catch (error) {
+        kept.add(lead);
         console.error('[kestrel] could not release a scheduled workspace', lead, messageOf(error));
       }
     }
+    return kept;
+  }
+
+  /**
+   * Retry stage on a scheduled run that ended as failed takes up the workspace it kept: refused once its keep time is up
+   * or the workspace is gone, before anything in the run changes, whatever kind its stage is.
+   */
+  private async checkRetryWorkspace(run: Run): Promise<void> {
+    if (run.state !== 'ended' || failedEndStage(run) === null || run.input.kind !== 'schedule' || !run.lead) return;
+    if (keepsForRetry(run, this.host.now()) && (await this.host.folderOf(run.lead))) return;
+    throw new Refused(RETRY_WORKSPACE_GONE);
   }
 
   /** After a restart: this computer's running runs picked up where they were. */
@@ -717,6 +759,7 @@ export class WorkflowRunner {
 
   private async drain(): Promise<void> {
     await this.queueTimeouts();
+    await this.releaseExpiredWorkspaces();
     while (this.queue.length > 0) {
       const item = this.queue.shift()!;
       if ('turn' in item) {
@@ -760,8 +803,10 @@ export class WorkflowRunner {
       const before = (await this.service.runs.get(id)) ?? fresh;
       if (before && runIsMine(before, me) && before.workflow.id !== PR_WORKFLOW_ID) {
         const { act } = workflowStep(before, event, now);
-        // A first session stage already brings its lead up through the session runtime.
-        if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && !startsLikeInput(before))) {
+        // A first session stage of a run with no lead already brings its lead up through the session runtime. A run led by
+        // a session that cannot hold its work (a foreman, which only reads) gets its own lead before its first session
+        // stage too, so that stage is a guest there and what it commits is on the branch every later stage works on.
+        if (act.type === 'run-command' || act.type === 'run-action' || act.type === 'raise-gate' || (act.type === 'start-session' && (!startsLikeInput(before) || !!before.lead))) {
           try {
             const lead = await this.host.prepareLead(before);
             if (lead.release) releases.push(lead.release);
@@ -892,7 +937,9 @@ export class WorkflowRunner {
         if (run.def.archiveOnSuccess && !failedFinish(run)) {
           await this.host.archiveRunSessions?.(run).catch(error => console.error('[kestrel] could not archive workflow stages', run.id, messageOf(error)));
         }
-        if (run.input.kind === 'schedule' && run.lead) await this.finishWorkspaces(await this.service.runs.list(), run.lead);
+        // Every scheduled workspace, not only this run's: one a failed run kept for Retry stage is released once its time is up.
+        if (run.input.kind === 'schedule' && endedFailed(run)) await this.host.saveFindings?.(run).catch(error => console.error('[kestrel] could not save scheduled findings', run.id, messageOf(error)));
+        if (run.input.kind === 'schedule' && run.lead) await this.finishWorkspaces(await this.service.runs.list());
         if (run.quiet || (quietFinish(run) && run.input.kind !== 'session')) return;
         await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
@@ -924,8 +971,8 @@ export class WorkflowRunner {
     const title = `${`${s.name}: ${run.def.name}`.slice(0, 57 - startedAt.length)} · ${startedAt}`;
     try {
       const id = run.lead
-        ? await this.host.startStage(run.lead, { does: s.does, brief: text, title, factory: run.inFactory?.id ?? null, ...(fromInput ? { auto: true, project: run.project } : {}) }, started)
-        : await this.host.startLead(run.project!, { does: s.does, brief: text, title, readOnly: s.readOnly === true, factory: run.inFactory?.id ?? null }, started);
+        ? await this.host.startStage(run.lead, { does: s.does, brief: text, title, factory: run.inFactory?.id ?? null, ...(s.preset ? { preset: s.preset } : {}), ...(fromInput ? { auto: true, project: run.project } : {}) }, started)
+        : await this.host.startLead(run.project!, { does: s.does, brief: text, title, readOnly: s.readOnly === true, factory: run.inFactory?.id ?? null, ...(s.preset ? { preset: s.preset } : {}) }, started);
       this.stageSessions.add(id);
       // Recorded before anything else of this run is taken: its turn may end at any moment.
       const recorded = { run: run.id, event: { type: 'session', stage, session: id } as RunEvent };
@@ -1114,9 +1161,36 @@ export class WorkflowRunner {
     if (due) this.nudgeActions();
   }
 
+  /**
+   * Scheduled workspaces kept for Retry stage whose time is up, released. A lead released (or never this cleanup's) is
+   * not looked at again by this process, as a pass runs often and released runs stay listed; one something stopped for
+   * now (a guest still working) is tried again after EXPIRED_RELEASE_RETRY_MS, its timer armed for it.
+   */
+  private async releaseExpiredWorkspaces(): Promise<void> {
+    const runs = await this.service.runs.list();
+    const now = this.host.now();
+    const me = this.host.machine();
+    const expired = new Set(runs.flatMap((r) => (runIsMine(r, me) && r.lead && !this.expiredDone.has(r.lead) && (this.expiredRetryAt.get(r.lead) ?? 0) <= now
+      && r.input.kind === 'schedule' && r.state === 'ended' && failedEndStage(r) !== null && r.endedAt !== undefined && !keepsForRetry(r, now) ? [r.lead] : [])));
+    if (expired.size === 0) return;
+    const kept = await this.finishWorkspaces(runs.filter((r) => r.lead !== null && expired.has(r.lead)));
+    for (const lead of expired) {
+      if (kept.has(lead)) this.expiredRetryAt.set(lead, now + EXPIRED_RELEASE_RETRY_MS);
+      else {
+        this.expiredRetryAt.delete(lead);
+        this.expiredDone.add(lead);
+      }
+    }
+  }
+
   private async armTimer(): Promise<void> {
     const me = this.host.machine();
-    const next = (await this.service.runs.list()).flatMap((run) => (runIsMine(run, me) ? [nextTimeout(run) ?? [], run.state === 'waiting' && run.wait?.until !== undefined ? run.wait.until : []].flat() : []));
+    const runs = await this.service.runs.list();
+    const now = this.host.now();
+    const next = runs.flatMap((run) => (runIsMine(run, me) ? [nextTimeout(run) ?? [], run.state === 'waiting' && run.wait?.until !== undefined ? run.wait.until : []].flat() : []));
+    // A workspace kept for Retry stage is released when its time is up, though no other scheduled run ends meanwhile.
+    for (const run of runs) if (runIsMine(run, me) && run.lead && run.input.kind === 'schedule' && keepsForRetry(run, now)) next.push(run.endedAt! + RETRY_WORKSPACE_KEEP_MS);
+    next.push(...this.expiredRetryAt.values());
     // At most an hour ahead: a wait may be weeks away, past what a timer can hold, and every pass arms it again.
     if (next.length > 0) this.runner.later(Math.min(HOUR, Math.max(1_000, Math.min(...next) - this.host.now())), undefined, { retry: true });
   }

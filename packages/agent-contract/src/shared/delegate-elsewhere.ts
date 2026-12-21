@@ -279,6 +279,14 @@ export interface ExpectElsewhere {
   at: number;
 }
 
+/** A request to another factory answered once: who asked, about which arrival, of which computer. */
+export interface AnsweredFactory {
+  targetId: string;
+  whoId: string;
+  machineId: string;
+}
+export const ANSWERED_FACTORY_MAX = 200;
+
 /** A report held for a session on another computer until that computer answered. */
 export interface HeldReport {
   reportBody?: ReportBody;
@@ -317,6 +325,12 @@ export interface ElsewhereRecord {
   parents: ParentElsewhere[];
   listeners: ListenerElsewhere[];
   expects: ExpectElsewhere[];
+  /**
+   * Requests to another factory already answered with a final outcome (`as` factory), by arrival, asker and the computer
+   * that took them: a later outcome of the same request (its run reopened by Retry stage) is still accepted from that
+   * computer, and its generation decides whether it is new (factories/requests.ts `accept`). Newest last, bounded.
+   */
+  answeredFactory?: AnsweredFactory[];
   outbox: HeldReport[];
   delivered: string[];
   /** On a run's computer: events of runs for their leads on other computers, held until answered (shared/run-lead.ts). */
@@ -407,8 +421,11 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
   const leadOutbox = (Array.isArray(r.leadOutbox) ? r.leadOutbox : []).map(asHeldLeadEvent).filter((e): e is HeldLeadEvent => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
   const ticketOutbox = (Array.isArray(r.ticketOutbox) ? r.ticketOutbox : []).map(asHeldTicketAnswer).filter((e): e is HeldTicketAnswer => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
   const ticketAnswers = (Array.isArray(r.ticketAnswers) ? r.ticketAnswers : []).map(asRunTicketArgs).filter((e): e is RunTicketArgs => e !== null).slice(-RUN_LEAD_OUTBOX_MAX);
+  const answeredFactory = list(r.answeredFactory).flatMap((o): AnsweredFactory[] =>
+    typeof o.targetId === 'string' && typeof o.whoId === 'string' && typeof o.machineId === 'string' && o.targetId.length <= 200 && o.whoId.length <= 200 && o.machineId.length <= 200
+      ? [{ targetId: o.targetId, whoId: o.whoId, machineId: o.machineId }] : []).slice(-ANSWERED_FACTORY_MAX);
   const leadDelivered = (Array.isArray(r.leadDelivered) ? r.leadDelivered : []).filter((d): d is string => typeof d === 'string' && d.length <= 200).slice(-DELIVERED_MAX);
-  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
 }
 
 /** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
@@ -513,10 +530,20 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
   }
   const as = a.as === 'factory-note' ? 'factory' : a.as;
   const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
-  if (!expect) return { deliver: false, refusal: NOBODY_TO_TELL };
+  if (!expect) {
+    // A request answered before, from the computer that took it: a later outcome of it (Retry stage) is still accepted.
+    const answered = as === 'factory' && (record.answeredFactory ?? []).some((x) => x.targetId === a.fromId && x.whoId === a.toId && x.machineId === device);
+    return answered ? done(record) : { deliver: false, refusal: NOBODY_TO_TELL };
+  }
   // A request's notes come before its end, which alone answers it. One of several requests to a session answered: the rest are still expected.
+  if (a.as === 'factory') return done(withAnsweredFactory(withoutExpect(record, expect), { targetId: expect.targetId, whoId: expect.whoId, machineId: device }));
   return done(a.as === 'factory-note' ? record : a.as === 'asker' ? withoutAsks(record, expect, a.asks) : withoutExpect(record, expect));
 }
+
+const withAnsweredFactory = (record: ElsewhereRecord, x: AnsweredFactory): ElsewhereRecord => ({
+  ...record,
+  answeredFactory: [...(record.answeredFactory ?? []).filter((y) => !(y.targetId === x.targetId && y.whoId === x.whoId && y.machineId === x.machineId)), x].slice(-ANSWERED_FACTORY_MAX),
+});
 
 /** The id the link to a session on another computer is known by in this computer's links: never a stored link's. */
 export const ELSEWHERE_LINK = 'elsewhere|';

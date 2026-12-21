@@ -84,11 +84,14 @@ export class Asides {
   private readonly swapping = new Set<string>();
   private readonly deleting = new Set<string>();
 
-  /** Use the same admission boundary as a reply, including one still preparing its first turn. */
-  async deleteIfIdle(ids: string[], remove: () => Promise<void>): Promise<void> {
-    if (ids.some(id => this.replying.has(id) || this.swapping.has(id) || this.deleting.has(id))) return;
+  /**
+   * Use the same admission boundary as a reply, including one still preparing its first turn. `busy` when one of them
+   * is being replied to, swapped or deleted now, so nothing ran and the caller tries again later; else what `remove` said.
+   */
+  async deleteIfIdle<T>(ids: string[], remove: () => Promise<T>): Promise<T | 'busy'> {
+    if (ids.some(id => this.replying.has(id) || this.swapping.has(id) || this.deleting.has(id))) return 'busy';
     for (const id of ids) this.deleting.add(id);
-    try { await remove(); } finally { for (const id of ids) this.deleting.delete(id); }
+    try { return await remove(); } finally { for (const id of ids) this.deleting.delete(id); }
   }
 
   constructor(private readonly deps: AsideDeps) {}

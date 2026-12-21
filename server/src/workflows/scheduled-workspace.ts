@@ -5,8 +5,9 @@ import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
 import { endedFailed, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 
 /** An explicit failure is a finding. A nonzero probe routed to a normal end can just mean nothing was due.
- * Keep the investigation's report, never the raw shell output or gate answers. */
-async function saveFindings(rt: SessionRuntime, run: Run): Promise<void> {
+ * Keep the investigation's report, never the raw shell output or gate answers. Saved when the run ends (runner.ts), so a
+ * workspace kept for Retry stage does not hold it back, and again on release, which finds it saved. */
+export async function saveFindings(rt: SessionRuntime, run: Run): Promise<void> {
   if (!endedFailed(run) || !run.inFactory) return;
   const reports = run.history.flatMap(step => {
     const stage = run.def.stages[step.stage];
@@ -30,30 +31,41 @@ async function saveFindings(rt: SessionRuntime, run: Run): Promise<void> {
     by: { kind: 'run', run: run.id, stage, session: null, title: run.workflow.name } });
 }
 
-export async function finishScheduledWorkspace(rt: SessionRuntime, ws: Workspace, lead: string, runs: Run[]): Promise<void> {
+/**
+ * Releases a scheduled run's idle workspace. `kept` when something that passes stops it for now (a guest or the lead
+ * still working, or work queued), so the caller tries again later; `done` when it was released, is gone, or is never
+ * this cleanup's to release (another computer's, or a person took it up).
+ */
+export async function finishScheduledWorkspace(rt: SessionRuntime, ws: Workspace, lead: string, runs: Run[]): Promise<'done' | 'kept'> {
   const state = await ws.state();
   const session = state.sessions.find(s => s.id === lead);
-  if (!session || session.runsOn || session.state !== 'done' || session.startedIn === null) return;
+  if (!session || session.runsOn || session.startedIn === null) return 'done';
+  if (session.state !== 'done') return 'kept';
   const detail = await ws.storedDetail(lead);
   // Stored on this machine only by prepareOnly. A workflow name or a session title is never proof of ownership.
-  if (!detail?.workflowLead) return;
+  if (!detail?.workflowLead) return 'done';
   for (const run of runs) await saveFindings(rt, run);
-  if (detail.agentSessionId || detail.queue?.items.length || detail.userSaid || session.turnByUser ||
+  if (detail.queue?.items.length) return 'kept';
+  if (detail.agentSessionId || detail.userSaid || session.turnByUser ||
       session.lastActivityAt !== session.createdAt || session.landedIn || session.tags.length || session.request ||
-      state.pins.some(p => p.kind === 'session' && p.id === lead)) return;
+      state.pins.some(p => p.kind === 'session' && p.id === lead)) return 'done';
   // An investigation can run as a guest. Its transcript survives the checkout, but never pull
   // a folder out from under an active guest, another session, or a follow-up by the user.
   const stages = new Set(runs.flatMap(run => Object.values(run.stages).map(s => s.session)));
   const guests = [];
   for (const s of [...state.sessions, ...state.archived.sessions]) {
-    if (s.aside?.sessionId === lead) return;
+    if (s.aside?.sessionId === lead) return 'done';
     if (s.hostId !== lead) continue;
-    if (!stages.has(s.id) || s.state !== 'done' || s.turnByUser || rt.isRunning(s.id) || rt.recordOf(s.id)?.queue.items.length) return;
+    if (!stages.has(s.id) || s.turnByUser) return 'done';
+    if (s.state !== 'done' || rt.isRunning(s.id) || rt.recordOf(s.id)?.queue.items.length) return 'kept';
     guests.push(s.id);
   }
   const live = rt.recordOf(lead);
-  if (live && (!live.unstarted || live.agentSessionId || live.queue.items.length)) return;
+  if (live?.queue.items.length) return 'kept';
+  if (live && (!live.unstarted || live.agentSessionId)) return 'done';
   const messages = live?.messages ?? detail.messages;
-  if (messages[0]?.author !== 'you' || messages.slice(1).some(m => m.author === 'you' || m.streaming || m.input || m.question)) return;
-  await rt.deleteScheduledWorkspace(lead, guests);
+  if (messages.slice(1).some(m => m.streaming)) return 'kept';
+  if (messages[0]?.author !== 'you' || messages.slice(1).some(m => m.author === 'you' || m.input || m.question)) return 'done';
+  // A reply being admitted to the lead or a guest (or work queued meanwhile) holds it back for now, not for good.
+  return (await rt.deleteScheduledWorkspace(lead, guests)) === 'busy' ? 'kept' : 'done';
 }

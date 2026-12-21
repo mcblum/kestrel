@@ -28,19 +28,20 @@ import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFacto
 import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
 import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
 import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { cleanRequestTitle } from '@kestrel/agent-contract/shared/request-title';
 import { workflowRunsOn } from '@kestrel/agent-contract/shared/workflow';
 import { factoryWorkOf } from '../shared/factory-computers.ts';
 import { cloneOn, projectOn } from '@kestrel/agent-contract/shared/start-computer';
 import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
 import { withExpect, withoutExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import type { FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { unknownFieldRefusal, type FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
 import type { Machine } from '@kestrel/agent-contract/shared/machines';
 import type { MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
 import type { Project } from '@kestrel/agent-contract/model';
-import { endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
 import {
   carriedText, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, noComputerRefusal, notAFactoryRefusal, originData, originOf, OWN_FACTORY_REFUSAL, projectNotThereRefusal, requestAskedLine,
-  requestLabel, requestOutcomeText, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
+  requestEarlierOutcomeText, requestLabel, requestLaterOutcomeText, requestOutcomeText, requestGen, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
   ARCHIVED_SESSION_REFUSAL, keptOffSessionText, RESEND_WINDOW_MS, resendExpiredRefusal, requestUncertainAnswer, SESSION_PENDING_KEY, ownProjectFactoryRefusal, purposeRefusal, sessionOfOrigin, sessionOriginRun, sessionRequestLabel, sessionRequestProblem, sessionRequestText, sessionSentKey, sessionSentOf, type SessionSent,
 } from '@kestrel/agent-contract/shared/factory-requests';
 
@@ -55,6 +56,25 @@ export interface SentRequest {
   machine: string;
 }
 
+/** How a run from before keyed its requests: `stage:tries`, which Retry stage reuses (its tries start again at 1). */
+const isLegacyRequestKey = (key: string, stage: string): boolean => key.startsWith(`${stage}:`) && /^\d+$/.test(key.slice(stage.length + 1));
+
+/**
+ * Whether `arrival` is the request the stage's current try sent: the one its run keeps under that try (workflows/chain.ts
+ * keys them by `attemptOf`, which Retry stage and a new visit change). One a run from before kept under `stage:tries`
+ * is current only while the stage waits on that very arrival: Retry stage clears the wait, so between a retry and its
+ * new send it is an earlier try's. With nothing kept at all, the wait decides, and with no wait, any it sent.
+ */
+export const isCurrentRequest = (run: Run, stage: string, arrival: string): boolean => {
+  const requests = (run.data.requests ?? {}) as Record<string, unknown>;
+  const waitsOn = run.wait?.on?.arrival;
+  const under = Object.keys(requests).find((key) => requests[key] === arrival);
+  if (under !== undefined) return isLegacyRequestKey(under, stage) ? waitsOn === arrival : under === attemptOf(run, stage);
+  // A try begun since that already sent its own makes any other an earlier try's.
+  if (typeof requests[attemptOf(run, stage)] === 'string') return false;
+  return waitsOn === undefined || waitsOn === arrival;
+};
+
 export const sentOf = (run: Pick<Run, 'data'>): SentRequest[] => (Array.isArray(run.data.sent) ? (run.data.sent as SentRequest[]).filter((s) => s && typeof s.arrival === 'string') : []);
 
 /** What a request asks: from which run and stage (or session), to which factory, about which project, and whether it waits. */
@@ -63,6 +83,8 @@ export interface RequestAsk {
   stage: string | null;
   session: string;
   words: string;
+  /** Its one-line title, as the agent gave it (`factory_request`); a request stage's is made from its workflow and name. */
+  title?: string | null;
   factory: string;
   project?: string | null;
   waits: boolean;
@@ -72,6 +94,7 @@ export interface RequestAsk {
 export interface SessionAsk {
   session: string;
   words: string;
+  title?: string | null;
   factory: string;
   project?: string | null;
   waits: boolean;
@@ -135,7 +158,7 @@ export interface FactoryRequestsDeps {
   arrivals: { list(): Promise<ArrivalRecord[]>; get(id: string): Promise<ArrivalRecord | null>; change: (id: string, fn: (held: ArrivalRecord | null) => { write: ArrivalRecord | null; answer: unknown }) => Promise<unknown>; onChange(l: () => void): () => void };
   runs: { list(): Promise<Run[]>; get(id: string): Promise<Run | null>; onChange(l: () => void): () => void };
   /** Records the arrival for the target factory's foreman (Foreman.fromFactory). */
-  record(factory: string, source: ArrivalRecord['source'], key: string, text: string, repository: string | null, data: ArrivalRecord['data']): Promise<ArrivalRecord>;
+  record(factory: string, source: ArrivalRecord['source'], key: string, text: string, repository: string | null, data: ArrivalRecord['data'], title?: string | null): Promise<ArrivalRecord>;
   /** An event for a run of this computer (WorkflowRunner.send). */
   send(runId: string, event: RunEvent): Promise<Run | null>;
   /** A message for a session here: `wake` starts its next turn, else it is recorded in its conversation. */
@@ -210,21 +233,29 @@ export class FactoryRequests {
     if (depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
     if (sentOf(ask.run).length >= REQUESTS_PER_RUN) throw new Refused(tooManyRequests());
     const words = this.checkedWords(ask.words);
+    const stageName = ask.stage ? (ask.run.def.stages[ask.stage]?.name ?? ask.stage) : null;
+    // A request stage names itself: its run's workflow and its own name, unless a title was given. Checked either way, so a
+    // key shape is refused alike; but a run in a project kept off Kestrel Connect, or whose session is in one (or is not
+    // known here), sends no title and no session title, as sendFromSession does: an agent's title may name the session or
+    // its project, and the project it asks for may be shared when its own is not.
+    const given = this.checkedTitle(ask.title) ?? (stageName ? this.checkedTitle(`${ask.run.def.name}: ${stageName}`) : null);
+    const from = await this.deps.session(ask.session);
+    const keptOff = !from || from.keptOff || (ask.run.project !== null && this.deps.keptOff().includes(ask.run.project));
+    const title = keptOff ? null : given;
     const project = await this.checkedProject(ask.project, f);
     const taker = await this.taker(f, project);
     const key = `request:${randomUUID()}`;
     const arrival = arrivalId(f.id, key);
-    const stageName = ask.stage ? (ask.run.def.stages[ask.stage]?.name ?? ask.stage) : null;
     const origin: RequestOrigin = { run: ask.run.id, workflowName: ask.run.def.name, stage: ask.stage, session: ask.session, machine: this.deps.machine(), waits: ask.waits, depth };
     const args: FactoryRequestArgs = {
-      key, factory: f.id, text: requestText(words, { workflowName: ask.run.def.name, run: ask.run.id, factoryName: ask.run.inFactory?.name ?? 'another factory' }),
-      ...(project ? { project } : {}), label: requestLabel(origin, stageName, await this.deps.sessionTitle(ask.session)),
+      key, factory: f.id, text: requestText(words, { workflowName: ask.run.def.name, run: ask.run.id, factoryName: ask.run.inFactory?.name ?? 'another factory' }), ...(title ? { title } : {}),
+      ...(project ? { project } : {}), label: requestLabel(origin, stageName, keptOff ? null : await this.deps.sessionTitle(ask.session)),
       fromFactoryName: ask.run.inFactory?.name ?? 'another factory', fromRun: ask.run.id, fromWorkflow: ask.run.def.name, ...(ask.stage ? { fromStage: ask.stage } : {}), fromSession: ask.session, waits: ask.waits, depth,
     };
     if (taker === 'here') await this.take(args, this.deps.machine());
     else {
       if (ask.waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, true);
-      const answer = await this.deps.sendTo(taker.machine.id, args);
+      const answer = await this.sendTo(taker.machine.id, args);
       if (!answer.ok) {
         if (ask.waits) await this.deps.expect(ask.session, arrival, f.name, taker.machine, false);
         throw new Refused(`${taker.machine.name} could not take the request: ${answer.reason}`);
@@ -254,6 +285,10 @@ export class FactoryRequests {
     const depth = who.depth + 1;
     if (depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
     const words = this.checkedWords(ask.words);
+    // A session kept off Kestrel Connect sends no title: one an agent wrote may name the session or its project, and the
+    // taking factory reads the request's own first line instead. Checked either way, so a key shape is refused alike.
+    const given = this.checkedTitle(ask.title);
+    const title = who.keptOff ? null : given;
     const project = await this.checkedProject(ask.project, f);
     return this.withSessionRecord(ask.session, async (sent, save) => {
       // The same words to the same factory, sent before with no answer in time: resent under the same key, so the taking
@@ -283,7 +318,7 @@ export class FactoryRequests {
       // project. Its id stays, so the outcome can find it; an id says nothing of it.
       const args: FactoryRequestArgs = {
         key, factory: f.id,
-        text: who.keptOff ? keptOffSessionText(words) : sessionRequestText(words, { title: who.title, session: who.id, projectName: who.projectName }),
+        text: who.keptOff ? keptOffSessionText(words) : sessionRequestText(words, { title: who.title, session: who.id, projectName: who.projectName }), ...(title ? { title } : {}),
         ...(project ? { project } : {}), label: sessionRequestLabel(who.keptOff ? null : who.title),
         fromFactoryName: 'a session', fromRun: sessionOriginRun(ask.session), fromWorkflow: '', fromSession: ask.session, waits, depth,
       };
@@ -311,10 +346,10 @@ export class FactoryRequests {
       // the same key, which that computer records at most once. Once any try's outcome is unknown, a later refusal does
       // not take the record or the expectation away: the first try may have been taken.
       let unknown = !!again;
-      let answer = await this.deps.sendTo(taker.machine.id, args);
+      let answer = await this.sendTo(taker.machine.id, args);
       if (!answer.ok && answer.late) {
         unknown = true;
-        answer = await this.deps.sendTo(taker.machine.id, args);
+        answer = await this.sendTo(taker.machine.id, args);
       }
       if (answer.ok) {
         await save([...others, record]);
@@ -330,12 +365,31 @@ export class FactoryRequests {
     });
   }
 
+  /**
+   * Asks the taking computer. A computer on a release from before request titles refuses the unknown `title` outright,
+   * which means it took nothing: the same request goes once more under the same key without its title, and is listed there
+   * by its first line.
+   */
+  private async sendTo(machine: string, args: FactoryRequestArgs): Promise<{ ok: true } | { ok: false; reason: string; late?: true }> {
+    const answer = await this.deps.sendTo(machine, args);
+    if (answer.ok || answer.late || args.title === undefined || !answer.reason.includes(unknownFieldRefusal('factory.request', 'title'))) return answer;
+    const { title: _title, ...untitled } = args;
+    return this.deps.sendTo(machine, untitled);
+  }
+
   private checkedWords(given: string): string {
     const words = given.trim();
     if (!words) throw new Refused('Say what you ask the factory for.');
     if (words.length > REQUEST_TEXT_MAX) throw new Refused(`Keep the request to ${REQUEST_TEXT_MAX} characters; the factory reads the rest from its own projects.`);
     if (holdsKey(words)) throw new Refused(KEY_REFUSAL);
     return words;
+  }
+
+  /** A request's title as one clean line, or null; refused with a key shape in it, as its words are. */
+  private checkedTitle(given: string | null | undefined): string | null {
+    const title = cleanRequestTitle(given);
+    if (title && holdsKey(title)) throw new Refused(KEY_REFUSAL);
+    return title;
   }
 
   private async checkedProject(given: string | null | undefined, f: AccountFactory): Promise<string | null> {
@@ -402,13 +456,15 @@ export class FactoryRequests {
     if (!this.deps.on()) throw new Refused(FACTORIES_OFF);
     if (a.factory === NEST_ID) throw new Refused(NEST_TAKES_NO_REQUESTS);
     if (holdsKey(a.text) || holdsKey(a.label)) throw new Refused(KEY_REFUSAL);
+    // Agent-supplied: cleaned and checked again here, whatever the asking computer did.
+    const title = this.checkedTitle(a.title);
     if (a.project && (this.deps.keptOff().includes(a.project) || (await this.deps.keyKeptOff(a.project)))) throw new Refused(keptOffRefusal(a.project));
     if (a.depth > CHAIN_DEPTH_MAX) throw new Refused(requestTooDeep());
     const origin: RequestOrigin = { run: a.fromRun, workflowName: a.fromWorkflow, stage: a.fromStage ?? null, session: a.fromSession, machine: from, waits: a.waits, depth: a.depth };
     const source: ArrivalRecord['source'] = { kind: 'factory', name: a.fromFactoryName.slice(0, 80), input: null, label: a.label };
     // Inserted only when its key is new, in one transaction, and kept past any resend's window (the arrival is the
     // receipt of its key): a resend is answered with the arrival already there, and nothing is written after it.
-    const recorded = await this.deps.record(a.factory, source, a.key, a.text, a.project ?? null, originData(origin));
+    const recorded = await this.deps.record(a.factory, source, a.key, a.text, a.project ?? null, originData(origin), title);
     return { arrival: recorded.id };
   }
 
@@ -446,8 +502,11 @@ export class FactoryRequests {
       if (origin) await this.joinWork(a, origin, runs).catch((error: unknown) => console.error('[kestrel] could not join a request\'s runs to its workstream', a.id, error));
       if (!origin || !origin.waits) continue;
       const told = toldOf(a);
-      if (told.told) continue;
-      const stand = requestStand(a, runs.map(runEnd));
+      const ends = runs.map(runEnd);
+      const gen = requestGen(a, ends);
+      // Told of this generation already; a run reopened by Retry stage since is a new generation, told again when it ends.
+      if (told.told && told.toldGen >= gen) continue;
+      const stand = requestStand(a, ends);
       const name = factoryOf(book, a.factory)?.name ?? 'another factory';
       const base = { arrival: a.id, factoryName: name, run: origin.run, stage: origin.stage };
       // Told first, then marked: a telling that fails is tried again on the next pass, and one told twice (a crash between
@@ -460,9 +519,9 @@ export class FactoryRequests {
           owed = true;
           return;
         }
-        await this.mark(a.id, which);
+        await this.mark(a.id, which, gen);
       };
-      if (stand && 'outcome' in stand) await tellThenMark({ ...base, outcome: stand.outcome }, true, 'told');
+      if (stand && 'outcome' in stand) await tellThenMark({ ...base, outcome: stand.outcome, ...(gen >= 1 ? { gen } : {}) }, true, 'told');
       else if (stand && 'asked' in stand && !told.toldAsked) await tellThenMark({ ...base, asked: stand.asked }, false, 'toldAsked');
       else if (!stand && a.runs.length > 0 && a.data.toldRouted !== true) await tellThenMark({ ...base, routed: a.runs[0] }, false, 'toldRouted');
     }
@@ -479,11 +538,11 @@ export class FactoryRequests {
     await this.deps.join(sender.lead ?? origin.session, caused, sender.def.name);
   }
 
-  private async mark(id: string, which: 'told' | 'toldAsked' | 'toldRouted'): Promise<void> {
+  private async mark(id: string, which: 'told' | 'toldAsked' | 'toldRouted', gen = 0): Promise<void> {
     const me = this.deps.machine();
     await this.deps.arrivals.change(id, (held) => {
       if (!held || !arrivalIsMine(held, me)) return { write: null, answer: null };
-      const data = which === 'toldRouted' ? { ...held.data, toldRouted: true } : withTold(held.data, which);
+      const data = which === 'toldRouted' ? { ...held.data, toldRouted: true } : withTold(held.data, which, gen);
       return { write: { ...held, data, updatedAt: Math.max(this.deps.now(), held.updatedAt + 1) }, answer: null };
     });
   }
@@ -503,9 +562,24 @@ export class FactoryRequests {
     if (asker) return this.receivedBySession(asker, c, final);
     const run = await this.deps.runs.get(c.run);
     const sent = run ? sentOf(run).find((s) => s.arrival === c.arrival) : undefined;
-    if (!run || !sent || !live(run)) return;
+    if (!run || !sent) return;
+    // A later outcome (Retry stage there) for a run that has ended or left the stage that asked: its session is told, for
+    // its information, and no stage is moved by it. A run still waiting at that stage takes it as any outcome.
+    const moved = !live(run) || (sent.stage !== null && run.at !== sent.stage);
+    if (final && (c.gen ?? 0) >= 1 && moved) {
+      await this.deps.deliver(sent.session, requestLaterOutcomeText(c.factoryName, c.outcome!), false);
+      return;
+    }
+    if (!live(run)) return;
     if (sent.stage) {
       if (run.at !== sent.stage) return;
+      // Only the request of the stage's current try moves it: an earlier try's (the stage asked again since) is told for
+      // information, and its notes are dropped. The action names that try, so a try begun meanwhile drops it too.
+      if (!isCurrentRequest(run, sent.stage, c.arrival)) {
+        if (final) await this.deps.deliver(sent.session, ((c.gen ?? 0) >= 1 ? requestLaterOutcomeText : requestEarlierOutcomeText)(c.factoryName, c.outcome!), false);
+        return;
+      }
+      const attempt = attemptOf(run, sent.stage);
       if (!final) {
         const line = c.asked ? requestAskedLine(c.factoryName, c.asked) : requestWaitLine(c.factoryName, c.routed ?? null);
         await this.deps.send(run.id, { type: 'wait-on', stage: sent.stage, line, on: { arrival: c.arrival, ...(c.routed ? { run: c.routed } : {}) } });
@@ -513,7 +587,7 @@ export class FactoryRequests {
       }
       const o = c.outcome!;
       const summary = requestOutcomeText(c.factoryName, o);
-      await this.deps.send(run.id, { type: 'action', stage: sent.stage, result: o.result === 'done' ? { outcome: 'done', summary } : { outcome: 'failed', reason: summary } });
+      await this.deps.send(run.id, { type: 'action', stage: sent.stage, result: o.result === 'done' ? { outcome: 'done', summary } : { outcome: 'failed', reason: summary }, attempt });
       return;
     }
     // Asked mid-work by the stage's session: one message, which starts its next turn and so takes the stage up again.
@@ -536,13 +610,17 @@ export class FactoryRequests {
     if (!asker || !final || !c.outcome) return;
     await this.withSessionRecord(asker, async (sent, save) => {
       const mine = sent.find((s) => s.arrival === c.arrival);
-      if (!mine || mine.told || !mine.waits) return;
+      if (!mine || !mine.waits) return;
+      // A later generation (its run reopened by Retry stage and ended again) is a new outcome, even after one was told.
+      const gen = c.gen ?? 0;
+      const kept = mine.gen ?? 0;
+      if (gen < kept || (gen === kept && mine.told)) return;
       // The recovery entry first, then the outcome: a stop between the two leaves an entry with nothing to deliver
       // (dropped by the next pass), never an outcome no pass looks for. Accepted again, the entry is made again, so a
       // report retried after a stop between the two repairs it.
       await this.pending(asker, true);
-      if (mine.outcome) return;
-      await save(sent.map((s) => (s.arrival === c.arrival ? { ...s, uncertain: undefined, outcome: requestOutcomeText(c.factoryName, c.outcome!) } : s)));
+      if (mine.outcome && gen === kept) return;
+      await save(sent.map((s) => (s.arrival === c.arrival ? { ...s, uncertain: undefined, told: undefined, outcome: requestOutcomeText(c.factoryName, c.outcome!), ...(gen >= 1 ? { gen } : {}) } : s)));
     });
   }
 
@@ -635,5 +713,5 @@ export class FactoryRequests {
 /** A run as the outcome rule reads it: its state, reason, and last stage summary. */
 export function runEnd(r: Run): RunEnd {
   const summary = [...r.history].reverse().find((h) => h.outcome !== 'answered' && h.summary.trim())?.summary ?? '';
-  return { id: r.id, name: r.def.name, state: r.state, reason: r.reason, ...(endedFailed(r) ? { endedAs: 'failed' as const } : {}), summary: summary.slice(0, 400) };
+  return { id: r.id, name: r.def.name, state: r.state, reason: r.reason, ...(endedFailed(r) ? { endedAs: 'failed' as const } : {}), summary: summary.slice(0, 400), ...(r.reopened ? { reopened: r.reopened } : {}) };
 }

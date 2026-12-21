@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Agent } from '@kestrel/agent-contract/model';
 import type { LimitWindow, PlanUsage, PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
 import { DEFAULT_REMEMBERED } from '@kestrel/agent-contract/shared/sticky-controls';
-import { draftRoute, routedNotice, routedRunners, routesByUsage, routeText, smartRoute, standingOf, withUsageRouting } from './smart-routing.ts';
+import { draftRoute, routedNotice, routedRunners, routesByUsage, routeText, smartRoute, stagePresetFor, standingOf, withUsageRouting } from './smart-routing.ts';
 import { cleanWhoDoesWhat, independentReviewers, pickReviewer, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
 
 const NOW = Date.UTC(2026, 11, 9, 12, 0);
@@ -190,5 +190,23 @@ describe('a role routed by remaining usage', () => {
     // With nobody on another agent, the next kind: another model.
     expect(ids(independentReviewers([reviewers[0]!, { ...reviewers[0]!, id: 'claude-opus', model: 'opus' }], authors))).toEqual(['claude-opus']);
     expect(ids(independentReviewers([reviewers[0]!], authors))).toEqual(['claude-review']);
+  });
+});
+
+describe('a workflow stage\'s Runs on preset', () => {
+  const presets: ModelPreset[] = [
+    { id: 'p-codex', name: 'Codex', agent: 'codex', model: 'gpt-6.2-astra', effort: 'high', fast: false },
+    { id: 'p-oc', name: 'OpenCode', agent: 'opencode', model: 'oc-1', effort: '', fast: false },
+  ];
+  it('is used when it is there, its agent connected and its plan not used up', () => {
+    expect(stagePresetFor({ presets }, 'p-codex', ALL, {}, NOW)?.id).toBe('p-codex');
+    expect(stagePresetFor({ presets }, 'p-codex', ALL, { codex: used(win('five_hour', 40, 60)) }, NOW)?.id).toBe('p-codex');
+  });
+  it('is passed over when it is out of usage, not connected, gone, or not set', () => {
+    expect(stagePresetFor({ presets }, 'p-codex', ALL, { codex: used(win('five_hour', 100, 60)) }, NOW)).toBeNull();
+    expect(stagePresetFor({ presets }, 'p-oc', ['claude', 'codex'], {}, NOW)).toBeNull();
+    expect(stagePresetFor({ presets }, 'p-gone', ALL, {}, NOW)).toBeNull();
+    expect(stagePresetFor({ presets }, undefined, ALL, {}, NOW)).toBeNull();
+    expect(stagePresetFor(null, 'p-codex', ALL, {}, NOW)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 // The rules behind a run page's stage split (design/stage-split): its height between the flow and the page's foot, which
 // visit is the one the run is at now (the only one with Retry and Skip), and how long a visit took when that is known. Pure.
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { failedEndStage, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { stageKind } from '@kestrel/agent-contract/shared/workflow';
 import type { TraceEvent } from './runTrace.ts';
 
@@ -43,6 +43,12 @@ export function isCurrentVisit(run: Run, events: readonly TraceEvent[], i: numbe
   return !!e && i === events.length - 1 && run.at !== null && e.stage === run.at && run.state !== 'ended';
 }
 
+/** Whether visit `i` is the one whose failure way ended the run as failed: Retry stage reopens the run there. */
+export function isFailedEndVisit(run: Run, events: readonly TraceEvent[], i: number): boolean {
+  const e = events[i];
+  return !!e && i === events.length - 1 && e.stage === failedEndStage(run);
+}
+
 const isGate = (run: Run, stage: string): boolean => {
   const s = run.def.stages[stage];
   return !!s && stageKind(s.does) === 'gate';
@@ -57,6 +63,8 @@ export const atGate = (run: Run): boolean => !!run.at && isGate(run, run.at) && 
  */
 export function visitActions(run: Run, current: boolean, controllable: boolean): { retry: boolean; skip: boolean; primaryRetry: boolean } {
   const none = { retry: false, skip: false, primaryRetry: false };
+  // Ended as failed by its stage's failure way: that visit offers Retry, which reopens the run there (`failedEndStage`).
+  if (failedEndStage(run)) return current && controllable ? { retry: true, skip: false, primaryRetry: true } : none;
   if (!current || !controllable || run.state === 'paused' || run.state === 'ended' || run.startWait || !run.at) return none;
   const gate = isGate(run, run.at);
   // A card gate is decided on its card, whose own way out never approves; the engine refuses a bare Skip there.

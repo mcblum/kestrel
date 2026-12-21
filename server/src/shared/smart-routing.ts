@@ -154,6 +154,18 @@ export function routedRunners(who: WhoDoesWhat, role: Role, usage: PlanUsageView
   return { runners: routed, top, moved: { from: able[0]!, why: `${route.why} ${route.lines.join('. ')}.` } };
 }
 
+/**
+ * A workflow stage's "Runs on" preset (shared/workflow.ts `WorkflowStage.preset`) when it can run now: it is still one of
+ * Who does what's presets, its agent is connected, and its plan is not used up for that model. Null otherwise, and the
+ * stage runs as it would without it (the agent's own runner and fallbacks, or the role's presets).
+ */
+export function stagePresetFor(who: Pick<WhoDoesWhat, 'presets'> | null, id: string | undefined, available: readonly Agent[], usage: PlanUsageView, now: number): ModelPreset | null {
+  if (!id || !who) return null;
+  const preset = who.presets.find((p) => p.id === id);
+  if (!preset || !available.includes(preset.agent)) return null;
+  return standingOf(preset.agent, usage[preset.agent], now, preset.model || undefined).kind === 'spent' ? null : preset;
+}
+
 /** What the session that handed the work out is told when routing moved it. */
 export const routedNotice = (role: RoleWord, to: ModelPreset, moved: NonNullable<RoutedRunners['moved']>): string =>
   `${roleWord(role)} work went to "${to.name}" (${presetSummary(to)}) rather than "${moved.from.name}", by remaining usage. ${moved.why} Change it in Settings → Models & roles → Who does what.`;

@@ -3,7 +3,7 @@ import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
 import { parseWorkflow, workflowProblem, stageKind, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
 import { newRun, stageOpening, workflowStep, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
-import { NO_ELSEWHERE, reportVerdict, withExpect, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { asElsewhereRecord, NO_ELSEWHERE, reportVerdict, withExpect, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import {
   carriedOf, carriedText, NEST_TAKES_NO_REQUESTS, originData, originOf, OWN_FACTORY_REFUSAL, requestOutcomeText, requestStand, stageRequestLine, toldOf, withTold,
   type RequestOrigin, type RunEnd,
@@ -91,7 +91,16 @@ describe('where a request came from, kept with its arrival', () => {
 
   it('marks the sender told, so the outcome goes once', () => {
     const data = withTold(originData(origin), 'told');
-    expect(toldOf({ data })).toEqual({ told: true, toldAsked: false });
+    expect(toldOf({ data })).toEqual({ told: true, toldGen: 0, toldAsked: false });
+    expect(data.told).toBe(true);
+  });
+
+  it('marks a later generation by its number, and reads an untold arrival as no generation', () => {
+    const data = withTold(originData(origin), 'told', 2);
+    expect(data.told).toBe(2);
+    expect(toldOf({ data })).toEqual({ told: true, toldGen: 2, toldAsked: false });
+    expect(toldOf({ data: originData(origin) })).toEqual({ told: false, toldGen: -1, toldAsked: false });
+    expect(withTold(originData(origin), 'toldAsked', 3).toldAsked).toBe(true);
   });
 });
 
@@ -115,7 +124,18 @@ describe('the outcome crossing between computers', () => {
     const done = final.deliver ? final.record : after;
     expect(done.expects).toHaveLength(0);
     expect(reportVerdict(done, 'node-1', { reportId: 'o1', fromId: 'a1', toId: 'lead-1', as: 'factory', text: '' })).toEqual({ deliver: false, already: true });
-    expect(reportVerdict(done, 'node-1', { reportId: 'o2', fromId: 'a1', toId: 'lead-1', as: 'factory', text: '' }).deliver).toBe(false);
+    // A later outcome of the same request (its run reopened by Retry stage) from the computer that took it still gets through,
+    // and survives the record's round trip; whether it is new is the generation's to decide (requests.ts `accept`).
+    expect(done.answeredFactory).toEqual([{ targetId: 'a1', whoId: 'lead-1', machineId: 'node-1' }]);
+    const stored = asElsewhereRecord(JSON.parse(JSON.stringify(done)));
+    expect(stored.answeredFactory).toEqual(done.answeredFactory);
+    const again = reportVerdict(stored, 'node-1', { reportId: 'o2', fromId: 'a1', toId: 'lead-1', as: 'factory', text: '' });
+    expect(again.deliver).toBe(true);
+    // Never from another computer, about another arrival, or for another session.
+    expect(reportVerdict(done, 'other', { reportId: 'o4', fromId: 'a1', toId: 'lead-1', as: 'factory', text: '' }).deliver).toBe(false);
+    expect(reportVerdict(done, 'node-1', { reportId: 'o5', fromId: 'a2', toId: 'lead-1', as: 'factory', text: '' }).deliver).toBe(false);
+    expect(reportVerdict(done, 'node-1', { reportId: 'o6', fromId: 'a1', toId: 'lead-2', as: 'factory', text: '' }).deliver).toBe(false);
+    expect(reportVerdict(done, 'node-1', { reportId: 'o7', fromId: 'a1', toId: 'lead-1', as: 'asker', text: '' }).deliver).toBe(false);
     expect(reportVerdict(record, 'other', { reportId: 'o3', fromId: 'a1', toId: 'lead-1', as: 'factory', text: '' }).deliver).toBe(false);
   });
 });

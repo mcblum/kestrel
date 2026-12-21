@@ -13,6 +13,8 @@ import type { WorkflowSummary } from '@kestrel/server/workflows';
 import { useVaultInventory } from '../data/vault.ts';
 import { StageSecrets } from './StageSecrets.tsx';
 import { isSecretsPath, secretRowsOf, withSecretRows } from './stageSecrets.ts';
+import { RUNS_ON_LABEL, stagePresetChoices, withStagePreset } from './stagePreset.ts';
+import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 
 type Way = WorkflowStage['to'][number];
 
@@ -38,6 +40,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
 }) {
   const stage = def.stages[id]!;
   const roles = useRoles();
+  const who = useWhoDoesWhat();
   const agents = useAgents().filter(agent => agent.def.factory === workflow.factory);
   const workflows = useWorkflows().filter(target => target.factory === workflow.factory && target.id !== workflow.id && !target.builtIn);
   const factories = useFactories().filter(target => target.id !== workflow.factory && target.id !== NEST_ID);
@@ -59,6 +62,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
         patch({ does: kind === 'role' ? { role: roles[0]?.id ?? '' } : { agent: agents[0]?.id ?? '' } })} />
       {'role' in does ? <Pick label="Role" path="does.role" value={does.role} choices={roles.map(role => [role.id, role.name])} set={role => patch({ does: { role } })} />
         : <Pick label="Named agent" path="does.agent" value={does.agent} choices={agents.map(agent => [agent.id, agent.def.name])} set={agent => patch({ does: { agent } })} />}
+      <Pick label={RUNS_ON_LABEL} path="preset" value={stage.preset ?? ''} choices={stagePresetChoices(who, stage)} set={preset => update(withStagePreset(stage, preset))} />
     </div>}
     {'command' in does && <div><Input label="Shell command" path="does.command" multiline value={does.command} set={command => patch({ does: { command } })} />
       <p className="settings-help">{COMMAND_INPUT_HELP}</p></div>}

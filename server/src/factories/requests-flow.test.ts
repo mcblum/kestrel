@@ -15,7 +15,8 @@ import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
-import { stageNotRunningRefusal, sessionOriginRun } from '@kestrel/agent-contract/shared/factory-requests';
+import { carriedText, sessionSentKey, stageNotRunningRefusal, sessionOriginRun, type CarriedOutcome } from '@kestrel/agent-contract/shared/factory-requests';
+import { withExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -181,6 +182,50 @@ describe('a request to another factory through the runtime', () => {
     // Its own project's factory is not "another" factory.
     const own = await w.runtime.workflowRunner.requestFrom(session.id, { factory: 'Products', words: 'Something.', waits: false }).then(() => 'sent', (e: Error) => e.message);
     expect(own).toContain('workflow_start');
+  });
+
+  it('sends no title from a session moved into a project kept off Kestrel Connect after it started in a shared one', async () => {
+    const w = await world();
+    const config = (await w.workspace.state()).projects.find((p) => p.name === 'config')!;
+    w.claude.script = async (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Noted.', delta: '', done: true });
+    const session = await w.runtime.start({ agent: 'claude', projectId: config.id, prompt: 'Plan the move', permission: 'auto', byUser: true });
+    await w.workspace.setLandedIn(session.id, w.app.id);
+    w.runtime.connectKeptOff = (id) => id === w.app.id;
+    // A third factory, so neither project's own factory is asked whichever one the session is read as in.
+    await w.runtime.registerProject(makeRepoWithOrigin('ops'), 'ops');
+    await w.runtime.factories.create({ name: 'Operations', projects: ['example.org/team/ops'] });
+    await w.runtime.factoryRequests.sendFromSession({ session: session.id, words: 'One more CI runner.', title: 'Runner for config', factory: 'Operations', waits: false });
+    const arrival = (await w.workspace.arrivals.list()).find((a) => a.source.kind === 'factory')!;
+    expect(arrival.title).toBeUndefined();
+    expect(arrival.text).not.toContain('Plan the move');
+  });
+
+  it('takes a later outcome from the computer that took the request through the real receive path, once, after the first was told', async () => {
+    const w = await world();
+    w.claude.script = async (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Noted.', delta: '', done: true });
+    const session = await w.runtime.start({ agent: 'claude', projectId: w.app.id, prompt: 'Plan the capacity change', permission: 'auto', byUser: true });
+    await quiet(() => w.claude.turns.length === 1, 'the first turn');
+    // As sendFromSession leaves it when another computer took the request and the session waits for it.
+    const worker = { id: 'node-1', name: 'Worker' };
+    await w.workspace.writeSetting(sessionSentKey(session.id), JSON.stringify([{ arrival: 'a-r', factory: w.infrastructure.id, factoryName: 'Infrastructure', waits: true, machine: worker.id, at: Date.now() }]));
+    await w.workspace.updateElsewhere((r) => withExpect(r, { whoId: session.id, targetId: 'a-r', targetTitle: 'Infrastructure', machine: worker, as: 'factory', at: Date.now() }));
+    const report = (id: string, c: Partial<CarriedOutcome>, device = worker.id) => w.runtime.delegation.reportFromElsewhere(device, {
+      reportId: id, fromId: 'a-r', toId: session.id, as: 'factory',
+      text: carriedText({ arrival: 'a-r', factoryName: 'Infrastructure', run: sessionOriginRun(session.id), stage: null, ...c }),
+    });
+    expect(await report('r1', { outcome: { result: 'failed', summary: 'Puppet is missing.', runs: ['r9'] } })).toMatchObject({ delivered: true });
+    await quiet(() => w.claude.turns.length === 2, 'told the first outcome');
+    expect(w.claude.turns[1]!.text).toContain('Puppet is missing.');
+    // Its run reopened by Retry stage and ended again: generation 1, from the same computer.
+    expect(await report('r2', { outcome: { result: 'done', summary: 'Concurrency is 2.', runs: ['r9'] }, gen: 1 })).toMatchObject({ delivered: true });
+    await quiet(() => w.claude.turns.length === 3, 'told the second outcome');
+    expect(w.claude.turns[2]!.text).toContain('Concurrency is 2.');
+    // The same generation again, an older one, or one from another computer: nothing more.
+    await report('r3', { outcome: { result: 'done', summary: 'Concurrency is 2.', runs: ['r9'] }, gen: 1 });
+    await report('r4', { outcome: { result: 'failed', summary: 'Puppet is missing.', runs: ['r9'] } });
+    await expect(report('r5', { outcome: { result: 'done', summary: 'Forged.', runs: [] }, gen: 2 }, 'node-2')).rejects.toThrow('nobody here to tell');
+    await quiet(() => true, 'nothing more');
+    expect(w.claude.turns).toHaveLength(3);
   });
 
   it('keeps the outcome for a requester archived meanwhile, without a turn, and gives it to it after it is restored', async () => {

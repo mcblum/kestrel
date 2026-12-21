@@ -51,6 +51,7 @@ import { digestOf } from './sha256.ts';
 import { stepAnswers, stepFields } from './workflow-steps.ts';
 import { runningFrom, stageRunningOf, stepRanOf, type SessionSpend, type StageRan, type StageRunning, type StageSpend } from './stage-ran.ts';
 import { DESIGN_APPROVAL_COMMENTS_MAX } from './design-review.ts';
+import { cleanRequestTitle } from './request-title.ts';
 
 /** Each stage's history kept on the run. */
 export const HISTORY_MAX = 100;
@@ -105,6 +106,11 @@ export interface RunInput {
   kind: 'session' | SwitchedInputKind | 'you';
   /** What the user or agent gave it to work on, or what came in. */
   text: string;
+  /**
+   * A request's one-line title (shared/request-title.ts), from the arrival it was started for: what the run is called in
+   * the Runs listing and on its page. Absent on older runs and every other input; agent-supplied, cleaned when read.
+   */
+  title?: string;
   /** The session it was started from (none for an input's). */
   session: string | null;
   /** The delegate parent at launch. Checked again before returning the outcome. */
@@ -347,6 +353,8 @@ export interface Run {
   /** When it last ended or stopped, and how (runs from 2026-12-17 on); absent on an older run and while it runs. */
   endedAt?: number;
   endedAs?: RunEnding;
+  /** How many times Retry stage reopened it after it ended as failed (`failedEndStage`): each a new outcome for its caller. */
+  reopened?: number;
   /**
    * The version of every artifact its definition's command stages name, fixed when it started and used throughout
    * (shared/command-artifacts.ts), by the name as the definition writes it. Absent when it names none.
@@ -895,11 +903,13 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
   const outcome = report.outcome === 'blocked' ? null : stageOutcome(recordOf(run, stage), report, as, failures);
   const answered: Run = tallied(outcome ? { ...run, answers: { ...run.answers, [stage]: outcome } } : run, stage, { sentBack: typeof outcome?.sentBack === 'number' ? outcome.sentBack : 0, ...claimsAdd(claims) });
   const card = reportCard(run, stage, report, now);
-  const noted = withLine(withRecord(answered, stage, { report, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to: report.to, summary: report.summary, ...(report.headline ? { headline: report.headline } : {}) });
+  // A failed report goes by the stage's fail way when it has one, and its line says where, as a failed command's does.
+  const failWay = report.outcome === 'failed' ? s.to.find((t) => t.on === 'fail') ?? null : null;
+  const to = report.outcome === 'failed' ? failWay?.stage ?? null : report.to;
+  const noted = withLine(withRecord(answered, stage, { report, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to, summary: report.summary, ...(report.headline ? { headline: report.headline } : {}) });
   if (report.outcome === 'blocked') return stopped(noted, `The stage "${s.name}" is blocked: ${report.summary || 'it did not say why.'}`);
   if (report.outcome === 'failed') {
-    const way = s.to.find((t) => t.on === 'fail');
-    if (way) return leave(noted, way.stage, now, way);
+    if (failWay) return leave(noted, failWay.stage, now, failWay);
     return failed(noted, stage, now, `The stage "${s.name}" reported that it failed: ${report.summary || 'it did not say why.'}`);
   }
   // A done report leaves only by a way that is not for a failure; a destination only a fail way reaches is no choice of it.
@@ -957,12 +967,13 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
     }
     case 'retry': {
       if (run.startWait) return tell('It waits for its options before its first stage: answer them first.');
-      if (!run.at || over) return tell('The run has ended, so there is no stage to try again.');
+      const reopenAt = failedEndStage(run);
+      if (!reopenAt && (!run.at || over)) return tell('The run has ended, so there is no stage to try again.');
       if (run.state === 'paused') return tell('Resume the run first.');
-      const id = run.at;
+      const id = reopenAt ?? run.at!;
       // A wait under way keeps its time across Try again (a run from before `data.waits` included): seeded before it is cleared.
       const kept = run.state === 'waiting' && run.wait?.until !== undefined ? seedWait(run, visitOf(run, id), run.wait.until) : run;
-      return attempt(tallied(withRecord(withData({ ...kept, state: 'running', reason: null, wait: null, ask: null }, event.data), id, { tries: 1 }), id, { retries: 1 }), id, now, null);
+      return attempt(tallied(withRecord(withData({ ...kept, state: 'running', at: id, reason: null, wait: null, ask: null, ...(reopenAt ? { reopened: (run.reopened ?? 0) + 1 } : {}) }, event.data), id, { tries: 1 }), id, { retries: 1 }), id, now, null);
     }
     case 'skip': {
       if (run.startWait) return tell('It waits for its options before its first stage: answer them first.');
@@ -1402,6 +1413,7 @@ export function asRun(raw: unknown): Run | null {
     ...(r.tallied === true ? { tallied: true as const } : {}),
     ...(num(r.endedAt) !== null ? { endedAt: num(r.endedAt)! } : {}),
     ...(ENDINGS.includes(r.endedAs as RunEnding) ? { endedAs: r.endedAs as RunEnding } : {}),
+    ...((num(r.reopened) ?? 0) >= 1 ? { reopened: Math.floor(num(r.reopened)!) } : {}),
     ...pinnedArtifactsOf(r.artifacts),
   };
 }
@@ -1522,7 +1534,8 @@ function chainOf(v: unknown): { chain?: RunChain } {
 }
 
 function inputOf(input: Record<string, unknown>): RunInput {
-  const base: RunInput = { kind: 'session', text: clip(String(input.text ?? ''), INPUT_TEXT_MAX), session: strOrNull(input.session), ...chainOf(input.chain) };
+  const title = cleanRequestTitle(input.title);
+  const base: RunInput = { kind: 'session', text: clip(String(input.text ?? ''), INPUT_TEXT_MAX), ...(title ? { title } : {}), session: strOrNull(input.session), ...chainOf(input.chain) };
   if (input.kind === 'session' && typeof input.orchestrator === 'string' && input.orchestrator) base.orchestrator = input.orchestrator;
   if (input.kind === 'session' && base.session && typeof input.leadOn === 'string' && input.leadOn) base.leadOn = input.leadOn.slice(0, 200);
   if (!isSwitchedKind(input.kind) && input.kind !== 'you') return base;
@@ -1543,6 +1556,16 @@ export type RunNotice = Pick<Run, 'id' | 'state' | 'at' | 'reason' | 'lead' | 'h
 
 /** A run that ended by a way that ends it as failed (`as: "failed"`): over, and a failure, quiet or not. */
 export const endedFailed = (run: Pick<Run, 'state'> & Partial<Pick<Run, 'endedAs'>>): boolean => run.state === 'ended' && run.endedAs === 'failed';
+
+/**
+ * The stage a run that ended as failed is tried again at (Retry stage, user decision 2026-12-20): the stage whose way to
+ * the end ended it as failed, read from its last line. A run that ended well, was stopped, or has no such line has none.
+ */
+export const failedEndStage = (run: Pick<Run, 'state' | 'history' | 'def'> & Partial<Pick<Run, 'endedAs'>>): string | null => {
+  if (!endedFailed(run)) return null;
+  const last = run.history.at(-1);
+  return last && last.to === END && run.def.stages[last.stage] ? last.stage : null;
+};
 
 /** An ended run that is a failure: ended as failed, or its last stage failed on its way to the end. */
 export const failedFinish = (run: Pick<Run, 'history'> & Partial<Pick<Run, 'endedAs'>>): boolean => {

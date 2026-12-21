@@ -51,6 +51,8 @@ export interface SessionSent {
   outcome?: string;
   /** Delivered into the session's conversation: never told twice. */
   told?: boolean;
+  /** The generation of the outcome kept or told (`requestGen`); absent is 0. A later generation is a new outcome. */
+  gen?: number;
 }
 
 /** A session's record, checked: anything malformed is left out. Bounded by REQUESTS_PER_SESSION. */
@@ -65,7 +67,7 @@ export function sessionSentOf(raw: unknown): SessionSent[] {
     out.push({
       arrival: r.arrival, factory: r.factory, factoryName: String(r.factoryName ?? '').slice(0, 80), waits: r.waits === true, machine: r.machine, at: typeof r.at === 'number' ? r.at : 0,
       ...str('key', 200), ...str('words', REQUEST_TEXT_MAX), ...str('project', 200), ...str('outcome', REQUEST_SUMMARY_MAX + 200),
-      ...(r.uncertain === true ? { uncertain: true } : {}), ...(r.told === true ? { told: true } : {}),
+      ...(r.uncertain === true ? { uncertain: true } : {}), ...(r.told === true ? { told: true } : {}), ...genOf(r.gen),
     } as SessionSent);
   }
   return out;
@@ -154,9 +156,26 @@ export function originOf(a: Pick<ArrivalRecord, 'source' | 'data'>): RequestOrig
   return { run: s(D.run), workflowName: s(D.workflowName), stage: s(D.stage) || null, session: s(D.session), machine: s(D.machine), waits: d[D.waits] === true, depth };
 }
 
-/** Whether the sender was told how it ended, or that it waits on the user: each said once. */
-export const toldOf = (a: Pick<ArrivalRecord, 'data'>): { told: boolean; toldAsked: boolean } => ({ told: a.data[D.told] === true, toldAsked: a.data[D.toldAsked] === true });
-export const withTold = (data: Record<string, ArrivalValue>, which: 'told' | 'toldAsked'): Record<string, ArrivalValue> => ({ ...data, [D[which]]: true });
+/** A kept generation read back: a whole number of at least 1, else nothing (generation 0). */
+const genOf = (v: unknown): { gen?: number } => (typeof v === 'number' && Number.isFinite(v) && v >= 1 ? { gen: Math.floor(v) } : {});
+
+/**
+ * Whether the sender was told how it ended, and of which generation (`requestGen`), or that it waits on the user: each said
+ * once. `told` holds `true` for generation 0 (as before generations) or the generation's number.
+ */
+export const toldOf = (a: Pick<ArrivalRecord, 'data'>): { told: boolean; toldGen: number; toldAsked: boolean } => {
+  const t = a.data[D.told];
+  const toldGen = t === true ? 0 : genOf(t).gen ?? -1;
+  return { told: toldGen >= 0, toldGen, toldAsked: a.data[D.toldAsked] === true };
+};
+export const withTold = (data: Record<string, ArrivalValue>, which: 'told' | 'toldAsked', gen = 0): Record<string, ArrivalValue> => ({ ...data, [D[which]]: which === 'told' && gen >= 1 ? gen : true });
+
+/**
+ * Which outcome of a request this is: how many times the runs it went to were reopened by Retry stage after ending as
+ * failed. Each reopening ends with a new outcome, told to the sender again (user decision 2026-12-20).
+ */
+export const requestGen = (a: Pick<ArrivalRecord, 'runs'>, runs: readonly Pick<RunEnd, 'id' | 'reopened'>[]): number =>
+  a.runs.reduce((n, id) => n + (runs.find((r) => r.id === id)?.reopened ?? 0), 0);
 
 // ---- what came of it: the one rule --------------------------------------------------------------------------------------
 
@@ -170,6 +189,8 @@ export interface RunEnd {
   endedAs?: 'failed';
   /** Its last stage's summary, when it gave one. */
   summary: string;
+  /** How many times Retry stage reopened it after it ended as failed (shared/workflow-run.ts `reopened`). */
+  reopened?: number;
 }
 
 const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -234,6 +255,17 @@ export function requestOutcomeText(factoryName: string, o: RequestOutcome): stri
 /** A request stage's summary when it passes or fails, and a run's history line. */
 export const requestStageLine = (factoryName: string, o: RequestOutcome): string => requestOutcomeText(factoryName, o);
 
+/**
+ * A later outcome of a request (its run there reopened by Retry stage and ended again) for a calling run that has already
+ * left the stage that asked, or ended: said to that run's session for its information; no stage of the run is moved by it.
+ */
+export const requestLaterOutcomeText = (factoryName: string, o: RequestOutcome): string =>
+  `A later outcome of a request this run sent (its work there was tried again): ${requestOutcomeText(factoryName, o)} This run has moved on since, so nothing in it changed.`;
+
+/** The outcome of a request a stage sent before it asked again (Retry stage there): told for information, never acted on. */
+export const requestEarlierOutcomeText = (factoryName: string, o: RequestOutcome): string =>
+  `The outcome of an earlier request this run sent, from a stage that has asked again since: ${requestOutcomeText(factoryName, o)} The stage waits for its newer request, so nothing in the run changed.`;
+
 /** What a request that is not waited for leaves in the run: it carries on and is told nothing more. */
 export const requestHandedLine = (factoryName: string): string => `Asked the factory "${factoryName}"; this run does not wait for it.`;
 
@@ -295,6 +327,8 @@ export interface CarriedOutcome {
   asked?: string;
   /** The run it was routed to, once known: the link on the sending run's page. */
   routed?: string;
+  /** Which outcome this is (`requestGen`); absent is 0. */
+  gen?: number;
 }
 
 export const carriedText = (c: CarriedOutcome): string => JSON.stringify(c);
@@ -307,7 +341,7 @@ export function carriedOf(text: string): CarriedOutcome | null {
     const outcome = o && REQUEST_RESULTS.includes(o.result as RequestResult)
       ? { result: o.result as RequestResult, summary: clip(String(o.summary ?? ''), REQUEST_SUMMARY_MAX), runs: Array.isArray(o.runs) ? o.runs.filter((x): x is string => typeof x === 'string').slice(0, 16) : [] }
       : undefined;
-    return { arrival: v.arrival, factoryName: v.factoryName.slice(0, 80), run: v.run, stage: typeof v.stage === 'string' ? v.stage : null, ...(outcome ? { outcome } : {}), ...(typeof v.asked === 'string' ? { asked: v.asked.slice(0, 600) } : {}), ...(typeof v.routed === 'string' ? { routed: v.routed.slice(0, 80) } : {}) };
+    return { arrival: v.arrival, factoryName: v.factoryName.slice(0, 80), run: v.run, stage: typeof v.stage === 'string' ? v.stage : null, ...(outcome ? { outcome } : {}), ...(typeof v.asked === 'string' ? { asked: v.asked.slice(0, 600) } : {}), ...(typeof v.routed === 'string' ? { routed: v.routed.slice(0, 80) } : {}), ...genOf(v.gen) };
   } catch {
     return null;
   }

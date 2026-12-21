@@ -55,6 +55,15 @@ test('scheduled runs and arrivals use the schedule name even with a generic prom
   assert.equal(arrivalTitle(arrival({ source: { kind: 'schedule', name: input.sourceName, label: 'Every hour' }, firstLine: input.text })), 'Hourly checks');
 });
 
+test('a run started for a request is named by its title, else by a short line of its request', () => {
+  const long = 'Requested outcome (approved by Matt): the Ubuntu GitLab runner gitlab-runner03 (GitLab runner id 11) runs with 16 GiB.';
+  const input = { kind: 'you' as const, text: long, session: null, key: 'request:1', from: 'the run', data: {} };
+  const run = { ...shipRun(), input };
+  assert.equal(runTitle({ ...run, input: { ...input, title: 'Runner 03: 16 GiB' } }), 'Runner 03: 16 GiB');
+  assert.equal(runTitle(run), 'The Ubuntu GitLab runner gitlab-runner03 (GitLab runner id…');
+  assert.equal(arrivalTitle(arrival({ source: { kind: 'factory', name: 'Products', label: 'the run' }, firstLine: 'Runner 03: 16 GiB' })), 'Runner 03: 16 GiB');
+});
+
 test('a pull request workflow\'s run is named by its request, never by the workflow\'s name', () => {
   const pr = { input: { kind: 'session' as const, text: '', session: 's1' }, workflow: { id: 'pull-request', version: 1, name: 'Pull request workflow' }, data: { number: 401 }, lead: 's1' };
   assert.equal(runTitle(pr), 'Pull request #401');
