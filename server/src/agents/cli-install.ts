@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { codexBinary, childEnv } from '@kestrel/provider-codex/adapter/process';
 import { claudeExecutable } from '@kestrel/provider-claude/adapter/executable';
 import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
+import type { TempFolders } from '@kestrel/provider-opencode/adapter/temp';
 import { agentPinsOf, compareVersions } from '@kestrel/agent-contract/shared/node-agent-versions';
 import type { UpdatableCli } from '../shared/cli-updates.ts';
 import manifest from '../../package.json' with { type: 'json' };
@@ -55,11 +56,13 @@ export async function npmChannel(binary: string, agent: UpdatableCli, execute: R
   }
 }
 
-export async function inspectCli(agent: UpdatableCli, execute: RunCli = run, checkForAvailable = true) {
+/** `temp`: where an OpenCode program's temp folder comes from (OpenCode leaves a native library in it at each start). */
+export async function inspectCli(agent: UpdatableCli, execute: RunCli = run, checkForAvailable = true, temp: TempFolders | null = null) {
   const binary = agent === 'codex' ? codexBinary() : findOpencode();
   if (!binary || !isAbsolute(binary)) return null;
   const version = async () => {
-    const output = await execute(binary, ['--version'], childEnv(process.env, binary, {}));
+    const lease = agent === 'opencode' ? temp?.lease() : undefined;
+    const output = await execute(binary, ['--version'], { ...childEnv(process.env, binary, {}), ...lease?.env }).finally(() => lease?.release());
     const installed = output.split(/\s+/).at(-1) ?? '';
     if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(installed)) throw new Error('Could not verify the installed version.');
     return installed;

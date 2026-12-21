@@ -10,6 +10,7 @@ import { claudeSideAsk } from '@kestrel/provider-claude/adapter/side-ask';
 import { codexSideAsk } from '@kestrel/provider-codex/adapter/side-ask';
 import { opencodeSideAsk } from '@kestrel/provider-opencode/adapter/side-ask';
 import { opencodeLocks, startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
+import { opencodeTemp } from '@kestrel/provider-opencode/adapter/temp';
 import { opencodeLauncher } from '@kestrel/provider-opencode/adapter/process';
 import { BearingsService, timerScheduler } from './service.ts';
 import { storedBearingsSettings } from './settings-store.ts';
@@ -34,7 +35,7 @@ export function realSideAsks(dataDir: string): Partial<Record<Agent, SideAsk>> {
   return {
     claude: claudeSideAsk(),
     codex: codexSideAsk(),
-    opencode: opencodeSideAsk({ launch: opencodeLauncher(startGate(opencodeLocks(dataDir))), env: process.env }),
+    opencode: opencodeSideAsk({ launch: opencodeLauncher(startGate(opencodeLocks(dataDir)), opencodeTemp(dataDir)), env: process.env }),
   };
 }
 

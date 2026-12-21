@@ -7,6 +7,7 @@
 // file is run by cmd.exe and its arguments are not safely quotable in general), so one is started
 // through the shell with its path quoted. Kestrel's own arguments to these programs are fixed
 // words and numbers, never text from a conversation.
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Platform } from '@kestrel/agent-contract/shared/platform';
 
@@ -41,4 +42,18 @@ export function findIn(dirs: readonly string[], name: string, platform: Platform
 export function spawnTarget(command: string, platform: Platform): { command: string; shell: boolean } {
   const batch = platform === 'windows' && /\.(cmd|bat)$/i.test(command);
   return batch ? { command: `"${command}"`, shell: true } : { command, shell: false };
+}
+
+/**
+ * Which file `binary` is now: its path, modification time and size, the same until an install or upgrade replaces it
+ * (a symlink is followed to the file it names), so what the program says of itself (its version) can be kept by it.
+ * Nothing after the path when it cannot be read.
+ */
+export function binaryStamp(binary: string, stat: (path: string) => { mtimeMs: number; size: number } = statSync): string {
+  try {
+    const found = stat(binary);
+    return `${binary}\n${found.mtimeMs}:${found.size}`;
+  } catch {
+    return `${binary}\n`;
+  }
 }

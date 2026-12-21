@@ -11,9 +11,11 @@ import { signedInFromStatus, claudeProgram } from '@kestrel/provider-claude/adap
 import { findCodex, realLookup as codexLookup } from '@kestrel/provider-codex/adapter/binary';
 import { agentsFolder, kestrelAgentDirs, nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
 import { hostPlatform } from '@kestrel/agent-host/host';
+import { binaryStamp } from '@kestrel/agent-host/agents/find-program';
 import type { Platform } from '@kestrel/agent-contract/shared/platform';
 import { findOpencode, realLookup as opencodeLookup } from '@kestrel/provider-opencode/adapter/binary';
 import { opencodeDatabase, opencodeLocks, startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
+import { opencodeTemp } from '@kestrel/provider-opencode/adapter/temp';
 import type { Agent } from '@kestrel/agent-contract/model';
 import type { PinnedAgent } from '@kestrel/agent-contract/shared/node-agent-versions';
 import { codexSignedInFrom, isDataVersionFailure, lastLineOf, lastLinesOf, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_CHECK_ARGS, NODE_SIGN_IN_ARGS, NODE_SIGN_IN_STATUS_ARGS, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/shared/node-agents';
@@ -137,8 +139,19 @@ export function agentPrograms(ctx: ProgramsContext): AgentPrograms {
   // Every OpenCode program goes through the gate the node's own `opencode serve` goes through (one-at-a-time.ts), so the
   // two never start against one database at once.
   const gate = startGate(opencodeLocks(ctx.dataDir));
+  // Each OpenCode program gets a temp folder of Kestrel's (temp.ts): OpenCode leaves a native library in it at each start.
+  const temp = opencodeTemp(ctx.dataDir);
+  const withTemp = async (agent: Agent, run: (env: Env) => Promise<ProgramOutput>): Promise<ProgramOutput> => {
+    if (agent !== 'opencode') return run(env);
+    const lease = temp.lease();
+    try {
+      return await run({ ...env, ...lease.env });
+    } finally {
+      lease.release();
+    }
+  };
   const runAs = (agent: Agent, file: string, args: readonly string[], options: { quiet: boolean; timeoutMs: number }) => {
-    const run = () => ctx.run(file, args, { env, cwd: folderOrHome(), ...options });
+    const run = () => withTemp(agent, (programEnv) => ctx.run(file, args, { env: programEnv, cwd: folderOrHome(), ...options }));
     return agent === 'opencode' ? gate.run(env, run) : run();
   };
   const quietly = (agent: Agent, file: string, args: readonly string[]) => runAs(agent, file, args, { quiet: true, timeoutMs: QUICK_MS });
@@ -146,6 +159,19 @@ export function agentPrograms(ctx: ProgramsContext): AgentPrograms {
   const npm = join(dirname(nodeBinary), 'npm');
   // Never global, whatever the person's npm configuration says; no update notice in the collected output.
   const npmEnv: Env = { ...env, npm_config_global: 'false', npm_config_update_notifier: 'false' };
+
+  // What a program says its version is, kept while it is the same file (an install or upgrade replaces it): the checklist
+  // asks facts several times a run, and each OpenCode start costs seconds and a file in the temp folder.
+  const versions = new Map<string, string>();
+  const versionOf = async (agent: Agent, program: string): Promise<string | null> => {
+    const stamp = binaryStamp(program);
+    const known = versions.get(stamp);
+    if (known !== undefined) return known;
+    const version = versionFrom((await quietly(agent, program, ['--version'])).output);
+    // Kept only for a file that could be read (so a replaced one is told apart) and an answer that named a version.
+    if (version !== null && !stamp.endsWith('\n')) versions.set(stamp, version);
+    return version;
+  };
 
   const signedIn = async (agent: Agent, program: string): Promise<boolean | null> => {
     const said = await quietly(agent, program, NODE_SIGN_IN_STATUS_ARGS[agent]);
@@ -160,7 +186,7 @@ export function agentPrograms(ctx: ProgramsContext): AgentPrograms {
     async facts(agent) {
       const program = find(agent);
       if (!program) return { agent, program: null, version: null, signedIn: null };
-      const version = versionFrom((await quietly(agent, program, ['--version'])).output);
+      const version = await versionOf(agent, program);
       if (agent !== 'opencode') return { agent, program, version, signedIn: await signedIn(agent, program) };
       const said = await quietly(agent, program, NODE_SIGN_IN_STATUS_ARGS[agent]);
       if (isDataVersionFailure(said.output)) return { agent, program, version, signedIn: null, dataVersion: true };
@@ -198,7 +224,7 @@ export function agentPrograms(ctx: ProgramsContext): AgentPrograms {
       // A sign-in waits on the person for minutes, too long to hold the gate: OpenCode's database is made first by its
       // status program, through the gate, and the sign-in then opens a database that exists.
       if (agent === 'opencode') await quietly(agent, program, NODE_SIGN_IN_STATUS_ARGS[agent]);
-      await ctx.run(program, NODE_SIGN_IN_ARGS[agent], { env, cwd: folderOrHome(), quiet: false, timeoutMs: SIGN_IN_MS });
+      await withTemp(agent, (programEnv) => ctx.run(program, NODE_SIGN_IN_ARGS[agent], { env: programEnv, cwd: folderOrHome(), quiet: false, timeoutMs: SIGN_IN_MS }));
     },
     async check(agent) {
       const program = find(agent);

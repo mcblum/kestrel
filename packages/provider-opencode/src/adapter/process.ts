@@ -12,14 +12,14 @@
 // client.ts picks the client by it.
 import { killAgentProcess, ownProcessGroup } from '@kestrel/agent-host/agents/process-group';
 import { execFile, spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { spawnTarget } from '@kestrel/agent-host/agents/find-program';
+import { binaryStamp, spawnTarget } from '@kestrel/agent-host/agents/find-program';
 import { randomBytes } from 'node:crypto';
 import { dirname, delimiter } from 'node:path';
 import { Tail } from '@kestrel/agent-host/agents/output-tail';
 import { findOpencode } from './binary.ts';
 import { startGate, type StartGate } from './one-at-a-time.ts';
+import type { TempFolders } from './temp.ts';
 import { v2Config } from '../config.ts';
 import type { OpencodeEndpoint, V2ClientOptions } from '../client.ts';
 
@@ -52,6 +52,11 @@ export interface LaunchOptions {
   pure: boolean;
   /** Called once when the process ends after it was ready. */
   onExit(info: ExitInfo): void;
+}
+
+/** Where a program's temp folder comes from (temp.ts): one of Kestrel's own, removed when the program ends. Absent: the system's. */
+export interface TempChoice {
+  temp?: TempFolders | null;
 }
 
 /** Starts a server and resolves once it listens. Rejects with `OpencodeUnavailable` when there is no OpenCode, or with what it printed when it would not start. */
@@ -119,20 +124,16 @@ const VERSION_TIMEOUT_MS = 15_000;
 const majors = new Map<string, Promise<OpencodeMajor>>();
 
 /** Asks the program at `binary` its version. Remembered for as long as the file is the same one (an upgrade replaces it). */
-export function opencodeMajor(binary: string, env: Env): Promise<OpencodeMajor> {
-  let stamp = '';
-  try {
-    const stat = statSync(binary);
-    stamp = `${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    // Asked anyway: the failure says why.
-  }
-  const key = `${binary}\n${stamp}`;
+export function opencodeMajor(binary: string, env: Env, temp: TempFolders | null = null): Promise<OpencodeMajor> {
+  // Asked anyway when the file cannot be read: the failure says why.
+  const key = binaryStamp(binary);
   const known = majors.get(key);
   if (known) return known;
   const target = spawnTarget(binary, hostPlatform());
+  const lease = temp?.lease();
   const asked = new Promise<OpencodeMajor>((resolve, reject) => {
-    execFile(target.command, ['--version'], { env: programEnv(env, binary) as NodeJS.ProcessEnv, timeout: VERSION_TIMEOUT_MS, shell: target.shell, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
+    execFile(target.command, ['--version'], { env: { ...programEnv(env, binary), ...lease?.env } as NodeJS.ProcessEnv, timeout: VERSION_TIMEOUT_MS, shell: target.shell, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
+      lease?.release();
       const major = majorOf(String(stdout)) ?? majorOf(String(stderr));
       if (major) return resolve(major);
       const said = `${String(stdout)}${String(stderr)}`.trim();
@@ -146,10 +147,11 @@ export function opencodeMajor(binary: string, env: Env): Promise<OpencodeMajor> 
 }
 
 /** Starts any program that behaves like `opencode serve` (the real one, or a test's fake run by `command args…`). */
-export function launchCommand(command: string, args: readonly string[], options: LaunchOptions & { binaryDir?: string; major?: OpencodeMajor }): Promise<OpencodeServer> {
+export function launchCommand(command: string, args: readonly string[], options: LaunchOptions & TempChoice & { binaryDir?: string; major?: OpencodeMajor }): Promise<OpencodeServer> {
   const password = randomBytes(24).toString('base64url');
   const major = options.major ?? 1;
-  const env = childEnv(options.env, options.binaryDir ?? command, major === 2 ? v2Config(options.config) : options.config, password);
+  const lease = options.temp?.lease();
+  const env = { ...childEnv(options.env, options.binaryDir ?? command, major === 2 ? v2Config(options.config) : options.config, password), ...lease?.env };
   const target = spawnTarget(command, hostPlatform());
   const child = spawn(target.command, [...args], { stdio: ['ignore', 'pipe', 'pipe'], env: env as NodeJS.ProcessEnv, detached: ownProcessGroup, shell: target.shell, windowsHide: true });
   const tail = new Tail();
@@ -179,6 +181,8 @@ export function launchCommand(command: string, args: readonly string[], options:
     child.stderr.on('data', (chunk: string) => tail.push(chunk));
     const end = (code: number | null, signal: string | null, extra = '') => {
       untrack();
+      // The program has ended: nothing holds its temp folder any more.
+      lease?.release();
       clearTimeout(timer);
       if (extra) tail.push(`\n${extra}`);
       if (ready) return options.onExit({ code, signal, output: tail.toString() });
@@ -194,14 +198,14 @@ export function launchCommand(command: string, args: readonly string[], options:
  * Starts the user's `opencode serve`, through the gate that lets one OpenCode program start at a time per data folder
  * (one-at-a-time.ts): it is held until the server says it is listening, so its database is made before the next starts.
  */
-export function opencodeLauncher(gate: StartGate): Launch {
+export function opencodeLauncher(gate: StartGate, temp: TempFolders | null = null): Launch {
   return async (options) => {
     const binary = findOpencode(options.env);
     if (!binary) throw new OpencodeUnavailable(NOT_INSTALLED, 'missing');
     // The version is asked inside the gate too: it is an OpenCode program starting, like any other.
     return gate.run(options.env, async () => {
-      const major = await opencodeMajor(binary, options.env);
-      return launchCommand(binary, serveArgs(options.pure, major), { ...options, major });
+      const major = await opencodeMajor(binary, options.env, temp);
+      return launchCommand(binary, serveArgs(options.pure, major), { ...options, major, temp });
     });
   };
 }

@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/prom
 import { join } from 'node:path';
 import { hostname } from 'node:os';
 import { bundledClaudeVersion, inspectCli } from './agents/cli-install.ts';
+import { opencodeTemp } from '@kestrel/provider-opencode/adapter/temp';
 import { Runner } from './background/runner.ts';
 import { quitCheckNow } from './quit-check-now.ts';
 import { Refused } from '@kestrel/agent-contract/refused';
@@ -60,7 +61,8 @@ export class CliUpdates {
     return () => this.listeners.delete(listener);
   }
 
-  constructor(private workspace: Workspace, private runtime: SessionRuntime, private inspect = inspectCli) {
+  /** `inspect`: OpenCode's `--version` runs with a temp folder of Kestrel's (temp.ts), so its unpacked library goes with it. */
+  constructor(private workspace: Workspace, private runtime: SessionRuntime, private inspect: typeof inspectCli = (agent, execute, check) => inspectCli(agent, execute, check, opencodeTemp(runtime.dataDir))) {
     this.runner = new Runner({ name: 'CLI updates', failure: 'Could not process CLI updates', registry: workspace.background, pass: () => this.pass() });
     this.loaded = this.load();
   }

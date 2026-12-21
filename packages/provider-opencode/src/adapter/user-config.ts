@@ -73,11 +73,15 @@ function upward(directory: string, home: string): string[] {
   }
 }
 
-/** Every MCP server name the user's OpenCode files define for a session in `directory`. */
-export function configuredServers(directory: string, env: Env = process.env, read: (path: string) => string | null = readOrNull): string[] {
+/** Every file OpenCode may read its configuration from for a session in `directory`, there or not. */
+export function configFiles(directory: string, env: Env = process.env): string[] {
   const home = env.HOME || homedir();
   const global = join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode');
-  const files = [...FILE_NAMES.map((f) => join(global, f)), ...(env.OPENCODE_CONFIG ? [env.OPENCODE_CONFIG] : []), ...upward(directory, home).flatMap((d) => PROJECT_NAMES.map((f) => join(d, f)))];
-  const names = files.flatMap((f) => serverNames(read(f) ?? ''));
+  return [...FILE_NAMES.map((f) => join(global, f)), ...(env.OPENCODE_CONFIG ? [env.OPENCODE_CONFIG] : []), ...upward(directory, home).flatMap((d) => PROJECT_NAMES.map((f) => join(d, f)))];
+}
+
+/** Every MCP server name the user's OpenCode files define for a session in `directory`. */
+export function configuredServers(directory: string, env: Env = process.env, read: (path: string) => string | null = readOrNull): string[] {
+  const names = configFiles(directory, env).flatMap((f) => serverNames(read(f) ?? ''));
   return [...new Set(names)];
 }

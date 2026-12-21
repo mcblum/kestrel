@@ -556,7 +556,8 @@ export class SessionRuntime implements McpSessions {
   constructor(
     private readonly workspace: Workspace,
     private readonly adapters: Partial<Record<Agent, AgentAdapter>>,
-    private readonly dataDir: string,
+    /** Kestrel's data folder. */
+    readonly dataDir: string,
     opts: RuntimeOptions = {},
   ) {
     const simulator = opts.simulator ?? new Simulator({ dataDir });

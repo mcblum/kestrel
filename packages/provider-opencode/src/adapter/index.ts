@@ -12,6 +12,8 @@ import { opencodeForeign } from './foreign.ts';
 import { contextWindow, FALLBACK_MODELS } from './models.ts';
 import { OPENCODE_LEVELS } from './policy.ts';
 import { opencodeLocks, startGate } from './one-at-a-time.ts';
+import { probeCache, probeStamp } from './probe-cache.ts';
+import { opencodeTemp } from './temp.ts';
 import { launchCommand, launchOpencode, opencodeLauncher, OpencodeUnavailable, serveArgs, type Launch, type OpencodeMajor } from './process.ts';
 import { configuredServers } from './user-config.ts';
 
@@ -19,38 +21,43 @@ type Env = Record<string, string | undefined>;
 
 export interface OpencodeAdapterOptions {
   launch?: Launch;
-  /** Kestrel's folder: OpenCode programs start one at a time across Kestrel's processes, by a lock there (one-at-a-time.ts). */
+  /**
+   * Kestrel's folder: OpenCode programs start one at a time across Kestrel's processes, by a lock there (one-at-a-time.ts),
+   * each with a temp folder of Kestrel's there (temp.ts).
+   */
   dataDir?: string;
   env?: Env;
-  /** For how long an availability answer is reused. */
+  /** The longest an availability answer is reused while nothing it depends on changed (probe-cache.ts). */
   availabilityTtlMs?: number;
+  /** How soon an availability answer that was a passing failure is asked again. */
+  availabilityRetryMs?: number;
   now?: () => number;
   /** The folder the probe's throwaway server runs in (it reads no project there). */
   probeDirectory?: string;
   log?: (message: string) => void;
 }
 
-const DEFAULT_TTL_MS = 60_000;
 /** Sessions whose last context measurement is kept (the most recently measured win). */
 const MAX_REMEMBERED = 200;
 
 export function opencodeAdapter(options: OpencodeAdapterOptions = {}): AgentAdapter {
   const env = options.env ?? process.env;
-  const launch = options.launch ?? (options.dataDir ? opencodeLauncher(startGate(opencodeLocks(options.dataDir))) : launchOpencode);
+  const launch = options.launch ?? (options.dataDir ? opencodeLauncher(startGate(opencodeLocks(options.dataDir)), opencodeTemp(options.dataDir)) : launchOpencode);
   const now = options.now ?? Date.now;
   const probeDirectory = options.probeDirectory ?? homedir();
   const log = options.log ?? ((message: string) => console.warn(`[kestrel] opencode: ${message}`));
   // Each session's latest context measurement, taken as its turns end.
   const contexts = new Map<string, ContextUsage>();
-  let probe: { at: number; result: Promise<ProbeResult> } | null = null;
-  const probed = (): Promise<ProbeResult> => {
-    if (!probe || now() - probe.at > (options.availabilityTtlMs ?? DEFAULT_TTL_MS)) {
+  const probe = probeCache<ProbeResult>(
+    () => {
       const result = probeOpencode(launch, env, probeDirectory);
       result.catch(() => undefined);
-      probe = { at: now(), result };
-    }
-    return probe.result;
-  };
+      return result;
+    },
+    () => probeStamp(env, probeDirectory),
+    { now, ...(options.availabilityTtlMs !== undefined ? { stableMs: options.availabilityTtlMs } : {}), ...(options.availabilityRetryMs !== undefined ? { retryMs: options.availabilityRetryMs } : {}) },
+  );
+  const probed = (): Promise<ProbeResult> => probe.get();
   const deps: HandleDeps = {
     launch,
     env,
@@ -83,7 +90,7 @@ export function opencodeAdapter(options: OpencodeAdapterOptions = {}): AgentAdap
         return { available: false, reason: `OpenCode could not start: ${error instanceof Error ? error.message : String(error)}` };
       }
     },
-    recheck: () => void (probe = null),
+    recheck: () => probe.clear(),
     slashCommands: (startOptions) => probeCommands(launch, env, startOptions.directory),
     start(startOptions, prompt, emit, attachments) {
       const handle = new OpencodeHandle(null, startOptions, emit, deps);

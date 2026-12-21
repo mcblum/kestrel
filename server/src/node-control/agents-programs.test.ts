@@ -1,8 +1,8 @@
 // The checklist's programs for real, against stub programs in a temporary HOME: a fake npm beside a fake Node, and
 // fake claude, codex and opencode that record how they were called and answer their status commands. No network.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { agentPrograms, runProgram, type ProgramOutput, type RunProgram } from './agents-programs.ts';
 import { agentsBin, nodeAgentsEnv, toolsBin } from '@kestrel/agent-host/agents/kestrel-agents';
@@ -162,6 +162,38 @@ describe("the agents' programs, as the checklist runs them", () => {
     const facts = await Promise.all((['claude', 'codex', 'opencode'] as const).map((a) => p.facts(a)));
     expect(JSON.stringify(facts)).not.toContain(SECRET);
     expect(JSON.stringify(await p.check('opencode'))).not.toContain(SECRET);
+  });
+
+  test('a version is asked once per program file, and again when an install replaces it', async () => {
+    const p = programs();
+    await p.install('opencode', '1.14.25');
+    const asked = () => log().filter((l) => l === 'opencode --version').length;
+    await p.facts('opencode');
+    await p.facts('opencode');
+    expect(asked()).toBe(1);
+    // A different program at the same path (an upgrade): its own size and time, so it is asked.
+    const program = join(p.folder, 'node_modules', '.bin', 'opencode');
+    stub(program, 'opencode', OPENCODE.replace('echo "1.14.25"', 'echo "1.14.26"'));
+    expect((await p.facts('opencode')).version).toBe('1.14.26');
+    expect(asked()).toBe(2);
+    // The sign-in state is asked each time: it is what the checklist is there to follow.
+    expect(log().filter((l) => l === 'opencode auth list')).toHaveLength(3);
+  });
+
+  test("each OpenCode program runs with a temp folder in Kestrel's data folder, gone when it ends", async () => {
+    const p = programs();
+    await p.install('opencode', '1.14.25');
+    const program = join(p.folder, 'node_modules', '.bin', 'opencode');
+    stub(program, 'opencode', `echo "TMPDIR $TMPDIR" >> "${calls}"\n: > "$TMPDIR/.0123abcd-00000000.so"\n${OPENCODE}`);
+    await p.facts('opencode');
+    await p.signIn('opencode');
+    await p.check('opencode');
+    const root = join(dataDir, 'tmp', 'opencode');
+    const folders = log().filter((l) => l.startsWith('TMPDIR ')).map((l) => l.slice('TMPDIR '.length));
+    expect(folders).toHaveLength(5);
+    for (const folder of folders) expect(dirname(folder)).toBe(root);
+    expect(new Set(folders).size).toBe(5);
+    expect(readdirSync(root)).toEqual([]);
   });
 
   test('no npm beside the Node: refused with the reason', async () => {
