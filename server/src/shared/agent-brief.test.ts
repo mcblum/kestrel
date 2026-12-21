@@ -90,6 +90,7 @@ describe('telling a corrected agent it may learn (three places, design section 1
     expect(text).toContain('in exactly one place, and say in one sentence which you chose');
     expect(text).toContain('(1) a habit of this one project goes into this repository\'s notes file, agents/design.md, as a change in your own worktree');
     expect(text).toContain('(2) a habit that holds in every project goes to agent_learn (taught_by "design")');
+    expect(text).toContain('the child session ID for delegated work');
     expect(text).toContain('(3) a fact about how something works that others need goes to knowledge_propose');
     expect(text).toContain('where "notes"');
   });

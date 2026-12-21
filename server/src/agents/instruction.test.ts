@@ -61,6 +61,7 @@ describe('standing instruction budget', () => {
     expect(measured.instruction).toBe(normal.instruction);
     expect(measured.instruction).toContain(project.instructions);
     expect(measured.instruction).toContain(agent.text);
+    expect(measured.instruction).toContain('responsible child’s session ID');
     expect(measured.instruction).toContain(agent.lessons[0]);
     expect(measured.instructionChars!.project).toBeGreaterThan(8000);
     expect(measured.instructionChars!.agent).toBeGreaterThan(12000);

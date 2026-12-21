@@ -29,12 +29,15 @@ export function foldIdOf(link: { id?: string }): string | undefined {
 
 export const isFoldLink = (link: { id?: string }): boolean => foldIdOf(link) !== undefined;
 
+export const isStartLink = <L extends Pick<Link, 'kind'> & { id?: string }>(link: L): link is L & { kind: StartKind } =>
+  !isFoldLink(link) && (link.kind === 'handoff' || link.kind === 'delegate');
+
 /**
  * The link by which another session started `id` (handoff or delegate), if one did. Such a session
  * is held to its own folder and is filed under the project it was started in, child or not.
  */
 export const startLinkOf = <L extends Pick<Link, 'childId' | 'kind'> & { id?: string }>(id: string, links: readonly L[]): (L & { kind: StartKind }) | undefined =>
-  links.find((l): l is L & { kind: StartKind } => l.childId === id && !isFoldLink(l) && (l.kind === 'handoff' || l.kind === 'delegate'));
+  links.find((l): l is L & { kind: StartKind } => l.childId === id && isStartLink(l));
 
 /** How many handoffs in a row led to `id`: the sessions the task passed through to get here. */
 export function handoffChain(id: string, links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[]): number {

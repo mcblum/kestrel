@@ -465,7 +465,7 @@ export interface KestrelToolHost {
   /** One agent of the account's book, whole, by its id or name. Read only. */
   agentRead(args: { agent: string }): Promise<ToolResult>;
   /** One lesson for this session's agent or a child's (agent-book/learn.ts): proposed on a card in Ask first, kept with a line and Undo in Keep, and prune. */
-  agentLearn(args: { lesson: string; taught_by: string; what?: string; session?: string; where?: string; project?: string; path?: string }): Promise<ToolResult>;
+  agentLearn(args: { lesson: string; taught_by: string; user_in?: 'caller' | 'target'; what?: string; session?: string; where?: string; project?: string; path?: string }): Promise<ToolResult>;
   /** `verify_report`: a part whose role is of kind verify hands over what it tried (verify-reports.ts). */
   verifyReport(args: { claims?: unknown; summary?: unknown }): Promise<ToolResult>;
   /** `stage_report` (workflows/runner.ts `report`): a stage of a run under way says how it ended and where the work goes next. */

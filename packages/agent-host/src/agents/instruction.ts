@@ -266,7 +266,7 @@ function sessionText(ctx: InstructionContext): string {
     ...(ctx.hideArtifacts || ctx.reviewingPullRequest ? [] : [artifactsLine(t)]),
     ...(ctx.jobRun || has('job_report') ? [`This is a scheduled job. Call \`${t('job_report')}\` with its outcome and summary as your last action.`] : []),
     ...(has('verify_report') ? [`Verify by operating the app. Never edit files. Call \`${t('verify_report')}\` last with all claims, observations and screenshots. Every success needs a screenshot.`] : []),
-    ...(ctx.agent ? [`After a correction, use \`${t('agent_learn')}\` to record what your agent will do differently or where you recorded the lesson.`] : []),
+    ...(ctx.agent ? [`After a correction, use \`${t('agent_learn')}\` for the agent whose work needs to change. Pass the responsible child’s session ID for delegated work (user_in "caller" if corrected here), or session "self" for your own work.`] : []),
     ...(has('setup_run_step') ? [`For setup offer \`${t('setup_run_step')}\` or \`${t('setup_run_command')}\` for non-administrator work only. Each requires the user’s approval.`] : []),
     ...(ctx.factoriesOff ? [] : [
       ...(has('stage_report') ? [`Call \`${t('stage_report')}\` last with the outcome, summary and next stage on success.`] : []),

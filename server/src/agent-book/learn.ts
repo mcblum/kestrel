@@ -11,7 +11,7 @@ import { Refused } from '@kestrel/agent-contract/refused';
 import { LESSON_NOTE_MAX, LESSON_SOURCES, type LessonSource } from '@kestrel/agent-contract/shared/account-agents';
 import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import { startLinkOf } from '@kestrel/agent-contract/tree';
+import { isStartLink, startLinkOf } from '@kestrel/agent-contract/tree';
 import { unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
 import type { ToolResult } from '@kestrel/agent-contract';
 import { LESSON_KIND } from './lesson-kind.ts';
@@ -22,6 +22,8 @@ export interface AgentLearnArgs {
   taught_by: string;
   what?: string;
   session?: string;
+  /** A user may correct a delegated part in the conversation that commissioned it. */
+  user_in?: 'caller' | 'target';
   /** Where it went (design section 16): "agent" (the default), "notes" with the project and path, or "knowledge". */
   where?: string;
   project?: string;
@@ -110,9 +112,14 @@ export function agentLearnTool(sessionId: string, deps: AgentLearnDeps): (args: 
   return async (args) => {
     try {
       const account = await deps.account();
-      const target = (args.session ?? '').trim() || sessionId;
+      const requested = args.session?.trim();
+      // A report and its correction often arrive in the lead's conversation. Never infer ownership from that.
+      if (!requested && account.links.some((l) => l.parentId === sessionId && isStartLink(l))) {
+        throw new Refused('Which session did the work being corrected? Pass its ID in `session` (see session_status), or "self" only for your own work. If the responsible part has no agent, do not file its lesson under yours.');
+      }
+      const target = !requested || requested === 'self' ? sessionId : requested;
       const session = account.sessions.find((s) => s.id === target);
-      if (!session) throw new Refused(unknownSession(target, 'name a session you started, or leave session out for your own agent'));
+      if (!session) throw new Refused(unknownSession(target, 'name a session you started, or use "self" for your own work'));
       if (target !== sessionId && startLinkOf(target, account.links)?.parentId !== sessionId) throw new Refused('A session learns only for its own agent or for the agent of a session it started; that session is neither.');
       const whose = target === sessionId ? 'This session' : `“${session.title}”`;
       if (!session.ranBy) throw new Refused(`${whose} was not run by an agent of the account's book, so there is no agent to learn this. Lessons are for the agents agent_list names.`);
@@ -120,7 +127,8 @@ export function agentLearnTool(sessionId: string, deps: AgentLearnDeps): (args: 
       if (!agent) throw new Refused(`The agent that ran ${target === sessionId ? 'this session' : `“${session.title}”`} is no longer in the account's book.`);
       if (!(LESSON_SOURCES as readonly string[]).includes(args.taught_by)) throw new Refused('Say what taught the lesson in taught_by: design, finding, verify or user.');
       const kind = args.taught_by as LessonSource;
-      const note = await taughtBy(kind, target, (args.what ?? '').trim(), deps);
+      const source = kind === 'user' && args.user_in === 'caller' ? sessionId : target;
+      const note = await taughtBy(kind, source, (args.what ?? '').trim(), deps);
       const where = await whereOf(args, session, deps);
       const learned = await deps.book.learn(agent.id, { text: args.lesson, from: { kind, note }, session: target, version: session.ranBy.version, ...(where ? { where } : {}) });
       if (learned.outcome === 'quiet') return { text: `The user asked not to be asked about lessons for ${agent.def.name}. Nothing was recorded. Carry on.` };

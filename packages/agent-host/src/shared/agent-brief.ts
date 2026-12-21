@@ -99,7 +99,7 @@ export function learnText(ranBy: { id: string } | null | undefined, taughtBy: 'd
       ? `a habit of this one project goes into this repository's notes file, ${places.notesPath}, as a change in your own worktree so it is reviewed with the work; then record that you did with agent_learn (taught_by "${taughtBy}", where "notes", with the project and path)`
       : `a habit of this one project belongs in this repository's notes file, ${places.notesPath}, but this part never writes, so propose the line for that file to the session you report to, in your report`
     : '';
-  const own = `a habit that holds in every project goes to agent_learn (taught_by "${taughtBy}"), for the agent that runs you`;
+  const own = `a habit that holds in every project goes to agent_learn (taught_by "${taughtBy}"), naming the session that did the corrected work ("self" for your own work, the child session ID for delegated work)`;
   const knowledge = places.knowledge ? 'a fact about how something works that others need goes to knowledge_propose, its card and its pull request; then record that you did with agent_learn (where "knowledge")' : '';
   const choices = [notes, own, knowledge].filter(Boolean);
   return `If this changes how you would work from now on, you may record it in exactly one place, and say in one sentence which you chose: ${choices.map((c, i) => `(${i + 1}) ${c}`).join('; ')}.`;

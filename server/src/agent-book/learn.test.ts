@@ -55,6 +55,64 @@ describe('agent_learn', () => {
     expect(shown[0]).toMatchObject({ sessionId: 'orchestrator', via: 'act' });
   });
 
+  it('requires an explicit session when the only link is a handoff', async () => {
+    const { book, agentId, deps, shown } = await setUp();
+    const { sessions } = await deps.account();
+    const learn = agentLearnTool('designer', {
+      ...deps,
+      account: async () => ({ sessions, links: [{ id: 'h1', kind: 'handoff', parentId: 'designer', childId: 'plain' }] }),
+    });
+    expect(await learn({ lesson: 'Draw both themes.', taught_by: 'user' })).toMatchObject({ isError: true, text: expect.stringContaining('Which session') });
+    expect((await book.agent(agentId)).lessons).toEqual([]);
+    expect(shown).toEqual([]);
+  });
+
+  it.each(['fold|f1', 'elsewhere|fold|f1'])('defaults to the caller when the only link is a fold (%s)', async (id) => {
+    const { book, agentId, deps } = await setUp();
+    const { sessions } = await deps.account();
+    const learn = agentLearnTool('designer', {
+      ...deps,
+      account: async () => ({ sessions, links: [{ id, kind: 'delegate', parentId: 'designer', childId: 'plain' }] }),
+    });
+    expect((await learn({ lesson: 'Draw both themes.', taught_by: 'user' })).isError).toBeUndefined();
+    expect((await book.agent(agentId)).lessons).toMatchObject([{ session: 'designer', state: 'proposed' }]);
+  });
+
+  it.each(['ask', 'keep'] as const)('requires the author after delegation before writing or showing anything in %s mode', async (mode) => {
+    const { book, agentId, deps, shown } = await setUp();
+    await book.setLearning(mode);
+    const { id } = await book.create({ def: { ...DEF, role: 'orchestrator', name: 'Lead' }, text: 'Coordinate.' });
+    const account = await deps.account();
+    const lead = account.sessions.find(s => s.id === 'orchestrator')!;
+    const learn = agentLearnTool(lead.id, {
+      ...deps,
+      account: async () => ({
+        sessions: [...account.sessions.filter(s => s !== lead), { ...lead, ranBy: { id, version: 1 } }],
+        links: [...account.links, { id: 'elsewhere|child|plain', kind: 'delegate', parentId: lead.id, childId: 'plain' }],
+      }),
+      lastTyped: async sid => sid === lead.id ? 'The drawing needs a dark theme.' : null,
+    });
+    const correction = { lesson: 'Draw both themes.', taught_by: 'user', user_in: 'caller' as const };
+    for (const session of [undefined, '  ']) {
+      expect(await learn({ ...correction, session })).toMatchObject({ isError: true, text: expect.stringContaining('Which session') });
+    }
+    expect(await learn({ ...correction, session: 'plain' })).toMatchObject({ isError: true });
+    expect(await learn({ ...correction, session: 'stranger' })).toMatchObject({ isError: true });
+    expect(shown).toEqual([]);
+    expect((await book.agent(id)).lessons).toEqual([]);
+    expect((await book.agent(agentId)).lessons).toEqual([]);
+
+    expect((await learn({ ...correction, session: 'designer' })).text).toContain('Kestrel Design');
+    expect((await book.agent(agentId)).lessons).toMatchObject([{
+      session: 'designer', state: mode === 'ask' ? 'proposed' : 'kept', from: { kind: 'user', note: 'The drawing needs a dark theme.' },
+    }]);
+    expect(shown[0]).toMatchObject({ sessionId: lead.id, args: { agentId } });
+    expect((await book.agent(id)).lessons).toEqual([]);
+
+    await learn({ session: 'self', lesson: 'Check the handoff before assigning work.', taught_by: 'finding', what: 'A handoff was incomplete.' });
+    expect((await book.agent(id)).lessons).toMatchObject([{ session: lead.id }]);
+  });
+
   it('refuses with the reason: no agent, another’s agent, no note, the text, a secret, a full list', async () => {
     const { book, agentId, deps } = await setUp();
     const learn = (sid: string, args: Parameters<ReturnType<typeof agentLearnTool>>[0]) => agentLearnTool(sid, deps)(args);
@@ -81,7 +139,7 @@ describe('agent_learn', () => {
     const answer = await agentLearnTool('orchestrator', across)({ lesson: 'Run the changed tests first.', taught_by: 'finding', what: 'The suite was run whole on a laptop.', session: 'away' });
     expect(answer.text).toMatch(/^Kept for Kestrel Design/);
     expect((await book.agent(agentId)).lessons[0]).toMatchObject({ session: 'away', from: { kind: 'finding', note: 'The suite was run whole on a laptop.' } });
-    expect(await agentLearnTool('orchestrator', across)({ lesson: 'X.', taught_by: 'user', session: 'nowhere' })).toEqual({ isError: true, text: unknownSession('nowhere', 'name a session you started, or leave session out for your own agent') });
+    expect(await agentLearnTool('orchestrator', across)({ lesson: 'X.', taught_by: 'user', session: 'nowhere' })).toEqual({ isError: true, text: unknownSession('nowhere', 'name a session you started, or use "self" for your own work') });
   });
 
   it('records nothing for an agent the user said not to ask about, in Ask first', async () => {
