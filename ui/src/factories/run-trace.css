@@ -28,7 +28,7 @@
 .floor .workflow-runs .runs-toolbar .runs-count { margin-left: auto; }
 .floor .workflow-runs th:first-child { width: 32px; }
 .floor .workflow-runs :is(th, td):nth-child(3) { width: 150px; }
-.floor .workflow-runs :is(th, td):nth-child(4) { width: 120px; }
+.floor .workflow-runs :is(th, td):nth-child(4) { width: 136px; }
 .floor .workflow-runs :is(th, td):nth-child(5) { width: 20%; }
 .floor .workflow-runs td { padding-block: 10px; }
 .floor .workflow-runs td:nth-child(2) a { display: block; color: inherit; text-decoration: none; }
@@ -41,7 +41,7 @@
   .floor .workflow-runs .run-wide-stage,
   .floor .workflow-runs :is(th, td):nth-child(3) { display: none; }
   .floor .workflow-runs .run-compact-stage { display: block; }
-  .floor .workflow-runs :is(th, td):nth-child(4) { width: 110px; }
+  .floor .workflow-runs :is(th, td):nth-child(4) { width: 136px; }
 }
 .floor.workflow-page .paper { container-type: inline-size; }
 

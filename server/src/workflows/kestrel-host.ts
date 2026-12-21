@@ -36,6 +36,7 @@ import { type VerifyResult } from '@kestrel/agent-contract/shared/verify-report'
 import { finishScheduledWorkspace, saveFindings } from './scheduled-workspace.ts';
 import type { WorkflowHost } from './runner.ts';
 import { readUsage } from '@kestrel/agent-contract/shared/details';
+import { leadTitleOf } from './run-title.ts';
 
 export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: () => string, dataDir: string): WorkflowHost {
   /** Where a run's gate cards are shown: the top of the lead's tree, by the rule the design and verify cards use. */
@@ -77,6 +78,10 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
   };
   return {
     now: () => Date.now(),
+    // A run's few-word title, from the providers that title sessions (runtime/titling.ts).
+    titleRun: (text) => rt.titler.titleOfText(text),
+    // Only while the session still has the name it was given: a rename by the user wins.
+    retitleSession: (sessionId, from, to) => ws.retitleSession(sessionId, from, to),
     machine,
     leadOf: async (sessionId) => {
       const state = await ws.state();
@@ -148,13 +153,14 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       // Held from before its worktree exists, so the clean-up never sees the new checkout unclaimed; the runner lets go
       // once the run is stored with this lead.
       const id = randomUUID();
+      const title = leadTitleOf(run);
       const release = await rt.holdForWorkflow(id);
       const session = await rt.start({
         id,
         agent: rt.availableAgents()[0] ?? 'claude',
         projectId: run.project,
         prompt: `Prepare the workspace for the workflow “${run.def.name}”.`,
-        title: run.def.name.slice(0, 60),
+        title,
         permission: 'auto',
         prepareOnly: run.input.kind === 'schedule' ? 'scheduled' : true,
       }).catch((error: unknown) => {
@@ -164,7 +170,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       // What a request the foreman routed causes stays one piece of work, nested with the foreman: each run's own lead
       // joins the foreman's workstream, as its stage sessions did when the foreman led the run.
       if (lead?.purpose === 'foreman') await ws.joinRequestWorkstream(lead.id, [session.id], run.def.name).catch(() => false);
-      return { lead: session.id, release };
+      return { lead: session.id, release, created: { title } };
     },
     projectFor: async (repository) => {
       const state = await ws.state();

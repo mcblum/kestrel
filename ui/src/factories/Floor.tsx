@@ -1,7 +1,7 @@
 // The frame of every page of the factory level (design/factories-studio, its top level as design/factory-floor drew
 // it): the path along the top, one list down the left, and the page's heading. The list is the same column at both
 // levels (Matt, 2026-12-11: "if there's a sidebar, then there should be a sidebar"): at the top, Overview, All runs and
-// the factories; inside a factory, its sections under "All factories". Every link is a real address that opens here,
+// the factories; inside a factory, its sections under its name, the path's "Factories" the way back. Every link is a real address that opens here,
 // or in a new tab the app's way.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { ChevronRight, Factory, FileStack, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
@@ -39,7 +39,7 @@ export const SECTIONS = [
 /** The section a page of a factory belongs to, for its list's selected row. */
 const SECTION_OF: Partial<Record<NonNullable<FactoriesView['section']>, FactoriesView['section']>> = { arrival: 'arrivals', move: 'runs', start: 'runs', address: 'context' };
 
-/** The view "All factories" goes back to: the top-level page the person was last on. */
+/** The view the path's "Factories" goes back to from inside a factory: the top-level page the person was last on. */
 export const topView = (page: TopPage = lastTopPage()): FactoriesView => (page === 'all' ? { kind: 'factories', page: 'all' } : { kind: 'factories' });
 
 /** How long the list waits after scrolling stops before it remembers where it is. */
@@ -74,7 +74,6 @@ function TopList({ page }: { page: TopPage | null }) {
 
 function FactoryList({ factory, selected }: { factory: { id: string; name: string }; selected: FactoriesView['section'] | null }) {
   return <>
-    <To view={topView()} className="back">‹　All factories</To>
     <div className="rail-label">{factory.name}</div>
     {SECTIONS.map(({ section: s, label, Icon }) => <To key={label} view={{ kind: 'factories', factory: factory.id, ...(s ? { section: s } : {}) }} className={selected === s ? 'on' : ''}><Icon aria-hidden />{label}</To>)}
   </>;
@@ -138,7 +137,8 @@ export function Floor({ factory, page, section, crumb, parent, title, line, acti
         {shown ? <PanelLeftClose aria-hidden /> : <PanelLeftOpen aria-hidden />}
       </button>
       <Factory size={16} aria-hidden />
-      <To view={{ kind: 'factories' }}>Factories</To>
+      {/* The way back out of a factory (Matt, 2026-12-20): to the top-level page the person was last on. */}
+      <To view={topView()}>Factories</To>
       {factory && <><ChevronRight aria-hidden /><To view={{ kind: 'factories', factory: factory.id }}>{factory.name}</To></>}
       {parent && <><ChevronRight aria-hidden /><To view={parent.view}>{parent.label}</To></>}
       {crumb && <><ChevronRight aria-hidden /><span>{crumb}</span></>}

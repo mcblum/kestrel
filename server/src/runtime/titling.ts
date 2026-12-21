@@ -13,7 +13,7 @@ import { providersFor, type TitleProvider } from '../agents/title-providers.ts';
 import { sleep } from '@kestrel/agent-host/agents/title-request';
 import type { Agent } from '@kestrel/agent-contract/model';
 import { mostUsedTags } from '@kestrel/session-tags';
-import { titleIsEnough } from '../title.ts';
+import { titleFrom, titleIsEnough } from '../title.ts';
 import { parseTitleReply, type TitleReply } from '../title-reply.ts';
 import type { Workspace } from '../workspace.ts';
 
@@ -67,6 +67,29 @@ export class Titler {
     const work = this.launch(job);
     if (work && !signal?.aborted) await Promise.race([work, this.wait(TITLE_WAIT_MS), aborted(signal)]);
     return (await this.titleOf(job.sessionId)) ?? job.provisional;
+  }
+
+  /**
+   * A few-word title for what a workflow run was asked to do (workflows/runner.ts `titleRun`), from the same providers
+   * and in the same way as a session's: null when none answers, or when the text's first line is already a short title.
+   * Counted by `settled` while it runs. Never throws.
+   */
+  async titleOfText(text: string, agent: Agent = 'claude'): Promise<string | null> {
+    if (!this.providers.some((provider) => provider.title) || !text.trim() || titleIsEnough(titleFrom(text), text)) return null;
+    let title: string | null = null;
+    await this.track((async () => {
+      const failures: string[] = [];
+      for (const provider of providersFor(this.providers, agent)) {
+        if (!provider.title) continue;
+        const reply = await this.ask(provider.name, provider.title, text, failures);
+        if (reply) {
+          title = reply.title;
+          return;
+        }
+      }
+      this.log(`no generated title for a workflow run (${failures.join('; ')})`);
+    })().catch((error) => this.log(`title generation failed for a workflow run: ${message(error)}`)));
+    return title;
   }
 
   /**

@@ -4,9 +4,10 @@
 // remembered per workflow; coming back from a run brings back the row it was opened from and where the page was.
 import { memo, useLayoutEffect, useMemo } from 'react';
 import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { ReportMark, reportParts } from '../components/RunReport.tsx';
+import { ReportMark } from '../components/RunReport.tsx';
 import { PageSection } from '../components/PageSection.tsx';
-import { runReportOf, runResult, WorkflowLastRun } from './runReview.tsx';
+import { runResult, WorkflowLastRun } from './runReview.tsx';
+import { runSummaryOf } from './runSummary.ts';
 import { Listing } from '../components/Listing.tsx';
 import { InboxSearch } from '../components/InboxList.tsx';
 import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
@@ -30,7 +31,7 @@ const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, check
   const result = runResult(run);
   const stage = runStage(run);
   const ref = runReference(run);
-  const issue = reportParts(runReportOf(run)).lead;
+  const issue = runSummaryOf(run).headline;
   const started = whenOf(run.startedAt);
   const workflow = status === 'Finished' || status === 'Failed' ? status : `${status} · ${stage}`;
   return <tr className={checked ? 'chosen' : ''} data-run={run.id}>

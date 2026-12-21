@@ -56,6 +56,7 @@ import type { WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import type { DesignShot } from '@kestrel/agent-contract/shared/design-review';
 import { hasStepCards } from './step-actions.ts';
+import { leadTitleOf, runNameOf, runTitleOf, titledRun, wantsTitle } from './run-title.ts';
 
 function arrivalOf(input: RunInput) {
   const { arrival, arrivalAt, sourceName } = input;
@@ -89,6 +90,13 @@ export interface HandedClaims {
 /** What the runner asks of the rest of Kestrel. */
 export interface WorkflowHost {
   now(): number;
+  /**
+   * A few-word title for what a run was asked to do, from the title providers, as a session's is (runtime/titling.ts
+   * `titleOfText`); null when none answers. Absent: a run is named by its text's first line.
+   */
+  titleRun?(text: string): Promise<string | null>;
+  /** Renames a session only while its title is still `from` (workspace `retitleSession`); false when it was not renamed. */
+  retitleSession?(sessionId: string, from: string, to: string): Promise<boolean>;
   /**
    * A run a workflow stage of `parent` started (workflows/chain.ts), recorded as an arrival of its own source in the
    * factory (factories/foreman.ts `fromWorkflow`). Optional: a host with no arrivals records nothing.
@@ -132,9 +140,10 @@ export interface WorkflowHost {
   /**
    * Prepare the run's lead before publishing a stage that needs its workspace. A lead made for the run comes with the
    * hold on its worktree (`holdWorktree`), taken before the worktree exists; the step releases it once the run is stored
-   * with that lead, from when the stored run keeps the worktree.
+   * with that lead, from when the stored run keeps the worktree. `created` says the lead is a new session made here and
+   * the title it was given, so a generated run title renames only that one (`titleLater`), never a reused session.
    */
-  prepareLead?(run: Run): Promise<{ lead: string; release?: () => void }>;
+  prepareLead?(run: Run): Promise<{ lead: string; release?: () => void; created?: { title: string } }>;
   /** Only the sessions created for this run. */
   archiveRunSessions?(run: Run): Promise<void>;
   /** Release an idle, automatically prepared checkout once its last run ends. */
@@ -261,6 +270,10 @@ export class WorkflowRunner {
   private scratchReady?: Promise<void>;
   private readonly commandInputs = new Map<string, { remove: () => Promise<void>; abort: AbortController }>();
   private readonly commands = new Set<Promise<void>>();
+  /** New runs being given a generated title (`titleLater`). */
+  private readonly titling = new Set<Promise<void>>();
+  /** For each run still waiting for its generated title: the lead session made for it meanwhile and the title it got. */
+  private readonly untitledLeads = new Map<string, { lead: string; title: string } | null>();
   /** The command running now for each `KESTREL_COMMAND_TOKEN`, forgotten when it exits. */
   private readonly commandTokens = new Map<string, { run: string; stage: string }>();
   private newId: () => string = () => crypto.randomUUID();
@@ -283,6 +296,13 @@ export class WorkflowRunner {
       },
     };
     registry?.register(commands);
+    registry?.register({
+      name: 'factory-run-titles',
+      busy: () => this.titling.size > 0,
+      settled: async () => {
+        while (this.titling.size > 0) await Promise.allSettled([...this.titling]);
+      },
+    });
     this.actions = new Runner({ name: 'factory-actions', failure: 'a workflow action could not be carried out', pass: () => this.actionsPass(), registry });
     // A workflow stage, which starts another workflow's run: the engine's own, for every run.
     this.modules.push(new ChainActions({
@@ -748,8 +768,42 @@ export class WorkflowRunner {
       const pins = await this.host.pinArtifacts(run);
       if (Object.keys(pins).length) run = { ...run, artifacts: pins };
     }
+    const titling = this.titleRunner(run);
+    // Before the run's first step, which may make its lead (`stepHeld`).
+    if (titling) this.untitledLeads.set(run.id, null);
     this.queue.push({ run: run.id, event, fresh: run });
-    return this.runner.run();
+    const started = this.runner.run();
+    if (titling) this.titleLater(run, titling, started);
+    return started;
+  }
+
+  /**
+   * Gives a new run a generated title in the background, as a session gets one: asked for while the run starts, and
+   * written once it is stored, unless it has a title by then. A failure leaves it named by its text's first line.
+   */
+  private titleRunner(run: Run): ((text: string) => Promise<string | null>) | null {
+    const titleRun = this.host.titleRun;
+    return titleRun && wantsTitle(run) ? (text) => titleRun.call(this.host, text) : null;
+  }
+
+  private titleLater(run: Run, titleRun: (text: string) => Promise<string | null>, started: Promise<void>): void {
+    const work = (async () => {
+      const [raw] = await Promise.all([titleRun(run.input.text), started.catch(() => undefined)]);
+      const title = runTitleOf(raw);
+      if (!title) return;
+      const titled = await this.service.runs.change(run.id, (stored) => {
+        const write = titledRun(stored, title, this.host.machine(), this.host.now(), runIsMine);
+        return { write, answer: write };
+      });
+      // Only a workspace lead made for this run, still named as it was made, takes the run's name: a lead it was started
+      // from, inherited or reused is someone else's session and keeps its own.
+      const made = this.untitledLeads.get(run.id);
+      if (titled && made && titled.lead === made.lead) await this.host.retitleSession?.(made.lead, made.title, leadTitleOf(titled));
+    })()
+      .catch((error) => console.error('[kestrel] could not title a workflow run', messageOf(error)))
+      .finally(() => this.untitledLeads.delete(run.id));
+    this.titling.add(work);
+    void work.finally(() => this.titling.delete(work));
   }
 
   private send(id: string, event: RunEvent): Promise<void> {
@@ -796,6 +850,8 @@ export class WorkflowRunner {
     const me = this.host.machine();
     const now = this.host.now();
     let prepared: string | undefined;
+    /** The title a lead made in this step was given (`prepareLead`'s `created`). */
+    let preparedTitle: string | undefined;
     let previousLead: string | null | undefined;
     let preparationError: string | undefined;
     // Publish the stage and its prepared lead together so the action pass cannot see an unprepared checkout.
@@ -810,6 +866,8 @@ export class WorkflowRunner {
           try {
             const lead = await this.host.prepareLead(before);
             if (lead.release) releases.push(lead.release);
+            if (lead.created && this.untitledLeads.has(id)) this.untitledLeads.set(id, { lead: lead.lead, title: lead.created.title });
+            preparedTitle = lead.created?.title;
             prepared = lead.lead;
             previousLead = before.lead;
           } catch (error) {
@@ -838,6 +896,12 @@ export class WorkflowRunner {
     });
     if (stepped instanceof Error) throw stepped;
     const result = stepped;
+    // A lead made from the run as it was before this step, while the run got its generated title meanwhile (an answer to
+    // its options, say, prepared after `titleLater` had finished): named after the run now that it is published.
+    if (prepared && preparedTitle !== undefined && result.run.lead === prepared && result.run.input.title) {
+      const title = leadTitleOf(result.run);
+      if (title !== preparedTitle) await this.host.retitleSession?.(prepared, preparedTitle, title).catch((error) => console.error('[kestrel] could not rename a workflow run\'s lead', messageOf(error)));
+    }
     // A gate answered from anywhere but its card (a route, a phone's control): its card says so too.
     if ((event.type === 'answer' || event.type === 'options') && result.act.type !== 'tell') {
       const cardLead = previousLead === undefined ? result.run.lead : previousLead;
@@ -968,7 +1032,7 @@ export class WorkflowRunner {
       this.starting.set(id, { run: run.id, stage });
     };
     const startedAt = new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
-    const title = `${`${s.name}: ${run.def.name}`.slice(0, 57 - startedAt.length)} · ${startedAt}`;
+    const title = `${`${s.name}: ${runNameOf(run)}`.slice(0, 57 - startedAt.length)} · ${startedAt}`;
     try {
       const id = run.lead
         ? await this.host.startStage(run.lead, { does: s.does, brief: text, title, factory: run.inFactory?.id ?? null, ...(s.preset ? { preset: s.preset } : {}), ...(fromInput ? { auto: true, project: run.project } : {}) }, started)

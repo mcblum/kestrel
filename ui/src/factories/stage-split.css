@@ -33,11 +33,9 @@
 .floor .stage-split-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto var(--facts-width, 300px); }
 .floor .stage-split-report { min-width: 0; min-height: 0; overflow: auto; padding: 14px 24px 24px 0; outline: 0; }
 .floor .stage-split-report:focus-visible { box-shadow: inset 0 0 0 2px var(--s-focus, var(--s-accent)); }
-.floor .stage-split-text,
-.floor .stage-split-lead { max-width: 75ch; margin: 0 0 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.floor .stage-split-text { max-width: 75ch; margin: 0 0 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A report reads at a line length, however wide the pane; command output keeps the pane's width. */
 .floor .stage-split-gate > p { max-width: 75ch; }
-.floor .stage-split-lead { font-weight: 600; }
 .floor .stage-split-report .trace-detail {
   margin: 0 0 10px;
   padding: 10px 13px;
@@ -48,9 +46,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* A command: the output box takes the room there is and scrolls; its heading and Show less stay put. */
+/* A command: the output box takes the room there is and scrolls; Show less stays put. */
 .floor .stage-split-body.output .stage-split-report { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
 .floor .stage-split-body.output .trace-detail { flex: 0 1 auto; min-height: 60px; overflow: auto; }
+/* A command that also wrote a report: the report on the left and the output on the right, a line between them, each
+   scrolling on its own, so the report never pushes the output out of the pane. */
+.floor .stage-split-command { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.floor .stage-split-words { min-width: 0; min-height: 0; overflow: auto; padding-inline-end: 20px; border-inline-end: 1px solid var(--s-line); outline: 0; }
+.floor .stage-split-words:focus-visible { box-shadow: inset 0 0 0 2px var(--s-focus, var(--s-accent)); }
+.floor .stage-split-words .stage-split-text { margin-bottom: 0; }
+.floor .stage-split-output { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-inline-start: 20px; }
 
 .floor .stage-split-gate > p { margin: 0 0 14px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
 .floor .stage-split-answers,
@@ -83,4 +88,10 @@
   .floor .stage-split-fact:not(.labelled) dt { display: none; }
   .floor .stage-split-where, .floor .stage-split-actions { margin: 8px 0 0; }
   .floor .stage-split-report { padding: 12px 0 16px; }
+  /* Too narrow for two columns: the report above the output, the whole pane scrolling. */
+  .floor .stage-split-body.output .stage-split-report { display: block; overflow: auto; }
+  .floor .stage-split-body.output .trace-detail { overflow: visible; }
+  .floor .stage-split-command { display: block; }
+  .floor .stage-split-words { overflow: visible; padding: 0 0 12px; border: 0; }
+  .floor .stage-split-output { display: block; padding: 0; }
 }

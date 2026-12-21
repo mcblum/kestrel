@@ -134,7 +134,7 @@ import { defaultFactoryOf } from '@kestrel/agent-contract/shared/account-factori
 import { kindWrites, partOf } from '@kestrel/agent-contract/shared/roles';
 import { matchingPreset } from '@kestrel/agent-contract/shared/who-does-what';
 import type { SessionRuntime } from './runtime.ts';
-import { failureMarks, RUNS_SEEN_MAX } from './shared/run-failures.ts';
+import { failureMarks, runClearRef, RUNS_SEEN_MAX } from './shared/run-failures.ts';
 import { Refused, type Workspace } from './workspace.ts';
 import { NotAnswered } from '@kestrel/held';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
@@ -1394,8 +1394,16 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
             return send(req, res, 400, { error: 'Give one failure time per run.' });
           }
           if (!runtime) return send(req, res, 409, { error: 'Runs are not available here.' });
-          const marks = failureMarks((await runtime.workflows.view()).runs, runIds, revisions as number[] | undefined);
-          await workspace.seen.markWorkflows(marks);
+          if (body.cleared !== undefined && typeof body.cleared !== 'boolean') return send(req, res, 400, { error: 'Give cleared: true to clear the runs from the Failed list, or false to show them again.' });
+          const { runs } = await runtime.workflows.view();
+          // Cleared from Factory overview's Failed list (Clear), or shown again (its Undo): not an acknowledgement. A run
+          // with no lead is cleared too; `count` says how many were, for the toast.
+          if (typeof body.cleared === 'boolean') {
+            const marks = failureMarks(runs, runIds, revisions as number[] | undefined, runClearRef);
+            await workspace.seen.markRunsCleared(marks, body.cleared);
+            return send(req, res, 200, { seen: await workspace.seen.view(), count: marks.length });
+          }
+          await workspace.seen.markWorkflows(failureMarks(runs, runIds, revisions as number[] | undefined));
           return send(req, res, 200, { seen: await workspace.seen.view() });
         }
         const ids = Array.isArray(body.sessionIds) && body.sessionIds.length <= 500 && body.sessionIds.every((x: unknown) => typeof x === 'string' && x.length < 200) ? (body.sessionIds as string[]) : null;

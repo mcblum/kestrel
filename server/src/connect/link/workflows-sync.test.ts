@@ -8,8 +8,8 @@ import { WorkflowRunner } from '../../workflows/runner.ts';
 import { WorkflowsService } from '../../workflows/service.ts';
 import { FakeHost } from '../../workflows/test-host.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { unseenFailures, runSeenRef } from '../../shared/run-failures.ts';
-import { workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { failedAt, recentFailures, unseenFailures, runSeenRef } from '../../shared/run-failures.ts';
+import { runClearedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
 import { account, closeDesks, laptopWindow, type Desk } from './two-desks.ts';
 
 afterEach(closeDesks);
@@ -93,6 +93,8 @@ it('shares acknowledgements both ways after the lead is gone, only for shared ru
   const hidden = { ...failed, id: 'private-run', project: 'private' };
   await laptop.workspace.runs.put(failed);
   await laptop.workspace.runs.put({ ...failed, id: 'w2' });
+  // Stopped before its workspace was made: no lead, cleared all the same, by a mark the run owns.
+  await laptop.workspace.runs.put({ ...failed, id: 'w3', lead: null });
   await laptop.workspace.runs.put(hidden);
   await laptop.desk.agents!.run();
   await mini.desk.agents!.run();
@@ -108,4 +110,48 @@ it('shares acknowledgements both ways after the lead is gone, only for shared ru
   expect((await mini.workspace.seen.view())[workflowSeenKey(runSeenRef(hidden)!)]).toBeUndefined();
   await acknowledge(mini, laptop, ['w2']);
   expect(await unseen(laptop)).toEqual([]);
+});
+
+it("clears failed runs from the overview on every desk, the Undo too, and never shares a kept-off run's clear", async () => {
+  const { laptop, mini, quiesce } = await account({}, { agents: true });
+  await laptop.workspace.addProject({ id: 'private', name: 'Private', path: '/repos/private', isGit: false });
+  await laptop.desk.setHeld({ keptOff: ['private'] });
+  await quiesce();
+  const here = workflowsOn(laptop);
+  await here.service.save(null, SHIP);
+  await here.runner.start('Ship it', 'gone', 'Build it.');
+  await here.settle();
+  const run = (await laptop.workspace.runs.get('w1'))!;
+  const failed = { ...run, at: null, state: 'ended' as const, endedAs: 'failed' as const, endedAt: run.updatedAt + 1, updatedAt: run.updatedAt + 1 };
+  const hidden = { ...failed, id: 'private-run', project: 'private' };
+  await laptop.workspace.runs.put(failed);
+  await laptop.workspace.runs.put({ ...failed, id: 'w2' });
+  // Stopped before its workspace was made: no lead, cleared all the same, by a mark the run owns.
+  await laptop.workspace.runs.put({ ...failed, id: 'w3', lead: null });
+  await laptop.workspace.runs.put(hidden);
+  await laptop.desk.agents!.run();
+  await mini.desk.agents!.run();
+  const listed = async (desk: Desk) => {
+    const runs = await desk.workspace.runs.list();
+    const seen = await desk.workspace.seen.view();
+    return { list: recentFailures(runs, failed.endedAt, new Set(), seen).map(r => r.id).sort(), unseen: unseenFailures(runs, seen).map(r => r.id).sort() };
+  };
+  expect(await listed(mini)).toEqual({ list: ['w1', 'w2', 'w3'], unseen: ['w1', 'w2'] });
+  const clear = async (from: Desk, to: Desk, ids: string[], cleared: boolean) => {
+    const runs = await from.workspace.runs.list();
+    const revisions = ids.map(id => failedAt(runs.find(r => r.id === id)!));
+    const answer = await (await laptopWindow(from, true)).post('/api/seen', { runs: ids, failedAt: revisions, cleared });
+    expect(answer.status).toBe(200);
+    await from.desk.seen!.run();
+    await to.desk.seen!.run();
+    return answer.body?.count;
+  };
+  expect(await clear(laptop, mini, ['w1', 'w3', hidden.id], true)).toBe(3);
+  expect(await listed(mini)).toEqual({ list: ['w2'], unseen: ['w2'] });
+  expect((await mini.workspace.seen.view())[runClearedKey(runSeenRef(hidden)!)]).toBeUndefined();
+  // Undo from the other desk shows it again on both.
+  expect(await clear(mini, laptop, ['w1', 'w3'], false)).toBe(2);
+  // The kept-off run stays cleared where it was cleared.
+  expect((await listed(laptop)).list).toEqual(['w1', 'w2', 'w3']);
+  expect((await (await laptopWindow(laptop, true)).post('/api/seen', { runs: ['w1'], cleared: 'yes' })).status).toBe(400);
 });

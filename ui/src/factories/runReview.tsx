@@ -7,22 +7,17 @@ import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { sessionOfStage } from '@kestrel/agent-contract/shared/workflow-run';
 import { sinceResult } from '@kestrel/server/job-run-groups';
 import { PageSection } from '../components/PageSection.tsx';
-import { ReportPanel, reportHeading, SessionAccess, SinceLine, useSessionReach, type ReportTone } from '../components/RunReport.tsx';
+import { ReportPanel, SessionAccess, SinceLine, useSessionReach, type ReportTone } from '../components/RunReport.tsx';
 import { opener, openView } from '../route.ts';
 import { useApp } from '../store.ts';
 import { jobOfWorkflow, jobRunOfRun, leadOf } from '../runLinks.ts';
 import { sinceWords } from '../pages/jobSince.ts';
 import { runStage, runStatus } from './floorModel.ts';
-import { endedInFailure, stepReportText } from './runTrace.ts';
+import { endedInFailure } from './runTrace.ts';
 import { useRunTitle } from './runTitles.ts';
+import { runSummaryOf } from './runSummary.ts';
 import { runSpan, clockOf, dayOf, isOpenRun } from './runWords.ts';
 import { useMachineName } from './workflowPageData.ts';
-
-/** What a run reported: its last stage's words, or how it ended. */
-export function runReportOf(run: Run): string {
-  const step = run.history.findLast((s) => s.summary.trim() || s.report?.trim());
-  return (step && stepReportText(run, step)) || run.reason?.trim() || '';
-}
 
 /** The run's result: what its checks came to, as its mark says it. */
 export function runResult(run: Run): { tone: ReportTone; words: string } {
@@ -82,10 +77,13 @@ export function WorkflowLastRun({ runs }: { runs: readonly Run[] }) {
   const job = useMemo(() => jobOfWorkflow(jobs, runs), [jobs, runs]);
   if (!newest) return null;
   const result = shown && runResult(shown);
-  const text = shown ? runReportOf(shown) : '';
+  // A short summary, never the whole report (Matt, 2026-12-20): its one line beside the title, a few plain sentences under.
+  const { headline, summary } = shown ? runSummaryOf(shown) : { headline: '', summary: '' };
+  const title = shown ? titleOf(shown) : '';
   return <PageSection title="Last run" headingAction={shown && <time className="muted">{runSpan(shown)} · {name}</time>}>
     {newest !== shown && <SinceLine>{`A run started ${dayOf(newest.startedAt)} at ${clockOf(newest.startedAt)} and is under way.${shown ? ' The last finished run is below, with its own date.' : ' No run has finished yet.'}`}</SinceLine>}
-    {shown && result && <ReportPanel tone={result.tone} toneLabel={result.words} heading={reportHeading(titleOf(shown), text)} text={text} brief={2}
+    {shown && result && <ReportPanel tone={result.tone} toneLabel={result.words} heading={headline && headline !== title ? `${title} · ${headline}` : title} text={headline || summary ? summary : ''}
+      summary={headline || summary ? summary : undefined}
       actions={<>
         <button type="button" className="secondary-button small" {...opener((newTab) => openView(runView(shown), newTab))}>View report</button>
         <RunSession run={shown} />

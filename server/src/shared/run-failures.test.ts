@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { workflowSeenKey, seenOwner, mergeMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { isRunMark, runClearedKey, workflowSeenKey, seenOwner, mergeMarks } from '@kestrel/agent-contract/shared/account-seen';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { failedAt, failureMarks, recentFailures, RECENT_FAILURES_MS, runSeenRef, unseenFailures } from './run-failures.ts';
+import { failedAt, failureCleared, failureMarks, recentFailures, recentlyCompleted, RECENT_FAILURES_MS, RECENTLY_COMPLETED_MAX, runClearRef, runMarkKeys, runSeenRef, unseenFailures } from './run-failures.ts';
 import type { Run, RunStep } from '@kestrel/agent-contract/shared/workflow-run';
 
 const step = (outcome: RunStep['outcome'], at: number): RunStep => ({ stage: 's', at, outcome, to: null, summary: '' });
-type R = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs'>>;
+type R = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs' | 'endedAt'>>;
 const run = (over: Partial<R> = {}): R => ({ id: 'r1', lead: 'lead1', state: 'ended', at: null, history: [step('passed', 100)], updatedAt: 500, workflow: { id: 'w1', version: 1, name: 'Checks' }, ...over });
 
 const failedEnd = run({ id: 'a', endedAs: 'failed', history: [step('exited', 100), step('done', 200)] });
@@ -73,5 +73,59 @@ describe('the failed runs Factory overview lists', () => {
   it('leaves out an older failure unless it still awaits acknowledgement', () => {
     expect(recentFailures([failedEnd], now + 1)).toEqual([]);
     expect(recentFailures([failedEnd], now + 1, new Set(['a'])).map((r) => r.id)).toEqual(['a']);
+  });
+});
+
+describe('a failure cleared from the overview', () => {
+  const now = 200 + RECENT_FAILURES_MS;
+  const cleared = runClearedKey(runSeenRef(failedEnd)!);
+
+  it('is neither listed nor counted while the clear reaches when it failed, even awaiting acknowledgement', () => {
+    expect(failureCleared(failedEnd, { [cleared]: 200 })).toBe(true);
+    expect(recentFailures([failedEnd, blocked], now, new Set(['a']), { [cleared]: 200 }).map((r) => r.id)).toEqual(['d']);
+    expect(unseenFailures([failedEnd], { [cleared]: 200 })).toEqual([]);
+  });
+
+  it('comes back on Undo (a mark of 0) and when the run fails again later', () => {
+    expect(recentFailures([failedEnd], now, new Set(), { [cleared]: 0 })).toHaveLength(1);
+    expect(unseenFailures([failedEnd], { [cleared]: 0 })).toHaveLength(1);
+    const again = { ...failedEnd, endedAt: 900 };
+    expect(failureCleared(again, { [cleared]: 200 })).toBe(false);
+    expect(recentFailures([again], now, new Set(), { [cleared]: 200 })).toHaveLength(1);
+  });
+
+  it('is a run mark owned by the lead, shared with the run as its acknowledgement is, and the later mark wins', () => {
+    expect(isRunMark(cleared)).toBe(true);
+    expect(seenOwner(cleared)).toBe('lead1');
+    expect(runMarkKeys([failedEnd]).has(cleared)).toBe(true);
+    expect(mergeMarks([{ [cleared]: [200, 5] }, { [cleared]: [0, 9] }])[cleared]).toEqual([0, 9]);
+  });
+
+  it('clears a failed run with no lead by a mark the run owns, still not counted as unseen', () => {
+    const leadless = { ...failedEnd, lead: null };
+    const key = runClearedKey(runClearRef(leadless));
+    expect(failureMarks([leadless], ['a'])).toEqual([]);
+    expect(failureMarks([leadless], ['a'], undefined, runClearRef)).toEqual([{ ref: runClearRef(leadless), revision: failedAt(leadless) }]);
+    expect(isRunMark(key)).toBe(true);
+    expect(seenOwner(key)).toBe('run:a');
+    expect(runMarkKeys([leadless]).has(key)).toBe(true);
+    expect(recentFailures([leadless], now, new Set(), {})).toHaveLength(1);
+    expect(recentFailures([leadless], now, new Set(), { [key]: failedAt(leadless)! })).toEqual([]);
+    expect(unseenFailures([leadless], {})).toEqual([]);
+  });
+});
+
+describe('the runs Factory overview lists as recently completed', () => {
+  it('lists the latest runs that ended done, newest first, never a failure, a stop, one under way or the pull request workflow', () => {
+    const done = (id: string, endedAt: number) => run({ id, endedAt });
+    const pr = { ...done('p', 9_000), workflow: { id: PR_WORKFLOW_ID, version: 1, name: 'Pull request' } };
+    const going = run({ id: 'g', state: 'running', at: 's' });
+    const listed = recentlyCompleted([done('x', 100), failedEnd, stoppedByUser, pr, going, done('y', 300), done('z', 200)]);
+    expect(listed.map((r) => r.id)).toEqual(['y', 'z', 'x']);
+  });
+
+  it(`keeps at most ${RECENTLY_COMPLETED_MAX}`, () => {
+    const many = Array.from({ length: 8 }, (_, i) => run({ id: `r${i}`, endedAt: 100 + i }));
+    expect(recentlyCompleted(many).map((r) => r.id)).toEqual(['r7', 'r6', 'r5', 'r4', 'r3']);
   });
 });

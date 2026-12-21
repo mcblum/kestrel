@@ -584,11 +584,6 @@
   padding: 23px 10px;
   background: var(--s-bg);
 }
-.floor .rail .back {
-  margin-bottom: 18px;
-  color: var(--s-muted);
-  font-size: 12px;
-}
 .floor .first-factory {
   margin: 0 0 30px;
   padding: 18px 22px 22px;
@@ -707,6 +702,10 @@
 }
 .floor .failed-run > button {
   margin-right: var(--listing-inset);
+}
+/* Show more sits apart from the last row's line, lined up with the rows' text. */
+.floor .block-more {
+  padding: 12px var(--listing-inset) 0;
 }
 .floor .home-decision {
   grid-template-columns: 7px minmax(0, 1fr) auto 12px;
@@ -917,21 +916,16 @@
   min-width: 0;
   overflow-x: auto;
 }
-.floor .runs-table td:nth-child(2) b {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.floor .runs-table td:nth-child(2) small,
+/* A workflow's Run history stands apart from the Last run card above it. */
+.floor .page-section.workflow-runs { margin-top: 28px; }
+/* Every cell is one line (docs/designs/listings.md): the run's title and its workflow each cut with an ellipsis, the
+   whole title in its tooltip. */
+.floor .runs-table td:nth-child(2) :is(b, small),
 .floor .runs-table td:nth-child(3) .project {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.floor .runs-table:not(.workflow-runs) td:is(:nth-child(2), :nth-child(3), :nth-child(4), :last-child) {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .floor .runs-table td:nth-child(3) svg {
   vertical-align: middle;
@@ -943,6 +937,8 @@
   flex-wrap: wrap;
   gap: 6px 10px;
 }
+/* A row's one action keeps its whole label. */
+.floor .runs-table td:last-child { text-overflow: clip; }
 .floor .runs-toolbar {
   display: flex;
   align-items: center;

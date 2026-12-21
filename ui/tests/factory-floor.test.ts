@@ -56,11 +56,11 @@ test('scheduled runs and arrivals use the schedule name even with a generic prom
 });
 
 test('a run started for a request is named by its title, else by a short line of its request', () => {
-  const long = 'Requested outcome (approved by Matt): the Ubuntu GitLab runner gitlab-runner03 (GitLab runner id 11) runs with 16 GiB.';
+  const long = 'Requested outcome (approved by the owner): the Ubuntu CI runner ci-runner-b (GitLab runner id 11) runs with 16 GiB.';
   const input = { kind: 'you' as const, text: long, session: null, key: 'request:1', from: 'the run', data: {} };
   const run = { ...shipRun(), input };
   assert.equal(runTitle({ ...run, input: { ...input, title: 'Runner 03: 16 GiB' } }), 'Runner 03: 16 GiB');
-  assert.equal(runTitle(run), 'The Ubuntu GitLab runner gitlab-runner03 (GitLab runner id…');
+  assert.equal(runTitle(run), 'The Ubuntu CI runner ci-runner-b (GitLab runner id 11)…');
   assert.equal(arrivalTitle(arrival({ source: { kind: 'factory', name: 'Products', label: 'the run' }, firstLine: 'Runner 03: 16 GiB' })), 'Runner 03: 16 GiB');
 });
 
@@ -183,7 +183,8 @@ test('the list is one column at both levels: Overview, All runs and the factorie
   assert.match(floor, /\.\.\.factories\.filter\(\(f\) => !f\.builtIn\), \.\.\.factories\.filter\(\(f\) => f\.builtIn\)/, 'own factories first, The Nest last');
   assert.match(floor, /waiting > 0 && <span className="status-dot amber/, 'one dot only while something waits; idle draws nothing');
   assert.doesNotMatch(floor, /slice\(0,/, 'no factory is cut off at a count');
-  assert.match(floor, /<To view=\{topView\(\)\} className="back">/, 'All factories goes back to the top-level page last shown');
+  assert.match(floor, /<To view=\{topView\(\)\}>Factories<\/To>/, 'the path\'s Factories goes back to the top-level page last shown');
+  assert.doesNotMatch(floor, /All factories|className="back"/, 'a factory\'s list starts with its name; the path is the way back');
   const css = source('floor.css');
   assert.doesNotMatch(css, /\.wide\b/);
   const layouts = [...css.matchAll(/\.floor \.layout[^{]*\{([^}]*)\}/g)].map((m) => m[1]!).filter((body) => body.includes('grid-template-columns'));

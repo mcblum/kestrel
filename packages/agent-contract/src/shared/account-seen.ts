@@ -34,6 +34,13 @@ const WORKFLOW_CLOSED_MARK = 'pr-workflow-closed:';
  * and window of the account (design doc, "One Cancel, in the same place, on every card").
  */
 export const workflowClosedKey = (ref: string): string => WORKFLOW_CLOSED_MARK + ref;
+const RUN_CLEARED_MARK = 'run-cleared:';
+/**
+ * A failed run cleared from Factory overview's Failed list (its Clear): `at` is the failure it cleared (the run's
+ * `failedAt`), and 0 once it is shown again (its Undo). Like a closed card's, the later mark wins; a later failure of the
+ * same run is past what was cleared, so it is listed again. `ref` is the run's, as `runSeenRef` makes it.
+ */
+export const runClearedKey = (ref: string): string => RUN_CLEARED_MARK + ref;
 const SCOPE_MARK = 'scope:';
 /**
  * A Scope of Work looked at (its column open): `at` is the plan's `changedAt` then (shared/scope-of-work.ts), so a later
@@ -46,7 +53,7 @@ const isRevisionMark = (id: string): boolean => id.startsWith(WORKFLOW_MARK) || 
 /** Workflow marks share the owning session's account visibility. */
 export function seenOwner(id: string): string {
   if (id.startsWith(SCOPE_MARK)) return id.slice(SCOPE_MARK.length);
-  const prefix = id.startsWith(WORKFLOW_CLOSED_MARK) ? WORKFLOW_CLOSED_MARK : id.startsWith(WORKFLOW_MARK) ? WORKFLOW_MARK : null;
+  const prefix = id.startsWith(WORKFLOW_CLOSED_MARK) ? WORKFLOW_CLOSED_MARK : id.startsWith(RUN_CLEARED_MARK) ? RUN_CLEARED_MARK : id.startsWith(WORKFLOW_MARK) ? WORKFLOW_MARK : null;
   if (!prefix) return id;
   try {
     const pair: unknown = JSON.parse(id.slice(prefix.length));
@@ -85,12 +92,13 @@ export function seenOfMarks(marks: SeenMarks): Seen {
   return Object.fromEntries(Object.entries(marks).map(([id, [at]]) => [id, at]));
 }
 
-// Scheduled runs can outlive their temporary lead. Keep their acknowledgements locally under
+// Scheduled runs can outlive their temporary lead. Keep their acknowledgements and clears locally under
 // the same size bound. SeenSync checks the run itself before sharing its mark.
 export function isRunMark(id: string): boolean {
-  if (!id.startsWith(WORKFLOW_MARK)) return false;
+  const prefix = id.startsWith(WORKFLOW_MARK) ? WORKFLOW_MARK : id.startsWith(RUN_CLEARED_MARK) ? RUN_CLEARED_MARK : null;
+  if (!prefix) return false;
   try {
-    const pair: unknown = JSON.parse(id.slice(WORKFLOW_MARK.length));
+    const pair: unknown = JSON.parse(id.slice(prefix.length));
     return Array.isArray(pair) && pair.length === 2 && typeof pair[1] === 'string' && pair[1].startsWith('run:');
   } catch { return false; }
 }

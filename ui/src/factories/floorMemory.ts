@@ -1,5 +1,5 @@
 // What the factory level's left list remembers, per account (remembered.ts's keys): the page the person was last on at
-// the top level (Overview or All runs), which "All factories" returns to, and how far each level's list was scrolled.
+// the top level (Overview or All runs), which the path's "Factories" returns to, and how far each level's list was scrolled.
 // The top-level page starts from the tab the old Factories page remembered, carried over once and then forgotten.
 import { accountStorageKey } from '../account-storage.ts';
 

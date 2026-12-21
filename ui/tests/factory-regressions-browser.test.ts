@@ -48,7 +48,13 @@ for (const theme of ['light', 'dark']) {
       await open({ page: 'all' });
       const stopped = page.getByRole('row').filter({ hasText: 'Open pull request' }).filter({ hasText: 'Stopped' });
       await stopped.getByRole('button', { name: 'Retry stage' }).waitFor();
-      await stopped.getByRole('link', { name: 'Move run' }).waitFor();
+      // One action per row: Move run is the selection menu's Move to another workflow, for the one stopped run chosen.
+      assert.equal(await stopped.getByRole('link', { name: 'Move run' }).count(), 0);
+      await stopped.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'More actions for selected runs' }).click();
+      await page.getByRole('menuitem', { name: /Move to another workflow/ }).waitFor();
+      await page.keyboard.press('Escape');
+      await stopped.getByRole('checkbox').uncheck();
       await stopped.getByRole('link', { name: /Playground bug desk/ }).click();
       // On the run's page Retry stage is the stopped stage's own action, in its split: the status card opens it.
       await page.getByRole('button', { name: 'View stage' }).click();

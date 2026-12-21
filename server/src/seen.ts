@@ -7,7 +7,7 @@
 // It is two parts: the marks made on this computer (`own`), which it holds on Kestrel Connect as its record
 // (connect/link/seen-sync.ts), and the other computers' records as last read (`others`). What a window is sent
 // is all of them merged, per session the later mark.
-import { asMarks, mergeMarks, seenOwner, pruneMarks, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
+import { asMarks, mergeMarks, seenOwner, pruneMarks, runClearedKey, scopeSeenKey, seenOfMarks, workflowClosedKey, workflowSeenKey, type SeenMark, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
 import { activityAt } from '@kestrel/agent-contract/shared/session-order';
 import { sanitizeSeen, seenAll, type Seen } from '@kestrel/agent-contract/shared/unread';
 
@@ -173,6 +173,23 @@ export class SeenStore {
     const key = workflowClosedKey(ref);
     const at = closed ? 1 : 0;
     return this.changeOwn(async (own, seen) => (seen[key] ?? 0) === at && (closed || key in seen) ? own : { ...own, [key]: [at, this.now()] });
+  }
+
+  /**
+   * Failed runs cleared from Factory overview's Failed list, each through the failure it showed (`runClearedKey`), or
+   * shown again (`cleared: false`, the Undo), for the whole account. One change for all of them.
+   */
+  markRunsCleared(revisions: readonly { ref: string; revision: number }[], cleared: boolean): Promise<Seen> {
+    return this.changeOwn(async (own, seen) => {
+      const marks: Record<string, SeenMark> = {};
+      const by = this.now();
+      for (const { ref, revision } of revisions) {
+        const key = runClearedKey(ref);
+        const at = cleared ? revision : 0;
+        if ((seen[key] ?? 0) !== at) marks[key] = [at, by];
+      }
+      return Object.keys(marks).length ? { ...own, ...marks } : own;
+    });
   }
 
   /** A Scope of Work looked at as its plan stood at `changedAt`, without changing the session's unread dot. */

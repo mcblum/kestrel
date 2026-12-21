@@ -1,7 +1,7 @@
 // One visit of a run, below its Stage flow (design/stage-split): the page's lower pane, sized by the shared DragDivider
 // (dragged, or the arrow keys on it, its height remembered, a double-click puts it back), with the visit's place and
-// title, Previous and Next stage and Close; then its full report (or its command's output, scrolling in its own box) on
-// the left and its facts, its session and what it offers on the right: Retry and Skip on the visit the run is at now, a
+// title, Previous and Next stage and Close; then its full report (or its command's report beside its output, each
+// scrolling in its own box) on the left and its facts, its session and what it offers on the right: Retry and Skip on the visit the run is at now, a
 // waiting gate's answers and Skip, the stage's own request with its card's choices. In a narrow column the facts sit,
 // compact, above the report. A run held on another computer is controlled here alike: each control is carried to it.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
@@ -73,10 +73,16 @@ function Report({ run, events, at, machine }: Place) {
   }
   if (current && !onCard && run.state === 'waiting' && run.ask?.kind === 'question' && run.ask.session) return <StageRequest run={run} session={run.ask.session} />;
   if (e.live) return <p className="stage-split-text">{e.headline || `This stage is under way on ${machine}. Its report will appear here when it finishes.`}</p>;
-  if (e.command) return <>
-    {e.report && <p className="stage-split-lead">{e.report}</p>}
-    <CommandOutput output={e.command.output} storage={`output.${run.id}.${e.key}`} />
-  </>;
+  if (e.command) {
+    const output = <CommandOutput output={e.command.output} storage={`output.${run.id}.${e.key}`} />;
+    if (!e.report) return output;
+    // The command's own report and its output are two records: side by side, each scrolling on its own, so a long
+    // report never pushes the output out of the pane.
+    return <div className="stage-split-command">
+      <div className="stage-split-words" tabIndex={0} aria-label="Report"><p className="stage-split-text">{e.report}</p></div>
+      <div className="stage-split-output" aria-label="Command output">{output}</div>
+    </div>;
+  }
   return <p className="stage-split-text">{e.report || 'No report was recorded for this visit.'}</p>;
 }
 

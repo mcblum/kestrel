@@ -10,10 +10,11 @@ import './run-trace.css';
 import type { FactorySummary } from '@kestrel/server/factories';
 import { isRunningNow, type Run } from '@kestrel/agent-contract/shared/workflow-run';
 import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
-import { failedAt, recentFailures, RECENT_FAILURES_MAX, RUNS_SEEN_MAX, unseenFailures } from '@kestrel/server/run-failures';
+import { failedAt, recentFailures, recentlyCompleted, RECENT_FAILURES_MAX, RUNS_SEEN_MAX, unseenFailures } from '@kestrel/server/run-failures';
 import { endedAtOf } from '@kestrel/server/factory-results';
 import { act, call, useApp } from '../store.ts';
 import { InteractionCard } from '../components/InteractionCard.tsx';
+import { toasts } from '../toasts.ts';
 import { useScopes } from './agentsData.ts';
 import { useFactories, usePushedArrivals } from './factoryData.ts';
 import { Floor, Section, To } from './Floor.tsx';
@@ -71,6 +72,20 @@ const FailedRow = memo(function FailedRow({ run, factoryName, acknowledge, busy,
   </div>;
 });
 
+/** Marks these failed runs in batches: acknowledged (`cleared` left out), cleared from the list, or shown again. */
+/** Posts in batches; resolves to how many runs the server cleared (or showed again), or acknowledged. */
+async function postRuns(selected: readonly Run[], cleared?: boolean): Promise<number> {
+  let count = 0;
+  for (let i = 0; i < selected.length; i += RUNS_SEEN_MAX) {
+    const batch = selected.slice(i, i + RUNS_SEEN_MAX);
+    const answer = await call<{ count?: number }>('/api/seen', { method: 'POST', body: JSON.stringify({ runs: batch.map(r => r.id), failedAt: batch.map(failedAt), ...(cleared === undefined ? {} : { cleared }) }) });
+    count += answer?.count ?? batch.length;
+  }
+  return count;
+}
+
+const runsWord = (n: number) => `${n} failed ${n === 1 ? 'run' : 'runs'}`;
+
 function FailedSection({ names }: { names: (run: Run) => string }) {
   const runs = useRuns();
   const seen = useApp((s) => s.seen);
@@ -79,25 +94,53 @@ function FailedSection({ names }: { names: (run: Run) => string }) {
   const [busy, setBusy] = useState(false);
   const pending = useMemo(() => seen === null ? [] : unseenFailures(runs, seen), [runs, seen]);
   const counted = useMemo(() => new Set(pending.map((r) => r.id)), [pending]);
-  const failed = useMemo(() => recentFailures(runs, now, counted), [runs, now, counted]);
+  const failed = useMemo(() => recentFailures(runs, now, counted, seen), [runs, now, counted, seen]);
   const acknowledge = useCallback(async (selected: readonly Run[]) => {
     setBusy(true);
-    await act(async () => {
-      for (let i = 0; i < selected.length; i += RUNS_SEEN_MAX) {
-        const batch = selected.slice(i, i + RUNS_SEEN_MAX);
-        await call('/api/seen', { method: 'POST', body: JSON.stringify({ runs: batch.map(r => r.id), failedAt: batch.map(failedAt) }) });
-      }
-    });
+    await act(() => postRuns(selected));
     setBusy(false);
+  }, []);
+  // Clear hides every failure listed (not only those shown) from this list and the Factories count, on every computer of
+  // the account, until a run fails again; Undo shows them again the same way.
+  const clear = useCallback(async (selected: readonly Run[]) => {
+    setBusy(true);
+    const count = await act(() => postRuns(selected, true));
+    setBusy(false);
+    // What the server cleared: a run that failed again since the list was drawn is left listed.
+    if (count) toasts.show(`Cleared ${runsWord(count)} from the overview.`, async () => { await act(() => postRuns(selected, false)); });
   }, []);
   if (!failed.length) return null;
   return <Section title="Failed" count={failed.length} action={<>
     {pending.length > 0 && <button type="button" className="secondary-button small" disabled={busy}
       onClick={() => void acknowledge(pending)}>Acknowledge all ({pending.length})</button>}
+    <button type="button" className="secondary-button small" disabled={busy} title="Hide these runs from the overview until one fails again"
+      onClick={() => void clear(failed)}>Clear</button>
     <To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>
   </>}>
     {failed.slice(0, limit).map((r) => <FailedRow key={r.id} run={r} factoryName={names(r)} acknowledge={counted.has(r.id) ? acknowledge : null} busy={busy} now={now} />)}
-    {failed.length > limit && <button type="button" className="secondary-button small" onClick={() => setLimit(n => n + RECENT_FAILURES_MAX)}>Show more</button>}
+    {failed.length > limit && <div className="block-more"><button type="button" className="secondary-button small" onClick={() => setLimit(n => n + RECENT_FAILURES_MAX)}>Show more</button></div>}
+  </Section>;
+}
+
+const CompletedRow = memo(function CompletedRow({ run, factoryName, now }: { run: Run; factoryName: string; now: number }) {
+  const project = projectLabel(run, useRunProject(run));
+  const title = useRunTitle()(run);
+  return <To className="home-run" view={{ kind: 'factories', workflow: run.workflow.id, run: run.id }}>
+    <ToneMark tone="done" label="Completed" size={15} />
+    <div><b>{title}</b><small>{factoryName && `${factoryName} · `}{project}</small></div>
+    <span className="state">{ago(endedAtOf(run), now)}</span>
+    <ChevronRight aria-hidden />
+  </To>;
+});
+
+/** The last few runs that ended done (`recentlyCompleted`), newest first. */
+function CompletedSection({ names }: { names: (run: Run) => string }) {
+  const runs = useRuns();
+  const now = useNow();
+  const completed = useMemo(() => recentlyCompleted(runs), [runs]);
+  if (!completed.length) return null;
+  return <Section title="Recently completed" action={<To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>}>
+    {completed.map((r) => <CompletedRow key={r.id} run={r} factoryName={names(r)} now={now} />)}
   </Section>;
 }
 
@@ -126,6 +169,7 @@ function OverviewDesk() {
     {running.length > 0 && <Section title="Running now" count={running.length} action={<To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>}>
       {running.map((r) => <RunningRow key={r.id} run={r} factoryName={names(runFactoryOf(r, workflows) ?? '')} />)}
     </Section>}
+    <CompletedSection names={(r) => names(runFactoryOf(r, workflows) ?? '')} />
     {!first && !running.length && !waiting.length && <p className="note">Nothing is waiting on you and nothing is running.</p>}
     <Directory />
   </div>;

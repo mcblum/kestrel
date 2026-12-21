@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
 import { workflowRef } from '@kestrel/agent-contract/shared/pr-workflow';
@@ -16,7 +16,9 @@ function openDecision(sessionId: string, runId: string): void {
   openSession(sessionId);
 }
 
-export function RunDecision({ run, detail = false }: { run: Run; detail?: boolean }) {
+/** `button`: drawn as a small button, as the one action of a Runs table row is (Queue.tsx `RunRow`). */
+export function RunDecision({ run, detail = false, button = false }: { run: Run; detail?: boolean; button?: boolean }) {
+  const small = button ? 'secondary-button small' : undefined;
   const label = decisionLabel(run);
   const builtIn = isBuiltInWorkflow(run.workflow.id);
   const owner = useApp(useShallow((s) => builtIn && s.workspace
@@ -34,13 +36,13 @@ export function RunDecision({ run, detail = false }: { run: Run; detail?: boolea
   }, [restoreAccepted, cardSession, run.id]);
   const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
   if (!label) return null;
-  if (!builtIn) return detail ? null : <To view={view}>{label} ↗</To>;
+  if (!builtIn) return detail ? null : <To className={small} view={view}>{label}<ArrowUpRight aria-hidden /></To>;
   if (!owner) return null;
 
-  if (owner.kind === 'card') return <button className={detail ? "secondary-button small" : "run-text-action"} type="button" onClick={() => openDecision(owner.session.id, run.id)}>{label} <ArrowUpRight aria-hidden /></button>;
+  if (owner.kind === 'card') return <button className={detail || button ? "secondary-button small" : "run-text-action"} type="button" onClick={() => openDecision(owner.session.id, run.id)}>{label} <ArrowUpRight aria-hidden /></button>;
   const archived = owner.kind === 'archived' ? owner.session : undefined;
   const archivedContainer = owner.kind === 'archived' ? owner.container : undefined;
-  if (!detail) return <To view={view}>{archived && !archivedContainer ? 'Restore session' : 'View run'} →</To>;
+  if (!detail) return <To className={small} view={view}>{archived && !archivedContainer ? 'Restore session' : 'View run'}<ArrowRight aria-hidden /></To>;
   const back = <To view={factory ? { kind: 'factories', factory, section: 'runs' } : { kind: 'factories', page: 'all' }}>Back to Runs</To>;
   if (archived && archivedContainer) return <div className="notice run-owner-notice">
     <p>{archived.title} is under {archivedContainer}. Restore {archivedContainer} from Archived to open the workflow card.</p>

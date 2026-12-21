@@ -34,15 +34,19 @@ export const reportIsCut = (text: string | null | undefined, max: number): boole
  * The panel: `heading` beside the mark, then the report's paragraphs (the first `brief` of them, or all), then the
  * actions (View report, the session) and, at the end of that row, `note` (how the workflow ended).
  */
-export function ReportPanel({ tone, toneLabel, heading, text, brief, actions, note }: {
-  tone: ReportTone; toneLabel: string; heading: string; text: string | null | undefined; brief?: number; actions?: ReactNode; note?: ReactNode;
+export function ReportPanel({ tone, toneLabel, heading, text, brief, summary, actions, note }: {
+  tone: ReportTone; toneLabel: string; heading: string; text: string | null | undefined; brief?: number;
+  /** A short summary shown instead of the report's paragraphs (a workflow's Last run, factories/runSummary.ts). */
+  summary?: string;
+  actions?: ReactNode; note?: ReactNode;
 }) {
   const { rest } = reportParts(text);
   const shown = brief === undefined ? rest : rest.slice(0, brief);
   return <div className="report-panel">
     <div className="report-lead"><ReportMark tone={tone} label={toneLabel} size={18} /><strong>{heading}</strong></div>
-    {!text?.trim() ? <p className="report-none">No report was recorded.</p> : shown.map((p, i) => <p key={i}>{p}</p>)}
-    {brief !== undefined && rest.length > brief && <p className="report-more">…</p>}
+    {summary !== undefined ? summary && <p>{summary}</p>
+      : !text?.trim() ? <p className="report-none">No report was recorded.</p> : shown.map((p, i) => <p key={i}>{p}</p>)}
+    {summary === undefined && brief !== undefined && rest.length > brief && <p className="report-more">…</p>}
     {(actions || note) && <div className="report-actions">{actions}{note && <span className="report-note">{note}</span>}</div>}
   </div>;
 }

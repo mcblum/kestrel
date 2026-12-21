@@ -368,6 +368,12 @@ test("a run's page is the drawn status card and Stage flow: one action, the requ
   assert.match(split, /onClick=\{selection\.close\}>Close<\/button>/);
   assert.match(split, /<SessionAccess reach=\{reach\}/);
   assert.doesNotMatch(split, /Read only/);
+  // A command's report and its output are two records, drawn side by side and scrolling apart; the report is plain text.
+  const css = source('stage-split.css');
+  assert.match(split, /<div className="stage-split-command">\s*<div className="stage-split-words"[^>]*><p className="stage-split-text">\{e\.report\}<\/p><\/div>\s*<div className="stage-split-output"/);
+  assert.doesNotMatch(split + css, /stage-split-lead/);
+  assert.match(css, /\.stage-split-command \{[^}]*grid-template-columns:/);
+  assert.match(css, /\.stage-split-words \{[^}]*overflow: auto/);
   // Retry and Skip on the visit the run is at now only, never Retry at a gate, nothing while paused; wherever it is held.
   assert.match(model, /if \(!current \|\| !controllable \|\| run\.state === 'paused'/);
   // A gate is answered in its split (its own answers, or its card); a stage's permission request with the session's own

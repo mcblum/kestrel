@@ -313,4 +313,20 @@ describe('title providers', () => {
     expect(out.logs).toHaveLength(1);
     expect(out.logs[0]).toMatch(/claude: no reply; codex: codex exited with 1/);
   });
+
+  it('titles a workflow run\'s text the same way: the providers in order, nothing for a short line, null when none answers', async () => {
+    const workspace = new Workspace(memoryPersistence());
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const fails = provider('claude', 'claude', async () => { throw new Error('claude exited with 1'); }, asked);
+    const titler = new Titler(workspace, [fails, provider('codex', 'codex', async () => 'Title: "Debug upload hang."', asked)], undefined, (line) => logs.push(line));
+    expect(await titler.titleOfText(LONG_PROMPT)).toBe('Debug upload hang');
+    expect(asked).toEqual(['claude', 'codex']);
+    expect(await titler.titleOfText('Restart runner')).toBeNull();
+    expect(asked).toHaveLength(2);
+    const none = new Titler(workspace, [provider('claude', 'claude', async () => null, [])], undefined, (line) => logs.push(line));
+    expect(await none.titleOfText(LONG_PROMPT)).toBeNull();
+    expect(logs.at(-1)).toMatch(/no generated title for a workflow run \(claude: no reply\)/);
+    expect(await new Titler(workspace, []).titleOfText(LONG_PROMPT)).toBeNull();
+  });
 });

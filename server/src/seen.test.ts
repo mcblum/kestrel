@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SEEN_ACCOUNT_KEY, SEEN_KEY, SEEN_MARKS_KEY, SeenStore } from './seen.ts';
 import { Workspace } from './workspace.ts';
-import { workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { runClearedKey, workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
 
 type Active = { id: string; updatedAt: number; lastActivityAt?: number };
 
@@ -142,6 +142,30 @@ describe('the seen record', () => {
     expect((await s.seen.markWorkflowClosed(ref, true))[key]).toBe(1);
     // Its session gone, the mark goes with it.
     expect(Object.keys(await s.seen.prune(new Set(['s2'])))).not.toContain(key);
+  });
+
+  it('clears failed runs from the overview for the account and shows them again on Undo, in one change each', async () => {
+    const s = store({ stored: { [SEEN_MARKS_KEY]: '{}' } });
+    const marks = [{ ref: JSON.stringify(['lead', 'run:a']), revision: 200 }, { ref: JSON.stringify(['temporary', 'run:b']), revision: 300 }];
+    const changes: number[] = [];
+    s.seen.onChange((seen) => changes.push(marks.filter((m) => seen[runClearedKey(m.ref)] === m.revision).length));
+    await s.seen.markRunsCleared(marks, true);
+    // Cleared twice: nothing new to send.
+    const before = await s.seen.ownMarks();
+    s.tick(1500);
+    await s.seen.markRunsCleared(marks, true);
+    expect(await s.seen.ownMarks()).toEqual(before);
+    // A scheduled run's lead gone, its clear stays, as its acknowledgement does.
+    await s.seen.prune(new Set(['s1', 's2']));
+    expect((await s.seen.view())[runClearedKey(marks[1]!.ref)]).toBe(300);
+    s.tick(2000);
+    const undone = await s.seen.markRunsCleared(marks, false);
+    expect(marks.map((m) => undone[runClearedKey(m.ref)])).toEqual([0, 0]);
+    expect(changes).toEqual([2, 0]);
+    // Shown again where nothing was cleared: no mark is made.
+    const fresh = store({ stored: { [SEEN_MARKS_KEY]: '{}' } });
+    await fresh.seen.markRunsCleared(marks, false);
+    expect(await fresh.seen.ownMarks()).toEqual({});
   });
 
   it('drops its own marks of sessions that are nowhere', async () => {

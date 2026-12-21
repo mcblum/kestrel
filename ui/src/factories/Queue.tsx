@@ -11,6 +11,7 @@ import { ProjectById, StateWords } from './Marks.tsx';
 import { ago, canStopRun, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
 import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
 import { controlRun } from './workflowPageData.ts';
+import { openView } from '../route.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { selectionKey, useRemembered } from './remembered.ts';
 
@@ -53,7 +54,6 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
   const title = useRunTitle()(run);
   const resolved = useRunProject(run);
   const project = projectLabel(run, resolved);
-  const control = listingControl(run);
   const view = { kind: 'factories' as const, workflow: run.workflow.id, run: run.id };
   const stage = runStage(run);
   return <tr className={checked ? 'chosen' : ''}>
@@ -62,19 +62,29 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
     <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
     <td><StateWords status={runStatus(run)} /></td>
-    <td><div className="run-row-actions">
-      {decisionLabel(run) ? <RunDecision run={run} /> : control && control !== 'pause'
-        ? <>
-          <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>
-          {control === 'retry' && run.inFactory && <To view={{ kind: 'factories', factory: run.inFactory.id, section: 'move', item: run.id }}>Move run</To>}
-        </>
-        : <To view={view}>View run →</To>}
-      {canStopRun(run) && <button type="button" className="secondary-button small" title="Stop this run for good" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>}
-    </div></td>
+    <td><RowAction run={run} /></td>
   </tr>;
 });
 
 const CONTROL_LABEL = { pause: 'Pause', resume: 'Resume', retry: 'Retry stage' };
+
+/**
+ * A row's one action, on one line (docs/designs/listings.md): its decision, else Retry stage or Resume, else Stop while
+ * it is under way; a finished run has none, as its title opens it. The rest is in the selection bar's menu.
+ */
+function RowAction({ run }: { run: Run }) {
+  if (decisionLabel(run)) return <RunDecision run={run} button />;
+  const control = listingControl(run);
+  if (control && control !== 'pause') return <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>;
+  if (canStopRun(run)) return <button type="button" className="secondary-button small" title="Stop this run for good" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>;
+  return null;
+}
+
+/** The run the bar's Move to another workflow takes: one chosen run that stopped, in a factory of the account's. */
+const movable = (picked: readonly Run[]): Run | null => {
+  const [only] = picked;
+  return picked.length === 1 && only?.inFactory && listingControl(only) === 'retry' ? only : null;
+};
 
 /** The selection bar over a runs listing: copy the titles, and the one control every chosen run takes, wherever it runs. */
 export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[]; selection: ReturnType<typeof useListingSelection>; onAction?: () => void }) {
@@ -84,6 +94,7 @@ export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[
   const control = picked[0] && listingControl(picked[0]);
   const batch = control && picked.every((run) => listingControl(run) === control) ? control : undefined;
   const stoppable = picked.length > 0 && picked.every(canStopRun);
+  const move = movable(picked);
   return <ListingControls selection={selection}>
     <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
     <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
@@ -96,8 +107,11 @@ export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[
       items: [
         { id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) },
         { id: 'stop', label: picked.length === 1 ? 'Stop run' : 'Stop runs', disabled: !stoppable, ...(stoppable ? {} : { hint: 'Choose runs that are still under way.' }) },
+        // Its request started again in another workflow or project of the factory (the factory's Move run page).
+        { id: 'move', label: 'Move to another workflow', disabled: !move, ...(move ? {} : { hint: 'Choose one stopped run.' }) },
       ],
       onPick: (item) => {
+        if (item.id === 'move') { if (move?.inFactory) openView({ kind: 'factories', factory: move.inFactory.id, section: 'move', item: move.id }); return; }
         if (item.id === 'stop') { if (stoppable) void Promise.all(picked.map((run) => controlRun(run.id, 'stop'))).then(() => onAction?.()); return; }
         if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch)));
       },
