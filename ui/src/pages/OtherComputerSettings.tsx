@@ -19,6 +19,7 @@ import { ScopeHeading } from '../components/ScopeMark.tsx';
 import { StorageView } from '../components/StoragePage.tsx';
 import { SessionOrderSetting } from '../components/SessionOrderSetting.tsx';
 import { WorkerNodeSettingsContainer } from './WorkerNodeSettings.tsx';
+import { OtherMcpServers } from '../components/McpServers.tsx';
 import type { SettingsComputer } from '../settingsComputer.ts';
 import '../styles/computer-settings.css';
 
@@ -151,11 +152,13 @@ export function OtherAgentSetup({ other }: { other: OtherComputer }) {
   const mcp = other.published?.settings.mcp;
   return (
     <>
-      <SettingHeading level={1} title="Agent setup" help={<p className="settings-help">What every session on {other.computer.name} gets from its agent setup. Each server's command, address and secret values are kept in its setup on {other.computer.name}; switch servers on or off here.</p>} />
+      <SettingHeading level={1} title="Agent setup" help={<p className="settings-help">What every session on {other.computer.name} gets from its agent setup. Add, change, test and remove its servers here; their secret values are kept on {other.computer.name} and never shown.</p>} />
       <OfflineNotice other={other} />
       <section className="settings-section">
         <ScopeHeading title="MCP servers" computer={other.computer} />
         <Note other={other} />
+        {other.computer.connected && <OtherMcpServers computer={other.computer} readOnly={other.readOnly} />}
+        <SettingHeading title="On by default" help={<p className="settings-help">Which servers every session on {other.computer.name} gets unless its project switches one off.</p>} />
         {!mcp ? <Unpublished other={other} /> : mcp.length === 0 ? <p className="settings-help">No MCP server is set up on {other.computer.name}.</p> : mcp.map((server) => (
           <Switch key={server.name} label={server.name} checked={server.on} disabled={other.readOnly !== null} onChange={(on) => void other.change('mcp', { name: server.name, on })} />
         ))}

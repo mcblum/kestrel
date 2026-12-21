@@ -189,6 +189,30 @@ export class VaultSync {
     };
   }
 
+  /**
+   * Why an MCP value bound to Vault item `id` would not resolve on this computer (named `here`) for a server kept to
+   * `projectId` (null: every project), or null when it resolves as `credentials` would. Says what to do; never a value.
+   */
+  async bindingProblem(id: string, projectId: string | null, here: string): Promise<string | null> {
+    const scope = this.deps.scope();
+    if (!scope) return `${here} has not joined your Kestrel account, so it cannot use Vault secrets.`;
+    const record = this.trustedRecords(scope).find((row) => row.item.id === id);
+    const share = `In Settings → Workspace → Vault, give ${here} access to it, then save again.`;
+    if (!record) return `That Vault secret is not shared with ${here}. ${share}`;
+    const access = record.source === scope.local ? this.access(record) : record.item.access;
+    if (!access.includes(scope.local)) return `${record.item.name} is not shared with ${here}. ${share}`;
+    const catalog = await this.projectCatalog(scope);
+    const project = catalog.find(({ localId }) => localId === projectId)?.id;
+    const projects = this.scopedItem(record, catalog).projects;
+    if (projects.length && (project === undefined || !projects.includes(project))) {
+      return projectId === null
+        ? `${record.item.name} is kept to projects, and a server for every project can use only app-wide Vault secrets. Keep the server to that project, or choose an app-wide secret.`
+        : `${record.item.name} is not available to this server's project. Choose a secret for that project or an app-wide one.`;
+    }
+    // Shared but its value not synced yet: it resolves once Vault syncs, so the binding is kept.
+    return null;
+  }
+
   /** Prepare a direct read without releasing the value. An approval is valid for only this revision. */
   async agentRead(name: string, projectId: string | null) {
     const scope = this.scope();

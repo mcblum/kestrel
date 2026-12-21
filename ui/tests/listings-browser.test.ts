@@ -211,7 +211,7 @@ for (const theme of ['light', 'dark']) {
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
-      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['mcp-other', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
     ];
     for (const [page, row, searchInBar] of listings) {
       test(`${page} rows, header and bar share the listing inset (${theme}, ${size})`, { skip }, async () => {

@@ -8,7 +8,7 @@ export interface VaultInventory {
   projects?: { id: string; name: string; localId?: string }[];
 }
 
-/** A Vault secret an MCP server's value may name, and whether this computer holds it. */
+/** A Vault secret an MCP server's value may name, and whether the computer that runs the server holds it. */
 export interface McpVaultChoice { item: VaultItem; here: boolean }
 
 /**
@@ -18,10 +18,13 @@ export interface McpVaultChoice { item: VaultItem; here: boolean }
  * worker node binds to a secret shared with that node alone; `here` says whether this computer holds it too. A server
  * with no project (a default server) starts in every project, so it is offered only app-wide secrets.
  */
-export function mcpVaultChoices(inventory: VaultInventory | null, projectLocalId: string | null): McpVaultChoice[] {
+export function mcpVaultChoices(inventory: VaultInventory | null, projectLocalId: string | null, computerId?: string): McpVaultChoice[] {
   if (!inventory) return [];
-  const project = projectLocalId ? inventory.projects?.find(({ localId }) => localId === projectLocalId)?.id : undefined;
+  // Another computer's server (`computerId`): its project ids are that computer's own, which this inventory cannot map,
+  // so a server kept to a project is offered every secret and that computer refuses one out of the project's scope.
+  const project = projectLocalId && !computerId ? inventory.projects?.find(({ localId }) => localId === projectLocalId)?.id : undefined;
+  const holder = computerId ?? inventory.local;
   return inventory.items
-    .filter((item) => !item.projects.length || (project !== undefined && item.projects.includes(project)))
-    .map((item) => ({ item, here: inventory.local !== null && item.access.includes(inventory.local) }));
+    .filter((item) => !item.projects.length || (computerId !== undefined && projectLocalId !== null) || (project !== undefined && item.projects.includes(project)))
+    .map((item) => ({ item, here: holder !== null && item.access.includes(holder) }));
 }

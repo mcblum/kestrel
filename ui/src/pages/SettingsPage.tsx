@@ -312,7 +312,9 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
       </nav>
       <div className="settings-main">
       <div className={`settings-body settings-${section.replaceAll('/', '-')}`} key={section}>
-        {other && COMPUTER_SECTIONS.has(section) ? (
+        {other && section.startsWith('agent-setup/mcp/') ? (
+          <McpServerPage name={section.split('/')[2] ?? 'new'} projectId={section.split('/')[3] ?? ''} computer={other} />
+        ) : other && COMPUTER_SECTIONS.has(section) ? (
           <OtherComputerSection section={section} computer={other} />
         ) : section === 'appearance' ? (
           <AppearanceSetting page />

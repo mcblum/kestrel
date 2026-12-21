@@ -21,18 +21,25 @@ import { ListingCheckbox, ListingControls, rowClick, useListingSelection } from 
 import { ListingActionButton } from './ListingActionButton.tsx';
 import { askDialog } from './askDialog.ts';
 import { availableName, MCP_ACTIONS, runMcpRows, type McpAction } from '../mcpBulk.ts';
+import type { SettingsComputer } from '../settingsComputer.ts';
+import { deleteServer } from '../data/mcp-remove.ts';
 
 export const MCP_SERVERS_PATH = '/api/mcp-servers';
 
 export interface McpServerList {
   servers: McpServerView[];
   storage: 'keystore' | 'file';
+  /** Another computer's list (`mcp.list`) also names its projects a server may be kept to. */
+  projects?: { id: string; name: string }[];
 }
 
 export const asServerList = (raw: unknown): Sourced<McpServerList> => ready(raw as McpServerList);
 
-export function useMcpServers(): Sourced<McpServerList> {
-  return useResource(MCP_SERVERS_PATH, asServerList).value;
+/** Where a computer's list is read and changed: this computer's own routes, or another's through the funnel. */
+export const mcpServersPath = (computerId: string | null = null): string => (computerId ? `/api/connect/devices/${encodeURIComponent(computerId)}/mcp-servers` : MCP_SERVERS_PATH);
+
+export function useMcpServers(path: string = MCP_SERVERS_PATH): Sourced<McpServerList> {
+  return useResource(path, asServerList).value;
 }
 
 /** The page of one server, or Add a server (for one project when `projectId` is given). */
@@ -169,6 +176,7 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
       }
       setFeedback(null);
       const occupied = new Set(list.servers.map(server => server.name));
+      const left: string[] = [];
       const failures = await runMcpRows(targets, async row => {
         if (action === 'Import' && row.choice) {
           const { name, scope, folder, nameInKestrel } = row.choice;
@@ -177,7 +185,8 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
           });
           occupied.add(saved.name);
         } else if (action === 'Remove') {
-          await call(`${MCP_SERVERS_PATH}/${encodeURIComponent(row.name)}`, { method: 'DELETE' });
+          const said = await deleteServer(call, MCP_SERVERS_PATH, row.name);
+          if (said) left.push(said);
           selection.selectShown([row.id], false);
         } else {
           await patchDefaults({ names: [row.name], enabled: action === 'Enable' });
@@ -188,7 +197,7 @@ function McpDefaults({ list, selectionKey }: { list: McpServerList; selectionKey
       const verb = { Import: 'Imported', Enable: 'Enabled', Disable: 'Disabled', Remove: 'Removed' }[action];
       setFeedback({
         summary: `${verb} ${completed} of ${targets.length} eligible servers.${skipped ? ` ${skipped} skipped.` : ''}`,
-        errors: failures.map(({ row, error }) => `${row.name} (${sourceNames[row.source]}): ${messageFor(error)}`),
+        errors: [...failures.map(({ row, error }) => `${row.name} (${sourceNames[row.source]}): ${messageFor(error)}`), ...left],
       });
     } finally {
       setBusy(false);
@@ -285,6 +294,81 @@ export function ProjectMcpServers({ projectId }: { projectId: string }) {
       <div className="mcp-servers-actions">
         <AddButton projectId={projectId} label="Add a server to this project" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Settings → Agent setup with another computer of the account picked: that computer's own MCP servers, read and changed
+ * through the funnel (`mcp.list`, `mcp.save`, `mcp.remove`). A secret shows only as set; a server kept to a project
+ * that computer keeps off Kestrel Connect is not listed. Each row opens the server's page for that computer.
+ */
+export function OtherMcpServers({ computer, readOnly }: { computer: SettingsComputer; readOnly: string | null }) {
+  const path = mcpServersPath(computer.id);
+  const { value: list, refresh } = useResource(path, asServerList);
+  const servers = list.state === 'ready' ? list.value.servers : [];
+  const ids = useMemo(() => servers.map((server) => server.name), [servers]);
+  const selection = useListingSelection(ids, `kestrel.mcp-selection.${computer.id}`);
+  const picked = servers.filter((server) => selection.picked.has(server.name));
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string[] | null>(null);
+  const projectName = (id: string | null) => (id === null ? 'Every project' : list.state === 'ready' ? (list.value.projects?.find((p) => p.id === id)?.name ?? 'A project') + ' only' : '');
+  const open = (section: string) => opener((newTab) => openView({ kind: 'settings', section }, newTab));
+
+  async function remove() {
+    if (busy || !picked.length) return;
+    if (!(await askDialog(`Remove ${picked.map((s) => s.name).join(', ')} from ${computer.name}? Their secret values there are deleted.`, 'Remove servers'))) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const left: string[] = [];
+      const failures = await runMcpRows(picked, async (server) => {
+        const said = await deleteServer(call, path, server.name);
+        if (said) left.push(said);
+        selection.selectShown([server.name], false);
+      });
+      await refresh();
+      setFeedback([...failures.map(({ row, error }) => `${row.name}: ${messageFor(error)}`), ...left]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (list.state !== 'ready') return <p className="settings-help">{list.state === 'loading' ? 'Loading…' : list.reason === RESTART_REASON ? OLDER_SERVER : list.reason}</p>;
+  return (
+    <div className="mcp-servers">
+      <p className="settings-help">Kestrel's own servers on {computer.name}. Secret values stay on {computer.name}: bind a value to a Vault secret shared with it, or type it on {computer.name} itself.</p>
+      <ListingControls selection={selection} label="Select all servers">
+        <ListingActionButton label={`Remove ${picked.length}`} disabled={busy || readOnly !== null || !picked.length} onClick={() => void remove()} />
+      </ListingControls>
+      <Listing className="mcp-import-table">
+        <thead><tr>
+          <th scope="col"><span className="visually-hidden">Selected</span></th>
+          <th scope="col">Server</th><th scope="col">Applies to</th>
+        </tr></thead>
+        <tbody>{servers.map((server) => {
+          const checked = selection.picked.has(server.name);
+          const needs = needsText(server);
+          return <tr key={server.name} className={checked ? 'selected' : undefined} onClick={(event) => rowClick(event, server.name, { checked, toggle: selection.toggle })}>
+            <td><ListingCheckbox id={server.name} label={server.name} checked={checked} toggle={selection.toggle} /></td>
+            <td><button type="button" className="link-button mcp-edit-server" {...open(serverSection(server.name))}>
+              <strong>{server.name}</strong><small>{server.kind === 'stdio' ? 'stdio' : KIND_LABEL[server.kind]} · {server.where}</small>
+              {needs && <small className="mcp-server-needs">{needs}</small>}
+            </button></td>
+            <td>{projectName(server.projectId)}</td>
+          </tr>;
+        })}</tbody>
+      </Listing>
+      {!servers.length && <p className="settings-help">No MCP server of Kestrel's is set up on {computer.name}.</p>}
+      <div className="mcp-table-footer">
+        <small>Shift-click to select a range.</small>
+        <button type="button" className="secondary-button small" disabled={readOnly !== null} {...open(addSection())}>
+          <Plus aria-hidden />
+          Add a server
+        </button>
+      </div>
+      {feedback && feedback.length > 0 && <ul className="settings-help" role="status">{feedback.map((line) => <li key={line}>{line}</li>)}</ul>}
+      {list.value.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
     </div>
   );
 }

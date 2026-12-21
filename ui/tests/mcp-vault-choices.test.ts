@@ -35,3 +35,11 @@ test('a project unknown to the account offers only app-wide secrets, and nothing
 test('without an account computer nothing counts as held here', () => {
   assert.deepEqual(mcpVaultChoices({ ...inventory([item('x', ['laptop'])]), local: null }, null).map(({ here }) => here), [false]);
 });
+
+test('for another computer’s server, held means shared with that computer, and its own project ids are not mapped here', () => {
+  const items = [item('infra', ['node'], ['acct-infra']), item('laptop-only', ['laptop']), item('app-wide', ['node', 'laptop'])];
+  // A default server there: app-wide only, held by whether that computer has it.
+  assert.deepEqual(mcpVaultChoices(inventory(items), null, 'node').map(({ item, here }) => [item.id, here]), [['laptop-only', false], ['app-wide', true]]);
+  // A server kept to one of its projects: every secret, and that computer refuses one out of the project's scope.
+  assert.deepEqual(mcpVaultChoices(inventory(items), 'node-project-7', 'node').map(({ item }) => item.id), ['infra', 'laptop-only', 'app-wide']);
+});

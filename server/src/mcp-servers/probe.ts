@@ -14,7 +14,8 @@ export interface ProbeTool {
   description?: string;
 }
 
-export type ProbeResult = { ok: true; tools: ProbeTool[] } | { ok: false; error: string };
+/** `hidden`: how many tools it answered with, when their names stay on the computer that ran it (held-ops.ts). */
+export type ProbeResult = { ok: true; tools: ProbeTool[]; hidden?: number } | { ok: false; error: string };
 
 /** How long Test waits for a server to answer. */
 export const PROBE_TIMEOUT_MS = 20_000;

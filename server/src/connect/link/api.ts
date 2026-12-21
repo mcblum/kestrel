@@ -48,6 +48,7 @@ import { asNodePublished } from '@kestrel/agent-contract/shared/node-facts';
 import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
 import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
+import { computerMcpRoute } from '../../mcp-servers/computer-route.ts';
 import { vaultId, vaultCreate, vaultChange, vaultRevision } from '@kestrel/agent-contract/shared/vault';
 
 export type ConnectAnswer = { status: number; body?: unknown };
@@ -243,6 +244,11 @@ async function connectRouteInner(parts: readonly string[], method: string, readB
         return { status: 204 };
       }
       return null;
+    }
+    if (parts[2] === 'devices' && parts[4] === 'mcp-servers') {
+      if (!perform) return unavailable;
+      const computerOf = (id: string) => connect.view().devices.find((d) => d.id === id && d.inAccount && isComputerKind(d.kind)) ?? null;
+      return await computerMcpRoute(parts, method, readBody, computerOf, perform);
     }
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'update' && method === 'POST') return perform ? await updateNodeRoute(connect, perform, parts[3] as string) : unavailable;
     if (parts[2] === 'devices' && parts.length === 5 && parts[4] === 'settings') {

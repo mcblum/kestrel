@@ -5,17 +5,24 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // button. Every environment variable and header is secret unless its switch says otherwise; after
 // saving, a secret shows only as set or not set, and typing into it replaces it. Test starts or reaches
 // the server once and lists its tools. Remove asks first and cannot be undone: its values are deleted.
+//
+// With another computer of the account picked in Settings, the same page shows and changes that computer's server
+// through the funnel (`mcp.save`, `mcp.remove`, `mcp.test`). A secret value is never typed for another computer: it
+// is bound to a Vault secret shared with it, which it resolves itself, or typed on that computer.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, Plus, Trash2, X } from 'lucide-react';
 import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
 import { fetchResource } from '../data/resources.ts';
 import { useVaultInventory } from '../data/vault.ts';
 import { mcpVaultChoices } from '../data/vault-choices.ts';
-import { asServerList, MCP_SERVERS_PATH, serverSection, useMcpServers } from '../components/McpServers.tsx';
+import { asServerList, mcpServersPath, serverSection, useMcpServers } from '../components/McpServers.tsx';
+import type { SettingsComputer } from '../settingsComputer.ts';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { opener, openView } from '../route.ts';
 import { act, call, OLDER_SERVER, RESTART_REASON } from '../store.ts';
+import { removeServer } from '../data/mcp-remove.ts';
+import { toasts } from '../toasts.ts';
 import { useDraft } from '../unsaved.ts';
 import { useHereProjects } from '../awayProjects.ts';
 
@@ -80,14 +87,15 @@ function problemOf(draft: Draft): string | null {
   return null;
 }
 
-const refreshList = () => fetchResource(MCP_SERVERS_PATH, asServerList);
+const refreshList = (path: string) => fetchResource(path, asServerList, true);
 const back = () => openView({ kind: 'settings', section: 'agent-setup' }, false);
 
-function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => void }) {
+function ValueRows({ draft, setDraft, computer }: { draft: Draft; setDraft: (d: Draft) => void; computer: SettingsComputer | null }) {
   const local = draft.kind === 'stdio';
   const { value: resource } = useVaultInventory();
   const inventory = resource.state === 'ready' ? resource.value : null;
-  const choices = mcpVaultChoices(inventory, draft.projectId || null);
+  const choices = mcpVaultChoices(inventory, draft.projectId || null, computer?.id);
+  const where = computer?.name ?? 'this computer';
   const scope = (ids: string[]) => ids.length ? ids.map((id) => inventory?.projects?.find((project) => project.id === id)?.name ?? 'Unavailable project').join(', ') : 'App-wide';
   const change = (id: number, patch: Partial<ValueRow>) => setDraft({ ...draft, values: draft.values.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
   return (
@@ -104,7 +112,7 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
             </option>}
             {choices.map(({ item, here }) => <option key={item.id} value={item.id}>
               {item.displayName && item.displayName !== item.name ? `${item.displayName} (${item.name})` : item.name} · {scope(item.projects)}
-              {here ? '' : ' · not shared with this computer'}
+              {here ? '' : ` · not shared with ${where}`}
             </option>)}
           </select> : <input
             className="form-control mcp-value-value"
@@ -112,13 +120,13 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
             type={v.secret ? 'password' : 'text'}
             autoComplete="off"
             spellCheck={false}
-            placeholder={v.secret ? (v.set && !v.clear ? (v.vaultTemplate ? 'Vault template saved. Type to replace it' : 'Set. Type to replace it') : 'Not set') : 'Value'}
+            placeholder={v.secret ? (v.set && !v.clear ? (v.vaultTemplate ? 'Vault template saved. Type to replace it' : computer ? `Set on ${computer.name}` : 'Set. Type to replace it') : computer ? 'Not set. Use a Vault secret or template' : 'Not set') : 'Value'}
             value={v.value}
             onChange={(e) => change(v.id, { value: e.target.value })}
           />}
           {/* Every row keeps the same slots, filled or not, so the columns never move when a row switches to Vault. */}
           <span className="mcp-value-options">
-            {v.vaultId === null && <label className="mcp-value-secret" title="A secret is sealed on this computer and never shown again">
+            {v.vaultId === null && <label className="mcp-value-secret" title={`A secret is sealed on ${where} and never shown again`}>
               <input type="checkbox" checked={v.secret} onChange={(e) => change(v.id, { secret: e.target.checked, value: e.target.checked ? '' : v.value })} />
               Secret
             </label>}
@@ -146,8 +154,7 @@ function ValueRows({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => 
   );
 }
 
-function Editor({ stored, projectId }: { stored: McpServerView | null; projectId: string }) {
-  const projects = useHereProjects();
+function Editor({ stored, projectId, path, computer, projects }: { stored: McpServerView | null; projectId: string; path: string; computer: SettingsComputer | null; projects: readonly { id: string; name: string; folders?: readonly { path: string }[] }[] }) {
   const initial = useMemo(() => (stored ? draftOf(stored) : emptyDraft(projectId)), [stored, projectId]);
   const [draft, setDraft] = useState(initial);
   useEffect(() => setDraft(initial), [initial]);
@@ -157,9 +164,9 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
   const problem = changed ? problemOf(draft) : null;
   const save = async (): Promise<boolean> => {
     const body = JSON.stringify(bodyOf(draft));
-    const saved = await act(() => (stored ? call<McpServerView>(`${MCP_SERVERS_PATH}/${encodeURIComponent(stored.name)}`, { method: 'PUT', body }) : call<McpServerView>(MCP_SERVERS_PATH, { method: 'POST', body })));
+    const saved = await act(() => (stored ? call<McpServerView>(`${path}/${encodeURIComponent(stored.name)}`, { method: 'PUT', body }) : call<McpServerView>(path, { method: 'POST', body })));
     if (!saved) return false;
-    await refreshList();
+    await refreshList(path);
     if (!stored) setAdded(saved.name);
     return true;
   };
@@ -193,7 +200,7 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
           <SettingRow label="Arguments" htmlFor={id('args')} help={<p className="settings-help">One argument per line, as they are passed to the command.</p>}>
             <textarea id={id('args')} className="form-control project-script" rows={3} spellCheck={false} placeholder={'-y\n@acme/notes-mcp'} value={draft.args} onChange={(e) => setDraft({ ...draft, args: e.target.value })} />
           </SettingRow>
-          <p className="settings-help">Runs on this computer as you, started by the session's agent outside its sandbox.</p>
+          <p className="settings-help">Runs on {computer?.name ?? 'this computer'} as you, started by the session's agent outside its sandbox.</p>
         </>
       ) : (
         <SettingRow label="Address" htmlFor={id('url')}>
@@ -202,10 +209,10 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
       )}
       {draft.kind === 'sse' && <p className="settings-help">Codex speaks only streamable HTTP, so this server is left out of Codex sessions; Claude and OpenCode sessions get it.</p>}
       <SettingRow label={local ? 'Environment variables' : 'Headers'} stacked help={<p className="settings-help">
-        Enter a value or choose a Vault secret. You can also type <code>{'{{vault.SECRET_KEY}}'}</code> inside a value
+        {computer ? <>Choose a Vault secret shared with {computer.name}, which it reads itself. A secret value is never sent to another computer: type one on {computer.name} itself.</> : 'Enter a value or choose a Vault secret.'} You can also type <code>{'{{vault.SECRET_KEY}}'}</code> inside a value
         {!local && <> such as <code>{'Bearer {{vault.SECRET_KEY}}'}</code></>}.
       </p>}>
-        <ValueRows draft={draft} setDraft={setDraft} />
+        <ValueRows draft={draft} setDraft={setDraft} computer={computer} />
       </SettingRow>
       <SettingRow label="Applies to" htmlFor={id('where')}>
         <ProjectChoicePicker id={id('where')} label="Applies to" value={draft.projectId}
@@ -219,9 +226,9 @@ function Editor({ stored, projectId }: { stored: McpServerView | null; projectId
   );
 }
 
-type TestState = { state: 'idle' } | { state: 'testing' } | { state: 'done'; tools: { name: string; description?: string }[] } | { state: 'failed'; error: string };
+type TestState = { state: 'idle' } | { state: 'testing' } | { state: 'done'; tools: { name: string; description?: string }[]; hidden?: number } | { state: 'failed'; error: string };
 
-function TestAndRemove({ server }: { server: McpServerView }) {
+function TestAndRemove({ server, path, computer }: { server: McpServerView; path: string; computer: SettingsComputer | null }) {
   const [test, setTest] = useState<TestState>({ state: 'idle' });
   const [confirming, setConfirming] = useState(false);
   const live = useRef(true);
@@ -231,14 +238,13 @@ function TestAndRemove({ server }: { server: McpServerView }) {
   }, []);
   const runTest = async () => {
     setTest({ state: 'testing' });
-    const answer = await act(() => call<{ ok: true; tools: { name: string; description?: string }[] } | { ok: false; error: string }>(`${MCP_SERVERS_PATH}/${encodeURIComponent(server.name)}/test`, { method: 'POST' }));
+    const answer = await act(() => call<{ ok: true; tools: { name: string; description?: string }[]; hidden?: number } | { ok: false; error: string }>(`${path}/${encodeURIComponent(server.name)}/test`, { method: 'POST' }));
     if (!live.current) return;
-    setTest(!answer ? { state: 'idle' } : answer.ok ? { state: 'done', tools: answer.tools } : { state: 'failed', error: answer.error });
+    setTest(!answer ? { state: 'idle' } : answer.ok ? { state: 'done', tools: answer.tools, hidden: answer.hidden } : { state: 'failed', error: answer.error });
   };
   const remove = async () => {
-    const done = await act(() => call(`${MCP_SERVERS_PATH}/${encodeURIComponent(server.name)}`, { method: 'DELETE' }));
-    if (done === undefined) return;
-    await refreshList();
+    if (!(await removeServer(path, server.name, { call, act, say: (text) => toasts.show(text) }))) return;
+    await refreshList(path);
     back();
   };
   return (
@@ -253,7 +259,7 @@ function TestAndRemove({ server }: { server: McpServerView }) {
       {test.state === 'done' && (
         <div className="mcp-test-result">
           <p className="settings-help">
-            {test.tools.length === 0 ? 'It answered, with no tools.' : `It answered with ${test.tools.length} tool${test.tools.length === 1 ? '' : 's'}:`}
+            {test.hidden !== undefined ? `It answered with ${test.hidden} tool${test.hidden === 1 ? '' : 's'}. What a server says stays on ${computer?.name ?? 'that computer'}: Test it there to see their names.` : test.tools.length === 0 ? 'It answered, with no tools.' : `It answered with ${test.tools.length} tool${test.tools.length === 1 ? '' : 's'}:`}
           </p>
           <ul className="mcp-tools">
             {test.tools.map((t) => (
@@ -276,7 +282,7 @@ function TestAndRemove({ server }: { server: McpServerView }) {
         </div>
       ) : (
         <div className="worktree-confirm" role="group" aria-label={`Remove ${server.name}`}>
-          <p>This removes {server.name} from Kestrel and deletes its secret values from this computer. It cannot be undone. Sessions already running keep it until they end.</p>
+          <p>This removes {server.name} from Kestrel and deletes its secret values from {computer?.name ?? 'this computer'}. It cannot be undone. Sessions already running keep it until they end.</p>
           <button type="button" className="secondary-button small danger" onClick={() => void remove()}>
             Remove {server.name}
           </button>
@@ -290,8 +296,10 @@ function TestAndRemove({ server }: { server: McpServerView }) {
 }
 
 /** `name`: the server's, or 'new'; `projectId`: for Add a server to a project. */
-export function McpServerPage({ name, projectId = '' }: { name: string; projectId?: string }) {
-  const list = useMcpServers();
+export function McpServerPage({ name, projectId = '', computer = null }: { name: string; projectId?: string; computer?: SettingsComputer | null }) {
+  const path = mcpServersPath(computer?.id ?? null);
+  const list = useMcpServers(path);
+  const here = useHereProjects();
   const adding = name === 'new';
   const heading = adding ? 'Add a server' : name;
   const backLink = (
@@ -305,13 +313,13 @@ export function McpServerPage({ name, projectId = '' }: { name: string; projectI
   return (
     <>
       {backLink}
-      <SettingHeading level={1} title={heading} help={<p className="settings-help">An MCP server Kestrel hands to Claude, Codex and OpenCode sessions when they start. Changes apply to sessions started from now on.</p>} />
+      <SettingHeading level={1} title={heading} help={<p className="settings-help">An MCP server Kestrel hands to Claude, Codex and OpenCode sessions{computer ? ` on ${computer.name}` : ''} when they start. Changes apply to sessions started from now on.</p>} />
       {!adding && !server ? (
         <p className="settings-help">There is no MCP server named {name}.</p>
       ) : (
         <>
-          <Editor key={server?.name ?? 'new'} stored={server} projectId={projectId} />
-          {server && <TestAndRemove server={server} />}
+          <Editor key={server?.name ?? 'new'} stored={server} projectId={projectId} path={path} computer={computer} projects={computer ? list.value.projects ?? [] : here} />
+          {server && <TestAndRemove server={server} path={path} computer={computer} />}
         </>
       )}
     </>

@@ -175,6 +175,10 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'node.restart': {},
   'computer.settings.set': { key: 'keepAwake', value: true },
   'computer.worktrees.remove': { sessionIds: ['s1', 's2'] },
+  'mcp.list': {},
+  'mcp.save': { name: 'monitoring', server: { name: 'monitoring', kind: 'stdio', command: 'node', env: [{ key: 'KEY', secret: true, vaultId: 'v-1' }, { key: 'TOKEN', secret: true }, { key: 'AUTH', secret: true, value: 'Bearer {{vault.API}}' }] } },
+  'mcp.remove': { name: 'monitoring' },
+  'mcp.test': { name: 'monitoring' },
   'project.change': { projectId: 'account|example.test/acme/shop', change: 'scripts', value: { setup: '', archive: '' } },
   'project.read': { projectId: 'account|example.test/acme/shop', what: 'setup' },
   'agent.slashCommands': { agent: 'claude', projectId: 'p1', folderId: 'f1' },
@@ -193,7 +197,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
+const DESK_ONLY = ['job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -563,6 +567,12 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     ['computer.settings.set', { key: 'sandboxAllow', value: true }, /An always-allowed change is/],
     ['computer.settings.set', { key: 'mode', value: 'bypass' }, /never Bypass/],
     ['computer.worktrees.remove', { sessionIds: [] }, /sessionIds/],
+    ['mcp.save', { name: null, server: { name: 'x', kind: 'stdio', command: 'x', env: [{ key: 'TOKEN', value: 'typed-secret' }] } }, /never sent to another computer/],
+    ['mcp.save', { name: null, server: { name: 'x', kind: 'http', url: 'https://x.test', headers: [{ key: 'Authorization', secret: true, value: 'Bearer typed' }] } }, /never sent to another computer/],
+    ['mcp.save', { name: '../x', server: {} }, /MCP server's name/],
+    ['mcp.save', { name: null, server: { name: 'x', kind: 'stdio', command: 'x', env: [{ key: 'K', secret: true, vaultId: 'v-1', value: 'typed' }] } }, /no value beside it/],
+    ['mcp.save', { name: null, server: { name: 'x', kind: 'http', url: 'https://x.test', headers: [{ key: 'Authorization', secret: true, value: 'Bearer pasted {{vault.API}}' }] } }, /one reference/],
+    ['mcp.remove', { name: 'a b' }, /MCP server's name/],
   ])('%s refuses %j', (op, args, reason) => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);

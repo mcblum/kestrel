@@ -53,7 +53,8 @@ export function mcpTarget(store: McpStoreLike): McpTarget {
       // Said when the list could not take the name as it was ("Home Assistant" is Home-Assistant there).
       const as = view.name === server.name ? '' : ` as ${view.name}`;
       const said = missing.length > 0 ? `Added to Kestrel's MCP servers${as}, without its values. It still needs ${missing.join(', ')}: copy them from a computer that has them, or enter them on its page.` : `Added to Kestrel's MCP servers${as}.`;
-      return { said, undo: () => store.remove(view.name) };
+      // A cleanup of its values that fails is tried again by the list itself (store.ts `sweep`).
+      return { said, undo: async () => { await store.remove(view.name); } };
     },
   };
 }

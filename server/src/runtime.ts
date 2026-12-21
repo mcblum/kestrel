@@ -112,6 +112,7 @@ import { WorkflowRunner, type WorkflowHost } from './workflows/runner.ts';
 import { controlArgsOf } from './workflows/run-controls.ts';
 import { registerRunOps } from './workflows/held-ops.ts';
 import { registerNodeSettingsOps } from './node-settings/held-ops.ts';
+import { registerMcpServerOps } from './mcp-servers/held-ops.ts';
 import { registerRemoteStartOps, registerStartOps } from './remote-starts/held-ops.ts';
 import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/held-ops.ts';
 import { registerHookOps } from './workflows/inputs/held-ops.ts';
@@ -1062,6 +1063,7 @@ export class SessionRuntime implements McpSessions {
     registerNodeSettingsOps(this.held, { here: hereName, settings: () => this.nodeSettings, updateNow: () => (this.nodeUpdate ? () => this.nodeUpdate!.updateNow() : null) });
     registerRemoteStartOps(this.held, { here: hereName, startChoices: () => this.startChoicesHere, slashCommands: (agent, projectId, folderId) => this.draftSlashCommands(agent, projectId, folderId), keptOff: () => this.elsewhere?.keptOff() ?? [] });
     registerSetupValueOps(this.held, { here: hereName, values: () => this.setupValuesHere() });
+    registerMcpServerOps(this.held, { here: hereName, store: () => this.mcpServers, projects: async () => (await workspace.state()).projects, keptOff: () => this.elsewhere?.keptOff() ?? [], vault: () => this.vault });
     registerHookOps(this.held, { here: hereName, hooks: () => this.factoryHooks ?? null });
     registerProjectOps(this.held, { workspace, scripts: { set: (projectId, scripts) => this.projectScripts.scripts.set(projectId, scripts), all: () => this.projectScripts.scripts.all() }, setupView: (id) => this.projectSetupView(id), files: this.projectFiles, me: () => this.elsewhere?.here()?.id ?? null, computers: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [] , removed: (id) => this.projectRemovedHere?.(id) });
     registerSessionOps(this.held, { runtime: this, workspace, runsOn: async (id) => (await this.delegation.whereRuns(id))?.machine.id ?? null, route: () => this.sessionRoute, here: () => this.elsewhere?.here()?.name ?? 'this computer' });

@@ -32,6 +32,7 @@ import { RUN_LEAD_CARD_KINDS, RUN_LEAD_EVENTS, RUN_LEAD_LINE_MAX, RUN_LEAD_TEXT_
 import { checkWireSaid, type WireUserSaid } from './user-said.ts';
 import { sanitizeReportedBranch } from './own-worktree.ts';
 import { AT, type HeldBy } from './held.ts';
+import { isServerName, MCP_SERVER_MAX, remoteServerOf } from './mcp-servers.ts';
 import { DRAFT_REQUEST_MAX } from './factory-draft.ts';
 import { ARRIVAL_TEXT_MAX } from './workflow-input.ts';
 import { REASON_MAX as ARRIVAL_REASON_MAX } from './arrivals.ts';
@@ -351,6 +352,15 @@ export interface ConnectOpArgs {
   'computer.settings.set': { key: ComputerSettingKey; value: unknown };
   /** Settings → Storage's removal of chosen worktrees on another computer: only those that lose nothing. Desk only. */
   'computer.worktrees.remove': { sessionIds: string[] };
+  /**
+   * Kestrel's MCP servers on a computer of the account, from Settings → Agent setup with that computer picked
+   * (mcp-servers.md, "Any computer's servers"): its list (never a secret value), Add or change one (a secret only by
+   * Vault binding, never a typed value), Remove and Test. Carried out there by mcp-servers/held-ops.ts. Desk only.
+   */
+  'mcp.list': Record<string, never>;
+  'mcp.save': { name: string | null; server: Record<string, unknown> };
+  'mcp.remove': { name: string };
+  'mcp.test': { name: string };
   /** Projects and computer settings: a project's settings changed from any computer, carried out where it is held. Desk only. */
   'project.change': ProjectChangeArgs;
   /** Projects and computer settings: what a project's Settings tab shows of its setup or scripts, read where it is held. Desk only. */
@@ -533,6 +543,7 @@ type Args = Record<string, unknown>;
 const KEY = /^[A-Za-z0-9._:-]{1,200}$/;
 const id = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && KEY.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be an id.`));
 const givenSessionId = (a: Args, field: string): Checked<string> => (isSessionIdShape(a[field]) ? { ok: true, value: a[field] } : fail(SESSION_ID_SHAPE_REFUSAL));
+const mcpName = (a: Args, field: string): Checked<string> => (isServerName(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be an MCP server's name.`));
 const optional = <T>(a: Args, field: string, check: (a: Args, f: string) => Checked<T>): Checked<T | undefined> => (a[field] === undefined ? { ok: true, value: undefined } : check(a, field));
 const text = (max: number, allowEmpty = false) => (a: Args, field: string): Checked<string> =>
   typeof a[field] === 'string' && (a[field] as string).length <= max && (allowEmpty || (a[field] as string).trim() !== '') ? { ok: true, value: a[field] as string } : fail(`${field} must be ${allowEmpty ? '' : 'non-empty '}text of at most ${max} characters.`);
@@ -1111,6 +1122,28 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['sessionIds'],
     check: (a) => (Array.isArray(a.sessionIds) && a.sessionIds.length > 0 && a.sessionIds.length <= PUBLISHED_WORKTREES_MAX && a.sessionIds.every((x) => typeof x === 'string' && x.length > 0 && x.length < 200) ? { ok: true, value: { sessionIds: a.sessionIds as string[] } } : fail(`sessionIds must be 1 to ${PUBLISHED_WORKTREES_MAX} session ids.`)),
   },
+  // One account, one view (Matt, 2026-12-20): a computer's MCP servers, listed and edited from any desktop of the account.
+  // No secret value travels: a secret is bound to a Vault item by id, which that computer resolves itself.
+  'mcp.list': { mapsTo: 'GET /api/mcp-servers on the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: [], check: () => ({ ok: true, value: {} }) },
+  'mcp.save': {
+    mapsTo: 'POST and PUT /api/mcp-servers on the picked computer (mcp-servers/held-ops.ts)',
+    who: 'desk',
+    never: 'settings',
+    held: COMPUTER,
+    fields: ['name', 'server'],
+    check: (a) => {
+      const name = a.name === null ? { ok: true as const, value: null } : mcpName(a, 'name');
+      if (!name.ok) return name;
+      if (typeof a.server !== 'object' || a.server === null || Array.isArray(a.server)) return fail('server must be the server as Settings sends it.');
+      const sized = (() => { try { return JSON.stringify(a.server).length <= MCP_SERVER_MAX; } catch { return false; } })();
+      if (!sized) return fail(`A server is at most ${MCP_SERVER_MAX} characters.`);
+      // Rebuilt from its known fields: what is sent, and what the holder carries out, is this and nothing else.
+      const built = remoteServerOf(a.server as Record<string, unknown>);
+      return built.ok ? { ok: true, value: { name: name.value, server: built.server } } : fail(built.reason);
+    },
+  },
+  'mcp.remove': { mapsTo: 'DELETE /api/mcp-servers/:name on the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name'], check: (a) => all({ name: mcpName(a, 'name') }) },
+  'mcp.test': { mapsTo: 'POST /api/mcp-servers/:name/test on the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name'], check: (a) => all({ name: mcpName(a, 'name') }) },
   // Projects and computer settings (Matt, 2026-12-20, "one account, one view"): a project's setup, scripts, folders,
   // instructions and files, changed from any computer and carried out by one that holds it (projects/held-ops.ts).
   'project.change': {

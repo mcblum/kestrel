@@ -6,7 +6,8 @@
 //   POST   /api/mcp-servers               201 McpServerView   (add)
 //   GET    /api/mcp-servers/<name>        200 McpServerView
 //   PUT    /api/mcp-servers/<name>        200 McpServerView   (change; the name stays)
-//   DELETE /api/mcp-servers/<name>        204                 (its values are deleted too)
+//   DELETE /api/mcp-servers/<name>        204                 (its values are deleted too; 200 { valuesLeft, message } when
+//                                                              they could not be yet, and are deleted on a later try)
 //   POST   /api/mcp-servers/<name>/test   200 ProbeResult     (starts or reaches it once, lists its tools)
 import { importableConfigs } from '../claude-config.ts';
 import { mcpSourceKey } from '@kestrel/agent-contract/shared/mcp-servers';
@@ -14,6 +15,7 @@ import { Refused } from '@kestrel/agent-contract/refused';
 import { importChoice, importInput } from './import.ts';
 import type { McpServerStore } from './store.ts';
 import { probeServer, type ProbeResult } from './probe.ts';
+import { valuesLeftAnswer } from './computer-route.ts';
 
 export type McpAnswer = { status: number; body: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;
@@ -68,19 +70,22 @@ export async function mcpServersRoute(parts: readonly string[], method: string, 
     if (method === 'GET') return { status: 200, body: await store.view(name) };
     if (method === 'PUT') return { status: 200, body: await store.save(name, await readBody()) };
     if (method === 'DELETE') {
-      await store.remove(name);
-      return { status: 204, body: null };
+      const { valuesLeft } = await store.remove(name);
+      return valuesLeft ? { status: 200, body: valuesLeftAnswer(name, 'this computer') } : { status: 204, body: null };
     }
     return null;
   }
-  if (parts.length === 4 && parts[3] === 'test' && method === 'POST') {
-    let config;
-    try { config = await store.probeConfig(name); }
-    catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      return { status: 200, body: { ok: false, error: error.message } };
-    }
-    return { status: 200, body: await (api.probe ?? probeServer)(config) };
-  }
+  if (parts.length === 4 && parts[3] === 'test' && method === 'POST') return { status: 200, body: await testServer(store, name, api.probe) };
   return null;
+}
+
+/** Settings' Test: starts or reaches the server once as saved; a value Vault cannot give is said as a failed test. */
+export async function testServer(store: McpServerStore, name: string, probe: McpServersApi['probe'] = probeServer): Promise<ProbeResult> {
+  let config;
+  try { config = await store.probeConfig(name); }
+  catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { ok: false, error: error.message };
+  }
+  return probe(config);
 }

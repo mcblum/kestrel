@@ -100,6 +100,93 @@ export function listNameOf(name: string): string {
   return made.toLowerCase() === RESERVED_NAME || made === 'new' ? `${made}-mcp` : made;
 }
 const MAX_VALUE = 8000;
+
+/** A server's name as the list keeps it. */
+export const isServerName = (value: unknown): value is string => typeof value === 'string' && NAME.test(value);
+
+/** The most a server sent to another computer (`mcp.save`) may take, as JSON. */
+export const MCP_SERVER_MAX = 64_000;
+
+/** One computer's list as another computer's Settings reads it (`mcp.list`): never a secret value. */
+export interface McpComputerList {
+  servers: McpServerView[];
+  storage: 'keystore' | 'file';
+  /** Its projects a server may be kept to, less those kept off Kestrel Connect. */
+  projects: { id: string; name: string }[];
+}
+
+/**
+ * A Vault template another computer may be sent (`mcp.save`): one Vault reference, optionally after an auth scheme
+ * word. Nothing else, so no literal text pasted beside a reference (a credential) travels with it.
+ */
+export const REMOTE_TEMPLATE = /^(?:(?:Bearer|Basic|Token) )?\{\{vault\.[^{}\r\n]{1,100}\}\}$/;
+
+/** One row as it may travel: each field rebuilt from its own primitive type, or why it is refused. */
+function remoteRow(item: unknown): { ok: true; row: Record<string, unknown> } | { ok: false; reason: string } {
+  if (!isObj(item) || typeof item.key !== 'string' || item.key.length > 128) return { ok: false, reason: 'Each variable or header needs a name of at most 128 characters.' };
+  const name = item.key || 'this value';
+  const row: Record<string, unknown> = { key: item.key };
+  if (item.secret !== undefined) {
+    if (typeof item.secret !== 'boolean') return { ok: false, reason: `Whether ${name} is secret must be true or false.` };
+    row.secret = item.secret;
+  }
+  if (item.value !== undefined) {
+    if (typeof item.value !== 'string' || item.value.length > MAX_VALUE) return { ok: false, reason: `The value of ${name} must be text of at most ${MAX_VALUE} characters.` };
+    row.value = item.value;
+  }
+  for (const flag of ['vaultTemplate', 'clear'] as const) {
+    if (item[flag] === undefined) continue;
+    if (item[flag] !== true) return { ok: false, reason: `${flag} of ${name} must be true or left out.` };
+    row[flag] = true;
+  }
+  if (item.vaultId !== undefined) {
+    if (typeof item.vaultId !== 'string' || !VAULT_ID.test(item.vaultId)) return { ok: false, reason: `Choose one Vault secret for ${name}.` };
+    if (row.value || row.clear || row.vaultTemplate || row.secret === false) return { ok: false, reason: `Choose one Vault secret for ${name}, with no value beside it.` };
+    row.vaultId = item.vaultId;
+  }
+  const value = typeof row.value === 'string' ? row.value : '';
+  const template = hasVaultReference(value);
+  if (value && template && !REMOTE_TEMPLATE.test(value)) return { ok: false, reason: `A Vault template sent to another computer is one reference, such as {{vault.SECRET_KEY}} or Bearer {{vault.SECRET_KEY}}, with no other text. Put the whole value in Vault and bind ${name} to it.` };
+  if (value && !template && row.secret !== false) return { ok: false, reason: `A secret value is never sent to another computer. Bind ${name} to a Vault secret shared with that computer, or type it in Settings on that computer itself.` };
+  return { ok: true, row };
+}
+
+/**
+ * A server as it may be sent to another computer (`mcp.save`), rebuilt field by field from validated primitives, or why
+ * it is refused. Run by the sender before anything is sent and by the receiver on what arrived. A secret value never
+ * travels between computers (onboarding.md O1): a secret there is bound to a Vault item by id with nothing else in its
+ * row, kept as it is (no value), cleared, or a Vault template of the one shape `REMOTE_TEMPLATE` allows. A value marked
+ * not secret travels as a setting. Pure.
+ */
+export function remoteServerOf(raw: Readonly<Record<string, unknown>>): { ok: true; server: Record<string, unknown> } | { ok: false; reason: string } {
+  const server: Record<string, unknown> = {};
+  for (const field of ['name', 'kind', 'command', 'url'] as const) {
+    if (raw[field] === undefined) continue;
+    if (typeof raw[field] !== 'string' || (raw[field] as string).length > MAX_VALUE) return { ok: false, reason: `${field} must be text.` };
+    server[field] = raw[field];
+  }
+  if (raw.projectId !== undefined) {
+    if (raw.projectId !== null && typeof raw.projectId !== 'string') return { ok: false, reason: 'projectId must be a project or none.' };
+    server.projectId = raw.projectId;
+  }
+  if (raw.args !== undefined) {
+    if (!Array.isArray(raw.args) || raw.args.length > MAX_ARGS || !raw.args.every((a) => typeof a === 'string' && a.length <= MAX_VALUE)) return { ok: false, reason: 'Arguments must be a short list of text.' };
+    server.args = [...raw.args];
+  }
+  for (const field of ['env', 'headers'] as const) {
+    const list = raw[field];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || list.length > 200) return { ok: false, reason: `${field} must be a list of at most 200 values.` };
+    const rows: Record<string, unknown>[] = [];
+    for (const item of list) {
+      const built = remoteRow(item);
+      if (!built.ok) return built;
+      rows.push(built.row);
+    }
+    server[field] = rows;
+  }
+  return { ok: true, server };
+}
 const MAX_ARGS = 100;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
