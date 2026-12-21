@@ -199,7 +199,8 @@ export interface ConnectOpArgs {
    * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
-  'session.start': { timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
+  'project.stash': { projectId: string; folderId: string; revision: string };
+  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   /** What "/" offers in a New session box aimed at this computer: its agent's commands, in its project and folder (by its own ids). */
@@ -581,6 +582,18 @@ export const unknownNestedField = (field: string, extra: string): string => `${f
 
 /** A delegated start's link (shared/delegate-elsewhere.ts): the session that asked, its title and computer, and how deep it is there. */
 const LINK_FIELDS = ['parentId', 'parentTitle', 'computer', 'kind', 'depth', 'completion', 'inheritsCommands'];
+function checkedLocalWork(a: Args, field: string): Checked<NonNullable<ConnectOpArgs['session.start']['localWork']>> {
+  const value = a[field];
+  if (value === 'ask') return { ok: true, value };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('Invalid local work choice.');
+  const answer = value as Args;
+  if (Object.keys(answer).some(k => k !== 'revision' && k !== 'local')) return fail('Unexpected local work field.');
+  const revision = id(answer, 'revision');
+  if (!revision.ok) return revision;
+  const local = flag(answer, 'local');
+  return local.ok ? { ok: true, value: { revision: revision.value, local: local.value } } : local;
+}
+
 function elsewhereLink(a: Args, field: string): Checked<ElsewhereLink> {
   const v = a[field];
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${field} must be an object: parentId, parentTitle, computer, kind and depth.`);
@@ -850,13 +863,20 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     check: (a) => all({ sessionId: id(a, 'sessionId'), by: a.by === undefined ? { ok: true as const, value: undefined } : sessionRef(a.by) }),
   },
   // Matt, 2026-11-24: "add the ability for the phone to start a new session on any worker" (A8, stage 6).
+  'project.stash': {
+    mapsTo: 'POST /api/start-base/stash on the selected computer',
+    who: 'desk',
+    held: COMPUTER,
+    fields: ['projectId', 'folderId', 'revision'],
+    check: (a) => all({ projectId: id(a, 'projectId'), folderId: id(a, 'folderId'), revision: id(a, 'revision') }),
+  },
   'session.start': {
     // Agent tools across computers (delegate-elsewhere/held-ops.ts): carried only by the funnel.
     held: { kind: 'computer', by: AT },
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
@@ -870,6 +890,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       if (said === null) return fail('userSaid must be the user\'s words as Kestrel sends them.');
       const f = files(a);
       return all({
+        localWork: optional(a, 'localWork', checkedLocalWork),
         link: optional(a, 'link', elsewhereLink),
         from: optional(a, 'from', elsewhereFrom),
         // By id: a built-in role, or one the user added, which every computer of the account holds the same (shared/account-agents.ts).
@@ -1496,7 +1517,7 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
 }
 
 /** The fields of `session.start` only a computer of the keyring may send: a delegated start's. */
-const DELEGATED_FIELDS = ['link', 'from', 'role', 'title', 'userSaid'];
+const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'role', 'title', 'userSaid'];
 /**
  * The fields only a computer of the keyring may send: one session acting on another (`stop_session`,
  * `compact_session`). A phone asks these as the user, with none of them.

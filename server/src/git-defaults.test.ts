@@ -91,9 +91,9 @@ describe('which branch is the base', () => {
 describe('where a new session starts', () => {
   it('fetches the chosen branch from the chosen remote, even one never fetched before', async () => {
     const { repo, develop, pushDevelop } = twoRemotes();
-    const refresh = new BaseRefresh({ enabled: async () => true, reuseMs: 0 });
+    const refresh = new BaseRefresh({ enabled: async () => true });
     const chosen = { baseBranch: 'develop', remote: 'upstream' };
-    expect(await refresh.startFromDefault(repo, chosen)).toEqual({ start: { head: develop, base: develop, baseRef: 'develop' }, notice: { text: defaultStartNotice('develop'), level: 'info' } });
+    expect(await refresh.startFromDefault(repo, chosen)).toEqual({ fetched: true, start: { head: develop, base: develop, baseRef: 'develop' }, notice: { text: defaultStartNotice('develop'), level: 'info' } });
     const newer = pushDevelop();
     expect((await refresh.startFromDefault(repo, chosen)).start?.head).toBe(newer);
   });

@@ -55,6 +55,7 @@ import type { StartReviewOptions } from './review-requests/start.ts';
 import { isSessionIdShape } from '@kestrel/agent-contract/shared/session-id';
 import { startRequestedReview, startSelectedReviews } from './review-requests/start-requested.ts';
 import { isBaseChoice, type BaseChoice } from './shared/start-base.ts';
+import { LocalWorkRequired, localWorkAnswer } from './start-base/local-work.ts';
 import { startBaseRoute } from './start-base/api.ts';
 import { keepAwakeRoute } from './keep-awake/api.ts';
 import { whoDoesWhatRoute } from './who-does-what/api.ts';
@@ -756,7 +757,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const gitSettings = runtime ? await gitSettingsRoute(parts, method, () => readJson(req), runtime.gitPrefs) : null;
     if (gitSettings) return send(req, res, gitSettings.status, gitSettings.body);
     // Where a new session starts when the checkout is not on its default branch (start-base/api.ts).
-    const startBase = runtime ? await startBaseRoute(parts, method, () => readJson(req), workspace, runtime.startBase, (projectId) => runtime.gitDefaults.of(projectId)) : null;
+    const startBase = runtime ? await startBaseRoute(parts, method, () => readJson(req), workspace, runtime.startBase, (projectId) => runtime.gitDefaults.of(projectId), runtime) : null;
     if (startBase) return send(req, res, startBase.status, startBase.body);
     // A project's setup and archive scripts (project-scripts/api.ts).
     // For a project only other computers have, read from and carried out by one that holds it (projects/away-routes.ts),
@@ -1141,7 +1142,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
           const prompt = messageText(body.prompt, 'prompt', draft !== null);
           const speedOptions = speed(body);
           const assignment = projectAgent || projectRole ? await projectAgentStart(runtime, projectId, projectAgent, projectRole, prompt, { agent, model: model ?? '', ...speedOptions }) : {};
-          const session = await runtime.start({ agent, projectId, folderId: optionalId(body.folderId, 'folderId'), prompt, draft, model, permission: body.permission as never, ...speedOptions, ...assignment, ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, startBranch, ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
+          const session = await runtime.start({ agent, projectId, folderId: optionalId(body.folderId, 'folderId'), prompt, draft, model, permission: body.permission as never, ...speedOptions, ...assignment, ...(body.modelChosen === true ? { modelChosen: true } : {}), groupId: optionalId(body.groupId, 'groupId'), ...base, startBranch, localWork: localWorkAnswer(body.localWork), ...(body.purpose === 'setup' ? { purpose: 'setup' as const } : {}), ...(typeof body.teaches === 'string' && body.teaches ? { teaches: await teachable(runtime, body.teaches) } : {}), byUser: true });
           return send(req, res, 201, session);
         }
         const session = await workspace.addSession({
@@ -1509,6 +1510,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (!access.ok) return send(req, res, access.status, { error: access.reason });
     if (req.method === 'OPTIONS') return send(req, res, 204);
     route(req, res).catch((error: unknown) => {
+      if (error instanceof LocalWorkRequired) return send(req, res, 200, { localWork: error.question });
       if (error instanceof BadRequest) return send(req, res, 400, { error: error.message });
       if (error instanceof Refused) return send(req, res, 409, { error: error.message, field: error.field });
       console.error('[kestrel] request failed', req.method, req.url, error);

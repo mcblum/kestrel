@@ -19,5 +19,5 @@ const PATH = GIT_SETTINGS_PATH;
 /** Save the branch prefix; throws with the server's reason when it is refused. */
 export const saveBranchPrefix = (branchPrefix: BranchPrefixSetting): Promise<GitSettingsView> => call<GitSettingsView>(PATH, { method: 'PATCH', body: JSON.stringify({ branchPrefix }) });
 
-/** Turn "Start new sessions from the latest base branch" on or off; throws with the server's reason when it is refused. */
+/** Set whether worktrees fetch the latest branch; throws with the server's reason when it is refused. */
 export const saveStartFromLatest = (startFromLatest: boolean): Promise<GitSettingsView> => call<GitSettingsView>(PATH, { method: 'PATCH', body: JSON.stringify({ startFromLatest }) });

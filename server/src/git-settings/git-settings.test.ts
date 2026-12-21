@@ -108,7 +108,18 @@ describe('GitPrefs', () => {
   });
 });
 
-describe('Start new sessions from the latest base branch', () => {
+describe('Fetching the latest branch when creating a worktree', () => {
+  it('defaults older settings to latest and restores fetching when the opt-out is cleared', async () => {
+    const store = memorySettings();
+    await store.putSetting(GIT_PREFS_KEY, JSON.stringify({ branchPrefix: { choice: 'none', custom: '' } }));
+    const load = () => new GitPrefs({ settings: store, username: signedIn() });
+    expect((await load().view()).startFromLatest).toBe(true);
+    for (const startFromLatest of [false, true]) {
+      await gitSettingsRoute(['api', 'git-settings'], 'PATCH', async () => ({ startFromLatest }), load());
+      expect(await load().view()).toMatchObject({ startFromLatest, branchPrefix: { choice: 'none' } });
+    }
+  });
+
   it('is on by default, keeps a change, and keeps the branch prefix beside it', async () => {
     const store = memorySettings();
     const prefs = new GitPrefs({ settings: store, username: signedIn() });

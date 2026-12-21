@@ -3,7 +3,9 @@
 // `session.start` over a sealed channel, and the Mac mini's dispatcher takes a desktop's start exactly as a phone's,
 // with the same switch. The new session is listed on the laptop at once, from the answer.
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { makeRepo } from '../../test-repo.ts';
+import { existsSync, readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
@@ -55,6 +57,29 @@ describe.each(SELECTABLE_AGENTS)('a %s session started on another computer from 
 });
 
 describe('a New session box aimed at another computer has its folder, group and "/" commands (one account, one view)', () => {
+  it('asks about edits on the holder, includes them there and stashes only on that computer', async () => {
+    const { a, w, project } = await withAwayProject();
+    const repo = makeRepo();
+    const theirs = await addFolder(a.mini.workspace, project.elsewhere!.machines[0]!.projectId!, repo);
+    const folderId = theirs.folders[0]!.id;
+    writeFileSync(join(repo, 'new.txt'), 'edit on the holder');
+    const request = { machine: a.mini.id(), projectId: project.id, folderId, agent: 'claude', prompt: 'use this branch', permission: 'ask', startBranch: 'main', startId: randomUUID() };
+    const before = (await a.mini.workspace.state()).sessions.length;
+    const asked = await w.post('/api/sessions', { ...request, localWork: 'ask' });
+    expect(asked).toMatchObject({ status: 200, body: { localWork: { machine: a.mini.id(), projectId: theirs.id, folderId, edits: 1 } } });
+    expect((await a.mini.workspace.state()).sessions).toHaveLength(before);
+    const question = asked.body!.localWork as { revision: string };
+    const sent = await w.post('/api/sessions', { ...request, localWork: { revision: question.revision, local: true } });
+    expect(sent).toMatchObject({ status: 201, body: { id: request.startId } });
+    await a.mini.settle();
+    const session = (await a.mini.workspace.state()).sessions.find(s => s.id === request.startId)!;
+    expect(readFileSync(join(session.worktreePath!, 'new.txt'), 'utf8')).toBe('edit on the holder');
+    const stashed = await w.post('/api/start-base/stash', { ...question });
+    expect(stashed.status).toBe(200);
+    expect(existsSync(join(repo, 'new.txt'))).toBe(false);
+    expect(execFileSync('git', ['stash', 'list'], { cwd: repo, encoding: 'utf8' })).toContain('Kestrel session');
+  });
+
   it('starts in the folder of that computer picked and lands in the group picked here', async () => {
     const { a, w, project } = await withAwayProject();
     const theirs = await addFolder(a.mini.workspace, project.elsewhere!.machines[0]!.projectId!, testTempDir('kestrel-shop-'));

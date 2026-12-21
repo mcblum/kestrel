@@ -347,6 +347,11 @@ export class SessionRuntime implements McpSessions {
   readonly factories: FactoriesService;
   /** What moves this computer's workflows (workflows/runner.ts). */
   readonly workflowRunner: WorkflowRunner;
+  /** A standalone installation can still address its own checkout through the computer handler. */
+  localComputerId(): string {
+    return this.elsewhere?.here()?.id ?? 'local';
+  }
+
   /**
    * The one funnel for every operation on an item one computer of the account holds (@kestrel/held): `perform` runs
    * the same handler here or on the holder. Matt, 2026-12-20: no such operation goes any other way.
@@ -1058,7 +1063,7 @@ export class SessionRuntime implements McpSessions {
     this.workflowHost = kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir);
     this.workflowRunner = new WorkflowRunner(this.workflows, this.workflowHost, workspace.background);
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
-    registerComputers(this.held, () => this.elsewhere?.here()?.id ?? null);
+    registerComputers(this.held, () => this.localComputerId());
     const hereName = () => this.elsewhere?.here()?.name ?? 'This computer';
     registerNodeSettingsOps(this.held, { here: hereName, settings: () => this.nodeSettings, updateNow: () => (this.nodeUpdate ? () => this.nodeUpdate!.updateNow() : null) });
     registerRemoteStartOps(this.held, { here: hereName, startChoices: () => this.startChoicesHere, slashCommands: (agent, projectId, folderId) => this.draftSlashCommands(agent, projectId, folderId), keptOff: () => this.elsewhere?.keptOff() ?? [] });
@@ -1081,7 +1086,7 @@ export class SessionRuntime implements McpSessions {
       lessonFacts: (sessionId) => this.lessonFactsHere({ sessionId }),
       saveDraft: async (draftId, file, bytes) => this.attachments.saveDraft(draftId, file, bytes),
     });
-    registerStartOps(this.held, () => this.startReceiver);
+    registerStartOps(this.held, () => this.startReceiver, workspace);
     registerListOps(this.held, () => this.listReader);
     registerReviewStartOps(this.held, () => this.reviewStarts);
     // Naming an artifact in a definition holds it from that save on (kestrel-artifacts.md, section 8).

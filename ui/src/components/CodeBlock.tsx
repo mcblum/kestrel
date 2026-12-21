@@ -6,7 +6,7 @@ import { opener, openView } from '../route.ts';
 // its button stops it. Open shows the block whole in a tab of its own (pages/CodePage.tsx): the tab points at
 // the block in its message (@kestrel/server/code-ref), so a block with no message to point at has no Open.
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import { Pause, Play, SquareArrowOutUpRight } from 'lucide-react';
+import { LoaderCircle, Pause, Play, SquareArrowOutUpRight } from 'lucide-react';
 import { runnableBlock } from '@kestrel/server/code-run';
 import { runBlock, stopRun, useBlockRun } from '../codeRun.ts';
 import { CopyButton } from './CopyButton.tsx';
@@ -120,6 +120,15 @@ function RunButton({ sessionId, lang, text, script }: { sessionId: string; lang:
       onClick={() => !busy && runBlock(sessionId, { lang, text, script })}
     >
       <Play aria-hidden />
+    </button>
+  );
+}
+
+/** A fixed command available before a session has a terminal. */
+export function BlockRunButton({ label, busy: on, queued = false, onRun }: { label: string; busy: boolean; queued?: boolean; onRun: () => void }) {
+  return (
+    <button type="button" className={`copy-button code-run${on ? ' is-running' : ''}`} aria-label={on ? `${label}: ${queued ? 'queued' : 'working'}` : label} title={queued ? 'Queued' : on ? 'Working…' : label} aria-busy={on} disabled={on} onClick={onRun}>
+      {on ? <LoaderCircle className="is-running" aria-hidden /> : <Play aria-hidden />}
     </button>
   );
 }

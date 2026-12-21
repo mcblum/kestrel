@@ -19,7 +19,7 @@ import { asSetupList, SETUP_PATH } from '../setupList.ts';
 import { setupSteps, useSetupRuns } from '../setupSteps.ts';
 import { missingNote } from '@kestrel/agent-contract/shared/setup-values';
 import { CopyValuesButtons } from './SetupValueRequests.tsx';
-import { CodeFrame } from './CodeBlock.tsx';
+import { CodeFrame, BlockRunButton } from './CodeBlock.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { SettingHeading } from './SettingHelp.tsx';
 import { SignIn } from './SignIn.tsx';
@@ -217,12 +217,7 @@ function ActButton({ icon, label, working = 'Working…', busy = false, onAct, .
 /** Run, on a command's own block, where a chat's code block has it: a small button after Copy. */
 function BlockRun({ label, busy, queued = false, onRun }: { label: string; busy: boolean; queued?: boolean; onRun: () => Promise<unknown> }) {
   const [clicked, start] = useWorking();
-  const on = clicked || busy;
-  return (
-    <button type="button" className={`copy-button code-run${on ? ' is-running' : ''}`} aria-label={on ? `${label}: ${queued ? 'queued' : 'working'}` : label} title={queued ? 'Queued' : on ? 'Working…' : label} aria-busy={on} disabled={on} onClick={() => start(onRun)}>
-      {on ? <LoaderCircle className="is-running" aria-hidden /> : <Play aria-hidden />}
-    </button>
-  );
+  return <BlockRunButton label={label} busy={clicked || busy} queued={queued} onRun={() => start(onRun)} />;
 }
 
 /** Whether a line's action is a plain Run, which its command's block then carries: not a sign-in, a token field, a choice or a page to open. */

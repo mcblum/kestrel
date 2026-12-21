@@ -1,12 +1,12 @@
 // Where a new session's worktree starts when the project's checkout is not on its default branch
 // (0.0.19, Matt, 2026-11-19). The New session box asks before the session exists: start from the
-// latest default branch (the usual answer, offered first), or from the branch checked out now, as
-// it is. The answer can be remembered per project (the project's Settings tab → General → New sessions start from).
+// latest default branch (the usual answer, offered first), or from the branch checked out now.
+// The answer can be remembered per project (the project's Settings tab → General → New sessions start from).
 // A session an agent starts (handoff, delegate, spawn) is never asked: it takes the project's
 // remembered answer, else the default branch. Pure, shared with the UI.
 
 export const BASE_CHOICES = ['default', 'current'] as const;
-/** `default`: the latest default branch. `current`: the branch checked out now, at its current commit. */
+/** `default`: the latest default branch. `current`: the branch checked out now, refreshed according to Git settings. */
 export type BaseChoice = (typeof BASE_CHOICES)[number];
 
 export const isBaseChoice = (value: unknown): value is BaseChoice => typeof value === 'string' && (BASE_CHOICES as readonly string[]).includes(value);
@@ -51,10 +51,36 @@ export function describeBaseQuestion(q: BaseQuestion): { summary: string; notes:
   if (q.contained && q.behind > 0) notes.push(`Everything on it is already in ${q.defaultBranch}, which has ${commits(q.behind)} more.`);
   if (!q.contained && q.behind > 0) notes.push(`It is ${commits(q.behind)} behind ${q.defaultBranch}.`);
   if (q.ahead > 0) notes.push(`It has ${commits(q.ahead)} that ${q.defaultBranch} does not. Starting from ${q.defaultBranch} leaves them out.`);
-  if (q.uncommitted > 0) notes.push(`${files(q.uncommitted)} changed in the checkout and not committed. Neither choice brings them into the new worktree.`);
+  if (q.uncommitted > 0) notes.push(`${files(q.uncommitted)} changed in the checkout and not committed. You can copy edits if you choose this branch.`);
   return { summary: `${q.projectName} is on ${where}, not ${q.defaultBranch}.`, notes };
 }
 
 /** The two choices as the dialog and Settings name them. */
 export const BASE_CHOICE_LABEL = (choice: BaseChoice, q: Pick<BaseQuestion, 'branch' | 'defaultBranch'>): string =>
-  choice === 'default' ? `Start from the latest ${q.defaultBranch}` : q.branch === null ? 'Start from the checked-out commit, as it is' : `Start from ${q.branch}, as it is`;
+  choice === 'default' ? `Start from ${q.defaultBranch}` : q.branch === null ? 'Start from the checked-out commit, as it is' : `Start from ${q.branch}`;
+
+/** A one-time choice for the selected branch. The server rechecks the refs before acting. */
+export interface LocalWorkQuestion {
+  machine?: string;
+  machineName?: string;
+  projectId: string;
+  folderId: string;
+  fetchState: 'latest' | 'disabled' | 'failed' | 'local';
+  branch: string;
+  ahead: number;
+  behind: number;
+  edits: number;
+  revision: string;
+}
+export interface LocalWorkAnswer {
+  revision: string;
+  /** Include local commits and any edits on the selected branch together. */
+  local: boolean;
+}
+export type AskLocalWork = (question: LocalWorkQuestion) => Promise<LocalWorkAnswer | null>;
+
+
+// The Run button always executes these arguments in the selected checkout.
+const STASH_MESSAGE = 'Kestrel session';
+export const STASH_ARGS = ['stash', 'push', '-u', '-m', STASH_MESSAGE] as const;
+export const STASH_COMMAND = `git stash push -u -m "${STASH_MESSAGE}"`;

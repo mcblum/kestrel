@@ -210,7 +210,7 @@ function DescribeProjectAgent({ project, creation }: { project: Project; creatio
           ...where, prompt, projectId: project.id, groupId: null, folderId: folder?.id,
           agent: sent.agent, model: sent.model || undefined, modelChosen: controls.modelChosen || undefined,
           effort: sent.effort || undefined, fast: sent.fast, permission: sent.permission,
-        }, setError);
+        }, setError, startBase.askLocalWork);
         if (created) {
           creation.done();
           tabActions.expect(created.id);

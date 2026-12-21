@@ -16,8 +16,8 @@ const ASK = 'ask';
 
 const HELP = (
   <p>
-    When this project's checkout is not on its default branch, starting a session asks whether its worktree starts from the latest default branch or from the branch checked out, as it is. Pick an answer here to stop being asked. Sessions an agent
-    starts are never asked: they take the answer here, else the latest default branch.
+    When this project's checkout is not on its default branch, starting a session asks whether its worktree starts from the default branch or from the checked-out branch. Pick an answer here to stop being asked. Sessions an agent
+    starts are never asked: they take the answer here, else the default branch.
   </p>
 );
 
@@ -34,8 +34,8 @@ export function StartBaseSetting({ project }: { project: Project }) {
       {loaded.state === 'ready' ? (
         <select id={id} className="form-control" value={loaded.value[project.id] ?? ASK} onChange={(e) => void change(e.target.value)}>
           <option value={ASK}>Ask each time</option>
-          <option value="default">Latest default branch</option>
-          <option value="current">Checked-out branch, as it is</option>
+          <option value="default">Default branch</option>
+          <option value="current">Checked-out branch</option>
         </select>
       ) : (
         <p className="settings-help">{loaded.state === 'loading' ? 'Loading…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>

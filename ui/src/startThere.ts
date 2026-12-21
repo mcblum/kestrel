@@ -15,6 +15,7 @@ import type { Controls } from '@kestrel/agent-contract/shared/tabs';
 import { draftFiles } from './components/attachments/draftStore.ts';
 import { sentUntilShown } from './components/SentThere.tsx';
 import { actions, drafts, reportRefusal, setSentThere, type AttachmentRefs } from './store.ts';
+import { askLocalWork } from './components/StartBaseDialog.tsx';
 import { tabActions } from './tabsStore.ts';
 
 export interface StartThere {
@@ -47,7 +48,13 @@ export async function startThere(start: StartThere): Promise<void> {
   setSentThere(draftKey, null);
   tabActions.startSent(startId);
   tabActions.becomeSession(tabId, startId, null);
-  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, permission: mode, startId, ...where, ...(refs ?? {}) });
+  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, permission: mode, startId, ...where, ...(refs ?? {}) }, askLocalWork);
+  if (!created) {
+    setSentThere(`session:${startId}`, null);
+    const back = tabActions.backToNew(startId, controls);
+    if (back) drafts.set(`tab:${back}`, prompt);
+    return;
+  }
   if ('error' in created) {
     setSentThere(`session:${startId}`, null);
     const back = tabActions.backToNew(startId, controls);

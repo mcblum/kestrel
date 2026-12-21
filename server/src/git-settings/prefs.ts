@@ -12,7 +12,7 @@ import { gitlabLoginLookup } from './gitlab-login.ts';
 import { usernameLookup } from './username.ts';
 
 export const GIT_PREFS_KEY = 'git';
-/** "Start new sessions from the latest base branch" is on until the user turns it off. */
+/** Only an explicit opt-out disables fetching the latest branch. */
 export const DEFAULT_START_FROM_LATEST = true;
 
 export interface GitPrefsView {
@@ -79,7 +79,7 @@ export class GitPrefs {
       const value = (await this.stored()).startFromLatest;
       return typeof value === 'boolean' ? value : DEFAULT_START_FROM_LATEST;
     } catch (error) {
-      console.error('[kestrel] could not read "Start new sessions from the latest base branch"; using the default', error);
+      console.error('[kestrel] could not read the worktree fetch preference; using the default', error);
       return DEFAULT_START_FROM_LATEST;
     }
   }
@@ -155,7 +155,7 @@ export class GitPrefs {
     return this.write(async (username) => ({ branchPrefix: checked(raw, username) }));
   }
 
-  /** Turn "Start new sessions from the latest base branch" on or off; refuses anything but true or false. */
+  /** Set whether worktrees fetch the latest branch; refuses anything but true or false. */
   setStartFromLatest(raw: unknown): Promise<GitPrefsView> {
     return this.write(async () => {
       if (typeof raw !== 'boolean') throw new GitPrefsRefused('startFromLatest must be true or false.');

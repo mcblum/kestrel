@@ -181,7 +181,7 @@ export function NewSessionComposer({
       // Smart routing is asked again now: a plan may have reset, or its figures changed, since the draft was last drawn or while the dialog was up.
       const sent = routedNow(controls);
       const permission = sent.permission;
-      const created = await actions.createSession({ prompt, agent: sent.agent, projectAgent: projectAgents?.selected?.id, projectRole: sessionRole, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), ...(controls.teaches ? { teaches: controls.teaches } : {}), permission, ...where, ...(startBranch ? { startBranch } : {}), ...refs }, onError);
+      const created = await actions.createSession({ prompt, agent: sent.agent, projectAgent: projectAgents?.selected?.id, projectRole: sessionRole, projectId: controls.projectId, groupId, ...(chosen.folder ? { folderId: chosen.folder.id } : {}), model: sent.model || undefined, ...(controls.modelChosen ? { modelChosen: true } : {}), ...(sent.effort ? { effort: sent.effort } : {}), ...(sent.fast !== undefined ? { fast: sent.fast } : {}), ...(controls.purpose && controls.projectId === null ? { purpose: controls.purpose } : {}), ...(controls.teaches ? { teaches: controls.teaches } : {}), permission, ...where, ...(startBranch ? { startBranch } : {}), ...refs }, onError, startBase.askLocalWork);
       if (!created) return;
       setSentThere(sentKey, null);
       update('');

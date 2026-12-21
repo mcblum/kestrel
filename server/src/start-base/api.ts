@@ -9,6 +9,7 @@ import type { Workspace } from '../workspace.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import { AUTOMATIC, type GitDefaults } from '@kestrel/git-defaults';
 import { isBaseChoice, type BaseQuestion } from '../shared/start-base.ts';
+import type { HeldFunnel } from '@kestrel/held';
 import { checkoutState } from './check.ts';
 import type { StartBase } from './prefs.ts';
 
@@ -28,8 +29,18 @@ export async function baseQuestion(workspace: Pick<Workspace, 'state'>, startBas
   return state && { projectId: project.id, projectName: project.name, ...state };
 }
 
-export async function startBaseRoute(parts: readonly string[], method: string, readBody: ReadBody, workspace: Pick<Workspace, 'state'>, startBase: StartBase, defaultsOf: (projectId: string) => Promise<GitDefaults> = async () => AUTOMATIC): Promise<StartBaseAnswer | null> {
+export async function startBaseRoute(parts: readonly string[], method: string, readBody: ReadBody, workspace: Pick<Workspace, 'state'>, startBase: StartBase, defaultsOf: (projectId: string) => Promise<GitDefaults> = async () => AUTOMATIC, target?: { held: HeldFunnel; localComputerId(): string }): Promise<StartBaseAnswer | null> {
   if (parts[1] !== 'start-base') return null;
+  if (parts.length === 3 && parts[2] === 'stash' && method === 'POST') {
+    const body = await readBody();
+    const folderId = id(body.folderId);
+    const revision = id(body.revision);
+    const projectId = id(body.projectId);
+    if (!target || !projectId || !folderId || !revision) return bad('Choose a project checkout and review its changes first.');
+    const at = body.machine === undefined ? target.localComputerId() : id(body.machine);
+    if (!at) return bad('Choose a computer.');
+    return { status: 200, body: await target.held.perform('project.stash', { projectId, folderId, revision }, { at }) };
+  }
   if (parts.length === 3 && parts[2] === 'check' && method === 'POST') {
     const body = await readBody();
     const projectId = id(body.projectId);

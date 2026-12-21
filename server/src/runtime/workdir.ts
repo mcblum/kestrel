@@ -16,7 +16,7 @@ import type { CommandRunner } from '../pull-requests/types.ts';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import type { BaseNotice, FetchRunner, FreshStart } from '../base-refresh.ts';
 import type { ChildOrigin } from '../delegation.ts';
-import { createWorktree, removeWorktree, type WorktreeStart } from '../git.ts';
+import { copyCheckoutEdits, createWorktree, removeWorktree, type WorktreeStart } from '../git.ts';
 import type { GitSettingsOptions } from '../git-settings/prefs.ts';
 import type { KeepAwakeOptions } from '../keep-awake/hold.ts';
 import type { RunScript } from '../project-scripts/run.ts';
@@ -121,6 +121,7 @@ export interface Launch {
   settings: SessionSettings;
   /** Where its worktree starts when the checkout is not on the default branch (shared/start-base.ts); as today when absent. */
   base?: BaseChoice;
+  startBranch?: string;
   origin?: ChildOrigin;
   /** The commit the worktree starts at and its base, given by the caller (a review); the project's HEAD or its latest base when absent. */
   start?: WorktreeStart;
@@ -198,6 +199,7 @@ export async function prepareWorkdir(deps: WorkdirDeps, req: WorkdirRequest): Pr
   if (req.signal?.aborted) throw new Abandoned();
   const worktree = await (deps.createWorktree ?? createWorktree)(req.repo, deps.worktreesDir, req.sessionId, title, prefix, start);
   try {
+    if (start?.copyEdits) await copyCheckoutEdits(worktree.path, start.copyEdits);
     await deps.workspace.attachWorktree(req.sessionId, worktree);
   } catch (error) {
     // The row is gone (deleted meanwhile): nothing would ever clean this worktree up.

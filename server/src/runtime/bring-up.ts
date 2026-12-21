@@ -26,7 +26,8 @@ import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session
 import { attachmentsLabel } from '@kestrel/agent-contract/shared/attachments';
 import { readUsage } from '@kestrel/agent-contract/shared/details';
 import { startBranchProblem } from '@kestrel/git-defaults';
-import { effectiveBase, type BaseChoice } from '../shared/start-base.ts';
+import { resolveLocalWork } from '../start-base/local-work.ts';
+import { effectiveBase, type LocalWorkAnswer, type BaseChoice } from '../shared/start-base.ts';
 import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
 import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '@kestrel/agent-contract/shared/queue';
 import { titleFrom } from '../title.ts';
@@ -70,6 +71,7 @@ export interface StartRequest {
   base?: BaseChoice;
   /** A branch chosen for just this worktree. Missing branches must never fall back to HEAD. */
   startBranch?: string;
+  localWork?: 'ask' | LocalWorkAnswer;
   /** Remember `base` for the project, so it is not asked again. */
   rememberBase?: boolean;
   /** The session's title, given: none is generated, and its branch is named from this one. */
@@ -143,21 +145,29 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   const folder = source?.path ?? host.scratch();
 
   // Resolve before claiming attachments or creating the session so a failed lookup leaves the draft intact.
+  const base = project ? effectiveBase(req.base, await host.startBase.remembered(project.id), 'current') : undefined;
   let start = req.start;
   let branchNotice;
-  if (req.startBranch !== undefined) {
+  if (req.startBranch !== undefined || (req.localWork && source?.isGit && !start)) {
     if (!source?.isGit || !project) throw new Refused('Choose a Git repository to start from a branch.');
-    const problem = startBranchProblem(req.startBranch);
-    if (problem) throw new Refused(problem);
-    const { remote } = await host.gitDefaults.of(project.id);
-    const fresh = await host.baseRefresh.startFromDefault(source.path, { remote, baseBranch: req.startBranch });
-    if (!fresh.start) throw new Refused(`Could not find branch “${req.startBranch}” in ${project.name}. Check the branch name or choose another branch.`);
-    start = fresh.start;
-    branchNotice = fresh.notice;
+    const defaults = { ...await host.gitDefaults.of(project.id) };
+    const named = req.startBranch !== undefined;
+    if (named) {
+      const problem = startBranchProblem(req.startBranch!);
+      if (problem) throw new Refused(problem);
+      defaults.baseBranch = req.startBranch!;
+    }
+    const useDefault = named || base === 'default';
+    if (req.localWork !== 'ask' || !(await host.baseRefresh.canDefer(source.path, defaults, useDefault))) {
+      let fresh = useDefault ? await host.baseRefresh.startFromDefault(source.path, defaults) : await host.baseRefresh.startFor(source.path, defaults);
+      if (named && !fresh.start) throw new Refused(`Could not find branch “${req.startBranch}” in ${project.name}. Check the branch name or choose another branch.`);
+      if (req.localWork) fresh = await resolveLocalWork(source.path, fresh, req.localWork, project.id, source.id, await host.gitPrefs.startFromLatest());
+      start = fresh.start;
+      branchNotice = fresh.notice;
+    }
   }
 
   if (project && req.base && req.rememberBase) await host.startBase.remember(project.id, req.base);
-  const base = project ? effectiveBase(req.base, await host.startBase.remembered(project.id), 'current') : undefined;
   const id = req.id === undefined ? randomUUID() : givenId(req.id, state);
   const given = host.attachments.claim(id, req.draft);
   const userSaid = req.userSaid?.said ?? null;
@@ -175,7 +185,7 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
   if (branchNotice) host.notice(id, branchNotice.text, branchNotice.level);
   host.queue(rec, () => host.upkeep.persist(id, rec));
-  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), ...(start ? { start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
+  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), startBranch: req.startBranch, ...(start ? { start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
   if (req.prepareOnly) {
     try {
       const where = await launchWorkdir(host, id, launch);
@@ -232,7 +242,7 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     // A worktree that starts ahead of its base (a review, at the request's commit) has changes to
     // show before anything is edited: read them now. Nothing else would until the first turn ends,
     // and opening the session earlier found no worktree to look at yet.
-    if (launch.start && launch.start.head !== launch.start.base) host.queue(rec, () => host.upkeep.refreshFiles(id, rec));
+    if (launch.start && (launch.start.copyEdits || launch.start.head !== launch.start.base)) host.queue(rec, () => host.upkeep.refreshFiles(id, rec));
     // A new worktree gets the project's untracked files first, so the setup script and the agent find them.
     reviewStatus('Preparing the project environment…');
     const envSettings = await host.projectEnv.all();
@@ -300,7 +310,21 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
 function launchWorkdir(host: BringUpHost, id: string, launch: Launch, signal?: AbortSignal) {
   const { project, source, prompt } = launch;
   return prepareWorkdir(
-    { titler: host.titler, workspace: host.workspace, worktreesDir: join(host.dataDir, 'worktrees'), branchPrefix: () => host.gitPrefs.prefixForNewBranch(), freshStart: async (repo) => (launch.start ? { start: launch.start, notice: null } : launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, await host.gitDefaults.of(project?.id)) : host.baseRefresh.startFor(repo)), notice: (n) => host.notice(id, n.text, n.level) },
+    {
+      titler: host.titler, workspace: host.workspace, worktreesDir: join(host.dataDir, 'worktrees'),
+      branchPrefix: () => host.gitPrefs.prefixForNewBranch(),
+      freshStart: async (repo) => {
+        if (launch.start) return { start: launch.start, notice: null };
+        const defaults = await host.gitDefaults.of(project?.id);
+        if (launch.startBranch) {
+          const fresh = await host.baseRefresh.startFromDefault(repo, { ...defaults, baseBranch: launch.startBranch });
+          if (!fresh.start) throw new Refused(`Could not find branch “${launch.startBranch}”.`);
+          return fresh;
+        }
+        return launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, defaults) : host.baseRefresh.startFor(repo, defaults);
+      },
+      notice: (n) => host.notice(id, n.text, n.level),
+    },
     { sessionId: id, agent: launch.agent, prompt: prompt || attachmentsLabel(launch.attachments ?? []), title: launch.title, generate: launch.generateTitle, repo: source?.isGit ? source.path : null, folder: launch.folder, signal },
   );
 }

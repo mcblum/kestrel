@@ -20,7 +20,7 @@ export function StarterSurface() {
     setBusy(true);
     const where = await startBase.ask(projectId, null);
     if (!where) return setBusy(false);
-    const created = await actions.createSession({ ...defaults, prompt, projectId, groupId: null, ...where });
+    const created = await actions.createSession({ ...defaults, prompt, projectId, groupId: null, ...where }, undefined, startBase.askLocalWork);
     setBusy(false);
     if (!created) return;
     setText('');

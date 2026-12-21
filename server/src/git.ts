@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/model';
@@ -73,6 +73,7 @@ export interface WorktreeStart {
   baseRef: string | null;
   /** What its branch is named under, in place of the user's own prefix: a review's branch is Kestrel's, not a branch of the user's work. */
   prefix?: string;
+  copyEdits?: Buffer;
 }
 
 /**
@@ -282,12 +283,8 @@ async function dropUncommittedRepositories(worktreePath: string, env: Record<str
   return dropped;
 }
 
-/**
- * Everything that differs from the base: committed, uncommitted and new files, with what could not
- * be listed. The worktree's own index is never touched (the agent's git commands use it): new files
- * are marked intent-to-add in a private copy of the index, selected with GIT_INDEX_FILE.
- */
-export async function readChanges(worktreePath: string, base: string): Promise<ChangesRead> {
+/** Use a private index so including new files leaves the checkout and its staging area alone. */
+async function withScratchIndex<T>(worktreePath: string, read: (env: Record<string, string>, scratch: string) => Promise<T>): Promise<T> {
   const realIndex = (await git(worktreePath, ['rev-parse', '--git-path', 'index'])).trim();
   const scratch = mkdtempSync(join(tmpdir(), 'kestrel-index-'));
   const copy = join(scratch, 'index');
@@ -302,15 +299,58 @@ export async function readChanges(worktreePath: string, base: string): Promise<C
       utimesSync(copy, atime, mtime);
     }
     const env = { GIT_INDEX_FILE: copy };
+    return await read(env, scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Validate and freeze exactly what will be applied before the draft is claimed. */
+export async function prepareCheckoutEdits(repo: string, head: string, expected: { branch: string; local: string; status: string }): Promise<Buffer> {
+  return withScratchIndex(repo, async (env, scratch) => {
+    const patch = join(scratch, 'edits.patch');
+    const skipped = await markNewFiles(repo, env);
+    if (skipped) throw new Refused(skipped);
+    await git(repo, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all', '--src-prefix=a/', '--dst-prefix=b/', `--output=${patch}`, expected.local, '--'], { env });
+    const status = await git(repo, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all']);
+    if (status !== expected.status || await currentBranch(repo) !== expected.branch || await headCommit(repo) !== expected.local) throw new Refused('The checkout changed before edits could be copied. Start again to review the changes.');
+    if (statSync(patch).size > 64 * 1024 * 1024) throw new Refused('The changes exceed 64 MB. Start clean or commit the changes first.');
+    const target = { GIT_INDEX_FILE: join(scratch, 'target') };
+    await git(repo, ['read-tree', head], { env: target });
+    try {
+      await git(repo, ['apply', '--cached', '--check', '--whitespace=nowarn', patch], { env: target });
+    } catch {
+      throw new Refused('The edits could not be applied cleanly. Your checkout is unchanged. Start again without copying edits or choose the local branch.');
+    }
+    return readFile(patch);
+  });
+}
+
+export async function copyCheckoutEdits(destination: string, edits: Buffer): Promise<void> {
+  const scratch = mkdtempSync(join(tmpdir(), 'kestrel-edits-'));
+  try {
+    const patch = join(scratch, 'edits.patch');
+    await writeFile(patch, edits);
+    await git(destination, ['apply', '--whitespace=nowarn', patch]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Everything that differs from the base: committed, uncommitted and new files, with what could not
+ * be listed. The worktree's own index is never touched (the agent's git commands use it): new files
+ * are marked intent-to-add in a private copy of the index, selected with GIT_INDEX_FILE.
+ */
+export async function readChanges(worktreePath: string, base: string): Promise<ChangesRead> {
+  return withScratchIndex(worktreePath, async (env) => {
     const unlisted = await markNewFiles(worktreePath, env);
     const text = await git(worktreePath, [...PLAIN_PATHS, 'diff', ...PLAIN_DIFF, '--no-renames', base], { env });
     const files = splitDiff(text);
     // Never an empty list for a diff that says something: a form of output this cannot read is a problem to show, not "no changes".
     if (files.length === 0 && /^diff --git /m.test(text)) throw new Refused(`git diff in ${worktreePath} answered in a form Kestrel could not read, so the changed files cannot be listed. Its first line was: ${text.slice(0, text.indexOf('\n') === -1 ? 200 : Math.min(200, text.indexOf('\n')))}`);
     return { files, unlisted };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 /** The files `readChanges` lists, for a caller with nowhere to say what could not be listed. */

@@ -1,6 +1,5 @@
 // Starting a new session from the latest base (base-refresh.ts), on real repositories with a local
-// bare repository as the remote: the upstream's tip when the local branch can fast-forward, the
-// local branch when it has commits of its own, a failed or hung fetch, the setting off, one fetch for
+// bare repository as the remote: the upstream tip even when local history differs, a failed or hung fetch, the setting off, one fetch for
 // sessions started together, and the user's checkout left exactly as it was.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -36,8 +35,9 @@ function withRemote() {
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   const other = join(tempDir('other'), 'clone');
   execFileSync('git', ['clone', '-q', bare, other], { stdio: 'ignore' });
+  let sequence = 0;
   const pushNewer = (count: number) => {
-    for (let i = 0; i < count; i++) commit(other, 'b.txt', `newer ${i}\n`);
+    for (let i = 0; i < count; i++) commit(other, 'b.txt', `newer ${sequence++}\n`);
     git(other, 'push', '-q', 'origin', 'main');
     return git(other, 'rev-parse', 'HEAD');
   };
@@ -68,7 +68,7 @@ describe('starting from the latest base', () => {
     const before = snapshot(repo);
 
     const fresh = await new BaseRefresh({ enabled: on }).startFor(repo);
-    expect(fresh).toEqual({ start: { head: tip, base: tip, baseRef: 'main' }, notice: { text: 'Started from the latest main (2 commits newer than the local one).', level: 'info' } });
+    expect(fresh).toEqual({ fetched: true, start: { head: tip, base: tip, baseRef: 'main' }, notice: { text: 'Started from the latest main (2 commits newer than the local one).', level: 'info' } });
     const wt = await createWorktree(repo, join(tempDir('data'), 'worktrees'), 'aaaaaaaa-1', 'Fresh', 'kestrel', fresh.start);
 
     expect(await headCommit(wt.path)).toBe(tip);
@@ -93,21 +93,57 @@ describe('starting from the latest base', () => {
     expect(own).not.toBe(tip);
   });
 
-  it('starts from the local branch when it has commits the upstream lacks, ahead or diverged', async () => {
+  it('uses the remote even when ahead or diverged, warning about local-only commits', async () => {
     const { repo, pushNewer } = withRemote();
     const local = commit(repo, 'local.txt', 'mine\n');
     const refresh = new BaseRefresh({ enabled: on });
-    expect(await refresh.startFor(repo)).toEqual({ notice: null }); // ahead only
-    pushNewer(1);
-    const diverged = await new BaseRefresh({ enabled: on }).startFor(repo);
-    expect(diverged).toEqual({ notice: null });
+    const ahead = await refresh.startFor(repo);
+    expect(ahead.start?.head).toBe(git(repo, 'rev-parse', 'origin/main'));
+    expect(ahead.notice?.level).toBe('warning');
+    const tip = pushNewer(1);
+    const diverged = await refresh.startFor(repo);
+    expect(diverged.notice?.text).toContain('origin/main');
     const wt = await createWorktree(repo, join(tempDir('data'), 'worktrees'), 'cccccccc-1', 'Local', '', diverged.start);
-    expect(await headCommit(wt.path)).toBe(local);
+    expect(await headCommit(wt.path)).toBe(tip);
     expect(await changedFiles(wt.path, wt.base)).toEqual([]);
     expect(git(repo, 'rev-parse', 'refs/heads/main')).toBe(local);
   });
 
-  it('runs no fetch for a branch with no upstream, or a repository with no remote', async () => {
+  it('checks the same branch on the project remote without a configured upstream', async () => {
+    const { repo, pushNewer } = withRemote();
+    git(repo, 'branch', '--unset-upstream');
+    git(repo, 'remote', 'rename', 'origin', 'other');
+    const tip = pushNewer(1);
+    const fresh = await new BaseRefresh({ enabled: on }).startFor(repo, { remote: 'other', baseBranch: '' });
+    expect(fresh.start?.head).toBe(tip);
+  });
+
+  it('starts quietly without fetching a feature branch that was never pushed', async () => {
+    const { repo } = withRemote();
+    git(repo, 'switch', '-c', 'feature/unpublished');
+    const { run, calls } = countedFetch();
+    expect(await new BaseRefresh({ enabled: on, fetch: run }).startFor(repo)).toEqual({ notice: null });
+    expect(calls).toEqual([]);
+  });
+
+  it('recognizes a local-only preset branch even when the parent uses another locale', async () => {
+    const { repo } = withRemote();
+    const branch = 'feature/local-only';
+    git(repo, 'branch', branch);
+    const local = git(repo, 'rev-parse', branch);
+    vi.stubEnv('LC_ALL', 'fr_FR.UTF-8');
+    try {
+      // Check the child environment even on machines without Git translations installed.
+      await runGitFetch(repo, ['-c', 'alias.check-locale=!test "$LC_ALL" = C', 'check-locale'], 5_000);
+      const fresh = await new BaseRefresh({ enabled: on }).startFromDefault(repo, { remote: 'origin', baseBranch: branch });
+      expect(fresh).toEqual({ start: { head: local, base: local, baseRef: branch }, notice: null });
+      expect(process.env.LC_ALL).toBe('fr_FR.UTF-8');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('runs no fetch for a detached checkout or a repository with no remote', async () => {
     const { run, calls } = countedFetch();
     const repo = makeRepo();
     expect(await new BaseRefresh({ enabled: on, fetch: run }).startFor(repo)).toEqual({ notice: null });
@@ -150,20 +186,16 @@ describe('starting from the latest base', () => {
     expect(calls).toEqual([]);
   });
 
-  it('shares one fetch among sessions started together, and reuses it for a short while', async () => {
+  it('shares concurrent fetches but sees a push immediately after a completed fetch', async () => {
     const { repo, pushNewer } = withRemote();
     const tip = pushNewer(1);
     const { run, calls } = countedFetch();
-    let now = 1_000;
-    const refresh = new BaseRefresh({ enabled: on, fetch: run, now: () => now, reuseMs: 30_000 });
+    const refresh = new BaseRefresh({ enabled: on, fetch: run });
     const starts = await Promise.all([refresh.startFor(repo), refresh.startFor(repo), refresh.startFor(repo)]);
     expect(starts.map((s) => s.start?.head)).toEqual([tip, tip, tip]);
     expect(calls).toHaveLength(1);
-    now += 10_000;
-    await refresh.startFor(repo);
-    expect(calls).toHaveLength(1);
-    now += 30_000;
-    await refresh.startFor(repo);
+    const next = pushNewer(2);
+    expect((await refresh.startFor(repo)).start?.head).toBe(next);
     expect(calls).toHaveLength(2);
   });
 

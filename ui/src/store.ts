@@ -26,7 +26,7 @@ import type { SignInProgress } from '@kestrel/agent-contract/shared/sign-in';
 import type { ConnectView } from '@kestrel/agent-contract/shared/connect';
 import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
 import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import type { BaseChoice } from '@kestrel/server/start-base';
+import type { AskLocalWork, BaseChoice, LocalWorkQuestion, LocalWorkAnswer } from '@kestrel/server/start-base';
 import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/agent-contract/shared/pins';
 import { normalizeProject } from '@kestrel/agent-contract/shared/project-folders';
 import { isPullRequestLookup, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
@@ -1199,6 +1199,17 @@ function reportCompletion(id: string, result: { changed: string[]; unpinned?: st
   }
 }
 
+async function submitStart(input: { projectId: string | null }, askLocalWork?: AskLocalWork): Promise<{ id: string } | undefined> {
+  let localWork: 'ask' | LocalWorkAnswer | undefined = askLocalWork && input.projectId ? 'ask' : undefined;
+  for (;;) {
+    const result: { id: string } | { localWork: LocalWorkQuestion } = await call('/api/sessions', { method: 'POST', body: JSON.stringify({ ...input, localWork }) });
+    if ('id' in result) return result;
+    const answer: LocalWorkAnswer | null | undefined = await askLocalWork?.(result.localWork);
+    if (!answer) return undefined;
+    localWork = answer;
+  }
+}
+
 export const actions = {
   async resumePRWorkflow(sessionId: string, index: number, number?: number, workflowId?: string): Promise<void> {
     await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
@@ -1326,11 +1337,12 @@ export const actions = {
   moveGroupToProject: async (groupId: string, projectId: string): Promise<boolean> => (await act(() => call(`/api/groups/${encodeURIComponent(groupId)}/project`, { method: 'POST', body: JSON.stringify({ projectId }) }).then(() => true))) ?? false,
   renameGroup: (id: string, name: string): Promise<unknown> => act(() => call(`/api/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   deleteGroup: (id: string, unpinSessions = false) => act(() => call(`/api/groups/${encodeURIComponent(id)}${unpinSessions ? '?unpinSessions=1' : ''}`, { method: 'DELETE' })),
-  createSession: (input: { projectAgent?: string | null; projectRole?: string; prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; startBranch?: string; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; teaches?: string; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void) => act(() => call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(input) }), onError),
+  createSession: (input: { projectAgent?: string | null; projectRole?: string; prompt: string; agent: Agent; projectId: string | null; groupId: string | null; folderId?: string | null; model?: string; effort?: string; fast?: boolean; modelChosen?: boolean; permission?: PermissionLevel; startBranch?: string; base?: BaseChoice; rememberBase?: boolean; purpose?: 'setup'; teaches?: string; machine?: string | null; startId?: string } & Partial<AttachmentRefs>, onError?: (reason: string) => void, askLocalWork?: AskLocalWork) => act(() => submitStart(input, askLocalWork), onError),
   /** A start on another computer: its reason comes back to be shown on the page that waited for it, not in the error line. */
-  startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string; folderId?: string; presetId?: string; startBranch?: string; groupId?: string } & Partial<AttachmentRefs>): Promise<{ id: string } | { error: string }> => {
+  startThere: async (input: { machine: string; prompt: string; agent: Agent; projectId: string | null; model?: string; permission: PermissionLevel; startId: string; folderId?: string; presetId?: string; startBranch?: string; groupId?: string } & Partial<AttachmentRefs>, ask: AskLocalWork): Promise<{ id: string } | { error: string } | undefined> => {
     try {
-      return await call<{ id: string }>('/api/sessions', { method: 'POST', body: JSON.stringify({ groupId: null, ...input }) });
+      const body = { groupId: null, ...input };
+      return await submitStart(body, ask);
     } catch (error) {
       return { error: messageFor(error) };
     }

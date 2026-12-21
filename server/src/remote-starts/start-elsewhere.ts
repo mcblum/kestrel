@@ -212,6 +212,7 @@ async function startThere(machine: Machine, body: Body, text: string, theirs: st
     // Its folder, preset and starting branch as that computer offered them (`session.startChoices`): its own ids.
     ...(typeof body.folderId === 'string' && body.folderId ? { folderId: body.folderId } : {}),
     ...(presetId ? { presetId } : {}),
+    ...(body.localWork !== undefined ? { localWork: body.localWork } : {}),
     ...(typeof body.startBranch === 'string' && body.startBranch ? { base: body.startBranch } : {}),
     ...(deps.timeoutMinutes !== undefined ? { timeoutMinutes: deps.timeoutMinutes } : {}),
     ...(pictures.attached ?? {}),
@@ -220,6 +221,9 @@ async function startThere(machine: Machine, body: Body, text: string, theirs: st
   const went = await askStart(machine, args, deps);
   if (!went.ok) return failed(went.answer);
   const result = (typeof went.result === 'object' && went.result !== null ? went.result : {}) as Body;
+  if (result.localWork && typeof result.localWork === 'object' && body.localWork !== undefined) {
+    return failed({ status: 200, body: { localWork: { ...result.localWork, machine: machine.id, machineName: machine.name } } });
+  }
   const sessionId = result.sessionId;
   if (typeof sessionId !== 'string' || !sessionId) return failed(refused(502, `${machine.name} started the session but did not say which it is.`));
   const refs = draftRefs(body);

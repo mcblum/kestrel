@@ -1,11 +1,5 @@
-// Start a new session from the latest base (0.0.18, Matt, 2026-11-19). Before Kestrel cuts a new
-// session's worktree, it fetches the base branch's upstream (just that branch, with a short time
-// limit) and, when the local branch can fast-forward to it, cuts the worktree from the upstream's
-// tip instead of the local branch. The user's checkout is never touched: no checkout, no pull, no
-// local branch moved; only the remote-tracking ref the fetch itself updates. The base recorded for
-// the session is the commit it was cut from, so the upstream's newer commits never count as the
-// session's own change. A local branch with commits of its own (ahead or diverged) is used as it is.
-// Several sessions started at once share one fetch, and a fetch that ended a moment ago is reused.
+// A branch names the remote tip by default, even after a history rewrite. Only the
+// remote-tracking ref moves. Record the fetched commit as both HEAD and the diff base.
 import { AUTOMATIC, DEFAULT_REMOTE, missingBaseNotice, type GitDefaults } from '@kestrel/git-defaults';
 import { execFile } from 'node:child_process';
 import { currentBranch, git, isAncestor, type WorktreeStart } from './git.ts';
@@ -13,8 +7,6 @@ import { defaultBranchOf } from './start-base/check.ts';
 
 /** How long a fetch may take before the session starts from the local base anyway. */
 export const BASE_FETCH_TIMEOUT_MS = 5_000;
-/** How long a finished fetch (or its failure) answers for the same branch again. */
-export const BASE_FETCH_REUSE_MS = 30_000;
 const MAX_REASON_CHARS = 200;
 const FETCH_OUTPUT_BYTES = 1024 * 1024;
 
@@ -26,19 +18,18 @@ export interface BaseNotice {
   level: 'info' | 'warning';
 }
 
-/** Where a new worktree starts: `start` when the upstream is newer (else the checkout's HEAD, as before), and what to tell the user. */
+/** Where a new worktree starts: `start` when a specific commit was resolved (else the checkout's HEAD, as before), and what to tell the user. */
 export interface FreshStart {
+  fetched?: true;
   start?: WorktreeStart;
   notice: BaseNotice | null;
 }
 
 export interface BaseRefreshOptions {
-  /** Settings → Git, "Start new sessions from the latest base branch". Never throws. */
+  /** Whether to fetch before creating worktrees (Settings → Git). Never throws. */
   enabled: () => Promise<boolean>;
   fetch?: FetchRunner;
-  now?: () => number;
   timeoutMs?: number;
-  reuseMs?: number;
 }
 
 interface Upstream {
@@ -50,18 +41,12 @@ interface Upstream {
   tracking: string;
 }
 
-interface HeldFetch {
-  /** When it ended; null while it runs. */
-  endedAt: number | null;
-  /** Null when it worked, else the reason it did not. */
-  result: Promise<string | null>;
-}
-
 const AS_TODAY: FreshStart = { notice: null };
 
 // No prompt can hang a fetch or pop up: no terminal prompt, no askpass program (an empty
 // GIT_ASKPASS turns off core.askPass and SSH_ASKPASS too), no ssh askpass, no credential manager UI.
-const FETCH_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0' };
+// startFromDefault recognizes Git's missing-remote-ref diagnostic in the C locale.
+const FETCH_ENV = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0' };
 
 /** git with an argument list (no shell), killed at the time limit. */
 export const runGitFetch: FetchRunner = (repo, args, timeoutMs) =>
@@ -94,7 +79,7 @@ export const defaultStartNotice = (branch: string): string => `Started from the 
 export const newerNotice = (branch: string, count: number): string => `Started from the latest ${branch} (${count} ${count === 1 ? 'commit' : 'commits'} newer than the local one).`;
 
 /** The checkout's branch and the remote branch it tracks; null when detached, or with no upstream on a remote. */
-async function upstreamOf(repo: string): Promise<Upstream | null> {
+async function upstreamOf(repo: string, fallbackRemote: string): Promise<Upstream | null> {
   const branch = await currentBranch(repo);
   if (!branch) return null;
   const ask = (args: string[]) => git(repo, args, { allowFail: true }).then((out) => out.trim());
@@ -103,37 +88,48 @@ async function upstreamOf(repo: string): Promise<Upstream | null> {
     ask(['config', '--get', `branch.${branch}.merge`]),
     ask(['rev-parse', '--symbolic-full-name', `${branch}@{upstream}`]),
   ]);
+  // A checkout need not have a tracking configuration (for example after a local branch was created manually).
+  if (!remote && !merge) {
+    const fallback = namedBranch(branch, fallbackRemote);
+    return await commitOf(repo, fallback.tracking) ? fallback : null;
+  }
   // '.' is a local branch, not a remote; a name starting with '-' would read as an option.
   if (!remote || remote === '.' || remote.startsWith('-')) return null;
-  if (!merge.startsWith('refs/heads/') || !tracking.startsWith('refs/remotes/')) return null;
+  if (!merge.startsWith('refs/heads/')) return null;
+  if (!tracking) return { ...namedBranch(merge.slice('refs/heads/'.length), remote), branch };
+  if (!tracking.startsWith('refs/remotes/')) return null;
   return { branch, remote, merge, tracking };
 }
 
 const commitOf = (repo: string, ref: string): Promise<string> => git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { allowFail: true }).then((out) => out.trim());
 
-/** After the fetch: the upstream's tip when the local branch can fast-forward to it, else as today. */
-async function newerStart(repo: string, up: Upstream): Promise<FreshStart> {
-  const [local, upstream] = await Promise.all([commitOf(repo, `refs/heads/${up.branch}`), commitOf(repo, up.tracking)]);
-  if (!local || !upstream || local === upstream) return AS_TODAY;
-  // The local branch has commits the upstream lacks (ahead or diverged): never hide them.
-  if (!(await isAncestor(repo, local, upstream))) return AS_TODAY;
-  const count = Number((await git(repo, ['rev-list', '--count', `${local}..${upstream}`], { allowFail: true })).trim());
-  return { start: { head: upstream, base: upstream, baseRef: up.branch }, notice: { text: newerNotice(up.branch, Number.isInteger(count) ? count : 0), level: 'info' } };
+function namedBranch(branch: string, remote: string): Upstream {
+  return { branch, remote, merge: `refs/heads/${branch}`, tracking: `refs/remotes/${remote}/${branch}` };
+}
+
+async function fetchedStart(repo: string, up: Upstream, local: string, tip: string, current: boolean): Promise<FreshStart> {
+  const start = { head: tip, base: tip, baseRef: up.branch };
+  if (local && local !== tip && !(await isAncestor(repo, local, tip))) {
+    const remoteBranch = up.tracking.slice('refs/remotes/'.length);
+    return { fetched: true, start, notice: { text: `Started from ${remoteBranch}. Local commits on ${up.branch} that aren't on the remote remain in your checkout only.`, level: 'warning' } };
+  }
+  if (current && local === tip) return { fetched: true, start, notice: null };
+  if (current && local) {
+    const count = Number((await git(repo, ['rev-list', '--count', `${local}..${tip}`], { allowFail: true })).trim());
+    return { fetched: true, start, notice: { text: newerNotice(up.branch, count), level: 'info' } };
+  }
+  return { fetched: true, start, notice: { text: defaultStartNotice(up.branch), level: 'info' } };
 }
 
 export class BaseRefresh {
-  private readonly held = new Map<string, HeldFetch>();
+  private readonly inFlight = new Map<string, Promise<string | null>>();
   private readonly fetchedListeners = new Set<(repo: string) => void>();
   private readonly run: FetchRunner;
-  private readonly now: () => number;
   private readonly timeoutMs: number;
-  private readonly reuseMs: number;
 
   constructor(private readonly opts: BaseRefreshOptions) {
     this.run = opts.fetch ?? runGitFetch;
-    this.now = opts.now ?? Date.now;
     this.timeoutMs = opts.timeoutMs ?? BASE_FETCH_TIMEOUT_MS;
-    this.reuseMs = opts.reuseMs ?? BASE_FETCH_REUSE_MS;
   }
 
   /** Told when a fetch of a repository's base worked: what was read at the base before may have changed (agent-book/notes.ts). */
@@ -142,62 +138,73 @@ export class BaseRefresh {
     return () => this.fetchedListeners.delete(listener);
   }
 
+  /** Local-only check. A clean branch with no unique commits can fetch while the title is generated. */
+  async canDefer(repo: string, defaults: GitDefaults, useDefault: boolean): Promise<boolean> {
+    const current = await currentBranch(repo);
+    const branch = useDefault ? defaults.baseBranch || (await defaultBranchOf(repo, defaults))?.name : current;
+    if (!branch) return true;
+    const local = await commitOf(repo, `refs/heads/${branch}`);
+    const up = useDefault ? namedBranch(branch, defaults.remote || DEFAULT_REMOTE) : await upstreamOf(repo, defaults.remote || DEFAULT_REMOTE);
+    const known = up && await commitOf(repo, up.tracking);
+    // A preset branch unknown here must be verified before consuming the draft.
+    if (!local) return Boolean(known);
+    if (branch === current && await git(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=all'])) return false;
+    if (!up) return true;
+    return known ? local === known || await isAncestor(repo, local, known) : !(await this.opts.enabled());
+  }
+
   /** Where a new worktree in `repo` starts. Never throws and never refuses: anything wrong starts from the local base. */
-  async startFor(repo: string): Promise<FreshStart> {
+  async startFor(repo: string, defaults: GitDefaults = AUTOMATIC): Promise<FreshStart> {
     try {
       if (!(await this.opts.enabled())) return AS_TODAY;
-      const up = await upstreamOf(repo);
+      const up = await upstreamOf(repo, defaults.remote || DEFAULT_REMOTE);
       if (!up) return AS_TODAY;
       const failure = await this.fetchOnce(repo, up);
       if (failure) return { notice: { text: fetchFailedNotice(up, failure), level: 'warning' } };
-      return await newerStart(repo, up);
+      const [local, tip] = await Promise.all([commitOf(repo, `refs/heads/${up.branch}`), commitOf(repo, up.tracking)]);
+      return tip ? await fetchedStart(repo, up, local, tip, true) : AS_TODAY;
     } catch (error) {
       console.error('[kestrel] could not check for a newer base; starting from the local one', error);
       return AS_TODAY;
     }
   }
 
-  /**
-   * Where a new worktree starts when it is to start from the default branch (shared/start-base.ts),
-   * whatever the checkout is on: the default branch's latest tip. Fetched first when Settings → Git
-   * asks for it, as `startFor` does. The local default branch wins only when it has commits of its
-   * own (ahead or diverged), so they are never hidden. Never throws: with no default branch it is as today.
-   */
+  /** Resolve a preset, an explicit branch or the project's default, regardless of the checkout. */
   async startFromDefault(repo: string, defaults: GitDefaults = AUTOMATIC): Promise<FreshStart> {
     try {
       const remote = defaults.remote || DEFAULT_REMOTE;
       const hasRemote = (await git(repo, ['config', '--get', `remote.${remote}.url`], { allowFail: true })).trim() !== '';
       const enabled = hasRemote && (await this.opts.enabled());
-      // A chosen base branch may not be known here yet (never fetched): ask the remote for it before deciding it is missing.
-      const chosen: Upstream | null = defaults.baseBranch ? { branch: defaults.baseBranch, remote, merge: `refs/heads/${defaults.baseBranch}`, tracking: `refs/remotes/${remote}/${defaults.baseBranch}` } : null;
-      const early = chosen && enabled ? await this.fetchOnce(repo, chosen) : null;
-      const found = await defaultBranchOf(repo, defaults);
-      if (!found) return chosen ? { notice: { text: missingBaseNotice(chosen.branch, remote), level: 'warning' } } : AS_TODAY;
-      const up: Upstream = chosen ?? { branch: found.name, remote, merge: `refs/heads/${found.name}`, tracking: `refs/remotes/${remote}/${found.name}` };
-      const failure = chosen ? early : enabled ? await this.fetchOnce(repo, up) : null;
-      const [local, tracked] = await Promise.all([commitOf(repo, `refs/heads/${found.name}`), commitOf(repo, up.tracking)]);
-      const tip = local && tracked ? ((await isAncestor(repo, local, tracked)) ? tracked : local) : local || tracked;
-      if (!tip) return AS_TODAY;
-      const notice: BaseNotice = failure ? { text: fetchFailedNotice(up, failure), level: 'warning' } : { text: defaultStartNotice(found.name), level: 'info' };
-      return { start: { head: tip, base: tip, baseRef: found.name }, notice };
+      // An explicit branch may never have been fetched here. Fetch before checking for local refs.
+      const branch = defaults.baseBranch || (await defaultBranchOf(repo, defaults))?.name;
+      if (!branch) return AS_TODAY;
+      const up = namedBranch(branch, remote);
+      const failure = enabled ? await this.fetchOnce(repo, up) : null;
+      const [local, tracked] = await Promise.all([commitOf(repo, `refs/heads/${branch}`), commitOf(repo, up.tracking)]);
+      if (enabled && !failure && tracked) return await fetchedStart(repo, up, local, tracked, false);
+      const tip = local || tracked;
+      if (!tip) return { notice: { text: missingBaseNotice(branch, remote), level: 'warning' } };
+      if (local && !tracked && failure?.includes("couldn't find remote ref")) return { start: { head: local, base: local, baseRef: branch }, notice: null };
+      const source = local ? `the local ${branch}` : `the last known ${remote}/${branch}`;
+      const text = failure ? `Could not check ${remote} for newer ${branch}: ${failure}. Started from ${source}.` : `Started from ${source}.`;
+      return { start: { head: tip, base: tip, baseRef: branch }, notice: { text, level: failure ? 'warning' : 'info' } };
     } catch (error) {
       console.error('[kestrel] could not find the default branch; starting from the checkout', error);
       return AS_TODAY;
     }
   }
 
-  /** One fetch per repository and branch at a time, and one that ended within the reuse window answers again. */
+  /** Share concurrent fetches only. A push between successive starts must be visible immediately. */
   private fetchOnce(repo: string, up: Upstream): Promise<string | null> {
     const key = `${repo}\0${up.tracking}`;
-    const held = this.held.get(key);
-    if (held && (held.endedAt === null || this.now() - held.endedAt < this.reuseMs)) return held.result;
-    const result = this.fetchWithin(repo, up);
-    this.held.set(key, { endedAt: null, result });
+    const held = this.inFlight.get(key);
+    if (held) return held;
+    const result = this.fetchWithin(repo, up).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, result);
     void result.then((failure) => {
       if (failure !== null) return;
       for (const listener of this.fetchedListeners) listener(repo);
     });
-    void result.then(() => this.held.get(key)?.result === result && this.held.set(key, { endedAt: this.now(), result }));
     return result;
   }
 

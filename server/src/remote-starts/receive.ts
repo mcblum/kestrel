@@ -160,6 +160,11 @@ export class StartReceiver {
     return folder.path;
   }
 
+  async checkStash(projectId: string): Promise<void> {
+    await this.mayStart();
+    if (this.deps.projectKeptOff?.(projectId) || this.deps.keptOff().includes(projectId)) throw new Refused('That project is kept off Kestrel Connect.');
+  }
+
   /** What a repeated start answers: the session it started, as it is now. */
   private async answerFor(sessionId: string): Promise<StartAnswer> {
     const state = await this.deps.workspace.state();
@@ -167,7 +172,7 @@ export class StartReceiver {
     return session ? { sessionId, title: session.title, agent: session.agent, note: session.note } : { sessionId };
   }
 
-  private async startOnce({ timeoutMinutes, projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
+  private async startOnce({ localWork, timeoutMinutes, projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
     await this.mayStart();
     const { presets } = await this.deps.runtime.whoDoesWhat.current();
     // The agent's list is asked for only when a model is named, and only the agent named: a start is accepted quickly.
@@ -176,7 +181,7 @@ export class StartReceiver {
     const run = remoteStartRun(pick, presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
     const where = await this.whereToStart(projectId ?? null, base);
-    const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: timeoutMinutes, ...(id ? { id } : {}), projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, ...(base && !where.clone ? { startBranch: base } : {}), ...(where.clone ? { clone: where.clone } : {}) });
+    const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: timeoutMinutes, ...(id ? { id } : {}), projectId: where.projectId, folderId: where.clone ? null : (folderId ?? null), prompt: text, draft: draftRefs({ draftId, attachments }), byUser: true, localWork: where.clone ? undefined : localWork, ...(base && !where.clone ? { startBranch: base } : {}), ...(where.clone ? { clone: where.clone } : {}) });
     // The title, agent and note are for a desktop that started it, to draw its row before the head arrives (issue 52).
     return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
   }

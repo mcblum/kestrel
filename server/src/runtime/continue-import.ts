@@ -139,7 +139,7 @@ async function startOf(host: ContinueHost, sessionId: string, project: Project, 
   const fromBranch = branch ? await branchStart(source.path, branch, defaults.remote || DEFAULT_REMOTE, defaults) : null;
   if (fromBranch) return { start: fromBranch };
   const base = effectiveBase(undefined, await host.startBase.remembered(project.id), 'default');
-  const fresh = base === 'default' ? await host.baseRefresh.startFromDefault(source.path, defaults) : await host.baseRefresh.startFor(source.path);
+  const fresh = base === 'default' ? await host.baseRefresh.startFromDefault(source.path, defaults) : await host.baseRefresh.startFor(source.path, defaults);
   if (fresh.notice) host.notice(sessionId, fresh.notice.text, fresh.notice.level);
   return fresh.start ? { start: fresh.start } : {};
 }
