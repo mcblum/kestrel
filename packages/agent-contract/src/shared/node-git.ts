@@ -20,11 +20,13 @@ export interface NodeGitPaths {
   settings: string;
   /** One small git configuration file per host whose commit identity differs from the default (`identityIncludes`). */
   identity: string;
+  /** The folder put first on a session's PATH, holding the `ssh` that git reaches a repository through (`gitSshWrapper`). */
+  sshBin: string;
 }
 
 export const nodeGitPaths = (dataDir: string): NodeGitPaths => {
   const folder = `${dataDir.replace(/\/+$/, '')}/git`;
-  return { folder, key: `${folder}/id_ed25519`, publicKey: `${folder}/id_ed25519.pub`, knownHosts: `${folder}/known_hosts`, settings: `${folder}/git.json`, identity: `${folder}/identity` };
+  return { folder, key: `${folder}/id_ed25519`, publicKey: `${folder}/id_ed25519.pub`, knownHosts: `${folder}/known_hosts`, settings: `${folder}/git.json`, identity: `${folder}/identity`, sshBin: `${folder}/bin` };
 };
 
 /** How a host answered the key, the last time `kestrel node git` asked. */
@@ -151,6 +153,79 @@ export function sshOptions(paths: NodeGitPaths, hostKeys: 'accept-new' | 'yes'):
 const shellWord = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
 
 export const gitSshCommand = (paths: NodeGitPaths): string => ['ssh', ...sshOptions(paths, 'yes')].map(shellWord).join(' ');
+
+/**
+ * The remote commands git runs over ssh. Git passes the remote command as the one argument after the host: the
+ * command, by itself or by a path (`--upload-pack=/opt/…/git-upload-pack`, `remote.*.receivepack`), then the
+ * repository. A call like that is git reaching a repository; one that only mentions the command
+ * (`echo /opt/…/git-upload-pack`, or a command in several arguments after the host) is not.
+ */
+const GIT_REMOTE_COMMANDS = ['git-upload-pack', 'git-receive-pack', 'git-upload-archive'];
+
+/** The ssh(1) flags that take a value (`ssh [-B bind_interface] [-b bind_address] …`), as its option string has them. */
+const SSH_VALUE_FLAGS = 'BbcDEeFIiJLlmOoPpQRSWw';
+
+/** `path` (a PATH value) with `first` at its start and nowhere else, for the platform's `delimiter`. Pure. */
+export function pathWithFirst(first: string, path: string | undefined, delimiter: string): string {
+  return [first, ...(path ?? '').split(delimiter).filter((entry) => entry && entry !== first)].join(delimiter);
+}
+
+/**
+ * The `ssh` a session's git reaches a repository through on a node, first on the session's PATH (`sshBin`). An agent
+ * that runs its commands in its own sandbox can set `GIT_SSH_COMMAND` itself (Claude Code's sends ssh through its
+ * network proxy, `ssh -o ProxyCommand=…`), which replaces Kestrel's (`gitSshCommand`); git then reaches the host with
+ * ~/.ssh and fails its host key check. Whatever runs `ssh`, this adds the node's options (`sshOptions`) when the call is
+ * git's (GIT_REMOTE_COMMANDS) and keeps the caller's own, the proxy included; any other
+ * ssh call goes through unchanged. It finds the real ssh on PATH without its own folder. A POSIX shell script. Pure.
+ */
+export function gitSshWrapper(paths: NodeGitPaths): string {
+  const options = sshOptions(paths, 'yes').map(shellWord).join(' ');
+  const remote = GIT_REMOTE_COMMANDS.join('|');
+  return [
+    '#!/bin/sh',
+    "# Kestrel's git on this node (shared/node-git.ts `gitSshWrapper`): git's ssh calls get the node's key and known hosts.",
+    `self=${shellWord(paths.sshBin)}`,
+    // PATH without this folder, by the shell alone: a project's PATH may hold ssh and no tr, grep or paste.
+    'kept= saved=$IFS',
+    'IFS=:',
+    'set -f',
+    'for dir in $PATH; do [ "$dir" = "$self" ] || kept=${kept:+$kept:}$dir; done',
+    'set +f',
+    'IFS=$saved',
+    'PATH=$kept',
+    'export PATH',
+    // The host is the first argument that is not an option or an option's value, read as ssh(1) reads them: flags may
+    // be grouped (`-vp 2222`, `-vp2222`), and the first letter in a group that takes a value takes the rest of the group,
+    // or the next argument when the group ends there; `--` ends the options. Git's call has exactly one argument after
+    // the host, whose first word, without its folder, is the remote command.
+    'host= skip= ended= after=0 command=',
+    'for arg in "$@"; do',
+    '  if [ -n "$skip" ]; then skip=; continue; fi',
+    '  if [ -z "$host" ]; then',
+    '    case "$ended$arg" in',
+    '      --) ended=1 ;;',
+    '      -?*)',
+    '        group=${arg#-}',
+    '        while [ -n "$group" ]; do',
+    '          rest=${group#?} letter=${group%"${group#?}"}',
+    `          case "$letter" in [${SSH_VALUE_FLAGS}]) [ -z "$rest" ] && skip=1; break ;; esac`,
+    '          group=$rest',
+    '        done ;;',
+    '      *) host=$arg ;;',
+    '    esac',
+    '    continue',
+    '  fi',
+    '  after=$((after + 1)) command=$arg',
+    'done',
+    // A command word alone, with no repository after it, is not git's call either.
+    'word=${command%% *}',
+    'if [ "$after" = 1 ] && [ "$word" != "$command" ]; then',
+    `  case "\${word##*/}" in ${remote}) exec ssh ${options} "$@" ;; esac`,
+    'fi',
+    'exec ssh "$@"',
+    '',
+  ].join('\n');
+}
 
 /** The fixed variables Kestrel sets or once set for git on a node; with `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, `isKestrelGitEnvKey`. */
 export const KESTREL_GIT_ENV_KEYS = ['GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_CONFIG_COUNT'] as const;

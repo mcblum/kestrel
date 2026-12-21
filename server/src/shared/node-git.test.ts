@@ -6,7 +6,7 @@ const SET: NodeGitSettings = { ...EMPTY_GIT_SETTINGS, key: { fingerprint: 'SHA25
 
 describe('where the node keeps its git', () => {
   test('one folder in Kestrel’s, never ~/.ssh', () => {
-    expect(PATHS).toEqual({ folder: '/home/me/.kestrel/git', key: '/home/me/.kestrel/git/id_ed25519', publicKey: '/home/me/.kestrel/git/id_ed25519.pub', knownHosts: '/home/me/.kestrel/git/known_hosts', settings: '/home/me/.kestrel/git/git.json', identity: '/home/me/.kestrel/git/identity' });
+    expect(PATHS).toEqual({ folder: '/home/me/.kestrel/git', key: '/home/me/.kestrel/git/id_ed25519', publicKey: '/home/me/.kestrel/git/id_ed25519.pub', knownHosts: '/home/me/.kestrel/git/known_hosts', settings: '/home/me/.kestrel/git/git.json', identity: '/home/me/.kestrel/git/identity', sshBin: '/home/me/.kestrel/git/bin' });
     expect(Object.values(PATHS).some((p) => p.includes('.ssh'))).toBe(false);
   });
 });

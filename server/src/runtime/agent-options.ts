@@ -12,6 +12,7 @@ import { noWorktreeTail } from '../shared/working-tree.ts';
 import { guestEditRefusal, hostEditRefusal } from '../shared/worktree-guests.ts';
 import { hostSandboxSupport } from '@kestrel/provider-claude/adapter/sandbox-support';
 import { resolveEnv } from '../project-env/resolve.ts';
+import { withProjectEnv } from '../node-control/node-git-env.ts';
 import { existsSync, realpathSync } from 'node:fs';
 import { workingTreeIn } from '../working-tree.ts';
 import { MAIN_CHECKOUT } from '../shared/working-tree.ts';
@@ -95,9 +96,9 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
   await host.sandboxAllow.entries();
   const signing = options.confineShell ? await host.commitSigning.accessFor(directory) : undefined;
   // On a worker node the agent commits with the identity of its repository's host (runtime/session-git.ts); the
-  // project's own variables, set by the person, still win.
+  // project's own variables, set by the person, still win, except that a project PATH keeps the node's ssh wrapper first.
   const { env: projectEnv } = await resolveEnv(await host.projectEnv.all(), project?.id ?? null, folder?.path ?? null);
-  const env = { ...((await host.sessionGitEnv?.(directory)) ?? {}), ...projectEnv };
+  const env = withProjectEnv((await host.sessionGitEnv?.(directory)) ?? {}, projectEnv);
   // A confined session never reaches Kestrel's own credential store (shared/protected-files.ts).
   const secrets = options.confineShell ? protectedPaths(host.dataDir) : [];
   // No session writes among a project's files: only the user adds and removes them (project-material/files.ts).

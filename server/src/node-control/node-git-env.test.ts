@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '@kestrel/agent-contract/shared/node-git';
-import { applyNodeGitEnv, readNodeGitSettings } from './node-git-env.ts';
+import { hostPlatform } from '@kestrel/agent-host/host';
+import { applyNodeGitEnv, readNodeGitSettings, sessionGitEnv, withProjectEnv } from './node-git-env.ts';
 
 let dataDir: string;
 beforeEach(() => void (dataDir = mkdtempSync(join(tmpdir(), 'kestrel-git-env-'))));
@@ -44,5 +46,85 @@ describe("the node's git settings in the environment its git and agents run in",
     const env: Record<string, string | undefined> = { PATH: '/bin' };
     expect(applyNodeGitEnv(env, dataDir, 'app', () => true)).toEqual([]);
     expect(env).toEqual({ PATH: '/bin' });
+  });
+});
+
+describe("the ssh a session's git goes through on a node, where the agent's sandbox sets its own GIT_SSH_COMMAND", () => {
+  const withKey = () => keep({ key: { fingerprint: 'SHA256:abc', madeAt: 1 }, name: null, email: null, signing: null });
+
+  test('with the node key: written, mode 700, and its folder first on the session PATH once; without a key or on Windows: none', () => {
+    withKey();
+    const paths = nodeGitPaths(dataDir);
+    const env = sessionGitEnv(dataDir, 'node', null, () => true, `/usr/bin${delimiter}${paths.sshBin}${delimiter}/bin`, 'linux');
+    expect(env.PATH).toBe([paths.sshBin, '/usr/bin', '/bin'].join(delimiter));
+    expect(env.GIT_SSH_COMMAND).toContain(paths.key);
+    expect(existsSync(join(paths.sshBin, 'ssh'))).toBe(true);
+    // POSIX file modes only: Windows reports its own bits for any file.
+    if (process.platform !== 'win32') expect(statSync(join(paths.sshBin, 'ssh')).mode & 0o777).toBe(0o700);
+    expect(sessionGitEnv(dataDir, 'node', null, () => true, '/bin', 'windows').PATH).toBeUndefined();
+    expect(existsSync(paths.sshBin)).toBe(false);
+    keep({ key: null });
+    expect(sessionGitEnv(dataDir, 'node', null, () => true, '/bin', 'linux').PATH).toBeUndefined();
+    expect(sessionGitEnv(dataDir, 'app', null, () => true, '/bin', 'linux')).toEqual({});
+  });
+
+  test("a project's own PATH wins over the session's, but the wrapper folder stays first; its other variables win as before", () => {
+    const git = { GIT_SSH_COMMAND: 'ssh -i key', PATH: ['/data/git/bin', '/usr/bin'].join(delimiter) };
+    expect(withProjectEnv(git, { PATH: ['/opt/tools', '/data/git/bin', '/bin'].join(delimiter), GIT_SSH_COMMAND: 'mine' })).toEqual({ GIT_SSH_COMMAND: 'mine', PATH: ['/data/git/bin', '/opt/tools', '/bin'].join(delimiter) });
+    expect(withProjectEnv(git, { A: '1' })).toEqual({ ...git, A: '1' });
+    expect(withProjectEnv({ GIT_SSH_COMMAND: 'ssh -i key' }, { PATH: '/opt/tools' })).toEqual({ GIT_SSH_COMMAND: 'ssh -i key', PATH: '/opt/tools' });
+    expect(withProjectEnv({}, { PATH: '/opt/tools' })).toEqual({ PATH: '/opt/tools' });
+  });
+
+  test.skipIf(process.platform === 'win32')('git run with a sandbox-style GIT_SSH_COMMAND reaches the host with the node key and keeps the proxy; other ssh calls pass unchanged', () => {
+    withKey();
+    const paths = nodeGitPaths(dataDir);
+    // A stand-in ssh further along PATH that records how it was called, as the real one would be reached.
+    const fake = join(dataDir, 'fake-bin');
+    mkdirSync(fake);
+    const log = join(dataDir, 'ssh-args');
+    writeFileSync(join(fake, 'ssh'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\nexit 1\n`, { mode: 0o755 });
+    const env = sessionGitEnv(dataDir, 'node', null, () => true, `${fake}${delimiter}${process.env.PATH ?? ''}`, hostPlatform());
+    // What Claude Code's sandbox exports in place of Kestrel's GIT_SSH_COMMAND.
+    const sandboxed = { ...process.env, ...env, GIT_SSH_COMMAND: "ssh -o ControlMaster=no -o ProxyCommand='socat - PROXY:127.0.0.1:%h:%p,proxyport=3128'" };
+    spawnSync('git', ['ls-remote', 'git@git.example.com:team/repo.git'], { env: sandboxed, encoding: 'utf8', cwd: dataDir });
+    const gitCall = readFileSync(log, 'utf8').split('\n');
+    expect(gitCall).toEqual(expect.arrayContaining(['-i', paths.key, `UserKnownHostsFile=${paths.knownHosts}`, 'StrictHostKeyChecking=yes', 'ProxyCommand=socat - PROXY:127.0.0.1:%h:%p,proxyport=3128', 'git@git.example.com']));
+    expect(gitCall.some((arg) => arg.startsWith('git-upload-pack'))).toBe(true);
+    rmSync(log);
+    // A remote command named by its path (`--upload-pack`, `remote.*.receivepack`), with a project PATH that left the
+    // wrapper out, over protocol v0 so nothing else in the call says it is git's.
+    const project = withProjectEnv(env, { PATH: `${fake}${delimiter}${process.env.PATH ?? ''}` });
+    spawnSync('git', ['-c', 'protocol.version=0', 'ls-remote', '--upload-pack=/opt/git/bin/git-upload-pack', 'git@git.example.com:team/repo.git'], { env: { ...sandboxed, PATH: project.PATH }, encoding: 'utf8', cwd: dataDir });
+    const byPath = readFileSync(log, 'utf8').split('\n');
+    expect(byPath).toEqual(expect.arrayContaining(['-i', paths.key, 'git@git.example.com']));
+    expect(byPath.some((arg) => arg.startsWith('/opt/git/bin/git-upload-pack'))).toBe(true);
+    expect(byPath).not.toContain('SendEnv=GIT_PROTOCOL');
+    // Flags grouped as ssh(1) takes them, the value in the next argument or in the group.
+    for (const flags of ['-vp 2222', '-vp2222', '-4 -o SendEnv=X', '-4vo SendEnv=X']) {
+      rmSync(log);
+      spawnSync('git', ['ls-remote', 'git@git.example.com:team/repo.git'], { env: { ...sandboxed, GIT_SSH_COMMAND: `ssh ${flags}` }, encoding: 'utf8', cwd: dataDir });
+      expect(readFileSync(log, 'utf8').split('\n'), flags).toEqual(expect.arrayContaining([...flags.split(' '), '-i', paths.key, 'git@git.example.com']));
+    }
+    // `--` ends the options: what follows is the host.
+    rmSync(log);
+    spawnSync('ssh', ['-v', '--', 'git@git.example.com', "git-upload-pack 'team/repo.git'"], { env: sandboxed, encoding: 'utf8' });
+    expect(readFileSync(log, 'utf8').split('\n')).toEqual(expect.arrayContaining(['-i', paths.key, '--', 'git@git.example.com']));
+    // A PATH of only the wrapper and a folder with ssh (no tr, grep or paste): it still finds that ssh, for git and not.
+    for (const [args, expected] of [[['git@git.example.com', "git-upload-pack 'team/repo.git'"], ['-i', paths.key, 'git@git.example.com']], [['someone@host.example.com', 'uptime'], ['someone@host.example.com', 'uptime']]] as const) {
+      rmSync(log, { force: true });
+      const run = spawnSync('ssh', [...args], { env: { ...sandboxed, PATH: [paths.sshBin, fake].join(delimiter) }, encoding: 'utf8' });
+      expect(run.stderr).toBe('');
+      expect(readFileSync(log, 'utf8').split('\n')).toEqual(expect.arrayContaining([...expected]));
+    }
+    rmSync(log);
+    spawnSync('ssh', ['someone@host.example.com', 'uptime'], { env: sandboxed, encoding: 'utf8' });
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['someone@host.example.com', 'uptime']);
+    // A command that only mentions git's executable, in one argument or several, or names it with no repository, is not git's.
+    for (const command of [['echo /opt/git/bin/git-upload-pack ready'], ['echo', '/opt/git/bin/git-upload-pack ready'], ['ls git-receive-pack x'], ['git-upload-pack'], ['-p', '22', 'git-upload-pack', 'repo']]) {
+      rmSync(log);
+      spawnSync('ssh', ['someone@host.example.com', ...command], { env: sandboxed, encoding: 'utf8' });
+      expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['someone@host.example.com', ...command]);
+    }
   });
 });
