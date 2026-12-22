@@ -2,6 +2,7 @@ import { NO_TOOLS } from '../test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { claudeEnv } from '@kestrel/provider-claude/adapter/env';
 import { baseOptions } from '@kestrel/provider-claude/adapter/options';
+import { sideQueryOptions } from '@kestrel/provider-claude/adapter/side-query';
 
 describe('the environment the SDK runs with', () => {
   it('keeps the environment (ssh agent, proxies, git settings) and drops what redirects sign-in', () => {
@@ -67,5 +68,10 @@ describe('the Claude binary', () => {
   it('uses the binary the packaged app names', () => {
     const o = baseOptions(opts, { HOME: '/h', KESTREL_CLAUDE_EXECUTABLE: '/App/Contents/Resources/bin/claude' });
     expect(o.pathToClaudeCodeExecutable).toBe('/App/Contents/Resources/bin/claude');
+  });
+  it('asks the SDK to deliver settings over stdin (settingsDelivery initialize), with either binary', () => {
+    expect(baseOptions(opts, { HOME: '/h' }).settingsDelivery).toBe('initialize');
+    expect(baseOptions(opts, { HOME: '/h', KESTREL_CLAUDE_EXECUTABLE: '/b/claude' }).settingsDelivery).toBe('initialize');
+    expect(sideQueryOptions({ HOME: '/h', KESTREL_CLAUDE_EXECUTABLE: '/b/claude' }).settingsDelivery).toBe('initialize');
   });
 });

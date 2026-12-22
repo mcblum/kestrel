@@ -468,6 +468,18 @@ newer `dist/release` with any static server, and open the older copy with
 `KESTREL_UPDATE_NO_RELAUNCH=1` makes Restart install without reopening (Squirrel reopens the
 app with no arguments, which would land a test copy on the real profile).
 
+## Claude Code's version
+
+Kestrel ships Claude Code itself: the packaged app and the worker bundles run the binary of exactly the pinned
+`@anthropic-ai/claude-agent-sdk` (`server/package.json` and `packages/provider-claude/package.json`). A new Claude
+model reaches the model menu only when that pin moves and a release goes out. Codex and OpenCode are the user's own
+installs and list new models without a Kestrel release.
+
+`node scripts/ci/update-claude-sdk.mjs` says whether a newer SDK can be taken: the newest stable release on npm's
+`latest` tag that is at least pnpm's `minimumReleaseAge` old (a day by default), so no `minimumReleaseAgeExclude`
+entry is needed. `--apply` moves both pins and refreshes the lockfile. The hourly provider compatibility workflow
+runs each new Claude Code against Kestrel's suite before the pin is moved to it.
+
 ## Not automated yet
 
 - Code signing for Windows.
