@@ -24,6 +24,7 @@
 // Pure: fed messages, it says what changed.
 import type { SdkLike } from './map.ts';
 import { BackgroundCalls } from './background-calls.ts';
+import { TurnAnswer } from './turn-answer.ts';
 
 export type Phase = 'busy' | 'background' | 'over';
 
@@ -50,6 +51,7 @@ export class RunPhase {
   private background = 0;
   /** Background commands known from the calls themselves, for when the list is late or missing (background-calls.ts). */
   private readonly calls = new BackgroundCalls();
+  private readonly answer = new TurnAnswer();
 
   get current(): Phase {
     return this.phase;
@@ -74,6 +76,7 @@ export class RunPhase {
     if (this.phase === 'over') return null;
     if (m.parent_tool_use_id) return null; // a helper's own conversation says nothing about the main one
     this.calls.see(m);
+    this.answer.see(m);
     if (m.type === 'stream_event' && m.event?.type === 'message_start') return this.startedTalking();
     if (m.type === 'stream_event' && m.event?.type === 'message_delta') this.stopped(m.event.delta?.stop_reason);
     else if (m.type === 'stream_event' && m.event?.type === 'message_stop') this.talking = false;
@@ -112,7 +115,7 @@ export class RunPhase {
     this.awaitingReply = false;
     this.talking = false;
     // A failed turn ends the run whatever is still running: there is nothing to come back to.
-    if (m.subtype !== 'success' || m.is_error) this.failed = true;
+    if (!this.answer.completed(m)) this.failed = true;
   }
 
   /** Work alive: the CLI's list, or the backgrounded calls not yet ended when the list says less. */

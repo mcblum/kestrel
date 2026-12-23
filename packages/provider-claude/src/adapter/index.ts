@@ -19,6 +19,7 @@ import { askContextUsage, claudeContextUsage } from './context.ts';
 import { confinementDenial, writeOutside } from '@kestrel/agent-host/agents/confine';
 import { claudeModels } from './models.ts';
 import { describeApproval, type ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
+import { failureMarks } from './turn-answer.ts';
 import { ClaudeMapper, type SdkLike } from './map.ts';
 import { InputChannel } from './input.ts';
 import { RunPhase, type PhaseChange } from './run-phase.ts';
@@ -372,6 +373,8 @@ class ClaudeHandle implements AgentHandle {
           if (typeof u?.input_tokens === 'number') this.opts.observeInput(u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), u.cache_read_input_tokens);
         }
         for (const event of mapper.map(m)) forward(event);
+        // How the CLI flagged it, without its text: what tells a false failure from a real one (turn-answer.ts).
+        if (m.type === 'result' && m.is_error) console.error('[kestrel] Claude flagged a turn as an error', failureMarks(m));
         const read = run.midTurn.see(m);
         if (read.length > 0) this.emit({ type: 'picked-up', ids: read });
         this.follow(run, run.phase.see(m, run.midTurn.moreToCome));

@@ -95,6 +95,29 @@ describe('failures and warnings', () => {
     expect(events).toEqual([{ type: 'failed', reason: `Failed to authenticate. ${CLAUDE_SIGN_IN}`, kind: 'auth' }]);
   });
 
+  it('ends a turn as complete when the "error" is only the agent\'s finished answer again', () => {
+    const said = (extra: object, text: string): SdkLike => ({ type: 'assistant', message: { id: 'm1', model: 'claude-opus', content: [{ type: 'text', text }] }, ...extra });
+    const flagged = (result: string): SdkLike => ({ type: 'result', subtype: 'success', is_error: true, result, total_cost_usd: 0 });
+    const last = (messages: SdkLike[]) => run(messages, '/w').at(-1);
+    expect(last([said({}, 'All done.'), flagged('All done.')])).toMatchObject({ type: 'done', reason: 'complete' });
+    // A real failure: the CLI's own message, or an error that is not what the agent said.
+    expect(last([said({ error: 'rate_limit' }, 'Limit reached'), flagged('Limit reached')])).toEqual({ type: 'failed', reason: 'Limit reached', kind: 'other' });
+    expect(last([said({}, 'Working on it.'), flagged('API Error: overloaded')])).toEqual({ type: 'failed', reason: 'API Error: overloaded', kind: 'other' });
+    expect(last([said({ parent_tool_use_id: 'helper' }, 'All done.'), flagged('All done.')])).toMatchObject({ type: 'failed' });
+  });
+
+  it('keeps a failure the result names, and never judges a turn by the answer of the one before', () => {
+    const said: SdkLike = { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'All done.' }] } };
+    const flagged: SdkLike = { type: 'result', subtype: 'success', is_error: true, result: 'All done.' };
+    const last = (messages: SdkLike[]) => run(messages, '/w').at(-1)?.type;
+    expect(last([said, { ...flagged, terminal_reason: 'completed', api_error_status: null }])).toBe('done');
+    expect(last([said, { ...flagged, terminal_reason: 'api_error', api_error_status: 503 }])).toBe('failed');
+    expect(last([said, { ...flagged, terminal_reason: 'model_error' }])).toBe('failed');
+    expect(last([said, { ...flagged, api_error_status: 503 }])).toBe('failed');
+    const followUp: SdkLike = { type: 'user', message: { content: 'And now?' } };
+    expect(last([said, { ...flagged, is_error: false }, followUp, flagged])).toBe('failed');
+  });
+
   it('maps an error result to failed, and a failed tool result to a failed tool', () => {
     const mapper = new ClaudeMapper('/w');
     mapper.map({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'false' } }] } });

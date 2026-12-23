@@ -217,6 +217,36 @@ for (const remote of [false, true]) test(`a role proposal checks the ${remote ? 
   }
 });
 
+test('the amber trace never makes the box around its card scroll, wherever it is on the outline', { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?view=Composer`);
+    await tab.locator('.interaction-card > .attention-trace').first().waitFor({ timeout: 5000 });
+    const overflow = await tab.evaluate(() => {
+      const trace = document.querySelector('.interaction-card > .attention-trace')!;
+      const card = trace.parentElement!;
+      // A scrolling box that fits the card exactly, as a message box's dock does.
+      const box = document.createElement('div');
+      box.style.cssText = 'overflow: auto; width: 600px; padding: 1px';
+      card.before(box);
+      box.append(card);
+      const glows = document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target === trace);
+      const steps = 60;
+      let wide = 0;
+      let tall = 0;
+      for (let i = 0; i < steps; i++) {
+        for (const glow of glows) { glow.pause(); glow.currentTime = 7200 * (i / steps); }
+        wide = Math.max(wide, box.scrollWidth - box.clientWidth);
+        tall = Math.max(tall, box.scrollHeight - box.clientHeight);
+      }
+      return { glows: glows.length, wide, tall };
+    });
+    assert.deepEqual(overflow, { glows: 2, wide: 0, tall: 0 });
+  } finally {
+    await tab.close();
+  }
+});
+
 test('onboarding opens at the bottom even after reading earlier turns', { skip }, async () => {
   const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
   try {

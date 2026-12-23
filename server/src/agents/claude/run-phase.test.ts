@@ -31,6 +31,23 @@ describe('a run with nothing in the background', () => {
     expect(feed(new RunPhase(), [start, ...endTurn, idle])).toEqual(['over']);
   });
 
+  it('keeps background work when the result is flagged as an error but only repeats the finished answer', () => {
+    const said = { type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'All done.' }], stop_reason: 'end_turn' } } as SdkLike;
+    const flagged = (text: string) => ({ type: 'result', subtype: 'success', is_error: true, result: text }) as SdkLike;
+    expect(feed(new RunPhase(), [start, tasks({}), said, flagged('All done.')])).toEqual(['background']);
+    expect(feed(new RunPhase(), [start, tasks({}), said, flagged('API Error: overloaded')])).toEqual(['background', 'over']);
+  });
+
+  it('ends the run on a failure the result names, or one that only repeats the turn before', () => {
+    const said = { type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'All done.' }], stop_reason: 'end_turn' } } as SdkLike;
+    const flagged = { type: 'result', subtype: 'success', is_error: true, result: 'All done.' } as SdkLike;
+    expect(feed(new RunPhase(), [start, tasks({}), said, { ...flagged, api_error_status: 503 }])).toEqual(['background', 'over']);
+    const phase = new RunPhase();
+    expect(feed(phase, [start, tasks({}), said, { ...flagged, is_error: false }])).toEqual(['background']);
+    phase.delivered();
+    expect(feed(phase, [flagged])).toEqual(['over']);
+  });
+
   it('is not over while a delivered message has not been answered', () => {
     const phase = new RunPhase();
     phase.delivered();

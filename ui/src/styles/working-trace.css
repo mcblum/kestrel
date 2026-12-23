@@ -7,6 +7,8 @@
   position: absolute;
   inset: -1px;
   pointer-events: none;
+  /* The mask hides the glow outside the box but still lets it widen a scrolling ancestor; clipping does not. */
+  overflow: clip;
   border: 1px solid var(--working-trace-color, var(--s-accent));
   border-radius: inherit;
   opacity: var(--working-trace-opacity, .42);

@@ -12,6 +12,7 @@ import type { TodoItem } from '@kestrel/agent-contract/core';
 import { clip, editedFile, mayChangeFiles, summarizeTool, type ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';
 import { claudeFailure } from './failure.ts';
+import { TurnAnswer } from './turn-answer.ts';
 import { backgroundKind, type BackgroundTask } from '@kestrel/agent-contract';
 import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/connect';
 
@@ -160,6 +161,8 @@ export class ClaudeMapper {
   /** The uuid of the latest message of the main conversation: where the turn ends, once its result is in (Fork). */
   private lastUuid: string | null = null;
 
+  private readonly answer = new TurnAnswer();
+
   constructor(
     private readonly cwd: string,
     /** MCP servers the user switched on for this session's project; they are meant to be here. */
@@ -173,6 +176,7 @@ export class ClaudeMapper {
   ) {}
 
   map(m: SdkLike): AgentEvent[] {
+    this.answer.see(m);
     switch (m.type) {
       case 'system':
         if (m.subtype === 'background_tasks_changed') return this.backgroundChanged(m);
@@ -360,7 +364,7 @@ export class ClaudeMapper {
   }
 
   private result(m: SdkLike): AgentEvent[] {
-    if (m.subtype === 'success' && !m.is_error) {
+    if (this.answer.completed(m)) {
       const tokens = tokensFromResult(m);
       return [{ type: 'done', reason: 'complete', costUsd: m.total_cost_usd, ...(tokens ? { tokens } : {}) }];
     }
