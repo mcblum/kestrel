@@ -2,14 +2,15 @@
 // design/artifacts/): All and Removed as its tabs, Add file at its head; Add file and an artifact's Rename are pages of
 // their own in the main canvas, never a panel from the side.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { artifactNameKey, artifactNameProblem } from '@kestrel/agent-contract/artifacts';
 import { artifactBaseName, scopeChoiceLabel } from '@kestrel/artifacts';
 import { projectTab, type ArtifactOwner, type View } from '@kestrel/navigation';
 import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
-import { localOpener, openView, opener, showLocal } from '../route.ts';
-import { addArtifact, heldRow, renameArtifact, takeDrop, useArtifactLibrary } from './library.ts';
+import { localOpener, showLocal } from '../route.ts';
+import { addArtifact, heldRow, ownerScope, renameArtifact, takeDrop, useArtifactLibrary } from './library.ts';
 import { ArtifactsLibrary, ArtifactViewSwitch, renameReturn } from './ArtifactsLibrary.tsx';
+import { AddFileButton } from './AddFileButton.tsx';
 import { tabActions } from '../tabsStore.ts';
 import { usePlace } from './folders.ts';
 import '../styles/artifacts-library.css';
@@ -20,9 +21,6 @@ export function libraryView(owner?: ArtifactOwner): View {
   if (owner.kind === 'project') return projectTab(owner.id, 'artifacts');
   return { kind: 'factories', factory: owner.id, section: 'artifacts' };
 }
-
-/** Add file, opened from a library: the Artifacts page's, or an owner's tab, which it starts in and goes back to. */
-export const addFileOpener = (owner?: ArtifactOwner) => opener((newTab) => openView({ kind: 'artifacts', add: true, ...(owner ? { owner } : {}) }, newTab));
 
 export function ArtifactsPage({ filter }: { filter?: 'removed' }) {
   const removed = filter === 'removed';
@@ -36,10 +34,7 @@ export function ArtifactsPage({ filter }: { filter?: 'removed' }) {
       actions={
         <>
           <ArtifactViewSwitch />
-          <button type="button" className="primary-button small" {...addFileOpener()}>
-            <Plus aria-hidden />
-            Add file
-          </button>
+          <AddFileButton removed={removed} />
         </>
       }
       views={
@@ -66,10 +61,13 @@ const goBack = (view: View) => showLocal(view);
 export function ArtifactAddPage({ owner }: { owner?: ArtifactOwner }) {
   const { value } = useArtifactLibrary();
   const library = value.state === 'ready' ? value.value : null;
-  const ownerKey = library?.scopes.find((s) => (owner?.kind === 'project' ? s.projectId === owner.id : owner?.kind === 'factory' ? s.factoryId === owner.id : false))?.key;
+  const ownerKey = library ? ownerScope(library, owner)?.key : undefined;
+  // The file goes in the folder the library is in: its name starts there, and may be changed.
+  const [place] = usePlace(owner);
+  const [folder] = useState(place ? `${place.path}/` : '');
   const [file, setFile] = useState<File | null>(() => takeDrop());
   const [scope, setScope] = useState('');
-  const [name, setName] = useState(file?.name ?? '');
+  const [name, setName] = useState(folder + (file?.name ?? ''));
   const [runnable, setRunnable] = useState(false);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,18 +76,19 @@ export function ArtifactAddPage({ owner }: { owner?: ArtifactOwner }) {
   const choice = library?.scopes.find((s) => s.key === chosenScope);
   const back = libraryView(owner);
   const match = library?.artifacts.find((r) => r.removedAt === null && r.scope.key === chosenScope && artifactNameKey(r.name) === artifactNameKey(name));
-  const problem = name.trim() ? artifactNameProblem(name) : null;
+  const unnamed = !name.trim() || name === folder;
+  const problem = unnamed ? null : artifactNameProblem(name);
   const pick = (picked: File | undefined | null) => {
     if (!picked) return;
     setFile(picked);
-    if (!name.trim() || name === file?.name) setName(picked.name);
+    if (unnamed || name === folder + file?.name) setName(folder + picked.name);
   };
   useEffect(() => {
     if (!choice || choice.kind !== 'factory') setRunnable(false);
   }, [choice?.kind]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!file || problem || busy) return;
+    if (!file || unnamed || problem || busy) return;
     setBusy(true);
     const added = await addArtifact(file, chosenScope, name.trim(), runnable || !!match?.runnable);
     setBusy(false);
@@ -147,7 +146,7 @@ export function ArtifactAddPage({ owner }: { owner?: ArtifactOwner }) {
         <button type="button" className="secondary-button" onClick={() => goBack(back)}>
           Cancel
         </button>
-        <button type="submit" className="primary-button" disabled={!file || !!problem || !name.trim() || busy}>
+        <button type="submit" className="primary-button" disabled={!file || !!problem || unnamed || busy}>
           {match ? 'Add version' : 'Add file'}
         </button>
       </div>

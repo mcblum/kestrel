@@ -10,7 +10,8 @@ import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { finishedText } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { AGENT_LABEL } from '../../labels.ts';
-import { labelOfModel, useModels } from '../ComposerControls.tsx';
+import { modelLabel } from '@kestrel/agent-contract';
+import { useModelsOf } from '../controls/useModelChoice.ts';
 import { SessionTags } from '../SessionTags.tsx';
 import { useInWorkstream, WorkstreamChip } from '../WorkstreamChip.tsx';
 import { Facts, Row, Section, SourcedValue } from './Rows.tsx';
@@ -41,7 +42,7 @@ interface Props {
 }
 
 export function SessionSection({ session, group, controls, pending, usage }: Props) {
-  const models = useModels(session.agent);
+  const { models, fromSdk } = useModelsOf(session.agent, session.runsOn);
   const inWorkstream = useInWorkstream(session.id);
   const mode = PERMISSION_LEVELS.find((l) => l.id === controls.permission)?.label ?? controls.permission;
   const next = pending ? <span className="details-quiet"> · from your next message</span> : null;
@@ -49,7 +50,7 @@ export function SessionSection({ session, group, controls, pending, usage }: Pro
     <Section title="Session">
       <Facts>
         <Row label="Provider">{AGENT_LABEL[session.agent]}</Row>
-        <Row label="Model">{labelOfModel(models, controls.model)}{next}</Row>
+        <Row label="Model">{modelLabel(models, controls.model, fromSdk)}{next}</Row>
         <Row label="Approval mode">{mode}{next}</Row>
         {group && <Row label="Group">{group.name}</Row>}
         {inWorkstream && (

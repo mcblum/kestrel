@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelOption } from './types.ts';
-import { defaultName, effortLabel, family, fitToModel, modelLabel, modelMenu, pickFromMenu, shownEffort, splitModels, modelNotListed, menuRows, rowIdFor } from './model-choice.ts';
+import { defaultName, effortLabel, family, fitToModel, modelLabel, modelMenu, pickFromMenu, shownEffort, splitModels, modelNotListed, menuRows, rowIdFor, UNNAMED_MODEL, UNREAD_MODEL } from './model-choice.ts';
 
 const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Shaped like what Claude's SDK 0.3.322 returned (agents/claude/models.ts maps it).
@@ -95,7 +95,9 @@ describe('labels', () => {
     expect(modelLabel(MODELS, '')).toBe('Opus 5.5');
     expect(modelLabel(MODELS, 'claude-fable-5-1')).toBe('Fable 5.1');
     expect(modelLabel([], '')).toBe('Default');
-    expect(modelLabel([], 'some-old-id')).toBe('some-old-id');
+    // Never the id: neutral until the agent has answered, then plain about it.
+    expect(modelLabel([], 'some-old-id')).toBe(UNREAD_MODEL);
+    expect(modelLabel(MODELS, 'some-old-id', true)).toBe(UNNAMED_MODEL);
   });
 
   it('names effort levels in words', () => {

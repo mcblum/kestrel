@@ -147,6 +147,6 @@ describe('a delegate with a role', () => {
     expect(results[0]!.text).toContain('Unknown role "marketing". The roles here are: Design (design), Build (build), Review (review), Orchestrator (build); or leave role out.');
     await runtime.whoDoesWhat.set({ ...who, presets: [{ ...who.presets[0]!, agent: 'opencode' }, who.presets[1]!] });
     await delegate({ brief: 'Restyle', role: 'design' });
-    expect(results[1]!.text).toContain('Design work is set to run on "Astra" (OpenCode · gpt-6.2-astra · High), but OpenCode is not connected.');
+    expect(results[1]!.text).toContain('Design work is set to run on "Astra" (OpenCode · High), but OpenCode is not connected.');
   });
 });

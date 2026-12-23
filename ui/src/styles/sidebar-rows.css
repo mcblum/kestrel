@@ -122,8 +122,9 @@
    exactly the name's place: the name's font and line height, no border and no padding, as wide as
    what is typed. So the icon, the chevron, the dot, the row's height and every row below stay
    where they were. What says "this is being edited" is a faint fill and a line under the text,
-   both drawn inside the box (the name's element clips anything drawn outside it). */
-.kestrel .studio-sidebar .inline-input {
+   both drawn inside the box (the name's element clips anything drawn outside it). The Artifacts
+   library renames its folders and files with the same box (ui/src/artifacts/). */
+.kestrel :is(.studio-sidebar, .art-folders) .inline-input {
   flex: 0 1 auto; field-sizing: content; box-sizing: content-box; min-width: 3ch; max-width: 100%;
   height: 1lh; margin: 0; padding: 0; border: 0; border-radius: 2px; outline: 0;
   font: inherit; line-height: inherit; letter-spacing: inherit; color: var(--s-ink);

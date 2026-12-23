@@ -36,7 +36,7 @@ import { outsideInheritFor } from './outside-inherit.ts';
 /** The file tools whose target is checked before an edit (Claude's names; Codex's changes are asked as Edit). */
 const EDIT_PATH_KEYS: Record<string, string> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 
-export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'projectFiles' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'agentBook' | 'factories' | 'foreman' | 'factoryDrafts' | 'isStage' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes' | 'accountMaterial' | 'emitLive'>;
+export type OptionsHost = Pick<RuntimeHost, 'workspace' | 'dataDir' | 'sessionGitEnv' | 'browser' | 'attachments' | 'projectFiles' | 'sandboxAllow' | 'commitSigning' | 'projectEdits' | 'knowledge' | 'projectEnv' | 'mcpServers' | 'whoDoesWhat' | 'agentBook' | 'factories' | 'foreman' | 'factoryDrafts' | 'isStage' | 'records' | 'mcpAccess' | 'toolHost' | 'checkPlainFolderFree' | 'nodeProjects' | 'nodePushes' | 'accountMaterial' | 'emitLive' | 'modelToSend'>;
 
 /** Why a session whose worktree cannot be opened cannot go on. */
 function cannotContinue(session: Session, guest: boolean): string {
@@ -87,6 +87,7 @@ export async function startOptions(host: OptionsHost, sessionId: string, directo
   const options = await agentStartOptions(host.workspace, {
     part, stage: host.isStage(sessionId), ...told, factoriesOff,
     sessionId, directory, branch, project, folder, settings, origin, tools,
+    modelToSend: host.modelToSend,
     browserElement: (ref) => host.browser.elementName(sessionId, ref),
     attachmentsDir: host.attachments.readableDir(sessionId),
     ...(project && !project.away ? { projectFilesDir: host.projectFiles.dir(project.id) } : {}),

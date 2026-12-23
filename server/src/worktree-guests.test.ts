@@ -64,6 +64,8 @@ describe('where a review stands for those who hear of the author\'s turns (Matt,
   });
 
   it('reads who asked for a review: a session here as issue 140 stored it, or one on another computer (issue 141)', () => {
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, reviewedBy: { agent: 'codex', model: 'GPT-6.2' } })?.reviewedBy).toEqual({ agent: 'codex', model: 'GPT-6.2' });
+    expect(sanitizeReview({ reviewerId: 'r', round: 1, reviewedBy: { agent: 'other' } })?.reviewedBy).toBeUndefined();
     expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead' })).toMatchObject({ askedBy: 'lead' });
     expect(sanitizeReview({ reviewerId: 'r', round: 1, askedBy: 'lead' })?.askedFrom).toBeUndefined();
     const from = { title: 'Release', machine: { id: 'd-laptop', name: 'MacBook Pro' } };
@@ -198,7 +200,7 @@ describe('a design part in the asking session’s worktree', () => {
     expect((seen.second as { text: string; isError?: boolean }).isError).toBeFalsy();
     expect((seen.second as { text: string }).text).toContain('Queued 1 part in your Scope of Work: "Wire it in"');
     expect((seen.second as { text: string }).text).toContain('waits after "Restyle the text inputs"');
-    expect(seen.handBack).toContain('[Kestrel] Astra (Codex · gpt-6.2-astra · High) finished the Design part');
+    expect(seen.handBack).toContain('[Kestrel] Astra (Codex · High) finished the Design part');
     expect(seen.handBack).toContain('Its last message: Built the TextInput component in ui/TextInput.css.');
     expect(seen.handBack).toContain('carry on with it yourself now, from what was made');
     expect(seen.handBack).toContain('Your Scope of Work still has a part queued for this worktree ("Wire it in"): Kestrel starts the next one itself now');
@@ -349,7 +351,7 @@ describe('a review of a session’s work', () => {
     await expect(runtime.reviewEnds.act(session.id, endId, 'fix', [])).rejects.toThrow('Choose the findings to be fixed first.');
     await runtime.reviewEnds.act(session.id, endId, 'fix', ['f1', 'f2']);
     await quiet(() => author.length === 3, 'the author to be asked');
-    expect(author[2]).toMatch(/^Please fix these 2 findings from Critic \(Codex · gpt-6.2\)'s review:/);
+    expect(author[2]).toMatch(/^Please fix these 2 findings from Critic \(Codex\)'s review:/);
     expect(author[2]).toContain('Finding 1 · High priority · Blocks. Divides by zero.');
     expect(author[2]).toContain('Finding 2 · Medium priority · Blocks. Logs a secret.');
     expect(author[2]).toContain('The empty input path still divides by zero.');
@@ -487,6 +489,10 @@ describe('a review of a session’s work', () => {
     const card = shownReviewEnd(runtime.overlay(session.id)?.messages)!.end.card!;
     await runtime.findingActions.fix(session.id, card, ['f1']);
     await until(() => codex.turns.length === 2, 'verification to start');
+    // The reviewer as it was named when the review started: a round after the restart says the same.
+    const reviewedBy = { agent: 'codex' as const, model: 'GPT-6.2' };
+    const held = runtime.recordOf(session.id)!;
+    held.review = { ...held.review!, reviewedBy };
     await runtime.saveRecordNow(session.id);
     await runtime.saveRecordNow(review.reviewerId);
     const turns = claude.turns.length;
@@ -502,6 +508,7 @@ describe('a review of a session’s work', () => {
     expect(codex.turns[2]!.text).toContain('Resume the workflow review');
     await until(() => codex.turns.length === 3 && !next.reviewUnderWay(session.id), 'the resumed verification');
     expect(next.delegation.reviewOf(session.id)).toMatchObject({ reviewerId: review.reviewerId, verdict: 'clean' });
+    expect(next.overlay(session.id)?.messages.filter((m) => m.roundFindings).at(-1)?.roundFindings).toMatchObject({ summary: 'Verified.', reviewedBy });
     await until(async () => (await flow())?.index === 1, 'the workflow to advance past review');
     expect(claude.turns).toHaveLength(turns);
   });
@@ -1101,7 +1108,7 @@ describe('a review of a session’s work', () => {
     expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ round: 1, verdict: 'clean' });
     expect(codex.turns[0]!.text).toContain('Ran the unit and integration tests. All passed.');
     expect(codex.turns[0]!.text).toContain('Opened the MR.');
-    expect(notices(session.id).at(-1)).toBe('Critic (Codex · gpt-6.2) reviewed this work (1 round) and found nothing that must change before it is merged.');
+    expect(notices(session.id).at(-1)).toBe('Critic (Codex) reviewed this work (1 round) and found nothing that must change before it is merged.');
   });
 
   it('shows findings handed over with post_review as a card in the author’s conversation, and gives them to the author as news', async () => {
@@ -1120,7 +1127,7 @@ describe('a review of a session’s work', () => {
     await quiet(() => author.length > 1, 'the author to be given the findings');
     expect(handedOver[0]).toMatchObject({ text: expect.stringContaining('Handed over: 1 finding for round 1 of 2') });
     const card = runtime.overlay(session.id)?.messages.find((m) => m.roundFindings)?.roundFindings;
-    expect(card).toMatchObject({ reviewer: 'Critic (Codex · gpt-6.2)', round: 1, rounds: 2, verdict: 'findings', summary: 'One bug.' });
+    expect(card).toMatchObject({ reviewer: 'Critic (Codex)', reviewedBy: { agent: 'codex' }, round: 1, rounds: 2, verdict: 'findings', summary: 'One bug.' });
     // What only Kestrel sets cannot be handed over by the reviewer.
     expect(card?.findings).toEqual([{ id: 'f1', brief: 'app.ts:3 divides by zero.', priority: 'high', blocking: true, refs: [{ path: 'app.ts', line: 3 }], question: 'Is zero a valid count?' }]);
     expect(author[1]).toContain('Finding 1 · High priority · Blocks. app.ts:3 divides by zero.');
@@ -1227,7 +1234,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     expect(author).toHaveLength(4);
     expect(author[3]).toContain('Please fix these 2 findings');
     expect(parent[1]).toContain('[Kestrel] Your delegated session "Add the average"');
-    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex · gpt-6.2) is over (2 rounds) with findings: the user asked for 3 to be fixed, and it worked on them');
+    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex) is over (2 rounds) with findings: the user asked for 3 to be fixed, and it worked on them');
     expect(parent[1]).toContain('Its last message: Worked on the findings (turn 4).');
     await runtime.idle(child.id);
     await runtime.idle(orchestrator.id);
@@ -1280,7 +1287,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     const turns = author.length;
     expect(await runtime.reviewEnds.act(child.id, endId, 'close')).toMatchObject({ state: 'closed' });
     await until(() => parent.length === 2, 'the one report of how the review ended');
-    expect(parent[1]).toContain('the review of its work by Critic (Codex · gpt-6.2) is over');
+    expect(parent[1]).toContain('the review of its work by Critic (Codex) is over');
     expect(author).toHaveLength(turns);
     expect(runtime.delegation.reviewOf(child.id)?.reportOwed).toBeUndefined();
     await runtime.idle(orchestrator.id);
@@ -1310,7 +1317,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     expect(runtime.delegation.reviewOf(child.id)).toMatchObject({ status: 'done', verdict: 'clean' });
     expect(runtime.delegation.reviewOf(child.id)?.reportOwed).toBeUndefined();
     expect(author).toHaveLength(2);
-    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex · gpt-6.2) is over (2 rounds): nothing must change.');
+    expect(parent[1]).toContain('finished, and the review of its work by Critic (Codex) is over (2 rounds): nothing must change.');
     expect(parent[1]).toContain('Its last message: Worked on the findings (turn 2).');
     await runtime.idle(child.id);
     await runtime.idle(orchestrator.id);
@@ -1323,7 +1330,7 @@ describe('what the delegate parent of a reviewed session hears', () => {
     (runtime as unknown as { reviewsWaiting: Map<string, boolean> }).reviewsWaiting.set(child.id, false);
     await runtime.reply(child.id, 'One more change, please.', {}, { fromAgent: true });
     await until(() => parent.length === 2, 'the one report of how the review ended');
-    expect(parent[1]).toContain('the review of its work by Critic (Codex · gpt-6.2) is over');
+    expect(parent[1]).toContain('the review of its work by Critic (Codex) is over');
     expect(author.length).toBeGreaterThanOrEqual(3);
     await runtime.idle(child.id);
     await runtime.idle(orchestrator.id);
@@ -1432,7 +1439,7 @@ describe('a pull request the agent opened itself', () => {
     await workspace.recordRequests(session.id, [link]);
     await until(() => cards(session.id).length === 1, 'the offer');
     const card = cards(session.id)[0]!;
-    expect(card).toMatchObject({ kind: 'review', title: 'Have Critic (Codex · gpt-6.2) review this pull request?', state: 'open' });
+    expect(card).toMatchObject({ kind: 'review', title: 'Have Critic (Codex) review this pull request?', state: 'open' });
     expect(card.buttons.map((b) => b.label)).toEqual(['Start review', 'Always start reviews', 'Not now', "Don't ask again"]);
     // Always start reviews is an item of Start review's menu; a client with no menu draws it as a button.
     expect(card.buttons.find((b) => b.id === 'always')).toEqual({ id: 'always', label: 'Always start reviews', menuOf: 'start', choicesOf: 'start' });
@@ -1443,7 +1450,7 @@ describe('a pull request the agent opened itself', () => {
 
     await runtime.suggestions.answer(session.id, card.id, 'start');
     await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
-    expect(posted).toEqual([[12, 'github', '**Review by Critic (Codex · gpt-6.2)** (1 round, run in Kestrel): nothing that must change before this is merged.']]);
+    expect(posted).toEqual([[12, 'github', '**Review by Critic (Codex)** (1 round, run in Kestrel): nothing that must change before this is merged.']]);
     expect(notices(session.id).at(-1)).toMatch(/found nothing that must change before it is merged\. Posted to #12\.$/);
   });
 
@@ -1517,7 +1524,7 @@ describe('a pull request the agent opened itself', () => {
     expect(seen.told).toMatch(/^The user is being asked whether to have this work reviewed/);
     // The user says yes while the agent is still on its turn: nothing starts under it.
     await runtime.suggestions.answer(session.id, cards(session.id)[0]!.id, 'start');
-    expect(cards(session.id)[0]!.line).toBe('Review by Critic (Codex · gpt-6.2) starts when this turn ends');
+    expect(cards(session.id)[0]!.line).toBe('Review by Critic (Codex) starts when this turn ends');
     release();
     await until(() => runtime.delegation.reviewOf(session.id) !== null, 'the review to start');
     expect(seen.duringTurn).toBe(1);
@@ -1535,7 +1542,7 @@ describe('a pull request the agent opened itself', () => {
     await until(() => cards(first.id).length === 1, 'the offer');
     await runtime.suggestions.answer(first.id, cards(first.id)[0]!.id, 'always');
     expect((await runtime.whoDoesWhat.current()).reviewAuto).toBe(true);
-    expect(cards(first.id)[0]!.line).toMatch(/^Review started: Critic \(Codex · gpt-6\.2\)\. Reviews now start on their own/);
+    expect(cards(first.id)[0]!.line).toMatch(/^Review started: Critic \(Codex\)\. Reviews now start on their own/);
 
     const second = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the median', permission: 'auto' });
     await runtime.idle(second.id);
@@ -1664,7 +1671,7 @@ describe('a pull request the agent opened itself', () => {
         turn.emit({ type: 'message', id: `a${turn.n}`, text: 'Guarded the division.', delta: '', done: true });
       };
       const answered = await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot']);
-      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done');
+      expect(answered.line).toBe('Review started: Critic (Codex). Autopilot takes over when it is done');
       expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: false, rounds: 0 });
 
       // The reviewer reads while the author is idle and the checks have failed: Autopilot sends no round of its own.
@@ -2617,7 +2624,7 @@ describe('a pull request the agent opened itself', () => {
       const { runtime, workspace, session, card } = await withAutopilot();
       await runtime.gitPrefs.setAutopilot({ watch: false });
       const answered = await runtime.suggestions.answer(session.id, card.id, 'start', undefined, ['autopilot', 'merge', 'watch']);
-      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done, and merges it when it is green and watches the main pipeline after merging');
+      expect(answered.line).toBe('Review started: Critic (Codex). Autopilot takes over when it is done, and merges it when it is green and watches the main pipeline after merging');
       expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: true, watch: true });
 
       // Ticked in Settings but not on the card: not watched.
@@ -2644,7 +2651,7 @@ describe('a pull request the agent opened itself', () => {
     it('Always start reviews from the menu starts this review with the ticks, as Start review does, and reviews start on their own after', async () => {
       const { runtime, workspace, session, card } = await withAutopilot();
       const answered = await runtime.suggestions.answer(session.id, card.id, 'always', undefined, ['autopilot', 'merge']);
-      expect(answered.line).toBe('Review started: Critic (Codex · gpt-6.2). Autopilot takes over when it is done, and merges it when it is green. Reviews now start on their own; change that in Settings → Models & roles → Who does what.');
+      expect(answered.line).toBe('Review started: Critic (Codex). Autopilot takes over when it is done, and merges it when it is green. Reviews now start on their own; change that in Settings → Models & roles → Who does what.');
       expect(await workspace.autopilot(session.id)).toMatchObject({ number: 12, merge: true, watch: false });
       expect((await runtime.whoDoesWhat.current()).reviewAuto).toBe(true);
       // Not Autopilot's Always: that is only ever turned on in Settings, after its warning.
@@ -2670,7 +2677,7 @@ describe('a pull request the agent opened itself', () => {
     const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
     await runtime.idle(session.id);
     await runtime.delegation.startReview(session.id);
-    expect(notices(session.id).at(-1)).toContain('Second look (Claude · opus) runs on Claude, the same agent as this session. For a second opinion from another provider');
+    expect(notices(session.id).at(-1)).toContain('Second look (Claude) runs on Claude, the same agent as this session. For a second opinion from another provider');
   });
 });
 
@@ -2689,8 +2696,8 @@ describe('whoever wrote the code does not review it', () => {
   });
 
   it('says why nobody can, and what to add', () => {
-    expect(noReviewerReason([astra], [{ agent: 'codex', model: 'gpt-6.2-astra' }])).toBe('This work was written by Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
-    expect(noReviewerReason([], [])).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([astra], [{ agent: 'codex', model: 'gpt-6.2-astra' }], () => 'GPT-6.2-Astra')).toBe('This work was written by Codex (GPT-6.2-Astra), and the only reviewer set, "Astra", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([], [], () => '')).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
   });
 
   it('keeps the reviewers in the user’s order, and reads an older record’s single reviewer', () => {
@@ -2711,7 +2718,7 @@ describe('whoever wrote the code does not review it', () => {
     const byClaude = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Build the page', permission: 'auto' });
     await runtime.idle(byClaude.id);
     expect((await runtime.delegation.reviewerFor(byClaude.id)).reviewer?.name).toBe('Astra');
-    expect((await runtime.delegation.startReview(byCodex.id)).reviewer).toBe('Deep (Claude · opus)');
+    expect((await runtime.delegation.startReview(byCodex.id)).reviewer).toBe('Deep (Claude)');
   });
 
   it('counts a design part done in the worktree as written by its agent, and refuses when every reviewer is the one who wrote it', async () => {
@@ -2729,7 +2736,7 @@ describe('whoever wrote the code does not review it', () => {
     // Astra changed the files and Claude changed none: Astra is the one author, and the only reviewer.
     const answer = await runtime.delegation.reviewerFor(session.id);
     expect(answer.reviewer).toBeNull();
-    expect(answer.reason).toContain('This work was written by Codex (gpt-6.2-astra), and the only reviewer set, "Astra", is the same agent and model.');
+    expect(answer.reason).toContain('This work was written by Codex, and the only reviewer set, "Astra", is the same agent and model.');
     await expect(runtime.delegation.startReview(session.id)).rejects.toThrow(/Whoever wrote the code does not review it/);
     // With a second reviewer on another model, that one is used.
     await runtime.whoDoesWhat.set({ ...who, reviewers: ['astra', 'critic'] });

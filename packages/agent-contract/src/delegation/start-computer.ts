@@ -6,9 +6,11 @@
 import type { PermissionLevel } from '../core/permissions.ts';
 import type { Project } from '../core/model.ts';
 import type { Machine } from '../computers/machines.ts';
-import type { RemoteStartChoices, RemoteStartMode, RemoteStartModel, RemoteStartProject } from './session-start.ts';
-import type { ModelOption } from '../agents/types.ts';
-import { asClone } from '../computers/machine-offers.ts';
+import type { RemoteStartChoices, RemoteStartMode, RemoteStartModel, RemoteStartProject, RemoteStartProvider } from './session-start.ts';
+import { withFormer } from '../agents/former-models.ts';
+import { modelToSend } from '../agents/model-choice.ts';
+import type { ModelList, ModelOption } from '../agents/types.ts';
+import { asClone, asOfferNames } from '../computers/machine-offers.ts';
 import { asNodeUpdateNote, isVersion, nodeUpdateLine, updatingRefusal } from '../computers/node-update.ts';
 import { asNodePublished } from '../computers/node-facts.ts';
 import { BYPASS_FROM_ELSEWHERE } from '../connect/connect-ops.ts';
@@ -150,9 +152,9 @@ export const notThereYet = (name: string): string => `Not on ${name} yet; it is 
  * What a start on another computer was sent with, as one string: a start id is asked again only for the very same
  * submission (item 81), since that computer answers a known id with the session it already made and reads nothing
  * else of the request. Anything changed since (the text, a file, the computer, the project, the agent, model or mode)
- * is a new start with a new id.
+ * is a new start with a new id. `model` null: none was sent, that computer starts its own (`draftModelPicked`).
  */
-export function startKeyOf(sent: { machine: string; prompt: string; agent: string; projectId: string | null; model: string; mode: string; refs: unknown; folderId?: string | null; presetThere?: string; startBranch?: string; groupId?: string | null }): string {
+export function startKeyOf(sent: { machine: string; prompt: string; agent: string; projectId: string | null; model: string | null; mode: string; refs: unknown; folderId?: string | null; presetThere?: string; startBranch?: string; groupId?: string | null }): string {
   const where = [sent.folderId ?? null, sent.presetThere ?? null, sent.startBranch ?? null, sent.groupId ?? null];
   // A start with none of these keeps the key it had before them.
   return JSON.stringify([sent.machine, sent.prompt, sent.agent, sent.projectId, sent.model, sent.mode, sent.refs ?? null, ...(where.some((w) => w !== null) ? [where] : [])]);
@@ -187,7 +189,61 @@ export function remoteRunningNote(permission: PermissionLevel, name: string): st
 
 /** A model menu as another computer published it (machine-offers.ts), in the shape the model picker reads. */
 export function modelOptionsOf(models: readonly RemoteStartModel[]): ModelOption[] {
-  return models.map((m) => ({ id: m.id, label: m.name, ...(m.efforts ? { efforts: m.efforts } : {}), ...(m.fast ? { fast: true } : {}) }));
+  return models.map((m) => ({ id: m.id, label: m.name, ...(m.efforts ? { efforts: m.efforts } : {}), ...(m.fast ? { fast: true } : {}), ...(m.resolves ? { resolves: m.resolves } : {}) }));
+}
+
+/**
+ * The models of a session or setting held on another computer, for naming, ticking and fitting its choice: what that
+ * computer published, then the ids it says it no longer lists. What this computer knows of others (`here`) gives them a
+ * name alone where that computer said what its agent lists: which model an id means there, and whether it is offered, is
+ * that computer's to say, as it is the one that starts it. Where it published nothing, or runs a Kestrel that does not
+ * say, what is known here also places them.
+ */
+export function modelsThere(provider: RemoteStartProvider | undefined, here: readonly ModelOption[]): ModelList {
+  const listed = provider ? modelOptionsOf([...provider.models, ...(provider.also ?? [])]) : [];
+  const former = (provider?.former ?? []).map((m): ModelOption => ({ id: m.id, label: m.name, ...(m.resolves ? { resolves: m.resolves } : {}) }));
+  const known = provider?.listed ? here.map((m): ModelOption => ({ id: m.id, label: m.label })) : here;
+  return { models: withFormer(listed, [...former, ...known]), fromSdk: provider?.listed === true };
+}
+
+/**
+ * Whether a new session's draft holds a model the user chose: one picked by hand, a session preset's, or a model preset
+ * of that computer's. Until then the model in the box is only what a computer remembers, and a start on another
+ * computer sends none: that computer starts what it remembers for the agent, as a session begun there, whether or not
+ * its offers had come in to show it in the box.
+ */
+export const draftModelPicked = (draft: { modelChosen?: boolean; sessionPreset?: string; presetThere?: string }): boolean =>
+  draft.modelChosen === true || Boolean(draft.sessionPreset) || Boolean(draft.presetThere);
+
+/** The model a draft takes with an agent of another computer until the user picks one: the one saved there, else its default row. */
+export const startsOn = (provider: RemoteStartProvider): string => provider.saved ?? provider.default;
+
+/** The id a model the draft names is sent to that computer's agent under. */
+function placedThere(provider: RemoteStartProvider, model: string, here: readonly ModelOption[]): string {
+  if ([...provider.models, ...(provider.also ?? [])].some((m) => m.id === model)) return model;
+  if (model === '') return startsOn(provider);
+  if (provider.listed) return model;
+  return modelToSend(modelsThere(provider, here).models, model);
+}
+
+/**
+ * What a new session's draft must change to for a computer it was aimed at, or null when it stands. An agent that cannot
+ * start there gives way to that computer's own choice, and so does a draft on "Default" where Default is no choice there.
+ * `picked`: the user chose the draft's model (a model picked by hand, or a preset's). Until then the draft holds only
+ * what the computer it was opened on remembers, so it takes the model that computer would start itself (`startsOn`):
+ * the same session as one begun there. A picked model is never replaced: that computer places the id itself, and
+ * refuses one it does not offer, with why. Only for a computer whose Kestrel does not say what it lists (it takes its
+ * menu's ids alone) is the id written as the row that is the same model.
+ */
+export function draftThere(choices: Pick<RemoteStartChoices, 'providers' | 'start'>, agent: RemoteStartProvider['agent'], model: string, here: readonly ModelOption[], picked = true): { agent: RemoteStartProvider['agent']; model: string } | null {
+  const { providers, start } = choices;
+  const provider = providers.find((p) => p.agent === agent);
+  if (!provider) {
+    const other = providers.find((p) => p.agent === start.agent) ?? providers[0];
+    return other ? { agent: other.agent, model: startsOn(other) } : null;
+  }
+  const placed = placedThere(provider, picked ? model : startsOn(provider), here);
+  return placed === model ? null : { agent, model: placed };
 }
 
 /** Why a computer is listed but cannot take a session from here now: it did not answer. */
@@ -205,11 +261,11 @@ function providerOf(raw: unknown): RemoteStartChoices['providers'][number] | nul
   const models = r.models.flatMap((m) => {
     const o = obj(m);
     const id = o && str(o.id);
-    return o && id !== null ? [{ id, name: str(o.name) || id || 'Default', ...(o.more === true ? { more: true as const } : {}) }] : [];
+    return o && id !== null ? [{ id, name: str(o.name) || id || 'Default', ...(o.more === true ? { more: true as const } : {}), ...(str(o.resolves) ? { resolves: str(o.resolves)! } : {}) }] : [];
   });
   if (models.length === 0) return null;
   const preferred = str(r.default);
-  return { agent, name: str(r.name) ?? agent, models, default: preferred !== null && models.some((m) => m.id === preferred) ? preferred : models[0]!.id };
+  return { agent, name: str(r.name) ?? agent, models, default: preferred !== null && models.some((m) => m.id === preferred) ? preferred : models[0]!.id, ...asOfferNames(r) };
 }
 
 /**

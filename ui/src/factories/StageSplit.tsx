@@ -21,7 +21,8 @@ import { useStageAgent } from './stageAgent.ts';
 import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import { modelLabel } from '@kestrel/agent-contract';
 import { modelWords, spendWords, type StageRan, type StageSpend } from '@kestrel/agent-contract/workflows';
-import { useCapabilities } from '../components/controls/useCapabilities.ts';
+import { useModelsOf } from '../components/controls/useModelChoice.ts';
+import { useOtherComputers } from '../startComputers.ts';
 import { AskHere, GateAnswers, StageRequest } from './RunAsk.tsx';
 import { simpleGateOf } from './RunStatusCard.tsx';
 import { atGate, durationWords, factsWidth, FACTS_MAX, FACTS_MIN, isCurrentVisit, isFailedEndVisit, SPLIT_STEP, splitHeight, splitMax, SPLIT_MIN, STAGE_SPLIT_ID, visitActions, visitDuration } from './stageSplitModel.ts';
@@ -94,11 +95,11 @@ function Fact({ label, children, compact = false }: { label: string; children: R
  * What a visit's session ran on and spent, as the run recorded it: Coding agent, Model (with its effort) and Usage. None
  * for a gate, a command, an action or a run from before this was recorded; Usage only where the agent reported it.
  */
-function RanFacts({ ran, usage }: { ran: StageRan; usage: StageSpend | null }) {
-  const { models } = useCapabilities(ran.agent);
+function RanFacts({ ran, usage, on }: { ran: StageRan; usage: StageSpend | null; /** The other computer it ran on. */ on: string | undefined }) {
+  const { models, fromSdk } = useModelsOf(ran.agent, on);
   return <>
     <Fact label="Coding agent" compact>{AGENT_LABEL[ran.agent]}</Fact>
-    <Fact label="Model">{modelWords(ran, ran.model ? modelLabel(models, ran.model) : 'Default')}</Fact>
+    <Fact label="Model">{modelWords(ran, ran.model ? modelLabel(models, ran.model, fromSdk) : 'Default')}</Fact>
     {usage && <Fact label="Usage">{spendWords(usage)}</Fact>}
   </>;
 }
@@ -107,6 +108,8 @@ function Facts({ run, events, at, machine }: Place) {
   const e = events[at]!;
   const agent = useStageAgent(run, e.stage);
   const badge = badgeOf(run, e);
+  const others = useOtherComputers();
+  const on = others?.some((m) => m.id === run.machine) ? run.machine : undefined;
   const reach = useSessionReach(e.session, { name: machine, here: true }, 'This stage had no session.');
   const current = isCurrentVisit(run, events, at);
   const actions = visitActions(run, current || isFailedEndVisit(run, events, at), !isBuiltInWorkflow(run.workflow.id));
@@ -116,7 +119,7 @@ function Facts({ run, events, at, machine }: Place) {
     <dl>
       <Fact label="Outcome"><ToneMark tone={e.tone} label={badge} size={14} />{badge}</Fact>
       <Fact label={agent ? 'Stage agent' : 'Stage'} compact>{agent ?? kindWords(kindOf(run, e.stage))}</Fact>
-      {e.ran && <RanFacts ran={e.ran} usage={e.usage} />}
+      {e.ran && <RanFacts ran={e.ran} usage={e.usage} on={on} />}
       <Fact label="Computer" compact>{machine}</Fact>
       <Fact label={e.live ? 'Updated' : 'Finished'}>{when}</Fact>
       {took !== null && <Fact label={e.live ? 'Elapsed' : 'Duration'}>{durationWords(took)}</Fact>}

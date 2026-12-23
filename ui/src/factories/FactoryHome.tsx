@@ -12,6 +12,9 @@ import { isRunningNow, type Run } from '@kestrel/agent-contract/workflows';
 import { runFactoryOf } from '@kestrel/agent-contract/factories';
 import { failedAt, recentFailures, recentlyCompleted, RECENT_FAILURES_MAX, RUNS_SEEN_MAX, unseenFailures } from '@kestrel/factories';
 import { endedAtOf } from '@kestrel/factories';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
+import type { ModelNamer } from '@kestrel/agent-contract';
+import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import { act, call, useApp } from '../store.ts';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { toasts } from '../toasts.ts';
@@ -193,20 +196,21 @@ export function directoryFacts(f: FactorySummary, foremanRunner: string | null):
 }
 
 /** Who runs a factory's foreman, as the directory says it: a preset by name, or an agent and model; null for the Orchestrate presets. */
-export const runnerName = (f: Pick<FactorySummary, 'foreman'>): string | null => {
+export const runnerName = (f: Pick<FactorySummary, 'foreman'>, nameOf: ModelNamer): string | null => {
   const r = f.foreman.runner;
   if (!r) return null;
-  return 'preset' in r ? r.preset : `${r.agent} · ${r.model}`;
+  return 'preset' in r ? r.preset : `${AGENT_LABEL[r.agent]} · ${nameOf(r.agent, r.model)}`;
 };
 
 const DirectoryRow = memo(function DirectoryRow({ f, waiting }: { f: FactorySummary; waiting: number }) {
   const scopes = useScopes();
+  const nameOf = useModelNames();
   return <To view={{ kind: 'factories', factory: f.id }} className="directory-row">
     <div className="stamp"><Mark builtIn={f.builtIn} /></div>
     <div className="fac-ident">
       <h3>{f.name} {f.builtIn && <small>Built in</small>}</h3>
       <p>{f.purpose}</p>
-      <small className="fac-facts">{directoryFacts(f, runnerName(f))}</small>
+      <small className="fac-facts">{directoryFacts(f, runnerName(f, nameOf))}</small>
       {f.projects.length > 0 && <div className="chips">
         {f.projects.slice(0, 3).map((p) => <ProjectByKey key={p} repo={p} scopes={scopes} />)}
         {f.projects.length > 3 && <small>+{f.projects.length - 3}</small>}

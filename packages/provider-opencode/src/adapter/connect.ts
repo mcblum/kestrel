@@ -5,7 +5,7 @@
 import type { ModelOption } from '@kestrel/agent-contract';
 import type { SlashCommand } from '@kestrel/agent-contract';
 import { call, clientFor, type OpencodeClient } from './client.ts';
-import { configuredModel, connectedProviders, toOptions } from './models.ts';
+import { configuredModel, connectedProviders, formerOptions, noneOffered, toOptions } from './models.ts';
 import { slashCommands } from './input.ts';
 import { NOT_SIGNED_IN, OpencodeUnavailable, type Launch, type OpencodeServer } from './process.ts';
 import { configuredServers } from './user-config.ts';
@@ -14,6 +14,10 @@ type Env = Record<string, string | undefined>;
 
 export interface ProbeResult {
   models: ModelOption[];
+  /** Ids it does not list that stand for a model it knows (models.ts, `formerOptions`). */
+  former: ModelOption[];
+  /** It answered, and offers no model to choose (models.ts, `noneOffered`). */
+  noneOffered: boolean;
   /** `provider.list` as OpenCode answered: kept for the models' context windows. */
   providers: unknown;
 }
@@ -42,7 +46,7 @@ export async function probeOpencode(launch: Launch, env: Env, directory: string)
     const providers = await call('list its providers', client.provider.list());
     if (connectedProviders(providers).length === 0) throw new OpencodeUnavailable(NOT_SIGNED_IN, 'auth');
     const config = await call('read its configuration', client.config.get()).catch(() => null);
-    return { models: toOptions(providers, configuredModel(config)), providers };
+    return { former: formerOptions(providers), noneOffered: noneOffered(providers), models: toOptions(providers, configuredModel(config)), providers };
   });
 }
 

@@ -11,7 +11,8 @@ import { BACKFILL_CHOICES, CODEX_LEFT_OUT, type BackfillChoice, type BearingsMod
 import { BEARINGS_LIMIT_TABLE, type BearingsLimitKey, type BearingsLimits } from '@kestrel/bearings';
 import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import { useCapabilities } from '../components/controls/useCapabilities.ts';
-import { effortLabel, modelLabel, optionFor } from '@kestrel/agent-contract';
+import { effortLabel, knownName, modelLabel, notOfferedText, offeredModels, optionFor, rowIdFor } from '@kestrel/agent-contract';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { useDraft } from '../unsaved.ts';
@@ -33,13 +34,18 @@ function Switch({ on }: { on: boolean }) {
 }
 
 function CustomModelFields({ value, disabled, save }: { value: BearingsModel; disabled: boolean; save: (value: BearingsModel) => void }) {
-  const { models } = useCapabilities(value.agent);
+  const { models, fromSdk } = useCapabilities(value.agent);
+  const row = rowIdFor(models, value.model);
+  const listed = offeredModels(models);
+  // The default is a choice of its own here, so it is never folded into the row it stands for.
+  const chosen = value.model === '' || listed.some(m => m.id === value.model) ? value.model : row ?? value.model;
+  const notice = notOfferedText(models, fromSdk, value.model, AGENT_LABEL[value.agent]);
   const efforts = optionFor(models, value.model)?.efforts ?? [];
   return <>
     <SettingRow label="Model" htmlFor="br-model">
-      <select id="br-model" className="form-control" disabled={disabled} value={value.model} onChange={e => save({ ...value, model: e.target.value, effort: '' })}>
-        {!models.some(m => m.id === value.model) && <option value={value.model}>{value.model || 'Default'}</option>}
-        {models.map(m => <option key={m.id} value={m.id}>{modelLabel(models, m.id)}</option>)}
+      <select id="br-model" className="form-control" disabled={disabled} value={chosen} title={notice ? `${notice} Saved as “${value.model}”` : undefined} onChange={e => save({ ...value, model: e.target.value, effort: '' })}>
+        {!listed.some(m => m.id === chosen) && <option value={chosen}>{modelLabel(models, chosen, fromSdk)}{notice && knownName(models, chosen) ? ' (no longer offered)' : ''}</option>}
+        {listed.map(m => <option key={m.id} value={m.id}>{modelLabel(models, m.id)}</option>)}
       </select>
     </SettingRow>
     <SettingRow label="Effort" htmlFor="br-effort">
@@ -54,6 +60,7 @@ function CustomModelFields({ value, disabled, save }: { value: BearingsModel; di
 
 function SummaryModel({ status }: { status: BearingsStatus }) {
   const presets = bearingsPresets(useWhoDoesWhat().presets);
+  const nameOf = useModelNames();
   const [saving, setSaving] = useState(false);
   const custom = status.settings.customModel;
   const preset = presets.find(p => p.id === status.settings.reading);
@@ -76,7 +83,7 @@ function SummaryModel({ status }: { status: BearingsStatus }) {
       </select>
     </SettingRow>
     {custom && <CustomModelFields value={custom} disabled={saving} save={customModel => void save({ customModel })}/>}
-    {preset && <p className="br-line">{[AGENT_LABEL[preset.agent], preset.model || 'Default model', preset.effort && effortLabel(preset.effort)].filter(Boolean).join(' · ')}</p>}
+    {preset && <p className="br-line">{[AGENT_LABEL[preset.agent], preset.model ? nameOf(preset.agent, preset.model) : 'Default model', preset.effort && effortLabel(preset.effort)].filter(Boolean).join(' · ')}</p>}
     {(status.reader.agent ? status.reader.note : status.reader.reason) && <p className="br-line">{status.reader.agent ? status.reader.note : status.reader.reason}</p>}
   </>;
 }

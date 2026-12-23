@@ -5,31 +5,55 @@
 // done"); a rename shows where it was done and gets no toast. Save a copy opens the version on the server and saves the
 // ordinary file: nothing the user sees says how it is kept.
 import { ready, type Sourced } from '@kestrel/agent-contract/core';
-import type { ArtifactLibrary, ArtifactRow } from '@kestrel/artifacts';
-import type { ArtifactShareView } from '@kestrel/agent-contract/artifacts';
-import { act, appStore, call, fetchFile, sendBytes } from '../store.ts';
+import {
+  artifactBaseName,
+  artifactFolders,
+  inFolder,
+  parentFolder,
+  withArtifactRenamed,
+  withFolderMade,
+  withFolderRemoved,
+  withFolderRenamed,
+  type ArtifactLibrary,
+  type ArtifactRow,
+  type MadeArtifactFolder,
+} from '@kestrel/artifacts';
+import { artifactFolderNameProblem, artifactFolderProblem, artifactNameProblem, type ArtifactShareView } from '@kestrel/agent-contract/artifacts';
+import type { ArtifactOwner } from '@kestrel/navigation';
+import { act, appStore, call, fetchFile, putResource, reportRefusal, sendBytes } from '../store.ts';
 import { askHeldAgain, fetchResource, useResource } from '../data/resources.ts';
 import { toasts } from '../toasts.ts';
+import { moveFolderChoices } from './folders.ts';
 
 export const LIBRARY_PATH = '/api/artifacts';
 export const artifactViewPath = (id: string) => `/api/artifacts/${encodeURIComponent(id)}/view`;
 export const artifactBytesPath = (id: string, version: string) => `/api/artifacts/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`;
 
+// A new name or folder shows at the click, while the server makes it: each change on its way is laid over whatever the
+// server last said, so an answer from before it never puts the old name back for a moment. Refused, it is taken off.
+type LibraryChange = (library: ArtifactLibrary) => ArtifactLibrary;
+let underway: readonly LibraryChange[] = [];
+/** The library as the server last said it, without the changes on their way. */
+let answered: ArtifactLibrary | null = null;
+const withUnderway = (library: ArtifactLibrary) => underway.reduce((l, change) => change(l), library);
+
 export const asLibrary = (raw: unknown): Sourced<ArtifactLibrary> => {
   const answer = raw && typeof raw === 'object' ? (raw as Partial<ArtifactLibrary>) : null;
-  return answer && Array.isArray(answer.artifacts) && Array.isArray(answer.scopes)
-    ? ready({ artifacts: answer.artifacts, scopes: answer.scopes })
-    : { state: 'unavailable', reason: 'Kestrel did not say which artifacts there are.' };
+  if (!answer || !Array.isArray(answer.artifacts) || !Array.isArray(answer.scopes)) return { state: 'unavailable', reason: 'Kestrel did not say which artifacts there are.' };
+  answered = { artifacts: answer.artifacts, scopes: answer.scopes, folders: Array.isArray(answer.folders) ? answer.folders : [] };
+  return ready(withUnderway(answered));
 };
 
 /** The library, held once: every page and tab that lists artifacts reads this. */
 export const useArtifactLibrary = () => useResource(LIBRARY_PATH, asLibrary);
 
-/** The row of one artifact, from the library held (a tab's title, the Rename page). */
-export function heldRow(id: string): ArtifactRow | undefined {
+function heldLibrary(): ArtifactLibrary | null {
   const held = appStore.get().resources.get(LIBRARY_PATH) as Sourced<ArtifactLibrary> | undefined;
-  return held?.state === 'ready' ? held.value.artifacts.find((r) => r.id === id) : undefined;
+  return held?.state === 'ready' ? held.value : null;
 }
+
+/** The row of one artifact, from the library held (a tab's title, the Rename page). */
+export const heldRow = (id: string): ArtifactRow | undefined => heldLibrary()?.artifacts.find((r) => r.id === id);
 
 /** Every artifact route this window holds: the library, a tab's view, a session's artifacts and outputs. */
 const isArtifactRoute = (path: string) => path.startsWith('/api/artifacts') || /^\/api\/runs\/[^/]+\/artifacts$/.test(path) || /^\/api\/sessions\/[^/]+\/(artifacts|outputs)/.test(path);
@@ -96,11 +120,103 @@ export async function setExpiry(targets: readonly { id: string; name: string; ex
   return null;
 }
 
-/** The user's new name; true when the server kept it. */
-export async function renameArtifact(id: string, name: string): Promise<boolean> {
-  const answer = await act(() => call<{ name: string }>(`/api/artifacts/${encodeURIComponent(id)}/rename`, { method: 'POST', body: JSON.stringify({ name }) }));
+/**
+ * A change shown at once and then made: `change` is what the library becomes, `send` asks the server, and `undo` puts
+ * back what else moved with it when the server refuses (which is said). Answers what the server did, or undefined.
+ */
+async function shownAtOnce<T>(change: LibraryChange, send: () => Promise<T>, undo?: () => void): Promise<T | undefined> {
+  const held = heldLibrary();
+  if (!underway.length && held) answered = held;
+  const redraw = () => answered && heldLibrary() && putResource(LIBRARY_PATH, ready(withUnderway(answered)));
+  const settle = () => (underway = underway.filter((c) => c !== change));
+  underway = [...underway, change];
+  redraw();
+  const answer = await act(send, (reason) => {
+    settle();
+    undo?.();
+    redraw();
+    reportRefusal(reason);
+  });
+  // The first answer may be to a question asked before the change; the second, asked after it, cannot be.
   await relist();
+  if (underway.includes(change)) {
+    settle();
+    await relist();
+  }
+  return answer;
+}
+
+const post = <T>(path: string, body: object) => call<T>(`${LIBRARY_PATH}${path}`, { method: 'POST', body: JSON.stringify(body) });
+
+/** The user's new name, its folder with it; true when the server kept it. */
+export async function renameArtifact(id: string, name: string): Promise<boolean> {
+  const answer = await shownAtOnce((l) => withArtifactRenamed(l, id, name), () => post<{ name: string }>(`/${encodeURIComponent(id)}/rename`, { name }));
   return !!answer;
+}
+
+/** A file's new name typed in its row: it stays in its folder (a `/` typed puts it in one further down). */
+export async function renameInPlace(row: ArtifactRow, typed: string): Promise<void> {
+  if (typed === artifactBaseName(row.name)) return;
+  const name = inFolder(parentFolder(row.name), typed);
+  const problem = artifactNameProblem(name);
+  if (problem) return reportRefusal(problem);
+  await renameArtifact(row.id, name);
+}
+
+// Folders (section 21). On an owner's tab a folder is that owner's; on the Artifacts page it is its path, whoever owns
+// the files in it, as the page shows it.
+
+/** The key of an owner's scope (`ArtifactScopeChoice.key`), as the library names it. */
+export const ownerScope = (library: ArtifactLibrary, owner: ArtifactOwner | undefined) => library.scopes.find((s) => (owner?.kind === 'project' ? s.projectId === owner.id : owner?.kind === 'factory' ? s.factoryId === owner.id : false));
+
+const NOT_READY = 'Kestrel is still reading the artifacts. Try again in a moment.';
+
+/** The owner a folder change is about, as the route takes it; or null when the library does not know that owner (said). */
+function reach(owner: ArtifactOwner | undefined): { library: ArtifactLibrary; scope: string | null; body: { owner?: string } } | null {
+  const library = heldLibrary();
+  const scope = library && ownerScope(library, owner)?.key;
+  if (!library || (owner && !scope)) {
+    reportRefusal(NOT_READY);
+    return null;
+  }
+  return { library, scope: scope ?? null, body: scope ? { owner: scope } : {} };
+}
+
+/** A folder's new name, with everything under it; where the user is and what is unfolded follow. */
+export async function renameFolder(path: string, typed: string, owner?: ArtifactOwner): Promise<void> {
+  if (typed === artifactBaseName(path)) return;
+  const to = inFolder(parentFolder(path), typed);
+  const problem = artifactFolderNameProblem(typed) ?? artifactFolderProblem(to);
+  if (problem) return reportRefusal(problem);
+  const at = reach(owner);
+  if (!at) return;
+  const change: LibraryChange = (l) => withFolderRenamed(l, path, to, at.scope);
+  const after = change(at.library);
+  // Another owner's files may still be under the old name; then only this owner's tab moves.
+  const gone = !artifactFolders(after.artifacts.filter((r) => r.removedAt === null), after.folders).some((f) => f.path === path);
+  const owners = at.library.scopes.flatMap((s): ArtifactOwner[] => (s.projectId ? [{ kind: 'project', id: s.projectId }] : s.factoryId ? [{ kind: 'factory', id: s.factoryId }] : []));
+  const undo = moveFolderChoices(path, to, [...(owner ? [owner] : owners), ...(gone ? [undefined] : [])], gone);
+  await shownAtOnce(change, () => post('/folders/rename', { path, name: typed, ...at.body }), undo);
+}
+
+/** A folder made by hand, which stays with nothing in it. */
+export async function makeFolder(folder: MadeArtifactFolder, owner?: ArtifactOwner): Promise<void> {
+  const problem = artifactFolderNameProblem(artifactBaseName(folder.path)) ?? artifactFolderProblem(folder.path);
+  if (problem) return reportRefusal(problem);
+  const at = reach(owner);
+  if (at) await shownAtOnce((l) => withFolderMade(l, folder), () => post('/folders', { path: folder.path, scope: folder.scope.key, ...at.body }));
+}
+
+/** An empty folder removed, said in a toast whose Undo puts back exactly what went. */
+export async function removeFolder(path: string, owner?: ArtifactOwner): Promise<void> {
+  const at = reach(owner);
+  if (!at) return;
+  const answer = await shownAtOnce((l) => withFolderRemoved(l, path, at.scope), () => post<{ removed: number; undo: string }>('/folders/remove', { path, ...at.body }));
+  if (!answer?.removed) return;
+  toasts.show(`Removed ${artifactBaseName(path)}`, async () => {
+    await act(() => post('/folders/restore', { undo: answer.undo }));
+    await relist();
+  });
 }
 
 /**

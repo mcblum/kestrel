@@ -201,7 +201,7 @@ export interface ConnectOpArgs {
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
   'project.stash': { projectId: string; folderId: string; revision: string };
-  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
+  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   /** What "/" offers in a New session box aimed at this computer: its agent's commands, in its project and folder (by its own ids). */
@@ -898,11 +898,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
       if (a.model !== undefined && a.agent === undefined) return fail('Say which agent the model is for.');
+      if (a.modelPicked !== undefined && a.model === undefined) return fail('modelPicked goes with model: it says the user picked that one.');
       if (a.link !== undefined && a.startId === undefined) return fail('A start that carries a link needs startId.');
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
@@ -923,6 +924,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         presetId: optional(a, 'presetId', id),
         agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
         model: optional(a, 'model', modelId),
+        // The user picked this model, so an empty id is Default and never the model saved there (delegation/session-start.ts).
+        modelPicked: optional(a, 'modelPicked', flag),
         mode: optional(a, 'mode', oneOf(['ask', 'auto'] as const)),
         timeoutMinutes: optional(a, 'timeoutMinutes', (v, k) => validTimeoutMinutes(v[k]) ? { ok: true, value: Number(v[k]) } : fail(TIMEOUT_PROBLEM)),
         startId: optional(a, 'startId', givenSessionId),

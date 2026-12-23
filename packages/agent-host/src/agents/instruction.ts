@@ -132,17 +132,20 @@ export interface RolesBook {
   factories?: readonly string[];
 }
 
+/** The standing instruction names a model by its setting, which is what the agent's tools take; nothing here is shown to a person. */
+const settingId = (_agent: unknown, model: string): string => model;
+
 /** Who fills a role for this project, in words, or null when nobody is chosen: its agent, else its preset (by kind for a role the user added). */
 function fillerOf(role: RoleDef, who: WhoDoesWhat | undefined, book: RolesBook | undefined): { text: string; design: boolean } | null {
   const agent = book ? whoDoes(role.id, book.keys, book.factory, book.agents, book.localProject) : null;
   if (agent) {
     const runner = agentRunners(agent, who?.presets ?? [])[0];
-    return { text: `the agent "${agent.def.name}"${runner ? `, ${presetSummary(runner)}` : ''}${agent.def.factory === null ? `, notes path \`${notesPathOf(agent.def, role.name)}\`` : ''}`, design: role.kind === 'design' };
+    return { text: `the agent "${agent.def.name}"${runner ? `, ${presetSummary(runner, settingId)}` : ''}${agent.def.factory === null ? `, notes path \`${notesPathOf(agent.def, role.name)}\`` : ''}`, design: role.kind === 'design' };
   }
   if (role.id === 'orchestrator') return null;
   const presets = presetRoleOf(role.kind);
   const preset = who && presets ? presetForRole(who, presets) : null;
-  if (preset) return { text: `"${preset.name}", ${presetSummary(preset)}`, design: role.kind === 'design' };
+  if (preset) return { text: `"${preset.name}", ${presetSummary(preset, settingId)}`, design: role.kind === 'design' };
   return isBuiltInRole(role.id) ? null : { text: 'your own agent, as no agent or preset is set for it', design: false };
 }
 

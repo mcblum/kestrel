@@ -1,0 +1,13 @@
+/* A button with a menu attached (components/SplitButton.tsx): the two halves of one button, a hairline between them. */
+.kestrel .split-button { display: inline-flex; flex: none; }
+.kestrel .split-button button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.kestrel .split-button button:last-child {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  margin-inline-start: -1px;
+}
+.kestrel .split-button .primary-button:last-child {
+  margin-inline-start: 0;
+  padding-inline: 8px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--s-bg) 30%, transparent);
+}

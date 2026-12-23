@@ -1698,7 +1698,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   // An artifact saved, renamed, removed or restored here or on another computer: every window asks again for the
   // artifact routes it holds (the library, a tab, a session's outputs). One message per burst of changes.
   let artifactsTold: ReturnType<typeof setTimeout> | null = null;
-  const unsubscribeArtifacts = runtime?.artifacts.onChange(() => {
+  const tellArtifacts = () => {
     if (sockets.clients.size === 0 || artifactsTold) return;
     artifactsTold = setTimeout(() => {
       artifactsTold = null;
@@ -1706,7 +1706,10 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
       for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
     }, 150);
     artifactsTold.unref?.();
-  });
+  };
+  const unsubscribeArtifacts = runtime?.artifacts.onChange(tellArtifacts);
+  // The folders made by hand are the library's too.
+  const unsubscribeArtifactFolders = runtime?.artifacts.folders.onChange(tellArtifacts);
 
   const unsubscribeComputerSettings = runtime?.nodeSettings?.onChange(() => {
     if (sockets.clients.size === 0) return;
@@ -1850,6 +1853,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeOffers();
         unsubscribeComputerSettings?.();
         unsubscribeArtifacts?.();
+        unsubscribeArtifactFolders?.();
         if (artifactsTold) clearTimeout(artifactsTold);
         unsubscribeAccountSettings();
         unsubscribeMaterial();

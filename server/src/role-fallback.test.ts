@@ -72,7 +72,7 @@ describe('a role whose first choice is not connected', () => {
     await quiet(() => codex.starts.length === 1, 'the design session on the fallback');
     expect(results[0]!.isError).toBeFalsy();
     expect(codex.starts[0]!.options).toMatchObject({ model: 'gpt-6.2-astra', effort: 'high' });
-    expect(notices(lead.id).join('\n')).toContain('Design: "Far" (OpenCode · big) is not connected, so this part was given to "Astra" (Codex · gpt-6.2-astra · High).');
+    expect(notices(lead.id).join('\n')).toContain('Design: "Far" (OpenCode) is not connected, so this part was given to "Astra" (Codex · High).');
   });
 
   it('asks first, even in Auto, unless the user chose otherwise; and is refused when no fallback is connected either', async () => {
@@ -81,14 +81,14 @@ describe('a role whose first choice is not connected', () => {
     await until(async () => (await asking.sessions()).find((s) => s.id === lead.id)?.state === 'attention', 'the card');
     expect(asking.codex.starts).toHaveLength(0);
     const card = asking.runtime.overlay(lead.id)!.messages.find((m) => m.input)!.input!;
-    expect(card.detail).toContain('Design: Astra (Codex · gpt-6.2-astra · High), because "Far" is not connected');
+    expect(card.detail).toContain('Design: Astra (Codex · High), because "Far" is not connected');
     await asking.runtime.answer(lead.id, card.id, { optionId: 'allow' });
     await quiet(() => asking.codex.starts.length === 1, 'the design session, once approved');
 
     const none = await world(set({ roles: { design: 'far' } }));
     await none.delegate({ brief: 'Restyle', role: 'design' });
     await quiet(() => none.results.length === 1, 'the refusal');
-    expect(none.results[0]!.text).toContain('Design work is set to run on "Far" (OpenCode · big), but OpenCode is not connected.');
+    expect(none.results[0]!.text).toContain('Design work is set to run on "Far" (OpenCode), but OpenCode is not connected.');
   });
 });
 
@@ -100,7 +100,7 @@ describe('a role’s session that runs out of usage', () => {
     await quiet(() => claude.starts.length === 2, 'the replacement on Claude');
     const next = claude.starts[1]!;
     expect(next.options).toMatchObject({ model: 'sonnet' });
-    expect(next.prompt).toContain('Another session ("Astra" (Codex · gpt-6.2-astra · High)) started this part and could not finish it. What it changed is already in this folder');
+    expect(next.prompt).toContain('Another session ("Astra" (Codex · High)) started this part and could not finish it. What it changed is already in this folder');
     expect(next.prompt).toMatch(/Restyle the inputs$/);
     const all = await sessions();
     expect(all).toHaveLength(3);
@@ -108,7 +108,7 @@ describe('a role’s session that runs out of usage', () => {
     // The same worktree as the first: the lead's own.
     expect(runtime.recordOf(replacement.id)?.guest).toMatchObject({ hostId: lead.id, role: 'design', writes: true });
     expect(runtime.recordOf(replacement.id)?.roleRun).toEqual({ role: 'design', brief: 'Restyle the inputs', tried: ['astra', 'sonnet'] });
-    expect(notices(lead.id).join('\n')).toContain('Design: "Astra" (Codex · gpt-6.2-astra · High) stopped with "You have hit your usage limit", so this part was given to "Everyday" (Claude · sonnet).');
+    expect(notices(lead.id).join('\n')).toContain('Design: "Astra" (Codex · High) stopped with "You have hit your usage limit", so this part was given to "Everyday" (Claude).');
   });
 
   it('carries on in the same session when the next choice is on the same agent', async () => {
@@ -128,7 +128,7 @@ describe('a role’s session that runs out of usage', () => {
     const card = () => runtime.overlay(lead.id)?.messages.map((m) => m.input).find((i) => i?.id.startsWith('fallback-'));
     await quiet(() => card() !== undefined, 'the card');
     expect(card()!.title).toBe('Design cannot run on "Astra"');
-    expect(card()!.detail).toContain('Next in your order for Design is "Everyday" (Claude · sonnet).');
+    expect(card()!.detail).toContain('Next in your order for Design is "Everyday" (Claude).');
     expect(claude.starts).toHaveLength(1);
     await runtime.answer(lead.id, card()!.id, { optionId: 'allow' });
     await until(() => claude.starts.length === 2, 'the replacement, once approved');
@@ -180,7 +180,7 @@ describe('the session that leads', () => {
     expect(claude.turns.find((t) => t.text.includes('Your delegated session'))!.options.model).toBe('opus');
     // The child keeps the model it was given: the lead's at the time.
     expect(claude.starts[1]!.options.model).not.toBe('opus');
-    expect(notices(lead.id).join('\n')).toContain('This session now leads other sessions, so from its next turn it runs on "Deep" (Claude · opus), your Orchestrate preset.');
+    expect(notices(lead.id).join('\n')).toContain('This session now leads other sessions, so from its next turn it runs on "Deep" (Claude), your Orchestrate preset.');
   });
 
   it('takes the first Orchestrate preset on its own agent, shown at once', async () => {
@@ -213,7 +213,7 @@ describe('the session that leads', () => {
     const { claude, delegate, notices } = await world(set({ orchestrate: 'astra' }));
     const lead = await delegate({ brief: 'Wire it in' });
     await quiet(() => claude.turns.some((t) => t.text.includes('Your delegated session')), 'the lead’s next turn');
-    expect(notices(lead.id).filter((n) => n.includes('Orchestrate preset'))).toEqual(['Your Orchestrate preset is "Astra" (Codex · gpt-6.2-astra · High), and a session keeps its agent, so this one stays the lead on Claude. To have Codex lead, start the task in a session on that preset, or add a Claude preset to Orchestrate.']);
+    expect(notices(lead.id).filter((n) => n.includes('Orchestrate preset'))).toEqual(['Your Orchestrate preset is "Astra" (Codex · High), and a session keeps its agent, so this one stays the lead on Claude. To have Codex lead, start the task in a session on that preset, or add a Claude preset to Orchestrate.']);
   });
 });
 
@@ -228,7 +228,7 @@ describe('a role routed by remaining usage (shared/smart-routing.ts)', () => {
     await quiet(() => claude.starts.some((s) => s.options.model === 'sonnet'), 'the build session on Claude');
     expect(results[0]!.isError).toBeFalsy();
     expect(codex.starts).toHaveLength(0);
-    expect(notices(lead.id).join('\n')).toContain('Build work went to "Everyday" (Claude · sonnet) rather than "Astra", by remaining usage. Claude has the most of its plan left.');
+    expect(notices(lead.id).join('\n')).toContain('Build work went to "Everyday" (Claude) rather than "Astra", by remaining usage. Claude has the most of its plan left.');
   });
 
   it('still asks first when the top choice is not connected, however usage orders its two fallbacks', async () => {
@@ -240,7 +240,7 @@ describe('a role routed by remaining usage (shared/smart-routing.ts)', () => {
     expect(codex.starts).toHaveLength(0);
     expect(claude.starts.some((s) => s.options.model === 'sonnet')).toBe(false);
     const card = runtime.overlay(lead.id)!.messages.find((m) => m.input)!.input!;
-    expect(card.detail).toContain('Build: Everyday (Claude · sonnet), because "Far" is not connected');
+    expect(card.detail).toContain('Build: Everyday (Claude), because "Far" is not connected');
     await runtime.answer(lead.id, card.id, { optionId: 'allow' });
     await quiet(() => claude.starts.some((s) => s.options.model === 'sonnet'), 'the build session, once approved');
   });

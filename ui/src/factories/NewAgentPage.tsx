@@ -7,6 +7,7 @@ import type { AgentDraft } from '@kestrel/agent-contract/factories';
 import { openView } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
 import { DESCRIBE_AGENT_PROMPT } from '@kestrel/factories';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { scopeName } from '@kestrel/factories';
 import { createAgent, useRoles, useScopes } from './agentsData.ts';
@@ -18,6 +19,7 @@ export function NewAgentPage() {
   const roles = useRoles();
   const scopes = useScopes();
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const factories = useFactories().filter((f) => !f.builtIn);
   const [factoryId, setFactory] = useState('');
   const factory = factories.find((f) => f.id === factoryId) ?? factories[0];
@@ -27,7 +29,7 @@ export function NewAgentPage() {
   const scope = chosenScope === 'all' || factory?.projects.includes(chosenScope) ? chosenScope : 'all';
   const role = roles.find((r) => r.id === roleId);
   const [runner, setRunner] = useState<string | null>(null);
-  const choices = runnerChoices(who, null);
+  const choices = runnerChoices(who, null, nameOf);
   const chosen = choices.find((c) => c.value === runner)?.runner ?? startingRunner(who, role);
   const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {

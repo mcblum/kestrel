@@ -49,6 +49,8 @@
 .kestrel .composer-under .ctl-preset { --cap: var(--cap-preset); --floor: 5ch; --give: 100; }
 .kestrel .composer-under .ctl-model { --cap: var(--cap-model); --floor: 7ch; --give: 1000; }
 .kestrel .composer-under .ctl-model .ctl-effort { --cap: var(--cap-effort); }
+/* That the model is no longer offered is said whole, also where a narrow row leaves the effort word out. */
+.kestrel .composer-under .ctl-model .ctl-not-offered { --cap: 20ch; }
 .kestrel .composer-under .ctl-mode { --cap: var(--cap-mode); }
 .kestrel .composer-under .ctl { flex: 0 var(--give, 0) auto; min-width: var(--floor, auto); }
 .kestrel .composer-under .ctl > :is(button, .picker) { min-width: 0; max-width: 100%; }
@@ -76,7 +78,7 @@
   .kestrel .composer-under .ctl-note { display: none; }
 }
 @container (max-width: 400px) {
-  .kestrel .composer-under .ctl-effort { display: none; }
+  .kestrel .composer-under .ctl-effort:not(.ctl-not-offered) { display: none; }
 }
 
 /* ---- the composer usage and context popup ----------------------------------------------------- */

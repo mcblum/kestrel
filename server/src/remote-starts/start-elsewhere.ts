@@ -62,6 +62,9 @@ export interface RemoteStartDeps extends Pick<RemoteActionDeps, 'drafts'> {
  */
 const startIdOf = (body: Body): string => (typeof body.startId === 'string' && checkRequest({ op: 'session.start', args: { text: 'x', startId: body.startId } }).ok ? body.startId : randomUUID());
 
+/** Fields a computer on an older Kestrel does not take and starts rightly without: to it an empty model is always Default. */
+const NOT_IN_OLDER = ['timeoutMinutes', 'modelPicked'] as const;
+
 /**
  * `session.start` asked of `machine`, waited for as long as a start takes, and asked again with the same id when no
  * answer came in time: that computer answers a repeat with the session the first made. When the last try is late
@@ -75,10 +78,8 @@ export async function askStart(machine: Machine, args: Body, deps: Pick<RemoteSt
     const answer = await deps.held.attempt('session.start', args as never, { at: machine.id, timeoutMs: deps.startTimeoutMs ?? START_TIMEOUT_MS });
     if (answer.ok) return answer;
     // Older receivers reject unknown fields before creating a session.
-    if (args.timeoutMinutes !== undefined && answer.reached && answer.reason === 'session.start takes no timeoutMinutes.') {
-      const { timeoutMinutes: _unsupported, ...older } = args;
-      return askStart(machine, older, deps);
-    }
+    const unknown = answer.reached ? NOT_IN_OLDER.find((field) => args[field] !== undefined && answer.reason === `session.start takes no ${field}.`) : undefined;
+    if (unknown) return askStart(machine, Object.fromEntries(Object.entries(args).filter(([field]) => field !== unknown)), deps);
     if (!answer.late) return { ok: false, answer: failedRemoteAction(answer, machine.name) };
     if (tries >= START_TRIES) return { ok: false, answer: { status: 504, body: { error: startMayHaveHappened(machine.name) } } };
   }
@@ -208,6 +209,8 @@ async function startThere(machine: Machine, body: Body, text: string, theirs: st
     // A preset of that computer's brings its own agent and model.
     ...(body.agent !== undefined && !presetId ? { agent: body.agent } : {}),
     ...(body.agent !== undefined && !presetId && typeof body.model === 'string' ? { model: body.model } : {}),
+    // The window keeps the model saved there by its id (`startsOn`), so an empty one is the Default the user sees and means.
+    ...(body.agent !== undefined && !presetId && body.model === '' ? { modelPicked: true } : {}),
     mode: body.permission,
     // Its folder, preset and starting branch as that computer offered them (`session.startChoices`): its own ids.
     ...(typeof body.folderId === 'string' && body.folderId ? { folderId: body.folderId } : {}),

@@ -6,7 +6,7 @@
 // to Autopilot, with Merge it when it is green and Watch the target branch's pipeline after merging under it. Ticked,
 // Autopilot is turned on at once and holds until the review is over; answered any other way, Autopilot is offered on
 // its own card as before. The ticks begin as they were last answered on this card (Matt, 2026-11-30).
-import { offersReview, presetSummary, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { offersReview, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { REVIEW_CARD, REVIEW_OFFER_KIND } from '@kestrel/factories';
 import { isHostKind } from '@kestrel/agent-contract/core';
 import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
@@ -17,6 +17,8 @@ export interface ReviewKindDeps {
   who(): Promise<WhoDoesWhat>;
   /** Who would review this session's work; null when every reviewer wrote some of it or none can run. */
   reviewerFor(sessionId: string): Promise<ModelPreset | null>;
+  /** A preset in words, its model by name (`SessionRuntime.presetWords`). */
+  presetWords(preset: ModelPreset): string;
   /**
    * Whether the question is settled for this session: `ever`, a review of it has been started at
    * some time (a request seen again is not offered twice); otherwise only one under way or waiting
@@ -113,7 +115,7 @@ export function reviewKind(deps: ReviewKindDeps): SuggestionKind {
       const request = typeof payload.number === 'number' && isHostKind(payload.host) ? { host: payload.host, number: payload.number } : null;
       const declined = declinedOffer(ctx.messages, request);
       if (declined) return { type: 'skip', text: declined };
-      const reviewer = `${preset.name} (${presetSummary(preset)})`;
+      const reviewer = `${preset.name} (${deps.presetWords(preset)})`;
       // Asked here, Autopilot is one decision with the review; nothing is asked when the review starts by itself.
       const autopilot = request && !alone ? await deps.autopilotOnCard?.(ctx.sessionId) : null;
       const base = autopilot && request ? await deps.requestBase?.(ctx.sessionId, request.number) : undefined;

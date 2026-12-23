@@ -272,6 +272,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
   const createPR = createPRRoutes({
     samples: details.sample ? (details.sources.samples ?? samplePullRequests()) : null,
     writers: deps.writers ?? [],
+    ...(runtime ? { modelToSend: (agent, id) => runtime.modelToSend(agent, id) } : {}),
     gitDefaults: async (projectId) => (runtime ? runtime.gitDefaults.of(projectId) : AUTOMATIC),
     startWorkflow: runtime ? (session, form, branch, choices, remember) => runtime.startPRWorkflow(session, form, branch, choices, remember) : undefined,
     pushRefusal: runtime ? (projectId, cwd, branch) => runtime.releaseLines.pushRefusal(projectId, cwd, branch) : undefined,

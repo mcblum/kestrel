@@ -8,6 +8,7 @@ import type { AgentAdapter } from '@kestrel/agent-contract';
 import { createKestrelServer, type KestrelServerOptions } from '../../http.ts';
 import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../../persistence/memory.ts';
+import type { Persistence } from '../../persistence/types.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
@@ -61,13 +62,16 @@ export interface DeskOptions {
   artifacts?: boolean;
   /** Who writes a followup checklist from a reply (session-routes.ts); none: the route says no model is available. */
   followupAsks?: SessionRouteDeps['followupAsks'];
+  /** What a desk's store is, by its name (default: a new one in memory), and whose account it signs in to. */
+  persistence?: (name: string) => Persistence;
+  subject?: string;
   /** At most how often the phone's records are written (held.ts), as the app passes `PHONE_RECORDS_MS`. */
   phoneRecordsMs?: number;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
 export async function newDesk(service: FakeService, relay: FakeRelay, name: string, setup?: ConnectDeps['setup'], opts: DeskOptions = {}) {
-  const persistence = memoryPersistence();
+  const persistence = opts.persistence?.(name) ?? memoryPersistence();
   const workspace = new Workspace(persistence, Date.now, opts.withGuide);
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
@@ -84,7 +88,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
   const desk = new KestrelConnect({
     background: workspace.background,
-    vault: memoryVault({ tokens: tokensFor(0, Date.now()), device: null }),
+    vault: memoryVault({ tokens: tokensFor(0, Date.now(), opts.subject), device: null }),
     ...(sharePath ? { secretSync: { store: fileShareStore(sharePath, Buffer.alloc(32, 1)), projects: (local: string) => vaultProjects(workspace, local) } } : {}),
     identity: new FakeIdentity(),
     service,
@@ -133,22 +137,29 @@ export interface Posted {
   body: ({ error?: string } & Record<string, unknown>) | null;
 }
 
+/** Another computer asks to join the account `laptop` is in, which lets it in with both codes. */
+export async function joinDesk(service: FakeService, relay: FakeRelay, laptop: Desk, name: string, setup?: ConnectDeps['setup'], opts: DeskOptions = {}): Promise<Desk> {
+  const before = new Set(laptop.desk.view().requests.map((r) => r.id));
+  const asking = () => laptop.desk.view().requests.find((r) => !before.has(r.id));
+  const joining = await newDesk(service, relay, name, setup, opts);
+  await until(() => asking() !== undefined, `the laptop hears the ${name} ask`);
+  const { id } = asking()!;
+  laptop.desk.openRequest(id);
+  await until(() => joining.desk.view().joining?.state === 'code', `the ${name} shows a code`);
+  await laptop.desk.typeCode(id, (joining.desk.view().joining as { code: string }).code);
+  await until(() => joining.desk.view().joining?.state === 'confirm', `the ${name} asks for the second code`);
+  await joining.desk.confirmJoin(laptop.desk.view().requests.find((r) => r.id === id)!.code!);
+  await until(() => joining.desk.keys.ready() !== null && laptop.desk.keys.member(joining.id()) !== null && joining.desk.keys.member(laptop.id()) !== null, 'each is in the other’s keyring');
+  return joining;
+}
+
 /** The laptop makes the account; the Mac mini asks to join and the laptop lets it in with both codes. */
 export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: ConnectDeps['setup'] } = {}, opts: DeskOptions = {}) {
   const service = new FakeService();
   const relay = new FakeRelay(service);
   const laptop = await newDesk(service, relay, 'MacBook Pro', setup.laptop, opts);
   await until(() => laptop.desk.keys.ready() !== null, 'the account key is made');
-  const mini = await newDesk(service, relay, 'Mac mini', setup.mini, opts);
-  await until(() => laptop.desk.view().requests.length === 1, 'the laptop hears the Mac mini ask');
-  const request = laptop.desk.view().requests[0]!;
-  laptop.desk.openRequest(request.id);
-  await until(() => mini.desk.view().joining?.state === 'code', 'the Mac mini shows a code');
-  await laptop.desk.typeCode(request.id, (mini.desk.view().joining as { code: string }).code);
-  await until(() => mini.desk.view().joining?.state === 'confirm', 'the Mac mini asks for the second code');
-  const second = laptop.desk.view().requests.find((r) => r.id === request.id)!.code!;
-  await mini.desk.confirmJoin(second);
-  await until(() => mini.desk.keys.ready() !== null && laptop.desk.keys.member(mini.id()) !== null && mini.desk.keys.member(laptop.id()) !== null, 'each is in the other’s keyring');
+  const mini = await joinDesk(service, relay, laptop, 'Mac mini', setup.mini, opts);
   /** Both desks' background work waited out together, until neither has any (test-agent.ts `quiesce`). */
   const quiet = () => quiesce(laptop.workspace, laptop.fake, mini.workspace, mini.fake);
   return { service, relay, laptop, mini, quiesce: quiet };

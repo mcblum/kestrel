@@ -71,7 +71,7 @@ describe('behaviour keyed on the kind', () => {
     expect(guestIntro(partOf(QA), 'Fix the inputs')).toMatch(/^You are doing the QA part for the session "Fix the inputs".*you change no file/s);
     expect(guestIntro(partOf(DOCS), 'Fix the inputs')).toMatch(/^You are doing the Docs part of the task/);
     expect(writerRefusal({ title: 'Notes', ...partOf(DOCS) }, 1)).toMatch(/is doing the Docs part/);
-    expect(fallbackNotice(partOf(DOCS), { id: 'a', name: 'A', agent: 'claude', model: '', effort: '', fast: false }, 'is not connected', { id: 'b', name: 'B', agent: 'codex', model: '', effort: '', fast: false }, false)).toMatch(/^Docs: /);
+    expect(fallbackNotice(partOf(DOCS), { id: 'a', name: 'A', agent: 'claude', model: '', effort: '', fast: false }, 'is not connected', { id: 'b', name: 'B', agent: 'codex', model: '', effort: '', fast: false }, false, (_agent, model) => model)).toMatch(/^Docs: /);
   });
 
   it('opens Design work and shows the user\'s words by kind, whatever the role is called', () => {

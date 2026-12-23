@@ -8,12 +8,14 @@ import { makeRepo } from '../../test-repo.ts';
 import { existsSync, readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { ModelOption } from '@kestrel/agent-contract';
 import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/core';
 import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/connect';
 import { SESSION_ID_SHAPE_REFUSAL, SESSION_ID_TAKEN_REFUSAL } from '@kestrel/agent-contract/core';
 import { until } from '../../test-agent.ts';
 import { addFolder } from '../../project-store.ts';
 import { testTempDir } from '../../test-temp.ts';
+import { askStart } from '../../remote-starts/start-elsewhere.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 
 afterEach(closeDesks);
@@ -106,6 +108,41 @@ describe('a New session box aimed at another computer has its folder, group and 
     const there = await a.mini.runtime.draftSlashCommands('claude', theirs, null);
     const got = await w.get(`/api/agents/claude/slash-commands?machine=${encodeURIComponent(a.mini.id())}&projectId=${encodeURIComponent(project.id)}`);
     expect(got).toEqual({ commands: there });
+  });
+});
+
+describe.each(SELECTABLE_AGENTS)('the model of a %s session started on another computer', (agent) => {
+  it('is the one saved there while it stands, and Default once the user picks Default, though they share the row', async () => {
+    const { a, w, project } = await withAwayProject();
+    const models: ModelOption[] = [{ id: '', label: 'Default', resolves: 'wren-3' }, { id: 'kite-1', label: 'Kite 1' }, { id: 'wren', label: 'Wren 3', resolves: 'wren-3', former: true }];
+    a.mini.runtime.knownModels = async () => ({ models, fromSdk: true });
+    await a.mini.workspace.setUiState(JSON.stringify({ remembered: { agent, projectId: null, byAgent: { [agent]: { model: 'wren' } } } }));
+    // No model sent is a draft nobody picked one for: what that computer remembers for the agent.
+    for (const [model, started] of [[undefined, 'wren'], ['wren', 'wren'], ['', '']] as const) {
+      const sent = await w.post('/api/sessions', { machine: a.mini.id(), agent, ...(model !== undefined ? { model } : {}), projectId: project.id, prompt: 'go', permission: 'ask' });
+      expect(sent.status).toBe(201);
+      await a.mini.settle();
+      expect(a.mini.fake.turns.at(-1)!.options.model ?? '').toBe(started);
+    }
+  });
+});
+
+describe('a start asked of a computer on an older Kestrel', () => {
+  it('goes again without each field that Kestrel does not take', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const older = ['timeoutMinutes', 'modelPicked'];
+    const held = {
+      attempt: async (_op: string, args: Record<string, unknown>) => {
+        asked.push(args);
+        const unknown = older.find((field) => field in args);
+        return unknown ? { ok: false, reached: true, late: false, reason: `session.start takes no ${unknown}.` } : { ok: true, result: { sessionId: 's1' } };
+      },
+    };
+    const args = { text: 'go', agent: 'claude', model: '', modelPicked: true, timeoutMinutes: 30, startId: randomUUID() };
+    const went = await askStart({ id: 'm', name: 'Mac mini' } as never, args, { held: held as never });
+    expect(went.ok).toBe(true);
+    expect(asked).toHaveLength(3);
+    expect(asked.at(-1)).toEqual({ text: 'go', agent: 'claude', model: '', startId: args.startId });
   });
 });
 

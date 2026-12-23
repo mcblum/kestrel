@@ -11,7 +11,6 @@ import { useEffect } from 'react';
 import { Laptop } from 'lucide-react';
 import { ENVIRONMENTS, showEnvironmentControl } from '@kestrel/setup';
 import type { Agent, Project } from '@kestrel/agent-contract/core';
-import { modelLabel } from '@kestrel/agent-contract';
 import { PERMISSION_LEVELS, permissionHint } from '@kestrel/agent-contract/core';
 import { pickBetween, picksModel } from '@kestrel/agent-contract';
 import { switchAgent } from '@kestrel/settings';
@@ -32,29 +31,11 @@ import { ContextRing } from './controls/ContextRing.tsx';
 import { ComputerControl } from './controls/ComputerControl.tsx';
 import { RemoteAgentControls } from './controls/RemoteAgentControls.tsx';
 import { useComputerOffers, useOtherComputers } from '../startComputers.ts';
-import { cloneOn, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteBypass, remoteMode, remoteRunningModes, remoteRunningNote, REMOTE_PICKER_MODES, type ComputerStatus } from '@kestrel/agent-contract/delegation';
-import type { ModelOption } from '@kestrel/agent-contract';
+import { cloneOn, draftModelPicked, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteBypass, remoteMode, remoteRunningModes, remoteRunningNote, REMOTE_PICKER_MODES, type ComputerStatus } from '@kestrel/agent-contract/delegation';
 import { useMachineName } from '../machines.ts';
 import { AutopilotControl } from './controls/AutopilotControl.tsx';
 import { useCapabilities } from './controls/useCapabilities.ts';
-
-/** The models an agent offers, as the model picker lists them. */
-export function useModels(agent: Agent) {
-  const answer = useResource(`/api/agents/${agent}/models`, asModels, '', isSettled).value;
-  return answer.state === 'ready' ? answer.value.models : DEFAULT_MODELS;
-}
-
-type Models = { models: { id: string; label: string; description?: string }[]; fromSdk: boolean };
-const DEFAULT_MODELS: Models['models'] = [{ id: '', label: 'Default' }];
-const asModels = (raw: unknown): Sourced<Models> => {
-  const r = raw as Partial<Models>;
-  return ready({ models: Array.isArray(r?.models) ? r.models : DEFAULT_MODELS, fromSdk: r?.fromSdk === true });
-};
-/** The models are asked for once per agent while Kestrel runs. */
-const isSettled = () => true;
-
-/** What the model picker shows for a model id (the default as the model it resolves to). */
-export const labelOfModel = (models: readonly { id: string; label: string; resolves?: string }[], id: string) => modelLabel(models, id);
+import { useModelsOf } from './controls/useModelChoice.ts';
 
 export interface ProjectPickerOptions {
   choices: ShownAgent[];
@@ -98,16 +79,13 @@ interface Props {
   readOnly?: boolean;
 }
 
-/** The models a running session there offers: that computer's published menu for its agent, or its current model alone until it has one. */
-function modelsThere(status: ComputerStatus, agent: Agent, model: string): readonly ModelOption[] {
-  const provider = status.state === 'ready' ? status.choices.providers.find((p) => p.agent === agent) : undefined;
-  return provider ? modelOptionsOf(provider.models) : [{ id: model, label: model || 'Default' }];
-}
-
 export function ComposerControls({ projectAgents, value, mode, onChange, sessionId, computers = true, showContext = computers, runsOn, choosesAgent = false, readOnly = false }: Props) {
   const projects = useApp((s) => s.workspace?.projects) ?? [];
-  const caps = useCapabilities(value.agent);
   const fixed = mode === 'running';
+  // A running session on another computer: its row reads what that computer offers.
+  const elsewhere = fixed && runsOn ? runsOn : null;
+  const caps = useCapabilities(value.agent);
+  const list = useModelsOf(value.agent, elsewhere ?? undefined);
   const hasProject = value.projectId !== null;
   const projectName = projects.find((p) => p.id === value.projectId)?.name ?? 'Unscoped';
   const level = PERMISSION_LEVELS.find((l) => l.id === value.permission);
@@ -140,8 +118,6 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
   const others = useOtherComputers();
   const machine = !fixed && computers && value.machine ? value.machine : null;
   const machineName = machine ? (others?.find((m) => m.id === machine)?.name ?? 'another computer') : null;
-  // A running session on another computer: its row reads what that computer offers.
-  const elsewhere = fixed && runsOn ? runsOn : null;
   const elsewhereName = useMachineName(elsewhere ?? undefined) ?? 'another computer';
   const offers = useComputerOffers(machine ? [machine] : elsewhere ? [elsewhere] : []);
   const status = offers(machine ?? elsewhere ?? '');
@@ -180,7 +156,7 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
       </select>
     </span>
   ) : null;
-  const remote = (part: 'agent' | 'model') => <RemoteAgentControls part={part} agent={value.agent} model={value.model} status={status} presetThere={value.presetThere} onChange={(next) => onChange({ ...value, ...next, effort: '', fast: false, modelChosen: true })} />;
+  const remote = (part: 'agent' | 'model') => <RemoteAgentControls part={part} agent={value.agent} model={value.model} machine={machine ?? elsewhere ?? ''} status={status} presetThere={value.presetThere} modelPicked={mode !== 'new' || !machine || draftModelPicked(value)} onChange={(next) => onChange({ ...value, ...next, effort: '', fast: false })} />;
   return (
     <div className="ctl-set">
       {/* The computer first: it decides which agents and projects there are (Matt, 2026-11-26). */}
@@ -222,13 +198,13 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
           <>
             {/* The account's presets, as for a session here; what it picks rides on the next message there. */}
             <PresetControl projectAgents={projectAgents} value={value} running={!choosesAgent} onChange={(next) => onChange(projectAgents ? projectAgents.plainPreset(next) : next)} />
-            <ModelControl models={modelsThere(status, value.agent, value.model)} value={value} running onChange={(s) => onChange({ ...value, ...s })} />
+            <ModelControl agent={value.agent} list={list} value={value} running onChange={(s) => onChange({ ...value, ...s })} />
           </>
         ) : (
           <>
             {/* Whose agent can still be chosen takes another agent's preset whole (its model, effort and fast mode). */}
             <PresetControl projectAgents={projectAgents} value={value} running={fixed && !choosesAgent} onChange={next => pick(projectAgents ? projectAgents.plainPreset(next) : next)} />
-            <ModelControl models={caps.models} value={value} running={fixed} onChange={(s) => pick({ ...value, ...s })} />
+            <ModelControl agent={value.agent} list={list} value={value} running={fixed} onChange={(s) => pick({ ...value, ...s })} />
           </>
         )}
         {/* Its tooltip is on the picker's own label: on this wrapper it would also show over the open menu's rows (Bypass's Enable showed the current mode's hint). */}

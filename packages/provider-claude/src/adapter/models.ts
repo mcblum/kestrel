@@ -1,7 +1,7 @@
 // The models Claude offers, asked of the SDK at runtime (so a new model appears without a
 // Kestrel release), with a small fallback list when that call fails or takes too long.
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { ModelOption } from '@kestrel/agent-contract';
+import type { ModelList, ModelOption } from '@kestrel/agent-contract';
 import { configuredModel } from './configured-model.ts';
 import { idle, sideQueryOptions } from './side-query.ts';
 
@@ -81,7 +81,27 @@ export function toOptions(models: readonly SdkModel[], configured: string | null
   return out;
 }
 
-export async function claudeModels(runQuery: typeof query = query): Promise<{ models: ModelOption[]; fromSdk: boolean }> {
+/** A canonical Claude id's line and version ("claude-fable-5-2", a Bedrock id that carries one). */
+const LINE = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/i;
+
+/**
+ * The line aliases Claude's list lacks. Claude Code takes the bare name of every line (`fable`) for the newest of it,
+ * listed or not: it listed `fable` until 2.1.322 and only `claude-fable-5-2` from 2.1.354. Each alias missing here
+ * stands for the newest model listed of its line. The lines are read from the list, never named here.
+ */
+export function formerAliases(options: readonly ModelOption[]): ModelOption[] {
+  const newest = new Map<string, { version: number; option: ModelOption }>();
+  for (const option of options) {
+    const found = option.id === '' ? null : LINE.exec(option.resolves ?? option.id);
+    if (!found) continue;
+    const line = found[1]!.toLowerCase();
+    const version = Number(found[2]) * 100 + Number(found[3] ?? 0);
+    if (version > (newest.get(line)?.version ?? -1)) newest.set(line, { version, option });
+  }
+  return [...newest].filter(([line]) => !options.some((o) => o.id === line)).map(([line, { option }]) => ({ ...option, id: line, resolves: option.resolves ?? option.id }));
+}
+
+export async function claudeModels(runQuery: typeof query = query): Promise<ModelList> {
   const q = runQuery({ prompt: idle() as never, options: sideQueryOptions() });
   const timer = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), TIMEOUT_MS).unref());
   try {
@@ -90,7 +110,8 @@ export async function claudeModels(runQuery: typeof query = query): Promise<{ mo
     const configured = configuredModel();
     // In the log, so a menu that looks wrong on someone's setup can be explained from what Claude reported.
     console.log(`[kestrel] claude models: ${found.map((m) => `${m.value}=${m.displayName}${m.resolvedModel ? `→${m.resolvedModel}` : ''}`).join(', ')}${configured ? `; settings model: ${configured}` : ''}`);
-    return { models: toOptions(found, configured), fromSdk: true };
+    const models = toOptions(found, configured);
+    return { models, fromSdk: true, former: formerAliases(models) };
   } catch {
     return { models: FALLBACK_MODELS, fromSdk: false };
   } finally {

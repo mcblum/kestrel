@@ -83,7 +83,7 @@ describe('nodeSettingRefusal', () => {
     expect(nodeSettingRefusal('model', 'whatever')).toBeNull();
     expect(nodeSettingRefusal('model', 'opus', has)).toBeNull();
     expect(nodeSettingRefusal('model', '', has)).toBeNull();
-    expect(nodeSettingRefusal('model', 'gpt-5', has)).toBe('gpt-5 is not one of the models Claude Code offers on Worker node 1. Pick another.');
+    expect(nodeSettingRefusal('model', 'gpt-5', has)).toBe('That model is not one of the models Claude Code offers on Worker node 1. Pick another.');
     expect(nodeSettingRefusal('model', 'o3', { ...has, agent: 'codex' })).toContain('Codex');
     expect(nodeSettingRefusal('model', 'x'.repeat(301))).toContain('at most 300');
   });

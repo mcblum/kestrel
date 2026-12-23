@@ -9,7 +9,9 @@ import { ANSWER_MAX, priorityMark } from '@kestrel/agent-contract/reviews';
 import { earlierText, roundNumbered, shownReviewEnd, type RoundFindings } from '@kestrel/agent-contract/reviews';
 import { askToFixFindings } from '../asides.ts';
 import { OPEN_REVIEW, closeOptionalFindings, openReview, reviewEndActions } from '../reviewLinks.ts';
+import { reviewerCaption, reviewerName } from './reviewerCaption.ts';
 import { useApp } from '../store.ts';
+import { useModelsByAgent } from './controls/useModelChoice.ts';
 import { opener } from '../route.ts';
 import { FindingActionRow, FindingCard } from './FindingCard.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -37,8 +39,9 @@ export function OpenReviewButton({ reviewerId, at, cardId, standard }: { reviewe
  */
 function PassedRound({ round, sessionId, cardId }: Props) {
   const kept = round.findings.filter((f) => !f.dismissed).length;
+  const models = useModelsByAgent();
   return (
-    <SummaryCard className="review-round-line" icon={<GitPullRequest aria-hidden />} type={round.reviewer} status={{ text: `Round ${round.round} of ${round.rounds}` }}
+    <SummaryCard className="review-round-line" icon={<GitPullRequest aria-hidden />} type={reviewerName(round, models)} status={{ text: `Round ${round.round} of ${round.rounds}` }}
       subject={`${kept === 1 ? '1 finding' : `${kept} findings`} passed to the author`} foldKey={`round:${cardId}`} detailLabel="Show the findings of this round"
       action={<OpenReviewButton standard cardId={cardId} reviewerId={round.reviewerId} {...(round.at ? { at: round.at } : {})} />}
       detail={<FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly />} />
@@ -47,12 +50,13 @@ function PassedRound({ round, sessionId, cardId }: Props) {
 
 export const RoundFindingsCard = memo(function RoundFindingsCard(props: Props) {
   const hasEnd = useApp((state) => state.details.get(props.sessionId)?.messages.some((message) => message.reviewEnd?.card === props.cardId));
+  const models = useModelsByAgent();
   if (!props.round.final) return <PassedRound {...props} />;
   // The end message supplies the compact row, even when the dock has been minimized.
   if (hasEnd) return null;
   return <ResultRow className="review-end-line">
     <Eye aria-hidden />
-    <span className="card-row-summary">Review by {props.round.reviewer}</span>
+    <span className="card-row-summary">Review by {reviewerName(props.round, models)}</span>
     <span className="card-row-actions"><OpenReviewButton cardId={props.cardId} reviewerId={props.round.reviewerId} {...(props.round.at ? { at: props.round.at } : {})} /></span>
   </ResultRow>;
 });
@@ -68,17 +72,9 @@ interface ReviewDraft {
 }
 const drafts = new Map<string, ReviewDraft>();
 
-function reviewerCaption(reviewer: string): string {
-  // Stored rounds include the preset name followed by "(agent · model · effort · Fast)".
-  const preset = reviewer.match(/\(([^()·]+) · ([^()·]+?)(?: · [^()]*)?\)$/);
-  if (!preset) return reviewer;
-  const [, agent, model] = preset;
-  const name = model!.replace(/^(opus|sonnet|haiku)\b/i, (family) => family[0]!.toUpperCase() + family.slice(1));
-  return `${agent} ${name}`;
-}
-
 export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, decision, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; decision?: ReturnType<typeof shownReviewEnd>; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
+  const models = useModelsByAgent();
   const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '', ...(round.repeated ?? [])]));
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [draft, setDraft] = useState<ReviewDraft>(() => {
@@ -191,8 +187,8 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       shell={{
         className: !readOnly && !current ? 'review-summary-card' : undefined,
         compact: readOnly ? undefined : 'wrap',
-        context: !readOnly && !current ? `${reviewerCaption(round.reviewer)} · Round ${round.round} of ${round.rounds}` : undefined,
-        title: readOnly ? `Review by ${round.reviewer}` : current?.brief ?? 'Review summary',
+        context: !readOnly && !current ? `${reviewerCaption(round, models)} · Round ${round.round} of ${round.rounds}` : undefined,
+        title: readOnly ? `Review by ${reviewerName(round, models)}` : current?.brief ?? 'Review summary',
         heading: !readOnly && current ? <Markdown text={current.brief} sessionId={sessionId} /> : undefined,
         label: !readOnly && current && <div className="finding-page-meta">
           <strong aria-live="polite">{`Finding ${index + 1} of ${shown.length}`}</strong>
@@ -207,7 +203,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
         acknowledge: readOnly, minimized, minimizedStatus, onMinimize: onMinimize ?? (putAway && (() => putAway())),
         expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },
       }}>
-        {!readOnly && current && <div className="finding-round-caption interaction-context">{reviewerCaption(round.reviewer)} and Round {round.round} of {round.rounds}</div>}
+        {!readOnly && current && <div className="finding-round-caption interaction-context">{reviewerCaption(round, models)} and Round {round.round} of {round.rounds}</div>}
         {problem && <p role="status">{problem}</p>}
         {(readOnly || current) && (
           <>

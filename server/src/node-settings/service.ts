@@ -24,7 +24,7 @@ import { autoReviewsOf, computerSettingRefusal, FACTORY_WORK_SETTING, publishedW
 import { describeEntry, entryId, type FolderAccess, type SandboxAllowView } from '@kestrel/agent-contract';
 import type { NodeProjectPrefs } from '../shared/node-push.ts';
 import type { ReviewSettings } from '@kestrel/agent-contract/reviews';
-import { startFromOf, storedRemembered, withStartFrom, type StartFrom } from '@kestrel/agent-contract';
+import { offeredModels, startFromOf, storedRemembered, withStartFrom, type StartFrom } from '@kestrel/agent-contract';
 import type { StorageReminderPrefs, WorktreeRow } from '@kestrel/agent-contract/delegation';
 import { deskStart } from '@kestrel/agent-contract/delegation';
 
@@ -268,7 +268,7 @@ export class NodeSettings {
     }
     if (key !== 'agent' && key !== 'model') return undefined;
     const agent = deskStart(await this.deps.uiState.get()).agent;
-    const models = key === 'model' && value !== '' ? (await this.deps.models(agent)).map((m) => m.id) : [];
+    const models = key === 'model' && value !== '' ? offeredModels(await this.deps.models(agent)).map((m) => m.id) : [];
     return { here: this.deps.name(), agents: this.deps.agents(), agent, models: (a) => (a === agent && models.length > 0 ? models : null) };
   }
 

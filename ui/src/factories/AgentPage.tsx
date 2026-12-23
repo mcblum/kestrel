@@ -37,6 +37,7 @@ import { teachPrompt, type TeachWork } from '@kestrel/factories';
 import type { AgentScope } from '@kestrel/factories';
 import { isRunningForAgent, useAgentSessions } from './agentSessions.ts';
 import { runnerLabel } from './runners.ts';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import './factories.css';
 
@@ -94,6 +95,7 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
   const [initialDraft] = useState(() => storageKey ? readAgentDraft(storageKey) : {});
   const roles = useRoles();
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const projects = useApp((state) => state.workspace?.projects);
   const running = useAgentSessions(agent.id).filter((session) => isRunningForAgent(session, agent.id));
   const scopes = useScopes();
@@ -164,7 +166,7 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
     <p>{notesStatus}</p>
     {answer?.state === 'no' && <button className="secondary-button small" onClick={() => tabActions.openRepositoryNotes(`Study ${project.name} and draft ${notesPath} for the ${roleName} agent. Document what its role needs to know about this codebase, then open a pull request for review.`, project.id)}>Draft in a session</button>}
   </section> : null;
-  const runner = runnerLabel(who, agent.def.runner);
+  const runner = runnerLabel(who, agent.def.runner, nameOf);
   const excerpt = instructions.trim().replace(/\s+/g, ' ');
   const overview = <div className="project-agent-overview">
     <div>

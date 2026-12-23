@@ -83,7 +83,7 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
     factoryWork: w.factoryWork,
     ...((setting) => (setting ? { browser: { current: () => setting.current(), set: (path: string) => setting.set(path), isProgram } } : {}))(w.runtime.nodeBrowserSetting),
     agents: () => w.runtime.availableAgents(),
-    models: async (agent) => (await w.runtime.models(agent).catch(() => ({ models: [] }))).models,
+    models: async (agent) => (await w.runtime.knownModels(agent).catch(() => ({ models: [] }))).models,
     facts: async () => nodeFactsOf(nodeStatusOf(await nodeStatusInputs({ version: w.version, kind: w.kind, dataDir: w.dataDir, runtime: w.runtime, connect: connectNow() }, probe))),
     running: async () => (await quitCheckNow(w.workspace, (id) => w.runtime.overlay(id))).working.map((s) => s.title),
     // As the updater asks it: the unit is there and this process is its main one.

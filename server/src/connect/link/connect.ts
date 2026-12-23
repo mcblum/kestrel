@@ -12,6 +12,7 @@ import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
 import { CleanupSync, type CleanupSource } from './cleanup-sync.ts';
 import { SettingsSync, type SettingsSource } from './settings-sync.ts';
+import { ArtifactFoldersSync } from './artifact-folders-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
@@ -296,7 +297,7 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 /** The readers of the held lists' change feeds, by the name each asks the feed under (held-feed.ts). */
-type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'artifacts' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
+type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'artifacts' | 'artifactFolders' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
 
 export class KestrelConnect {
   /** What the `changed` notices on this connection carried, served to the readers in place of their feed reads. */
@@ -408,6 +409,8 @@ export class KestrelConnect {
   private readonly factoryStores: FactoryStoreSync | null;
   /** Shares Kestrel Artifacts with the account's other computers (artifacts-sync.ts). */
   readonly artifacts: ArtifactsSync | null;
+  /** Shares the Artifacts folders made by hand (artifact-folders-sync.ts). */
+  readonly artifactFolders: ArtifactFoldersSync | null;
   private readonly stopFactoryStoresWatch?: () => void;
   readonly cleanup: CleanupSync | null;
   readonly settingsSync: SettingsSync | null;
@@ -678,7 +681,22 @@ export class KestrelConnect {
     if (this.artifacts) this.onKeptOff(() => {
       this.placed = null;
       this.artifacts?.kick();
+      this.artifactFolders?.kick();
     });
+    this.artifactFolders = deps.artifacts
+      ? new ArtifactFoldersSync({
+          registry: this.background,
+          source: { book: deps.artifacts.store.folders, account: () => (this.data.tokens ? accountId(this.data.tokens) : null), keptOff: async (scope) => (await this.artifactPlacement(scope)).keptOff !== null },
+          api: () => (this.link.link.state === 'connected' ? this.api('artifactFolders') : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
     this.stopFactoryStoresWatch = deps.factoryStores?.watch(() => this.factoryStores?.kick());
     if (this.factoryStores) this.onKeptOff(() => this.factoryStores?.kick());
     this.bearings = deps.bearings
@@ -943,6 +961,7 @@ export class KestrelConnect {
       agents: this.agents,
       factoryStores: this.factoryStores,
       artifacts: this.artifacts,
+      artifactFolders: this.artifactFolders,
       cleanup: this.cleanup,
       settings: this.settingsSync,
       bearings: this.bearings,
@@ -1134,6 +1153,7 @@ export class KestrelConnect {
     this.artifacts?.kick();
     this.cleanup?.kick();
     this.settingsSync?.kick();
+    this.artifactFolders?.kick();
     this.bearings?.kick();
     this.offers?.connected();
     this.replica?.kick();
@@ -1178,6 +1198,7 @@ export class KestrelConnect {
         this.agents?.kick();
         this.cleanup?.kick();
         this.settingsSync?.kick();
+        this.artifactFolders?.kick();
         this.bearings?.kick();
         this.offers?.kick();
         this.replica?.kick();
@@ -1944,6 +1965,7 @@ export class KestrelConnect {
     await this.agents?.forget();
     await this.cleanup?.forget();
     await this.settingsSync?.forget();
+    await this.artifactFolders?.forget();
     await this.bearings?.forget();
     await this.offers?.forget();
     await this.replica?.forget();
@@ -2044,6 +2066,7 @@ export class KestrelConnect {
           await this.agents?.forget();
           await this.cleanup?.forget();
           await this.settingsSync?.forget();
+          await this.artifactFolders?.forget();
           await this.bearings?.forget();
           await this.offers?.forget();
           await this.replica?.forget();
@@ -2293,6 +2316,7 @@ export class KestrelConnect {
       this.agents?.kick();
       this.cleanup?.kick();
       this.settingsSync?.kick();
+      this.artifactFolders?.kick();
       this.bearings?.kick();
       this.offers?.kick();
       this.replica?.kick();
@@ -2334,6 +2358,7 @@ export class KestrelConnect {
     await this.artifacts?.close();
     await this.cleanup?.close();
     await this.settingsSync?.close();
+    await this.artifactFolders?.close();
     await this.bearings?.close();
     await this.offers?.close();
     await this.replica?.close();

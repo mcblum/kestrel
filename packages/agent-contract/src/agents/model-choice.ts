@@ -10,6 +10,9 @@
 // list first. Entries that stand for the same model (an alias and its full id) are listed once.
 // The agent's "Default" entry (id '')
 // is a row of its own, named for the model it stands for, unless another row is that same model.
+//
+// A saved id the list no longer has is shown through the list's `former` entries (former-models.ts):
+// `rowStandingFor` is the one place that says which listed model an id means.
 import type { ModelOption } from './types.ts';
 import type { MenuItem } from '../core/menu.ts';
 
@@ -21,15 +24,60 @@ export interface ModelSettings {
   fast?: boolean;
 }
 
+type Entry = Pick<ModelOption, 'id' | 'resolves' | 'former'>;
+
+/** The canonical model an entry stands for. */
+const standsFor = (m: Entry): string => m.resolves ?? m.id;
+
+/** The entries that can be chosen: the agent's own list, without the ids kept only for their names. */
+export const offeredModels = <M extends Entry>(models: readonly M[]): M[] => models.filter((m) => !m.former);
+
+/** The canonical model an id outside the list means: what it stood for when it was listed, else the id itself. */
+const modelMeant = (models: readonly Entry[], id: string): string => models.find((m) => m.former && m.id === id)?.resolves ?? id;
+
 /**
- * Whether a saved model name is one the agent does not list now: the agent answered for itself
- * (`fromSdk`), the name is not its default (''), and no entry has it as its id or stands for it.
- * A name saved under one sign-in can stop being offered under another (Codex through a cloud
- * provider names models `openai.…`; a ChatGPT sign-in takes the plain names), and a session
- * started on it fails. False while the agent has not answered: nothing is known then.
+ * The listed entry a saved id means: the entry with that id, else the one for the very same model (an alias the agent
+ * dropped, a full id it now lists by an alias). Undefined when the list has no such model.
  */
-export function modelNotListed(models: readonly Pick<ModelOption, 'id' | 'resolves'>[], fromSdk: boolean, model: string): boolean {
-  return fromSdk && model !== '' && !models.some((m) => m.id === model || m.resolves === model);
+function rowStandingFor<M extends Entry>(models: readonly M[], id: string): M | undefined {
+  const listed = offeredModels(models);
+  const exact = listed.find((m) => m.id === id);
+  if (exact || id === '') return exact;
+  const model = modelMeant(models, id);
+  return listed.find((m) => m.id !== '' && standsFor(m) === model) ?? listed.find((m) => m.id === '' && m.resolves === model);
+}
+
+/**
+ * Whether a saved model name is one the agent does not offer now: the agent answered for itself
+ * (`fromSdk`), the name is not its default (''), and no entry has it as its id or stands for it.
+ * A name saved under one sign-in can stop being offered under another, and a session started on it
+ * can fail. False while the agent has not answered: nothing is known then.
+ */
+export function modelNotListed(models: readonly Entry[], fromSdk: boolean, model: string): boolean {
+  return fromSdk && model !== '' && rowStandingFor(models, model) === undefined;
+}
+
+/** Shown for a saved model Kestrel has no name for, once its agent has answered without it. Never the id. */
+export const UNNAMED_MODEL = 'Model no longer offered';
+/** The same while the agent has not answered: nothing is known of the model yet. */
+export const UNREAD_MODEL = 'Saved model';
+
+/** What is said of a chosen model its agent does not offer now, in full; null for one it offers, or while that is not known. */
+export function notOfferedText(models: readonly ModelOption[], fromSdk: boolean, model: string, agentName: string): string | null {
+  if (!modelNotListed(models, fromSdk, model)) return null;
+  return `${agentName} no longer offers ${knownName(models, model) ?? 'this model'}. Kestrel keeps your choice and still asks for it, so a session may fail to start. To change it, choose a model ${agentName} lists.`;
+}
+
+/**
+ * The id to hand the agent for a saved one. A listed id goes as it is. One the list dropped goes as the id the same
+ * model is listed under now, so what runs is what the menu ticks. With no such model it goes as saved: the agent runs
+ * it or refuses it with its reason, and Kestrel never puts another model in its place.
+ */
+export function modelToSend(models: readonly ModelOption[], id: string): string {
+  const listed = offeredModels(models).filter((m) => m.id !== '');
+  if (id === '' || listed.some((m) => m.id === id)) return id;
+  const model = modelMeant(models, id);
+  return (listed.find((m) => m.id === model) ?? listed.find((m) => standsFor(m) === model))?.id ?? id;
 }
 
 const EFFORT_LABEL: Record<string, string> = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
@@ -63,7 +111,7 @@ export function defaultName(option: ModelOption): string {
   const currently = /\(currently ([A-Z][A-Za-z]+ \d+(?:\.\d+)?)\)/.exec(option.description ?? '');
   if (currently) return currently[1]!;
   const id = MODEL_ID.exec(option.resolves ?? '');
-  if (!id) return 'Default';
+  if (!id) return option.label || 'Default';
   const name = id[1]!.charAt(0).toUpperCase() + id[1]!.slice(1).toLowerCase();
   return `${name} ${id[2]}${id[3] ? `.${id[3]}` : ''}`;
 }
@@ -76,13 +124,14 @@ export function defaultName(option: ModelOption): string {
  * is the one model that is sure to work, and it must be possible to choose it and to go back to it.
  * Other entries that stand for one model (an alias and its full id) are listed once.
  */
-function rowsOf(models: readonly ModelOption[]): ModelOption[] {
+function rowsOf(all: readonly ModelOption[]): ModelOption[] {
+  const models = offeredModels(all);
   const base = models.find((m) => m.id === '');
   const others = models.filter((m) => m.id !== '');
-  const stoodFor = base?.resolves !== undefined && others.some((m) => m.resolves === base.resolves);
+  const stoodFor = base?.resolves !== undefined && others.some((m) => standsFor(m) === base.resolves);
   const seen = new Set<string>();
   const rows = others.filter((m) => {
-    const key = m.resolves ?? m.id;
+    const key = standsFor(m);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -109,14 +158,14 @@ export function splitModels(models: readonly ModelOption[]): { current: ModelOpt
   return { current, more: rows.filter((m) => !current.includes(m)) };
 }
 
-/** The entry a model id means: the agent's default for '', the entry itself otherwise. */
-export const optionFor = (models: readonly ModelOption[], id: string): ModelOption | undefined => models.find((m) => m.id === id);
+/** The entry a model id means: the listed one, else what is kept of an id the agent no longer lists; undefined for one never known. */
+export const optionFor = (models: readonly ModelOption[], id: string): ModelOption | undefined => rowStandingFor(models, id) ?? models.find((m) => m.former && m.id === id);
 
 /** The row a model id is shown as: the default is the row that stands for the same model, or its own named row. */
 function rowFor(models: readonly ModelOption[], id: string): ModelOption | undefined {
   const option = optionFor(models, id);
-  if (id !== '' || !option) return option;
-  const same = option.resolves === undefined ? undefined : models.find((m) => m.id !== '' && m.resolves === option.resolves);
+  if (!option || option.id !== '') return option;
+  const same = option.resolves === undefined ? undefined : offeredModels(models).find((m) => m.id !== '' && standsFor(m) === option.resolves);
   return same ?? rowsOf(models).find((m) => m.id === '') ?? option;
 }
 
@@ -128,25 +177,31 @@ export function menuRows(models: readonly ModelOption[]): { option: ModelOption;
 
 /** The id of the menu row a model id is ticked as; undefined when no row stands for it (not listed). */
 export function rowIdFor(models: readonly ModelOption[], id: string): string | undefined {
-  const rows = rowsOf(models);
   const row = rowFor(models, id);
-  if (row && rows.some((r) => r.id === row.id)) return row.id;
-  const resolves = row?.resolves ?? id;
-  return rows.find((r) => r.resolves !== undefined && r.resolves === resolves)?.id;
+  if (!row || row.former) return undefined;
+  const rows = rowsOf(models);
+  return (rows.find((r) => r.id === row.id) ?? rows.find((r) => standsFor(r) === standsFor(row)))?.id;
 }
 
-/** What the row under the message box says for a model. */
-export function modelLabel(models: readonly ModelOption[], id: string): string {
-  return rowFor(models, id)?.label ?? (id || 'Default');
+/** The name the provider gave a model, now or when it was last listed; undefined when Kestrel has none for this id. */
+export function knownName(models: readonly ModelOption[], id: string): string | undefined {
+  const row = rowFor(models, id);
+  // An entry kept under its bare id was never named by its provider.
+  return row && !(row.former && row.label === row.id) ? row.label : undefined;
 }
 
-/** Is this row the session's model? The default counts as the row it resolves to. */
-const isChosen = (models: readonly ModelOption[], row: ModelOption, id: string) => row.id === id || (id === '' && rowFor(models, '')?.id === row.id);
+/**
+ * What a model is called wherever a choice is shown: the name the provider gave it. Never its id: with no name known
+ * it says the model is no longer offered, or, while the agent has not answered (`fromSdk` false), a neutral word.
+ */
+export function modelLabel(models: readonly ModelOption[], id: string, fromSdk = false): string {
+  return knownName(models, id) ?? (id === '' ? 'Default' : fromSdk ? UNNAMED_MODEL : UNREAD_MODEL);
+}
 
 /**
  * The settings with what the model cannot take left out: an effort it does not list, fast mode
  * when it has none. Used when the model changes and to show the row; an unknown model (the list
- * has not arrived) keeps everything, since there is nothing to judge by.
+ * has not arrived, or never had it) keeps everything, since there is nothing to judge by.
  */
 export function fitToModel(models: readonly ModelOption[], s: ModelSettings): ModelSettings {
   const option = optionFor(models, s.model);
@@ -163,10 +218,10 @@ export function shownEffort(models: readonly ModelOption[], s: ModelSettings): s
 
 const MAX_SHORTCUTS = 9;
 
-const modelRow = (models: readonly ModelOption[], row: ModelOption, id: string, shortcut?: number): MenuItem => ({
+const modelRow = (row: ModelOption, ticked: string | undefined, shortcut?: number): MenuItem => ({
   id: `model:${row.id}`,
   label: row.label,
-  checked: isChosen(models, row, id),
+  checked: row.id === ticked,
   ...(shortcut !== undefined && shortcut <= MAX_SHORTCUTS ? { shortcut: String(shortcut) } : {}),
 });
 
@@ -174,8 +229,9 @@ const modelRow = (models: readonly ModelOption[], row: ModelOption, id: string, 
 export function modelMenu(models: readonly ModelOption[], s: ModelSettings): MenuItem[] {
   const { current, more } = splitModels(models);
   const option = optionFor(models, s.model);
+  const ticked = rowIdFor(models, s.model);
   const fitted = fitToModel(models, s);
-  const items: MenuItem[] = current.map((row, i) => modelRow(models, row, s.model, i + 1));
+  const items: MenuItem[] = current.map((row, i) => modelRow(row, ticked, i + 1));
   const efforts = option?.efforts ?? [];
   const grouped: MenuItem[] = [];
   if (efforts.length > 0) {
@@ -186,7 +242,7 @@ export function modelMenu(models: readonly ModelOption[], s: ModelSettings): Men
       children: [{ id: 'effort:', label: 'Default', checked: !fitted.effort }, ...efforts.map((e) => ({ id: `effort:${e}`, label: effortLabel(e), checked: fitted.effort === e }))],
     });
   }
-  if (more.length > 0) grouped.push({ id: 'more-models', label: 'More models', children: more.map((row) => modelRow(models, row, s.model)) });
+  if (more.length > 0) grouped.push({ id: 'more-models', label: 'More models', children: more.map((row) => modelRow(row, ticked)) });
   if (grouped[0] && items.length > 0) grouped[0] = { ...grouped[0], separatorBefore: true };
   items.push(...grouped);
   if (option?.fast) items.push({ id: 'fast', label: 'Enable fast mode', toggle: true, checked: fitted.fast === true, heading: 'Fast mode', separatorBefore: items.length > 0 });
@@ -195,7 +251,12 @@ export function modelMenu(models: readonly ModelOption[], s: ModelSettings): Men
 
 /** The settings after picking an item of `modelMenu`; unchanged for an id it does not know. */
 export function pickFromMenu(models: readonly ModelOption[], s: ModelSettings, itemId: string): ModelSettings {
-  if (itemId.startsWith('model:')) return fitToModel(models, { ...s, model: itemId.slice('model:'.length) });
+  if (itemId.startsWith('model:')) {
+    const model = itemId.slice('model:'.length);
+    // The row already ticked for an id the agent dropped is the same choice: kept as it was saved.
+    if (s.model !== '' && model !== s.model && rowIdFor(models, s.model) === model) return s;
+    return fitToModel(models, { ...s, model });
+  }
   if (itemId.startsWith('effort:')) return { ...s, effort: itemId.slice('effort:'.length) };
   if (itemId === 'fast') return { ...s, fast: !s.fast };
   return s;

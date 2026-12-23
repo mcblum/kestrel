@@ -2,7 +2,7 @@
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Agent } from '@kestrel/agent-contract/core';
-import { contextNote, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/agent-contract';
+import { contextNote, modelLabel, percentLabel, shownRows, tokenCount, usedFraction, type ContextUsage } from '@kestrel/agent-contract';
 import { NEARLY_USED, planNote, readout } from '@kestrel/agent-contract';
 import { spendText } from '@kestrel/agent-contract/core';
 import { ready, type Sourced } from '@kestrel/agent-contract/core';
@@ -11,6 +11,7 @@ import { AGENT_LABEL } from '../../labels.ts';
 import { actions, useApp } from '../../store.ts';
 import { useMinuteNow } from '../../useNow.ts';
 import { useUsage } from '../details/sources.ts';
+import { useModelsOf } from './useModelChoice.ts';
 import { Popup } from '../Popup.tsx';
 import { AgentPlanUsage } from './PlanUsage.tsx';
 import { UsageRing, useUsagePopup } from './UsageRing.tsx';
@@ -31,7 +32,9 @@ function compactBlocked(state: string | undefined): string | null {
   if (state === 'attention') return 'Answer the card first, then compact.';
   return null;
 }
-function Breakdown({ usage }: { usage: ContextUsage }) {
+function Breakdown({ usage, agent, sessionId }: { usage: ContextUsage; agent: Agent; sessionId?: string }) {
+  const runsOn = useApp((s) => (sessionId ? s.sessionsById.get(sessionId)?.runsOn : undefined));
+  const { models, fromSdk } = useModelsOf(agent, runsOn);
   const { inWindow, deferred } = shownRows(usage);
   return (
     <>
@@ -59,13 +62,13 @@ function Breakdown({ usage }: { usage: ContextUsage }) {
         </>
       )}
       <div className="ctx-foot">
-        {usage.model} · measured {new Date(usage.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        {modelLabel(models, usage.model, fromSdk)} · measured {new Date(usage.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
       </div>
     </>
   );
 }
 
-function ContextDetails({ usage, summary }: { usage: ContextUsage; summary: string }) {
+function ContextDetails({ usage, summary, agent, sessionId }: { usage: ContextUsage; summary: string; agent: Agent; sessionId?: string }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   return (
@@ -82,7 +85,7 @@ function ContextDetails({ usage, summary }: { usage: ContextUsage; summary: stri
         <span className="ctx-total">{summary}</span>
       </button>
       <div id={detailsId} className="ctx-details" hidden={!expanded}>
-        {expanded && <Breakdown usage={usage} />}
+        {expanded && <Breakdown usage={usage} agent={agent} sessionId={sessionId} />}
       </div>
     </>
   );
@@ -163,7 +166,7 @@ export function ContextRing({ agent, sessionId, reportsContext, elsewhere }: Pro
           {/* A session held on another computer reads its spend there (session.details, usage); plan usage stays each computer's. */}
           {sessionId && <SessionSpend agent={agent} sessionId={sessionId} />}
           <div className="ctx-section">
-            {usage && summary ? <ContextDetails usage={usage} summary={summary} /> : (
+            {usage && summary ? <ContextDetails agent={agent} sessionId={sessionId} usage={usage} summary={summary} /> : (
               <>
                 <div className="ctx-heading">Context window</div>
                 <p className="ctx-none">{contextStatus}</p>

@@ -30,7 +30,7 @@ function setup() {
   };
   service.privateJob = async (job) => jobStays(job, { me: 'one', keptOff: [] });
   const tell = vi.fn();
-  const kind = jobCard(() => service, tell);
+  const kind = jobCard(() => service, tell, (_agent, model) => model || 'Default');
   const propose = async (values: Record<string, unknown>) => {
     const card = await kind.propose(ctx, values);
     if (card.type !== 'show') throw new Error('Expected a job approval card.');
@@ -98,7 +98,7 @@ it('withdraws a shared job when its definition becomes private on another comput
   remote.computers = service.computers;
   remote.resolveProject = service.resolveProject;
   remote.privateJob = service.privateJob;
-  const kind = jobCard(() => remote, vi.fn());
+  const kind = jobCard(() => remote, vi.fn(), (_agent, model) => model || 'Default');
   const card = await kind.propose(ctx, { ...args, id: shared!.id, prompt: KEY_SHAPED });
   if (card.type !== 'show') throw new Error('Expected a job approval card.');
   await kind.press(ctx, { kind: JOB_CARD, payload: card.draft.payload } as Suggestion, 'yes');

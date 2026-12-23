@@ -1,7 +1,7 @@
 // Bringing an app-server up: the `initialize` handshake, the sign-in check (`account/read`, the
 // user's own Codex sign-in, never touched), and a short-lived probe that also lists the models.
 import type { ModelOption } from '@kestrel/agent-contract';
-import { configuredModel, fastTiers, toOptions } from './models.ts';
+import { configuredModel, fastTiers, formerOptions, noneOffered, toOptions } from './models.ts';
 import { CodexUnavailable, NOT_SIGNED_IN, type AppServer, type Launch } from './process.ts';
 import type { RpcConnection } from './rpc.ts';
 import { listSkills, type CodexSkill } from './skills.ts';
@@ -42,6 +42,10 @@ export async function requireSignIn(rpc: RpcConnection): Promise<void> {
 
 export interface ProbeResult {
   models: ModelOption[];
+  /** Ids it does not list that stand for a model it knows (models.ts, `formerOptions`). */
+  former: ModelOption[];
+  /** It answered, and offers no model to choose (models.ts, `noneOffered`). */
+  noneOffered: boolean;
   /** Each model's fast service tier id ('' for the Default), for `serviceTierForTurn`. */
   fastTiers: Record<string, string>;
   /** The account's plan usage as `account/rateLimits/read` answered (usage.ts); null when it did not say. */
@@ -66,7 +70,7 @@ export async function probeCodex(launch: Launch, env: Env, version: string): Pro
     const data = isObj(listed) ? listed.data : null;
     // The account's plan usage: a request, no turn (usage.ts).
     const limits = limitsFromRead(await server.rpc.request('account/rateLimits/read', { excludeResetCreditDetails: true }).catch(() => null));
-    return { models: toOptions(data, configured), fastTiers: fastTiers(data, configured), limits };
+    return { former: formerOptions(data), noneOffered: noneOffered(data), models: toOptions(data, configured), fastTiers: fastTiers(data, configured), limits };
   } catch (error) {
     if (error instanceof CodexUnavailable) throw error;
     throw new Error(`Codex did not start: ${error instanceof Error ? error.message : String(error)}${exited ? ` (${exited})` : ''}`);

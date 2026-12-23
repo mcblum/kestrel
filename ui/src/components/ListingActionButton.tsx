@@ -1,6 +1,5 @@
-import { ChevronDown } from 'lucide-react';
 import type { MenuItem } from '@kestrel/agent-contract/core';
-import { openFrom } from './controls/anchor.ts';
+import { SplitButton } from './SplitButton.tsx';
 
 interface Props {
   label: string;
@@ -15,11 +14,6 @@ interface Props {
 }
 
 export function ListingActionButton({ label, disabled, onClick, menu }: Props) {
-  const primary = <button type="button" className="secondary-button small" disabled={disabled} onClick={onClick}>{label}</button>;
-  if (!menu) return primary;
-  return <div className="listing-action-split" role="group" aria-label={menu.label}>
-    {primary}
-    <button type="button" className="secondary-button small" aria-label={menu.label} aria-haspopup="menu" disabled={menu.disabled}
-      onClick={event => openFrom(event.currentTarget, menu.items, menu.onPick)}><ChevronDown aria-hidden /></button>
-  </div>;
+  if (!menu) return <button type="button" className="secondary-button small" disabled={disabled} onClick={onClick}>{label}</button>;
+  return <SplitButton className="listing-action-split" disabled={disabled} onClick={onClick} menu={menu}>{label}</SplitButton>;
 }

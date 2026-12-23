@@ -19,7 +19,7 @@ import { originUrl } from '../git.ts';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { hostTerms } from '@kestrel/agent-contract/core';
 import { folderOf } from '@kestrel/agent-contract/projects';
-import type { Session, SessionView } from '@kestrel/agent-contract/core';
+import type { Agent, Session, SessionView } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import { checkoutIn, type Checkout } from '../working-tree.ts';
 import { requestSideOf, sessionFinder } from '@kestrel/code-review';
@@ -39,6 +39,8 @@ export interface CreateDeps {
   samples: SamplePullRequests | null;
   /** Who may write generated text (index.ts chooses them once, for titles too). */
   writers: readonly TitleProvider[];
+  /** The id to ask the session's agent for, for its saved model. */
+  modelToSend?: (agent: Agent, id: string) => string;
   run?: CommandRunner;
   originOf?: (path: string) => Promise<string | null>;
   branchOf?: (workspace: Workspace, session: Pick<Session, 'id' | 'branch' | 'worktreePath'>) => Promise<string | null>;
@@ -149,7 +151,8 @@ export function createPRRoutes(deps: CreateDeps) {
         return created;
       }
       const generated = (await read()).generated === true;
-      const model = (await workspace.storedDetail(session.id))?.settings?.model || undefined;
+      const saved = (await workspace.storedDetail(session.id))?.settings?.model ?? '';
+      const model = (deps.modelToSend?.(session.agent, saved) ?? saved) || undefined;
       return { status: 200, body: await preparePR(cwd, branch, generated, { run: deps.run, commands, writers: deps.writers, agent: session.agent, model, wait: deps.wait, base: (await deps.gitDefaults?.(session.startedIn))?.baseBranch }) };
     } catch (error) {
       return refused(400, commands.failureReason(error));

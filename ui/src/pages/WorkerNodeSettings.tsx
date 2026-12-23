@@ -8,7 +8,9 @@ import { useResource } from '../data/resources.ts';
 import { asNodePublished, type NodeFacts } from '@kestrel/agent-contract/computers';
 import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/agent-contract/computers';
 import { canUpdateNow, nodeUpdateLine } from '@kestrel/agent-contract/computers';
-import type { ComputerStatus } from '@kestrel/agent-contract/delegation';
+import { modelsThere, type ComputerStatus } from '@kestrel/agent-contract/delegation';
+import { modelLabel, rowIdFor } from '@kestrel/agent-contract';
+import { useModelsByAgent } from '../components/controls/useModelChoice.ts';
 import { agoText } from '@kestrel/agent-contract/core';
 import { AGENT_LABEL, AGENTS, projectName, statusText } from '../labels.ts';
 import { SettingRow } from '../components/SettingRow.tsx';
@@ -278,6 +280,7 @@ export function WorkerNodeSettingsContainer({ nodeId, embedded = false }: { node
   };
   const made = useApp((s) => s.machineOffers[nodeId]?.made ?? null);
   const now = useMinuteNow();
+  const here = useModelsByAgent();
   const sessions = useNodeSessions(nodeId);
   if (!device) {
     return (
@@ -323,7 +326,10 @@ export function WorkerNodeSettingsContainer({ nodeId, embedded = false }: { node
     : { ...DEFAULT_SETTINGS, name: device.name, remoteStarts: choices?.allowed ?? true, agent: start?.agent ?? 'claude', model: start?.model ?? '', mode: start?.permission === 'auto' ? 'auto' : 'ask' };
   const provider = choices?.providers.find((p) => p.agent === settings.agent);
   const listed = provider ? provider.models.map((m) => ({ id: m.id, label: m.name })) : [DEFAULT_MODEL];
-  const models = listed.some((m) => m.id === settings.model) ? listed : [...listed, { id: settings.model, label: settings.model || DEFAULT_MODEL.label }];
+  // The node's saved model as its own list has it now: ticked as that row, or named beside the list when it has none.
+  const there = modelsThere(provider, here[settings.agent].models);
+  const chosen = settings.model === '' ? '' : (rowIdFor(there.models, settings.model) ?? settings.model);
+  const models = listed.some((m) => m.id === chosen) ? listed : [...listed, { id: chosen, label: modelLabel(there.models, chosen, there.fromSdk) }];
   return (
     <WorkerNodeSettings
       key={nodeId}
@@ -336,7 +342,7 @@ export function WorkerNodeSettingsContainer({ nodeId, embedded = false }: { node
       canManage={published !== null}
       canUpdate={canUpdateNow(choices?.update ?? null)}
       status={published?.facts ?? NO_FACTS}
-      settings={settings}
+      settings={{ ...settings, model: chosen }}
       models={models}
       sessions={sessions}
       onBack={embedded ? undefined : backToConnections}

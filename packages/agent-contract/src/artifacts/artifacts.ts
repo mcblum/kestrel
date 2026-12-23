@@ -80,6 +80,13 @@ export interface ArtifactRecord {
 }
 
 export const scopeKey = (scope: ArtifactScope): string => (scope.kind === 'project' ? `project:${scope.project}` : scope.kind === 'factory' ? `factory:${scope.factory}` : 'account');
+/** The scope a `scopeKey` names, or null when it is not one. */
+export function scopeOfKey(key: string): ArtifactScope | null {
+  if (key === 'account') return { kind: 'account' };
+  if (key.startsWith('project:') && key.length > 'project:'.length) return { kind: 'project', project: key.slice('project:'.length) };
+  if (key.startsWith('factory:') && key.length > 'factory:'.length) return { kind: 'factory', factory: key.slice('factory:'.length) };
+  return null;
+}
 export const sameScope = (a: ArtifactScope, b: ArtifactScope): boolean => scopeKey(a) === scopeKey(b);
 
 const field = (r: ArtifactRecord, name: ArtifactField): Stamped | undefined => r.fields[name];
@@ -304,6 +311,30 @@ export function artifactNameProblem(raw: unknown): string | null {
     if (problem) return problem;
   }
   return null;
+}
+
+/**
+ * Why `raw` cannot be a folder of artifacts (its whole path, `reports/2026`), or null: each part by the same rule as a
+ * name's, no deeper than a name may be, and short enough that a file in it still has room for a name.
+ */
+export function artifactFolderProblem(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return 'The folder needs a name.';
+  const path = raw.trim();
+  const parts = path.split('/');
+  if (parts.some((p) => !p.trim())) return 'The folder needs a name.';
+  if (parts.length > ARTIFACT_FOLDERS_MAX) return `“${path}” is ${parts.length} folders deep; folders can be at most ${ARTIFACT_FOLDERS_MAX} deep.`;
+  if (path.length > ARTIFACT_NAME_MAX - 2) return `That folder's path is ${path.length} characters; it can be at most ${ARTIFACT_NAME_MAX - 2}, so a file in it still has room for a name.`;
+  for (const part of parts) {
+    const problem = fileNameProblem(part);
+    if (problem) return problem.replace(/\bfile name\b/g, 'folder name');
+  }
+  return null;
+}
+
+/** Why `raw` cannot be one folder's own name (its last part), or null: a `/` would make two of it. */
+export function artifactFolderNameProblem(raw: unknown): string | null {
+  if (typeof raw === 'string' && /[/\\]/.test(raw)) return `“${raw.trim()}” has a slash in it; a folder's name is one part. Make the folder inside another one instead.`;
+  return artifactFolderProblem(raw);
 }
 
 /** Names are told apart without regard to case, as project files are. */

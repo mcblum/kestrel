@@ -52,6 +52,8 @@ export interface BearingsSource {
   /** The agents that can run on this computer now. */
   available(): Promise<Agent[]>;
   presets(): Promise<readonly ModelPreset[]>;
+  /** The id an agent lists a saved model under now (runtime/agent-info.ts). */
+  modelToSend?(agent: Agent, id: string): string;
   planUsage(): PlanUsageView;
   /** Projects kept off Kestrel Connect; empty with no account. */
   keptOff(): readonly string[];
@@ -468,12 +470,17 @@ export class BearingsService implements Settles {
     const custom = settings.customModel;
     if (custom) {
       if (!available.includes(custom.agent) || !this.deps.sideAsks[custom.agent]) return { agent: null, reason: AGENT_LABEL[custom.agent] + ' is unavailable for Bearings on this computer.' };
-      return { ...custom, preset: null, note: null };
+      return { ...custom, model: this.toSend(custom.agent, custom.model), preset: null, note: null };
     }
     const choice = chooseSideAsk(settings.reading, presets, available.filter((a) => this.deps.sideAsks[a]), 'read');
     // An agent this computer has that has no side ask at all (Codex's always refuses) still names why.
     if (choice.agent === null && available.includes('codex') && !this.deps.sideAsks.claude && !this.deps.sideAsks.opencode) return { agent: null, reason: `Bearings reads with Claude or OpenCode, and this computer has only Codex. ${CODEX_LEFT_OUT}` };
-    return choice;
+    return choice.agent === null ? choice : { ...choice, model: this.toSend(choice.agent, choice.model) };
+  }
+
+  /** The id to ask for: a saved model under the id its agent lists it by now. */
+  private toSend(agent: Agent, model: string): string {
+    return this.deps.source.modelToSend?.(agent, model) ?? model;
   }
 
   // ---- the tally -------------------------------------------------------------------------------

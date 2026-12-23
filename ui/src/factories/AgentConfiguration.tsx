@@ -8,6 +8,7 @@ import type { AgentScope } from '@kestrel/factories';
 import { scopeName } from '@kestrel/factories';
 import type { RoleDef } from '@kestrel/agent-contract/core';
 import { MAX_FALLBACKS, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import type { AgentForm } from './agentForm.ts';
 import { useFactory } from './factoryData.ts';
@@ -44,6 +45,7 @@ interface Props {
 
 export function AgentConfiguration({ form, change, roles, scopes, verify, factory, served, project, saveChoice = change }: Props) {
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const role = roles.find((r) => r.id === form.role);
   const projects = useFactory(factory.id)?.projects ?? [];
   const scopeListed = form.scope === 'all' || projects.includes(form.scope);
@@ -65,8 +67,8 @@ export function AgentConfiguration({ form, change, roles, scopes, verify, factor
       {projects.map((k) => <option key={k} value={k}>{scopeName(k, scopes)}</option>)}
     </select></Field>
     <Field label="Notes file in each repository"><input className="form-control" value={form.notes} placeholder={defaultNotesPath(role?.name ?? form.role)} onChange={(e) => change({ notes: e.target.value })} /></Field></>}
-    <RunnerSelect who={who} label="Primary preset" value={form.runner} choices={runnerChoices(who, form.runner)} change={(runner) => runner && saveChoice({ runner })} />
-    {Array.from({ length: rows }, (_, i) => <RunnerSelect who={who} key={i} label={`Fallback ${i + 1}`} value={form.fallbacks[i] ?? null} none choices={runnerChoices(who, form.fallbacks[i] ?? null)} change={(runner) => setFallback(i, runner)} />)}
+    <RunnerSelect who={who} label="Primary preset" value={form.runner} choices={runnerChoices(who, form.runner, nameOf)} change={(runner) => runner && saveChoice({ runner })} />
+    {Array.from({ length: rows }, (_, i) => <RunnerSelect who={who} key={i} label={`Fallback ${i + 1}`} value={form.fallbacks[i] ?? null} none choices={runnerChoices(who, form.fallbacks[i] ?? null, nameOf)} change={(runner) => setFallback(i, runner)} />)}
     <Field label="MCP servers"><input className="form-control" value={form.servers} placeholder="None" onChange={(e) => change({ servers: e.target.value })} /></Field>
     {verify && <>
       <Field label="Run command"><input className="form-control" value={run.command} onChange={(e) => change({ run: { ...run, command: e.target.value } })} /></Field>

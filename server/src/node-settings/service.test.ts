@@ -105,7 +105,7 @@ describe('NodeSettings', () => {
     await expect(s.set('crash' as never, true)).rejects.toThrow(/not a setting another computer may change/);
     await expect(s.set('mode', 'bypass')).rejects.toThrow('never Bypass');
     await expect(s.set('agent', 'opencode')).rejects.toThrow('OpenCode is not on Worker node 1.');
-    await expect(s.set('model', 'gpt-5')).rejects.toThrow('gpt-5 is not one of the models Claude Code offers on Worker node 1');
+    await expect(s.set('model', 'gpt-5')).rejects.toThrow('That model is not one of the models Claude Code offers on Worker node 1');
     await expect(s.set('model', 'opus')).resolves.toBeTruthy();
     await expect(s.set('remoteStarts', 'yes')).rejects.toBeInstanceOf(Refused);
   });

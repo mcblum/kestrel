@@ -14,7 +14,7 @@ import { sessionServers, starterOf } from '../mcp-servers/session.ts';
 import type { McpServerStore } from '../mcp-servers/store.ts';
 import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
 import type { ChildOrigin } from '../delegation.ts';
-import type { Project, ProjectFolder, Session, SessionSettings, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { Agent, Project, ProjectFolder, Session, SessionSettings, WorkspaceState } from '@kestrel/agent-contract/core';
 import { folderName, repositoryLabel, resolveStartedFolder } from '@kestrel/agent-contract/projects';
 import type { NotClonedRow } from '@kestrel/agent-contract/projects';
 import { mostUsedTags } from '@kestrel/session-tags';
@@ -35,6 +35,8 @@ export interface StartRequestParts {
   /** The project's directory it works in; null with no project or none yet (it works in scratch then). */
   folder: ProjectFolder | null;
   settings: SessionSettings;
+  /** The id to start an agent on for the saved one, when its list has the same model under another (runtime/agent-info.ts). */
+  modelToSend?: (agent: Agent, id: string) => string;
   origin?: ChildOrigin;
   /** The role the session actually started with, including a reviewer in its author's worktree. */
   part?: Pick<Live, 'guest' | 'roleRun'>;
@@ -140,7 +142,7 @@ export async function agentStartOptions(workspace: Workspace, req: StartRequestP
   return {
     directory,
     setup,
-    model: settings.model || undefined,
+    model: (session && req.modelToSend ? req.modelToSend(session.agent, settings.model) : settings.model) || undefined,
     ...(settings.effort ? { effort: settings.effort } : {}),
     ...(settings.fast !== undefined ? { fast: settings.fast } : {}),
     tools: req.tools,

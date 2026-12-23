@@ -3,11 +3,11 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ModelOption } from '@kestrel/agent-contract';
+import { modelLabel, modelNotListed, offeredModels, rowIdFor, type ModelList, type ModelOption } from '@kestrel/agent-contract';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { MODELS_TTL_MS } from './agent-info.ts';
-import { FakeAgents } from '../test-agent.ts';
+import { FakeAgents, quiesce } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 
 const DEFAULT_ONLY: ModelOption[] = [{ id: '', label: 'Default' }];
@@ -89,5 +89,94 @@ describe('the models an agent offers', () => {
     clock.at += MODELS_TTL_MS;
     await runtime.models('codex');
     expect(told).toBe(1);
+  });
+});
+
+describe('a model the agent no longer lists', () => {
+  const at = (id: string, label: string, resolves: string): ModelOption => ({ id, label, resolves, efforts: ['low', 'high'] });
+  // The reported case: Claude Code listed `fable`, then only the full id.
+  const BEFORE: ModelOption[] = [...DEFAULT_ONLY, at('opus', 'Opus 5.5', 'claude-opus-5-5'), at('fable', 'Fable 5.2', 'claude-fable-5-2')];
+  const AFTER: ModelOption[] = [...DEFAULT_ONLY, at('opus', 'Opus 5.6', 'claude-opus-5-6'), at('claude-fable-5-2', 'Fable 5.2', 'claude-fable-5-2')];
+
+  function start(db: ReturnType<typeof memoryPersistence>, answers: Partial<ModelList>[]) {
+    let asked = 0;
+    const agents = new FakeAgents();
+    const claude = { ...agents.adapter(), availability: async () => ({ available: true as const }), models: async (): Promise<ModelList> => ({ models: DEFAULT_ONLY, fromSdk: true, ...answers[Math.min(asked++, answers.length - 1)] }) };
+    const clock = { at: 1_000_000 };
+    const workspace = new Workspace(db);
+    const runtime = new SessionRuntime(workspace, { claude }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-former-'))), { now: () => clock.at });
+    return { runtime, agents, clock, workspace };
+  }
+
+  it('keeps its name and its row across a restart with an updated agent, and the agent\'s own list stays its own', async () => {
+    const db = memoryPersistence();
+    await start(db, [{ models: BEFORE }]).runtime.capabilities('claude');
+    const { runtime } = start(db, [{ models: AFTER }]);
+    const { models, fromSdk } = await runtime.capabilities('claude');
+    expect(modelLabel(models, 'fable', fromSdk)).toBe('Fable 5.2');
+    expect(rowIdFor(models, 'fable')).toBe('claude-fable-5-2');
+    expect(runtime.modelName('claude', 'fable')).toBe('Fable 5.2');
+    expect(runtime.presetWords({ agent: 'claude', model: 'fable', effort: 'high', fast: false })).toBe('Claude · Fable 5.2 · High');
+    // What watches the catalog for added and removed models must not see it as still listed.
+    expect((await runtime.models('claude')).models).toEqual(AFTER);
+  });
+
+  it('is placed by the adapter where nothing was remembered, and stays that model from then on', async () => {
+    const db = memoryPersistence();
+    await start(db, [{ models: AFTER, former: [at('fable', 'Fable 5.2', 'claude-fable-5-2')] }]).runtime.capabilities('claude');
+    const newer = [...AFTER, at('claude-fable-5-3', 'Fable 5.3', 'claude-fable-5-3')];
+    const { runtime } = start(db, [{ models: newer, former: [at('fable', 'Fable 5.3', 'claude-fable-5-3')] }]);
+    expect(rowIdFor((await runtime.capabilities('claude')).models, 'fable')).toBe('claude-fable-5-2');
+  });
+
+  it('runs on the row it is ticked as, while the session keeps the choice as saved', async () => {
+    const { runtime, agents, workspace } = start(memoryPersistence(), [{ models: BEFORE }, { models: AFTER }]);
+    await runtime.capabilities('claude');
+    await runtime.maintenanceModels('claude');
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'Go', model: 'fable' });
+    await quiesce(workspace, agents);
+    expect(agents.starts[0]!.options.model).toBe('claude-fable-5-2');
+    expect(runtime.recordOf(session.id)?.settings.model).toBe('fable');
+  });
+
+  it('goes to the agent as saved when no listed model is the same one, and before any list', async () => {
+    const { runtime } = start(memoryPersistence(), [{ models: BEFORE }, { models: [...DEFAULT_ONLY, at('opus', 'Opus 5.6', 'claude-opus-5-6')] }]);
+    expect(runtime.modelToSend('claude', 'fable')).toBe('fable');
+    await runtime.capabilities('claude');
+    await runtime.maintenanceModels('claude');
+    expect(runtime.modelToSend('claude', 'fable')).toBe('fable');
+    expect(runtime.modelName('claude', 'fable')).toBe('Fable 5.2');
+  });
+
+  it('is said to be gone when the last model offered is withdrawn, with or without an earlier list; a failed listing is not', async () => {
+    const withdrawn = { models: DEFAULT_ONLY, noneOffered: true as const, former: [at('fable', 'Fable 5.2', 'claude-fable-5-2')] };
+    for (const answers of [[{ models: BEFORE }, withdrawn], [withdrawn]]) {
+      const { runtime, clock } = start(memoryPersistence(), answers);
+      for (const _ of answers) {
+        await runtime.capabilities('claude');
+        clock.at += MODELS_TTL_MS;
+      }
+      const { models, fromSdk } = await runtime.capabilities('claude');
+      expect(offeredModels(models)).toEqual(DEFAULT_ONLY);
+      expect([modelLabel(models, 'fable', fromSdk), modelNotListed(models, fromSdk, 'fable')]).toEqual(['Fable 5.2', true]);
+    }
+    const failed = start(memoryPersistence(), [{ models: BEFORE }, { models: DEFAULT_ONLY }]);
+    await failed.runtime.capabilities('claude');
+    failed.clock.at += MODELS_TTL_MS;
+    expect(offeredModels((await failed.runtime.capabilities('claude')).models)).toEqual(BEFORE);
+  });
+
+  it('is named from what is remembered while the agent cannot be asked, and a failed write is tried again', async () => {
+    const db = memoryPersistence();
+    const first = start(db, [{ models: BEFORE }]);
+    const write = first.workspace.writeSetting.bind(first.workspace);
+    first.workspace.writeSetting = async () => { throw new Error('disk full'); };
+    expect(modelLabel((await first.runtime.capabilities('claude')).models, 'fable', true)).toBe('Fable 5.2');
+    first.workspace.writeSetting = write;
+    first.clock.at += MODELS_TTL_MS;
+    await first.runtime.capabilities('claude');
+    const { models, fromSdk } = await start(db, [{ models: DEFAULT_ONLY, fromSdk: false }]).runtime.capabilities('claude');
+    expect(fromSdk).toBe(false);
+    expect(modelLabel(models, 'fable', fromSdk)).toBe('Fable 5.2');
   });
 });

@@ -3,13 +3,15 @@
 // the data folder (`artifacts/<version>/<n>`, owner only), never written in the clear here. Saves are taken one at a
 // time, so two saves under one name never make two artifacts. Nothing of a name or content is logged.
 import { createHash, randomUUID } from 'node:crypto';
-import { asHeldArtifactState, ARTIFACT_TAG_BYTES, type ArtifactPlace, type ArtifactsStorageView, type ArtifactSyncState, type HeldArtifact, type VersionManifest } from '@kestrel/artifacts';
+import { asHeldArtifactState, ARTIFACT_TAG_BYTES, folderPaths, inFolder, isFolderWithin, movedPath, parentFolder, type ArtifactPlace, type ArtifactsStorageView, type ArtifactSyncState, type HeldArtifact, type VersionManifest } from '@kestrel/artifacts';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Persistence } from '../persistence/types.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import {
   artifactExpiryProblem,
+  artifactFolderNameProblem,
+  artifactFolderProblem,
   expiresAt,
   expiryRemoval,
   ARTIFACT_CHUNK_BYTES,
@@ -27,6 +29,7 @@ import {
   mergeArtifacts,
   keptVersions,
   sameScope,
+  scopeKey,
   versionsToDrop,
   versionsToPurge,
   withField,
@@ -35,12 +38,16 @@ import {
   type ArtifactScope,
   type ArtifactVersion,
 } from '@kestrel/agent-contract/artifacts';
+import type { FieldBookDb } from '../field-book.ts';
+import { ArtifactFolderBook, foldersGone, foldersIn, foldersOf, MADE_FOLDERS_MAX, withFolder, withFoldersBack, withFoldersMoved, withoutFolders, type MadeFolder } from './folder-book.ts';
 import type { ArtifactsKey } from './key.ts';
 import { newContentKey, openChunk, sealChunk, unwrapContentKey, wrapContentKey } from './seal.ts';
 import { isWrappedLinkKey, unwrapLinkKey, wrapLinkKey } from './link-seal.ts';
 import { LINK_KEY, LINK_WORDS, linkField, type ArtifactLinkField, type ArtifactShareView } from '@kestrel/agent-contract/artifacts';
 
 export type ArtifactDb = Pick<Persistence, 'listArtifacts' | 'getArtifact' | 'putArtifact' | 'artifactKey' | 'putArtifactKey' | 'deleteArtifactKeys' | 'artifactSyncStates' | 'putArtifactSyncState' | 'deleteArtifact' | 'transaction'>;
+/** Beside the artifacts, the settings the folders made by hand are kept in (folder-book.ts). */
+export type ArtifactStoreDb = ArtifactDb & FieldBookDb;
 
 /** What the account's sync adds to the store (connect/link/artifacts-sync.ts); none with no account. */
 export interface ArtifactsAcross {
@@ -107,6 +114,28 @@ export interface Saved {
   pending: boolean;
 }
 
+/** Which owners a folder's change is about, and which of them this window shows (a factory's only while Factories is on). */
+export interface FolderReach {
+  owner(scope: ArtifactScope): boolean;
+  shown(scope: ArtifactScope): boolean;
+}
+
+/** How many of a folder's files a refusal names; the rest are counted. */
+const REFUSED_NAMED = 3;
+
+const FOLDER_WORDS = {
+  notThere: (path: string) => `There is no folder “${path}” any more.`,
+  exists: (path: string) => `There is already a folder named “${path}” there.`,
+  notEmpty: (path: string, files: number) => `“${path}” has ${files === 1 ? 'a file' : `${files} files`} in it. Remove or rename ${files === 1 ? 'it' : 'them'} first.`,
+  tooMany: `There are already ${MADE_FOLDERS_MAX} folders made by hand. Remove an empty one first.`,
+  nothingToRestore: 'Those folders are there again already, or were taken back by the computer they were made on. Make a new folder instead.',
+  factoriesOff: 'It belongs to a factory, and Factories is off. Turn it on in Settings, Experimental, to rename it.',
+  notRenamed: (path: string, files: readonly string[]) =>
+    `“${path}” was not renamed, and neither was anything in it. ${files.slice(0, REFUSED_NAMED).join(' ')}${files.length > REFUSED_NAMED ? ` And ${files.length - REFUSED_NAMED} more.` : ''}`,
+};
+
+const nameIn = (scope: ArtifactScope, name: string): string => `${scopeKey(scope)}|${artifactNameKey(name)}`;
+
 const VERSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 export class ArtifactStore {
@@ -116,14 +145,17 @@ export class ArtifactStore {
   private readonly listeners = new Set<(id: string, from: ChangeFrom) => void>();
   private across: ArtifactsAcross | null = null;
   readonly dir: string;
+  /** The folders the user made by hand, which stay with nothing in them (folder-book.ts). */
+  readonly folders: ArtifactFolderBook;
 
   constructor(
-    private readonly db: ArtifactDb,
+    private readonly db: ArtifactStoreDb,
     dataDir: string,
     private readonly key: ArtifactsKey,
     private readonly now: () => number = Date.now,
   ) {
     this.dir = join(dataDir, 'artifacts');
+    this.folders = new ArtifactFolderBook(db, now);
   }
 
   /** Told the id of an artifact that changed, and whether it changed here or came from the account. */
@@ -405,6 +437,93 @@ export class ArtifactStore {
   }
 
   /**
+   * A folder renamed in place: every file under it, in subfolders too, and the folders made by hand there, as one
+   * change. `can` picks the owners asked about and may refuse a file with the reason; if any file or folder cannot take
+   * its new name nothing is renamed, and the refusal names them and why. Answers how many files it renamed.
+   */
+  renameFolder(from: string, rawName: string, can: FolderReach): Promise<{ path: string; files: number }> {
+    const run = this.queue.then(async () => {
+      const nameProblem = artifactFolderNameProblem(rawName);
+      if (nameProblem) throw new Refused(nameProblem);
+      const to = inFolder(parentFolder(from), rawName.trim());
+      const folderProblem = artifactFolderProblem(to);
+      if (folderProblem) throw new Refused(folderProblem);
+      const moved = await this.folders.change(async (book, now, tx) => {
+        const listed = (await tx.listArtifacts()).filter((r) => !isRemoved(r) && keptVersions(r).length > 0);
+        const files = listed.filter((r) => can.owner(r.scope) && artifactName(r).startsWith(`${from}/`));
+        const made = foldersIn(book).filter((f) => can.owner(f.scope) && can.shown(f.scope) && isFolderWithin(f.path, from));
+        if (!files.length && !made.length) throw new Refused(FOLDER_WORDS.notThere(from));
+        if (to === from) return { book, answer: [] as string[] };
+        const moving = new Set(files.map((r) => r.id));
+        const held = new Set(listed.filter((r) => !moving.has(r.id)).map((r) => nameIn(r.scope, artifactName(r))));
+        const refused: string[] = [];
+        for (const r of files) {
+          const next = movedPath(artifactName(r), from, to);
+          const problem = !can.shown(r.scope) ? FOLDER_WORDS.factoriesOff : artifactNameProblem(next) ?? (held.has(nameIn(r.scope, next)) ? ARTIFACT_WORDS.nameTaken(next) : null);
+          if (problem) refused.push(`“${artifactName(r)}”: ${problem}`);
+        }
+        const renamed = made.map((folder) => ({ folder, path: movedPath(folder.path, from, to) }));
+        for (const { folder, path } of renamed) {
+          const problem = artifactFolderProblem(path);
+          if (problem) refused.push(`“${folder.path}”: ${problem}`);
+        }
+        if (refused.length) throw new Refused(FOLDER_WORDS.notRenamed(from, refused));
+        const states = new Map((await tx.artifactSyncStates()).map((row) => [row.id, row.json]));
+        for (const r of files) {
+          const at = Math.max(now, ...Object.values(r.fields).map((f) => f[0] + 1));
+          await tx.putArtifact(withField(r, 'name', movedPath(artifactName(r), from, to), at));
+          await this.writePending(tx, r.id, [], states.get(r.id) ?? null);
+        }
+        return { book: withFoldersMoved(book, renamed, now), answer: files.map((r) => r.id) };
+      });
+      for (const id of moved) this.told(id, 'here');
+      return { path: to, files: moved.length };
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** A folder made by hand, which stays until the user removes it. Refused where one by that name shows already. */
+  makeFolder(folder: MadeFolder, can: FolderReach): Promise<MadeFolder> {
+    const path = folder.path.trim();
+    const problem = artifactFolderProblem(path);
+    if (problem) return Promise.reject(new Refused(problem));
+    return this.folders.change(async (book, now, tx) => {
+      const made = foldersOf(book);
+      if (made.length >= MADE_FOLDERS_MAX) throw new Refused(FOLDER_WORDS.tooMany);
+      const files = (await tx.listArtifacts()).filter((r) => !isRemoved(r) && keptVersions(r).length > 0 && can.owner(r.scope) && can.shown(r.scope));
+      const there = [...files.map((r) => parentFolder(artifactName(r))), ...made.filter((f) => can.owner(f.scope) && can.shown(f.scope)).map((f) => f.path)];
+      const key = artifactNameKey(path);
+      if (there.some((p) => p !== '' && folderPaths(p).some((x) => artifactNameKey(x) === key))) throw new Refused(FOLDER_WORDS.exists(path));
+      const kept = { scope: folder.scope, path };
+      return { book: withFolder(book, kept, now), answer: kept };
+    });
+  }
+
+  /** An empty folder removed, with the empty folders under it; refused while a file is in it. Answers how many went, and what its Undo names. */
+  removeFolder(path: string, can: FolderReach): Promise<{ removed: number; undo: string }> {
+    return this.folders.change(async (book, now, tx) => {
+      const files = (await tx.listArtifacts()).filter((r) => !isRemoved(r) && keptVersions(r).length > 0 && can.owner(r.scope) && can.shown(r.scope) && artifactName(r).startsWith(`${path}/`));
+      if (files.length) throw new Refused(FOLDER_WORDS.notEmpty(path, files.length));
+      const gone = foldersIn(book).filter((f) => can.owner(f.scope) && can.shown(f.scope) && isFolderWithin(f.path, path));
+      const undo = randomUUID();
+      return { book: withoutFolders(book, gone, undo, now), answer: { removed: gone.length, undo } };
+    });
+  }
+
+  /**
+   * Undo of a removal: every folder that went in it, back, however many there are (computers' folders add up past what one
+   * may make). The book itself remembers them, so nothing is sent back and forth, and nothing is left out.
+   */
+  restoreFolders(undo: string): Promise<number> {
+    return this.folders.change((book, now) => {
+      const back = foldersGone(book, undo);
+      if (!back.length) throw new Refused(FOLDER_WORDS.nothingToRestore);
+      return { book: withFoldersBack(book, back, now), answer: back.length };
+    });
+  }
+
+  /**
    * A public link made, replaced or ended (section 15): only the user's word, carried out by the sync once the service
    * has taken it (artifacts-sync.ts `makeLink`, `endLink`). The key is kept wrapped here, never in the clear.
    */
@@ -617,7 +736,12 @@ export class ArtifactStore {
 
   /** A local change to send: owed, and the pieces of versions it dropped still to be deleted from Kestrel Connect. */
   private async markPending(tx: ArtifactDb, id: string, dropped: readonly string[]): Promise<void> {
-    const state = asHeldArtifactState((await tx.artifactSyncStates()).find((row) => row.id === id)?.json ?? null);
+    await this.writePending(tx, id, dropped, (await tx.artifactSyncStates()).find((row) => row.id === id)?.json ?? null);
+  }
+
+  /** `markPending` from the artifact's sync state as already read, so a change of many artifacts reads them once. */
+  private async writePending(tx: ArtifactDb, id: string, dropped: readonly string[], json: string | null): Promise<void> {
+    const state = asHeldArtifactState(json);
     const orphans = [...state.orphans, ...dropped.flatMap((v) => (state.objects[v] ?? []).map((o) => o.id))];
     const objects = Object.fromEntries(Object.entries(state.objects).filter(([v]) => !dropped.includes(v)));
     await tx.putArtifactSyncState(id, JSON.stringify({ ...state, pending: true, objects, orphans: [...new Set(orphans)] } satisfies ArtifactSyncState));

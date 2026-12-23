@@ -75,7 +75,7 @@ describe('the authors of a review are those who changed files in its worktree', 
     const after = await restarted();
     await after.whoDoesWhat.set(await runtime.whoDoesWhat.current());
     expect((await after.delegation.reviewerFor(host.id)).reviewer?.name).toBe('Claude Opus');
-    expect((await runtime.delegation.startReview(host.id)).reviewer).toBe('Claude Opus (Claude · opus)');
+    expect((await runtime.delegation.startReview(host.id)).reviewer).toBe('Claude Opus (Claude)');
   });
 
   it('when host and guest both wrote: a reviewer neither is, else one other than the most recent writer', async () => {
@@ -117,7 +117,7 @@ describe('the authors of a review are those who changed files in its worktree', 
     await reviewers([far.id, claudeOpus.id]);
     expect(await reviewer(session.id)).toBe('Claude Opus');
     await reviewers([codexX.id, far.id]);
-    expect((await runtime.delegation.reviewerFor(session.id)).reason).toBe('Review would go to "Far" (OpenCode · big), but OpenCode is not connected.');
+    expect((await runtime.delegation.reviewerFor(session.id)).reason).toBe('Review would go to "Far" (OpenCode), but OpenCode is not connected.');
   });
 
   it('is refused only when every reviewer set is the sole author’s agent and model, and says what to do', async () => {
@@ -128,7 +128,7 @@ describe('the authors of a review are those who changed files in its worktree', 
     await reviewers([codexX.id]);
     const answer = await runtime.delegation.reviewerFor(session.id);
     expect(answer.reviewer).toBeNull();
-    expect(answer.reason).toBe('This work was written by Codex (x), and the only reviewer set, "Codex X", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(answer.reason).toBe('This work was written by Codex, and the only reviewer set, "Codex X", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
     await reviewers([]);
     expect((await runtime.delegation.reviewerFor(session.id)).reason).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
   });

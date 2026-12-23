@@ -319,6 +319,24 @@
 .kestrel .art-folders .art-tree-row {
   min-width: 0;
 }
+/* A folder's row while its name is typed (artifactNames.ts): the link's own box, so nothing moves. */
+.kestrel .art-folders .rail .art-tree-edit {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  min-width: 0;
+  border-radius: 5px;
+}
+.kestrel .art-folders .rail .art-tree-edit > svg {
+  flex: none;
+}
+.kestrel .art-folders :is(.rail-name, .inbox-title) > .inline-input {
+  display: block;
+}
+.kestrel .inbox-row.art-row .art-naming {
+  cursor: default;
+}
 /* A folder's name takes the room of its open (semibold) weight whether open or not, so choosing it shifts nothing:
    a hidden semibold copy sizes the one column, and the shown name is cut with an ellipsis inside it. */
 .kestrel .art-folders .rail .art-tree-name {

@@ -5,7 +5,7 @@
 // writes at a time: the host while no writing guest is at work, a writing guest while it is; a
 // reviewer never writes. Pure and browser-safe: the rule and the words.
 import { checkFindings, type Finding } from '@kestrel/agent-contract/reviews';
-import { reviewEndId, roundNumbered, type EarlierFinding } from '@kestrel/agent-contract/reviews';
+import { asReviewedBy, reviewEndId, roundNumbered, type EarlierFinding, type ReviewedBy } from '@kestrel/agent-contract/reviews';
 import { kindWrites, partKind, partLabel, sanitizeRolePart, type RoleKind, type RolePart } from '@kestrel/agent-contract/core';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
 import type { Machine } from '@kestrel/agent-contract/computers';
@@ -80,6 +80,8 @@ export interface Review {
   reviewerId: string;
   /** Who reviews, in words ("Astra (Codex · …)"). */
   reviewer: string;
+  /** The same in parts, for its rounds' cards (`RoundFindings.reviewedBy`). Absent on a review from before 2026-12-22. */
+  reviewedBy?: ReviewedBy;
   /** The round the reviewer is on, or last finished: 1 is its first look. */
   round: number;
   rounds: number;
@@ -168,7 +170,8 @@ export function sanitizeReview(value: unknown): Review | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (typeof v.reviewerId !== 'string' || typeof v.round !== 'number') return null;
   const status = v.status === 'answering' || v.status === 'done' ? v.status : 'reviewing';
-  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), ...(v.mergeAfterReview === true ? { mergeAfterReview: true } : {}), ...(v.unattended === true ? { unattended: true } : {}), ...(isVerification(v.verification) ? { verification: v.verification } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
+  const reviewedBy = asReviewedBy(v.reviewedBy);
+  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', ...(reviewedBy ? { reviewedBy } : {}), round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), ...(v.mergeAfterReview === true ? { mergeAfterReview: true } : {}), ...(v.unattended === true ? { unattended: true } : {}), ...(isVerification(v.verification) ? { verification: v.verification } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
 }
 
 /** A stored `askedFrom`, or nothing when it cannot be read. */

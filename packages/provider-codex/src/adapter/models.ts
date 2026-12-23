@@ -6,7 +6,7 @@
 //            sent back as `turn/start`'s `effort`.
 //   fast     a `serviceTiers` entry named "Fast" (id `priority` today); sent back as that tier's
 //            id in `turn/start`'s `serviceTierForTurn`, and "default" when fast mode is off.
-//   resolves the model's own id, so the Default entry (the model in the user's Codex config, else
+//   resolves the model's own id without a cloud provider's prefix (`canonical`), so the Default entry (the model in the user's Codex config, else
 //            the catalogue default) is shown as the model it is and offers what that model offers.
 import type { ModelOption } from '@kestrel/agent-contract';
 
@@ -42,6 +42,10 @@ const name = (m: Obj) => str(m.displayName) || str(m.id);
 const preferredOf = (models: readonly Obj[], configured?: string | null) =>
   configured ? models.find((m) => str(m.id) === configured) : models.find((m) => m.isDefault === true);
 
+/** What Codex puts before a model's id when it runs through a cloud provider: `openai.gpt-6.2-sol` is `gpt-6.2-sol`. */
+const CLOUD_PREFIX = 'openai.';
+const canonical = (id: string): string => (id.startsWith(CLOUD_PREFIX) ? id.slice(CLOUD_PREFIX.length) : id);
+
 function toOption(m: Obj, id: string, label: string, description: string): ModelOption {
   const efforts = effortsOf(m);
   return {
@@ -50,7 +54,7 @@ function toOption(m: Obj, id: string, label: string, description: string): Model
     ...(description ? { description } : {}),
     ...(efforts.length ? { efforts } : {}),
     ...(fastTierOf(m) ? { fast: true } : {}),
-    resolves: str(m.id),
+    resolves: canonical(str(m.id)),
   };
 }
 
@@ -72,6 +76,24 @@ export function toOptions(data: unknown, configured?: string | null): ModelOptio
   });
   return [first, ...options];
 }
+
+/**
+ * Ids a saved choice may hold that Codex does not list: the models it reports as hidden, by their names, and each
+ * listed model under the name it has with the other kind of sign-in (with or without the cloud provider's prefix).
+ */
+export function formerOptions(data: unknown): ModelOption[] {
+  const all = (Array.isArray(data) ? data : []).filter(isObj).filter((m) => str(m.id));
+  const listed = new Set(visible(data).map((m) => str(m.id)));
+  const hidden = all.filter((m) => !listed.has(str(m.id))).map((m) => toOption(m, str(m.id), name(m), ''));
+  const renamed = visible(data).map((m) => {
+    const id = str(m.id);
+    return toOption(m, id === canonical(id) ? `${CLOUD_PREFIX}${id}` : canonical(id), name(m), '');
+  });
+  return [...hidden, ...renamed].filter((m) => !listed.has(m.id));
+}
+
+/** Whether Codex reported models and hides every one. An empty report is no answer: it had no catalogue to read. */
+export const noneOffered = (data: unknown): boolean => Array.isArray(data) && data.filter(isObj).some((m) => str(m.id)) && visible(data).length === 0;
 
 /** Each listed model's fast tier id (models without one are left out), and the Default's under ''. */
 export function fastTiers(data: unknown, configured?: string | null): Record<string, string> {

@@ -5,8 +5,8 @@ import { useDraft } from '../unsaved.ts';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
-import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, hasStarterModel, starterModel, staysSuggested, waitsForModels, whoDoesWhatProblem, withoutPreset, withRowList, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract';
-import { modelNotListed } from '@kestrel/agent-contract';
+import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, hasStarterModel, starterModel, staysSuggested, waitsForModels, whoDoesWhatProblem, withoutPreset, withRowList, type ModelOption, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { notOfferedText, offeredModels } from '@kestrel/agent-contract';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { startingControls, useTabs } from '../tabsStore.ts';
 import { saveWhoDoesWhat, useWhoDoesWhatResource } from '../whoDoesWhat.ts';
@@ -30,6 +30,7 @@ function PresetRow({ row, index, catalogue, onChange, onRemove }: { row: Row; in
   // A suggestion with no list to come from yet shows no model as chosen; any pick then is the user's own.
   const waiting = waitsForModels(row, catalogue === 'read') ? (catalogue === 'failed' ? 'Choose a model' : 'Reading models…') : undefined;
   const caps = useCapabilities(row.agent);
+  const notice = notOfferedText(caps.models, caps.fromSdk, row.model, AGENT_LABEL[row.agent]);
   const id = `preset-name-${row.key}`;
   return (
     <li className="preset-row" aria-label={row.name || `Preset ${index + 1}`}>
@@ -44,13 +45,9 @@ function PresetRow({ row, index, catalogue, onChange, onRemove }: { row: Row; in
       </div>
       <div className="preset-model-field" role="group" aria-label={`Model and effort for ${row.name || `preset ${index + 1}`}`}>
         <span className="preset-mobile-label" aria-hidden="true">Model / effort</span>
-        <ModelControl models={caps.models} value={{ model: row.model, effort: row.effort, fast: row.fast }} running={false} placeholder={waiting} onChange={(s) => onChange({ model: s.model, effort: s.effort ?? '', fast: s.fast ?? false })} />
+        <ModelControl agent={row.agent} list={caps} value={{ model: row.model, effort: row.effort, fast: row.fast }} running={false} placeholder={waiting} onChange={(s) => onChange({ model: s.model, effort: s.effort ?? '', fast: s.fast ?? false })} />
         {/* A name saved under another sign-in (a cloud provider's `openai.…`): said here, before a session fails on it. */}
-        {modelNotListed(caps.models, caps.fromSdk, row.model) && (
-          <p className="preset-model-problem" role="status">
-            {AGENT_LABEL[row.agent]} does not list <code>{row.model}</code> with the way it is signed in now, so a session on this preset is likely to fail to start. Choose one of the models it lists.
-          </p>
-        )}
+        {notice && <p className="preset-model-problem" role="status" title={`Saved as “${row.model}”`}>{notice}</p>}
       </div>
       <button type="button" className="icon-button saved-action-remove" aria-label={`Remove ${row.name || `preset ${index + 1}`}`} title="Remove" onClick={onRemove}>
         <Trash2 aria-hidden />
@@ -92,8 +89,8 @@ function Editor({ stored }: { stored: WhoDoesWhat }) {
   };
   const missing = missingStarters(rows.map((r) => r.name));
   // A suggestion's model is read from what its agent lists now, so it is right once the list arrives; a row touched keeps what it shows.
-  const models: Record<Agent, readonly { id: string }[]> = { claude: useCapabilities('claude').models, codex: useCapabilities('codex').models, opencode: useCapabilities('opencode').models };
-  const suggest = (name: string, agent: Agent) => starterModel(name, agent, models[agent]);
+  const models: Record<Agent, readonly ModelOption[]> = { claude: useCapabilities('claude').models, codex: useCapabilities('codex').models, opencode: useCapabilities('opencode').models };
+  const suggest = (name: string, agent: Agent) => starterModel(name, agent, offeredModels(models[agent]));
   const shown = rows.map((r) => (r.suggested ? { ...r, model: suggest(r.name, r.agent) } : r));
   const next = { ...draft, presets: sent(shown) };
   // A suggestion is saved only from its agent's answer: while that is on its way, or when it failed, the row would be

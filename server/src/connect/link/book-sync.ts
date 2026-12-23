@@ -64,8 +64,10 @@ export interface BookPart<C> {
   /**
    * The book as this computer keeps it after a merge: without what no longer exists (`known`: every session there is;
    * null before the account's are read), and with whatever the part decides from the pass's `context` at `now`.
+   * `read`: the account's changes were read and merged in this pass. A pass that only sends what changed here has not
+   * heard what the other computers said since, so a part must not then drop or replace what one of them may have changed.
    */
-  kept(book: Fields, known: ReadonlySet<string> | null, context: C, now: number): Fields;
+  kept(book: Fields, known: ReadonlySet<string> | null, context: C, now: number, read: boolean): Fields;
   /** Every session that exists: this computer's, archived ones included, and the other computers' heads. */
   sessions(): Promise<ReadonlySet<string>>;
 }
@@ -150,7 +152,7 @@ export class BookSync<C> {
       const mustRead = read || this.sent?.scope !== scope;
       const records = mustRead ? await this.read(api, desk, scope, list, tag) : [];
       const known = this.deps.headsRead() ? await part.sessions() : null;
-      const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now());
+      const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now(), mustRead);
       if (!sameFields(merged, stored)) await part.book.saveBook(merged, stored);
       await this.write(api, key, desk, scope, list, tag, part.outgoing(merged, context));
     } catch (error) {

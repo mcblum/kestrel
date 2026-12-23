@@ -1,7 +1,7 @@
 // Model presets and the "Who does what" table (shared/who-does-what.ts, who-does-what/*).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/sidebar';
-import { isOwnModelList, waitsForModels, staysSuggested, hasStarterModel, starterModel, applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from '@kestrel/agent-contract';
+import { isOwnModelList, waitsForModels, staysSuggested, hasStarterModel, starterModel, applyPreset, cannotRunNow, cleanWhoDoesWhat, nextRunner, noReviewerReason, pickReviewer, reviewAuthors, reviewersOf, startsReviewAlone, type WhoDoesWhat, orchestrateMove, orchestratorsOf, ROLE_ROWS, rowList, withoutPreset, withRowList, UNREAD_MODEL, runnersOf, whenUnavailable, matchingPreset, missingStarters, modeOfRole, NOBODY, offersReview, presetDetail, presetForRole, STARTER_PRESETS, presetFrom, presetSummary, sanitizeWhoDoesWhat, whoDoesWhatProblem, type ModelPreset } from '@kestrel/agent-contract';
 import { whoDoesWhatRoute } from './who-does-what/api.ts';
 import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 
@@ -30,9 +30,11 @@ describe('presets', () => {
 
   it('are made from the controls, and say what they are', () => {
     expect(presetFrom('Deep', { agent: 'claude', model: 'opus' })).toEqual({ name: 'Deep', agent: 'claude', model: 'opus', effort: '', fast: false });
-    expect(presetSummary(astra)).toBe('Codex · gpt-6.2-astra · High');
-    expect(presetSummary(daily, 'Sonnet 5.5')).toBe('Claude · Sonnet 5.5 · Fast');
-    expect(presetSummary({ agent: 'opencode', model: '', effort: '', fast: false })).toBe('OpenCode · Default model');
+    expect(presetSummary(astra, () => 'GPT-6.2-Astra')).toBe('Codex · GPT-6.2-Astra · High');
+    expect(presetSummary({ ...daily, model: 'sonnet' }, () => 'Sonnet 5.5')).toBe('Claude · Sonnet 5.5 · Fast');
+    // What these sentences are kept in outlives the moment the agent had not answered yet.
+    expect(presetSummary(astra, () => UNREAD_MODEL)).toBe('Codex · High');
+    expect(presetSummary({ agent: 'opencode', model: '', effort: '', fast: false }, () => 'never asked')).toBe('OpenCode · Default model');
   });
 });
 
@@ -201,10 +203,10 @@ describe('who reviews the work these authors wrote (issue 139)', () => {
   it('refuses only when nobody is set, or every reviewer is the sole author’s agent and model, and says what to do', () => {
     expect(pickReviewer([], [by(codexX)])).toBeNull();
     expect(pickReviewer([codexX, { ...codexX, id: 'again', name: 'Again' }], [by(codexX), by(codexX)])).toBeNull();
-    expect(noReviewerReason([], [by(codexX)])).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
-    expect(noReviewerReason([codexX], [by(codexX)])).toBe('This work was written by Codex (x), and the only reviewer set, "Codex X", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
-    expect(noReviewerReason([codexX, { ...codexX, id: 'again', name: 'Again' }], [by(codexX)])).toBe('This work was written by Codex (x), and every reviewer set is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
-    expect(noReviewerReason([p('Plain', 'claude', '')], [{ agent: 'claude', model: '' }])).toContain('This work was written by Claude (default model)');
+    expect(noReviewerReason([], [by(codexX)], () => 'Model X')).toBe('No agent is set to review. Choose one in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([codexX], [by(codexX)], () => 'Model X')).toBe('This work was written by Codex (Model X), and the only reviewer set, "Codex X", is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([codexX, { ...codexX, id: 'again', name: 'Again' }], [by(codexX)], () => 'Model X')).toBe('This work was written by Codex (Model X), and every reviewer set is the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.');
+    expect(noReviewerReason([p('Plain', 'claude', '')], [{ agent: 'claude', model: '' }], () => 'Model X')).toContain('This work was written by Claude (default model)');
   });
 
   it('counts as authors those seen editing files in the worktree, most recent first; the worktree’s own session when nobody was', () => {
@@ -241,6 +243,8 @@ describe('the model a common preset starts on', () => {
   });
 
   it("is the agent's default when the suggestion is not listed, the name is not a common one, or the agent has no suggestions", () => {
+    // Claude Code 2.1.354 lists Fable by its full id alone: still the model suggested, never the next line's.
+    expect(starterModel('Orchestration and deep logic', 'claude', [{ id: '' }, { id: 'opus' }, { id: 'claude-fable-5-2' }, { id: 'claude-fable-5-1' }])).toBe('claude-fable-5-2');
     expect(starterModel('Orchestration and deep logic', 'claude', [{ id: '' }, { id: 'opus' }])).toBe('opus');
     expect(starterModel('Everyday coding', 'claude', [{ id: '' }])).toBe('');
     expect(starterModel('Mine', 'claude', claude)).toBe('');

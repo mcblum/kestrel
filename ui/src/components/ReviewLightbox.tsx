@@ -6,6 +6,8 @@ import { AsideContext, useAsideHost } from '../asides.ts';
 import type { ReviewReply } from '@kestrel/agent-contract/reviews';
 import { ReviewReplyCard } from './ReviewReplyCard.tsx';
 import { FinalRound } from './RoundFindingsCard.tsx';
+import { useModelsByAgent } from './controls/useModelChoice.ts';
+import { reviewerName } from './reviewerCaption.ts';
 import { opener } from '../route.ts';
 import { bringBackCard, putAwayCard } from '../store.ts';
 import { cancelRoundFindings, openReview, roundMinimizedKey } from '../reviewLinks.ts';
@@ -13,6 +15,7 @@ import { findingsSubmitted } from '../workflowFindings.ts';
 
 export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock }: { canDock?: boolean; round?: RoundFindings; reply?: ReviewReply; sessionId: string; cardId: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const models = useModelsByAgent();
   const aside = useAsideHost();
   const dockKey = JSON.stringify(['review-reply', sessionId, cardId]);
   useLayoutEffect(() => {
@@ -24,7 +27,7 @@ export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock
     <dialog ref={dialog} className="kestrel review-lightbox" aria-label="Review findings" onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       {round && <div className="review-lightbox-bar">
-        <strong>Review by {round.reviewer}</strong>
+        <strong>Review by {reviewerName(round, models)}</strong>
         <button className="link-button" type="button" {...opener(newTab => { close(); openReview(round.reviewerId, round.at, newTab); })}>Reviewer’s conversation</button>
       </div>}
       <AsideContext.Provider value={aside && { ...aside, show: (id) => { close(); aside.show(id); } }}>

@@ -1,4 +1,4 @@
-import type { ArtifactDb } from './artifacts/store.ts';
+import type { ArtifactStoreDb } from './artifacts/store.ts';
 import { FactoryStore } from './factories/store.ts';
 import { JobsBook } from './jobs/book.ts';
 import { AgentParts } from './agent-book/parts.ts';
@@ -204,7 +204,7 @@ export class Workspace {
   readonly factories: FactoriesBook;
   readonly factoryStore: FactoryStore;
   /** Kestrel Artifacts' records and wrapped keys, through the facade (artifacts/store.ts holds the sealed bytes). */
-  readonly artifactDb: ArtifactDb;
+  readonly artifactDb: ArtifactStoreDb;
   /** The factories drafted by an agent, waiting for the person's approval (shared/factory-draft.ts). */
   readonly factoryDrafts: FactoryDraftsBook;
   /** What Kestrel cleans up by itself, the account's (cleanup/book.ts; worker-nodes.md 17.1). */

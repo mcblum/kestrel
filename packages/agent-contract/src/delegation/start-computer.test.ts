@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../core/model.ts';
 import { BYPASS_FROM_ELSEWHERE } from '../connect/connect-ops.ts';
-import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
+import { modelLabel, modelNotListed, rowIdFor, UNREAD_MODEL } from '../agents/model-choice.ts';
+import type { ModelOption } from '../agents/types.ts';
+import { asOffersRecord } from '../computers/machine-offers.ts';
+import { remoteStartChoices, remoteStartRun } from './session-start.ts';
+import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, draftModelPicked, draftThere, modelOptionsOf, modelsThere, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, startsOn, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
 import type { RemoteStartChoices } from './session-start.ts';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
@@ -184,5 +188,192 @@ describe('whether a second Enter is the same start', () => {
     for (const changed of [{ prompt: 'Fix the build and the tests' }, { machine: 'node-2' }, { projectId: null }, { agent: 'codex' }, { model: 'sonnet' }, { mode: 'ask' }, { refs: { draftId: 'd1', attachments: ['a1'] } }]) {
       expect(startKeyOf({ ...sent, ...changed })).not.toBe(startKeyOf(sent));
     }
+  });
+
+  it('tells a start that sent no model from one that sent Default, and says which drafts send one', () => {
+    expect(startKeyOf({ ...sent, model: null })).toBe(startKeyOf({ ...sent, model: null }));
+    expect(startKeyOf({ ...sent, model: null })).not.toBe(startKeyOf({ ...sent, model: '' }));
+    // Only a model the user chose is sent: picked by hand, a session preset's, or a preset of that computer's.
+    expect([{}, { modelChosen: false }, { modelChosen: true }, { sessionPreset: 'sp1' }, { presetThere: 'p1' }].map(draftModelPicked)).toEqual([false, false, true, true, true]);
+  });
+});
+
+describe('a choice held on another computer whose agent dropped its id', () => {
+  const HERE: ModelOption[] = [{ id: '', label: 'Default' }, { id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2' }];
+  const rows: ModelOption[] = [{ id: 'opus', label: 'Opus 5.6', resolves: 'claude-opus-5-6' }, { id: 'claude-fable-5-2', label: 'Fable 5.2', resolves: 'claude-fable-5-2', efforts: ['low', 'high'] }];
+  const former: ModelOption[] = [{ id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2', former: true }, { id: 'old', label: 'Fable 4', former: true }];
+  const ui = JSON.stringify({ remembered: { byAgent: { claude: { model: 'fable', effort: 'high' } }, agent: 'claude', projectId: null } });
+  const offered = (models: ModelOption[]) => remoteStartChoices('Mac mini', true, '', [], ui, [{ agent: 'claude', available: true, models, fromSdk: true }]);
+
+  it('reads there as it does on that computer, through both readers of what it published', () => {
+    const wire = JSON.parse(JSON.stringify(offered([...rows, ...former]))) as unknown;
+    const record = asOffersRecord({ v: 1, kind: 'offers', machine: { id: 'm', name: 'Mac mini' }, made: 1, offers: wire })!.offers;
+    for (const read of [record, asStartChoices(wire)!]) {
+      const provider = read.providers[0]!;
+      expect(provider.models.map((m) => m.id)).toEqual(['opus', 'claude-fable-5-2']);
+      const { models, fromSdk } = modelsThere(provider, []);
+      expect([modelLabel(models, 'fable', fromSdk), rowIdFor(models, 'fable')]).toEqual(['Fable 5.2', 'claude-fable-5-2']);
+      expect([modelLabel(models, 'old', fromSdk), modelNotListed(models, fromSdk, 'old')]).toEqual(['Fable 4', true]);
+    }
+  });
+
+  it('is named from here when that computer runs an older Kestrel or has published nothing, and nothing is claimed of its list', () => {
+    const older = modelsThere({ agent: 'claude', name: 'Claude', default: 'opus', models: [{ id: 'opus', name: 'Opus 5.6' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' }] }, HERE);
+    expect([modelLabel(older.models, 'fable', older.fromSdk), rowIdFor(older.models, 'fable')]).toEqual(['Fable 5.2', 'claude-fable-5-2']);
+    const none = modelsThere(undefined, HERE);
+    expect(modelLabel(none.models, 'fable', none.fromSdk)).toBe('Fable 5.2');
+    expect(modelLabel(none.models, 'gone-1', none.fromSdk)).toBe(UNREAD_MODEL);
+    expect(modelNotListed(older.models, older.fromSdk, 'gone-1')).toBe(false);
+  });
+
+  it('is offered to a phone as a row of the menu, and a pick from an old menu starts that model', () => {
+    const models = [...rows, ...former];
+    const { start, providers } = offered(models);
+    expect(providers[0]!.default).toBe('claude-fable-5-2');
+    expect([start.model, providers[0]!.saved]).toEqual(['fable', 'fable']);
+    const agents = [{ agent: 'claude' as const, available: true, models, fromSdk: true }];
+    expect(remoteStartRun({ agent: 'claude', model: 'fable' }, [], ui, 'Mac mini', agents)).toMatchObject({ model: 'claude-fable-5-2', effort: 'high' });
+    expect(() => remoteStartRun({ agent: 'claude', model: 'gone-1' }, [], ui, 'Mac mini', agents)).toThrow('That model is not one of the models Claude offers on Mac mini. Pick another.');
+  });
+});
+
+describe('a model chosen for another computer', () => {
+  const ui = JSON.stringify({ remembered: { byAgent: {}, agent: 'claude', projectId: null } });
+  const start = (models: ModelOption[], model: string) => remoteStartRun({ agent: 'claude', model }, [], ui, 'Mac mini', [{ agent: 'claude', available: true, models, fromSdk: true }]).model;
+  const published = (models: ModelOption[]) => asOffersRecord(JSON.parse(JSON.stringify({ v: 1, kind: 'offers', machine: { id: 'm', name: 'Mac mini' }, made: 1, offers: remoteStartChoices('Mac mini', true, '', [], ui, [{ agent: 'claude', available: true, models, fromSdk: true }]) })))!.offers;
+  const alias: ModelOption = { id: 'opus', label: 'Opus 5.6', resolves: 'claude-opus-5-6', efforts: ['low'] };
+  const full: ModelOption = { id: 'claude-opus-5-6', label: 'Opus 5.6', resolves: 'claude-opus-5-6', efforts: ['low'] };
+  const base: ModelOption = { id: '', label: 'Default', resolves: 'claude-opus-5-6' };
+
+  it('starts as the id chosen when it is listed, whichever row the menu shows it as', () => {
+    expect(start([base, alias, full], 'claude-opus-5-6')).toBe('claude-opus-5-6');
+    expect(start([base, full, alias], 'opus')).toBe('opus');
+  });
+
+  it('never becomes Default, though Default alone stands for that model there', () => {
+    expect(start([base, { ...full, former: true }], 'claude-opus-5-6')).toBe('claude-opus-5-6');
+    expect(start([base, { ...alias, former: true }], 'opus')).toBe('opus');
+    // Default itself is still a choice.
+    expect(start([base, alias], '')).toBeUndefined();
+  });
+
+  it('is offered to a computer that knows nothing of it, also when the menu hides it behind another row', () => {
+    for (const [models, hidden] of [[[base, full, alias], 'opus'], [[base, alias, full], 'claude-opus-5-6']] as const) {
+      const { providers } = published([...models]);
+      expect(providers[0]!.models.map((m) => m.id)).toEqual([models[1].id]);
+      const { models: there, fromSdk } = modelsThere(providers[0], []);
+      expect([modelNotListed(there, fromSdk, hidden), modelLabel(there, hidden, fromSdk), rowIdFor(there, hidden)]).toEqual([false, 'Opus 5.6', models[1].id]);
+      expect(rowIdFor(there, '')).toBe(models[1].id);
+      expect(there.find((m) => m.id === hidden)?.efforts).toEqual(['low']);
+    }
+  });
+
+  it('is sent as it is saved there until the user picks a row, though Default is the row shown', () => {
+    const saved = (model: string) => JSON.stringify({ remembered: { byAgent: { claude: { model } }, agent: 'claude', projectId: null } });
+    const fable: ModelOption[] = [{ id: '', label: 'Default', resolves: 'claude-fable-5-2' }, alias, { id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2', former: true }];
+    for (const [models, model, row] of [[fable, 'fable', ''], [[base, alias, full], 'claude-opus-5-6', 'opus'], [[base, alias], 'gone-1', 'opus'], [[base, alias], '', 'opus']] as const) {
+      const agents = [{ agent: 'claude' as const, available: true, models: [...models], fromSdk: true }];
+      const wire = JSON.parse(JSON.stringify(remoteStartChoices('Mac mini', true, '', [], saved(model), agents))) as unknown;
+      for (const read of [asStartChoices(wire)!, asOffersRecord({ v: 1, kind: 'offers', machine: { id: 'm', name: 'Mac mini' }, made: 1, offers: wire })!.offers]) {
+        expect([read.start.model, read.providers[0]!.default, startsOn(read.providers[0]!)]).toEqual([model, row, model]);
+        expect(draftThere(read, 'codex', 'gpt-6.2', [])).toEqual({ agent: 'claude', model });
+        const sent = () => remoteStartRun({ agent: 'claude', model: startsOn(read.providers[0]!) }, [], saved(model), 'Mac mini', agents).model;
+        if (model === 'gone-1') expect(sent).toThrow('is not one of the models');
+        else expect(sent()).toBe(model || undefined);
+      }
+    }
+    // Nothing is claimed of a saved model while the agent there has not said what it lists.
+    expect(remoteStartRun({ agent: 'claude', model: 'fable' }, [], saved('fable'), 'Mac mini', [{ agent: 'claude', available: true, models: [base], fromSdk: false }]).model).toBe('fable');
+  });
+
+  it('is kept when a client that knows only the menu sends back the Default row it was told to preselect', () => {
+    const saved = JSON.stringify({ remembered: { byAgent: { claude: { model: 'fable' } }, agent: 'claude', projectId: null } });
+    const run = (models: ModelOption[], model: string) => remoteStartRun({ agent: 'claude', model }, [], saved, 'Mac mini', [{ agent: 'claude', available: true, models, fromSdk: true }]).model;
+    const fable: ModelOption = { id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2', former: true };
+    expect(run([{ id: '', label: 'Default', resolves: 'claude-fable-5-2' }, alias, fable], '')).toBe('fable');
+    // Default that stands for another model is Default, and a row picked is that row.
+    expect(run([{ id: '', label: 'Default' }, alias, fable], '')).toBeUndefined();
+    expect(run([{ id: '', label: 'Default', resolves: 'claude-fable-5-2' }, alias, fable], 'opus')).toBe('opus');
+  });
+
+  it('gives way to Default when the user picks Default, though Default is the row it is shown as', () => {
+    const saved = JSON.stringify({ remembered: { byAgent: { claude: { model: 'fable' } }, agent: 'claude', projectId: null } });
+    const fable: ModelOption = { id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2', former: true };
+    const agents = (resolves: string) => [{ agent: 'claude' as const, available: true, models: [{ id: '', label: 'Default', resolves }, alias, fable], fromSdk: true }];
+    const provider = asStartChoices(JSON.parse(JSON.stringify(remoteStartChoices('Mac mini', true, '', [], saved, agents('claude-fable-5-2')))))!.providers[0]!;
+    const run = (pick: { model: string; modelPicked?: boolean }, resolves = 'claude-fable-5-2') => () => remoteStartRun({ agent: 'claude', ...pick }, [], saved, 'Mac mini', agents(resolves)).model;
+    expect(provider.default).toBe('');
+    // Accepted as preselected: the saved model. Picked: Default.
+    expect(run({ model: startsOn(provider) })()).toBe('fable');
+    expect(run({ model: provider.default, modelPicked: true })()).toBeUndefined();
+    // Default moved on before the start arrived: the saved id is never the new Default.
+    expect(run({ model: startsOn(provider) }, 'claude-opus-5-6')).toThrow('is not one of the models');
+    expect(run({ model: provider.default, modelPicked: true }, 'claude-opus-5-6')()).toBeUndefined();
+  });
+
+  it('is published with what it stands for, however many other ids are', () => {
+    const many = (former: boolean) => Array.from({ length: 80 }, (_, i): ModelOption => ({ id: `alias-${i}`, label: 'Opus 5.6', resolves: 'claude-opus-5-6', ...(former ? { former: true } : {}) }));
+    const saved = JSON.stringify({ remembered: { byAgent: { claude: { model: 'alias-79' } }, agent: 'claude', projectId: null } });
+    for (const [models, starts] of [[[base, alias, ...many(true)], 'opus'], [[base, alias, ...many(false)], 'alias-79']] as const) {
+      const agents = [{ agent: 'claude' as const, available: true, models: [...models], fromSdk: true }];
+      const provider = asStartChoices(JSON.parse(JSON.stringify(remoteStartChoices('Mac mini', true, '', [], saved, agents))))!.providers[0]!;
+      const { models: there, fromSdk } = modelsThere(provider, []);
+      expect([startsOn(provider), rowIdFor(there, 'alias-79'), modelNotListed(there, fromSdk, 'alias-79')]).toEqual(['alias-79', 'opus', false]);
+      expect(rowIdFor(there, '')).toBe('opus');
+      expect(remoteStartRun({ agent: 'claude', model: startsOn(provider) }, [], saved, 'Mac mini', agents).model).toBe(starts);
+    }
+  });
+
+  it('is judged by that computer\'s own list: what is known here only names it', () => {
+    const models: ModelOption[] = [base, alias, { id: 'claude-fable-5-2', label: 'Fable 5.2', resolves: 'claude-fable-5-2' }];
+    const here: ModelOption[] = [{ id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2' }];
+    const { models: there, fromSdk } = modelsThere(published(models).providers[0], here);
+    expect([rowIdFor(there, 'fable'), modelNotListed(there, fromSdk, 'fable'), modelLabel(there, 'fable', fromSdk)]).toEqual([undefined, true, 'Fable 5.2']);
+    expect(() => start(models, 'fable')).toThrow('is not one of the models');
+  });
+
+  it('is never cut from what is published while it stands for a model still offered', () => {
+    const gone = Array.from({ length: 80 }, (_, i): ModelOption => ({ id: `gone-${i}`, label: `Gone ${i}`, former: true }));
+    const { models, fromSdk } = modelsThere(published([base, alias, { id: 'claude-fable-5-2', label: 'Fable 5.2' }, ...gone, { id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2', former: true }]).providers[0], []);
+    expect([rowIdFor(models, 'fable'), modelNotListed(models, fromSdk, 'fable')]).toEqual(['claude-fable-5-2', false]);
+  });
+
+  it('stays the draft\'s when that computer stops offering it, until the user picks another', () => {
+    const gone = published([base, alias, { id: 'claude-fable-5-1', label: 'Fable 5.1', former: true }]);
+    expect(draftThere(gone, 'claude', 'claude-fable-5-1', [])).toBeNull();
+    expect(draftThere(gone, 'claude', 'claude-opus-5-6', [])).toBeNull();
+    expect(draftThere(gone, 'claude', '', [])).toBeNull();
+    const { models, fromSdk } = modelsThere(gone.providers[0], []);
+    expect([modelLabel(models, 'claude-fable-5-1', fromSdk), modelNotListed(models, fromSdk, 'claude-fable-5-1')]).toEqual(['Fable 5.1', true]);
+  });
+
+  it('gives way only for an agent that cannot start there; an older computer is sent the row that is the same model', () => {
+    const now = published([base, alias]);
+    expect(draftThere(now, 'codex', 'gpt-6.2', [])).toEqual({ agent: 'claude', model: '' });
+    const older = { ...now, providers: [{ agent: 'claude' as const, name: 'Claude', default: 'opus', models: [{ id: 'opus', name: 'Opus 5.6' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' }] }] };
+    const here: ModelOption[] = [{ id: 'fable', label: 'Fable 5.2', resolves: 'claude-fable-5-2' }];
+    expect(draftThere(older, 'claude', 'fable', here)).toEqual({ agent: 'claude', model: 'claude-fable-5-2' });
+    expect(draftThere(older, 'claude', 'gone-1', here)).toBeNull();
+    expect(draftThere(older, 'claude', '', here)).toEqual({ agent: 'claude', model: 'opus' });
+  });
+
+  it('takes the model that computer would start itself until the user picks one, and keeps a picked one', () => {
+    const sonnet: ModelOption = { id: 'sonnet', label: 'Sonnet 5.6', resolves: 'claude-sonnet-5-6' };
+    const desk = published([base, alias, sonnet]);
+    const provider = desk.providers[0]!;
+    const remembers = { ...desk, providers: [{ ...provider, saved: 'opus' }] };
+    // A fresh draft from a computer that remembers Sonnet: nobody's pick, so the desk's own choice.
+    expect(draftThere(remembers, 'claude', 'sonnet', [], false)).toEqual({ agent: 'claude', model: 'opus' });
+    expect(draftThere(remembers, 'claude', 'opus', [], false)).toBeNull();
+    // Picked by hand, it stands.
+    expect(draftThere(remembers, 'claude', 'sonnet', [], true)).toBeNull();
+    expect(draftThere(remembers, 'claude', 'sonnet', [])).toBeNull();
+    // Nothing saved there: what its box starts with.
+    const { saved: _saved, ...plain } = provider;
+    expect(draftThere({ ...desk, providers: [plain] }, 'claude', 'sonnet', [], false)).toEqual({ agent: 'claude', model: plain.default });
+    // An id saved there that its agent dropped is sent as it is saved, and the draft settles on it.
+    const dropped = { ...desk, providers: [{ ...provider, saved: 'fable' }] };
+    expect(draftThere(dropped, 'claude', 'sonnet', [], false)).toEqual({ agent: 'claude', model: 'fable' });
+    expect(draftThere(dropped, 'claude', 'fable', [], false)).toBeNull();
   });
 });

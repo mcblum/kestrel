@@ -15,12 +15,14 @@ import {
   isRemoved,
   keptVersions,
   scopeKey,
+  scopeOfKey,
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactView,
 } from '@kestrel/agent-contract/artifacts';
-import { artifactPlaceLine, artifactPreviewKind, artifactRowOf, twinIds, type ArtifactLibrary, type ArtifactRow, type ArtifactScopeChoice } from '@kestrel/artifacts';
-import type { ArtifactStore } from './store.ts';
+import { artifactPlaceLine, artifactPreviewKind, artifactRowOf, twinIds, type ArtifactLibrary, type ArtifactRow, type ArtifactScopeChoice, type MadeArtifactFolder } from '@kestrel/artifacts';
+import type { MadeFolder } from './folder-book.ts';
+import type { ArtifactStore, FolderReach } from './store.ts';
 
 type Answer = { status: number; body?: unknown; type?: string; bytes?: Buffer };
 
@@ -39,7 +41,8 @@ const NOT_HERE = 'That artifact is not on this computer.';
 const TOO_LARGE = ARTIFACT_WORDS.tooLarge(ARTIFACT_VERSION_MAX_BYTES + 1);
 
 /** A factory's artifacts are a Factories feature (section 8): out of every list and refused while it is off. */
-const reachable = (record: ArtifactRecord, deps: ArtifactLibraryDeps) => record.scope.kind !== 'factory' || deps.factoriesOn();
+const shownScope = (scope: ArtifactScope, deps: Pick<ArtifactLibraryDeps, 'factoriesOn'>) => scope.kind !== 'factory' || deps.factoriesOn();
+const reachable = (record: ArtifactRecord, deps: ArtifactLibraryDeps) => shownScope(record.scope, deps);
 
 async function choiceOf(scope: ArtifactScope, known: ReadonlyMap<string, ArtifactScopeChoice>, deps: ArtifactLibraryDeps): Promise<ArtifactScopeChoice> {
   const key = scopeKey(scope);
@@ -75,7 +78,44 @@ export async function artifactLibrary(deps: ArtifactLibraryDeps): Promise<Artifa
     });
     if (row) rows.push(row);
   }
-  return { artifacts: rows, scopes };
+  const folders: MadeArtifactFolder[] = [];
+  for (const folder of await deps.store.folders.folders()) {
+    if (!shownScope(folder.scope, deps)) continue;
+    const scope = await choiceOf(folder.scope, known, deps);
+    known.set(scope.key, scope);
+    folders.push({ path: folder.path, scope });
+  }
+  return { artifacts: rows, scopes, folders };
+}
+
+const text = (value: unknown): string => (typeof value === 'string' && value.length <= 1_000 ? value : '');
+
+/** The owners a folder's change is about: one owner's tab (`owner`, its scope key), or every one (the Artifacts page). */
+function reachOf(owner: unknown, deps: ArtifactLibraryDeps): FolderReach {
+  const shown = (scope: ArtifactScope) => shownScope(scope, deps);
+  if (owner === undefined || owner === null) return { owner: () => true, shown };
+  if (typeof owner !== 'string' || !scopeOfKey(owner)) throw new Refused('Say whose folder it is: a project, a factory or the account.');
+  return { owner: (scope) => scopeKey(scope) === owner, shown };
+}
+
+/**
+ * The folders of the library, changed by the user:
+ * - `POST /api/artifacts/folders { path, scope, owner? }` makes one that stays with nothing in it, belonging to `scope`.
+ * - `…/folders/rename { path, name, owner? }` renames every file and folder under it, or nothing.
+ * - `…/folders/remove { path, owner? }` removes an empty one, answering `{ removed, undo }`; `…/folders/restore { undo }` is its Undo.
+ * Artifacts and folders are records every computer of the account holds, so each change is made here and synced.
+ */
+async function folderRoute(action: string | undefined, body: Record<string, unknown>, deps: ArtifactLibraryDeps): Promise<Answer | null> {
+  const path = text(body.path).trim();
+  if (action === undefined) {
+    const scope = await scopeNamed(text(body.scope), deps);
+    const made = await deps.store.makeFolder({ scope, path }, reachOf(body.owner, deps));
+    return { status: 201, body: { path: made.path } };
+  }
+  if (action === 'rename') return { status: 200, body: await deps.store.renameFolder(path, text(body.name), reachOf(body.owner, deps)) };
+  if (action === 'remove') return { status: 200, body: await deps.store.removeFolder(path, reachOf(body.owner, deps)) };
+  if (action === 'restore') return { status: 200, body: { restored: await deps.store.restoreFolders(text(body.undo)) } };
+  return null;
 }
 
 /** An artifact as its tab shows it, wherever it is opened (a session's strip or the top strip). */
@@ -112,6 +152,7 @@ const ids = (body: Record<string, unknown>): string[] => (Array.isArray(body.ids
  * - `GET /api/artifacts` the library; `POST /api/artifacts?scope&name&runnable` adds the body's bytes as the user's file.
  * - `POST /api/artifacts/remove|restore { ids }`: each one, answering those changed (Undo calls the other with them).
  * - `POST /api/artifacts/expire { ids, expires }`: when each moves to Removed, or null for never.
+ * - `POST /api/artifacts/folders[/rename|remove|restore]`: the folders (`folderRoute`).
  * - `GET /api/artifacts/:id/view`, `GET /api/artifacts/:id/versions/:version`: the tab of the top strip.
  * - `POST /api/artifacts/:id/rename { name }`, `POST /api/artifacts/:id/runnable { runnable }`.
  */
@@ -157,6 +198,7 @@ export async function artifactLibraryRoute(
       if (!changed.length && refused.length) return { status: 409, body: { error: refused[0] } };
       return { status: 200, body: { changed, ...(refused.length ? { refused } : {}) } };
     }
+    if (parts[2] === 'folders' && parts.length <= 4 && method === 'POST') return await folderRoute(parts[3], await read(), deps);
     // POST /api/artifacts/expire { ids, expires }: when each moves to Removed (ms since the epoch), or null for never. The
     // row's menu, the document and the selection bar for several at once; the answer says which changed and why not.
     if (parts.length === 3 && method === 'POST' && parts[2] === 'expire') {

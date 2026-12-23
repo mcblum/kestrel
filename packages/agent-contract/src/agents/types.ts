@@ -646,6 +646,28 @@ export interface ModelOption {
   resolves?: string;
   /** The adapter recommends showing this entry first in the model menu. */
   recommended?: boolean;
+  /**
+   * Not a model on offer: an id the agent's list does not have, kept so a choice saved under it still has its name
+   * and, through `resolves`, the listed model it stands for (former-models.ts). Never a row of a menu.
+   */
+  former?: true;
+}
+
+/** An agent's own answer to which models it offers. */
+export interface ModelList {
+  models: ModelOption[];
+  /** The agent answered for itself; false: a stand-in list. */
+  fromSdk: boolean;
+  /**
+   * Ids the agent does not list but its adapter can place: an alias it still accepts, a model it hides. `resolves` is
+   * the canonical id each stands for, as `models` says it. What only that provider's package knows is said here.
+   */
+  former?: ModelOption[];
+  /**
+   * The agent answered in full and offers no model to choose (the last one was withdrawn): `models` holds its Default
+   * alone and still is its answer. Without this, such a list reads as a listing that failed and the last one stands.
+   */
+  noneOffered?: true;
 }
 
 /**
@@ -653,6 +675,7 @@ export interface ModelOption {
  * Built by the runtime from the adapter (its models, `permissions`, and whether it has `contextUsage`).
  */
 export interface AgentCapabilities {
+  /** What it offers, then the ids it no longer lists (`former`). For what can be chosen use `offeredModels`. */
   models: ModelOption[];
   fromSdk: boolean;
   /** The permission levels it understands; the mode menu offers only these. */
@@ -729,7 +752,7 @@ export interface AgentHandle {
 export interface AgentAdapter {
   readonly agent: Agent;
   /** The models this agent offers right now, from the agent itself where it can say. */
-  models(): Promise<{ models: ModelOption[]; fromSdk: boolean }>;
+  models(): Promise<ModelList>;
   /**
    * The account's plan limits now, asked of the agent without a session and without running a turn
    * (shared/plan-usage.ts); null when it cannot say. Absent: the agent reports none this way. Never rejects.

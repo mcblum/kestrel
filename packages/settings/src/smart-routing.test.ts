@@ -139,7 +139,7 @@ describe('a role routed by remaining usage', () => {
     const routed = routedRunners(withUsageRouting(who, 'build', true), 'build', usage, ALL, NOW);
     expect(ids(routed.runners)).toEqual(['claude-build', 'codex-build', 'codex-second']);
     expect(routed.moved!.from.id).toBe('codex-build');
-    expect(routedNotice('build', routed.runners[0]!, routed.moved!)).toBe('Build work went to "claude-build" (Claude · Default model) rather than "codex-build", by remaining usage. Claude has the most of its plan left. Codex: Weekly · 97% used · resets in 2 d. Claude: 5-hour · 12% used · resets in 3 h. Change it in Settings → Models & roles → Who does what.');
+    expect(routedNotice('build', routed.runners[0]!, routed.moved!, (_agent, model) => model)).toBe('Build work went to "claude-build" (Claude · Default model) rather than "codex-build", by remaining usage. Claude has the most of its plan left. Codex: Weekly · 97% used · resets in 2 d. Claude: 5-hour · 12% used · resets in 3 h. Change it in Settings → Models & roles → Who does what.');
   });
 
   it('applies to Review by its own switch only', () => {

@@ -130,7 +130,7 @@ function modelRefusal(value: unknown, has?: NodeHas): string | null {
   if (typeof value !== 'string' || value.length > MODEL_ID_MAX || CONTROL.test(value)) return `The model is a model id of at most ${MODEL_ID_MAX} characters.`;
   if (!has || value === '') return null;
   const models = has.models(has.agent);
-  return models?.includes(value) ? null : `${value} is not one of the models ${NODE_AGENT_LABEL[has.agent]} offers on ${has.here}. Pick another.`;
+  return models?.includes(value) ? null : `That model is not one of the models ${NODE_AGENT_LABEL[has.agent]} offers on ${has.here}. Pick another.`;
 }
 
 const modeRefusal = (value: unknown): string | null => (NODE_START_MODES.includes(value as NodeStartMode) ? null : value === 'bypass' ? 'New sessions on a worker node start in Manual or Auto, never Bypass.' : 'The mode is Manual (ask) or Auto (auto).');

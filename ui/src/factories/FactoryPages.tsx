@@ -3,7 +3,7 @@
 // foreman, inputs or changes of the user's.
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
-import { addFileOpener } from '../artifacts/ArtifactsPage.tsx';
+import { AddFileButton } from '../artifacts/AddFileButton.tsx';
 import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Plus, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
 import type { FactorySummary } from '@kestrel/factories';
 import { NEST_NAME } from '@kestrel/agent-contract/factories';
@@ -173,7 +173,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
     : section === 'context' && !f.builtIn ? <To className="primary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}><Plus aria-hidden />Add input</To>
     : section === 'address' ? <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'context' }}>Back to inputs</To>
     : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} />
-    : section === 'artifacts' && !f.builtIn ? <><ArtifactViewSwitch /><button type="button" className="primary-button small" {...addFileOpener({ kind: 'factory', id: f.id })}><Plus aria-hidden />Add file</button></> : undefined;
+    : section === 'artifacts' && !f.builtIn ? <><ArtifactViewSwitch /><AddFileButton owner={{ kind: 'factory', id: f.id }} /></> : undefined;
   const views = section === 'change' && !f.builtIn && view.item !== 'describe' && <nav className="local-tabs" aria-label="Factory configuration">
     {(Object.keys(CHANGE_SECTIONS) as ChangeSection[]).map(item =>
       <PageHeaderTab key={item} label={CHANGE_SECTIONS[item]} selected={changing === item} aria-pressed={changing === item}

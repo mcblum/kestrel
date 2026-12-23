@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/core';
+import type { ModelNamer } from '@kestrel/agent-contract';
+import { AGENT_LABEL, Refused } from '@kestrel/agent-contract/core';
 import { jobModeWords, type JobFields } from '@kestrel/factories';
 import { scheduleWords } from '@kestrel/agent-contract/workflows';
 import type { SuggestionKind } from '../suggestions/registry.ts';
@@ -7,7 +8,7 @@ import type { JobsService } from './service.ts';
 
 import { JOB_CARD } from '@kestrel/agent-contract/core';
 
-export function jobCard(service: () => JobsService, tell: (session: string, line: string) => void): SuggestionKind {
+export function jobCard(service: () => JobsService, tell: (session: string, line: string) => void, nameOf: ModelNamer): SuggestionKind {
   return {
     kind: JOB_CARD,
     kestrelOnly: true,
@@ -32,7 +33,7 @@ export function jobCard(service: () => JobsService, tell: (session: string, line
             }).format(run.at)).join(' · ')}`,
             `Computers: ${on.map((machine) => jobs.nameOf(machine)).join(', ')}`,
             `Time limit: ${def.timeoutMinutes} min`,
-            `Model: ${def.preset ?? [def.agent, def.model].filter(Boolean).join(' ')}`,
+            `Model: ${def.preset ?? (def.agent ? [AGENT_LABEL[def.agent], nameOf(def.agent, def.model ?? '')].join(' · ') : 'Default')}`,
             `Retry elsewhere: ${def.retryElsewhere ? 'Yes' : 'No'}`,
             `Tell when done: ${def.tellWhenDone ? 'Yes' : 'No'}`,
             jobModeWords(def),

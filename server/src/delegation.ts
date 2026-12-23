@@ -22,7 +22,7 @@ import { headCommit, originUrl, worktreeState } from './git.ts';
 import { hostTerms } from '@kestrel/agent-contract/core';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome, awayProjectOf, type RequestRef } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, stagePresetFor, type RoutedRunners } from '@kestrel/settings';
-import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { agentRunners, localAgentProject } from '@kestrel/agent-contract/factories';
 import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contract/factories';
 import { NO_AGENTS } from './agent-book/service.ts';
@@ -40,7 +40,7 @@ import type { StageDoes } from '@kestrel/agent-contract/workflows';
 import { basename, isAbsolute, join } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { limitMessage } from './limits.ts';
-import { effortLabel } from '@kestrel/agent-contract';
+import { effortLabel, UNREAD_MODEL } from '@kestrel/agent-contract';
 import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
@@ -51,7 +51,7 @@ import { isWorking, lastAgentTextOf } from './runtime/record.ts';
 import { freshFindings, idNumber } from '@kestrel/agent-contract/reviews';
 import { summaryProblem, verdictProblem, type ReviewVerdict } from '@kestrel/agent-contract/reviews';
 import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/sessions';
-import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/reviews';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type ReviewedBy, type RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
 import { defaultComputer } from '@kestrel/agent-contract/delegation';
@@ -174,7 +174,7 @@ function titleGiven(given: string | undefined): string | null {
 }
 
 /** What the approval card says runs a task: the agent, and the role's preset when there is one. */
-const runnerText = (r: Runner): string => (r.preset && r.role ? `${partLabel(r.role)}: ${r.agentOf && r.agentOf.name !== r.preset.name ? `${r.agentOf.name} on ` : ''}${r.preset.name} (${presetSummary(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
+const runnerText = (r: Runner, words: (preset: ModelPreset) => string): string => (r.preset && r.role ? `${partLabel(r.role)}: ${r.agentOf && r.agentOf.name !== r.preset.name ? `${r.agentOf.name} on ` : ''}${r.preset.name} (${words(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
 /** The role's part a child is started for, kept with it so the part can go to the role's next choice. */
 // With no preset for the role, still a role's part (a Design part is known as one), with nothing tried to fall back from.
 const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { ...r.role, brief, tried: r.preset ? (r.tried ?? [r.preset.id]) : [], ...(r.agentOf ? { agent: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {}), ...(r.factory ? { factory: r.factory } : {}) } : null);
@@ -485,7 +485,7 @@ export class Delegation {
     const first = routed.top!;
     const preset = nextRunner(runners, [], this.rt.availableAgents());
     if (!preset && ask && canChooseModel) return { agent: caller.agent, preset: null, role: part, ask, passed: first };
-    if (!preset) throw new Refused(`${whose} is set to run on "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change ${whose.startsWith('the agent') ? 'the agent\'s runner on its page' : 'the role in Settings → Models & roles → Who does what'}.`);
+    if (!preset) throw new Refused(`${whose} is set to run on "${first.name}" (${this.rt.presetWords(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}. Tell the user; they can connect it or change ${whose.startsWith('the agent') ? 'the agent\'s runner on its page' : 'the role in Settings → Models & roles → Who does what'}.`);
     // Passed over only when it cannot run: a top choice that can, and that usage put second, was routed, not passed.
     const passed = this.rt.availableAgents().includes(first.agent) ? null : first;
     return { agent: preset.agent, preset, role: part, ask: ask || (passed !== null && who !== null && whenUnavailable(who) === 'ask'), passed, tried: runners.slice(0, runners.indexOf(preset) + 1).map((p) => p.id), ...(routed.moved && !passed && preset.id === runners[0]!.id ? { moved: routed.moved } : {}) };
@@ -939,7 +939,7 @@ export class Delegation {
     // Parts in worktrees of their own branch from the caller's commit: whether that can be done is said before any card.
     const ownHost = resolved.some((t) => t.own) ? await this.ownHostOf(callerId) : null;
     if (ownHost) await this.parts.check(ownHost.host, ownHost.project, callerId, (await this.ws.state()).sessions);
-    const lines = [...resolved.map((t, i) => `• ${titles[i] ? `${titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t)}${t.hosted ? ' · in this session\'s worktree' : t.own ? ' · in a worktree of its own, from this session\'s commit' : ''}\n  ${t.brief}`), ...remote.map((t, i) => this.away.line(t, awayTitles[i] ?? null)), ...queuedTasks.map((q) => `• ${q.title} · ${targetName(q.resolved)} · ${runnerText(q.resolved)} · queued in the Scope of Work, ${q.behind}\n  ${q.resolved.brief}`)];
+    const lines = [...resolved.map((t, i) => `• ${titles[i] ? `${titles[i]} · ` : ''}${targetName(t)} · ${runnerText(t, this.rt.presetWords)}${t.hosted ? ' · in this session\'s worktree' : t.own ? ' · in a worktree of its own, from this session\'s commit' : ''}\n  ${t.brief}`), ...remote.map((t, i) => this.away.line(t, awayTitles[i] ?? null)), ...queuedTasks.map((q) => `• ${q.title} · ${targetName(q.resolved)} · ${runnerText(q.resolved, this.rt.presetWords)} · queued in the Scope of Work, ${q.behind}\n  ${q.resolved.brief}`)];
     const who = tasks.some((t) => t.role) ? await this.rt.whoDoesWhat.current() : null;
     const inAskMode = (role: RolePart | Role | null) => { const presets = role === null ? null : typeof role === 'string' ? role : partPresets(role); return who !== null && presets !== null && modeOfRole(who, presets) === 'ask'; };
     const title = `Start ${tasks.length} session${tasks.length === 1 ? '' : 's'}`;
@@ -960,12 +960,12 @@ export class Delegation {
         ...presets.map((preset) => ({ id: `model-${preset.id}`, label: `Delegate to ${preset.name}`, role: 'choice' as const })),
         { id: mayStay ? 'continue-here' : 'deny', label: mayStay ? 'Continue in this session' : 'Decline', role: mayStay ? 'choice' : 'deny' },
       ];
-      const models = presets.map((preset) => `• ${preset.name} · ${presetSummary(preset)}`);
+      const models = presets.map((preset) => `• ${preset.name} · ${this.rt.presetWords(preset)}`);
       const detail = (chooseModel
         ? [...lines, '', 'Choose a model preset for the tasks set to Ask me first.', ...models]
         : lines).join('\n');
       const presetRoutes = Object.fromEntries(presets.map((preset) => [
-        `model-${preset.id}`, { provider: AGENT_LABEL[preset.agent], model: preset.model || 'Default', effort: effortLabel(preset.effort) || 'Default' },
+        `model-${preset.id}`, { provider: AGENT_LABEL[preset.agent], model: this.rt.modelName(preset.agent, preset.model), effort: effortLabel(preset.effort) || 'Default' },
       ]));
       const routesFor = (role: RolePart | Role | null, fallback: DelegationRoute) => ({
         allow: fallback, ...(inAskMode(role) ? presetRoutes : {}),
@@ -973,12 +973,12 @@ export class Delegation {
       const delegationTasks = [
         ...resolved.map((task, i) => ({
           title: titles[i] || 'New session', brief: task.brief, project: targetName(task),
-          routes: routesFor(task.role, { provider: AGENT_LABEL[task.agent], model: this.modelOf(callerId, caller, task) || 'Default', effort: effortLabel(task.preset?.effort ?? '') || 'Default' }),
+          routes: routesFor(task.role, { provider: AGENT_LABEL[task.agent], model: this.rt.modelName(task.agent, this.modelOf(callerId, caller, task)), effort: effortLabel(task.preset?.effort ?? '') || 'Default' }),
           ...(task.hosted ? { location: "This session’s worktree" } : task.own ? { location: OWN_LOCATION } : {}),
         })),
         ...queuedTasks.map((q) => ({
           title: q.title, brief: q.resolved.brief, project: targetName(q.resolved),
-          routes: routesFor(q.resolved.role, { provider: AGENT_LABEL[q.resolved.agent], model: this.modelOf(callerId, caller, q.resolved) || 'Default', effort: effortLabel(q.resolved.preset?.effort ?? '') || 'Default' }),
+          routes: routesFor(q.resolved.role, { provider: AGENT_LABEL[q.resolved.agent], model: this.rt.modelName(q.resolved.agent, this.modelOf(callerId, caller, q.resolved)), effort: effortLabel(q.resolved.preset?.effort ?? '') || 'Default' }),
           location: `Queued, ${q.behind}`,
         })),
         ...remote.map((task, i) => ({
@@ -1178,8 +1178,8 @@ export class Delegation {
       const own = ownOf(resolved[i]!);
       return this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said, own ? { callerTitle: caller.title, from: own.from } : undefined), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion, own ? ownStart(own.from) : undefined);
     }));
-    for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false), 'warning');
-    for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved), 'info');
+    for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false, this.rt.modelName), 'warning');
+    for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved, this.rt.modelName), 'info');
     // One that never started will never report: an answer to findings does not wait for it.
     children.forEach((c, i) => { if (!results[i]!.ok) this.notGiven(callerId, c.id); });
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(ownOf(resolved[i]!) ? { worktree: 'own', from: { branch: from!.branch, commit: from!.sha } } : {}), ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
@@ -1300,7 +1300,7 @@ export class Delegation {
     if (machine) return this.spawnAway(callerId, caller, a, machine, named);
     const [task] = await this.resolveTasks(caller, [a]);
     await this.ws.checkLimits(callerId, 1, { depth: false });
-    if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
+    if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!, this.rt.presetWords)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
     const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent, ...ranByOf(task!) });
     this.noteStarted(callerId, child.id, 'spawn');
     const said = await this.userSaidFor(callerId);
@@ -2348,10 +2348,10 @@ export class Delegation {
       const newId = await this.giveTo(child, link.parentId, run, from, to);
       // The scorecard's "parts on fallback" (agent-book/parts.ts): the part that could not run where it was given.
       await this.ws.agentParts.passedOn(child.id);
-      this.rt.notice(link.parentId, fallbackNotice(run, from, why, to, newId === null), 'warning');
+      this.rt.notice(link.parentId, fallbackNotice(run, from, why, to, newId === null, this.rt.modelName), 'warning');
       const parent = (await this.ws.state()).sessions.find((s) => s.id === link.parentId);
       // Queued, not sent: the parent is not woken just to be told to keep waiting.
-      if (parent) await this.rt.queueNews(parent, `[Kestrel] ${fallbackTold(run, child.title, from, why, to, newId)}`);
+      if (parent) await this.rt.queueNews(parent, `[Kestrel] ${fallbackTold(run, child.title, from, why, to, newId, this.rt.modelName)}`);
     };
     const failed = (error: unknown) => this.tell(child, 'attention', `${FAILED}${reason}. Kestrel could not give the part to "${to.name}": ${error instanceof Error ? error.message : String(error)}`, state0);
     const replay = inReplay();
@@ -2360,7 +2360,7 @@ export class Delegation {
       return true;
     }
     // Asked where the work was handed out. Not awaited: the failed session's own events must not wait on the user.
-    const { title, body } = fallbackAsk(run, from, why, to);
+    const { title, body } = fallbackAsk(run, from, why, to, this.rt.modelName);
     const request: InputRequest = { id: `fallback-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail: body, options: [{ id: 'allow', label: `Use ${to.name}`, role: 'allow' }, { id: 'deny', label: 'Not now', role: 'deny' }] };
     // A step, so a restart before the answer keeps the card; taken up again by `resumeStep`.
     const asked = asStep(this.rt.steps, link.parentId, { kind: 'fallback', childId: child.id, reason }, async () => {
@@ -2405,7 +2405,7 @@ export class Delegation {
     this.noteStarted(parentId, next.id, 'delegate');
     // The part's own snapshot of the user's words goes on with it, unchanged (shared/user-said.ts).
     const said = rec ? rec.userSaid : sanitizeUserSaid((await this.ws.storedDetail(child.id))?.userSaid);
-    const prompt = [guest && host ? guestIntro(guest, host.title) : roleOpening(partKind(run)), userSaidPart(partKind(run), said), takeoverIntro(from, guest !== null), run.brief].filter(Boolean).join('\n\n');
+    const prompt = [guest && host ? guestIntro(guest, host.title) : roleOpening(partKind(run)), userSaidPart(partKind(run), said), takeoverIntro(from, guest !== null, this.rt.modelName), run.brief].filter(Boolean).join('\n\n');
     const launched = await this.rt.launchChild(next, project, folder, prompt, 'delegate', to.model, await this.rt.permissionOf(parentId), { effort: to.effort, fast: to.fast }, guest && host ? { guest, host } : undefined, { ...run, tried }, null, said ? carriedOf(said, child.id, run) : null, rec?.parentCompletion);
     if (!launched.ok) throw new Refused(launched.reason);
     return next.id;
@@ -2424,7 +2424,7 @@ export class Delegation {
     if (!preset || move === 'none' || move === 'already') return;
     rec.orchestrateTold = true;
     if (move === 'move') this.rt.moveSettings(callerId, { model: preset.model, effort: preset.effort, fast: preset.fast });
-    this.rt.notice(callerId, orchestrateNotice(preset, move, caller.agent), 'info');
+    this.rt.notice(callerId, orchestrateNotice(preset, move, caller.agent, this.rt.modelName), 'info');
   }
 
   /**
@@ -2443,13 +2443,19 @@ export class Delegation {
   private async runnerName(session: Pick<Session, 'agent'>, role: RolePart): Promise<string> {
     const presets = partPresets(role);
     const preset = presets ? presetForRole(await this.rt.whoDoesWhat.current(), presets) : null;
-    return preset && preset.agent === session.agent ? `${preset.name} (${presetSummary(preset)})` : AGENT_LABEL[session.agent];
+    return preset && preset.agent === session.agent ? `${preset.name} (${this.rt.presetWords(preset)})` : AGENT_LABEL[session.agent];
+  }
+
+  /** A reviewer in parts, its model by the name it has now: a card read later, or on another computer, needs no list to say it. */
+  private reviewedBy(preset: ModelPreset): ReviewedBy {
+    const model = preset.model ? this.rt.modelName(preset.agent, preset.model) : 'Default model';
+    return { agent: preset.agent, ...(model === UNREAD_MODEL ? {} : { model }) };
   }
 
   /** Who Build work is given to, when the user gave it to someone; null leaves what is left to the host. */
   private async buildRunner(): Promise<string | null> {
     const preset = presetForRole(await this.rt.whoDoesWhat.current(), 'build');
-    return preset ? `"${preset.name}" (${presetSummary(preset)})` : null;
+    return preset ? `"${preset.name}" (${this.rt.presetWords(preset)})` : null;
   }
 
   // ---- review (shared/worktree-guests.ts) --------------------------------------------------
@@ -2828,7 +2834,7 @@ export class Delegation {
     if (!project) throw new Refused('A review needs the session\'s project, and this session has none.');
     const folder = project.folders.find((f) => f.id === author.folderId) ?? null;
     await this.ws.checkLimits(authorId, 1, { depth: !opts.workflow });
-    const reviewer = `${preset.name} (${presetSummary(preset)})`;
+    const reviewer = `${preset.name} (${this.rt.presetWords(preset)})`;
     // The rounds in force when it starts (Settings → Workflow → Review rounds); kept on the record, so a change later
     // leaves it as it began. Read before the reviewer is launched: nothing may wait between its launch and the record.
     const rounds = await this.ws.reviewRounds.current();
@@ -2843,7 +2849,7 @@ export class Delegation {
     const brief = reviewBrief(rec.base, context.map((m) => reportOf(m.text)).join('\n\n'));
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro({ role: 'review' }, author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: withTree });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), ...(opts.unattended ? { unattended: true as const } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
+    rec.review = { reviewerId: child.id, reviewer, reviewedBy: this.reviewedBy(preset), round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), ...(opts.unattended ? { unattended: true as const } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
     this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
@@ -2865,7 +2871,7 @@ export class Delegation {
     if (reviewer) return { reviewer, reason: '' };
     // Somebody could have reviewed, were its agent connected: say that, not that everyone wrote it.
     const waiting = pickReviewer(all, wrote);
-    return { reviewer: null, reason: waiting ? `Review would go to "${waiting.name}" (${presetSummary(waiting)}), but ${AGENT_LABEL[waiting.agent]} is not connected.` : noReviewerReason(all, wrote) };
+    return { reviewer: null, reason: waiting ? `Review would go to "${waiting.name}" (${this.rt.presetWords(waiting)}), but ${AGENT_LABEL[waiting.agent]} is not connected.` : noReviewerReason(all, wrote, this.rt.modelName) };
   }
 
   /**
@@ -3211,7 +3217,7 @@ export class Delegation {
    * carried forward since nobody said they were fixed. Null when nothing was handed over or owed.
    */
   private roundCard(reviewerId: string, review: Review, handed: Review['handed'], textOnly: string | null): RoundFindings | null {
-    const head = { reviewer: review.reviewer, reviewerId, round: review.round, rounds: review.rounds, ...(this.lastAgentMessage(reviewerId) ? { at: this.lastAgentMessage(reviewerId)! } : {}) };
+    const head = { reviewer: review.reviewer, ...(review.reviewedBy ? { reviewedBy: review.reviewedBy } : {}), reviewerId, round: review.round, rounds: review.rounds, ...(this.lastAgentMessage(reviewerId) ? { at: this.lastAgentMessage(reviewerId)! } : {}) };
     if (handed) return { ...head, verdict: handed.verdict, summary: handed.summary, findings: handed.findings, ...(handed.earlier?.length ? { earlier: handed.earlier } : {}) };
     if (textOnly === null) return null;
     const previous = this.lastRound(this.rt.recordOf(reviewerId)!.guest!.hostId);
@@ -3398,9 +3404,9 @@ export class Delegation {
     if (!first) throw new Refused(`No agent is set for ${ROLE_LABEL[role]}. Choose one in Settings → Models & roles → Who does what.`);
     // The user asked for it here, so the next choice is used without another card, and said.
     const preset = nextRunner(runners, [], this.rt.availableAgents());
-    if (!preset) throw new Refused(`${ROLE_LABEL[role]} is set to "${first.name}" (${presetSummary(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}.`);
-    if (!this.rt.availableAgents().includes(first.agent)) this.rt.notice(hostId, fallbackNotice(role, first, NOT_CONNECTED, preset, false), 'warning');
-    else if (routed.moved && preset.id === runners[0]!.id) this.rt.notice(hostId, routedNotice(role, preset, routed.moved), 'info');
+    if (!preset) throw new Refused(`${ROLE_LABEL[role]} is set to "${first.name}" (${this.rt.presetWords(first)}), but ${AGENT_LABEL[first.agent]} is not connected${runners.length > 1 ? ', and neither is any of its fallbacks' : ''}.`);
+    if (!this.rt.availableAgents().includes(first.agent)) this.rt.notice(hostId, fallbackNotice(role, first, NOT_CONNECTED, preset, false, this.rt.modelName), 'warning');
+    else if (routed.moved && preset.id === runners[0]!.id) this.rt.notice(hostId, routedNotice(role, preset, routed.moved, this.rt.modelName), 'info');
     const busy = writerRefusal(this.writerIn(hostId, state.sessions), 1);
     if (busy) throw new Refused(busy);
     const project = state.projects.find((p) => p.id === host.startedIn);

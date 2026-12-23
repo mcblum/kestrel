@@ -1,5 +1,5 @@
 // The Artifacts library's folders and expiry line (packages/artifacts artifact-library.ts; Additions after
-// approval, 2026-12-22): folders are the `/` prefixes of names, one tree whoever owns the files, never an object of their own.
+// approval, 2026-12-22): folders are the `/` prefixes of names, one tree whoever owns the files, and those made by hand.
 import { describe, expect, it } from 'vitest';
 import {
   artifactBaseName,
@@ -10,6 +10,11 @@ import {
   isDirectlyIn,
   isWithin,
   nearestPlace,
+  withArtifactRenamed,
+  withFolderMade,
+  withFolderRemoved,
+  withFolderRenamed,
+  type ArtifactLibrary,
   type ArtifactRow,
   type ArtifactScopeChoice,
 } from './artifact-library.ts';
@@ -64,6 +69,37 @@ describe('artifact folders', () => {
     expect(asArtifactFolderPlace({ path: '' })).toBeNull();
     expect(asArtifactFolderPlace('nonsense')).toBeNull();
     expect(artifactBaseName('Findings/December/Provider compatibility report for every provider.md')).toBe('Provider compatibility report for every provider.md');
+  });
+});
+
+describe('folders made by hand', () => {
+  const made = [{ path: 'Plans/2027', scope: ACCOUNT }, { path: 'Reports', scope: WREN }];
+  const library: ArtifactLibrary = { artifacts: rows, scopes: [ACCOUNT, RELEASE, WREN, KESTREL], folders: made };
+  const names = (l: ArtifactLibrary) => l.artifacts.map((r) => r.name);
+
+  it('stand in the tree with nothing in them, count 0, and hold the place', () => {
+    expect(artifactFolders(rows, made).filter((f) => /Plans|Reports/.test(f.path)).map((f) => [f.path, f.count])).toEqual([['Plans', 0], ['Plans/2027', 0], ['Reports', 3]]);
+    expect(childFolders(rows, { path: 'Plans' }, made).map((f) => f.path)).toEqual(['Plans/2027']);
+    expect(nearestPlace(rows, { path: 'Plans/2027/gone' }, made)).toEqual({ path: 'Plans/2027' });
+    expect(nearestPlace(rows, { path: 'Plans' }, made)).toEqual({ path: 'Plans' });
+    expect(nearestPlace(rows, { path: 'Plan' }, made)).toBeNull();
+  });
+
+  it('are renamed with the files, one owner’s or everyone’s, never a removed file, and twice is once', () => {
+    const removed = { ...row('Reports/old.md', WREN), removedAt: 5 };
+    const all = withFolderRenamed({ ...library, artifacts: [...rows, removed] }, 'Reports', 'Papers', null);
+    expect(names(all).filter((n) => /Reports|Papers/.test(n))).toEqual(['Papers/a.md', 'Papers/b.md', 'Papers/c.md', 'Reports/old.md']);
+    expect(all.folders).toEqual([made[0], { path: 'Papers', scope: WREN }]);
+    expect(withFolderRenamed(all, 'Reports', 'Papers', null)).toEqual(all);
+    expect(names(withFolderRenamed(library, 'Reports', 'Papers', KESTREL.key)).filter((n) => /Reports|Papers/.test(n))).toEqual(['Papers/a.md', 'Papers/b.md', 'Reports/c.md']);
+  });
+
+  it('are made once and removed with the empty folders under them', () => {
+    const twice = withFolderMade(withFolderMade(library, { path: 'New', scope: ACCOUNT }), { path: 'New', scope: ACCOUNT });
+    expect(twice.folders).toHaveLength(3);
+    expect(withFolderRemoved(twice, 'Plans', null).folders!.map((f) => f.path)).toEqual(['Reports', 'New']);
+    expect(withFolderRemoved(twice, 'Reports', ACCOUNT.key).folders).toHaveLength(3);
+    expect(names(withArtifactRenamed(library, 'account:loose.md', 'tidy.md'))[0]).toBe('tidy.md');
   });
 });
 

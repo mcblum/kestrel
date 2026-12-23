@@ -55,4 +55,9 @@ describe('the library lists and filters', () => {
     expect(libraryRows(rows, 'all', { ...NO_ARTIFACT_FILTERS, by: 'You' }).map((r) => r.id)).toEqual(['a']);
     expect(filterChoices(rows)).toMatchObject({ kinds: ['Code', 'Markdown'], makers: ['You', 'Claude'] });
   });
+  it('offers the scope of an owner with nothing but an empty folder', () => {
+    const choices = filterChoices([rows[0]!], [{ path: 'Plans', scope: release }]);
+    expect(choices.scopes.map((s) => s.key).sort()).toEqual([rows[0]!.scope.key, release.key].sort());
+    expect(choices).toMatchObject({ kinds: ['Markdown'], makers: ['You'] });
+  });
 });

@@ -16,7 +16,7 @@ import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
 import { isPast, levelOf, REPORTS_LIMITS, tightestWindow, windowCountsFor, windowText, type LimitWindow, type PlanUsage, type PlanUsageView } from '@kestrel/agent-contract';
 import { choicesFor, type Remembered } from '@kestrel/agent-contract';
 import type { Controls } from '@kestrel/agent-contract/sidebar';
-import { DEFAULT_USAGE_BALANCE, NEARLY_USED_PERCENT, roleWord, presetSummary, runnable, runnersOf, usageBalanceOf, type ModelPreset, type Role, type RoleWord, type UsageBalance, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { DEFAULT_USAGE_BALANCE, NEARLY_USED_PERCENT, roleWord, presetSummary, runnable, runnersOf, usageBalanceOf, type ModelNamer, type ModelPreset, type Role, type RoleWord, type UsageBalance, type WhoDoesWhat } from '@kestrel/agent-contract';
 
 export const SMART_LABEL = 'Smart routing';
 export const SMART_HELP = 'Picks the agent with the most of its plan left when the session starts';
@@ -167,5 +167,5 @@ export function stagePresetFor(who: Pick<WhoDoesWhat, 'presets'> | null, id: str
 }
 
 /** What the session that handed the work out is told when routing moved it. */
-export const routedNotice = (role: RoleWord, to: ModelPreset, moved: NonNullable<RoutedRunners['moved']>): string =>
-  `${roleWord(role)} work went to "${to.name}" (${presetSummary(to)}) rather than "${moved.from.name}", by remaining usage. ${moved.why} Change it in Settings → Models & roles → Who does what.`;
+export const routedNotice = (role: RoleWord, to: ModelPreset, moved: NonNullable<RoutedRunners['moved']>, nameOf: ModelNamer): string =>
+  `${roleWord(role)} work went to "${to.name}" (${presetSummary(to, nameOf)}) rather than "${moved.from.name}", by remaining usage. ${moved.why} Change it in Settings → Models & roles → Who does what.`;

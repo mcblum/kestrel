@@ -4,7 +4,7 @@
 // lines of the user's own on who should do what; the Review role is the separate review model.
 // The account's, one set on every computer (shared/account-who.ts). Pure and browser-safe: the rules and the words.
 import { AGENT_LABEL, isSelectableAgent, type Agent } from '../core/model.ts';
-import { effortLabel } from './model-choice.ts';
+import { effortLabel, UNREAD_MODEL } from './model-choice.ts';
 import type { Controls } from '../sidebar/tabs.ts';
 import { NEARLY_USED } from './plan-usage.ts';
 import type { Sourced } from '../core/sourced.ts';
@@ -199,10 +199,19 @@ export const checksDesigns = (who: Pick<WhoDoesWhat, 'checkDesigns'>): boolean =
 /** The preset a role runs on, or null when the role is left to the session's own agent. */
 export const presetForRole = (who: WhoDoesWhat, role: Role): ModelPreset | null => (modeOfRole(who, role) === 'off' ? null : (who.presets.find((p) => p.id === who.roles[role]) ?? null));
 
-/** "Codex · gpt-6.2-astra · High": what a preset is, where a model's own label is not at hand. */
-export function presetSummary(preset: Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'>, modelName?: string): string {
+/** What a model is called: its agent's own name for it (model-choice.ts, `modelLabel`), never its id. */
+export type ModelNamer = (agent: Agent, model: string) => string;
+
+/** A model for a sentence that is kept (a notice, a question): nothing while its agent has not answered, so no placeholder is stored. */
+const wordFor = (nameOf: ModelNamer, agent: Agent, model: string): string => {
+  const name = nameOf(agent, model);
+  return name === UNREAD_MODEL ? '' : name;
+};
+
+/** "Codex · GPT-6.2-Astra · High": what a preset is, with the model by the name its agent gives it. */
+export function presetSummary(preset: Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'>, nameOf: ModelNamer): string {
   const effort = preset.effort ? preset.effort.charAt(0).toUpperCase() + preset.effort.slice(1) : '';
-  return [AGENT_LABEL[preset.agent], modelName ?? (preset.model || 'Default model'), effort, preset.fast ? 'Fast' : ''].filter(Boolean).join(' · ');
+  return [AGENT_LABEL[preset.agent], preset.model ? wordFor(nameOf, preset.agent, preset.model) : 'Default model', effort, preset.fast ? 'Fast' : ''].filter(Boolean).join(' · ');
 }
 
 /** The controls with a preset applied: its agent, model, effort and fast mode; everything else stays. */
@@ -293,12 +302,15 @@ function notTheLatest(reviewers: readonly ModelPreset[], authors: readonly Autho
   return null;
 }
 
-const authorLabel = (a: Author): string => `${AGENT_LABEL[a.agent]} (${a.model || 'default model'})`;
+const authorLabel = (a: Author, nameOf: ModelNamer): string => {
+  const model = a.model ? wordFor(nameOf, a.agent, a.model) : 'default model';
+  return `${AGENT_LABEL[a.agent]}${model && ` (${model})`}`;
+};
 
 /** Why nobody can review this work (`pickReviewer` found none): no reviewer is set, or each is the agent and model that wrote it. */
-export function noReviewerReason(reviewers: readonly ModelPreset[], authors: readonly Author[]): string {
+export function noReviewerReason(reviewers: readonly ModelPreset[], authors: readonly Author[], nameOf: ModelNamer): string {
   if (reviewers.length === 0) return 'No agent is set to review. Choose one in Settings → Models & roles → Who does what.';
-  const wrote = [...new Set(authors.map(authorLabel))].join(' and ');
+  const wrote = [...new Set(authors.map((a) => authorLabel(a, nameOf)))].join(' and ');
   return `This work was written by ${wrote}, and ${reviewers.length === 1 ? `the only reviewer set, "${reviewers[0]!.name}", is` : 'every reviewer set is'} the same agent and model. Whoever wrote the code does not review it: add a reviewer on a different agent or model in Settings → Models & roles → Who does what.`;
 }
 
@@ -321,16 +333,17 @@ export const STARTER_PRESETS: readonly string[] = ['Everyday coding', 'Complex m
 /**
  * The model each common preset starts on, by agent (Matt, 2026-12-10: the agent's own default "shouldn't be the
  * default for everything"): the first model the agent lists that matches, so a suggestion never names a model the
- * sign-in does not have, and a newer model of the same line is taken as it appears. Claude's are its aliases;
+ * sign-in does not have, and a newer model of the same line is taken as it appears. Claude's are its aliases, or the first
+ * of the line it lists by full id when it lists no alias (it dropped `fable` once);
  * Codex's are its lines, newest listed first. An agent with no list here (OpenCode, whose models are the user's own
  * providers') starts on its default.
  */
 const STARTER_MODELS: Record<string, Partial<Record<Agent, readonly RegExp[]>>> = {
-  'everyday coding': { claude: [/^sonnet$/], codex: [/-sol$/] },
-  'complex multi-step coding': { claude: [/^opus$/], codex: [/-astra$/] },
-  'orchestration and deep logic': { claude: [/^fable$/, /^opus$/], codex: [/-astra$/] },
-  'design and visual work': { claude: [/^opus$/], codex: [/-astra$/] },
-  'adversarial review': { claude: [/^opus$/], codex: [/-sol$/] },
+  'everyday coding': { claude: [/^sonnet$/, /^claude-sonnet-/], codex: [/-sol$/] },
+  'complex multi-step coding': { claude: [/^opus$/, /^claude-opus-/], codex: [/-astra$/] },
+  'orchestration and deep logic': { claude: [/^fable$/, /^claude-fable-/, /^opus$/, /^claude-opus-/], codex: [/-astra$/] },
+  'design and visual work': { claude: [/^opus$/, /^claude-opus-/], codex: [/-astra$/] },
+  'adversarial review': { claude: [/^opus$/, /^claude-opus-/], codex: [/-sol$/] },
 };
 
 /** Whether a preset of this name has a model suggested for it on an agent at all. */
@@ -412,29 +425,29 @@ export type RoleWord = Role | { role: string; name?: string };
 /** What a role is called in a sentence: an added role's own name, a built-in role's label. The one place a role is worded. */
 export const roleWord = (r: RoleWord): string => (typeof r === 'string' ? ROLE_LABEL[r] : (r.name ?? (ROLE_LABEL as Record<string, string>)[r.role] ?? r.role));
 
-const named = (preset: ModelPreset): string => `"${preset.name}" (${presetSummary(preset)})`;
+const named = (preset: ModelPreset, nameOf: ModelNamer): string => `"${preset.name}" (${presetSummary(preset, nameOf)})`;
 
 /** The card that asks before a role's work goes to its next choice. */
-export const fallbackAsk = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset): { title: string; body: string } => ({
+export const fallbackAsk = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset, nameOf: ModelNamer): { title: string; body: string } => ({
   title: `${roleWord(role)} cannot run on "${from.name}"`,
-  body: `${named(from)} ${why}. Next in your order for ${roleWord(role)} is ${named(to)}. Use it for this part, or leave the part where it is?`,
+  body: `${named(from, nameOf)} ${why}. Next in your order for ${roleWord(role)} is ${named(to, nameOf)}. Use it for this part, or leave the part where it is?`,
 });
 
 /** What the user is told when a role's work went to its next choice. */
-export const fallbackNotice = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset, inPlace: boolean): string =>
-  `${roleWord(role)}: ${named(from)} ${why}, so ${inPlace ? 'the same session carries on with' : 'this part was given to'} ${named(to)}. Change the order in Settings → Models & roles → Who does what.`;
+export const fallbackNotice = (role: RoleWord, from: ModelPreset, why: string, to: ModelPreset, inPlace: boolean, nameOf: ModelNamer): string =>
+  `${roleWord(role)}: ${named(from, nameOf)} ${why}, so ${inPlace ? 'the same session carries on with' : 'this part was given to'} ${named(to, nameOf)}. Change the order in Settings → Models & roles → Who does what.`;
 
 /** What a session is told when the part it handed out was moved to another runner, so it keeps waiting on the right one. */
-export const fallbackTold = (role: RoleWord, title: string, from: ModelPreset, why: string, to: ModelPreset, newId: string | null): string =>
-  `The ${roleWord(role)} part "${title}" could not go on: ${named(from)} ${why}. Kestrel gave it to ${named(to)}${newId ? `, as a new session (${newId})` : ', in the same session'}. Do not do that part yourself; you are told when it finishes.`;
+export const fallbackTold = (role: RoleWord, title: string, from: ModelPreset, why: string, to: ModelPreset, newId: string | null, nameOf: ModelNamer): string =>
+  `The ${roleWord(role)} part "${title}" could not go on: ${named(from, nameOf)} ${why}. Kestrel gave it to ${named(to, nameOf)}${newId ? `, as a new session (${newId})` : ', in the same session'}. Do not do that part yourself; you are told when it finishes.`;
 
 /** What is added to a failure report when there was nobody else to give the work to. */
 export const noFallbackLeft = (role: RoleWord, runners: readonly ModelPreset[]): string =>
   runners.length <= 1 ? `No other preset is set for ${roleWord(role)}, so nothing else was tried. Tell the user; they can add a fallback in Settings → Models & roles → Who does what, or you can do this part yourself if they agree.` : `Every preset set for ${roleWord(role)} was tried or is not connected. Tell the user.`;
 
 /** What a replacement session is told before its brief: someone started this and could not finish. */
-export const takeoverIntro = (from: ModelPreset, sameFolder: boolean): string =>
-  `Another session (${named(from)}) started this part and could not finish it. ${sameFolder ? 'What it changed is already in this folder: read what is there before you start, and carry on from it instead of starting over.' : 'Its unfinished changes are in its own worktree, not here: do the part from the start.'}`;
+export const takeoverIntro = (from: ModelPreset, sameFolder: boolean, nameOf: ModelNamer): string =>
+  `Another session (${named(from, nameOf)}) started this part and could not finish it. ${sameFolder ? 'What it changed is already in this folder: read what is there before you start, and carry on from it instead of starting over.' : 'Its unfinished changes are in its own worktree, not here: do the part from the start.'}`;
 
 /** Why the first choice is passed over before anything starts, in the words used above. */
 export const NOT_CONNECTED = 'is not connected';
@@ -462,10 +475,10 @@ export function orchestrateMove(presets: readonly ModelPreset[], session: Pick<C
 /** The always-visible line over the roles: how the order of a role's presets is used. */
 export const ROUTING_LINE = 'Kestrel tries each role’s top choice first. If that one is not available, it uses the next on the list, or asks you first.';
 
-export const orchestrateNotice = (preset: ModelPreset, move: Extract<OrchestrateMove, 'move' | 'other-agent'>, agent: Agent): string =>
+export const orchestrateNotice = (preset: ModelPreset, move: Extract<OrchestrateMove, 'move' | 'other-agent'>, agent: Agent, nameOf: ModelNamer): string =>
   move === 'move'
-    ? `This session now leads other sessions, so from its next turn it runs on ${named(preset)}, your Orchestrate preset. The model control under the message box changes it back.`
-    : `Your Orchestrate preset is ${named(preset)}, and a session keeps its agent, so this one stays the lead on ${AGENT_LABEL[agent]}. To have ${AGENT_LABEL[preset.agent]} lead, start the task in a session on that preset, or add a ${AGENT_LABEL[agent]} preset to Orchestrate.`;
+    ? `This session now leads other sessions, so from its next turn it runs on ${named(preset, nameOf)}, your Orchestrate preset. The model control under the message box changes it back.`
+    : `Your Orchestrate preset is ${named(preset, nameOf)}, and a session keeps its agent, so this one stays the lead on ${AGENT_LABEL[agent]}. To have ${AGENT_LABEL[preset.agent]} lead, start the task in a session on that preset, or add a ${AGENT_LABEL[agent]} preset to Orchestrate.`;
 
 // ---- the rows of the roles table --------------------------------------------------------------
 

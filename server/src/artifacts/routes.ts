@@ -47,7 +47,8 @@ export async function artifactRoutes(parts: readonly string[], method: string, u
     ids.add(parts[2]!);
     return { status: 200, body: { outputs: await deps.workflowArtifacts.ofSessions(ids) } };
   }
-  if (parts[1] !== 'artifacts' || parts.length < 4) return null;
+  // Every other artifact route is the library's (library.ts), its folders' among them.
+  if (parts[1] !== 'artifacts' || parts.length !== 4 || (parts[3] !== 'current' && parts[3] !== 'changes')) return null;
   const record = await deps.store.get(decodeURIComponent(parts[2]!));
   if (!record) return { status: 404, body: { error: 'That artifact is not on this computer.' } };
   // POST /api/artifacts/:id/current { version } — the user's word: that version is the one in use, at once.

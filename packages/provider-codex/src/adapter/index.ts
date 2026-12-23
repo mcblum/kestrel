@@ -85,7 +85,8 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
     contextUsage: async (threadId) => contexts.get(threadId) ?? null,
     async models() {
       try {
-        return { models: (await probed()).models, fromSdk: true };
+        const { models, former, noneOffered } = await probed();
+        return { models, fromSdk: true, former, ...(noneOffered ? { noneOffered: true as const } : {}) };
       } catch {
         return { models: FALLBACK_MODELS, fromSdk: false };
       }

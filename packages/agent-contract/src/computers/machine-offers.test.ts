@@ -8,7 +8,7 @@ const OFFERS: RemoteStartChoices = {
   agents: ['claude'],
   presets: [{ id: 'q1', name: 'Quick', agent: 'claude', model: '', effort: '', fast: false }],
   start: { agent: 'claude', model: '', effort: '', fast: false, permission: 'auto' },
-  providers: [{ agent: 'claude', name: 'Claude', models: [{ id: '', name: 'Default' }, { id: 'haiku', name: 'Haiku', more: true }], default: '' }],
+  providers: [{ agent: 'claude', name: 'Claude', models: [{ id: '', name: 'Default' }, { id: 'haiku', name: 'Haiku', more: true, resolves: 'claude-haiku-5-5' }], default: '', former: [{ id: 'fable', name: 'Fable 5.2', resolves: 'claude-fable-5-2' }], listed: true }],
   missing: [{ agent: 'codex', name: 'Codex', reason: 'Codex is not installed.' }],
   projects: [{ id: 'p1', name: 'Shop', folders: [{ id: 'f1', name: 'shop' }], defaultFolderId: 'f1' }],
 };

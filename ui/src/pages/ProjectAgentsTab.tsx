@@ -19,6 +19,7 @@ import { routedNow } from '../smartRouting.ts';
 import { actions, useApp } from '../store.ts';
 import { startingControls, tabActions, useTabs } from '../tabsStore.ts';
 import { useStartBase } from '../components/StartBaseDialog.tsx';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { isRunningForAgent } from '../factories/agentSessions.ts';
 import './project-agents.css';
@@ -52,6 +53,7 @@ export function ProjectAgentsTab({ project, view, data }: { project: Project; vi
     return counts;
   }, [sessions]);
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const roles = book?.roles ?? [];
   const idsKey = owned.map(({ id }) => id).join('\n');
   const agentIds = useMemo(() => (idsKey ? idsKey.split('\n') : []), [idsKey]);
@@ -129,7 +131,7 @@ export function ProjectAgentsTab({ project, view, data }: { project: Project; vi
           <span className="inbox-indicator"><Icon aria-hidden /></span>
           <div className="inbox-open">
             <button type="button" className="inbox-title review-title-link" title={agent.def.name} onClickCapture={(event) => rangeClick(event, agent.id, selection.toggle)} {...toAgent}>{agent.def.name}</button>
-            <span className="inbox-meta"><span>{role?.name ?? agent.def.role}</span><span>{runnerLabel(who, agent.def.runner)}</span></span>
+            <span className="inbox-meta"><span>{role?.name ?? agent.def.role}</span><span>{runnerLabel(who, agent.def.runner, nameOf)}</span></span>
           </div>
           <span className="inbox-status">
             {count ? <button type="button" className="project-agent-activity text-button" onClick={() => openAgent(agent.id, true)}>
@@ -236,6 +238,7 @@ function DescribeProjectAgent({ project, creation }: { project: Project; creatio
 function NewProjectAgent({ project, scope, initialRole, creation }: { project: Project; scope: string; initialRole?: string; creation: Creation }) {
   const roles = useAgentsView()?.roles ?? [];
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const { draft, change } = creation;
   const roleId = draft.roleId ?? initialRole ?? 'design';
   const roleName = draft.roleName ?? '';
@@ -244,10 +247,10 @@ function NewProjectAgent({ project, scope, initialRole, creation }: { project: P
   const notes = draft.notes ?? '';
   const [saving, setSaving] = useState(false);
   const role = roles.find(({ id }) => id === roleId);
-  const choices = runnerChoices(who, null);
+  const choices = runnerChoices(who, null, nameOf);
   const runner = choices.find(({ value }) => value === draft.runnerId)?.runner ?? startingRunner(who, role) ?? { agent: 'claude' as const, model: '', effort: '' };
   const choice = runnerValue(who, runner);
-  const choicesWithDefault = runnerChoices(who, runner);
+  const choicesWithDefault = runnerChoices(who, runner, nameOf);
   const ready = !!name.trim() && (roleId !== 'custom' || !!roleName.trim());
 
   return <section className="project-agents agent-creation">

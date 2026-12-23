@@ -18,6 +18,7 @@
 // findings from the last round's card, so there is one copy of them, and every action on it is a finding's own.
 import { blockingFindings, BRIEF_MAX, DETAIL_MAX, findingText, FINDING_PRIORITIES, idNumber, keptFindings, numberedFindings, orderFindings, type Finding, type FindingPriority } from './findings.ts';
 import type { ReviewVerdict } from './review-reply.ts';
+import { isSelectableAgent, type Agent } from '../core/model.ts';
 
 /** What became of a finding of the round before, as the reviewer says when it looks again. */
 export type EarlierStatus = 'fixed' | 'open' | 'withdrawn' | 'unknown';
@@ -39,9 +40,24 @@ export interface EarlierFinding {
   note?: string;
 }
 
+/** A reviewer's agent, and its model by name; no `model` when its name was not known. */
+export interface ReviewedBy {
+  agent: Agent;
+  model?: string;
+}
+
+/** A stored `reviewedBy`, or null when it cannot be read. */
+export function asReviewedBy(value: unknown): ReviewedBy | null {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  if (!isSelectableAgent(v.agent)) return null;
+  return { agent: v.agent, ...(typeof v.model === 'string' && v.model ? { model: v.model } : {}) };
+}
+
 export interface RoundFindings {
   /** Who reviewed, in words ("Astra (Codex · …)"). */
   reviewer: string;
+  /** Who that is in parts, the model by the name it had then; read anywhere. Absent on rounds from before, whose text may hold a model's id. Added 2026-12-22. */
+  reviewedBy?: ReviewedBy;
   /** The reviewer's session. */
   reviewerId: string;
   /** The round these are of, from 1, and how many there are. */

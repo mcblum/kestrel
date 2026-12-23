@@ -172,12 +172,12 @@ export class StartReceiver {
     return session ? { sessionId, title: session.title, agent: session.agent, note: session.note } : { sessionId };
   }
 
-  private async startOnce({ localWork, timeoutMinutes, projectId, folderId, presetId, agent, model, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
+  private async startOnce({ localWork, timeoutMinutes, projectId, folderId, presetId, agent, model, modelPicked, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
     await this.mayStart();
     const { presets } = await this.deps.runtime.whoDoesWhat.current();
     // The agent's list is asked for only when a model is named, and only the agent named: a start is accepted quickly.
     const agents = model !== undefined && agent !== undefined ? await agentModels(this.deps.runtime, agent) : [];
-    const pick = { ...(presetId !== undefined ? { presetId } : {}), ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(mode !== undefined ? { mode } : {}) };
+    const pick = { ...(presetId !== undefined ? { presetId } : {}), ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(modelPicked ? { modelPicked } : {}), ...(mode !== undefined ? { mode } : {}) };
     const run = remoteStartRun(pick, presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
     const where = await this.whereToStart(projectId ?? null, base);

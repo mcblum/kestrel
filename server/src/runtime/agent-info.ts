@@ -3,7 +3,10 @@
 // without a list), and how full a session's context window is. Each answer that is slow to get is
 // asked once and shared. Moved out of runtime.ts as it was (0.0.18).
 import type { AgentSignIn } from '@kestrel/agent-contract/agent-sign-in';
-import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelOption } from '@kestrel/agent-contract';
+import { asRememberedModels, modelLabel, modelToSend, rememberModels, withFormer } from '@kestrel/agent-contract';
+import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelList, ModelOption } from '@kestrel/agent-contract';
+
+export type { ModelList };
 import { AGENT_LABEL, type Agent, type Session } from '@kestrel/agent-contract/core';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { contextNote, type ContextUsage } from '@kestrel/agent-contract';
@@ -32,10 +35,8 @@ export class CliProbeDeferred extends Refused {
   constructor() { super('Kestrel is installing an update for this CLI. Try again when it finishes.'); }
 }
 
-export interface ModelList {
-  models: ModelOption[];
-  fromSdk: boolean;
-}
+/** Where the models an agent has listed are remembered, by id (agent-contract, former-models.ts). This computer's: its agents' lists are its own. */
+const rememberedModelsKey = (agent: Agent): string => `models-listed:${agent}`;
 
 /** GET /api/agents. */
 export interface AgentAvailability {
@@ -58,6 +59,12 @@ export const MODELS_TTL_MS = 5 * 60_000;
 export class AgentInfo {
   /** The models an agent offers, and when it said so. Kept for `MODELS_TTL_MS` once it has answered from the SDK. */
   private readonly modelCache = new Map<Agent, { at: number; list: ModelList }>();
+  /** Every model each agent has listed, as last listed (former-models.ts): read once from the store, then kept. */
+  private readonly listedBefore = new Map<Agent, Promise<ModelOption[]>>();
+  /** Each agent's last list with what is known of the ids it lacks, for what must not wait on the agent. */
+  private readonly lastKnown = new Map<Agent, ModelOption[]>();
+  /** What was remembered when Kestrel started, as names only: until the agent's first list. */
+  private readonly namesBefore = new Map<Agent, ModelOption[]>();
   /** What each agent last answered (its availability; its model list), to tell when that changed. */
   private readonly lastSaid = new Map<string, string>();
   private readonly agentListeners = new Set<() => void>();
@@ -166,6 +173,7 @@ export class AgentInfo {
     const checked = await Promise.all(
       this.agents().map(async (agent) => {
         const adapter = this.host.adapters[agent]!;
+        void this.remembered(agent); // Its models' names, for what is worded before it lists them.
         const asked: AvailabilityAnswer = adapter.availability ? await this.useExecutable(agent, async () => {
           const answer = await adapter.availability!();
           this.previousAvailability.set(agent, answer);
@@ -205,15 +213,75 @@ export class AgentInfo {
     // An agent that answered with nothing but its Default entry did not list its models (the
     // listing failed or came back empty while the agent itself was reachable): that is not an
     // answer to keep, and the page is told the agent has not listed them, so it asks again
-    // instead of the picker holding one option until Kestrel restarts.
-    const listed = found.fromSdk && found.models.some((m) => m.id !== '');
+    // instead of the picker holding one option until Kestrel restarts. One whose adapter says it answered in full and
+    // offers none (`noneOffered`) did list them.
+    const listed = found.fromSdk && (found.noneOffered === true || found.models.some((m) => m.id !== ''));
     if (listed) {
       this.modelCache.set(agent, { at: this.host.now(), list: found });
+      await this.remember(agent, found);
       this.said(`models|${agent}`, found.models);
       return found;
     }
     // It could not say this time: the last list it gave still stands; with none, what it has, as unknown.
     return cached?.list ?? { ...found, fromSdk: false };
+  }
+
+  private remembered(agent: Agent): Promise<ModelOption[]> {
+    const held = this.listedBefore.get(agent);
+    if (held) return held;
+    const read = this.host.workspace.readSetting(rememberedModelsKey(agent)).then((raw) => {
+      const models = asRememberedModels(raw ? JSON.parse(raw) : null);
+      this.namesBefore.set(agent, withFormer([], models));
+      return models;
+    }).catch((error: unknown) => {
+      console.warn(`[kestrel] could not read the models ${AGENT_LABEL[agent]} listed before: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    });
+    this.listedBefore.set(agent, read);
+    return read;
+  }
+
+  /**
+   * Keep what an agent listed, so an id it drops later still has its name. One write at a time per agent. A failed
+   * write costs only that: what is stored stays the record, so the next list tries again.
+   */
+  private async remember(agent: Agent, list: ModelList): Promise<void> {
+    const kept = this.remembered(agent).then(async (before) => {
+      const next = rememberModels(before, list.models, list.former);
+      this.lastKnown.set(agent, withFormer(list.models, next));
+      if (JSON.stringify(next) === JSON.stringify(before)) return before;
+      try {
+        await this.host.workspace.writeSetting(rememberedModelsKey(agent), JSON.stringify(next));
+        return next;
+      } catch (error) {
+        console.warn(`[kestrel] could not keep the models ${AGENT_LABEL[agent]} lists: ${error instanceof Error ? error.message : String(error)}`);
+        return before;
+      }
+    });
+    this.listedBefore.set(agent, kept);
+    await kept;
+  }
+
+  /** The agent's list with what is known of the ids it lacks (`former`): for whatever names, ticks or fits a saved choice. */
+  async knownModels(agent: Agent): Promise<ModelList> {
+    const { models, fromSdk } = await this.models(agent);
+    // Its own list was joined with what is known as it was remembered; a stand-in list is joined here.
+    return { models: fromSdk ? (this.lastKnown.get(agent) ?? models) : withFormer(models, await this.remembered(agent)), fromSdk };
+  }
+
+  /**
+   * The id to start `agent` on for a saved one (agent-contract, `modelToSend`), from the list it gave since Kestrel
+   * started. Nothing is asked for it: before the first list the saved id goes as it is, as the agent may well take it.
+   */
+  modelToSend(agent: Agent, id: string): string {
+    const known = this.lastKnown.get(agent);
+    return known ? modelToSend(known, id) : id;
+  }
+
+  /** What a saved model is called, from what is known without asking the agent. Never the id. */
+  modelName(agent: Agent, id: string): string {
+    const known = this.lastKnown.get(agent);
+    return modelLabel(known ?? this.namesBefore.get(agent) ?? [], id, known !== undefined);
   }
 
   /**
@@ -249,7 +317,7 @@ export class AgentInfo {
   async capabilities(agent: Agent): Promise<AgentCapabilities> {
     const adapter = this.host.adapters[agent];
     if (!adapter) throw new Refused(`${agent} is not connected yet.`);
-    const { models, fromSdk } = await this.models(agent);
+    const { models, fromSdk } = await this.knownModels(agent);
     return { models, fromSdk, permissions: adapter.permissions ?? PERMISSION_LEVELS.map((l) => l.id), contextUsage: typeof adapter.contextUsage === 'function' };
   }
 

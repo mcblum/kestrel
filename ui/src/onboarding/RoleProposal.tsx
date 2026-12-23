@@ -1,3 +1,4 @@
+import { offeredModels } from '@kestrel/agent-contract';
 import { useState } from 'react';
 import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
 import { ROLE_ROWS, ROW_LABEL, type WhoDoesWhat } from '@kestrel/agent-contract';
@@ -26,7 +27,7 @@ async function currentCatalog(holder?: string): Promise<Catalog> {
   const { available } = await call<{ available: Agent[] }>(AGENTS_PATH);
   return Object.fromEntries(await Promise.all(available.map(async agent => {
     const caps = await call<AgentCapabilities>(`/api/agents/${agent}/capabilities`);
-    return [agent, modelIds(caps.fromSdk ? caps.models : [])];
+    return [agent, modelIds(caps.fromSdk ? offeredModels(caps.models) : [])];
   })));
 }
 

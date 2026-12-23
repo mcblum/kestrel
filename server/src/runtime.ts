@@ -72,7 +72,7 @@ import { runMayMerge, runOwnsRequestsOf, RunPublications } from './pull-requests
 import { REVIEW_KIND, reviewKind } from './suggestions/review-kind.ts';
 import type { RequestLink } from '@kestrel/agent-contract/core';
 import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from '@kestrel/factories';
-import { offersReview, presetSummary, startsReviewAlone } from '@kestrel/agent-contract';
+import { offeredModels, offersReview, presetSummary, startsReviewAlone, type ModelNamer, type ModelPreset } from '@kestrel/agent-contract';
 import type { RoleRun } from '@kestrel/agent-contract/core';
 import { AgentsService } from './agent-book/service.ts';
 import { agentListText, agentReadText, learnText, partMayWrite, withLearnText, type LessonPlaces } from '@kestrel/agent-host/shared/agent-brief';
@@ -786,7 +786,7 @@ export class SessionRuntime implements McpSessions {
       kinds: [
         jobCard(() => this.jobsForTools(), (id, line) => {
           void this.reply(id, line, {}, { fromAgent: true }).catch(() => this.notice(id, line, 'info'));
-        }),
+        }, this.modelName),
         followupKind(async (session, turn, proposed) => {
           await this.updateFollowup(session, turn, current => {
             if (!current) return proposed;
@@ -797,6 +797,7 @@ export class SessionRuntime implements McpSessions {
         }),
         reviewKind({
           who: () => this.whoDoesWhat.current(),
+          presetWords: this.presetWords,
           reviewerFor: async (id) => (await this.delegation.reviewerFor(id)).reviewer,
           reviewed: (id, ever) => this.reviewUnderWay(id) || (ever && this.delegation.reviewOf(id) !== null),
           lastAskBeforeFixing: async () => !!(await this.completionPrefs.prefs()).askBeforeFixing,
@@ -948,6 +949,8 @@ export class SessionRuntime implements McpSessions {
       ],
     });
     this.designs = new DesignReviews({
+      presetWords: this.presetWords,
+      modelName: this.modelName,
       state: () => workspace.state(),
       record: (session) => this.recordFor(session),
       saveRecord: (id) => this.saveRecordNow(id),
@@ -1339,10 +1342,11 @@ export class SessionRuntime implements McpSessions {
         const { available } = await this.agentAvailability();
         return Object.fromEntries(await Promise.all(available.map(async agent => {
           const caps = await this.capabilities(agent).catch(() => null);
-          const ids = caps?.fromSdk ? caps.models.map(m => m.id).filter(Boolean) : [];
+          const ids = caps?.fromSdk ? offeredModels(caps.models).map(m => m.id).filter(Boolean) : [];
           return [agent, ids.length ? ids : ['']];
         })));
       },
+      modelToSend: (agent, id) => this.modelToSend(agent, id),
       now: () => this.now(),
       mcpAccess: () => this.mcpAccess,
       emitLive: (id, patch) => this.emitLive(id, patch),
@@ -1582,6 +1586,22 @@ export class SessionRuntime implements McpSessions {
   models(agent: Agent): Promise<ModelList> {
     return this.withAgentProbe(agent, () => this.info.models(agent));
   }
+
+  /** The agent's models with what is known of the ids it no longer lists: for naming and fitting a saved choice. */
+  knownModels(agent: Agent): Promise<ModelList> {
+    return this.withAgentProbe(agent, () => this.info.knownModels(agent));
+  }
+
+  /** The id to start an agent on for a saved one, when its list has the same model under another id. */
+  modelToSend(agent: Agent, id: string): string {
+    return this.info.modelToSend(agent, id);
+  }
+
+  /** What a saved model is called ("Default" for the agent's own), never its id. */
+  readonly modelName: ModelNamer = (agent, id) => this.info.modelName(agent, id);
+
+  /** A preset in words for a card or a refusal: its agent, its model by name, its effort. */
+  readonly presetWords = (preset: Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'>): string => presetSummary(preset, this.modelName);
 
   maintenanceModels(agent: Agent): Promise<ModelList> {
     return this.installingCli === agent ? this.info.models(agent, true)
@@ -2553,7 +2573,7 @@ export class SessionRuntime implements McpSessions {
           if (provider.kind === 'none') throw new Refused(provider.reason);
           const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;
           const detail = await this.workspace.storedDetail(session.id);
-          const model = detail?.settings?.model || undefined;
+          const model = this.modelToSend(session.agent, detail?.settings?.model ?? '') || undefined;
           const writers = detail?.workflowLead && !detail.agentSessionId ? [] : this.prWriters;
           if (await uncommittedFiles(cwd)) throw new CommitRequired('The run’s branch has uncommitted changes.');
           // A stage's own base (release-lines-plan.md, B.5) is resolved on this computer, which holds the run's checkout.
@@ -4173,7 +4193,7 @@ export class SessionRuntime implements McpSessions {
     const { reviewer, reason } = await this.delegation.reviewerFor(sessionId);
     if (!reviewer) throw new Refused(reason);
     this.reviewsWaiting.set(sessionId, { mergeAfterReview, askBeforeFixing });
-    return { reviewer: `${reviewer.name} (${presetSummary(reviewer)})`, waiting: true };
+    return { reviewer: `${reviewer.name} (${this.presetWords(reviewer)})`, waiting: true };
   }
 
   /** A turn ended: the review that waited for it starts, or the user is told why it could not. */

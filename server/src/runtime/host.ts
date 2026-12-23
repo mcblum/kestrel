@@ -138,6 +138,8 @@ export interface RuntimeHost {
   /** Resolves when every queued side effect for the session has run. */
   idle(id: string): Promise<void>;
 
+  /** The id to start an agent on for a saved one (runtime/agent-info.ts). */
+  modelToSend(agent: Agent, id: string): string;
   scratch(): string;
   sessionOrThrow(id: string): Promise<Session>;
   recordFor(session: Session): Promise<Live | null>;

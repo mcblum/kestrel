@@ -106,7 +106,19 @@ export interface RemoteStartModel {
   efforts?: string[];
   /** It can run in fast mode. */
   fast?: true;
+  /** The canonical model the row stands for, when that is not its id. Absent from an older computer's record. */
+  resolves?: string;
 }
+
+/** An id a choice there may still be saved under, which the agent no longer lists: its name, and the model it stood for. */
+export interface RemoteFormerModel {
+  id: string;
+  name: string;
+  resolves?: string;
+}
+
+/** The most ids one agent's offer carries for naming alone, of each kind (`former`, `also`). */
+export const MAX_OFFERED_FORMER = 60;
 
 export interface RemoteStartProvider {
   agent: Agent;
@@ -114,6 +126,17 @@ export interface RemoteStartProvider {
   models: RemoteStartModel[];
   /** The row the desk's box starts this agent on; always one of `models`. */
   default: string;
+  /**
+   * The model saved for this agent there, when `default` is only the row it is shown as: an alias of it, Default standing
+   * for it, or for Default itself ('') the named row it stands for now. A client shows `default` ticked and sends this until the user picks a row. An older client sends `default`.
+   */
+  saved?: string;
+  /** Ids no longer in `models`, for naming a saved choice; never offered. A reader that does not know the field lists nothing more. */
+  former?: RemoteFormerModel[];
+  /** Ids it does list that `models` leaves out because another row stands for the same model: they start there as they are. */
+  also?: RemoteStartModel[];
+  /** The agent itself gave `models`. Absent: a stand-in list, or an older computer, so a missing model proves nothing. */
+  listed?: true;
 }
 
 export interface RemoteStartMissing {
@@ -193,12 +216,19 @@ const asEfforts = (value: unknown): string[] => (Array.isArray(value) ? value.sl
 function asModel(m: Record<string, unknown>): RemoteStartModel | null {
   if (!text(m.id) || !text(m.name)) return null;
   const efforts = asEfforts(m.efforts);
-  return { id: m.id, name: m.name, ...(m.more === true ? { more: true as const } : {}), ...(efforts.length > 0 ? { efforts } : {}), ...(m.fast === true ? { fast: true as const } : {}) };
+  return { id: m.id, name: m.name, ...(m.more === true ? { more: true as const } : {}), ...(efforts.length > 0 ? { efforts } : {}), ...(m.fast === true ? { fast: true as const } : {}), ...(text(m.resolves) && m.resolves ? { resolves: m.resolves } : {}) };
+}
+const asFormer = (m: Record<string, unknown>): RemoteFormerModel | null => (id(m.id) && text(m.name) ? { id: m.id as string, name: m.name, ...(text(m.resolves) && m.resolves ? { resolves: m.resolves } : {}) } : null);
+/** What of a provider's offer only names saved choices and what to send for it (`saved`, `former`, `also`, `listed`). Shared with the live answer's reader (start-computer.ts). */
+export function asOfferNames(p: Record<string, unknown>): Pick<RemoteStartProvider, 'saved' | 'former' | 'also' | 'listed'> {
+  const former = each(p.former, asFormer).slice(0, MAX_OFFERED_FORMER);
+  const also = each(p.also, asModel).slice(0, MAX_OFFERED_FORMER);
+  return { ...(text(p.saved) ? { saved: p.saved } : {}), ...(former.length > 0 ? { former } : {}), ...(also.length > 0 ? { also } : {}), ...(p.listed === true ? { listed: true as const } : {}) };
 }
 function asProvider(p: Record<string, unknown>): RemoteStartProvider | null {
   const models = each(p.models, asModel);
   if (!agent(p.agent) || !text(p.name) || !text(p.default) || !models.some((m) => m.id === p.default)) return null;
-  return { agent: p.agent, name: p.name, models, default: p.default };
+  return { agent: p.agent, name: p.name, models, default: p.default, ...asOfferNames(p) };
 }
 const asMissing = (m: Record<string, unknown>): RemoteStartMissing | null => (agent(m.agent) && text(m.name) && text(m.reason) ? { agent: m.agent, name: m.name, reason: m.reason } : null);
 const asFolder = (f: Record<string, unknown>): { id: string; name: string } | null => (id(f.id) && text(f.name) ? { id: f.id as string, name: f.name } : null);

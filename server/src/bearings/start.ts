@@ -76,6 +76,7 @@ export function startBearings({ workspace, runtime, connect, dataDir, noAsks, si
       onChange: (listener) => workspace.onChange(listener),
       available: async () => (await runtime.agentAvailability()).available,
       presets: async () => (await runtime.whoDoesWhat.current()).presets,
+      modelToSend: (agent, id) => runtime.modelToSend(agent, id),
       planUsage: () => runtime.planUsage.view(),
       // With no account nothing is kept off.
       keptOff: () => {

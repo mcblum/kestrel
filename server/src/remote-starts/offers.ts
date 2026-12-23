@@ -57,13 +57,13 @@ export interface OffersSource {
  * `only`: that agent alone (a start checks the agent it names and wakes no other). `withModels` false: whether it can
  * start, without asking its models.
  */
-export async function agentModels(runtime: Pick<SessionRuntime, 'agentAvailability' | 'availableAgents' | 'models'>, only?: Agent, withModels = true): Promise<AgentModels[]> {
+export async function agentModels(runtime: Pick<SessionRuntime, 'agentAvailability' | 'availableAgents' | 'knownModels'>, only?: Agent, withModels = true): Promise<AgentModels[]> {
   const { available, notes } = await runtime.agentAvailability();
   return Promise.all(
     runtime.availableAgents().filter((agent) => only === undefined || agent === only).map(async (agent: Agent): Promise<AgentModels> => {
       if (!available.includes(agent)) return { agent, available: false, models: [], ...(notes[agent] ? { reason: notes[agent] } : {}) };
-      const { models } = withModels ? await runtime.models(agent).catch(() => ({ models: [] })) : { models: [] };
-      return { agent, available: true, models };
+      const { models, fromSdk } = withModels ? await runtime.knownModels(agent).catch(() => ({ models: [], fromSdk: false })) : { models: [], fromSdk: false };
+      return { agent, available: true, models, fromSdk };
     }),
   );
 }

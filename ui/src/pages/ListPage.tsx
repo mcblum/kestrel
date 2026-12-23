@@ -24,6 +24,7 @@ import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
 import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
+import { AddFileButton } from '../artifacts/AddFileButton.tsx';
 import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
 import { PROJECT_TABS, projectTabOf } from '@kestrel/navigation';
 import { ReleasesTab } from '../releases/ReleasesTab.tsx';
@@ -65,9 +66,8 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   // On the Agents tab's landing page the header's action makes an agent, through the same chooser as the empty tile.
   const agentsLanding = !!project && view.kind === 'project' && tab === 'agents' && !view.agent;
   const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
-  // A project's Artifacts tab: the library with this project fixed, Add file at the head in place of New session.
+  // A project's Artifacts tab: the library with this project fixed, Add file (and New folder) at the head in place of New session.
   const artifactsTab = !!project && tab === 'artifacts';
-  const addFile = (newTab: boolean) => project && openView({ kind: 'artifacts', add: true, owner: { kind: 'project', id: project.id } }, newTab);
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
       <PageHeader
@@ -76,10 +76,10 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
           <PageHeaderTab label="Sessions" selected={view.kind === 'unscoped'} aria-pressed={view.kind === 'unscoped'} {...localOpener({ kind: 'unscoped' })} />
         </div>}
         title={title}
-        onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : artifactsTab ? addFile : newSession}
-        newLabel={agentsLanding ? 'New agent' : artifactsTab ? 'Add file' : undefined}
+        onNewSession={view.kind === 'unscoped' || tagged || artifactsTab ? undefined : agentsLanding ? newAgent : newSession}
+        newLabel={agentsLanding ? 'New agent' : undefined}
         newId={agentsLanding ? NEW_AGENT_ID : undefined}
-        actions={artifactsTab ? <ArtifactViewSwitch /> : undefined}
+        actions={artifactsTab ? <><ArtifactViewSwitch /><AddFileButton owner={{ kind: 'project', id: project.id }} /></> : undefined}
         line={line}
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).

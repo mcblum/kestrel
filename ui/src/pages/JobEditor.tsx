@@ -154,7 +154,7 @@ export function JobEditor({ job }: { job?: Job }) {
             <span className="ctl-right">
               <PresetControl value={model} running={false} presetId={def.preset ?? null}
                 onChange={(_next, id) => define({ preset: id, agent: undefined, model: undefined })} />
-              <ModelControl models={caps.models} value={model} running={false} modelOnly
+              <ModelControl agent={model.agent} list={caps} value={model} running={false} modelOnly
                 onChange={next => define({ preset: undefined, agent: model.agent, model: next.model })} />
               <small>{jobModeWords(def)}</small>
             </span>

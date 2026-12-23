@@ -16,6 +16,7 @@ import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelec
 import { SaveBar } from '../components/SaveBar.tsx';
 import { opener, openSession, openView } from '../route.ts';
 import { useDraft } from '../unsaved.ts';
+import { useModelNames } from '../components/controls/useModelChoice.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { useScopes } from './agentsData.ts';
 import { useChangeDraft } from './changeDraft.ts';
@@ -153,6 +154,7 @@ function ForemanEditor({ f, close }: { f: FactorySummary; close: () => void }) {
 
 function ContextSettings({ f, open, setOpen }: { f: FactorySummary; open: string; setOpen: (id: string) => void }) {
   const who = useWhoDoesWhat();
+  const nameOf = useModelNames();
   const session = useForemanSession(f.id);
   const [more, setMore] = useRemembered(`context.${f.id}.more`, '0');
   const close = () => setOpen('');
@@ -160,8 +162,8 @@ function ContextSettings({ f, open, setOpen }: { f: FactorySummary; open: string
   const expanded = more === '1';
   const preview = firstParagraph(f.context);
   const long = preview !== f.context || preview.length > 300;
-  const runner = f.foreman.runner ? runnerLabel(who, f.foreman.runner) : 'Orchestrate preset';
-  const fallbacks = f.foreman.fallbacks.map((r) => runnerLabel(who, r));
+  const runner = f.foreman.runner ? runnerLabel(who, f.foreman.runner, nameOf) : 'Orchestrate preset';
+  const fallbacks = f.foreman.fallbacks.map((r) => runnerLabel(who, r, nameOf));
   return <div className="context-settings">
     <InfoRow title="Factory instructions" actions={!f.builtIn && open !== 'instructions' && <>
       {long && <button type="button" className="secondary-button small" aria-expanded={expanded} aria-controls={`instructions-${f.id}`} onClick={() => setMore(expanded ? '0' : '1')}>{expanded ? 'Show less' : 'Show all'}</button>}

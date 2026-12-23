@@ -148,13 +148,6 @@
   .kestrel .listing-bar.with-search > :last-child { grid-column: 4; margin-inline: 0 var(--inbox-row-end, var(--listing-inset)); }
 }
 .kestrel .review-queue-selection > :last-child { margin-inline-start: auto; }
-.kestrel .listing-action-split { display: inline-flex; }
-.kestrel .listing-action-split button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.kestrel .listing-action-split button:last-child {
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-  margin-inline-start: -1px;
-}
 .kestrel .review-queue-fold {
   display: inline-flex;
   align-items: center;

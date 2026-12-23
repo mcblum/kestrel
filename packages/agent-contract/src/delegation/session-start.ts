@@ -5,12 +5,12 @@
 import type { ModelOption } from '../agents/types.ts';
 import type { Agent } from '../core/model.ts';
 import { AGENT_LABEL, SELECTABLE_AGENTS } from '../core/model.ts';
-import { fitToModel, menuRows, rowIdFor } from '../agents/model-choice.ts';
+import { fitToModel, menuRows, modelToSend, offeredModels, rowIdFor } from '../agents/model-choice.ts';
 import { Refused } from '../core/refused.ts';
 import { remoteStartPermission, type PermissionLevel } from '../core/permissions.ts';
 import { choicesFor, startControls, storedRemembered, remembered } from '../agents/sticky-controls.ts';
 import type { ModelPreset } from '../agents/who-does-what.ts';
-import type { RemoteStartChoices, RemoteStartModel, RemoteStartProject, RemoteStartProvider } from '../computers/machine-offers.ts';
+import { MAX_OFFERED_FORMER, type RemoteFormerModel, type RemoteStartChoices, type RemoteStartModel, type RemoteStartProject, type RemoteStartProvider } from '../computers/machine-offers.ts';
 
 /** The modes another device may start a session in: Manual and Auto. Bypass is chosen at the machine. */
 export const REMOTE_START_MODES = ['ask', 'auto'] as const satisfies readonly PermissionLevel[];
@@ -22,6 +22,8 @@ export interface RemoteStartPick {
   agent?: Agent;
   /** A model of `agent`, one of its `models` in `providers` (Matt, 2026-11-25). Only with `agent`. */
   model?: string;
+  /** The user picked `model`, so an empty id is Default. Absent: `''` may be the preselected row of a client from before `saved`. */
+  modelPicked?: boolean;
   /** Absent: the mode this computer's New session box would start in, never Bypass. */
   mode?: RemoteStartMode;
 }
@@ -44,7 +46,10 @@ export interface AgentModels {
   agent: Agent;
   available: boolean;
   reason?: string;
+  /** With the ids it no longer lists (`former`), so a choice saved under one is still placed. */
   models: readonly ModelOption[];
+  /** The agent itself gave the list. */
+  fromSdk?: boolean;
 }
 
 const DEFAULT_ROW: RemoteStartModel = { id: '', name: 'Default' };
@@ -52,11 +57,21 @@ const DEFAULT_ROW: RemoteStartModel = { id: '', name: 'Default' };
 /** An agent that cannot start here, in words naming this computer when it gave none. */
 const cannotStart = (a: AgentModels, here: string): string => a.reason?.trim() || `${AGENT_LABEL[a.agent]} cannot start a session on ${here} now.`;
 
+const startModel = (option: ModelOption, more = false): RemoteStartModel => ({ id: option.id, name: option.label, ...(more ? { more: true as const } : {}), ...(option.efforts?.length ? { efforts: [...option.efforts] } : {}), ...(option.fast ? { fast: true as const } : {}), ...(option.resolves && option.resolves !== option.id ? { resolves: option.resolves } : {}) });
+
 function providerOf(a: AgentModels, r: ReturnType<typeof storedRemembered>): RemoteStartProvider {
-  const rows = menuRows(a.models).map(({ option, more }): RemoteStartModel => ({ id: option.id, name: option.label, ...(more ? { more: true as const } : {}), ...(option.efforts?.length ? { efforts: [...option.efforts] } : {}), ...(option.fast ? { fast: true as const } : {}) }));
+  const rows = menuRows(a.models).map(({ option, more }) => startModel(option, more));
   const models = rows.length > 0 ? rows : [DEFAULT_ROW];
-  const remembered = rowIdFor(a.models, choicesFor(r, a.agent).model) ?? rowIdFor(a.models, '');
-  return { agent: a.agent, name: AGENT_LABEL[a.agent], models, default: models.some((m) => m.id === remembered) ? remembered! : models[0]!.id };
+  const saved = choicesFor(r, a.agent).model;
+  // What is cut reads as gone, so the model saved here goes first, then Default, then what stands for a model still offered.
+  const offered = offeredModels(a.models);
+  const rank = (m: ModelOption): number => (m.id === saved ? 0 : m.id === '' ? 1 : !m.former || rowIdFor(a.models, m.id) !== undefined ? 2 : 3);
+  const named = (list: readonly ModelOption[]) => list.map((m) => ({ m, at: rank(m) })).sort((x, y) => x.at - y.at).slice(0, MAX_OFFERED_FORMER).map(({ m }) => m);
+  const also = named(offered.filter((m) => !models.some((row) => row.id === m.id))).map((m) => startModel(m));
+  const former = named(a.models.filter((m) => m.former)).map((m): RemoteFormerModel => ({ id: m.id, name: m.label, ...(m.resolves ? { resolves: m.resolves } : {}) }));
+  const ticked = rowIdFor(a.models, saved) ?? rowIdFor(a.models, '');
+  const row = models.some((m) => m.id === ticked) ? ticked! : models[0]!.id;
+  return { agent: a.agent, name: AGENT_LABEL[a.agent], models, default: row, ...(saved !== row && (saved !== '' || offered.some((m) => m.id === '')) ? { saved } : {}), ...(former.length > 0 ? { former } : {}), ...(also.length > 0 ? { also } : {}), ...(a.fromSdk ? { listed: true as const } : {}) };
 }
 
 /** What of the UI state the New session box's choices come from, as text: the same for a write that only moved tabs. */
@@ -86,11 +101,22 @@ export function remoteStartChoices(here: string, allowed: boolean, refusal: stri
 }
 
 /** A model that is not one of the agent's here, in words naming this computer. */
-export const notAModel = (model: string, agent: Agent, here: string): string => `${model || 'That model'} is not one of the models ${AGENT_LABEL[agent]} offers on ${here}. Pick another.`;
+export const notAModel = (agent: Agent, here: string): string => `That model is not one of the models ${AGENT_LABEL[agent]} offers on ${here}. Pick another.`;
 export const MODEL_WITHOUT_AGENT = 'Say which agent the model is for.';
 
 /** No such preset here, in words naming this computer. */
 export const noSuchPreset = (here: string): string => `That preset is not on ${here} any more. Pick another.`;
+
+/**
+ * The id a start asked from another device runs on, as the same choice made here would: a listed id as it is, though the
+ * menu shows it as another row; an id from an older menu as the same model is listed now, or as it was picked when only
+ * Default stands for that model. Undefined for a model that is not offered.
+ */
+function startId(models: readonly ModelOption[], picked: string): string | undefined {
+  const offered = offeredModels(models);
+  if (offered.some((m) => m.id === picked) || (picked === '' && offered.length === 0)) return picked;
+  return picked !== '' && rowIdFor(models, picked) !== undefined ? modelToSend(models, picked) : undefined;
+}
 
 /**
  * What a pick becomes. A preset: its agent, model, effort and fast mode. An agent: what is remembered here
@@ -108,11 +134,17 @@ export function remoteStartRun(pick: RemoteStartPick, presets: readonly ModelPre
   if (pick.model !== undefined) {
     if (pick.agent === undefined) throw new Refused(MODEL_WITHOUT_AGENT);
     const known = agents.find((a) => a.agent === pick.agent);
-    if (!known || !known.available) throw new Refused(known ? cannotStart(known, here) : notAModel(pick.model, pick.agent, here));
-    if (!providerOf(known, r).models.some((m) => m.id === pick.model)) throw new Refused(notAModel(pick.model, pick.agent, here));
+    if (!known || !known.available) throw new Refused(known ? cannotStart(known, here) : notAModel(pick.agent, here));
+    // The model saved here is started as saved while the agent has not said what it lists: nothing speaks against it.
+    // An empty id with `modelPicked` is Default, picked by the user. Without it, it may be a client that does not know
+    // `saved` sending the row it was told to preselect: while Default is how the saved model is shown, that is the saved model.
+    const saved = choicesFor(r, pick.agent).model;
+    const picked = pick.model === '' && !pick.modelPicked && saved !== '' && rowIdFor(known.models, saved) === '' ? saved : pick.model;
+    const model = startId(known.models, picked) ?? (!known.fromSdk && picked === saved ? picked : undefined);
+    if (model === undefined) throw new Refused(notAModel(pick.agent, here));
     const c = choicesFor(r, pick.agent);
-    const fitted = fitToModel(known.models, { model: pick.model, effort: c.effort, fast: c.fast });
-    return { agent: pick.agent, ...filled(pick.model, fitted.effort ?? '', fitted.fast === true), permission: permissionOf(c.permission), modelChosen: true };
+    const fitted = fitToModel(known.models, { model, effort: c.effort, fast: c.fast });
+    return { agent: pick.agent, ...filled(model, fitted.effort ?? '', fitted.fast === true), permission: permissionOf(c.permission), modelChosen: true };
   }
   if (pick.agent !== undefined) {
     const c = choicesFor(r, pick.agent);

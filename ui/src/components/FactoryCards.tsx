@@ -11,9 +11,11 @@ import { LESSON_FROM_LABEL, type AgentLesson, type AgentRunner } from '@kestrel/
 import { ANSWER_BUTTON, asQuestionPayload, choiceButton, START_PROPOSED_BUTTON } from '@kestrel/factories';
 import { useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
+import { runnerWords } from '../factories/runners.ts';
 import { useAgent } from '../factories/agentsData.ts';
 import { ProposalFlow } from '../factories/ProposalFlow.tsx';
 import '../factories/factory-flow.css';
+import { useModelNames } from './controls/useModelChoice.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import '../styles/factory-cards.css';
 import { DECLINE_ARRIVAL, suggestionCancel } from '../cardCancels.ts';
@@ -70,6 +72,7 @@ function changesOf(diff: string): Changed[] {
 export const ProposalCard = memo(function ProposalCard({ sessionId, suggestion }: Props) {
   const { proposal: p, diff } = suggestion.payload as unknown as ProposalPayload;
   const isNew = !p.agentId;
+  const nameOf = useModelNames();
   const agent = useAgent(p.agentId ?? '');
   const [full, setFull] = useState(false);
   const changes = useMemo(() => (diff ? changesOf(diff) : []), [diff]);
@@ -80,7 +83,7 @@ export const ProposalCard = memo(function ProposalCard({ sessionId, suggestion }
     <InteractionCard title={isNew ? `Create ${p.name}?` : `Revise ${p.name}’s instructions?`} label={`Agent proposal · ${p.scopeName || p.name}`} cancel={suggestionCancel(suggestion.kind)}
       onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)} footer={<Footer sessionId={sessionId} suggestion={suggestion} />}>
       <div className="factory-meta">{isNew ? `${p.roleName} role · ${p.scopeName}` : `Version ${p.base ?? p.version - 1} → Version ${p.version} · ${p.roleName} role`}</div>
-      {isNew && p.runner && <p className="factory-meta">Runner · {'preset' in p.runner ? p.runner.preset : [p.runner.agent, p.runner.model, p.runner.effort].filter(Boolean).join(' · ')}</p>}
+      {isNew && p.runner && <p className="factory-meta">Runner · {'preset' in p.runner ? p.runner.preset : runnerWords(p.runner, nameOf)}</p>}
       {isNew && p.notesPath && <p className="factory-meta">Repository notes · <code>{p.notesPath}</code> · {p.notesExists === true ? 'Found in repository' : p.notesExists === false ? 'No notes file yet' : 'File status unavailable'}</p>}
       {p.why && <p className="factory-why">{p.why}</p>}
       <div className="factory-diffhead">

@@ -78,11 +78,12 @@ test('the configuration form saves the definition the fields say', () => {
 
 test('a runner is chosen from the presets, keeping one the definition names that is not among them', () => {
   const who = { presets: [{ id: 'q', name: 'Quick', agent: 'claude', model: 'haiku', effort: '', fast: true }], roles: { design: 'q', build: null, review: null } } as never;
+  const nameOf = () => 'GPT-6.2';
   // The select's value is the preset's id (the account's); what it shows is the preset's name.
-  assert.deepEqual(runnerChoices(who, { preset: 'quick' }).map((c) => [c.value, c.label]), [['q', 'Quick']]);
-  assert.deepEqual(runnerChoices(who, { agent: 'codex', model: 'gpt', effort: 'high' } as never).map((c) => [c.value, c.label]), [['codex · gpt · high', 'codex · gpt · high'], ['q', 'Quick']]);
-  assert.equal(runnerLabel(who, { preset: 'quick' }), 'Quick');
-  assert.equal(runnerLabel(who, { preset: '' }), 'Default');
+  assert.deepEqual(runnerChoices(who, { preset: 'quick' }, nameOf).map((c) => [c.value, c.label]), [['q', 'Quick']]);
+  assert.deepEqual(runnerChoices(who, { agent: 'codex', model: 'gpt', effort: 'high' } as never, nameOf).map((c) => [c.value, c.label]), [['codex · gpt · high', 'Codex · GPT-6.2 · High'], ['q', 'Quick']]);
+  assert.equal(runnerLabel(who, { preset: 'quick' }, nameOf), 'Quick');
+  assert.equal(runnerLabel(who, { preset: '' }, nameOf), 'Default');
   assert.deepEqual(startingRunner(who, { id: 'design', name: 'Design', kind: 'design', about: '' }), { preset: 'Quick', id: 'q' });
 });
 

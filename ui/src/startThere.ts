@@ -10,7 +10,7 @@
 //   - refused, or not answered after the retry: the server has taken the row back, the tab is the New session tab
 //     again with the reason on it and the text back in the box (or, if that tab was closed, the reason is said in the
 //     stack of refusals). The same start id is kept, so a second Enter cannot start a second session there.
-import { startKeyOf } from '@kestrel/agent-contract/delegation';
+import { draftModelPicked, startKeyOf } from '@kestrel/agent-contract/delegation';
 import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { draftFiles } from './components/attachments/draftStore.ts';
 import { sentUntilShown } from './components/SentThere.tsx';
@@ -40,7 +40,10 @@ export async function startThere(start: StartThere): Promise<void> {
     ...(controls.sessionPreset && controls.startBranch ? { startBranch: controls.startBranch } : {}),
     ...(controls.groupId ? { groupId: controls.groupId } : {}),
   };
-  const startKey = startKeyOf({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, mode, refs, folderId: where.folderId, presetThere: where.presetId, startBranch: where.startBranch, groupId: where.groupId });
+  // A model nobody picked is not sent: that computer starts what it remembers for the agent, also when Enter came
+  // before its offers did and the box still showed what this computer remembers.
+  const model = draftModelPicked(controls) ? controls.model : null;
+  const startKey = startKeyOf({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model, mode, refs, folderId: where.folderId, presetThere: where.presetId, startBranch: where.startBranch, groupId: where.groupId });
   const startId = start.retry && start.retry.startKey === startKey ? start.retry.startId : crypto.randomUUID();
   const draftKey = `tab:${tabId}`;
   // The page of the session it will be, at once: its message, and "Connecting to …" where Thinking shows.
@@ -48,7 +51,7 @@ export async function startThere(start: StartThere): Promise<void> {
   setSentThere(draftKey, null);
   tabActions.startSent(startId);
   tabActions.becomeSession(tabId, startId, null);
-  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, model: controls.model, permission: mode, startId, ...where, ...(refs ?? {}) }, askLocalWork);
+  const created = await actions.startThere({ machine: machine.id, prompt, agent: controls.agent, projectId: controls.projectId, ...(model !== null ? { model } : {}), permission: mode, startId, ...where, ...(refs ?? {}) }, askLocalWork);
   if (!created) {
     setSentThere(`session:${startId}`, null);
     const back = tabActions.backToNew(startId, controls);

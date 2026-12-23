@@ -33,12 +33,27 @@ function option(provider: Obj, m: Obj): ModelOption {
   return { id, label: str(m.name) || str(m.id), description: str(provider.name) || str(provider.id), ...(efforts.length ? { efforts } : {}), resolves: id };
 }
 
-/** The connected providers' usable models as picker entries, Default first. */
-export function toOptions(listed: unknown, configured?: string | null): ModelOption[] {
+/** The models of the providers OpenCode can use now. */
+function connectedModels(listed: unknown): { provider: Obj; model: Obj }[] {
   const answer = isObj(listed) ? listed : {};
   const connected = new Set(Array.isArray(answer.connected) ? answer.connected.filter((c): c is string => typeof c === 'string') : []);
   const providers = (Array.isArray(answer.all) ? answer.all : []).filter(isObj).filter((p) => connected.has(str(p.id)));
-  const models = providers.flatMap((p) => (isObj(p.models) ? Object.values(p.models).filter(isObj).filter(usable).map((m) => option(p, m)) : []));
+  return providers.flatMap((provider) => (isObj(provider.models) ? Object.values(provider.models).filter(isObj).map((model) => ({ provider, model })) : []));
+}
+
+/** The connected providers' models left out of the list (deprecated, or without tools), so a choice saved before still has its name. */
+export const formerOptions = (listed: unknown): ModelOption[] => connectedModels(listed).filter(({ model }) => !usable(model)).map(({ provider, model }) => option(provider, model));
+
+/** Whether OpenCode listed its connected providers' models and none can be chosen: the last was withdrawn. False for an answer without them. */
+export function noneOffered(listed: unknown): boolean {
+  const connected = new Set(connectedProviders(listed));
+  const answered = isObj(listed) && Array.isArray(listed.all) && listed.all.filter(isObj).some((p) => connected.has(str(p.id)) && isObj(p.models));
+  return answered && !connectedModels(listed).some(({ model }) => usable(model));
+}
+
+/** The connected providers' usable models as picker entries, Default first. */
+export function toOptions(listed: unknown, configured?: string | null): ModelOption[] {
+  const models = connectedModels(listed).filter(({ model }) => usable(model)).map(({ provider, model }) => option(provider, model));
   if (models.length === 0) return FALLBACK_MODELS;
   const preferred = configured ? models.find((m) => m.id === configured) : undefined;
   const first: ModelOption = preferred

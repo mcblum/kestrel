@@ -11,7 +11,7 @@
 // just go into the existing review as pending reviewable items."): a pass whose card would be raised where a design card
 // is still unanswered joins that card, every other designer's work carried as it stood (shared/design-review-parts.ts),
 // and the answers fan out to each designer and its starter.
-import type { Session, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { Agent, Session, WorkspaceState } from '@kestrel/agent-contract/core';
 import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
@@ -24,7 +24,7 @@ import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, pass
 import { requestCardHome } from '@kestrel/code-review';
 import { typedByUser } from '@kestrel/agent-contract/sessions';
 import { childLinkOf, rootOf } from '@kestrel/agent-contract/core';
-import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { checksDesigns, presetForRole, type ModelPreset, type Role, UNREAD_MODEL, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { partKind, type RoleKind } from '@kestrel/agent-contract/core';
 import type { DelegationLimits } from '@kestrel/settings';
 import type { Live } from './runtime/record.ts';
@@ -74,6 +74,9 @@ export interface DesignReviewsHost {
   /** Why this computer can take no screenshot (it has no screen, `needsWindow`), or null. */
   noScreen: string | null;
   who(): Promise<WhoDoesWhat>;
+  /** A preset, and a model, by the names their agent gives them (`SessionRuntime.presetWords`, `modelName`). */
+  presetWords(preset: ModelPreset): string;
+  modelName(agent: Agent, id: string): string;
   limits(): Promise<DelegationLimits>;
   /**
    * A workflow's stages (workflows/runner.ts): whether a designer is one, so the answer goes to the designer and its
@@ -153,7 +156,7 @@ export class DesignReviews {
       title: session.title,
       agent: session.agent,
       designer: ours?.name ?? AGENT_LABEL[session.agent],
-      model: ours ? presetSummary({ ...ours, model }) : [AGENT_LABEL[session.agent], model].filter(Boolean).join(' · '),
+      model: ours ? this.host.presetWords({ ...ours, model }) : [AGENT_LABEL[session.agent], model && this.host.modelName(session.agent, model)].filter((word) => word && word !== UNREAD_MODEL).join(' · '),
       shots,
       live,
       ...(shots.length === 0 && this.host.noScreen ? { noScreen: this.host.noScreen } : {}),

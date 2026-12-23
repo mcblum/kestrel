@@ -107,21 +107,21 @@ describe('an orchestrator starts a review of its own session’s work by naming 
     const answer = await ask({ role: 'review', session: sub.id });
     expect(answer.isError).toBeUndefined();
     // Codex X wrote it; the first reviewer set is Codex X itself, the next Claude: Claude reviews (issue 139's rule).
-    expect(answer.text).toBe(`Started a review of the work of "Build the page" (${sub.id}): Claude Opus (Claude · opus) reviews it in that session's worktree, without changing it, in up to 2 rounds passed between it and that session as the author. The user decides on the findings in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
+    expect(answer.text).toBe(`Started a review of the work of "Build the page" (${sub.id}): Claude Opus (Claude) reviews it in that session's worktree, without changing it, in up to 2 rounds passed between it and that session as the author. The user decides on the findings in that session. You will receive one message when the review is over, saying how it ended. Do not review or fix that work yourself meanwhile; end your turn if you have nothing else to do.`);
     // No card anywhere: not the approval of a delegate, not the review question.
     for (const id of [lead.id, sub.id]) {
       expect(approvals(id)).toEqual([]);
       expect(reviewCards(id)).toEqual([]);
     }
     const review = runtime.delegation.reviewOf(sub.id)!;
-    expect(review).toMatchObject({ reviewer: 'Claude Opus (Claude · opus)', rounds: 2, askedBy: lead.id });
+    expect(review).toMatchObject({ reviewer: 'Claude Opus (Claude)', rounds: 2, askedBy: lead.id });
     expect(runtime.recordOf(review.reviewerId)?.guest).toEqual({ hostId: sub.id, role: 'review', writes: false });
     expect((await sessions()).find((s) => s.id === review.reviewerId)?.worktreePath ?? null).toBeNull();
     await until(() => reviewOver(told).length === 1, 'the one report of how the review ended');
     await runtime.idle(sub.id);
     await runtime.idle(lead.id);
     // The lead is both the parent and the asker: told once, as the one who asked.
-    expect(reviewOver(told)).toEqual([`[Kestrel] You asked for a review of the work of the session "Build the page" (${sub.id}), and the review of its work by Claude Opus (Claude · opus) is over (1 round): nothing must change. Its last message: Built the page.`]);
+    expect(reviewOver(told)).toEqual([`[Kestrel] You asked for a review of the work of the session "Build the page" (${sub.id}), and the review of its work by Claude Opus (Claude) is over (1 round): nothing must change. Its last message: Built the page.`]);
     expect(runtime.delegation.reviewOf(sub.id)).toMatchObject({ status: 'done', verdict: 'clean' });
     expect(runtime.delegation.reviewOf(sub.id)?.reportOwed).toBeUndefined();
   });
@@ -281,7 +281,7 @@ describe('a review named by another session is refused, with the reason', () => 
     await setWho({ reviewers: [codexX.id] });
     const { reviewer, reason } = await runtime.delegation.reviewerFor(sub.id);
     expect(reviewer).toBeNull();
-    expect(reason).toMatch(/^This work was written by Codex .*the only reviewer set, "Codex X", is the same agent and model/);
+    expect(reason).toMatch(/^This work was written by Codex, .*the only reviewer set, "Codex X", is the same agent and model/);
     expect((await ask({ role: 'review', session: sub.id })).text).toBe(reason);
   });
 

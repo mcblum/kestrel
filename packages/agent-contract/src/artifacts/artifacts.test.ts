@@ -4,6 +4,8 @@ import {
   ARTIFACT_FOLDERS_MAX,
   ARTIFACT_NAME_MAX,
   ARTIFACT_VERSIONS_KEPT,
+  artifactFolderNameProblem,
+  artifactFolderProblem,
   artifactKeyProblem,
   artifactKind,
   artifactMediaType,
@@ -17,6 +19,8 @@ import {
   keptVersions,
   mergeArtifacts,
   receiptLine,
+  scopeKey,
+  scopeOfKey,
   versionNumber,
   versionsToDrop,
   withField,
@@ -118,5 +122,27 @@ describe('kinds and keys', () => {
     expect(isHeld(record([]))).toBe(false);
     expect(receiptLine({ name: 'r.md', version: 3 })).toBe('Updated r.md to version 3');
     expect(receiptLine({ name: 's.sh', version: 3, pending: true })).toMatch(/version in use is unchanged/);
+  });
+});
+
+describe('folders', () => {
+  it('reads a scope back from its key', () => {
+    for (const scope of [{ kind: 'account' }, { kind: 'project', project: 'account|example.test/a:b' }, { kind: 'factory', factory: 'f1' }] as const) expect(scopeOfKey(scopeKey(scope))).toEqual(scope);
+    for (const key of ['', 'project:', 'factory:', 'other:x']) expect(scopeOfKey(key)).toBeNull();
+  });
+
+  it('refuses a folder no file could be named in, saying why', () => {
+    expect(artifactFolderProblem('Reports/2026/Q4')).toBeNull();
+    expect(artifactFolderProblem('a/b/c/d')).toMatch(/at most 3 deep/);
+    expect(artifactFolderProblem('a//b')).toMatch(/needs a name/);
+    expect(artifactFolderProblem('..')).toMatch(/folder name/);
+    // The longest folder still takes a file with a one-letter name.
+    const parts = (n: number) => `${'x'.repeat(90)}/${'y'.repeat(n - 91)}`;
+    const longest = parts(ARTIFACT_NAME_MAX - 2);
+    expect(artifactFolderProblem(longest)).toBeNull();
+    expect(artifactNameProblem(`${longest}/a`)).toBeNull();
+    expect(artifactFolderProblem(parts(ARTIFACT_NAME_MAX - 1))).toMatch(/still has room/);
+    expect(artifactFolderNameProblem('a/b')).toMatch(/slash/);
+    expect(artifactFolderNameProblem('December')).toBeNull();
   });
 });

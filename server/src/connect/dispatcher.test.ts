@@ -1623,7 +1623,7 @@ describe.each(SELECTABLE_AGENTS)('a provider and a model by name on a phone, on 
   const remembered = (model: string) => JSON.stringify({ remembered: { agent, projectId: null, byAgent: { [agent]: { model, effort: 'high', fast: true, permission: 'auto' } } } });
   const withModels = async () => {
     const d = await desk();
-    d.runtime.models = async (a) => ({ models: a === agent ? listed : [{ id: '', label: 'Default' }], fromSdk: true });
+    d.runtime.knownModels = async (a) => ({ models: a === agent ? listed : [{ id: '', label: 'Default' }], fromSdk: true });
     return d;
   };
 
@@ -1642,6 +1642,8 @@ describe.each(SELECTABLE_AGENTS)('a provider and a model by name on a phone, on 
         { id: 'wren-2', name: 'Wren 2', more: true },
       ],
       default: 'wren-2',
+      also: [{ id: '', name: 'Default', resolves: 'wren-3' }],
+      listed: true,
     });
   });
 
@@ -1657,9 +1659,27 @@ describe.each(SELECTABLE_AGENTS)('a provider and a model by name on a phone, on 
     await d.settle();
   });
 
+  it('starts the saved model as preselected, and Default when Default is picked, though they share the row', async () => {
+    const d = await desk();
+    const models: ModelOption[] = [{ id: '', label: 'Default', resolves: 'wren-3' }, { id: 'kite-1', label: 'Kite 1' }, { id: 'wren', label: 'Wren 3', resolves: 'wren-3', former: true }];
+    d.runtime.knownModels = async (a) => ({ models: a === agent ? models : [{ id: '', label: 'Default' }], fromSdk: true });
+    await d.workspace.setUiState(remembered('wren'));
+    const { providers } = await d.ok('session.startChoices');
+    const { saved, default: row } = providers.find((p: { agent: Agent }) => p.agent === agent);
+    expect([saved, row]).toEqual(['wren', '']);
+    // As preselected by a phone that reads `saved`, by one that knows only the menu, and Default picked by the user.
+    for (const [model, picked, started] of [[saved, {}, 'wren'], [row, {}, 'wren'], [row, { modelPicked: true }, '']] as const) {
+      const before = d.fakes[agent].starts.length;
+      await d.ok('session.start', { projectId: d.project.id, agent, model, ...picked, text: 'go' });
+      await quiet(() => d.fakes[agent].starts.length > before, 'the session starts');
+      expect(d.fakes[agent].starts.at(-1)!.options.model ?? '').toBe(started);
+      await d.settle();
+    }
+  });
+
   it('refuses a model the agent does not offer here, and an agent that cannot start', async () => {
     const d = await withModels();
-    expect(await d.ask('session.start', { projectId: d.project.id, agent, model: 'nope-9', text: 'go' })).toEqual({ ok: false, reason: notAModel('nope-9', agent, 'your Mac') });
+    expect(await d.ask('session.start', { projectId: d.project.id, agent, model: 'nope-9', text: 'go' })).toEqual({ ok: false, reason: notAModel(agent, 'your Mac') });
     d.runtime.agentAvailability = async () => ({ available: SELECTABLE_AGENTS.filter((a) => a !== agent), notes: { [agent]: `${AGENT_LABEL[agent]} is not signed in.` }, signIn: [] });
     const { providers, missing } = await d.ok('session.startChoices');
     expect(providers.map((p: { agent: Agent }) => p.agent)).not.toContain(agent);

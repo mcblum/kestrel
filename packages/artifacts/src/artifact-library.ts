@@ -172,6 +172,8 @@ export interface ArtifactLibrary {
   artifacts: ArtifactRow[];
   /** Where the user may add a file: the projects, the factories while Factories is on, the account. */
   scopes: ArtifactScopeChoice[];
+  /** The folders the user made by hand, which stay with nothing in them (`MadeArtifactFolder`). */
+  folders?: MadeArtifactFolder[];
 }
 
 // ---- the page's filters ---------------------------------------------------------------------------------------------
@@ -215,10 +217,10 @@ export function libraryRows(rows: readonly ArtifactRow[], list: 'all' | 'removed
     .sort((a, b) => (list === 'removed' ? (b.removedAt ?? 0) - (a.removedAt ?? 0) : b.at - a.at) || (a.name < b.name ? -1 : 1));
 }
 
-/** The choices a filter offers: only what the rows have. */
-export function filterChoices(rows: readonly ArtifactRow[]): { scopes: ArtifactScopeChoice[]; kinds: string[]; makers: string[] } {
+/** The choices a filter offers: only what the rows have, and the owners of folders made by hand (one may hold nothing else). */
+export function filterChoices(rows: readonly ArtifactRow[], made: readonly MadeArtifactFolder[] = []): { scopes: ArtifactScopeChoice[]; kinds: string[]; makers: string[] } {
   const scopes = new Map<string, ArtifactScopeChoice>();
-  for (const r of rows) scopes.set(r.scope.key, r.scope);
+  for (const { scope } of [...made, ...rows]) scopes.set(scope.key, scope);
   return {
     scopes: [...scopes.values()].sort((a, b) => a.name.localeCompare(b.name)),
     kinds: [...new Set(rows.map((r) => r.kindLabel))].sort(),
@@ -231,8 +233,9 @@ export const scopeChoiceLabel = (s: ArtifactScopeChoice): string => (s.kind === 
 
 // ---- folders (Additions after approval, 2026-12-22) -----------------------------------------------------------------
 //
-// A folder is no object of its own: it is a `/` prefix of artifact names, so saving or renaming to
-// `Findings/report.md` makes it and the last file leaving it ends it. The library shows one file tree: a folder is its
+// A folder is a `/` prefix of artifact names, so saving or renaming to `Findings/report.md` makes it and the last file
+// leaving it ends it. One the user made by hand (New folder) is also kept as such, so it stays with nothing in it until
+// the user removes it (Matt, 2026-12-22). The library shows one file tree: a folder is its
 // path, whoever owns the files in it (two owners' Reports are one Reports folder; the owner is the row's, and the
 // scope filter narrows to one). Corrected by Matt on 2026-12-22: "It's just a file tree / list of folders."
 
@@ -258,9 +261,27 @@ export interface ArtifactFolder {
   count: number;
 }
 
-/** Every folder of these rows in tree order, with recursive counts. */
-export function artifactFolders(rows: readonly ArtifactRow[]): ArtifactFolder[] {
+/** A folder the user made by hand: its path and whose it is. It stays, empty or not, until the user removes it. */
+export interface MadeArtifactFolder {
+  path: string;
+  scope: ArtifactScopeChoice;
+}
+
+/** A path and every folder above it, outermost first: `A/b` is `A` and `A/b`. */
+export const folderPaths = (path: string): string[] => path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+/** The folder a path is in, or '' at the root. */
+export const parentFolder = (path: string): string => artifactFolderOf(path);
+/** A folder's or file's name joined to the folder it is in ('' is the root). */
+export const inFolder = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name);
+/** Whether `path` is that folder or a folder under it. */
+export const isFolderWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
+/** A path moved with the folder it is in or is, `from` becoming `to`; any other path is itself. */
+export const movedPath = (path: string, from: string, to: string): string => (isFolderWithin(path, from) ? to + path.slice(from.length) : path);
+
+/** Every folder of these rows, and those made by hand, in tree order, with recursive counts (0: empty). */
+export function artifactFolders(rows: readonly ArtifactRow[], made: readonly MadeArtifactFolder[] = []): ArtifactFolder[] {
   const counts = new Map<string, number>();
+  for (const { path } of made) for (const p of folderPaths(path)) counts.set(p, 0);
   for (const row of rows) {
     const parts = row.name.split('/').slice(0, -1);
     for (let i = 1; i <= parts.length; i++) {
@@ -293,23 +314,53 @@ export const isWithin = (row: ArtifactRow, place: ArtifactFolderPlace): boolean 
   place === null || artifactFolderOf(row.name) === place.path || row.name.startsWith(`${place.path}/`);
 
 /** The folders a place shows as entries, before its files: the root's top folders, a folder's own subfolders. */
-export function childFolders(rows: readonly ArtifactRow[], place: ArtifactFolderPlace): ArtifactFolder[] {
-  const all = artifactFolders(rows);
+export function childFolders(rows: readonly ArtifactRow[], place: ArtifactFolderPlace, made: readonly MadeArtifactFolder[] = []): ArtifactFolder[] {
+  const all = artifactFolders(rows, made);
   if (place === null) return all.filter((f) => f.depth === 0);
   const depth = place.path.split('/').length;
   return all.filter((f) => f.depth === depth && f.path.startsWith(`${place.path}/`));
 }
 
-/** The place itself when a file is still in it, else its nearest ancestor that is, else the root. */
-export function nearestPlace(rows: readonly ArtifactRow[], place: ArtifactFolderPlace): ArtifactFolderPlace {
+/** The place itself when it still holds a file or was made by hand, else its nearest ancestor that does, else the root. */
+export function nearestPlace(rows: readonly ArtifactRow[], place: ArtifactFolderPlace, made: readonly MadeArtifactFolder[] = []): ArtifactFolderPlace {
   if (place === null) return null;
   const parts = place.path.split('/');
   for (let n = parts.length; n > 0; n--) {
     const path = parts.slice(0, n).join('/');
-    if (rows.some((r) => isWithin(r, { path }))) return { path };
+    if (rows.some((r) => isWithin(r, { path })) || made.some((m) => isFolderWithin(m.path, path))) return { path };
   }
   return null;
 }
+
+// The library as it is once a change is made, drawn at the click while the server makes it (ui/src/artifacts/library.ts).
+// Each says the same however often it is applied, so it can be laid over an answer from before or after the change.
+
+/** Whether a scope is one the change is about: every one, or one owner's (its `scopeKey`). */
+const isOwners = (scope: ArtifactScopeChoice, owner: string | null) => owner === null || scope.key === owner;
+
+/** A folder renamed: every file under it that is not removed, and the folders made by hand, of one owner or of all. */
+export function withFolderRenamed(library: ArtifactLibrary, from: string, to: string, owner: string | null): ArtifactLibrary {
+  const folders = (library.folders ?? []).map((f) => (isOwners(f.scope, owner) ? { ...f, path: movedPath(f.path, from, to) } : f));
+  return {
+    ...library,
+    artifacts: library.artifacts.map((r) => (r.removedAt === null && isOwners(r.scope, owner) && r.name.startsWith(`${from}/`) ? { ...r, name: movedPath(r.name, from, to) } : r)),
+    folders: folders.filter((f, i) => folders.findIndex((g) => g.path === f.path && g.scope.key === f.scope.key) === i),
+  };
+}
+
+/** A folder made by hand, there once. */
+export function withFolderMade(library: ArtifactLibrary, folder: MadeArtifactFolder): ArtifactLibrary {
+  const folders = library.folders ?? [];
+  return folders.some((f) => f.path === folder.path && f.scope.key === folder.scope.key) ? library : { ...library, folders: [...folders, folder] };
+}
+
+/** An empty folder removed, with the empty folders under it. */
+export function withFolderRemoved(library: ArtifactLibrary, path: string, owner: string | null): ArtifactLibrary {
+  return { ...library, folders: (library.folders ?? []).filter((f) => !isOwners(f.scope, owner) || !isFolderWithin(f.path, path)) };
+}
+
+/** A file renamed. */
+export const withArtifactRenamed = (library: ArtifactLibrary, id: string, name: string): ArtifactLibrary => ({ ...library, artifacts: library.artifacts.map((r) => (r.id === id ? { ...r, name } : r)) });
 
 /** A place read back from where it was kept (an older one also carried its owner, now ignored); anything else is the root. */
 export function asArtifactFolderPlace(raw: unknown): ArtifactFolderPlace {

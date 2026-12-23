@@ -3,9 +3,9 @@
 // one owner), and whether its folder rail is shown and how wide. Kept like the listing's other choices, so returning
 // from a file, a reload or another tab finds the same place.
 import { useMemo } from 'react';
-import { asArtifactFolderPlace, type ArtifactFolderPlace } from '@kestrel/artifacts';
+import { asArtifactFolderPlace, isFolderWithin, movedPath, type ArtifactFolderPlace } from '@kestrel/artifacts';
 import type { ArtifactOwner } from '@kestrel/navigation';
-import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
+import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 
 export type ArtifactViewChoice = 'table' | 'grid';
 
@@ -34,13 +34,7 @@ export function useArtifactView(): [ArtifactViewChoice, (next: ArtifactViewChoic
 export function usePlace(owner?: ArtifactOwner, list: 'all' | 'removed' = 'all'): [ArtifactFolderPlace, (next: ArtifactFolderPlace) => void] {
   const key = placeKeyOf(owner, list);
   const saved = useCardSetting(key, '');
-  const place = useMemo(() => {
-    try {
-      return saved ? asArtifactFolderPlace(JSON.parse(saved)) : null;
-    } catch {
-      return null;
-    }
-  }, [saved]);
+  const place = useMemo(() => placeFrom(saved), [saved]);
   return [place, (next) => saveCardSetting(key, next ? JSON.stringify(next) : '')];
 }
 
@@ -59,14 +53,7 @@ export function useFolderRail(): { shown: boolean; setShown: (shown: boolean) =>
 /** Which folders of the rail are unfolded, by path: remembered per account like the app sidebar's folds; folded until opened. */
 export function useOpenFolders(): [ReadonlySet<string>, (paths: readonly string[], open: boolean) => void] {
   const saved = useCardSetting(OPEN_KEY, '');
-  const paths = useMemo(() => {
-    try {
-      const raw: unknown = saved ? JSON.parse(saved) : [];
-      return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : [];
-    } catch {
-      return [];
-    }
-  }, [saved]);
+  const paths = useMemo(() => foldsFrom(saved), [saved]);
   const set = useMemo(() => new Set(paths), [paths]);
   return [set, (changed, open) => {
     const rest = paths.filter((p) => !changed.includes(p));
@@ -74,6 +61,50 @@ export function useOpenFolders(): [ReadonlySet<string>, (paths: readonly string[
     if (next.length === paths.length && next.every((p, i) => p === paths[i])) return;
     saveCardSetting(OPEN_KEY, next.length ? JSON.stringify(next) : '');
   }];
+}
+
+function placeFrom(saved: string): ArtifactFolderPlace {
+  try {
+    return saved ? asArtifactFolderPlace(JSON.parse(saved)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function foldsFrom(saved: string): string[] {
+  try {
+    const raw: unknown = saved ? JSON.parse(saved) : [];
+    return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A folder renamed: the kept places of these libraries and the unfolded folders follow it. `gone`: nothing is left
+ * under the old name, so its folds move rather than are copied. Answers what puts them back (the rename was refused),
+ * leaving alone any the user changed meanwhile. Removed's place starts from All's each time, so it needs nothing.
+ */
+export function moveFolderChoices(from: string, to: string, libraries: readonly (ArtifactOwner | undefined)[], gone: boolean): () => void {
+  const undos: (() => void)[] = [];
+  const save = (key: string, was: string, now: string) => {
+    if (was === now) return;
+    saveCardSetting(key, now);
+    undos.push(() => readCardSetting(key, '') === now && saveCardSetting(key, was));
+  };
+  for (const owner of libraries) {
+    const key = placeKeyOf(owner, 'all');
+    const was = readCardSetting(key, '');
+    const place = placeFrom(was);
+    if (place && isFolderWithin(place.path, from)) save(key, was, JSON.stringify({ path: movedPath(place.path, from, to) }));
+  }
+  const was = readCardSetting(OPEN_KEY, '');
+  const open = foldsFrom(was);
+  if (open.some((p) => isFolderWithin(p, from))) {
+    const moved = open.map((p) => movedPath(p, from, to));
+    save(OPEN_KEY, was, JSON.stringify([...new Set(gone ? moved : [...open, ...moved])].slice(-OPEN_KEPT)));
+  }
+  return () => undos.forEach((undo) => undo());
 }
 
 const placeKeyOf = (owner: ArtifactOwner | undefined, list: 'all' | 'removed') => `artifact-place:${libraryKey(owner)}${list === 'removed' ? ':removed' : ''}`;
