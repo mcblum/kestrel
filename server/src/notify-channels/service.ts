@@ -6,7 +6,7 @@
 // of the agents' or the workflows' book; whether this computer can read each secret is asked once per view.
 import { Refused } from '@kestrel/agent-contract/core';
 import {
-  channelFieldsProblem, channelNamed, channelOf, channelSecretName, channelSecretOf, channelStatus, channelUsers, KESTREL_CHANNEL, secretWord,
+  channelFieldsProblem, channelNamed, channelOf, channelSecretName, channelSecretOf, channelStatus, channelUsers, INTEGRATION_KEY_PROBLEM, isIntegrationKey, KESTREL_CHANNEL, secretWord,
   type ChannelDraft, type ChannelSecretRef, type ChannelRow, type ChannelsView, type ChannelTestNotice, type ChannelTestResult, type NotifyChannel,
 } from '@kestrel/agent-contract/factories';
 import { legacyMailServer } from './mail.ts';
@@ -26,6 +26,8 @@ export interface ChannelVault {
 
 export interface ChannelsDeps {
   channels(): Promise<readonly NotifyChannel[]>;
+  /** Refuses a channel the book would not take, before its secret goes into Vault. */
+  checkChannel(name: string, channel: NotifyChannel): Promise<void>;
   setChannel(name: string, channel: NotifyChannel | null): Promise<unknown>;
   workflows(): Promise<readonly { def: { name: string; stages: Record<string, { does: unknown }> } }[]>;
   /** Called with a listener for every change of the agents' or the workflows' book. */
@@ -52,6 +54,9 @@ function freeSecretName(base: string, items: readonly { name: string; projects: 
   }
   throw new Refused('Vault has too many secrets named for this channel. Remove some in Settings → Vault.');
 }
+
+/** What a channel with no secret, or one that cannot be its kind's, is told to enter. */
+const enterSecret = (kind: NotifyChannel['kind']): string => (kind === 'email' ? 'Enter the mail password.' : kind === 'pagerduty' ? INTEGRATION_KEY_PROBLEM : 'Enter an HTTPS webhook address.');
 
 export class ChannelsService {
   private users: Promise<Map<string, string[]>> | null = null;
@@ -116,11 +121,11 @@ export class ChannelsService {
     return { channels: () => channels, secret: (channel) => this.secret(channel), transport: this.deps.transport, ...(this.deps.mail ? { mail: this.deps.mail } : {}) };
   }
 
-  /** A typed secret, checked as its kind needs: an https address, or a password of some length. */
+  /** A typed secret, checked as its kind needs: an https address, an integration key, or a password of some length. */
   private checkTyped(kind: NotifyChannel['kind'], value: unknown): string | undefined {
     if (value === undefined || value === null || value === '') return undefined;
-    if (typeof value !== 'string' || value.length > 4096) throw new Refused(kind === 'email' ? 'Enter the mail password.' : 'Enter an HTTPS webhook address.');
-    if (kind !== 'email' && !HTTPS.test(value.trim())) throw new Refused('Enter an HTTPS webhook address.');
+    if (typeof value !== 'string' || value.length > 4096) throw new Refused(enterSecret(kind));
+    if (kind !== 'email' && !(kind === 'pagerduty' ? isIntegrationKey(value.trim()) : HTTPS.test(value.trim()))) throw new Refused(enterSecret(kind));
     return kind === 'email' ? value : value.trim();
   }
 
@@ -153,10 +158,18 @@ export class ChannelsService {
     if (channel.name.toLowerCase() !== name.trim().toLowerCase()) throw new Refused('A channel keeps its name: remove it and add one with the new name.');
     const value = this.checkTyped(channel.kind, body.value);
     const restoring = typeof (body.channel as ChannelDraft).secret === 'string';
-    if (value === undefined && !found && !restoring) throw new Refused(channel.kind === 'email' ? 'Enter the mail password.' : 'Enter an HTTPS webhook address.');
+    if (value === undefined && !found && !restoring) throw new Refused(enterSecret(channel.kind));
     if (found && found.kind !== channel.kind) throw new Refused('A channel keeps how it sends: remove it and add another.');
+    // Before Vault gives a typed secret to every computer; `setChannel` checks again as it writes.
+    await this.deps.checkChannel(channel.name, channel);
     const saved = value !== undefined ? await this.putSecret(channel, value) : channel;
-    await this.deps.setChannel(saved.name, saved);
+    try {
+      await this.deps.setChannel(saved.name, saved);
+    } catch (error) {
+      // Rare: another save took the last place meanwhile. A secret just made for this channel is then in Vault with no channel naming it.
+      if (!(error instanceof Refused) || saved.secretId === channel.secretId) throw error;
+      throw new Refused(`${error.message} What you entered is already in Vault as "${saved.secret}". Delete it in Settings → Vault if you do not need it.`);
+    }
     this.removed.delete(saved.name.toLowerCase());
     return this.view();
   }
@@ -219,7 +232,7 @@ export class ChannelsService {
       const existing = original && original !== KESTREL_CHANNEL ? original : null;
       const channel = this.draftOf(body.channel, existing);
       const typed = this.checkTyped(channel.kind, body.value);
-      if (typed === undefined && !existing) throw new Refused(channel.kind === 'email' ? 'Enter the mail password.' : 'Enter an HTTPS webhook address.');
+      if (typed === undefined && !existing) throw new Refused(enterSecret(channel.kind));
       result = await testChannel(this.notifyDeps(channels), channel, typed);
     }
     return { result, view: await this.view() };

@@ -33,6 +33,8 @@ export interface DraftWorld {
   /** The repository keys a factory may name: this computer's projects'. */
   known: readonly string[];
   who: Pick<WhoDoesWhat, 'presets' | 'roles'>;
+  /** The account's channels, which a notify stage names. */
+  channels?: readonly { name: string; kind: string }[];
 }
 
 /** Where a new part's id comes from: real ids when applying, stand-ins when checking. */
@@ -195,6 +197,7 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
     ...(Object.keys(library).length > 0 ? { cards: library } : {}),
     // A stage's "Runs on" names one of Who does what's presets.
     presets: world.who.presets.map((p) => ({ id: p.id, name: p.name })),
+    ...(world.channels ? { channels: world.channels } : {}),
   };
   const out: DraftPlan['workflows'] = [];
   for (const w of draft.workflows) {

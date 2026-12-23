@@ -46,6 +46,20 @@ it('shares agents and roles, merges edits per field, carries versions, and propa
   expect((await here.view()).agents).toEqual([]);
 });
 
+it('carries a PagerDuty channel whole, and one of a kind neither knows as it is, without a key shape', async () => {
+  const { laptop, mini } = await account({}, { agents: true });
+  const pager = { name: 'On call', kind: 'pagerduty', secret: 'notify-channel-on-call', secretId: 'v1', region: 'eu' };
+  const newer = { name: 'Future', kind: 'carrier-pigeon', secret: 'coop', loft: { row: 3 } };
+  await new AgentsService(laptop.workspace.agents).setChannel('On call', pager, { owns: true });
+  await laptop.workspace.agents.set({ 'ch|future': newer, 'ch|leak': { ...newer, name: 'Leak', note: `glpat-${'ABCDEFGHIJK'.repeat(2)}` } });
+  await laptop.desk.agents!.run();
+  await mini.desk.agents!.run();
+  await laptop.desk.agents!.run();
+  expect((await new AgentsService(mini.workspace.agents).view()).channels).toEqual([pager]);
+  for (const side of [laptop, mini]) expect((await side.workspace.agents.book())['ch|future']![1]).toEqual(newer);
+  expect((await mini.workspace.agents.book())['ch|leak']).toBeUndefined();
+});
+
 it('carries each computer’s own parts to the other, never a part of a project kept off Kestrel Connect', async () => {
   const { laptop, mini, quiesce } = await account({}, { agents: true });
   laptop.workspace.agentParts.machine = () => laptop.id();

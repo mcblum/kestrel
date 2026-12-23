@@ -390,6 +390,7 @@ export class FactoriesService {
         cards: factoryId ? factoryCardsOf(book, factoryId) : {},
         known,
         who,
+        channels: agents.channels,
       },
     };
   }

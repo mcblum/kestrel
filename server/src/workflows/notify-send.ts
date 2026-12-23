@@ -5,10 +5,13 @@
 // the channel's page, the value just typed) and passed only to the transport, never written into the run, its history,
 // a log, a report or a failure's words. Slack and Microsoft Teams take an incoming webhook's address; a webhook channel is
 // any address that takes a JSON POST, which covers every smaller tool; email goes through nodemailer
-// (notify-channels/mail.ts). The transports are interfaces so tests reach no network.
+// (notify-channels/mail.ts); PagerDuty takes an event at one of its own two hosts (notify-channels/pagerduty.ts). The transports are interfaces so tests reach no network.
+import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/core';
-import { CHANNEL_KIND_LABEL, channelNamed, channelStatus, KESTREL_CHANNEL, MAIL_DEFAULT_PORT, noChannelRefusal, TEST_MESSAGE, testSentResult, type ChannelSecretRef, type ChannelTestResult, type NotifyChannel } from '@kestrel/agent-contract/factories';
+import { PAGER_DEFAULT_SEVERITY, pagerFieldsOf, pagerFieldsRefusal, type StepParams } from '@kestrel/agent-contract/workflows';
+import { CHANNEL_KIND_LABEL, channelNamed, channelStatus, INTEGRATION_KEY_PROBLEM, isIntegrationKey, KESTREL_CHANNEL, MAIL_DEFAULT_PORT, noChannelRefusal, TEST_MESSAGE, testSentResult, type ChannelSecretRef, type ChannelTestResult, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { legacyMailServer, mailFailure, nodemailerTransport, type MailServer, type MailTransport } from '../notify-channels/mail.ts';
+import { defaultDedupKey, PAGER_ADDRESS, pagerEvent, pagerFailure, type PagerAct } from '../notify-channels/pagerduty.ts';
 
 /** One JSON POST. Resolves when the address answered 2xx; throws a `PostFailure` otherwise. */
 export interface NotifyTransport {
@@ -47,7 +50,8 @@ export const fetchTransport: NotifyTransport = {
 
 /** A channel that could not send: what it came to, worded for a person (`result`), as a refusal of its own. */
 export class ChannelFailure extends Refused {
-  constructor(readonly channel: NotifyChannel, readonly result: ChannelTestResult) {
+  /** `unsure`: it may have been taken all the same (no answer, or the service failed while taking it). */
+  constructor(readonly channel: NotifyChannel, readonly result: ChannelTestResult, readonly unsure = false) {
     super(`${CHANNEL_KIND_LABEL[channel.kind]} channel "${channel.name}": ${result.title}${result.detail ? ` ${result.detail}` : ''}`);
   }
 }
@@ -55,6 +59,7 @@ export class ChannelFailure extends Refused {
 /** What a webhook's failure says to a person, by what it answered; never its address. */
 export function postFailure(channel: NotifyChannel, error: unknown): ChannelTestResult {
   const status = error instanceof PostFailure ? error.status : null;
+  if (channel.kind === 'pagerduty') return pagerFailure(channel.name, status, error instanceof PostFailure && error.timedOut);
   const paste = channel.kind === 'webhook' ? 'Paste the webhook address again.' : `Paste a new incoming webhook from ${CHANNEL_KIND_LABEL[channel.kind]}.`;
   if (status === 404 || status === 410) return { ok: false, title: `${channel.name} did not find the address.`, detail: `The webhook may have been removed. ${paste}` };
   if (status === 401 || status === 403) return { ok: false, title: `${channel.name} refused the message.`, detail: `The address is not allowed to post. ${paste}` };
@@ -99,6 +104,28 @@ export function messageFor(kind: NotifyChannel['kind'], text: string, ctx: Notif
   }
 }
 
+/** What a notify step says beyond its text, for a PagerDuty channel; its dedup key already filled in. */
+export type PagerParams = Pick<StepParams, 'event' | 'severity' | 'dedupKey'>;
+
+/** What a message does on PagerDuty: what the step said, else a trigger of the run and stage's own alert. */
+const pagerActOf = (params: PagerParams, ctx: NotifyContext): PagerAct => ({
+  event: params.event ?? 'trigger',
+  severity: params.severity ?? PAGER_DEFAULT_SEVERITY,
+  dedupKey: params.dedupKey ?? defaultDedupKey(ctx.run, ctx.stage),
+});
+
+/** The one post a channel's message is: its address, checked, and the body its kind takes. */
+function postOf(channel: NotifyChannel, value: string, text: string, ctx: NotifyContext, pager: PagerParams): { url: string; body: unknown } {
+  if (channel.kind !== 'pagerduty') return { url: addressOf(channel, value), body: messageFor(channel.kind, text, ctx) };
+  const key = value.trim();
+  if (!isIntegrationKey(key)) throw new ChannelFailure(channel, { ok: false, title: 'The channel’s secret is not a PagerDuty integration key.', detail: INTEGRATION_KEY_PROBLEM });
+  const event = pagerEvent(pagerActOf(pager, ctx), text, ctx);
+  // The key has no shape of its own to be caught by, so anything that brought it in (the text, which a resolve leaves out,
+  // the dedup key, or the workflow's, run's or stage's name) is caught by the key itself, before it is added.
+  if (`${text}\n${JSON.stringify(event)}`.includes(key)) throw new ChannelFailure(channel, { ok: false, title: 'What it would send holds the channel’s integration key, so it was not sent.' });
+  return { url: PAGER_ADDRESS[channel.region!], body: { routing_key: key, ...event } };
+}
+
 export interface NotifyDeps {
   channels(): readonly NotifyChannel[];
   /** A channel's Vault secret's value for a project (`channelSecretOf`); undefined when this computer cannot read it. */
@@ -107,17 +134,21 @@ export interface NotifyDeps {
   mail?: MailTransport;
 }
 
+/** A channel's address, password or key: `typed` when given, else its Vault secret. Throws when this computer cannot read it. */
+async function secretOf(deps: NotifyDeps, channel: NotifyChannel, project: string | null, typed?: string): Promise<string> {
+  const value = typed ?? (await deps.secret(channel, project));
+  if (value !== undefined) return value;
+  const status = channelStatus(channel, false);
+  throw new ChannelFailure(channel, { ok: false, title: status.ready ? '' : `${status.needs}.`, detail: status.ready ? undefined : status.why });
+}
+
 /**
  * Sends `text` to one channel: the one path of a notify step and of Send test. `typed` is a value just typed on the
  * channel's page, used in place of its Vault secret and kept nowhere. Throws a `ChannelFailure` with the words for a
  * person when it could not send, or when this computer cannot read the channel's secret.
  */
-export async function deliver(deps: NotifyDeps, channel: NotifyChannel, message: { subject: string; text: string }, ctx: NotifyContext, project: string | null, typed?: string): Promise<void> {
-  const value = typed ?? (await deps.secret(channel, project));
-  if (value === undefined) {
-    const status = channelStatus(channel, false);
-    throw new ChannelFailure(channel, { ok: false, title: status.ready ? '' : `${status.needs}.`, detail: status.ready ? undefined : status.why });
-  }
+export async function deliver(deps: NotifyDeps, channel: NotifyChannel, message: { subject: string; text: string }, ctx: NotifyContext, project: string | null, typed?: string, pager: PagerParams = {}): Promise<void> {
+  const value = await secretOf(deps, channel, project, typed);
   if (channel.kind === 'email') {
     const server = mailServerOf(channel, value);
     try {
@@ -127,40 +158,83 @@ export async function deliver(deps: NotifyDeps, channel: NotifyChannel, message:
     }
     return;
   }
-  const url = addressOf(channel, value);
+  const { url, body } = postOf(channel, value, message.text, ctx, pager);
   try {
-    await deps.transport.post(url, messageFor(channel.kind, message.text, ctx));
+    await deps.transport.post(url, body);
   } catch (error) {
-    throw new ChannelFailure(channel, postFailure(channel, error));
+    const status = error instanceof PostFailure ? error.status : null;
+    throw new ChannelFailure(channel, postFailure(channel, error), status === null || status >= 500);
   }
 }
 
 /**
  * Sends `text` to the channel named. Answers `kestrel: true` for Kestrel's own notification, which the run keeps and
  * `notificationsOf` tells; throws a Refused, with the reason, for a channel not set up, a secret not readable, or one that
- * did not take it.
+ * did not take it. `pager`: what the step says beyond its text, refused on any channel that is not PagerDuty.
  */
-export async function sendNotify(deps: NotifyDeps, name: string, text: string, ctx: NotifyContext, project: string | null): Promise<{ kestrel: boolean; line: string }> {
+export async function sendNotify(deps: NotifyDeps, name: string, text: string, ctx: NotifyContext, project: string | null, pager: PagerParams = {}): Promise<{ kestrel: boolean; line: string }> {
   const channels = deps.channels();
   const channel = channelNamed(channels, name);
   if (channel === null) throw new Refused(noChannelRefusal(name, channels));
+  const fields = pagerFieldsOf(pager);
+  if (fields.length > 0 && (channel === KESTREL_CHANNEL || channel.kind !== 'pagerduty')) throw new Refused(pagerFieldsRefusal(fields, channel === KESTREL_CHANNEL ? KESTREL_CHANNEL : channel.name));
   if (channel === KESTREL_CHANNEL) return { kestrel: true, line: 'Told you in Kestrel' };
-  await deliver(deps, channel, { subject: `Kestrel: ${ctx.workflow}`, text }, ctx, project);
-  return { kestrel: false, line: `Sent to ${channel.name}` };
+  await deliver(deps, channel, { subject: `Kestrel: ${ctx.workflow}`, text }, ctx, project, undefined, pager);
+  // PagerDuty answers before it works an event through, and drops a resolve that matches no open alert.
+  return { kestrel: false, line: pager.event === 'resolve' ? `${channel.name} accepted the resolve request` : `Sent to ${channel.name}` };
 }
 
 /** What a test sends. */
 export const TEST_TEXT = 'This is a test message from Kestrel. Workflows that notify this channel will send their messages here.';
+
+/** What a test alert says, which is all a person paged by it reads. */
+export const PAGER_TEST_TEXT = `${TEST_MESSAGE}. It resolves itself straight away: there is nothing to do.`;
+/** How many times a test's resolve is sent before the user is asked to do it. */
+const PAGER_RESOLVE_TRIES = 2;
+
+/**
+ * A PagerDuty test: an alert of its own at the lowest severity, resolved at once, so nobody stays paged. One that may
+ * have been taken although it failed is resolved too; one PagerDuty took and did not resolve is said, with what to do.
+ * The key is read once: a resolve under another key, replaced in between, would leave the alert open.
+ */
+async function testPager(deps: NotifyDeps, channel: NotifyChannel, typed?: string): Promise<ChannelTestResult> {
+  const dedupKey = `kestrel/test/${randomUUID()}`;
+  const send = (key: string, pager: PagerParams) => deliver(deps, channel, { subject: TEST_MESSAGE, text: PAGER_TEST_TEXT }, { workflow: 'Test', run: 'test', stage: 'test' }, null, key, { ...pager, dedupKey });
+  const resolved = async (key: string): Promise<boolean> => {
+    for (let n = 0; n < PAGER_RESOLVE_TRIES; n++) {
+      try {
+        await send(key, { event: 'resolve' });
+        return true;
+      } catch (error) {
+        if (!(error instanceof ChannelFailure)) throw error;
+      }
+    }
+    return false;
+  };
+  const byHand = `If “${TEST_MESSAGE}” is open in PagerDuty, resolve it there so nobody stays paged.`;
+  let key: string | undefined;
+  try {
+    key = await secretOf(deps, channel, null, typed);
+    await send(key, { event: 'trigger', severity: 'info' });
+  } catch (error) {
+    if (!(error instanceof ChannelFailure)) throw error;
+    if (key === undefined || !error.unsure || (await resolved(key))) return error.result;
+    return { ...error.result, detail: `${error.result.detail ?? ''} ${byHand}`.trim() };
+  }
+  if (await resolved(key)) return testSentResult(channel.kind);
+  return { ok: false, title: 'PagerDuty took the test alert, but Kestrel could not resolve it.', detail: byHand };
+}
 
 /**
  * Send test: the same `deliver` a notify step uses, with a test message, answering what it came to in a person's words
  * instead of throwing. Kestrel's own channel is answered sent; its notice is the caller's to hold.
  */
 export async function testChannel(deps: NotifyDeps, channel: NotifyChannel | typeof KESTREL_CHANNEL, typed?: string): Promise<ChannelTestResult> {
-  if (channel === KESTREL_CHANNEL) return testSentResult(KESTREL_CHANNEL, 'kestrel');
+  if (channel === KESTREL_CHANNEL) return testSentResult('kestrel');
+  if (channel.kind === 'pagerduty') return testPager(deps, channel, typed);
   try {
     await deliver(deps, channel, { subject: TEST_MESSAGE, text: TEST_TEXT }, { workflow: 'Test', run: 'test', stage: 'test' }, null, typed);
-    return testSentResult(channel.name, channel.kind, channel.to ?? []);
+    return testSentResult(channel.kind);
   } catch (error) {
     if (error instanceof ChannelFailure) return error.result;
     throw error;

@@ -3,7 +3,7 @@
 // through the book's routes, after which the push brings the new view. The projects an agent may be scoped to are a
 // route of their own, held once through useResource.
 import type { AgentsView } from '@kestrel/factories';
-import type { AccountAgent, AgentDraft, AgentLesson, LearningMode } from '@kestrel/agent-contract/factories';
+import type { AccountAgent, AgentDraft, AgentLesson, LearningMode, NotifyChannel } from '@kestrel/agent-contract/factories';
 import type { AgentScope } from '@kestrel/factories';
 import type { RoleDef } from '@kestrel/agent-contract/core';
 import type { Scorecard } from '@kestrel/factories';
@@ -26,6 +26,9 @@ export const useAgent = (id: string): AccountAgent | undefined => useApp((s) => 
 export const useScorecard = (id: string): Scorecard | undefined => useApp((s) => s.agents?.scorecards?.[id]);
 /** Which projects an agent serves have its notes file (shared/agent-notes.ts), as the server worked it out once per change. */
 export const useAgentNotes = (id: string): readonly AgentNotesRow[] => useApp((s) => s.agents?.notes?.[id] ?? NO_NOTES);
+
+/** The account's channels a notify stage names; undefined until the first push. */
+export const useNotifyChannels = (): readonly NotifyChannel[] | undefined => useApp((s) => s.agents?.channels);
 
 const SCOPES_PATH = '/api/agent-book/scopes';
 const asScopes = (raw: unknown): Sourced<AgentScope[]> => ready(Array.isArray((raw as { projects?: unknown })?.projects) ? (raw as { projects: AgentScope[] }).projects : []);

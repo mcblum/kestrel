@@ -1,8 +1,9 @@
-// The parameters of a pre-made step (shared/workflow-steps.ts), edited with the workflow editor's own fields: a channel,
-// a ticket move or the ticket to create, a request label, a wait, a store record. Nothing of its own to look at: the
+// The parameters of a pre-made step (shared/workflow-steps.ts), edited with the workflow editor's own fields: a channel
+// (and what a PagerDuty one does), a ticket move or the ticket to create, a request label, a wait, a store record. Nothing of its own to look at: the
 // same labelled inputs and selects every other stage parameter uses.
-import { CREATE_SOURCES, isStepAction, TICKET_MOVES, type StepParams } from '@kestrel/agent-contract/workflows';
+import { CREATE_SOURCES, isStepAction, PAGER_DEFAULT_SEVERITY, PAGER_KIND, PAGER_SEVERITIES, pagerFieldsOf, TICKET_MOVES, type PagerSeverity, type StepParams } from '@kestrel/agent-contract/workflows';
 import type { ActionDoes } from '@kestrel/agent-contract/workflows';
+import { useNotifyChannels } from './agentsData.ts';
 import { Input, Pick } from './WorkflowFields.tsx';
 
 const SOURCE_LABEL: Record<string, string> = { gitlab: 'GitLab', github: 'GitHub', jira: 'Jira', linear: 'Linear' };
@@ -19,6 +20,28 @@ function writeOf(text: string): Record<string, string> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+const SEVERITY_LABEL: Record<PagerSeverity, string> = { critical: 'Critical', error: 'Error', warning: 'Warning', info: 'Info' };
+
+/**
+ * A notify step's channel, and for a PagerDuty one its event, severity and dedup key. Those stay shown while the step has
+ * any of them, whatever channel it names, so one left from another channel can be seen and taken out.
+ */
+function NotifyFields({ does, put }: { does: ActionDoes; put: (change: Partial<StepParams>) => void }) {
+  const named = (does.channel ?? '').trim().toLowerCase();
+  const pager = useNotifyChannels()?.some(c => c.kind === PAGER_KIND && c.name.toLowerCase() === named) || pagerFieldsOf(does).length > 0;
+  const resolve = does.event === 'resolve';
+  return <div className="wf-fields">
+    <Input label="Channel (Kestrel, or an account channel from Settings → Notifications)" path="does.channel" value={does.channel ?? ''} set={channel => put({ channel })} />
+    {pager && <>
+      <Pick label="PagerDuty event" path="does.event" value={does.event ?? 'trigger'} choices={[[ 'trigger', 'Trigger an alert' ], [ 'resolve', 'Resolve an alert' ]]}
+        set={event => put(event === 'resolve' ? { event, severity: undefined } : { event: undefined })} />
+      {(!resolve || does.severity !== undefined) && <Pick label="Severity" path="does.severity" value={does.severity ?? PAGER_DEFAULT_SEVERITY} choices={PAGER_SEVERITIES.map(s => [s, SEVERITY_LABEL[s]])}
+        set={severity => put({ severity: severity === PAGER_DEFAULT_SEVERITY ? undefined : severity as PagerSeverity })} />}
+      <Input label={resolve ? 'Dedup key of the alert to resolve (may use {{ref}})' : "Dedup key (this run and stage's own when empty; may use {{ref}})"} path="does.dedupKey" value={does.dedupKey ?? ''} set={dedupKey => put({ dedupKey })} />
+    </>}
+  </div>;
+}
+
 export function StepFields({ does, set }: { does: ActionDoes; set: (does: ActionDoes) => void }) {
   if (!isStepAction(does.action)) return null;
   const put = (change: Partial<StepParams>) => {
@@ -28,7 +51,7 @@ export function StepFields({ does, set }: { does: ActionDoes; set: (does: Action
   };
   switch (does.action) {
     case 'notify':
-      return <div className="wf-fields"><Input label="Channel (Kestrel, or an account channel from Settings → Notifications)" path="does.channel" value={does.channel ?? ''} set={channel => put({ channel })} /></div>;
+      return <NotifyFields does={does} put={put} />;
     case 'propose-ticket-move':
       return <div className="wf-fields">
         <Pick label="Move to" path="does.to" value={does.to ?? ''} choices={TICKET_MOVES.map(to => [to, MOVE_LABEL[to]!])} set={to => put({ to: to as StepParams['to'] })} />

@@ -120,7 +120,7 @@ test('the workflow inline editor exposes the definition fields and identifies in
   // A pre-made step's parameters are edited with the same fields (StepFields.tsx).
   assert.match(editor, /<StepFields does=\{does\}/);
   const steps = source('StepFields.tsx');
-  for (const label of ['Channel', 'Move to', 'Tracker', 'Title', 'Label', 'Minutes', 'Time zone', 'Collection', 'Record id', 'Write', 'Read']) assert.ok(steps.includes(label), label);
+  for (const label of ['Channel', 'PagerDuty event', 'Severity', 'Dedup key', 'Move to', 'Tracker', 'Title', 'Label', 'Minutes', 'Time zone', 'Collection', 'Record id', 'Write', 'Read']) assert.ok(steps.includes(label), label);
   assert.match(editor, /inboundWays\(def, id\)/);
   assert.match(editor, /Their ways remain in the draft and must be retargeted before saving/);
   assert.match(editor, /set=\{stage => change\(retargetWay\(way, stage\)\)\}/);

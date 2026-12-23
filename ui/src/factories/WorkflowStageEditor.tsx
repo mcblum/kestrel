@@ -86,7 +86,7 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
       <Input label="Project (optional)" path="does.project" value={does.project ?? ''} set={project => patch({ does: { ...does, project: project || undefined } })} />
       <Check label="Wait for the outcome" value={does.waits} set={waits => patch({ does: { ...does, waits } })} />
     </div>}
- <Input label={'gate' in does ? 'Question' : 'action' in does && stepSendsPrompt(does.action) ? 'Text it sends (may use {{ref}})' : 'Prompt'} path="prompt" multiline value={stage.prompt} set={prompt => patch({ prompt })} />
+ <Input label={'gate' in does ? 'Question' : 'action' in does && does.event === 'resolve' ? "Text for the run's history (may use {{ref}})" : 'action' in does && stepSendsPrompt(does.action) ? 'Text it sends (may use {{ref}})' : 'Prompt'} path="prompt" multiline value={stage.prompt} set={prompt => patch({ prompt })} />
     <div className="wf-section"><strong>{'gate' in does ? 'Choices' : 'Ways out'}</strong>
       <button type="button" className="secondary-button small" onClick={() => patch({ to: [...stage.to, { when: 'Continue', stage: END }] })}>Add way</button></div>
     {stage.to.map((way, index) => {

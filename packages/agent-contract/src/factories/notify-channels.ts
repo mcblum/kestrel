@@ -1,19 +1,19 @@
 // The account's notification channels (Matt, 2026-12-17; Factories design, section 15, "Pre-made steps"; drawn in
 // design/notify-channels/): Kestrel's own notification, always there and named "Kestrel", and the channels the user sets
-// up once for the account in Settings → Notifications → Account channels: Slack, Microsoft Teams, email, and a generic
-// outgoing webhook, which covers every smaller tool (no other integration is named). Workflows are their first user: a
+// up once for the account in Settings → Notifications → Account channels: Slack, Microsoft Teams, email, PagerDuty, and a
+// generic outgoing webhook, which covers every smaller tool that takes a plain JSON message. Workflows are their first user: a
 // notify stage names one. A channel is a field of the agents' book (`ch|<name>`), which every computer of the account
 // carries whether or not Factories is on, so the list is the account's; it holds names and settings only. Its secret (a
-// Slack or Teams incoming-webhook address, a webhook's address, an email server's password) is a Kestrel Vault secret
+// Slack or Teams incoming-webhook address, a webhook's address, an email server's password, a PagerDuty integration key) is a Kestrel Vault secret
 // the channel names, read on the computer that sends and never written into a definition, the book, a log, a report or
 // a failure's words. Pure and browser-safe.
 import { stampSet, type Fields, type FieldValue } from '../sidebar/arrangement.ts';
 import { holdsKey } from '../projects/project-material-record.ts';
-import { CHANNEL_NAME_MAX } from '../workflows/workflow-steps.ts';
+import { CHANNEL_NAME_MAX, PAGER_KIND } from '../workflows/workflow-steps.ts';
 
-export const CHANNEL_KINDS = ['slack', 'teams', 'email', 'webhook'] as const;
+export const CHANNEL_KINDS = ['slack', 'teams', 'email', PAGER_KIND, 'webhook'] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
-export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { slack: 'Slack', teams: 'Microsoft Teams', email: 'Email', webhook: 'Webhook' };
+export const CHANNEL_KIND_LABEL: Record<ChannelKind, string> = { slack: 'Slack', teams: 'Microsoft Teams', email: 'Email', pagerduty: 'PagerDuty', webhook: 'Webhook' };
 /** What Kestrel's own channel reaches, as its row says. */
 export const KESTREL_CHANNEL_KIND = 'Window and phones';
 
@@ -23,6 +23,14 @@ export type MailSecurity = (typeof MAIL_SECURITY)[number];
 export const MAIL_SECURITY_LABEL: Record<MailSecurity, string> = { starttls: 'STARTTLS', tls: 'TLS' };
 /** The port each security usually uses, and so the default when it is chosen. */
 export const MAIL_DEFAULT_PORT: Record<MailSecurity, number> = { starttls: 587, tls: 465 };
+
+/** The PagerDuty service regions, which take events at different hosts (server: notify-channels/pagerduty.ts). */
+export const PAGER_REGIONS = ['us', 'eu'] as const;
+export type PagerRegion = (typeof PAGER_REGIONS)[number];
+export const PAGER_REGION_LABEL: Record<PagerRegion, string> = { us: 'US', eu: 'EU' };
+/** An integration (routing) key: 32 letters and digits. */
+export const isIntegrationKey = (value: string): boolean => /^[A-Za-z0-9]{32}$/.test(value);
+export const INTEGRATION_KEY_PROBLEM = 'Enter the PagerDuty integration key: 32 letters and digits.';
 
 /** Kestrel's own notification: a channel every account has, which needs no setting up. */
 export const KESTREL_CHANNEL = 'Kestrel';
@@ -36,7 +44,7 @@ export const TEST_MESSAGE = 'Kestrel test message';
 export interface NotifyChannel {
   name: string;
   kind: ChannelKind;
-  /** The Vault secret that holds its address (an incoming webhook, a webhook) or, for email, the server's password. */
+  /** The Vault secret that holds its address (an incoming webhook, a webhook), the mail server's password or the PagerDuty integration key. */
   secret: string;
   /**
    * The id of the Vault secret Kestrel made for this channel, which is what makes it the channel's own: only that secret
@@ -55,6 +63,8 @@ export interface NotifyChannel {
   security?: MailSecurity;
   port?: number;
   user?: string;
+  /** A PagerDuty channel's service region, which decides the host its events go to. */
+  region?: PagerRegion;
 }
 
 /** A channel as it is drafted on its page, before Kestrel names its secret. */
@@ -89,6 +99,9 @@ export function channelFieldsProblem(value: unknown): string | null {
     if (v.port !== undefined && !(Number.isInteger(v.port) && (v.port as number) > 0 && (v.port as number) <= 65535)) return 'Check the port under Server settings.';
     if (v.user !== undefined && (typeof v.user !== 'string' || !v.user.trim() || v.user.length > 254)) return 'Check the username under Server settings.';
   } else if (['to', 'from', 'host', 'security', 'port', 'user'].some((k) => v[k] !== undefined)) return 'Only an email channel has addresses and a mail server.';
+  if (v.kind === PAGER_KIND) {
+    if (!(PAGER_REGIONS as readonly unknown[]).includes(v.region)) return 'Choose the PagerDuty service region: US or EU.';
+  } else if (v.region !== undefined) return 'Only a PagerDuty channel has a service region.';
   if (holdsKey(JSON.stringify(value))) return 'A channel holds names only: its address or password goes in its Vault secret.';
   return null;
 }
@@ -132,6 +145,7 @@ export const channelOf = (v: Record<string, unknown>): NotifyChannel => ({
         ...(typeof v.user === 'string' && v.user.trim() ? { user: v.user.trim() } : {}),
       }
     : {}),
+  ...(v.kind === PAGER_KIND ? { region: v.region as PagerRegion } : {}),
 });
 
 /** The account's channels, by name. */
@@ -142,8 +156,24 @@ export function channelsOf(book: Fields): NotifyChannel[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Whether a stored channel field is one to keep: a channel that checks, or a removed one's tombstone. */
-export const keepsChannel = (value: FieldValue): boolean => value === null || channelProblem(value) === null;
+/** The longest a stored channel of a kind this Kestrel does not know may be, as JSON. */
+const NEWER_CHANNEL_MAX = 8_000;
+
+/**
+ * A stored channel of a kind this Kestrel does not know, saved by a newer one on another computer. It is kept and passed
+ * on exactly as it is, and never listed, sent to or written over here (a Kestrel from before PagerDuty leaves such a
+ * channel out of its own book instead; the other computers keep theirs).
+ */
+export function isNewerChannel(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v.name !== 'string' || !v.name.trim() || typeof v.kind !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(v.kind)) return false;
+  const text = JSON.stringify(value);
+  return !(CHANNEL_KINDS as readonly string[]).includes(v.kind) && text.length <= NEWER_CHANNEL_MAX && !holdsKey(text);
+}
+
+/** Whether a stored channel field is one to keep: a channel that checks, a newer Kestrel's, or a removed one's tombstone. */
+export const keepsChannel = (value: FieldValue): boolean => value === null || channelProblem(value) === null || isNewerChannel(value);
 
 /** The book with a channel saved (replacing one of the same name), or with `name` removed when `channel` is null. */
 export function bookWithChannel(book: Fields, name: string, channel: NotifyChannel | null, now: number): Fields {
@@ -164,8 +194,8 @@ export const noChannelRefusal = (name: string, channels: readonly NotifyChannel[
 /** Whether a channel is ready to send on this computer, and what it needs when it is not. */
 export type ChannelStatus = { ready: true } | { ready: false; needs: string; why: string };
 
-/** What a channel's secret is called on its page: an email server's password, or an address. */
-export const secretWord = (kind: ChannelKind): string => (kind === 'email' ? 'password' : 'address');
+/** What a channel's secret is called on its page: an email server's password, a PagerDuty integration key, or an address. */
+export const secretWord = (kind: ChannelKind): string => (kind === 'email' ? 'password' : kind === PAGER_KIND ? 'integration key' : 'address');
 
 /**
  * A channel's status on this computer, from whether this computer can read its Vault secret (`readable`), and for an
@@ -225,9 +255,19 @@ export interface ChannelTestNotice {
 /** What a test came to, worded for a person: a headline and, where it helps, what to check. */
 export type ChannelTestResult = { ok: boolean; title: string; detail?: string };
 
-/** The words of a test that went through, by kind of channel. */
-export function testSentResult(name: string, kind: ChannelKind | 'kestrel', to: readonly string[] = []): ChannelTestResult {
-  if (kind === 'kestrel') return { ok: true, title: 'Test notification sent to Kestrel.' };
-  if (kind === 'email') return { ok: true, title: 'Mail server accepted the test message.', detail: `Check ${to.join(', ')} for “${TEST_MESSAGE}”. If it’s missing, check spam.` };
-  return { ok: true, title: `${name} accepted the test message.` };
+/** What the page says of testing a PagerDuty channel, before anyone presses it. */
+export const PAGER_TEST_NOTE = 'A PagerDuty test opens an alert at the lowest severity and resolves it straight away. It may briefly notify whoever is on call.';
+
+/** What to check when an accepted test does not turn up, by kind of channel: short, since it is told in a toast. */
+export function testHint(kind: ChannelKind | 'kestrel'): string | undefined {
+  if (kind === 'email') return 'Missing? Check spam.';
+  if (kind === PAGER_KIND) return 'No alert? Check the key and region.';
+  if (kind === 'kestrel') return 'Not shown? Turn on desktop notifications.';
+  return undefined;
+}
+
+/** The words of a test that went through, by kind of channel. The toast names the channel before them. */
+export function testSentResult(kind: ChannelKind | 'kestrel'): ChannelTestResult {
+  const detail = testHint(kind);
+  return { ok: true, title: kind === 'kestrel' ? 'Test sent.' : kind === 'email' ? 'Test accepted by the mail server.' : 'Test accepted.', ...(detail ? { detail } : {}) };
 }

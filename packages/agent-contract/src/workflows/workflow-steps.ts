@@ -39,6 +39,20 @@ export const STORE_STAGE_FIELDS_MAX = 12;
 /** A channel's name. */
 export const CHANNEL_NAME_MAX = 60;
 
+/** The channel kind whose notify step may say more than its text (factories/notify-channels.ts `CHANNEL_KINDS`). */
+export const PAGER_KIND = 'pagerduty';
+/** What a notify step may do on a PagerDuty channel: open (or join) an alert, the default, or resolve it. */
+export const PAGER_EVENTS = ['trigger', 'resolve'] as const;
+export type PagerEvent = (typeof PAGER_EVENTS)[number];
+/** How bad a triggered alert is, in PagerDuty's own words, worst first. */
+export const PAGER_SEVERITIES = ['critical', 'error', 'warning', 'info'] as const;
+export type PagerSeverity = (typeof PAGER_SEVERITIES)[number];
+export const PAGER_DEFAULT_SEVERITY: PagerSeverity = 'error';
+/** The longest dedup key PagerDuty takes. */
+export const DEDUP_KEY_MAX = 255;
+/** A notify step's parameters that only a PagerDuty channel takes. */
+export const PAGER_FIELDS = ['event', 'severity', 'dedupKey'] as const;
+
 /** The steps, as `does.action` names them (they are part of WORKFLOW_ACTIONS). */
 export const STEP_ACTIONS = ['notify', 'propose-ticket-move', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store'] as const;
 export type StepAction = (typeof STEP_ACTIONS)[number];
@@ -68,6 +82,12 @@ export type CreateSource = (typeof CREATE_SOURCES)[number];
 export interface StepParams {
   /** notify: the channel's name (Settings → Notifications → Account channels), or "Kestrel" for Kestrel's own notification. */
   channel?: string;
+  /** notify, on a PagerDuty channel: trigger (the default) or resolve, which needs `dedupKey`. */
+  event?: PagerEvent;
+  /** notify, triggering on a PagerDuty channel: `PAGER_DEFAULT_SEVERITY` when left out. */
+  severity?: PagerSeverity;
+  /** notify, on a PagerDuty channel: which alert it is (may use `{{ref}}`); the run and stage's own when left out. */
+  dedupKey?: string;
   /** propose-ticket-move: where to. */
   to?: TicketMoveTo;
   /** propose-ticket-move, ticket-comment: which ticket (its key, or a `{{ref}}`); the run's own when left out. */
@@ -96,7 +116,7 @@ export interface StepParams {
 
 /** Which parameters each step takes, which it needs, and whether its prompt is the text it sends (then required). */
 const SHAPES: Record<StepAction, { keys: readonly (keyof StepParams)[]; text: boolean }> = {
-  notify: { keys: ['channel'], text: true },
+  notify: { keys: ['channel', ...PAGER_FIELDS], text: true },
   'propose-ticket-move': { keys: ['to', 'ticket'], text: false },
   'ticket-comment': { keys: ['ticket'], text: true },
   'create-ticket': { keys: ['source', 'in', 'title'], text: true },
@@ -162,7 +182,7 @@ export function readStepParams(action: StepAction, raw: Record<string, unknown>,
   if (extra) fail(`${where}.${extra}`, `"${action}" takes ${shape.keys.length ? shape.keys.map((k) => `"${k}"`).join(', ') : 'nothing but its prompt'}.`);
   switch (action) {
     case 'notify':
-      return { channel: words(raw.channel, `${where}.channel`, CHANNEL_NAME_MAX)! };
+      return readNotify(raw, where);
     case 'propose-ticket-move': {
       if (!(TICKET_MOVES as readonly unknown[]).includes(raw.to)) fail(`${where}.to`, 'write "in-progress" or "in-review". A workflow never moves a ticket to done.');
       const ticket = words(raw.ticket, `${where}.ticket`, 300, false);
@@ -186,6 +206,42 @@ export function readStepParams(action: StepAction, raw: Record<string, unknown>,
       if (nest) fail(where, 'The Nest has no store: a store stage belongs to a workflow of one of your factories.');
       return readStore(raw, where);
   }
+}
+
+function readNotify(raw: Record<string, unknown>, where: string): StepParams {
+  const channel = words(raw.channel, `${where}.channel`, CHANNEL_NAME_MAX)!;
+  if (raw.event !== undefined && !(PAGER_EVENTS as readonly unknown[]).includes(raw.event)) fail(`${where}.event`, 'write "trigger" (the default) or "resolve".');
+  if (raw.severity !== undefined && !(PAGER_SEVERITIES as readonly unknown[]).includes(raw.severity)) fail(`${where}.severity`, `one of ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(', ')} ("${PAGER_DEFAULT_SEVERITY}" when left out).`);
+  const dedupKey = words(raw.dedupKey, `${where}.dedupKey`, DEDUP_KEY_MAX, false);
+  if (raw.event === 'resolve') {
+    if (!dedupKey) fail(`${where}.dedupKey`, 'a resolve names the alert it resolves: write the dedup key its trigger used.');
+    if (raw.severity !== undefined) fail(`${where}.severity`, 'a severity goes with "trigger": a resolve has none.');
+  }
+  return {
+    channel,
+    ...(raw.event !== undefined ? { event: raw.event as PagerEvent } : {}),
+    ...(raw.severity !== undefined ? { severity: raw.severity as PagerSeverity } : {}),
+    ...(dedupKey ? { dedupKey } : {}),
+  };
+}
+
+/** The parameters of a notify step that only a PagerDuty channel takes, as it names them. */
+export const pagerFieldsOf = (step: StepParams): (typeof PAGER_FIELDS)[number][] => PAGER_FIELDS.filter((key) => step[key] !== undefined);
+
+/** Why a notify step's PagerDuty parameters do not go with the channel it names. */
+export const pagerFieldsRefusal = (fields: readonly string[], channel: string): string =>
+  `${fields.map((f) => `"${f}"`).join(', ')} ${fields.length === 1 ? 'goes' : 'go'} only with a PagerDuty channel, and "${channel}" is not one. Leave ${fields.length === 1 ? 'it' : 'them'} out, or name a PagerDuty channel.`;
+
+/**
+ * The PagerDuty parameter a notify step may not have, for the channel it names among those there are; null when they go
+ * together. One naming no channel there is passes here: it may be set up later, and sending checks it again.
+ */
+export function notifyChannelProblem(step: StepParams, channels: readonly { name: string; kind: string }[]): { field: string; problem: string } | null {
+  const fields = pagerFieldsOf(step);
+  const name = (step.channel ?? '').trim().toLowerCase();
+  const kind = name === 'kestrel' ? 'kestrel' : channels.find((c) => c.name.trim().toLowerCase() === name)?.kind;
+  if (fields.length === 0 || kind === undefined || kind === PAGER_KIND) return null;
+  return { field: fields[0]!, problem: pagerFieldsRefusal(fields, step.channel!) };
 }
 
 function readWait(raw: Record<string, unknown>, where: string): StepParams {
@@ -301,10 +357,13 @@ export function stepTexts(does: unknown, prompt: string, where: string): { where
   if (!step) return [];
   const out: { where: string; text: string }[] = [];
   if (SHAPES[step.action].text && prompt) out.push({ where: `${where}.prompt`, text: prompt });
-  for (const key of ['ticket', 'title', 'label', 'id'] as const) if (typeof step[key] === 'string') out.push({ where: `${where}.does.${key}`, text: step[key]! });
+  for (const key of ['ticket', 'title', 'label', 'id', 'dedupKey'] as const) if (typeof step[key] === 'string') out.push({ where: `${where}.does.${key}`, text: step[key]! });
   for (const [name, value] of Object.entries(step.write ?? {})) out.push({ where: `${where}.does.write.${name}`, text: value });
   return out;
 }
+
+/** The references of a text that bring nothing in, in order: a key made with one would be some other thing's key. */
+export const emptyRefsIn = (text: string, from: TextSource): string[] => refsIn(text).filter((ref) => !filledText(`{{${ref}}}`, from).trim());
 
 /** Why a filled text may not leave the computer, or null: it brought in something with a key shape. */
 export const filledTextProblem = (text: string): string | null => (holdsKey(text) ? 'What it would send looks like it holds a secret (a key or a token), so it was not sent.' : null);
@@ -351,7 +410,7 @@ export function waitLine(at: number, zone: string | undefined): string {
 // ---- words -----------------------------------------------------------------------------------------------------------------
 
 /** The steps as an agent is told them, worded once, as part of the format (shared/workflow.ts `WORKFLOW_FORMAT_WORDS`). */
-export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email or a webhook); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts.`;
+export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email, PagerDuty or a webhook), and on a PagerDuty channel only it may add "event": "trigger" (the default) or "resolve", "severity": ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(' | ')} ("${PAGER_DEFAULT_SEVERITY}" when left out; not with a resolve) and "dedupKey": "<text, may use {{ref}}>", which says which alert it is, so separate runs about one incident share one alert and a later step or run can resolve it (a resolve needs it; left out, a trigger's alert is the run and stage's own, "kestrel/{{run.id}}/<stage id>"); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts.`;
 
 /** A step's answers as the run keeps them: only the fields it records, as text. */
 export function stepAnswers(does: unknown, given: Answers | undefined): Answers {

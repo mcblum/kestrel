@@ -16,14 +16,14 @@
 .kestrel .channel-table td small { display: block; color: var(--s-muted); }
 .kestrel .channel-table td { overflow-wrap: anywhere; }
 .kestrel .channel-table tbody tr:first-child:hover { background: var(--s-soft); }
-.kestrel .channel-table tr.channel-result td { border-top: 0; padding-top: 0; }
+.kestrel .channels .channel-table tr.channel-result td { border-top: 0; padding-top: 0; min-width: 0; white-space: normal; }
 .kestrel .channel-status::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--s-green); margin-right: 6px; }
 .kestrel .channel-status.missing::before { background: var(--s-amber); }
 .kestrel .test-result { align-items: flex-start; line-height: 1.55; font-size: 12px; overflow-wrap: anywhere; }
 .kestrel .channel-editor .test-result { padding: var(--listing-inset); border-radius: 8px; background: var(--s-soft); margin-top: 6px; }
-.kestrel .test-result svg { flex: none; margin-top: 1px; color: var(--s-green); }
+.kestrel .test-result svg { flex: none; margin-top: 1px; }
 .kestrel .settings-main { --limit-error: light-dark(#b3403a, #e07b74); }
-.kestrel :is(.test-result.failed svg, .test-result.failed strong) { color: var(--limit-error); }
+.kestrel :is(.test-result svg, .test-result strong) { color: var(--limit-error); }
 .kestrel .test-result div div { color: var(--s-muted); }
 .kestrel .settings-notifications .channels + section { border-top: 1px solid var(--s-line); padding-top: 20px; }
 @container (max-width: 590px) {

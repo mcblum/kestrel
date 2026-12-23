@@ -68,9 +68,9 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
   };
   return {
     now: () => Date.now(),
-    notify: async (run, channel, text) => {
+    notify: async (run, channel, text, pager) => {
       const channels = await deps.channels();
-      return sendNotify({ channels: () => channels, secret: deps.secret, transport: deps.transport ?? fetchTransport }, channel, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project);
+      return sendNotify({ channels: () => channels, secret: deps.secret, transport: deps.transport ?? fetchTransport }, channel, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project, pager);
     },
     tickets: {
       async propose(run, stage, attempt, proposal) {

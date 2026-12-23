@@ -1,7 +1,7 @@
 /* The Save bar of a settings screen (SaveBar.tsx): pinned under the scrolling page, grey chrome. */
 .kestrel .settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .kestrel .settings-main > .settings-body { flex: 1; min-height: 0; }
-.kestrel .save-bar { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; padding: 12px 36px; border-top: 1px solid var(--s-line); background: var(--s-bg); }
+.kestrel .save-bar { anchor-name: --save-bar; flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; padding: 12px 36px; border-top: 1px solid var(--s-line); background: var(--s-bg); }
 .kestrel .save-bar-status { flex: 1 1 120px; min-width: 0; font-size: 12px; color: var(--s-muted); }
 .kestrel .save-bar-status.problem { color: var(--limit-error); }
 .kestrel .save-bar button { height: 30px; padding: 0 14px; font-size: 12px; }

@@ -6,16 +6,17 @@
 // the channels) or the workflows change. A typed address or password goes to the server only in the save or the test
 // that uses it, and is never held in the store.
 import { useContext, useMemo, useState, type ReactNode } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, Pencil, Plus, Send } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Pencil, Plus, Send } from 'lucide-react';
 import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import {
-  CHANNEL_KIND_LABEL, CHANNEL_KINDS, channelFieldsProblem, KESTREL_CHANNEL, KESTREL_CHANNEL_KIND, MAIL_DEFAULT_PORT, MAIL_SECURITY,
-  MAIL_SECURITY_LABEL, statusText, type ChannelKind, type ChannelRow, type ChannelsView, type ChannelTestResult, type MailSecurity, type NotifyChannel,
+  CHANNEL_KIND_LABEL, CHANNEL_KINDS, channelFieldsProblem, INTEGRATION_KEY_PROBLEM, isIntegrationKey, KESTREL_CHANNEL, KESTREL_CHANNEL_KIND, MAIL_DEFAULT_PORT, MAIL_SECURITY,
+  MAIL_SECURITY_LABEL, PAGER_REGION_LABEL, PAGER_REGIONS, PAGER_TEST_NOTE, statusText, type ChannelKind, type ChannelRow, type ChannelsView, type ChannelTestResult, type MailSecurity, type NotifyChannel, type PagerRegion,
 } from '@kestrel/agent-contract/factories';
 import { useResource } from '../data/resources.ts';
 import { act, call, putResource, useApp } from '../store.ts';
 import { openView } from '../route.ts';
 import { toasts } from '../toasts.ts';
+import { endTest, failureOf, isTesting, setChannelFailure, startTests, tellTests, useChannelFailures, useTesting, type TestedChannel } from '../notify-channels/channelTests.ts';
 import { accountStorageKey } from '../account-storage.ts';
 import { guardLeave, useDraft } from '../unsaved.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
@@ -48,11 +49,11 @@ export function useChannels(): Sourced<ChannelsView> {
 const kindText = (row: ChannelRow): string => (row.kind === 'kestrel' ? KESTREL_CHANNEL_KIND : CHANNEL_KIND_LABEL[row.kind]);
 const pagePath = (home: ChannelsHome, name: string): string => `${home}/channel/${name}`;
 
-/** What a test came to, in place: a tick or the alert, the headline and what to check. */
-export function TestResult({ result }: { result: ChannelTestResult }) {
+/** Why a channel's last test failed and what to do, beside it while it is corrected. Not a live region: the toast is what is announced (channelTests.ts). */
+function TestFailure({ result }: { result: ChannelTestResult }) {
   return (
-    <div className={`test-result${result.ok ? '' : ' failed'}`} role={result.ok ? 'status' : 'alert'}>
-      {result.ok ? <CheckCircle2 size={16} aria-hidden /> : <AlertCircle size={16} aria-hidden />}
+    <div className="test-result">
+      <AlertCircle size={16} aria-hidden />
       <div>
         <strong>{result.title}</strong>
         {result.detail && <div>{result.detail}</div>}
@@ -82,11 +83,12 @@ export function AccountChannels({ home }: { home: ChannelsHome }) {
   return <ChannelList rows={loaded.value.rows} home={home} />;
 }
 
-const HELP = <p className="settings-help">Every factory uses the same list. Choose a channel by name in a Notify step. Before removing a channel, change any workflows that use it. Kestrel is built in. A channel’s address or password is kept in Vault, and a computer sends with it only once Vault gives it that secret.</p>;
+const HELP = <p className="settings-help">Every factory uses the same list. Choose a channel by name in a Notify step. Before removing a channel, change any workflows that use it. Kestrel is built in. A channel’s address, password or integration key is kept in Vault, and a computer sends with it only once Vault gives it that secret.</p>;
 
 function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: ChannelsHome }) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<ReadonlyMap<string, ChannelTestResult | 'sending'>>(new Map());
+  const testing = useTesting();
+  const failures = useChannelFailures();
   const [confirming, setConfirming] = useState<readonly string[] | null>(null);
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
@@ -95,19 +97,19 @@ function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: Channe
   const selection = useListingSelection(useMemo(() => shown.map((r) => r.name), [shown]), accountStorageKey('kestrel.channels.selection'));
   const picked = shown.filter((r) => selection.picked.has(r.name));
   const removable = picked.filter((r) => !r.builtIn);
-  const canTest = picked.length > 0 && picked.every((r) => r.status.ready);
+  const canTest = picked.length > 0 && picked.every((r) => r.status.ready && !isTesting(testing, r.name));
 
   const test = async (targets: readonly ChannelRow[]) => {
-    setResults((was) => new Map([...was, ...targets.map((r) => [r.name, 'sending'] as const)]));
+    if (!startTests(targets.map((r) => r.name))) return;
+    targets.forEach((row) => setChannelFailure(row.name, null));
+    const tested: TestedChannel[] = [];
     for (const row of targets) {
       const result = await sendTest({ name: row.name });
-      setResults((was) => {
-        const next = new Map(was);
-        if (result) next.set(row.name, result);
-        else next.delete(row.name);
-        return next;
-      });
+      setChannelFailure(row.name, result && !result.ok ? result : null);
+      tested.push({ name: row.name, kind: row.kind, result });
+      endTest(row.name);
     }
+    tellTests(tested);
   };
   const remove = async (names: readonly string[]) => {
     setConfirming(null);
@@ -116,6 +118,7 @@ function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: Channe
       const answer = await act(() => call<{ view: ChannelsView; removed: NotifyChannel }>(`${CHANNELS_PATH}/${encodeURIComponent(name)}`, { method: 'DELETE' }));
       if (!answer) break;
       putResource(CHANNELS_PATH, ready(answer.view));
+      setChannelFailure(name, null);
       removed.push(answer.removed);
     }
     if (!removed.length) return;
@@ -135,7 +138,7 @@ function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: Channe
     <section className="settings-section channels">
       <SettingHeading title="Account channels" help={HELP}
         action={<button type="button" className="secondary-button small" onClick={() => openView({ kind: 'settings', section: pagePath(home, 'new') })}><Plus aria-hidden />Add channel</button>} />
-      <p className="settings-help">{rows.length === 1 ? 'Kestrel is built in. Add email, Slack, Microsoft Teams or a webhook to use across your account.' : 'Set up a destination once for all your computers. Any workflow can use it in a Notify step.'}</p>
+      <p className="settings-help">{rows.length === 1 ? 'Kestrel is built in. Add email, Slack, Microsoft Teams, PagerDuty or a webhook to use across your account.' : 'Set up a destination once for all your computers. Any workflow can use it in a Notify step.'}{rows.some((r) => r.kind === 'pagerduty') ? ` ${PAGER_TEST_NOTE}` : ''}</p>
       <ListingControls selection={selection} search={{ label: 'Search channels', value: query, onChange: (q) => { setQuery(q); setConfirming(null); } }}>
         <ListingActionButton label="Send test" disabled={!canTest} onClick={() => void test(picked)} menu={{
           label: 'Channel actions', disabled: !picked.length,
@@ -157,7 +160,8 @@ function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: Channe
           <thead><tr><th><span className="visually-hidden">Select</span></th><th>Channel</th><th>Status</th><th>Workflows using this channel</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
           {shown.map((row) => {
             const props = { checked: selection.picked.has(row.name), toggle: selection.toggle };
-            const result = results.get(row.name);
+            const busy = isTesting(testing, row.name);
+            const failure = failureOf(failures, row.name);
             return (
               <tbody key={row.name}>
                 <tr className={props.checked ? 'selected' : ''} onClick={(e) => rowClick(e, row.name, props)}>
@@ -168,11 +172,11 @@ function ChannelList({ rows, home }: { rows: readonly ChannelRow[]; home: Channe
                   <td>
                     <div className="channel-actions">
                       {!row.builtIn && <button type="button" className="icon-button" title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} onClick={() => openView({ kind: 'settings', section: pagePath(home, row.name) })}><Pencil size={15} aria-hidden /></button>}
-                      <button type="button" className="secondary-button small" disabled={!row.status.ready || result === 'sending'} aria-label={`Send test to ${row.name}`} onClick={() => void test([row])}>{result === 'sending' ? 'Sending…' : 'Send test'}</button>
+                      <button type="button" className="secondary-button small" disabled={!row.status.ready || busy} aria-label={`Send test to ${row.name}`} onClick={() => void test([row])}>{busy ? 'Sending…' : 'Send test'}</button>
                     </div>
                   </td>
                 </tr>
-                {result && result !== 'sending' && <tr className="channel-result"><td /><td colSpan={4}><TestResult result={result} /></td></tr>}
+                {failure && <tr className="channel-result"><td /><td colSpan={4}><TestFailure result={failure} /></td></tr>}
               </tbody>
             );
           })}
@@ -192,17 +196,20 @@ interface Fields {
   user: string;
   port: string;
   security: MailSecurity;
+  region: PagerRegion;
 }
 
-const BLANK: Fields = { name: '', kind: 'email', to: '', from: '', host: '', user: '', port: String(MAIL_DEFAULT_PORT.starttls), security: 'starttls' };
+const BLANK: Fields = { name: '', kind: 'email', to: '', from: '', host: '', user: '', port: String(MAIL_DEFAULT_PORT.starttls), security: 'starttls', region: 'us' };
 
 const fieldsOf = (channel: NotifyChannel | null): Fields => channel ? {
   name: channel.name, kind: channel.kind, to: (channel.to ?? []).join(', '), from: channel.from ?? '', host: channel.host ?? '', user: channel.user ?? '',
   security: channel.security ?? 'starttls', port: String(channel.port ?? MAIL_DEFAULT_PORT[channel.security ?? 'starttls']),
+  region: channel.region ?? 'us',
 } : BLANK;
 
 /** The draft as the server takes it (its secret's name is the server's to keep). */
 function channelOfFields(d: Fields): Record<string, unknown> {
+  if (d.kind === 'pagerduty') return { name: d.name.trim(), kind: d.kind, region: d.region };
   if (d.kind !== 'email') return { name: d.name.trim(), kind: d.kind };
   const port = /^[0-9]+$/.test(d.port.trim()) ? Number(d.port.trim()) : Number.NaN;
   return {
@@ -213,6 +220,16 @@ function channelOfFields(d: Fields): Record<string, unknown> {
 
 const HTTPS = /^https:\/\/[^\s/]+(\/\S*)?$/;
 
+/** What each kind's secret is on the page: its label, its placeholder while there is none, how to get it, and what to say when it is missing or wrong. */
+const webhook = (help: string) => ({ label: 'Webhook address', empty: 'Not set · Paste an HTTPS address', help, problem: 'Enter an HTTPS webhook address.', fits: (typed: string) => HTTPS.test(typed.trim()) });
+const SECRET: Record<ChannelKind, { label: string; empty: string; help: string; problem: string; fits: (typed: string) => boolean }> = {
+  slack: webhook(`Paste the incoming webhook from ${CHANNEL_KIND_LABEL.slack}. Stored in Vault when you save.`),
+  teams: webhook(`Paste the incoming webhook from ${CHANNEL_KIND_LABEL.teams}. Stored in Vault when you save.`),
+  webhook: webhook('Stored in Vault when you save.'),
+  email: { label: 'Password', empty: 'Not set', help: 'Stored in Vault when you save. Use an app password if your provider requires one.', problem: 'Enter the mail password.', fits: () => true },
+  pagerduty: { label: 'Integration key', empty: 'Not set · Paste the integration key', help: 'Add an Events API v2 integration to a PagerDuty service and paste its integration key. Stored in Vault when you save.', problem: INTEGRATION_KEY_PROBLEM, fits: (typed) => isIntegrationKey(typed.trim()) },
+};
+
 /** Why the page cannot be saved or tested as it is; null when it can. */
 function draftProblem(d: Fields, typed: string, original: NotifyChannel | null, rows: readonly ChannelRow[]): string | null {
   const email = d.kind === 'email';
@@ -221,8 +238,7 @@ function draftProblem(d: Fields, typed: string, original: NotifyChannel | null, 
   if (email && !d.host.trim()) return 'Enter the outgoing mail server.';
   const fields = channelFieldsProblem(channelOfFields(d));
   if (fields) return fields;
-  if (!email && typed && !HTTPS.test(typed.trim())) return 'Enter an HTTPS webhook address.';
-  if (!typed && !original) return email ? 'Enter the mail password.' : 'Enter an HTTPS webhook address.';
+  if (typed ? !SECRET[d.kind].fits(typed) : !original) return SECRET[d.kind].problem;
   return null;
 }
 
@@ -245,8 +261,15 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
   const initial = useMemo(() => fieldsOf(original), [original]);
   const [d, setD] = useState<Fields>(initial);
   const [typed, setTyped] = useState('');
-  const [result, setResult] = useState<ChannelTestResult | 'sending' | null>(null);
+  // A new channel has no name of its own yet; no saved one is empty.
+  const testKey = original?.name ?? '';
+  const sending = isTesting(useTesting(), testKey);
+  // What a test of the draft came to, once there is one; until then the saved channel's last failure, wherever it was tested from.
+  const [draftTest, setDraftTest] = useState<{ failure: ChannelTestResult | null } | null>(null);
+  const kept = failureOf(useChannelFailures(), original?.name ?? '');
+  const failure = draftTest ? draftTest.failure : kept;
   const email = d.kind === 'email';
+  const pager = d.kind === 'pagerduty';
   const changed = typed !== '' || JSON.stringify(d) !== JSON.stringify(initial);
   const problem = draftProblem(d, typed, original, rows);
   const savedName = d.name.trim();
@@ -254,18 +277,19 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
     what: original ? `the channel ${original.name}` : 'the new channel',
     changed,
     problem,
-    save: () => saveChannel(original?.name ?? savedName, { channel: channelOfFields(d), ...(typed ? { value: typed } : {}) }),
+    save: async () => {
+      const done = await saveChannel(original?.name ?? savedName, { channel: channelOfFields(d), ...(typed ? { value: typed } : {}) });
+      if (done) setChannelFailure(original?.name ?? savedName, null);
+      return done;
+    },
     saved: () => openView({ kind: 'settings', section: home }),
     discard: () => {
       setD(initial);
       setTyped('');
-      setResult(null);
+      setDraftTest(null);
     },
   });
-  const change = (patch: Partial<Fields>) => {
-    setD((was) => ({ ...was, ...patch }));
-    setResult(null);
-  };
+  const change = (patch: Partial<Fields>) => setD((was) => ({ ...was, ...patch }));
   const field = (key: 'name' | 'to' | 'from' | 'host' | 'user' | 'port', label: string, placeholder: string, help?: string) => (
     <SettingRow label={label} htmlFor={`channel-${key}`}>
       <input id={`channel-${key}`} className="form-control" autoFocus={key === 'name' && !original} disabled={key === 'name' && !!original}
@@ -273,10 +297,20 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
       {help && <small className="settings-help">{help}</small>}
     </SettingRow>
   );
-  const secretPlaceholder = typed ? '' : original ? (status && !status.ready ? `Not on this computer · Enter it again to use it here` : 'Set · Enter a replacement to change it') : email ? 'Not set' : 'Not set · Paste an HTTPS address';
+  const secretPlaceholder = typed ? '' : original ? (status && !status.ready ? `Not on this computer · Enter it again to use it here` : 'Set · Enter a replacement to change it') : SECRET[d.kind].empty;
   const test = async () => {
-    setResult('sending');
-    setResult(await sendTest({ channel: channelOfFields(d), ...(typed ? { value: typed } : {}), ...(original ? { original: original.name } : {}) }));
+    if (!startTests([testKey])) return;
+    // A test of the channel as it is saved is the list's too; one of a draft is this page's alone.
+    const keep = (failed: ChannelTestResult | null) => {
+      const saved = original && !changed ? original.name : null;
+      setDraftTest(saved === null ? { failure: failed } : null);
+      if (saved !== null) setChannelFailure(saved, failed);
+    };
+    keep(null);
+    const result = await sendTest({ channel: channelOfFields(d), ...(typed ? { value: typed } : {}), ...(original ? { original: original.name } : {}) });
+    endTest(testKey);
+    keep(result && !result.ok ? result : null);
+    tellTests([{ name: savedName, kind: d.kind, result }]);
   };
   return (
     <div className="channel-editor">
@@ -287,7 +321,7 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
       <section className="settings-section">
         {field('name', 'Channel name', 'Release notes', 'Use this name in a workflow’s Notify step.')}
         <SettingRow label="Send via" htmlFor="channel-kind">
-          <select className="form-control" id="channel-kind" value={d.kind} disabled={!!original} onChange={(e) => { change({ kind: e.target.value as ChannelKind }); setTyped(''); }}>
+          <select className="form-control" id="channel-kind" value={d.kind} disabled={!!original} onChange={(e) => { change({ kind: e.target.value as ChannelKind }); setTyped(''); setDraftTest(null); }}>
             {CHANNEL_KINDS.map((k) => <option key={k} value={k}>{CHANNEL_KIND_LABEL[k]}</option>)}
           </select>
         </SettingRow>
@@ -296,10 +330,18 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
           {field('from', 'From', 'releases@example.org')}
           {field('host', 'Outgoing mail server', 'smtp.example.org', 'Use the SMTP host from your email provider.')}
         </>}
-        <SettingRow label={email ? 'Password' : 'Webhook address'} htmlFor="channel-secret">
+        {pager && (
+          <SettingRow label="Service region" htmlFor="channel-region">
+            <select className="form-control" id="channel-region" value={d.region} onChange={(e) => change({ region: e.target.value as PagerRegion })}>
+              {PAGER_REGIONS.map((r) => <option key={r} value={r}>{PAGER_REGION_LABEL[r]}</option>)}
+            </select>
+            <small className="settings-help">Choose EU if your PagerDuty address ends in eu.pagerduty.com.</small>
+          </SettingRow>
+        )}
+        <SettingRow label={SECRET[d.kind].label} htmlFor="channel-secret">
           <input id="channel-secret" className="form-control" autoComplete="new-password" type="password" value={typed} placeholder={secretPlaceholder}
-            onChange={(e) => { setTyped(e.target.value); setResult(null); }} />
-          <small className="settings-help">{!email && d.kind !== 'webhook' ? `Paste the incoming webhook from ${CHANNEL_KIND_LABEL[d.kind]}. ` : ''}Stored in Vault when you save. {email ? 'Use an app password if your provider requires one.' : ''}</small>
+            onChange={(e) => setTyped(e.target.value)} />
+          <small className="settings-help">{SECRET[d.kind].help}</small>
         </SettingRow>
         {email && (
           <details>
@@ -314,10 +356,10 @@ function ChannelEditor({ original, status, rows, home, backButton }: { original:
           </details>
         )}
         <div className="channel-test">
-          <button type="button" className="secondary-button" disabled={!!problem || result === 'sending'} onClick={() => void test()}><Send aria-hidden />{result === 'sending' ? 'Sending…' : 'Send test'}</button>
-          <span className="settings-help">Sends a test {email ? 'to everyone listed above' : 'to this address'} without saving changes.</span>
+          <button type="button" className="secondary-button" disabled={!!problem || sending} onClick={() => void test()}><Send aria-hidden />{sending ? 'Sending…' : 'Send test'}</button>
+          <span className="settings-help">{pager ? `Sends a test without saving changes. ${PAGER_TEST_NOTE}` : `Sends a test ${email ? 'to everyone listed above' : 'to this address'} without saving changes.`}</span>
         </div>
-        {result && result !== 'sending' && <TestResult result={result} />}
+        {failure && <TestFailure result={failure} />}
       </section>
     </div>
   );

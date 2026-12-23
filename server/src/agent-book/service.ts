@@ -1,7 +1,7 @@
 // Reading and changing the agents' book (shared/account-agents.ts): what the routes, the push, the delegation and the
 // agent tools call. The view is worked out once per change of the book and kept until the next, so a read never
 // recomputes it. Every refusal is `Refused` with the reason the book's problem functions word.
-import { bookWithChannel, channelProblem, channelsOf, CHANNELS_MAX, type NotifyChannel } from '@kestrel/agent-contract/factories';
+import { bookWithChannel, channelKey, channelProblem, channelsOf, CHANNELS_MAX, isNewerChannel, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/core';
 import {
@@ -14,6 +14,7 @@ import {
 import { BUILT_IN_ROLES, kindOf, type RoleDef } from '@kestrel/agent-contract/core';
 import { scorecardsOf } from '@kestrel/factories';
 import type { AgentsBook } from './book.ts';
+import type { Fields } from '@kestrel/agent-contract/sidebar';
 import { agentHomeProblem, soleFactory, type AccountFactory } from '@kestrel/agent-contract/factories';
 import type { AgentParts } from './parts.ts';
 import { agentRepos, notesPathOf, notesRowsOf } from '@kestrel/agent-contract/sessions';
@@ -38,6 +39,20 @@ export type Learned = { outcome: 'proposed' | 'kept'; agent: AccountAgent; lesso
 
 /** No agents and the built-in roles: what a part is resolved against where there is no book (a test of the delegation alone). */
 export const NO_AGENTS: AgentsView = { agents: [], roles: [...BUILT_IN_ROLES], learning: 'ask', tryFirst: false, channels: [], factories: false, scorecards: {}, notes: {} };
+
+/** Refuses a channel (null for a removal) that the book cannot take under `name`. */
+function requireChannelChange(book: Fields, name: unknown, channel: unknown): asserts name is string {
+  if (typeof name !== 'string' || !name.trim()) throw new Refused('Name the channel.');
+  const same = name.trim().toLowerCase();
+  if (channel !== null) {
+    const problem = channelProblem(channel);
+    if (problem) throw new Refused(problem);
+    if ((channel as NotifyChannel).name.trim().toLowerCase() !== same) throw new Refused('A channel keeps its name: remove it and add one with the new name.');
+  }
+  if (isNewerChannel(book[channelKey(name)]?.[1])) throw new Refused(`"${name.trim()}" was set up by a newer version of Kestrel. Update Kestrel on this computer to change it, or use another name.`);
+  const channels = channelsOf(book);
+  if (channel !== null && channels.length >= CHANNELS_MAX && !channels.some((c) => c.name.toLowerCase() === same)) throw new Refused(`An account has at most ${CHANNELS_MAX} channels. Remove one first.`);
+}
 
 export class AgentsService {
   private cached: Promise<AgentsView> | null = null;
@@ -233,21 +248,23 @@ export class AgentsService {
     return this.book.change((book, now) => ({ book: bookWithTryFirst(book, on, now), answer: { tryFirst: on } }));
   }
 
+  /**
+   * Refuses, with `setChannel`'s own reason, a channel that could not be saved as the book is now, so that nothing is put
+   * in Vault for it. `setChannel` asks again as it writes: the book may have changed in between.
+   */
+  async checkChannel(name: string, channel: NotifyChannel): Promise<void> {
+    requireChannelChange(await this.book.book(), name, channel);
+  }
+
   /** A notify channel saved for the account (replacing one of its name), or, with `channel` null, `name`'s removed. */
   /**
    * `owns` is only for Settings → Notifications' own service (notify-channels/service.ts), which made the channel's Vault
    * secret and knows its id. Any other writer (the older /api/agent-book/channels route) never says which secret a channel
    * owns: a channel keeps the id stored for it while it still names that secret, and one sent is dropped.
    */
-  setChannel(name: unknown, channel: unknown, { owns = false }: { owns?: boolean } = {}): Promise<{ channels: NotifyChannel[] }> {
-    if (typeof name !== 'string' || !name.trim()) return Promise.reject(new Refused('Name the channel.'));
-    if (channel !== null) {
-      const problem = channelProblem(channel);
-      if (problem) return Promise.reject(new Refused(problem));
-      if ((channel as NotifyChannel).name.trim().toLowerCase() !== name.trim().toLowerCase()) return Promise.reject(new Refused('A channel keeps its name: remove it and add one with the new name.'));
-    }
+  async setChannel(name: unknown, channel: unknown, { owns = false }: { owns?: boolean } = {}): Promise<{ channels: NotifyChannel[] }> {
     return this.book.change((book, now) => {
-      if (channel !== null && channelsOf(book).length >= CHANNELS_MAX && !channelsOf(book).some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) throw new Refused(`An account has at most ${CHANNELS_MAX} channels. Remove one first.`);
+      requireChannelChange(book, name, channel);
       const next = bookWithChannel(book, name, channel === null || owns ? (channel as NotifyChannel | null) : withStoredOwner(channelsOf(book), channel as NotifyChannel), now);
       return { book: next, answer: { channels: channelsOf(next) } };
     });

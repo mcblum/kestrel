@@ -1045,6 +1045,7 @@ export class SessionRuntime implements McpSessions {
     // The account's channels (shared/notify-channels.ts): fields of the agents' book, whether or not Factories is on.
     this.channels = new ChannelsService({
       channels: async () => (await this.agentBook.view()).channels,
+      checkChannel: (name, channel) => this.agentBook.checkChannel(name, channel),
       setChannel: (name, channel) => this.agentBook.setChannel(name, channel, { owns: true }),
       workflows: async () => workflowsOf(await workspace.workflows.book()),
       onChange: (listener) => {
@@ -1058,7 +1059,7 @@ export class SessionRuntime implements McpSessions {
       const view = await this.agentBook.view();
       // A stage's "Runs on" names one of Who does what's presets (shared/workflow.ts `presetOf`).
       const presets = (await this.whoDoesWhat.current()).presets.map((p) => ({ id: p.id, name: p.name }));
-      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })), presets };
+      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })), presets, channels: view.channels };
     });
     this.factories = new FactoriesService(workspace.factories, this.agentBook, this.workflows, () => this.agentScopes(), undefined, workspace.background);
     this.factories.useArrivals(workspace.arrivals);

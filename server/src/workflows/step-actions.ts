@@ -9,11 +9,12 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
-import { filledText, filledTextProblem, NOTIFY_TEXT_MAX, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '@kestrel/agent-contract/workflows';
+import { DEDUP_KEY_MAX, emptyRefsIn, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
 import type { StoreValue } from '@kestrel/agent-contract/factories';
 import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { WorkflowActions } from './runner.ts';
+import type { PagerParams } from './notify-send.ts';
 
 /** A ticket change a step asks for on the ticket card. */
 export type TicketProposal =
@@ -26,8 +27,11 @@ export type TicketCardState = { state: 'open' } | { state: 'answered'; line: str
 
 export interface StepDeps {
   now(): number;
-  /** Tell the user through the channel named: `kestrel` when it is Kestrel's own notification (the run keeps it). Throws a Refused with the reason. */
-  notify(run: Run, channel: string, text: string): Promise<{ kestrel: boolean; line: string }>;
+  /**
+   * Tell the user through the channel named: `kestrel` when it is Kestrel's own notification (the run keeps it). `pager`: what
+   * the step says for a PagerDuty channel, when it says any. Throws a Refused with the reason.
+   */
+  notify(run: Run, channel: string, text: string, pager?: PagerParams): Promise<{ kestrel: boolean; line: string }>;
   /** The ticket card: raised for the run (or carried out at once under a standing "Allow always"), then looked at. */
   tickets: {
     /** `pending`: an Allow of an earlier try of this visit is still changing the tracker; asked again once it ends. */
@@ -137,6 +141,22 @@ const NO_TICKET = 'This run has no ticket to act on: it did not come from a tick
 const firstWords = (text: string): string => (text.length > 200 ? `${text.slice(0, 199)}…` : text).replace(/\s+/g, ' ').trim();
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/**
+ * What a notify step says for a PagerDuty channel, its dedup key filled in; null when it says nothing. A key is never cut
+ * or left with a gap: either would make it another alert's, and one incident's page would be lost in another's.
+ */
+function pagerParamsOf(name: string, step: StepParams, source: TextSource, fill: (text: string, max: number, what: string) => string): PagerParams | null {
+  if (pagerFieldsOf(step).length === 0) return null;
+  const { event, severity } = step;
+  const said = { ...(event ? { event } : {}), ...(severity ? { severity } : {}) };
+  if (step.dedupKey === undefined) return said;
+  const empty = emptyRefsIn(step.dedupKey, source);
+  if (empty.length > 0) throw new Refused(`"${name}" was not sent: its dedup key uses ${empty.map((ref) => `{{${ref}}}`).join(', ')}, which has no value in this run.`);
+  const dedupKey = fill(step.dedupKey, Number.POSITIVE_INFINITY, 'dedup key');
+  if (dedupKey.length > DEDUP_KEY_MAX) throw new Refused(`"${name}" was not sent: its dedup key came out ${dedupKey.length} characters long, and PagerDuty takes at most ${DEDUP_KEY_MAX}.`);
+  return { ...said, dedupKey };
+}
+
 export class StepActions implements WorkflowActions {
   constructor(private readonly deps: StepDeps) {}
 
@@ -190,7 +210,8 @@ export class StepActions implements WorkflowActions {
       case 'notify': {
         if (already !== undefined) return { outcome: 'done', summary: `${already} ${NOT_AGAIN}` };
         const text = fill(at.prompt, NOTIFY_TEXT_MAX, 'text');
-        const sent = await this.deps.notify(run, step.channel!, text);
+        const pager = pagerParamsOf(at.name, step, source, fill);
+        const sent = await this.deps.notify(run, step.channel!, text, ...(pager ? [pager] : []));
         const summary = `${sent.line}: ${firstWords(text)}`;
         // Kestrel's own notification is the run's `told`, which only the try the run acts on keeps: nothing landed outside.
         return { outcome: 'done', summary, ...(sent.kestrel ? { told: text } : { landed: { [visit]: summary } }) };

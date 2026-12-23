@@ -7,7 +7,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { AgentsBook } from '../agent-book/book.ts';
 import { agentsRoute } from '../agent-book/routes.ts';
 import { AgentsService } from '../agent-book/service.ts';
-import { bookWithChannel } from '@kestrel/agent-contract/factories';
+import { bookWithChannel, CHANNELS_MAX } from '@kestrel/agent-contract/factories';
 import { notificationsOf, DEFAULT_NOTIFY, CHANNEL_TEST_TITLE } from '@kestrel/factories';
 import { channelsRoute } from './routes.ts';
 import { ChannelsService, type ChannelVault } from './service.ts';
@@ -52,6 +52,7 @@ function setup(options: { vault?: ReturnType<typeof fakeVault>; workflows?: { de
   const changed: (() => void)[] = [];
   const service = new ChannelsService({
     channels: async () => (await agents.view()).channels,
+    checkChannel: (name, channel) => agents.checkChannel(name, channel),
     setChannel: (name, channel) => agents.setChannel(name, channel, { owns: true }),
     workflows: async () => workflows,
     onChange: (listener) => {
@@ -209,6 +210,81 @@ describe('saving a channel', () => {
   });
 });
 
+describe('a PagerDuty channel', () => {
+  const PAGER = { name: 'Pager', kind: 'pagerduty', region: 'eu' };
+  const KEY = 'abcd1234'.repeat(4);
+
+  it('keeps the integration key in Vault for every computer, and the region in the channel, through a stored round trip', async () => {
+    const { agents, vault, service } = setup();
+    await service.save('Pager', { channel: PAGER, value: ` ${KEY} ` });
+    expect(vault.items[0]).toMatchObject({ name: 'notify-channel-pager', value: KEY, access: ['here', 'mini'] });
+    expect((await agents.view()).channels).toEqual([{ ...PAGER, secret: 'notify-channel-pager', secretId: 'v1' }]);
+    expect(JSON.stringify([await service.view(), await agents.book.book()])).not.toContain(KEY);
+    await service.save('Pager', { channel: { ...PAGER, region: 'us' } });
+    expect((await agents.view()).channels[0]).toMatchObject({ region: 'us', secretId: 'v1' });
+  });
+
+  it('refuses a key that is not one, no region, and a region on another kind; says what it needs when it cannot be read', async () => {
+    const { service } = setup({ vault: fakeVault(new Set(['notify-channel-pager'])) });
+    for (const value of [undefined, 'https://hooks.example.org/a', KEY.slice(1), `${KEY}0`]) await expect(service.save('Pager', { channel: PAGER, value })).rejects.toThrow(/integration key: 32 letters and digits/);
+    await expect(service.save('Pager', { channel: { name: 'Pager', kind: 'pagerduty' }, value: KEY })).rejects.toThrow(/service region: US or EU/);
+    await expect(service.save('Pager', { channel: { ...PAGER, region: 'events.example.org' }, value: KEY })).rejects.toThrow(/service region/);
+    await expect(service.save('Engineering', { channel: { ...SLACK, region: 'us' }, value: 'https://hooks.example.org/a' })).rejects.toThrow(/Only a PagerDuty channel/);
+    const view = await service.save('Pager', { channel: PAGER, value: KEY });
+    expect(view.rows[1]!.status).toMatchObject({ ready: false, needs: 'Needs integration key' });
+  });
+
+  it('tests a draft with the key just typed and stores nothing', async () => {
+    const { agents, vault, service, post } = setup();
+    expect((await service.test({ channel: PAGER, value: KEY })).result.ok).toBe(true);
+    expect(post.mock.calls.map(([url, body]: unknown[]) => [url, (body as { event_action: string }).event_action])).toEqual([['https://events.eu.pagerduty.com/v2/enqueue', 'trigger'], ['https://events.eu.pagerduty.com/v2/enqueue', 'resolve']]);
+    expect(vault.create).not.toHaveBeenCalled();
+    expect((await agents.view()).channels).toEqual([]);
+  });
+});
+
+it('says where a typed secret was kept when another save takes the last place first', async () => {
+  const { agents, vault, service } = setup();
+  for (let n = 1; n < CHANNELS_MAX; n++) await agents.setChannel(`Hook ${n}`, { name: `Hook ${n}`, kind: 'webhook', secret: 'hook' });
+  const saves = await Promise.allSettled(['First', 'Second'].map((name) => service.save(name, { channel: { name, kind: 'slack' }, value: `https://hooks.example/${name}` })));
+  const refused = saves.filter((s) => s.status === 'rejected');
+  expect(refused).toHaveLength(1);
+  const names = (await agents.view()).channels.map((c) => c.secret);
+  const left = vault.items.filter((i) => !names.includes(i.name));
+  expect(left).toHaveLength(1);
+  const { message } = (refused[0] as PromiseRejectedResult).reason as Error;
+  expect(message).toMatch(/at most/);
+  expect(message).toContain(`"${left[0]!.name}"`);
+  expect(message).toMatch(/Settings → Vault/);
+  expect(message).not.toContain('hooks.example');
+});
+
+it('puts nothing in Vault for a channel past the account’s limit, and still saves one it has', async () => {
+  const { agents, vault, service } = setup();
+  for (let n = 0; n < CHANNELS_MAX; n++) await agents.setChannel(`Hook ${n}`, { name: `Hook ${n}`, kind: 'webhook', secret: 'hook' });
+  await expect(service.save('Engineering', { channel: SLACK, value: 'https://hooks.example/a' })).rejects.toThrow(/at most/);
+  expect(vault.create).not.toHaveBeenCalled();
+  await service.save('Hook 0', { channel: { name: 'Hook 0', kind: 'webhook' }, value: 'https://hooks.example/a' });
+  expect(vault.create).toHaveBeenCalledTimes(1);
+});
+
+describe('a channel of a kind this Kestrel does not know', () => {
+  const NEWER = { name: 'Future', kind: 'carrier-pigeon', secret: 'coop', loft: { row: 3 } };
+
+  it('is kept as it is, not listed, and neither replaced nor removed here', async () => {
+    const { agents, vault, service } = setup();
+    await agents.book.set({ 'ch|future': NEWER });
+    await service.save('Engineering', { channel: SLACK, value: 'https://hooks.example/a' });
+    expect((await service.view()).rows.map((r) => r.name)).toEqual(['Kestrel', 'Engineering']);
+    await expect(service.save('Future', { channel: { ...SLACK, name: 'future' }, value: 'https://hooks.example/b' })).rejects.toThrow(/newer version of Kestrel/);
+    // Refused before Vault: only Engineering's secret was ever made or given to another computer.
+    expect(vault.create).toHaveBeenCalledTimes(1);
+    expect(vault.change).not.toHaveBeenCalled();
+    await expect(agents.setChannel('Future', null)).rejects.toThrow(/newer version of Kestrel/);
+    expect((await agents.book.book())['ch|future']![1]).toEqual(NEWER);
+  });
+});
+
 describe('a channel this computer cannot read', () => {
   it('says what it needs and why, and a test says the same instead of failing oddly', async () => {
     const vault = fakeVault(new Set(['notify-channel-on-call']));
@@ -239,7 +315,7 @@ describe('Send test', () => {
     const { service, send, vault, agents } = setup();
     const { result } = await service.test({ channel: { ...MAIL, user: 'relay-user' }, value: 'typed-password' });
     expect(send).toHaveBeenCalledWith({ host: 'smtp.example.org', port: 587, security: 'starttls', user: 'relay-user', password: 'typed-password' }, { from: 'kestrel@example.org', to: MAIL.to, subject: 'Kestrel test message', text: expect.stringContaining('test message') });
-    expect(result).toEqual({ ok: true, title: 'Mail server accepted the test message.', detail: 'Check oncall@example.org, lead@example.org for “Kestrel test message”. If it’s missing, check spam.' });
+    expect(result).toEqual({ ok: true, title: 'Test accepted by the mail server.', detail: 'Missing? Check spam.' });
     expect(vault.create).not.toHaveBeenCalled();
     expect((await agents.view()).channels).toEqual([]);
   });
@@ -258,7 +334,7 @@ describe('Send test', () => {
   it('tests a webhook and says what its answer means, never its address', async () => {
     const { service, post } = setup();
     await service.save('Engineering', { channel: SLACK, value: 'https://hooks.slack.example/T1/secret' });
-    expect((await service.test({ name: 'Engineering' })).result).toEqual({ ok: true, title: 'Engineering accepted the test message.' });
+    expect((await service.test({ name: 'Engineering' })).result).toEqual({ ok: true, title: 'Test accepted.' });
     expect(post).toHaveBeenCalledWith('https://hooks.slack.example/T1/secret', { text: expect.stringContaining('test message') });
     const { PostFailure } = await import('../workflows/notify-send.ts');
     post.mockRejectedValueOnce(new PostFailure(404));
@@ -270,7 +346,7 @@ describe('Send test', () => {
   it('tells Kestrel’s own test once through notificationsOf, as a workflow’s notify stage would', async () => {
     const { service } = setup();
     const { result, view } = await service.test({ name: 'Kestrel' });
-    expect(result).toEqual({ ok: true, title: 'Test notification sent to Kestrel.' });
+    expect(result).toEqual({ ok: true, title: 'Test sent.', detail: 'Not shown? Turn on desktop notifications.' });
     expect(view.tests).toHaveLength(1);
     const now = { sessions: [], links: [], pullRequests: new Map(), reviewRequests: { requests: [], unread: [] }, tickets: { tickets: [], unread: [], sources: [], settings: { on: false, off: [], show: 'page' } }, channelTests: view.tests } as unknown as Parameters<typeof notificationsOf>[1];
     const first = notificationsOf({ sessions: null, requests: null, tickets: null, checks: null }, now, DEFAULT_NOTIFY, { focused: false, openSessionId: null });

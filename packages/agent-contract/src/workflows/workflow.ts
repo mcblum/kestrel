@@ -19,7 +19,7 @@ import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStag
 
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
 import { backportBeforeMerge, backportNeedsMerge, openBasesProblem, isReleaseStageAction, readReleaseParams, ReleaseParamProblem, RELEASE_ACTION_WORDS, type ReleaseStageParams } from './workflow-release.ts';
-import { isStepAction, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
+import { isStepAction, notifyChannelProblem, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
 import { COMMAND_SECRETS_MAX, COMMAND_SECRETS_WORDS, envNameProblem, vaultKeyProblem } from './command-secrets.ts';
 import { COMMAND_ARTIFACTS_WORDS, commandArtifactsOf } from './command-artifacts.ts';
 import { CARD_EXPIRES_MINUTES_MAX, isCardId, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from '../factories/factory-cards.ts';
@@ -301,6 +301,8 @@ export interface WorkflowKnown {
    * not known, where a stage's preset is taken as written and run time looks for it.
    */
   presets?: readonly { id: string; name: string }[];
+  /** The account's channels, which a notify stage names; absent where they are not known, where sending checks it. */
+  channels?: readonly { name: string; kind: string }[];
 }
 
 /** What a stored definition is read back with: its shape is checked, its roles and agents are not. */
@@ -389,7 +391,10 @@ function readDoes(value: unknown, where: string, known: WorkflowKnown): StageDoe
     }
     if (!isStepAction(value.action)) return { action: value.action };
     try {
-      return { action: value.action, ...readStepParams(value.action, value, where, known.home?.id === NEST_ID) };
+      const params = readStepParams(value.action, value, where, known.home?.id === NEST_ID);
+      const problem = value.action === 'notify' && known.channels ? notifyChannelProblem(params, known.channels) : null;
+      if (problem) throw new StepProblem(`${where}.${problem.field}`, problem.problem);
+      return { action: value.action, ...params };
     } catch (error) {
       if (error instanceof StepProblem) throw new Problem(error.message, error.where);
       throw error;

@@ -27,6 +27,8 @@ describe('the pre-made steps in a definition', () => {
   it('reads one example of each step, and writes it back the same', () => {
     const examples: [Record<string, unknown>, string][] = [
       [{ action: 'notify', channel: 'Team Slack' }, 'Run {{run.id}} of {{run.workflow}} is done.'],
+      [{ action: 'notify', channel: 'On call', event: 'trigger', severity: 'critical', dedupKey: 'nightly/{{run.workflow}}' }, 'Down.'],
+      [{ action: 'notify', channel: 'On call', event: 'resolve', dedupKey: 'nightly/{{run.workflow}}' }, 'Up.'],
       [{ action: 'propose-ticket-move', to: 'in-review' }, ''],
       [{ action: 'ticket-comment', ticket: 'PLAT-12' }, 'Fixed on the branch.'],
       [{ action: 'create-ticket', source: 'jira', in: 'PLAT', title: 'Follow up' }, 'What was found.'],
@@ -58,6 +60,30 @@ describe('the pre-made steps in a definition', () => {
     expect(problemOf(withStep({ action: 'wait', until: '09:00', zone: 'Mars/Olympus' }))).toMatch(/does\.zone/);
     expect(problemOf(withStep({ action: 'store', collection: 'seen', id: 'a' }))).toMatch(/writes fields/);
     expect(problemOf(withStep({ action: 'request-label', label: TOKEN }))).toMatch(/does\.label.*secret/);
+  });
+
+  it('checks a notify step’s PagerDuty parameters, and that a resolve names its alert', () => {
+    const notify = (more: Record<string, unknown>) => problemOf(withStep({ action: 'notify', channel: 'On call', ...more }, 'Hi'));
+    expect(notify({ event: 'acknowledge' })).toMatch(/does\.event.*"trigger".*"resolve"/);
+    expect(notify({ severity: 'high' })).toMatch(/does\.severity.*"critical", "error", "warning", "info"/);
+    expect(notify({ event: 'resolve' })).toMatch(/does\.dedupKey.*names the alert it resolves/);
+    expect(notify({ event: 'resolve', dedupKey: '  ' })).toMatch(/does\.dedupKey/);
+    expect(notify({ event: 'resolve', dedupKey: 'k', severity: 'info' })).toMatch(/does\.severity.*a resolve has none/);
+    expect(notify({ dedupKey: 'k'.repeat(256) })).toMatch(/does\.dedupKey.*at most 255/);
+    expect(notify({ dedupKey: 'x/{{nowhere.field}}' })).toMatch(/does\.dedupKey.*nowhere\.field/);
+    expect(notify({ dedupKey: TOKEN })).toMatch(/does\.dedupKey.*secret/);
+  });
+
+  it('refuses them on a channel known to be another kind, and leaves one it does not know to the sending', () => {
+    const channels = [{ name: 'Team', kind: 'slack' }, { name: 'On call', kind: 'pagerduty' }];
+    const notify = (channel: string, more: Record<string, unknown>, k = { ...known, channels } as WorkflowKnown) => problemOf(withStep({ action: 'notify', channel, ...more }, 'Hi'), k);
+    expect(notify('team', { severity: 'info' })).toMatch(/does\.severity.*only with a PagerDuty channel, and "team" is not one/);
+    expect(notify('Kestrel', { event: 'trigger', dedupKey: 'k' })).toMatch(/does\.event.*"event", "dedupKey" go only with/);
+    expect(notify('on call', { severity: 'info' })).toBeNull();
+    expect(notify('Later', { severity: 'info' })).toBeNull();
+    expect(notify('Team', {})).toBeNull();
+    // A stored definition is read back without the channels, so it never stops reading because a channel changed.
+    expect(notify('Team', { severity: 'info' }, known)).toBeNull();
   });
 
   it('refuses a store stage in The Nest, which has no store', () => {

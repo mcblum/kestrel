@@ -4,7 +4,7 @@ import type { WorkflowSummary } from '@kestrel/factories';
 import { drafts, messageFor } from '../store.ts';
 import { useDraft } from '../unsaved.ts';
 import { jumpToStage } from './FlowTab.tsx';
-import { useAgents, useRoles } from './agentsData.ts';
+import { useAgents, useNotifyChannels, useRoles } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
 import { useWorkflows } from './workflowsData.ts';
 import { useWhoDoesWhatResource } from '../whoDoesWhat.ts';
@@ -19,6 +19,7 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
   const agents = useAgents();
   const factories = useFactories();
   const workflows = useWorkflows();
+  const channels = useNotifyChannels();
   const who = useWhoDoesWhatResource();
   // A stage's Runs on is checked against the presets once they are loaded; until then it is taken as written.
   const presets = who.state === 'ready' ? who.value.presets : null;
@@ -33,7 +34,8 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
     })),
     builtIn: (id: string) => workflows.some(target => target.id === id && target.builtIn),
     ...(presets ? { presets: presets.map(preset => ({ id: preset.id, name: preset.name })) } : {}),
-  }), [roles, agents, factories, workflows, workflow.factory, workflow.id, presets]);
+    ...(channels ? { channels } : {}),
+  }), [roles, agents, factories, workflows, workflow.factory, workflow.id, presets, channels]);
   const visual = useRef<{ text: string; def: Workflow }>(null);
   const [saving, setSaving] = useState(false);
   const [savedText, setSavedText] = useState<string>();
