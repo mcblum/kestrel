@@ -136,7 +136,8 @@ import { registerFactoryOps } from './factories/held-ops.ts';
 import { registerJobOps } from './jobs/held-ops.ts';
 import { remoteStartsOff } from './remote-starts/prefs.ts';
 import { HeldFunnel, NotAnswered, registerComputers } from '@kestrel/held';
-import { registerSessionOps } from './sessions/held-ops.ts';
+import { registerSessionOps, sessionHolder } from './sessions/held-ops.ts';
+import { registerFollowupOps } from './followups/held-ops.ts';
 import { registerWorkstreamOps } from './workstreams/held-ops.ts';
 import { registerAttachmentOps } from './attachments/held-ops.ts';
 import type { SessionRoute } from './session-routes.ts';
@@ -1128,6 +1129,15 @@ export class SessionRuntime implements McpSessions {
     registerReleaseOps(this.held, { workspace, me: () => this.elsewhere?.here()?.id ?? null, keptOff: () => this.elsewhere?.keptOff() ?? [], lines: () => this.releaseLines, targets: () => mergeTargets });
     registerSessionOps(this.held, { runtime: this, workspace, runsOn: async (id) => (await this.delegation.whereRuns(id))?.machine.id ?? null, route: () => this.sessionRoute, here: () => this.elsewhere?.here()?.name ?? 'this computer' });
     registerAttachmentOps(this.held, () => this.attachments);
+    registerFollowupOps(this.held, {
+      workspace, followups: () => this.followups, runs: () => this.followupRuns, here: hereName, elsewhere: () => this.elsewhere,
+      others: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [], projectKeptOff: () => this.connectKeptOff,
+      sessionHolder: sessionHolder({ workspace, runsOn: async (id) => (await this.delegation.whereRuns(id))?.machine.id ?? null }),
+      mayStart: async () => {
+        if (!this.startReceiver) throw new Refused('Kestrel Connect is not running on this computer, so it takes no starts from another device.');
+        await this.startReceiver.mayStart();
+      },
+    });
     registerWorkstreamOps(this.held, { workspace, stop: (id) => this.delegation.stopWorkstream(id) });
     registerTerminalOps(this.held, () => this.terminalsAcross);
     registerRunOps(this.held, { workspace, machine: () => this.workflows.machine(), runner: this.workflowRunner, takeNote: (request) => this.takeRunNote(request), leads: this.runLeads });

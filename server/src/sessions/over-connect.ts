@@ -9,6 +9,7 @@ import { phoneScopesOf, scopeReceiptsTravelling, type PhoneScope, type ScopesVie
 import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
 import { localJobCard } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
+import { withoutKeyedFollowups } from '../shared/account-followups.ts';
 import { parentsIn, shownOverConnect } from '../shared/connect-visibility.ts';
 import type { Workspace } from '../workspace.ts';
 
@@ -32,10 +33,10 @@ export async function runKeptOff(deps: Pick<OverConnectDeps, 'runtime' | 'keptOf
   return !run || deps.keptOff(run.project);
 }
 
-/** Messages as they leave this computer: Scope of Work rows only as shared, Factory Cards about a run kept off withheld. */
+/** Messages as they leave this computer: a checklist with a key in it left out, Scope of Work rows only as shared, Factory Cards about a run kept off withheld. */
 export async function travellingMessages(deps: OverConnectDeps, messages: readonly ChatMessage[], shared?: ReadonlySet<string>): Promise<ChatMessage[]> {
   const ids = messages.some((m) => m.scope) ? shared ?? sharedIds(await deps.workspace.state(), deps.keptOff) : new Set<string>();
-  const travelling = scopeReceiptsTravelling(messages, (id) => ids.has(id));
+  const travelling = scopeReceiptsTravelling(withoutKeyedFollowups(messages), (id) => ids.has(id));
   if (!deps.keptOff) return travelling;
   return withheldCardMessages(travelling, (runId) => runKeptOff(deps, runId));
 }

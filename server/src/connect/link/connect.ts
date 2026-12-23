@@ -7,7 +7,8 @@ import { keptOffWords } from '@kestrel/artifacts';
 import type { ArtifactScope } from '@kestrel/agent-contract/artifacts';
 import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/factories';
-import { JobExpectations } from './job-expectations.ts';
+import type { ClaimAnswer } from '../../shared/job-step.ts';
+import { claimFollowupRun, followupRunHolder, JobExpectations } from './job-expectations.ts';
 import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
 import { CleanupSync, type CleanupSource } from './cleanup-sync.ts';
@@ -23,6 +24,7 @@ import { DeskChannel } from './channel.ts';
 import { CALL_TIMEOUT_MS, routeFrame, type DeskCaller } from './caller.ts';
 import { remoteCalls, type RemoteSessions } from './remote-sessions.ts';
 import { AccountJoin } from './join.ts';
+import { runnerField, runnerValue, type FollowupRunner } from '../../shared/account-followups.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
 import { MachineStatuses, sealStatus, StatusPushThrottle } from './machine-status.ts';
 import { LoadSampler } from '../../machine-load/sampler.ts';
@@ -979,6 +981,54 @@ export class KestrelConnect {
       return this.link.link.state === 'connected' && this.isSetupFinished() && key && device
         ? { call: this.call(), key, device, name: this.name() } : null;
     }, now);
+  }
+
+  /**
+   * A followup's first run, claimed once in the account (followups/claim.ts). With no account, or Kestrel Connect
+   * switched off, nothing of a followup is shared and it is this computer's to run; so it is while the service cannot be
+   * asked and the keyring has no other computer.
+   */
+  async claimRun(followup: string): Promise<ClaimAnswer> {
+    const me = this.deviceIdHere();
+    if (!this.enabled || !me) return 'yours';
+    const answer = await claimFollowupRun(this.jobExpectations(Date.now), followup);
+    return answer === 'unreachable' && !this.keys.hasOtherComputer(me, this.removedHere) ? 'yours' : answer;
+  }
+
+  /**
+   * The other computers' sessions and followups read from the service now, and this computer's followups sent, for a
+   * decision on a run (followups/claim.ts): the devices then on the account. None while there is no other computer to
+   * hear from; null when some of it did not go through.
+   */
+  async syncRuns(): Promise<readonly string[] | null> {
+    const me = this.deviceIdHere();
+    if (!this.enabled || !me) return [];
+    return (await this.readRuns(me)) ?? (this.keys.hasOtherComputer(me, this.removedHere) ? null : []);
+  }
+
+  runSent(followup: string, runner: FollowupRunner | null): boolean {
+    const me = this.deviceIdHere();
+    if (!this.enabled || !me || !this.followups || !this.keys.hasOtherComputer(me, this.removedHere)) return true;
+    return runner !== null && this.followups.hasSent(runnerField(followup), runnerValue(runner));
+  }
+
+  private async readRuns(me: string): Promise<readonly string[] | null> {
+    const link = this.jobExpectations(Date.now).link();
+    if (!link) return null;
+    // The sessions first: a followup of a session that is nowhere is dropped as the book is read.
+    if (this.replica && !(await this.replica.fresh())) return null;
+    if (this.followups && !(await this.followups.fresh())) return null;
+    try {
+      const devices = (await new JoinApi(link.call).devices()).map((d) => d.id);
+      return devices.includes(me) ? devices : null;
+    } catch (error) {
+      console.error('[kestrel] could not read the devices of the account', error instanceof Error ? error.message : error);
+      return null;
+    }
+  }
+
+  runClaimedBy(followup: string): Promise<string | null> {
+    return followupRunHolder(this.jobExpectations(Date.now), followup);
   }
 
   private hooksHere: HookLink | null = null;

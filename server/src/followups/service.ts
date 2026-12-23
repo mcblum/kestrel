@@ -8,7 +8,7 @@ import { changeChecklist, readChecklist } from './edit.ts';
 import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { stampSet } from '@kestrel/agent-contract/sidebar';
-import { bookWithChange, bookWithNew, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
+import { type FollowupRunner, type LetGo, letGoOf, bookWithChange, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
 import { sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
 import type { Followup } from '@kestrel/agent-contract/core';
 import type { FollowupRuns } from './runs.ts';
@@ -123,12 +123,23 @@ export class FollowupsService {
       const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
       const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
-      return { book: bookWithChange(book, row.id, current.followup, next, now), answer: next };
+      const saved = bookWithChange(book, row.id, current.followup, next, now);
+      return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(saved, row.id, { session: next.runSessionId, machine: body.runner }, now) : saved, answer: next };
     });
     const latest = (await this.view()).rows.find((entry) => entry.id === row.id);
     if (latest) return latest;
     // Its session is gone from the view since: what was saved, on the row as it was.
     return { ...(row as FollowupRow), ...changed };
+  }
+
+  /** A followup this computer let go of past its limit: where it came from; null when it is still here or never was. */
+  async letGoOf(id: string): Promise<LetGo | null> {
+    return letGoOf(await this.deps.book.book(), id);
+  }
+
+  /** Who runs a followup's list, as the book says it; null when it says nobody. */
+  async runnerOf(id: string): Promise<FollowupRunner | null> {
+    return runnerOf(await this.deps.book.book(), id);
   }
 
   /** Pin one followup (the one shown beside every page), or none. */

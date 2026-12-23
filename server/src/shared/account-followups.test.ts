@@ -4,7 +4,7 @@ import { MAX_FIELDS, MAX_VALUE, mergeFields, type Fields } from '@kestrel/agent-
 import { parseBook } from '../field-book.ts';
 import { changeChecklist } from '../followups/edit.ts';
 import {
-  arriving, bookKept, bookWithChange, bookWithEntries, bookWithNew, followupIds, followupOf, followupOfField,
+  arriving, bookKept, bookWithChange, bookWithEntries, bookWithNew, bookWithRunner, runnerField, runnerOf, letGoOf, followupIds, followupOf, followupOfField,
   headField, letGoField, MAX_FOLLOWUPS, PIN_FIELD, RECORD_BYTES, withdrawnField, withinBytesForTest, pinnedOf, placeKey, travelling, withKeys, type FollowupNames,
 } from './account-followups.ts';
 import { followupId } from '@kestrel/factories';
@@ -137,7 +137,7 @@ describe('the account’s followups', () => {
     const kept = bookKept(many, null, null, 50);
     const oldest = followupId('s0', 't');
     expect(followupIds(kept)).toHaveLength(MAX_FOLLOWUPS);
-    expect(kept[letGoField(oldest)]).toEqual([50, true]);
+    expect(kept[letGoField(oldest)]).toEqual([50, { session: 's0', project: null }]);
     expect(Object.keys(kept).filter((k) => followupOfField(k) === oldest)).toEqual([]);
     // Nothing of the letting go travels. Here 500 newer private checklists pushed out the shared one: the computer that
     // also has it keeps it.
@@ -213,6 +213,74 @@ describe('the account’s followups', () => {
     for (const id of followupIds(sent)) expect(followupOf(sent, id)!.followup.items[0]!.text).toHaveLength(20_000);
     // With no room for any followup, the marks still go.
     expect(Object.keys(withinBytesForTest(book, 200))).toEqual([withdrawnField('gone')]);
+  });
+
+  it('keeps who runs a list through every trim of its checklist, and drops it only with the session or for privacy', () => {
+    const runner = { session: 'run', machine: 'laptop' };
+    const run = bookWithRunner(made, id, runner, 5);
+    expect(bookWithRunner(run, id, runner, 9)).toBe(run);
+    // No room for the checklist, or one too large to send: who runs it still goes.
+    expect(Object.keys(withinBytesForTest(run, 60))).toEqual([runnerField(id)]);
+    const large = travelling(mergeFields([run, { [`f|${id}|description`]: [6, 'x'.repeat(MAX_VALUE + 10)] as const }]), names());
+    expect(followupIds(large)).toEqual([]);
+    expect(runnerOf(large, id)).toEqual(runner);
+    // Let go of here past the limit.
+    let many = run;
+    for (let n = 0; n < MAX_FOLLOWUPS; n++) many = bookWithNew(many, `x${n}`, { session: null, turn: `x${n}`, project: null, replyId: null, at: 1_000 + n }, keyed, 1);
+    const kept = bookKept(many, new Set(['s1']));
+    expect(followupIds(kept)).not.toContain(id);
+    expect(runnerOf(travelling(kept, names()), id)).toEqual(runner);
+    // Its session is nowhere, or it is kept off Connect.
+    expect(runnerOf(bookKept(kept, new Set()), id)).toBeNull();
+    expect(runnerOf(travelling(run, names({ sessionStays: () => true })), id)).toBeNull();
+    const withdrawn = mergeFields([run, { [withdrawnField(id)]: [7, 'laptop'] as const }]);
+    expect(runnerOf(bookKept(withdrawn, null, names({ me: 'mini' })), id)).toBeNull();
+  });
+
+  it('judges who runs a list it let go of by where the list came from: withdrawn when that is kept off, sent again after', () => {
+    const letGo = (source: { session: string | null; project: string | null }, followup = keyed) => {
+      let book = bookWithRunner(bookWithNew({}, 'old', { session: source.session, turn: 't', project: source.project, replyId: null, at: 1 }, followup, 1), 'old', { session: 'run', machine: 'laptop' }, 2);
+      for (let n = 0; n < MAX_FOLLOWUPS; n++) book = bookWithNew(book, `x${n}`, { session: null, turn: `x${n}`, project: null, replyId: null, at: 1_000 + n }, keyed, 1);
+      const kept = bookKept(book, null, names({ me: 'laptop' }), 50);
+      expect(followupIds(kept)).not.toContain('old');
+      return kept;
+    };
+    const cases = [
+      { book: letGo({ session: null, project: 'shop' }), off: names({ me: 'laptop', project: (p) => (p === 'shop' ? null : p) }) },
+      { book: letGo({ session: 's9', project: null }), off: names({ me: 'laptop', sessionStays: (s) => s === 's9' }) },
+      { book: letGo({ session: null, project: null }), off: names({ me: 'laptop', noProjectStays: true }) },
+    ];
+    for (const { book, off } of cases) {
+      expect(runnerOf(travelling(book, names()), 'old')).not.toBeNull();
+      // Kept off, before a pass has marked it and after.
+      expect(runnerOf(travelling(book, off), 'old')).toBeNull();
+      const marked = bookKept(book, null, off, 60);
+      const sent = travelling(marked, off);
+      expect(runnerOf(sent, 'old')).toBeNull();
+      expect(sent[withdrawnField('old')]).toEqual([60, 'laptop']);
+      // Another computer, with the run and no checklist, drops it; and none sends on what it cannot judge.
+      const mini = mergeFields([{ [runnerField('old')]: book[runnerField('old')]! }, sent]);
+      expect(runnerOf(travelling(mini, names({ me: 'mini' })), 'old')).toBeNull();
+      expect(runnerOf(bookKept(mini, null, names({ me: 'mini' }), 61), 'old')).toBeNull();
+      // Allowed again: no longer withdrawn, and who runs it goes again.
+      const again = travelling(bookKept(marked, null, names({ me: 'laptop' }), 70), names({ me: 'laptop' }));
+      expect(again[withdrawnField('old')]).toEqual([70, null]);
+      expect(runnerOf(again, 'old')).toEqual({ session: 'run', machine: 'laptop' });
+    }
+  });
+
+  it('keeps a followup withdrawn for its key shape withdrawn once it is let go of', () => {
+    const secret = withKeys({ title: 'Deploy', items: [{ text: `use ${'ghp_' + 'a'.repeat(36)}`, checked: false }] }, placeKey);
+    const me = names({ me: 'laptop' });
+    let book = bookWithRunner(bookWithNew({}, 'old', { session: null, turn: 't', project: null, replyId: null, at: 1 }, secret, 1), 'old', { session: 'run', machine: 'laptop' }, 2);
+    book = bookKept(book, null, me, 3);
+    expect(book[withdrawnField('old')]).toEqual([3, 'laptop']);
+    for (let n = 0; n < MAX_FOLLOWUPS; n++) book = bookWithNew(book, `x${n}`, { session: null, turn: `x${n}`, project: null, replyId: null, at: 1_000 + n }, keyed, 1);
+    book = bookKept(book, null, me, 50);
+    expect(letGoOf(book, 'old')).toEqual({ session: null, project: null, key: true, archived: false });
+    const sent = travelling(bookKept(book, null, me, 60), me);
+    expect(sent[withdrawnField('old')]).toEqual([3, 'laptop']);
+    expect(runnerOf(sent, 'old')).toBeNull();
   });
 
   it('sends a book of large checklists as one record Kestrel Connect takes', () => {

@@ -161,6 +161,9 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.fork': { sessionId: 's1', turn: 'm3' },
   'session.aside': { sessionId: 's1', at: 'm3', key: 'point:m3', subject: { name: 'Finding #1', summary: 'A thing.' }, agent: 'codex' },
   'session.followup': { sessionId: 's1', turn: 't3' },
+  'session.followupItem': { sessionId: 's1', turn: 't1', item: 0, checked: true, outline: [['Merge it', 0]] },
+  'followups.run': { id: '["s1","t1"]', machine: null },
+  'followups.undoCompletion': { id: '["s1","t1"]', token: 'k1' },
   'queue.send': { sessionId: 's1' },
   'queue.remove': { sessionId: 's1', messageId: 'q1' },
   'background.stop': { sessionId: 's1', taskId: 't1' },
@@ -205,7 +208,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'queue.send', 'queue.remove', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'project.change', 'project.read', 'release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start', 'session.backportTargets', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
+const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'project.change', 'project.read', 'release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start', 'session.backportTargets', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -277,6 +280,27 @@ describe('the operations', () => {
     ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'raise', kind: 'ticket', payload: { run: 'run-1', stage: 'make' } }, /names its run/],
     ['run.lead', { session: '11111111-1111-4111-8111-111111111111', run: 'run-1', key: 'k-1', event: 'stale', live: 'make:1:2' }, /line they go with/],
     ['run.ticket', { run: 'run-1', key: 'k-2', attempt: 'make:1:1', state: 'maybe', line: 'x' }, /state must be one of: answered, denied/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1' }, /item must be an item's place in the list/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, item: -1 }, /item must be an item's place in the list/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, item: 1.5 }, /item must be an item's place in the list/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, checked: 'yes' }, /checked must be true or false/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, outline: undefined }, /outline must list each item's text and depth/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, outline: [['Merge it']] }, /outline must list each item's text and depth/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, edit: {} }, /Check an item or save an edit, not both/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: 'x', itemOrigins: [] }, /edit must be/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: {}, itemOrigins: ['0'] }, /itemOrigins must say/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: {} }, /itemOrigins must say/],
+    // Counted in bytes, as the window's own request is: three to a character here.
+    ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: { title: '\u4e00'.repeat(22_000) }, itemOrigins: [] }, /at most 64 KB/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, turn: '../t1' }, /turn must be an id/],
+    // What only the desk's own code says of a write is never taken from outside.
+    ['session.followupItem', { ...GOOD['session.followupItem']!, runSessionId: 's2' }, /takes no runSessionId/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, launchedSessionId: 's2' }, /takes no launchedSessionId/],
+    ['followups.run', { id: '' }, /id must be/],
+    ['followups.run', { id: 'x'.repeat(1_025) }, /at most 1024/],
+    ['followups.run', { id: 'f1', machine: '../m' }, /machine must be an id/],
+    ['followups.run', { id: 'f1', permission: 'bypass' }, /Bypass|takes no permission/],
+    ['followups.undoCompletion', { id: 'f1' }, /token must be an id/],
     ['run.start', { factory: 'f1', workflow: 'W', lead: { session: '11111111-1111-4111-8111-111111111111', host: 'x' } }, /takes only session, title and orchestrator/],
   ])('%s refuses bad arguments with a reason', (op, args, reason) => {
     const checked = checkRequest({ op, args });
@@ -322,6 +346,21 @@ describe('what a phone never does', () => {
     expect(checkRequestFrom({ op: 'session.reply', args: { sessionId: 's1', text: 'go', permission: 'auto' } }, false)).toEqual({ ok: false, reason: NEVER_REMOTE['session.permission'] });
     expect(checkRequestFrom({ op: 'session.reply', args: { sessionId: 's1', text: 'go', permission: 'bypass' } }, true)).toEqual({ ok: false, reason: BYPASS_FROM_ELSEWHERE });
     expect(checkRequestFrom({ op: 'session.reply', args: { sessionId: 's1', text: 'go', model: 'opus', permission: 'plan', effort: 'high', fast: true } }, true)).toMatchObject({ ok: true });
+  });
+});
+
+describe('followups and the queue from a phone (Matt, 2026-12-23)', () => {
+  it.each(['session.followupItem', 'followups.run', 'followups.undoCompletion', 'queue.send', 'queue.remove'])('%s is asked by a phone as by a desktop', (op) => {
+    for (const desktop of [false, true]) expect(checkRequestFrom({ op, args: GOOD[op] }, desktop)).toMatchObject({ ok: true, value: { op } });
+  });
+
+  it('takes an edited checklist, a new item with no place in the original', () => {
+    const args = { sessionId: 's1', turn: 't1', original: { title: 'Release', items: [] }, edit: { title: 'Release', items: [] }, itemOrigins: [0, null] };
+    expect(checkRequestFrom({ op: 'session.followupItem', args }, false)).toEqual({ ok: true, value: { op: 'session.followupItem', args } });
+  });
+
+  it('taking back what another session queued stays between computers', () => {
+    expect(checkRequestFrom({ op: 'session.unqueue', args: GOOD['session.unqueue'] }, false)).toEqual({ ok: false, reason: phoneRefusal('session.unqueue') });
   });
 });
 

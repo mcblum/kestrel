@@ -50,6 +50,13 @@ describe('a remote session’s open cards', () => {
     expect(read({ pendingInputIds: [false, 'ask', ''] }).pendingInputIds).toEqual(['ask']);
   });
 
+  it('reads where an import came from, and drops one that does not read as it', () => {
+    const importedFrom = { origin: 'Codex', at: 5, continuedAt: 6, filedAt: 7 };
+    expect(read(JSON.parse(JSON.stringify({ importedFrom }))).importedFrom).toEqual(importedFrom);
+    expect(read({ importedFrom: { origin: 'Codex', at: 5, continuedAt: 'soon', folder: '/x' } }).importedFrom).toEqual({ origin: 'Codex', at: 5 });
+    for (const bad of [undefined, 'Codex', { origin: 'Codex' }, { at: 5 }, { origin: 4, at: 5 }]) expect(read({ importedFrom: bad })).not.toHaveProperty('importedFrom');
+  });
+
   it('keeps archived and older heads free of decision references', () => {
     const archived = read({ archived: true, openCards: { next: 'next' }, pendingInputIds: ['approval'] });
     for (const row of [read({}), archived]) {

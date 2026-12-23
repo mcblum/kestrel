@@ -12,10 +12,11 @@
 //   change here schedules a pass after `settleMs`, so a burst of changes is one write.
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
 //   the writer the service names. Opening it at all proves the key.
-import { asFields, mergeFields, sameFields, type Fields } from '@kestrel/agent-contract/sidebar';
+import { asFields, mergeFields, sameFields, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
+import { Passes } from '../../background/passes.ts';
 import type { FieldBook } from '../../field-book.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
@@ -64,7 +65,7 @@ export interface BookPart<C> {
   /**
    * The book as this computer keeps it after a merge: without what no longer exists (`known`: every session there is;
    * null before the account's are read), and with whatever the part decides from the pass's `context` at `now`.
-   * `read`: the account's changes were read and merged in this pass. A pass that only sends what changed here has not
+   * `read`: all the account's changes were read, opened and merged in this pass. A pass that only sends what changed here has not
    * heard what the other computers said since, so a part must not then drop or replace what one of them may have changed.
    */
   kept(book: Fields, known: ReadonlySet<string> | null, context: C, now: number, read: boolean): Fields;
@@ -100,6 +101,7 @@ export class BookSync<C> {
   private mark: { scope: string; seq: number; at: number; members: string[] } | null = null;
   /** A service that refuses the record: not tried again this run. */
   private refused = false;
+  private readonly passes = new Passes();
   private readonly unsubscribe: () => void;
 
   constructor(private readonly part: BookPart<C>, private readonly deps: BookSyncDeps) {
@@ -130,6 +132,12 @@ export class BookSync<C> {
     return this.runner.run(read);
   }
 
+  /** Reads and writes now; true only when all of it, begun after this call, went through. One refused earlier is tried again. */
+  fresh(): Promise<boolean> {
+    this.refused = false;
+    return this.passes.fresh(() => this.run());
+  }
+
   /** Resolves when nothing is running, queued or waiting to settle. */
   settled(): Promise<void> {
     return this.runner.settled();
@@ -143,6 +151,7 @@ export class BookSync<C> {
     // No account, or offline: what changed here is in the book already, stamped when it was made.
     if (!api || !key || !desk) return;
     const { part } = this;
+    const wentThrough = this.passes.begin();
     const tag = (label: string) => tagOf(key.idKey, label);
     const scope = `${desk.id}|${tag('scope')}`;
     const list = tag(part.list);
@@ -150,11 +159,14 @@ export class BookSync<C> {
     const stored = await part.book.book();
     try {
       const mustRead = read || this.sent?.scope !== scope;
-      const records = mustRead ? await this.read(api, desk, scope, list, tag) : [];
+      const { records, mark, complete } = mustRead ? await this.read(api, desk, scope, list, tag) : { records: [], mark: null, complete: true };
       const known = this.deps.headsRead() ? await part.sessions() : null;
-      const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now(), mustRead);
+      const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now(), mustRead && complete);
       if (!sameFields(merged, stored)) await part.book.saveBook(merged, stored);
+      // Only once what was read is saved: a save that failed, or a record not opened yet, is read again.
+      if (mark && complete) this.mark = mark;
       await this.write(api, key, desk, scope, list, tag, part.outgoing(merged, context));
+      if (mustRead && complete) wentThrough();
     } catch (error) {
       if (!(error instanceof ServiceRefusal && (error.status === 400 || error.status === 404))) throw error;
       this.refused = true;
@@ -162,8 +174,17 @@ export class BookSync<C> {
     }
   }
 
-  /** Every computer's record changed since the last read (every one on a whole read, this computer's own too), as opened. */
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<Fields[]> {
+  /** Whether the record last sent holds exactly this value for a field: what was trimmed from it is not on the account. */
+  hasSent(key: string, value: FieldValue): boolean {
+    const sent = this.sent?.fields[key];
+    return sent !== undefined && sameFields({ [key]: sent }, { [key]: [sent[0], value] });
+  }
+
+  /**
+   * Every computer's record changed since the last read (every one on a whole read, this computer's own too), as opened,
+   * with where the feed then stood and whether every record could be opened. The caller keeps the mark.
+   */
+  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<{ records: Fields[]; mark: NonNullable<BookSync<C>['mark']>; complete: boolean }> {
     const now = this.deps.now?.() ?? Date.now();
     const members = [...this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id), desk.id];
     const known = new Set(this.mark?.members ?? []);
@@ -175,6 +196,7 @@ export class BookSync<C> {
     // This computer's own record is read on a whole read only: after a reinstall it is how its book comes back.
     const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer && (since === 0 || c.writer !== desk.id));
     const out: Fields[] = [];
+    let complete = true;
     for (const record of written.length > 0 ? await api.readRecords(written) : []) {
       if (!record.body) continue;
       try {
@@ -182,11 +204,11 @@ export class BookSync<C> {
         // Only a computer of the keyring, under its own record.
         if (opened && byRecord.get(record.id) === opened.machineId) out.push(opened.fields);
       } catch {
-        // Not something this account's key opens: left out.
+        // Not something this computer's key opens (yet: the key may have just changed). Left out, and read again.
+        complete = false;
       }
     }
-    this.mark = { scope, seq: feed.next, at: now, members };
-    return out;
+    return { records: out, mark: { scope, seq: feed.next, at: now, members }, complete };
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, fields: Fields): Promise<void> {

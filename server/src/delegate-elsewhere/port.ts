@@ -2,11 +2,21 @@
 // caller, handed to the runtime once Connect exists (start-server.ts, and two-desks.ts in the tests). Without it no
 // other computer can be named, and the tools say so.
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
+import type { ClaimAnswer } from '../shared/job-step.ts';
+import type { FollowupRunner } from '../shared/account-followups.ts';
 import type { ConnectOp } from '@kestrel/agent-contract/connect';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { MachineStatus } from '@kestrel/agent-contract/connect';
 
 export interface ElsewherePort {
+  /** Claims a followup's first run for this computer, once in the account (followups/claim.ts); `yours` again for the computer that has it. */
+  claimRun?(followup: string): Promise<ClaimAnswer>;
+  /** The computer of the account that has the claim on a followup's run, as the service says it; null for none, or while it cannot be asked. */
+  runClaimedBy?(followup: string): Promise<string | null>;
+  /** Reads the account's sessions and followups, and sends this computer's followups, now: the devices on the account, or null when it did not all go through. */
+  syncRuns?(): Promise<readonly string[] | null>;
+  /** Whether the followups last sent hold exactly this run; true while there is no other computer to tell. */
+  runSent?(followup: string, runner: FollowupRunner | null): boolean;
   /** This computer as the account names it; null while it is not in an account. */
   here(): Machine | null;
   /** The account's other computers this one can ask (desktops and worker nodes). */
@@ -23,7 +33,7 @@ export interface ElsewherePort {
 }
 
 /** The port over a running Kestrel Connect. */
-export function connectPort(connect: { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[]; loads(): Map<string, MachineStatus | null> }): ElsewherePort {
+export function connectPort(connect: Pick<ElsewherePort, 'claimRun' | 'runClaimedBy' | 'syncRuns' | 'runSent'> & { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[]; loads(): Map<string, MachineStatus | null> }): ElsewherePort {
   return {
     here: () => {
       const device = connect.device();
@@ -33,5 +43,9 @@ export function connectPort(connect: { device(): { id: string } | null; view(): 
     ask: (machine, op, args, opts) => connect.remote.ask(machine, op, args, opts),
     keptOff: () => connect.keptOff(),
     loads: () => connect.loads(),
+    ...(connect.claimRun ? { claimRun: (followup) => connect.claimRun!(followup) } : {}),
+    ...(connect.runClaimedBy ? { runClaimedBy: (followup) => connect.runClaimedBy!(followup) } : {}),
+    ...(connect.syncRuns ? { syncRuns: () => connect.syncRuns!() } : {}),
+    ...(connect.runSent ? { runSent: (followup, runner) => connect.runSent!(followup, runner) } : {}),
   };
 }

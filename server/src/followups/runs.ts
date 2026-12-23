@@ -6,11 +6,23 @@ import type { Persistence } from '../persistence/types.ts';
 import { hasSubsteps, hasUnassignedWork, itemPrompt, type FollowupRow } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { FollowupsService } from './service.ts';
+import type { RunComputer } from './computers.ts';
 
 export const COMPLETE_ITEM = 'Complete my assigned followup item.';
+export const RUN_GONE = 'The session that ran this followup was deleted, and the computer that ran it no longer keeps the list. Make a new followup from it to run it again.';
 type Run = { id: string; machine: string | null; snapshot: FollowupRow; folder: string | undefined; agent?: Agent };
 type RunAnswer = { sessionId: string } | { computers: Computer[] };
-type Computer = { id: string | null; name: string; agent?: Agent };
+type Computer = RunComputer;
+
+/** What a run asks before it starts here; a run already here is only answered. Each throws the reason it may not. */
+export interface StartChecks {
+  /** For a run asked from another device: whether this computer takes starts from one. */
+  mayStart?: () => Promise<unknown>;
+  /** Takes the start for this computer in the account (claim.ts), last, before anything is written, on a retry too: the computer to write down as the runner. */
+  claim?: (row: FollowupRow) => Promise<string | null>;
+  /** Sends what was written down to the account, before the session starts. */
+  publish?: (row: FollowupRow) => Promise<void>;
+}
 
 export class FollowupRuns {
   private readonly starts = new Map<string, Promise<RunAnswer>>();
@@ -22,19 +34,28 @@ export class FollowupRuns {
     return JSON.parse(await this.db.getSetting('followup.run.session.' + id) ?? 'null');
   }
 
-  start(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>) {
+  start(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, checks: StartChecks = {}) {
     const prior = this.starts.get(id);
     if (prior) return prior;
-    const pending = this.launch(id, choice, discover).finally(() => this.starts.delete(id));
+    const pending = this.launch(id, choice, discover, checks).finally(() => this.starts.delete(id));
     this.starts.set(id, pending);
     return pending;
   }
 
-  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>): Promise<RunAnswer> {
+  /** The run of a list this computer let go of past its limit (another computer may still have it): only ever answered, never started. */
+  private async runOfLetGo(id: string, sessions: readonly { id: string }[]): Promise<RunAnswer> {
+    const [gone, runner] = await Promise.all([this.lists.letGoOf(id), this.lists.runnerOf(id)]);
+    if (!gone || gone.archived || !runner) throw new Refused('Restore this followup before running it.');
+    if (!sessions.some(session => session.id === runner.session)) throw new Refused(RUN_GONE);
+    return { sessionId: runner.session };
+  }
+
+  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, { mayStart, claim, publish }: StartChecks): Promise<RunAnswer> {
     const row = (await this.lists.view()).rows.find(entry => entry.id === id);
-    if (!row || row.followupArchived) throw new Refused('Restore this followup before running it.');
     const state = await this.workspace.state();
     const sessions = [...state.sessions, ...state.archived.sessions];
+    if (!row) return this.runOfLetGo(id, sessions);
+    if (row.followupArchived) throw new Refused('Restore this followup before running it.');
     let run = row.runSessionId ? await this.runById(row.runSessionId) : null;
     if (run && sessions.some(session => session.id === run!.id)) {
       if (hasUnassignedWork(row)) {
@@ -49,11 +70,13 @@ export class FollowupRuns {
       }
       return { sessionId: run.id };
     }
+    await mayStart?.();
     const source = sessions.find(session => session.id === row!.sessionId);
     const { available } = await this.runtime.agentAvailability();
     const agent = available.find(candidate => candidate === source?.agent) ?? available[0];
     if (!agent) throw new Refused('Connect a local agent to start the orchestrator.');
-    if (!run) {
+    let on: Pick<Run, 'machine' | 'agent' | 'folder'> | null = run;
+    if (!on) {
       if (!hasUnassignedWork(row)) throw new Refused('There are no unchecked, unassigned items.');
       const computers = await discover(row);
       if (!computers.length) throw new Refused('No connected computer can take workers for this followup.');
@@ -61,11 +84,18 @@ export class FollowupRuns {
       const computer = choice === undefined ? computers[0] : computers.find(entry => entry.id === choice);
       if (!computer) throw new Refused('That computer can no longer take workers for this followup.');
       const folder = state.projects.find(project => project.id === row!.projectId)?.folders.find(entry => entry.id === source?.folderId)?.path;
-      const runId = row.runSessionId ?? randomUUID();
-      const snapshot = await this.lists.patch(row, { runSessionId: runId });
-      run = { id: runId, machine: computer.id, snapshot, folder, agent: computer.agent };
-      await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
+      on = { machine: computer.id, folder, agent: computer.agent };
     }
+    const runner = (await claim?.(row)) ?? null;
+    // The claim read the account's book: the list may have changed since it was looked at.
+    const latest = (await this.lists.view()).rows.find(entry => entry.id === id);
+    if (!latest || latest.followupArchived) throw new Refused('Restore this followup before running it.');
+    if (!run && !hasUnassignedWork(latest)) throw new Refused('There are no unchecked, unassigned items.');
+    const runId = latest.runSessionId ?? randomUUID();
+    const snapshot = await this.lists.patch(latest, { runSessionId: runId, ...(runner ? { runner } : {}) });
+    run = { id: runId, ...on, snapshot };
+    await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
+    await publish?.(snapshot);
     const context = [
       'Orchestrate this saved followup. Do not perform the checklist work yourself.',
       'Call delegate with one task at a time. Set its brief to the item key shown below, and supply a short title. Kestrel supplies the actual brief, project and computer.',

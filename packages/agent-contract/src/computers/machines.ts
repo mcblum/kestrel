@@ -2,7 +2,7 @@
 // and 9.1). A head is what one machine says about one of its sessions; this computer keeps the heads of
 // the others in its replica and draws them beside its own. What another machine sends is read through
 // the parsers here and nowhere else: it is sealed under the account key, but it is still outside data.
-import type { Agent, ChangedFile, ChatMessage, FilingStatus, LivePatch, SessionQueue, SessionSettings, SessionState } from '../core/model.ts';
+import type { Agent, ChangedFile, ChatMessage, FilingStatus, ImportedFrom, LivePatch, SessionQueue, SessionSettings, SessionState } from '../core/model.ts';
 import { asHeadLink, asHeadWorkstream, type HeadLink, type HeadWorkstream } from '../delegation/account-workstreams.ts';
 import { asReviewMark, type ReviewMark } from '../reviews/review-requests.ts';
 import { isPermissionLevel } from '../core/permissions.ts';
@@ -50,6 +50,8 @@ export interface AccountHead {
    * Every list leaves it out here as it does a sidebar of this computer's (filing.ts `listedNowhere`).
    */
   aside?: AsideOf;
+  /** Set on an imported session: what its machine holds of where it came from. Absent from an older machine's head. */
+  importedFrom?: HeldImport;
   review?: ReviewMark;
   /** The repositories its project is, as every computer names them (repo-keys.ts); empty for a plain folder. */
   repos: string[];
@@ -158,6 +160,23 @@ export function asOpenCards(raw: unknown, published?: ReadonlySet<string>): Open
   };
 }
 
+/** What the held copy says of an import, by the names a `Session` has them under; never its folder, branch or ids at the source. */
+export type HeldImport = Pick<ImportedFrom, 'at' | 'continuedAt' | 'filedAt'> & { origin: string };
+
+export const heldImportOf = ({ origin, at, continuedAt, filedAt }: ImportedFrom): HeldImport => ({
+  origin, at, ...(continuedAt !== undefined ? { continuedAt } : {}), ...(filedAt !== undefined ? { filedAt } : {}),
+});
+
+function asHeldImport(raw: unknown): HeldImport | null {
+  const r = obj(raw);
+  const origin = r && text(r.origin);
+  const at = r && count(r.at);
+  if (!origin || at === null) return null;
+  const continuedAt = count(r!.continuedAt);
+  const filedAt = count(r!.filedAt);
+  return { origin, at, ...(continuedAt !== null ? { continuedAt } : {}), ...(filedAt !== null ? { filedAt } : {}) };
+}
+
 function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const r = obj(raw);
   if (!r) return null;
@@ -170,6 +189,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const p = obj(r.project);
   const projectId = p && text(p.id);
   const hostId = text(r.hostId);
+  const importedFrom = asHeldImport(r.importedFrom);
   const jobRun = obj(r.jobRun);
   const job = text(jobRun?.job);
   const occurrence = text(jobRun?.occurrence);
@@ -194,6 +214,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     ...(job && occurrence ? { jobRun: { job, occurrence } } : {}),
     ...(ranId && ranVersion !== null ? { ranBy: { id: ranId, version: ranVersion } } : {}),
     ...(hostId ? { hostId } : {}),
+    ...(importedFrom ? { importedFrom } : {}),
     ...(review ? { review } : {}),
     repos: Array.isArray(r.repos) ? r.repos.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 300).slice(0, 20) : [],
     // A head from before filing travelled: where it says its project is.

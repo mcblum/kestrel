@@ -13,13 +13,17 @@
 //   f|<id>|i|<key>|lk             the item's launch key (a run's or Start session's)
 //   f|<id>|i|<key>|ls             the session started from it
 //   f|<id>|i|<key>|done           an agent's completion of it ({ token, title, undone? })
+//   fr|<id>                       who runs it ({ session, machine }): the account's one record of it, so it goes whenever the
+//                                 followup may travel, even when its checklist is too large or trimmed from the record
+//                                 or let go of here; no window, phone or agent is sent it
 //   fpin                          the pinned followup's id, null for none
 //   fw|<id>                       the id of the computer that withdrew it from the account, while it has (it was shared,
 //                                 then its project was kept off or its text took a key shape): every other computer drops
 //                                 its copy and never sends it on; null once it may travel again
 //
 //   fx|<id>                       this computer let go of it past `MAX_FOLLOWUPS`: never taken in again from a transcript
-//                                 (`bookWithEntries`). Its own, never sent: the account's copies are not deleted by it.
+//                                 (`bookWithEntries`). Where it came from, for its run's privacy and answers after it
+//                                 (`LetGo`); true in a book from before that was kept. Its own, never sent: the account's copies are not deleted by it.
 //
 // `<id>` is the followup's own id (`followupId(session, turn)` for one offered by a reply, a UUID for one written by
 // hand); `<key>` is the item's own key, made once and kept through edits, so a check never lands on another item.
@@ -42,6 +46,9 @@ const WITHDRAWN = 'fw|';
 export const withdrawnField = (id: string): string => `${WITHDRAWN}${id}`;
 const LET_GO = 'fx|';
 export const letGoField = (id: string): string => `${LET_GO}${id}`;
+/** Who runs the list: beside the checklist, not part of it, so what trims checklists never takes it. */
+const RUNNER = 'fr|';
+export const runnerField = (id: string): string => `${RUNNER}${id}`;
 const part = (id: string, name: 'list' | 'description' | 'archived' | 'run'): string => `f|${id}|${name}`;
 const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done'): string => `f|${id}|i|${key}|${name}`;
 /** Every field of one followup but its head starts with this. */
@@ -100,6 +107,45 @@ export function followupOf(book: Fields, id: string): BookFollowup | null {
   const description = text(value(part(id, 'description')));
   const run = text(value(part(id, 'run')));
   return { id, head, followup: { title: list.title, ...(description ? { description } : {}), items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
+}
+
+/** Who runs a followup's list: the session, and the computer that starts and runs it (its device on the account). */
+export interface FollowupRunner {
+  session: string;
+  machine: string;
+}
+
+/** Who runs a followup's list, as the book says it; null when nobody is written down. The checklist itself may be gone from here. */
+export function runnerOf(book: Fields, id: string): FollowupRunner | null {
+  const value = object(book[runnerField(id)]?.[1]);
+  return value && typeof value.session === 'string' && typeof value.machine === 'string' ? { session: value.session, machine: value.machine } : null;
+}
+
+export const runnerValue = ({ session, machine }: FollowupRunner): FieldValue => ({ session, machine });
+
+/** The book with who runs a followup's list written down. */
+export function bookWithRunner(book: Fields, id: string, runner: FollowupRunner, now: number): Fields {
+  const current = runnerOf(book, id);
+  return current?.session === runner.session && current.machine === runner.machine ? book : stampSet(book, { [runnerField(id)]: runnerValue(runner) }, now);
+}
+
+/** What is kept of a followup this computer let go of: enough to say whether it may leave, and whether its run may be answered. */
+export interface LetGo {
+  session: string | null;
+  project: string | null;
+  /** Its text had a key shape. */
+  key: boolean;
+  archived: boolean;
+}
+
+const letGoValue = ({ head, followup }: BookFollowup): FieldValue => ({
+  session: head.session, project: head.project, ...(holdsAKey(followup) ? { key: true } : {}), ...(followup.followupArchived ? { archived: true } : {}),
+});
+
+/** A followup let go of here, as it was; null when it is still here, never was, or was let go of before this was kept. */
+export function letGoOf(book: Fields, id: string): LetGo | null {
+  const value = followupOf(book, id) ? null : object(book[letGoField(id)]?.[1]);
+  return value ? { session: text(value.session), project: text(value.project), key: value.key === true, archived: value.archived === true } : null;
 }
 
 /** Every followup in the book. */
@@ -181,11 +227,12 @@ export function bookWithEntries(book: Fields, entries: readonly FollowupEntry[])
   return out;
 }
 
-/** The book with these followups' head and checklist gone; with `marks`, their withdrawal marks too (their session is gone). */
-export function bookWithout(book: Fields, ids: ReadonlySet<string>, marks = false): Fields {
+/** The book with these followups' head and checklist gone; with `marks`, their withdrawal marks too (their session is gone); with `runners`, who runs them stays. */
+export function bookWithout(book: Fields, ids: ReadonlySet<string>, { marks = false, runners = false } = {}): Fields {
   if (ids.size === 0) return book;
   const prefixes = [...ids].map(partsOf);
   const heads = new Set([...ids].map(headField));
+  if (!runners) for (const id of ids) heads.add(runnerField(id));
   if (marks) for (const id of ids) heads.add(withdrawnField(id)).add(letGoField(id));
   const kept = Object.entries(book).filter(([key]) => !heads.has(key) && !prefixes.some((p) => key.startsWith(p)));
   return kept.length === Object.keys(book).length ? book : Object.fromEntries(kept);
@@ -211,6 +258,7 @@ function sessionOfId(id: string): string | null {
  *   account lists; null before the account's are read, when nothing goes).
  * - Past `MAX_FOLLOWUPS`, the oldest are let go of here: gone from this book, marked `fx|<id>` so a transcript's copy
  *   is never taken in again with the checks made since lost. Nothing of that travels: another computer keeps its copy.
+ *   What decides its privacy stays in the mark, since who runs it is still sent.
  * - A followup that stays on this computer for privacy is withdrawn from the account (`fw|<id>` true, stamped `now`); one
  *   that may travel again is no longer; and a followup withdrawn by the computer it stays on is dropped here, its
  *   mark kept, so nothing here shows it or sends it on.
@@ -220,13 +268,13 @@ export function bookKept(book: Fields, known: ReadonlySet<string> | null, names:
   if (known) {
     const gone = new Set<string>();
     for (const key of Object.keys(book)) {
-      const id = key.startsWith(HEAD) ? key.slice(HEAD.length) : key.startsWith(WITHDRAWN) ? key.slice(WITHDRAWN.length) : key.startsWith(LET_GO) ? key.slice(LET_GO.length) : null;
+      const id = key.startsWith(HEAD) ? key.slice(HEAD.length) : key.startsWith(WITHDRAWN) ? key.slice(WITHDRAWN.length) : key.startsWith(LET_GO) ? key.slice(LET_GO.length) : key.startsWith(RUNNER) ? key.slice(RUNNER.length) : null;
       if (id === null) continue;
       const head = asHead(book[key]![1]);
       const session = key.startsWith(HEAD) && head ? head.session : sessionOfId(id);
       if (session !== null && !known.has(session)) gone.add(id);
     }
-    out = bookWithout(out, gone, true);
+    out = bookWithout(out, gone, { marks: true });
   }
   const heads = followupIds(out).flatMap((id) => {
     const head = asHead(out[headField(id)]?.[1]);
@@ -235,10 +283,12 @@ export function bookKept(book: Fields, known: ReadonlySet<string> | null, names:
   if (heads.length > MAX_FOLLOWUPS) {
     // Let go of here only: the copies other computers hold stay theirs, and this computer sends no deletion.
     const over = new Set([...heads].sort((a, b) => b.head.at - a.head.at || a.id.localeCompare(b.id)).slice(MAX_FOLLOWUPS).map(({ id }) => id));
-    out = stampSet(bookWithout(out, over), Object.fromEntries([...over].filter((id) => out[letGoField(id)] === undefined).map((id) => [letGoField(id), true])), now);
+    out = stampSet(bookWithout(out, over, { runners: true }), letGoMarks(out, over), now);
   }
   if (!names) return out;
   const private_ = staying(out, names, false);
+  // One let go of here that the account still knows by its run or its withdrawal: withdrawn, or kept so, all the same.
+  for (const id of followupIdsLetGo(out)) if ((runnerOf(out, id) || typeof out[withdrawnField(id)]?.[1] === 'string') && staysPrivate(out, id, names)) private_.add(id);
   const me = names.me;
   if (me === undefined) return out;
   const marks: Record<string, FieldValue> = {};
@@ -251,7 +301,7 @@ export function bookKept(book: Fields, known: ReadonlySet<string> | null, names:
     if (private_.has(id) || typeof by !== 'string') continue;
     // This computer withdrew it and it may travel again: no longer withdrawn. Another did: its copy here goes.
     if (by === me) marks[key] = null;
-    else if (out[headField(id)] !== undefined) dropped.add(id);
+    else if (out[headField(id)] !== undefined || out[runnerField(id)] !== undefined) dropped.add(id);
   }
   if (dropped.size) out = bookWithout(out, dropped);
   return Object.keys(marks).length ? stampSet(out, marks, now) : out;
@@ -278,6 +328,15 @@ const textsOf = (followup: Followup): string[] => [followup.title, followup.desc
 /** Whether a followup's text holds something with a key shape: such a followup stays on this computer. */
 export const holdsAKey = (followup: Followup): boolean => textsOf(followup).some((t) => t && holdsKey(t));
 
+/** Messages as they leave this computer: a checklist whose text has a key shape stays, on the message that offered it as in the book. */
+export function withoutKeyedFollowups<M extends { followup?: Followup }>(messages: readonly M[]): M[] {
+  return messages.map((message) => {
+    if (!message.followup || !holdsAKey(message.followup)) return message;
+    const { followup: _stays, ...rest } = message;
+    return rest as M;
+  });
+}
+
 /** How the book's project names travel: this computer's id to the account's name (null: it stays here), and back. */
 export interface FollowupNames {
   /** A session of this computer that stays here (a sidebar, or of a project kept off). */
@@ -291,14 +350,29 @@ export interface FollowupNames {
   me?: string;
 }
 
-/** Whether one followup stays on this computer for privacy: a session that stays here, a project kept off, a key shape. */
+/** The followups let go of here and not back since. */
+const followupIdsLetGo = (book: Fields): string[] =>
+  Object.keys(book).filter((key) => key.startsWith(LET_GO)).map((key) => key.slice(LET_GO.length)).filter((id) => followupOf(book, id) === null);
+
+/** The marks of the followups being let go of, where they differ from what is written. */
+function letGoMarks(book: Fields, ids: ReadonlySet<string>): Record<string, FieldValue> {
+  const values = Object.fromEntries([...ids].map((id) => {
+    const found = followupOf(book, id);
+    return [letGoField(id), found ? letGoValue(found) : true];
+  }));
+  return Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(book[key]?.[1]) !== JSON.stringify(value)));
+}
+
+/**
+ * Whether one followup stays on this computer for privacy: a session that stays here, a project kept off, a key shape.
+ * One let go of is judged by what its mark kept; one this computer cannot tell about stays.
+ */
 function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
   const found = followupOf(book, id);
-  if (!found) return false;
-  const { head } = found;
-  const project = head.project === null ? null : names.project(head.project);
-  const offProject = head.session === null && (head.project === null ? names.noProjectStays : project === null);
-  return (head.session !== null && names.sessionStays(head.session)) || offProject || holdsAKey(found.followup);
+  const from = found ? { ...found.head, key: holdsAKey(found.followup) } : letGoOf(book, id);
+  if (!from) return true;
+  const offProject = from.session === null && (from.project === null ? names.noProjectStays : names.project(from.project) === null);
+  return (from.session !== null && names.sessionStays(from.session)) || offProject || from.key;
 }
 
 /**
@@ -306,7 +380,7 @@ function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
  * (`fieldFits`), which go whole rather than arrive elsewhere with a part missing.
  */
 function staying(book: Fields, names: FollowupNames, size: boolean): Set<string> {
-  const out = new Set(followupIds(book).filter((id) => staysPrivate(book, id, names)));
+  const out = new Set(followupIds(book).filter((id) => followupOf(book, id) !== null && staysPrivate(book, id, names)));
   if (!size) return out;
   for (const [key, stamped] of Object.entries(book)) {
     if (fieldFits(key, stamped)) continue;
@@ -330,6 +404,9 @@ export function travelling(book: Fields, names: FollowupNames): Fields {
   const out: Record<string, Stamped> = {};
   for (const [key, stamped] of Object.entries(book)) {
     if (key.startsWith(LET_GO)) continue;
+    // Who runs it goes with a checklist too large to go, or let go of here: another computer may have it from before. It
+    // stays with a private one, and where this computer never had the followup and so cannot tell: its runner sends it.
+    if (key.startsWith(RUNNER) && staysPrivate(book, key.slice(RUNNER.length), names)) continue;
     const id = followupOfField(key);
     if (id !== null && stays.has(id)) continue;
     if (!fieldFits(key, stamped)) continue;
@@ -350,7 +427,7 @@ const bytesOf = (key: string, stamped: Stamped): number => Buffer.byteLength(JSO
 
 /**
  * Within a record's limits, by whole followups and never in part: what belongs to no followup first (the withdrawal
- * marks and the pin, so a withdrawal always arrives), then the followups made most recently, while both the count of
+ * marks, the pin and who runs each list, so a withdrawal and a run always arrive), then the followups made most recently, while both the count of
  * fields with a value (`MAX_FIELDS`) and the bytes (`RECORD_BYTES`) allow.
  */
 function wholeWithin(fields: Record<string, Stamped>, maxBytes = RECORD_BYTES): Fields {

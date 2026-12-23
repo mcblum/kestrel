@@ -86,7 +86,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   // Its lists as the app's dispatcher has them, pull requests and all (start.ts).
   const lists = connectLists(runtime.reviewPrefs, null, null, { store: details.store, prefs: runtime.gitPrefs, workspace });
   await settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
-  const desk = new KestrelConnect({
+  const connectDeps: ConnectDeps = {
     background: workspace.background,
     vault: memoryVault({ tokens: tokensFor(0, Date.now(), opts.subject), device: null }),
     ...(sharePath ? { secretSync: { store: fileShareStore(sharePath, Buffer.alloc(32, 1)), projects: (local: string) => vaultProjects(workspace, local) } } : {}),
@@ -116,19 +116,31 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     callTimeoutMs: 400,
     ...(opts.phoneRecordsMs !== undefined ? { phoneRecordsMs: opts.phoneRecordsMs } : {}),
     ...(setup ? { setup } : {}),
-  });
+  };
+  const desk = new KestrelConnect(connectDeps);
   cleanup.push(() => desk.close());
   const count = service.sockets.length;
   await desk.start();
   await until(() => service.sockets.length > count, `${name} dials`);
   relay.wire();
   await until(() => desk.view().link.state === 'connected', `${name} connects`);
-  cleanup.push(wireElsewhere(runtime, workspace, desk));
+  let unwire = wireElsewhere(runtime, workspace, desk);
+  cleanup.push(() => unwire());
   // As start-server.ts does: the account's archives of this computer's sessions are carried out by its own archive.
   workspace.arrangement.attachArchives({ archive: (id) => runtime.archiveSession(id), restore: (id) => workspace.setArchived('session', id, false) });
   /** This desk's turns and session chains waited out; its debounced uploads are left for the test to run (test-agent.ts `quiesceWith`). */
   const settle = () => quiesceWith({ debounces: 'leave' }, workspace, fake);
-  return { workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
+  /** Kestrel closed and opened again with the service away: a new Connect over what the old one stored, not connected. */
+  const restartOffline = async () => {
+    unwire();
+    await desk.close();
+    const again = new KestrelConnect(connectDeps);
+    cleanup.push(() => again.close());
+    await again.start();
+    unwire = wireElsewhere(runtime, workspace, again);
+    return again;
+  };
+  return { restartOffline, workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
 }
 
 /** A window's POST as it came back: the status, and the body's error or answer (null for 204). */
@@ -154,11 +166,13 @@ export async function joinDesk(service: FakeService, relay: FakeRelay, laptop: D
 }
 
 /** The laptop makes the account; the Mac mini asks to join and the laptop lets it in with both codes. */
-export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: ConnectDeps['setup'] } = {}, opts: DeskOptions = {}) {
+export async function account(setup: { laptop?: ConnectDeps['setup']; mini?: ConnectDeps['setup'] } = {}, opts: DeskOptions = {}, whileAlone?: (laptop: Desk, service: FakeService) => Promise<void>) {
   const service = new FakeService();
   const relay = new FakeRelay(service);
   const laptop = await newDesk(service, relay, 'MacBook Pro', setup.laptop, opts);
   await until(() => laptop.desk.keys.ready() !== null, 'the account key is made');
+  // The laptop as the account's only computer, before the Mac mini asks.
+  await whileAlone?.(laptop, service);
   const mini = await joinDesk(service, relay, laptop, 'Mac mini', setup.mini, opts);
   /** Both desks' background work waited out together, until neither has any (test-agent.ts `quiesce`). */
   const quiet = () => quiesce(laptop.workspace, laptop.fake, mini.workspace, mini.fake);

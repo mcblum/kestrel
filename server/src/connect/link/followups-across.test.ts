@@ -3,12 +3,20 @@
 // is listed on the laptop, a check made on the laptop reaches the Mac mini, two checks made on both at once both stand,
 // and a followup written by hand and the pin travel too.
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
+import { MAX_VALUE } from '@kestrel/agent-contract/sidebar';
+import { bookWithNew, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
+import { RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED } from '../../followups/claim.ts';
+import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
 import { FollowupsService } from '../../followups/service.ts';
+import { ConnectDispatcher } from '../dispatcher.ts';
 import { createProject } from '../../project-store.ts';
 import { followupId } from '@kestrel/factories';
-import { account, closeDesks, type Desk } from './two-desks.ts';
+import { FOLLOWUP_STAYS } from '../../followups/over-connect.ts';
+import type { FakeService } from './connect-fakes.ts';
+import { account, closeDesks, joinDesk, type Desk } from './two-desks.ts';
+import { until } from '../../test-agent.ts';
 
 afterEach(closeDesks);
 
@@ -103,5 +111,311 @@ describe('followups, on two desks of one account', () => {
     }
     await exchange(laptop, mini);
     expect((await there.view()).rows.find((r) => r.id === followupId(session.id, turn))!.items.map((i) => [i.text, i.checked])).toEqual([['Merge the schema', true], ['Tag', false]]);
+  });
+
+  /** The desk's followups and their runs, as start-server.ts has them; again for a restart. */
+  const running = (desk: Desk) => {
+    desk.runtime.followups?.close();
+    const own = (desk.runtime.followups = lists(desk));
+    own.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, own);
+  };
+  /** The desk no longer reads the account when the service says something changed: only when it asks. */
+  const deaf = (...desks: Desk[]) => {
+    for (const { desk } of desks) for (const sync of [desk.followups!, desk.replica!]) vi.spyOn(sync, 'kick').mockImplementation(() => undefined);
+  };
+  /** A start on this desk that wins its claim and then fails before the book says it runs. */
+  const failsAfterClaim = async (desk: Desk, id: string) => {
+    const patch = vi.spyOn(desk.runtime.followups!, 'patch').mockRejectedValueOnce(new Error('disk full'));
+    await expect(desk.runtime.held.perform('followups.run', { id })).rejects.toThrow('disk full');
+    patch.mockRestore();
+  };
+  /** A checklist both desks have, neither running it, each desk able to run one. */
+  const shared = async (whileAlone?: (laptop: Desk, id: string, service: FakeService) => Promise<void>) => {
+    let id = '';
+    const a = await account({}, {}, async (laptop, service) => {
+      running(laptop);
+      id = (await laptop.runtime.followups!.saveManual(null, { title: 'Release', items: [{ text: 'Merge the schema', checked: false }] })).pinned!;
+      await whileAlone?.(laptop, id, service);
+    });
+    running(a.mini);
+    await exchange(a.laptop, a.mini);
+    const run = (desk: Desk) => desk.runtime.held.perform('followups.run', { id });
+    const runOn = async (desk: Desk) => (await desk.runtime.followups!.view()).rows.find((r) => r.id === id)!.runSessionId;
+    return { ...a, id, run, runOn };
+  };
+
+  it('two computers asked to run one list before either hears of the other: one starts it, and the other finds that run once their books meet', async () => {
+    const { laptop, mini, run, runOn } = await shared();
+    deaf(laptop, mini);
+    const asked = await Promise.allSettled([run(laptop), run(mini)]);
+    expect(asked.map((a) => a.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const lost = asked.find((a) => a.status === 'rejected') as PromiseRejectedResult;
+    expect(lost.reason.message).toBe(RUN_CLAIMED_ELSEWHERE);
+    expect(laptop.fake.starts.length + mini.fake.starts.length).toBe(1);
+    const loser = asked[0]!.status === 'rejected' ? laptop : mini;
+    expect(await runOn(loser)).toBeUndefined();
+    const { value } = asked.find((a) => a.status === 'fulfilled') as PromiseFulfilledResult<unknown>;
+    // The books meet, but the loser has not read the winner's sessions: the claim says who runs it.
+    await exchange(laptop, mini);
+    expect(await runOn(loser)).toBe((value as { sessionId: string }).sessionId);
+    expect(await run(loser)).toEqual(value);
+    expect(laptop.fake.starts.length + mini.fake.starts.length).toBe(1);
+  });
+
+  it('a computer whose start failed right after the claim starts it on a retry, after a restart too, and no other does', async () => {
+    const { laptop, mini, id, run } = await shared();
+    await failsAfterClaim(laptop, id);
+    running(laptop);
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await run(laptop)).toEqual({ sessionId: expect.any(String) });
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  it('a start that failed while this was the account\'s only computer is still its own once another joins', async () => {
+    const { laptop, mini, run } = await shared((alone, id) => failsAfterClaim(alone, id));
+    const asked = await Promise.allSettled([run(mini), run(laptop)]);
+    expect(asked.map((a) => a.status)).toEqual(['rejected', 'fulfilled']);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  it('a start that failed alone with the service away gives way to the computer that joined and claimed it since', async () => {
+    const { laptop, mini, run } = await shared(async (alone, id, service) => {
+      service.held.down = true;
+      await failsAfterClaim(alone, id);
+      service.held.down = false;
+    });
+    const started = await run(mini);
+    // Refused, or answered with the Mac mini's run when the book has it by now; never one of its own.
+    const again = await run(laptop).catch((error: Error) => error.message);
+    expect([started, RUN_CLAIMED_ELSEWHERE]).toContainEqual(again);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([0, 1]);
+  });
+
+  it('a list whose computer was removed from the account can be run again on one that stayed, and is then that one\'s', async () => {
+    const { laptop, mini, id, run, runOn } = await shared();
+    expect(await run(mini)).toEqual({ sessionId: await runOn(mini) });
+    await exchange(mini, laptop);
+    // Still on the account: its run is asked of it, never started again here.
+    expect(await run(laptop)).toEqual({ sessionId: await runOn(mini) });
+    expect(laptop.fake.starts).toHaveLength(0);
+    await laptop.desk.removeDevice(mini.id());
+    expect(await run(laptop)).toEqual({ sessionId: await runOn(laptop) });
+    expect(laptop.fake.starts).toHaveLength(1);
+    expect(await laptop.desk.runClaimedBy(id)).toBe(laptop.id());
+  });
+
+  it('starts no list while the account cannot say whether another computer runs it, and writes nothing', async () => {
+    const { service, laptop, run, runOn } = await shared();
+    service.held.down = true;
+    await expect(run(laptop)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    expect(laptop.fake.starts).toHaveLength(0);
+    expect(await runOn(laptop)).toBeUndefined();
+    service.held.down = false;
+    expect(await run(laptop)).toEqual({ sessionId: await runOn(laptop) });
+  });
+
+  it('starts no list after Kestrel is opened again offline, when the account had another computer, and writes nothing', async () => {
+    const { service, laptop, run, runOn } = await shared();
+    service.held.down = true;
+    const again = await laptop.restartOffline();
+    // Nothing of the keyring is open: only the list kept from before says there is another computer.
+    expect(again.keys.memberIds()).toEqual([]);
+    await expect(run(laptop)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    expect(laptop.fake.starts).toHaveLength(0);
+    expect(await runOn(laptop)).toBeUndefined();
+  });
+
+  it('a computer that never heard of a run does not start a second one once the service has forgotten the claim', async () => {
+    const { service, laptop, mini, run, runOn } = await shared();
+    deaf(mini);
+    const started = await run(laptop);
+    expect(service.held.forgetEndedExpectations()).toBe(1);
+    expect(await runOn(mini)).toBeUndefined();
+    // Neither the run nor its session is known here: the account's book is read before anything starts.
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    // And from then on the computer that runs it is asked.
+    expect(await run(mini)).toEqual(started);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  it('a run passed on from a removed computer stays with the one that took it once the first claim is forgotten', async () => {
+    const a = await shared();
+    const { service, relay, laptop, mini, run, runOn } = a;
+    const studio = await joinDesk(service, relay, laptop, 'Studio');
+    running(studio);
+    await run(mini);
+    await exchange(mini, laptop, studio);
+    const first = await runOn(studio);
+    await laptop.desk.removeDevice(mini.id());
+    await until(() => studio.desk.keys.member(mini.id()) === null, 'the studio hears the Mac mini was removed');
+    deaf(studio);
+    const taken = await run(laptop);
+    expect(await runOn(studio)).toBe(first);
+    // The first claim goes; the one it passed to stays, where nothing leads to it any more.
+    expect(service.held.forgetEndedExpectations(1)).toBe(1);
+    await expect(run(studio)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await run(studio)).toEqual(taken);
+    expect([laptop.fake.starts.length, studio.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  it('starts no session before the account has the run, and gives way to a computer that ran the list meanwhile', async () => {
+    const { service, laptop, mini, run, runOn } = await shared();
+    deaf(laptop);
+    const lists = laptop.runtime.followups!;
+    const patch = lists.patch.bind(lists);
+    // The service goes away between the claim and the send.
+    vi.spyOn(lists, 'patch').mockImplementationOnce(async (...args) => {
+      const saved = await patch(...args);
+      service.held.down = true;
+      return saved;
+    });
+    await expect(run(laptop)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    expect(laptop.fake.starts).toHaveLength(0);
+    // Still not: what is written down here has not left.
+    await expect(run(laptop)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    service.held.down = false;
+    // Away for 30 days: the claim is forgotten, and nothing the account holds says the laptop meant to run it.
+    service.held.forgetEndedExpectations();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const started = await run(mini);
+    await expect(run(laptop)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await run(laptop)).toEqual(started);
+    expect(await runOn(laptop)).toBe((started as { sessionId: string }).sessionId);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([0, 1]);
+  });
+
+  it('who runs a list reaches the account when its checklist does not fit the record, so an older copy elsewhere starts no second one', async () => {
+    const { service, laptop, mini, id, run, runOn } = await shared();
+    deaf(mini);
+    // Too large for a record since the Mac mini read it: the checklist is left out of what the laptop sends, whole.
+    await laptop.workspace.followups.set({ [`f|${id}|description`]: 'x'.repeat(MAX_VALUE + 10) });
+    const started = await run(laptop);
+    service.held.forgetEndedExpectations();
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await runOn(mini)).toBeUndefined();
+    expect(await run(mini)).toEqual(started);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  /** Enough newer followups on this desk only that a pass lets go of every older one. */
+  const crowd = async (desk: Desk) => {
+    const items = withKeys({ title: 'Newer', items: [{ text: 'x', checked: false }] }, placeKey);
+    await desk.workspace.followups.change((book, now) => {
+      let out = book;
+      for (let n = 0; n < MAX_FOLLOWUPS; n++) out = bookWithNew(out, `x${n}`, { session: null, turn: `x${n}`, project: null, replyId: null, at: now + 1_000 + n }, items, now);
+      return { book: out, answer: undefined };
+    });
+    await desk.desk.followups!.run();
+  };
+
+  it('a list only the computer that runs it let go of still answers its run to another, until it is archived or its session is deleted', async () => {
+    const { laptop, mini, id, run } = await shared();
+    deaf(laptop, mini);
+    const started = (await run(laptop)) as { sessionId: string };
+    // The Mac mini hears who runs it and keeps its checklist; the laptop lets go of its own.
+    await mini.desk.followups!.run();
+    await crowd(laptop);
+    expect((await laptop.runtime.followups!.view()).rows.some((r) => r.id === id)).toBe(false);
+    expect((await mini.runtime.followups!.view()).rows.some((r) => r.id === id)).toBe(true);
+    expect(await run(mini)).toEqual(started);
+    expect(await run(laptop)).toEqual(started);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+
+    // The same refusals as for a list still here: archived, or kept off Connect.
+    const letGo = vi.spyOn(laptop.runtime.followups!, 'letGoOf');
+    const source = { session: null, project: null, key: false, archived: false };
+    letGo.mockResolvedValue({ ...source, archived: true });
+    await expect(run(mini)).rejects.toThrow('Restore this followup before running it.');
+    letGo.mockResolvedValue({ ...source, key: true });
+    await expect(run(mini)).rejects.toThrow(FOLLOWUP_STAYS);
+    letGo.mockRestore();
+
+    await laptop.settle();
+    await laptop.runtime.deleteSession(started.sessionId);
+    await expect(run(mini)).rejects.toThrow(RUN_GONE);
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([1, 0]);
+  });
+
+  it('starts no session when the record the account took does not hold this run', async () => {
+    const { laptop, id, run } = await shared();
+    const sync = laptop.desk.followups!;
+    const hasSent = vi.spyOn(sync, 'hasSent').mockReturnValueOnce(false);
+    await expect(run(laptop)).rejects.toThrow(RUN_NOT_RECORDED);
+    expect(laptop.fake.starts).toHaveLength(0);
+    const { sessionId } = (await run(laptop)) as { sessionId: string };
+    hasSent.mockRestore();
+    expect(sync.hasSent(runnerField(id), { session: sessionId, machine: laptop.id() })).toBe(true);
+    expect(sync.hasSent(runnerField(id), { session: 'another', machine: laptop.id() })).toBe(false);
+  });
+
+  it('a run read from the account but not saved is read again before a claim is trusted', async () => {
+    const { service, laptop, mini, run } = await shared();
+    deaf(mini);
+    const started = await run(laptop);
+    service.held.forgetEndedExpectations();
+    const save = vi.spyOn(mini.workspace.followups, 'saveBook').mockRejectedValueOnce(new Error('disk full'));
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(save.mock.calls.length).toBeGreaterThan(1);
+    expect(await run(mini)).toEqual(started);
+    expect(mini.fake.starts).toHaveLength(0);
+  });
+
+  it('a record that cannot be opened yet stops a start, and is read again once it can', async () => {
+    const { service, laptop, mini, run } = await shared();
+    deaf(mini);
+    const started = await run(laptop);
+    service.held.forgetEndedExpectations();
+    const keyFor = vi.spyOn(mini.desk.keys, 'keyFor').mockImplementation(() => { throw new Error('no such key'); });
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    keyFor.mockRestore();
+    // The claim is the Mac mini's own by now, and still no proof.
+    await expect(run(mini)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await run(mini)).toEqual(started);
+    expect(mini.fake.starts).toHaveLength(0);
+  });
+
+  it('a phone that asks the laptop changes and runs a Mac mini session’s checklist: one book, and one orchestrator however it is asked', async () => {
+    const { laptop, mini } = await account();
+    const run = (desk: Desk) => {
+      const own = (desk.runtime.followups = lists(desk));
+      own.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, own);
+      return own;
+    };
+    const [here, there] = [run(laptop), run(mini)];
+    const project = await createProject(mini.workspace, { name: 'Shop' });
+    const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Plan the release' });
+    await mini.settle();
+    const turn = mini.runtime.recordOf(session.id)!.messages.find((m) => m.author === 'you')!.id!;
+    await mini.runtime.updateFollowup(session, turn, () => ({ title: 'Release', items: [{ text: 'Merge the schema', checked: false }] }));
+    const id = followupId(session.id, turn);
+    await there.view();
+    await mini.desk.held!.run();
+    await laptop.desk.replica!.run();
+    await exchange(mini, laptop);
+    const phone = new ConnectDispatcher({ workspace: laptop.workspace, runtime: laptop.runtime, deviceId: laptop.id(), here: 'MacBook Pro', send: () => undefined, keptOff: () => [], sessionRoute: laptop.page.route, desk: { kindOf: () => 'phone' } });
+    const ask = (op: string, args: Record<string, unknown>) => phone.answer('iphone', { op, args });
+    try {
+      // The laptop does not hold the session; the followup is the account's, so the write is made here and travels.
+      expect(await ask('session.followupItem', { sessionId: session.id, turn, item: 0, checked: true, outline: [['Merge the schema', 0]] })).toMatchObject({ ok: true, result: { followup: { id, items: [{ checked: true }] } } });
+      await exchange(laptop, mini);
+      // The page comes from the computer that holds the session, with its copy of the book.
+      expect(await ask('session.read', { sessionId: session.id })).toMatchObject({ ok: true, result: { followups: [{ id, items: [{ checked: true }] }] } });
+      await ask('session.followupItem', { sessionId: session.id, turn, item: 0, checked: false, outline: [['Merge the schema', 0]] });
+      await exchange(laptop, mini);
+
+      const started = (await there.runs!.start(id, undefined, async () => [{ id: null, name: 'This computer' }])) as { sessionId: string };
+      await mini.settle();
+      await mini.desk.held!.run();
+      await laptop.desk.replica!.run();
+      await exchange(mini, laptop);
+      expect((await here.view()).rows.find((r) => r.id === id)!.runSessionId).toBe(started.sessionId);
+      // Asked on the laptop, by a phone and by its own window: the Mac mini's run, and nothing started here.
+      expect(await ask('followups.run', { id })).toEqual({ ok: true, result: { sessionId: started.sessionId } });
+      expect(await laptop.runtime.held.perform('followups.run', { id })).toEqual({ sessionId: started.sessionId });
+      expect(laptop.fake.starts).toHaveLength(0);
+      expect(mini.fake.starts).toHaveLength(2);
+    } finally {
+      phone.close();
+    }
   });
 });

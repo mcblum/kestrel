@@ -28,9 +28,10 @@ import type { ConnectHeld } from '@kestrel/agent-contract/connect';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
 import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
-import { asOpenCards, HEAD_MARKS_MAX, headKindOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
+import { asOpenCards, HEAD_MARKS_MAX, headKindOf, heldImportOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
 import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/delegation';
 import type { Workspace } from '../../workspace.ts';
+import { withoutKeyedFollowups } from '../../shared/account-followups.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldUsage } from './held-api.ts';
@@ -714,7 +715,7 @@ export class HeldConversations {
     const shown = ((await this.deps.source.messages(session.id)) ?? []).filter((message) => !localJobCard(message.suggestion));
     // A card about a run in a project kept off (a chained run can be, under an on lead) is sealed with nothing of its content.
     const shared = shown.some((m) => m.scope) ? await this.sharedIds() : new Set<string>();
-    const messages = await withheldCardMessages(scopeReceiptsTravelling(shown, (id) => shared.has(id)), (runId) => this.runKeptOff(runId));
+    const messages = await withheldCardMessages(scopeReceiptsTravelling(withoutKeyedFollowups(shown), (id) => shared.has(id)), (runId) => this.runKeptOff(runId));
     const sessionTag = tag(`session|${deskId}|${session.id}`);
     const project = tag(`project|${deskId}|${projectOfSession(session) ?? NO_PROJECT}`);
     const moved = before !== undefined && before.project !== project;
@@ -809,7 +810,7 @@ export class HeldConversations {
       const held = this.q.held[s.id];
       const count = held?.count ?? 0;
       const openCards = asOpenCards(held?.openCards, published);
-      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.aside ? { aside: s.aside } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
+      return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.aside ? { aside: s.aside } : {}), ...(s.importedFrom ? { importedFrom: heldImportOf(s.importedFrom) } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
         ...(s.purpose === 'onboarding' || s.purpose === 'onboarding-live' ? { guide: s.purpose } : {}),
         ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),

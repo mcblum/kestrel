@@ -624,6 +624,45 @@ describe('what is sent, and when', () => {
     expect(head('under-secret')).not.toHaveProperty('archivedWith');
   });
 
+  it('says where an imported session came from, in the index, its head and an archived head, and nothing of its place at the source (kestrel/ios#1)', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const importedFrom = { origin: 'Claude Code', id: 'source-id', at: 11, importId: 'imp-1', continuedAt: 22, filedAt: 33, folder: '/somewhere/private', branch: 'secret-branch' };
+    const s = stubSource({ sessions: [{ id: 'came', project: 'p1', messages: msgs(1), extra: { importedFrom } }, { id: 'born', project: 'p1', messages: msgs(1) }, { id: 'old', project: 'p1', messages: msgs(1), extra: { importedFrom: { origin: 'Codex', id: 'x', at: 44, importId: 'imp-1' } } }] });
+    const source: HeldSource = {
+      ...s.source,
+      state: async () => {
+        const state = await s.source.state();
+        return { ...state, sessions: state.sessions.filter((each) => each.id !== 'old'), archived: { ...state.archived, groups: [], sessions: state.sessions.filter((each) => each.id === 'old') } };
+      },
+    };
+    await uploader(service, keys, source).run();
+    const said = { origin: 'Claude Code', at: 11, continuedAt: 22, filedAt: 33 };
+    const index = opened(service, keys, `index|${MAC}`);
+    const row = (id: string) => index.sessions.find((each: { id: string }) => each.id === id);
+    expect(row('came').importedFrom).toEqual(said);
+    expect(row('born')).not.toHaveProperty('importedFrom');
+    expect(asHeadRecord(opened(service, keys, 'head|came'))?.head.importedFrom).toEqual(said);
+    expect(asHeadRecord(opened(service, keys, 'head|born'))?.head).not.toHaveProperty('importedFrom');
+    // An archived session is in its head only, as every archived session is.
+    expect(row('old')).toBeUndefined();
+    expect(asHeadRecord(opened(service, keys, 'head|old'))?.head).toMatchObject({ archived: true, importedFrom: { origin: 'Codex', at: 44 } });
+    for (const label of [`index|${MAC}`, 'head|came']) for (const kept of ['source-id', 'imp-1', '/somewhere/private', 'secret-branch']) expect(JSON.stringify(opened(service, keys, label))).not.toContain(kept);
+  });
+
+  it('holds no followup checklist with a key in it, and the others as offered', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const [first, second] = msgs(2);
+    const plain = { title: 'Release', items: [{ text: 'Tag it', checked: false }] };
+    const s = stubSource({ sessions: [{ id: 's1', project: 'p1', messages: [{ ...first!, followup: { title: 'Deploy', items: [{ text: `Use ${key}`, checked: false }] } }, { ...second!, followup: plain }] }] });
+    await uploader(service, keys, s.source).run();
+    const chunk = opened(service, keys, `chunk|${MAC}|s1|0`);
+    expect(chunk.messages).toEqual([first, { ...second, followup: plain }]);
+    expect(opened(service, keys, `index|${MAC}`).sessions.find((each: { id: string }) => each.id === 's1').messages).toBe(2);
+  });
+
   it('saves a dirty conversation on shutdown even before the next upload', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

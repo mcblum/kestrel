@@ -19,6 +19,7 @@ import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabe
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
+import { Passes } from '../../background/passes.ts';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 
@@ -83,6 +84,7 @@ export class ReplicaSync {
   private readonly fetching = new Map<string, Promise<boolean>>();
   /** A pass has read the heads since this computer started or signed in: the replica says which sessions exist. */
   private current = false;
+  private readonly passes = new Passes();
   /** When each session's head last changed, as read from the feed in this run (a whole read notes nothing). */
   private readonly changedAt = new Map<string, number>();
   /** The sessions a window here has open: read as soon as they are behind, settled or not. */
@@ -120,6 +122,11 @@ export class ReplicaSync {
   /** One pass, one at a time; a pass asked for during one runs after it. */
   run(): Promise<void> {
     return this.reader.run();
+  }
+
+  /** Reads the heads now; true only when a read begun after this call went through. */
+  fresh(): Promise<boolean> {
+    return this.passes.fresh(() => this.run());
   }
 
   /**
@@ -185,6 +192,7 @@ export class ReplicaSync {
     const key = this.deps.key();
     const desk = this.deps.desk();
     if (!api || !key || !desk) return;
+    const wentThrough = this.passes.begin();
     await this.deps.before?.().catch((error: unknown) => console.error(`[kestrel] could not read what was seen on the account: ${message(error)}`));
     const now = this.deps.now?.() ?? Date.now();
     const tag = (label: string) => tagOf(key.idKey, label);
@@ -221,6 +229,7 @@ export class ReplicaSync {
     const gone = deleted.size > 0 ? (await this.deps.replica.heads()).filter((h) => deleted.has(tag(headLabel(h.id)))).map((h) => h.id) : [];
     await this.deps.replica.apply({ here: desk.id, heads, gone, members: [...machines.keys()], whole: since === 0, mark: { seq: feed.next, at: now, scope, members: [...machines.keys()] } });
     this.current = true;
+    wentThrough();
   }
 
   /**

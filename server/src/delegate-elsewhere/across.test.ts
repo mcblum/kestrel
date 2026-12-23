@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConnectDispatcher } from '../connect/dispatcher.ts';
 import { account, closeDesks, laptopWindow, type Desk } from '../connect/link/two-desks.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo } from '../test-repo.ts';
@@ -135,7 +136,7 @@ it.each([0, 1, 'startup failure'] as const)('reports a remote workflow outcome %
 
 it('chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
   const w = await world();
-  const lists = new FollowupsService({ book: w.laptop.workspace.followups, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
+  const lists = w.laptop.runtime.followups = new FollowupsService({ book: w.laptop.workspace.followups, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
   lists.runs = w.laptop.runtime.followupRuns = new FollowupRuns(w.laptop.persistence, w.laptop.workspace, w.laptop.runtime, lists);
   const window = await laptopWindow(w.laptop, true, { followups: lists });
   const source = await w.laptop.runtime.start({ agent: 'claude', projectId: w.shopHere.id, prompt: 'Plan verification' });
@@ -147,6 +148,10 @@ it('chooses a remote followup worker and accepts explicit completion before that
   const id = (await lists.view()).rows[0]!.id;
   const choose = await window.post('/api/followups/run', { id });
   expect(choose).toMatchObject({ status: 200, body: { computers: [{ id: null }, { id: w.mini.id() }] } });
+  // Asked from another device, the computer that would run the orchestrator goes by its name, not "This computer".
+  const phone = new ConnectDispatcher({ workspace: w.laptop.workspace, runtime: w.laptop.runtime, deviceId: w.laptop.id(), here: 'MacBook Pro', send: () => undefined, keptOff: () => [], desk: { kindOf: () => 'phone' } });
+  expect(await phone.answer('iphone', { op: 'followups.run', args: { id } })).toMatchObject({ ok: true, result: { computers: [{ id: null, name: 'MacBook Pro' }, { id: w.mini.id(), name: 'Mac mini' }] } });
+  phone.close();
   await w.mini.runtime.remoteStarts.setAllowed(false);
   expect(await window.post('/api/followups/run', { id, machine: w.mini.id() })).toMatchObject({
     status: 409, body: { error: 'That computer can no longer take workers for this followup.' },

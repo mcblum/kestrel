@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { FakeAgents, quiesce, until } from '../test-agent.ts';
@@ -64,6 +64,31 @@ it('reopens a standalone run, gates its child on approval, and explicitly comple
   await runtime.delegation.hostFor(worker).sendNote({ session: sessionId, note: COMPLETE_ITEM });
   expect((await read()).items[1]!.checked).toBe(true);
   expect((await read()).items[2]!.agentCompletion!.token).not.toBe(completed.agentCompletion!.token);
+  service.close();
+});
+
+it('claims a list before it writes anything, asks again when a start failed after it, and never once the run is saved', async () => {
+  const settings = memoryPersistence();
+  const workspace = new Workspace(settings);
+  const fake = new FakeAgents();
+  const runtime = new SessionRuntime(workspace, { claude: fake.adapter() }, mkdtempSync(join(tmpdir(), 'kestrel-followup-')));
+  const service = new FollowupsService({ book: workspace.followups, workspace, runtime });
+  const runs = new FollowupRuns(settings, workspace, runtime, service);
+  const id = (await service.saveManual(null, { title: 'Release', items: [{ text: 'Prepare', checked: false }] })).rows[0]!.id;
+  const discover = async () => [{ id: null, name: 'This computer' }];
+  await expect(runs.start(id, undefined, discover, { claim: async () => { throw new Error('lost'); } })).rejects.toThrow('lost');
+  expect((await service.view()).rows[0]).not.toHaveProperty('runSessionId');
+  const claim = vi.fn(async () => null);
+  const patch = vi.spyOn(service, 'patch').mockRejectedValueOnce(new Error('disk full'));
+  await expect(runs.start(id, undefined, discover, { claim })).rejects.toThrow('disk full');
+  patch.mockRestore();
+  // Nothing of the claim is kept here: a retry, after a restart too, asks who has it.
+  const again = new FollowupRuns(settings, workspace, runtime, service);
+  expect(await again.start(id, undefined, discover, { claim })).toEqual({ sessionId: expect.any(String) });
+  expect(claim).toHaveBeenCalledTimes(2);
+  await again.start(id, undefined, discover, { claim });
+  expect(claim).toHaveBeenCalledTimes(2);
+  expect(fake.starts).toHaveLength(1);
   service.close();
 });
 

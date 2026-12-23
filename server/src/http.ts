@@ -124,7 +124,7 @@ import { awayProjectRoute, awayScriptsRoute } from './projects/away-routes.ts';
 import { asideHeadFrom, asked, remoteActionRoute, type ActionAnswer, type RemoteActionDeps } from './sessions/remote-actions.ts';
 import { pullRequestsHeld, readHeld, snapshotHeld } from './sessions/held-answers.ts';
 import { remoteStartRoute, type StartComputers } from './remote-starts/start-elsewhere.ts';
-import { asStartChoices, cannotStartOn, cloneOn, projectOn, unreachableStart, type StartComputerAnswer } from '@kestrel/agent-contract/delegation';
+import { asStartChoices, projectOn, unreachableStart, type StartComputerAnswer } from '@kestrel/agent-contract/delegation';
 import { checkAccess, LOOPBACK_HOST, type AccessPolicy } from './security.ts';
 import { mcpSessionOf, serveSessionMcp } from './kestrel-mcp.ts';
 import { LiveChannel } from './live-channel.ts';
@@ -495,10 +495,10 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   }
 
   /** What a computer of the account offers a New session, asked through the funnel (remote-starts/held-ops.ts); never directly. */
-  async function askStartChoices(machine: string, timeoutMs?: number): Promise<{ ok: true; result: unknown } | { ok: false; reason: string | null }> {
+  async function askStartChoices(machine: string): Promise<{ ok: true; result: unknown } | { ok: false; reason: string | null }> {
     if (!runtime) return { ok: false, reason: null };
     try {
-      return { ok: true, result: await runtime.held.perform('session.startChoices', {}, { at: machine, ...(timeoutMs ? { timeoutMs } : {}) }) };
+      return { ok: true, result: await runtime.held.perform('session.startChoices', {}, { at: machine }) };
     } catch (error) {
       // Not answered (not reached, or late): the caller says it in its own words; a refusal carries that computer's.
       if (error instanceof NotAnswered) return { ok: false, reason: null };
@@ -820,23 +820,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         return send(req, res, 200, {});
       }
       if (parts[2] === 'run') {
-        const result = await runs.start(body.id, body.machine, async row => {
-          const project = (await workspace.view()).projects.find(entry => entry.id === row.projectId);
-          const local = { id: null, name: 'This computer' };
-          if (!row.projectId) return [local];
-          if (!project) return [];
-          const others = runtime?.elsewhere && !runtime.elsewhere.keptOff().includes(project.id)
-            ? await Promise.all(otherComputers().map(async machine => {
-              const response = await askStartChoices(machine.id, 2500);
-              const choices = response.ok ? asStartChoices(response.result) : null;
-              if (!choices || (!choices.agents.length && !choices.providers.length) || cannotStartOn(machine.name, { state: 'ready', choices })) return null;
-              if (projectOn(project, machine.id) === undefined && !cloneOn(project, choices)) return null;
-              const agent = choices.providers[0]?.agent ?? choices.agents[0] ?? choices.start.agent;
-              return { ...machine, agent };
-            })) : [];
-          return [...(project.away ? [] : [local]), ...others.flatMap(machine => machine ?? [])];
-        });
-        return send(req, res, 200, result);
+        if (!runtime) throw new Refused('Followups are not available here.');
+        // Through the funnel: a list another computer is already running is asked of that computer.
+        return send(req, res, 200, await runtime.held.perform('followups.run', { id: body.id, machine: body.machine as string | null | undefined }));
       }
     }
     const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;

@@ -58,6 +58,11 @@ import { scopeAction } from '../scope-of-work/routes.ts';
 import { addedChange, OUT_OF_SCOPE_CHANGED, OUT_OF_SCOPE_STALE } from '@kestrel/agent-contract/delegation';
 import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
 import { recordScopeChanges } from '../scope-of-work/recorded.ts';
+import { followupId } from '@kestrel/factories';
+import { Refused } from '@kestrel/agent-contract/core';
+import { FOLLOWUP_EDIT_HOLDS_KEY, FOLLOWUP_KEPT_OFF, FOLLOWUP_STAYS, type PhoneFollowup } from '../followups/over-connect.ts';
+import { FollowupRuns } from '../followups/runs.ts';
+import { FollowupsService } from '../followups/service.ts';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -2156,5 +2161,240 @@ describe('a phone reads the artifacts and answers a held script\'s card (Kestrel
     expect(answered.suggestion).toMatchObject({ state: 'answered', line: 'smoke.sh · Version 2 approved for future runs' });
     const now = (await d.runtime.artifacts.get(first.record.id))!;
     expect(now.fields.current?.[1]).toBe(saved.version.id);
+  });
+});
+
+describe('followups from a phone, as the window changes them (Matt, 2026-12-23)', () => {
+  const KEY = `ghp_${'a1B2'.repeat(9)}`;
+  /** A session whose reply offered a two-item checklist, on a desk with the page's routes and the followups running, as start-server.ts has them. */
+  const offered = async (extra: Partial<ConnectDeps> = {}) => {
+    const d = await desk((workspace, runtime) => ({ sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route, ...extra }));
+    const lists = (d.runtime.followups = new FollowupsService({ book: d.workspace.followups, workspace: d.workspace, runtime: d.runtime }));
+    lists.runs = d.runtime.followupRuns = new FollowupRuns(d.db, d.workspace, d.runtime, lists);
+    const session = await d.start('claude');
+    await d.settle();
+    const turn = d.runtime.recordOf(session.id)!.messages.find((m) => m.author === 'you')!.id!;
+    const offer = (title: string, items: string[], on = session, at = turn) => d.runtime.updateFollowup(on, at, () => ({ title, items: items.map((text) => ({ text, checked: false })) }));
+    await offer('Release', ['Merge the schema', 'Merge the server']);
+    const id = followupId(session.id, turn);
+    const page = async () => (await d.ok('session.read', { sessionId: session.id })).followups as PhoneFollowup[];
+    const items = async () => (await lists.view()).rows.find((r) => r.id === id)!.items.map((i) => [i.text, i.checked]);
+    const pushed = () => d.pushes().filter((p) => p.body.patch.followups);
+    return { ...d, lists, session, turn, id, offer, page, items, pushed, change: { sessionId: session.id, turn } };
+  };
+  const OUTLINE = [['Merge the schema', 0], ['Merge the server', 0]];
+
+  it('checks and unchecks an item, and the page has the account\'s copy while the message keeps the one offered', async () => {
+    const d = await offered();
+    expect(await d.page()).toMatchObject([{ id: d.id, turn: d.turn, sessionId: d.session.id, title: 'Release', items: [{ text: 'Merge the schema', checked: false }, { checked: false }] }]);
+    const answer = await d.ok('session.followupItem', { ...d.change, item: 1, checked: true, outline: OUTLINE });
+    expect(answer.followup).toMatchObject({ id: d.id, items: [{ checked: false }, { checked: true }] });
+    expect(answer.followup).not.toHaveProperty('sessionTitle');
+    const read = await d.ok('session.read', { sessionId: d.session.id });
+    expect(read.followups).toEqual([answer.followup]);
+    expect(read.messages.find((m: ChatMessage) => m.followup).followup.items.map((i: { checked: boolean }) => i.checked)).toEqual([false, false]);
+    await d.ok('session.followupItem', { ...d.change, item: 1, checked: false, outline: OUTLINE });
+    expect((await d.page())[0]!.items.map((i) => i.checked)).toEqual([false, false]);
+    // An earlier page is history: the followups go with the end only.
+    expect(await d.ok('session.read', { sessionId: d.session.id, before: read.messages.at(-1).id })).not.toHaveProperty('followups');
+  });
+
+  it('adds, rewords, checks and removes items in one saved edit made from the page', async () => {
+    const d = await offered();
+    const [row] = await d.page();
+    const saved = await d.ok('session.followupItem', {
+      ...d.change, original: { title: row!.title, items: row!.items },
+      edit: { title: 'Release 2', description: 'Before Friday', items: [{ text: 'Merge the server now', checked: true }, { text: 'Tag it', depth: 1, checked: false }] },
+      itemOrigins: [1, null],
+    });
+    expect(saved.followup).toMatchObject({ title: 'Release 2', description: 'Before Friday', items: [{ text: 'Merge the server now', checked: true }, { text: 'Tag it', depth: 1, checked: false }] });
+    // From the new copy, a description is part of what the edit was made from.
+    const [next] = await d.page();
+    await d.ok('session.followupItem', { ...d.change, original: { title: next!.title, description: next!.description, items: next!.items }, edit: { title: next!.title, description: '', items: next!.items.slice(0, 1) }, itemOrigins: [0] });
+    expect(await d.items()).toEqual([['Merge the server now', true]]);
+    expect((await d.page())[0]).not.toHaveProperty('description');
+  });
+
+  it('refuses what the window is refused, in its words, and writes nothing', async () => {
+    const d = await offered();
+    const [row] = await d.page();
+    const original = { title: row!.title, items: row!.items };
+    await d.lists.patch(row!, { item: 0, checked: true }, false);
+    const edit = { title: 'Release', items: [{ text: 'Only this', checked: false }] };
+    expect(await d.ask('session.followupItem', { ...d.change, original, edit, itemOrigins: [0] })).toEqual({ ok: false, reason: 'This followup changed. Reopen the editor to load the latest version.' });
+    expect(await d.ask('session.followupItem', { ...d.change, item: 1, checked: true, outline: [['Merge the server', 0]] })).toEqual({ ok: false, reason: 'The checklist changed. Try again on the updated item.' });
+    expect(await d.ask('session.followupItem', { ...d.change, turn: 'nope', item: 0, checked: true, outline: OUTLINE })).toEqual({ ok: false, reason: 'Followup not found.' });
+    const now = (await d.page())[0]!;
+    expect(await d.ask('session.followupItem', { ...d.change, original: { title: now.title, items: now.items }, edit: { title: 'Release', items: [{ text: 'x'.repeat(501), checked: false }] }, itemOrigins: [0] })).toMatchObject({ ok: false, reason: expect.stringMatching(/1–500 characters/) });
+    expect(await d.items()).toEqual([['Merge the schema', true], ['Merge the server', false]]);
+  });
+
+  it('shows a phone no checklist with a key in it, and saves none', async () => {
+    const d = await offered();
+    const [row] = await d.page();
+    const refused = await d.ask('session.followupItem', { ...d.change, original: { title: row!.title, items: row!.items }, edit: { title: 'Release', items: [{ text: `Use ${KEY}`, checked: false }] }, itemOrigins: [null] });
+    expect(refused).toEqual({ ok: false, reason: FOLLOWUP_EDIT_HOLDS_KEY });
+    await d.ok('session.watch', { sessionId: d.session.id });
+    await d.lists.patch(row!, { original: { title: row!.title, items: row!.items }, edit: { title: 'Release', items: [{ text: `Use ${KEY}`, checked: false }] }, itemOrigins: [null] }, false);
+    await until(() => { d.dispatcher.flush(); return d.pushed().length > 0; }, 'the followup leaving the phone');
+    expect(d.pushed().at(-1)!.body.patch.followups).toEqual([]);
+    expect(await d.page()).toEqual([]);
+    expect(await d.ask('session.followupItem', { ...d.change, item: 0, checked: true, outline: [[`Use ${KEY}`, 0]] })).toEqual({ ok: false, reason: FOLLOWUP_STAYS });
+    expect(await d.ask('followups.run', { id: d.id })).toEqual({ ok: false, reason: FOLLOWUP_STAYS });
+    expect(await d.ask('followups.undoCompletion', { id: d.id, token: 't' })).toEqual({ ok: false, reason: FOLLOWUP_STAYS });
+    expect(JSON.stringify(d.sent)).not.toContain(KEY);
+  });
+
+  it('leaves out of the conversation a checklist offered with a key in it, on the page and live', async () => {
+    const d = await offered();
+    const other = await d.start('codex');
+    await d.settle();
+    const at = d.runtime.recordOf(other.id)!.messages.find((m) => m.author === 'you')!.id!;
+    await d.ok('session.watch', { sessionId: other.id });
+    await d.offer('Deploy', [`Use ${KEY}`], other, at);
+    await until(() => { d.dispatcher.flush(); return d.pushes().some((p) => p.body.patch.messages?.some((m) => m.id === at)); }, 'the message pushed');
+    const page = await d.ok('session.read', { sessionId: other.id });
+    expect(page.messages.find((m: ChatMessage) => m.id === at)).toMatchObject({ author: 'you' });
+    expect(page.messages.find((m: ChatMessage) => m.id === at)).not.toHaveProperty('followup');
+    expect(JSON.stringify([page, d.sent])).not.toContain(KEY);
+    // Here it is as it was offered.
+    expect(JSON.stringify(d.runtime.recordOf(other.id)!.messages)).toContain(KEY);
+  });
+
+  it('keeps sending the followups of a session archived while it is watched', async () => {
+    const d = await offered({ projectKeptOff: () => false });
+    const [row] = await d.page();
+    await d.ok('session.watch', { sessionId: d.session.id });
+    await d.workspace.setArchived('session', d.session.id, true);
+    const last = () => d.pushed().at(-1)?.body.patch.followups?.[0];
+    const flushed = async () => { d.dispatcher.flush(); await d.dispatcher.livePushed(); };
+    await until(async () => { await flushed(); return last()?.archived === true; }, 'the archived followup pushed');
+    await d.lists.patch(row!, { item: 0, checked: true }, false);
+    await until(async () => { await flushed(); return last()?.items[0]!.checked === true; }, 'the check pushed');
+  });
+
+  it('pushes a watched session\'s followups to the phone when they change anywhere, once, and not another session\'s', async () => {
+    const d = await offered();
+    const other = await d.start('codex');
+    await d.settle();
+    const otherTurn = d.runtime.recordOf(other.id)!.messages.find((m) => m.author === 'you')!.id!;
+    const [row] = await d.page();
+    await d.ok('session.watch', { sessionId: d.session.id });
+    // As the window or another computer's record changes the book: not through this dispatcher.
+    await d.lists.patch(row!, { item: 0, checked: true }, false);
+    await until(() => { d.dispatcher.flush(); return d.pushed().length > 0; }, 'the followups pushed');
+    expect(d.pushed().map((p) => [p.to, p.body.sessionId, p.body.patch.followups!.map((f) => f.items.map((i) => i.checked))])).toEqual([[PHONE, d.session.id, [[true, false]]]]);
+    await d.offer('Other', ['Elsewhere'], other, otherTurn);
+    await quiet(async () => (await d.lists.view()).rows.length === 2, 'the other list');
+    d.dispatcher.flush();
+    expect(d.pushed()).toHaveLength(1);
+  });
+
+  it('sends another desktop no followups on a live patch: it holds the account\'s book itself', async () => {
+    const d = await offered({ desk: { kindOf: () => 'desktop' } });
+    const [row] = (await d.lists.view()).rows;
+    await d.ok('session.watch', { sessionId: d.session.id });
+    await d.lists.patch(row!, { item: 0, checked: true }, false);
+    await d.runtime.reply(d.session.id, 'again');
+    await until(() => { d.dispatcher.flush(); return d.pushes().length > 0; }, 'a live patch');
+    await d.settle();
+    d.dispatcher.flush();
+    expect(d.pushed()).toEqual([]);
+  });
+
+  it('touches nothing of a project kept off Kestrel Connect, nor a sidebar\'s', async () => {
+    let off = false;
+    const d = await offered({ projectKeptOff: () => off });
+    const repo = await d.runtime.registerProject(makeRepo(), 'repo');
+    const main = await d.start('claude', 'Build it', repo.id);
+    await d.settle();
+    d.runtime.showCard(main.id, { type: 'card', id: 'round-1', roundFindings: ROUND });
+    const aside = await d.runtime.asides.open(main.id, { at: 'round-1', key: 'round-1/f1', subject: { name: 'Finding #1', summary: 'Drafts are deleted after a week.' } });
+    const asked: [string, Record<string, unknown>][] = [['session.followupItem', { ...d.change, item: 0, checked: true, outline: OUTLINE }], ['followups.run', { id: d.id }], ['followups.undoCompletion', { id: d.id, token: 't' }]];
+    expect(await d.ask('session.followupItem', { ...d.change, sessionId: aside.id, item: 0, checked: true, outline: OUTLINE })).toEqual({ ok: false, reason: ASIDE_REFUSAL });
+    off = true;
+    for (const [op, args] of asked) expect(await d.ask(op, args), op).toEqual({ ok: false, reason: op === 'session.followupItem' ? 'That session is kept off Kestrel Connect.' : FOLLOWUP_KEPT_OFF });
+    expect(await d.items()).toEqual([['Merge the schema', false], ['Merge the server', false]]);
+    expect((await d.lists.view()).rows[0]).not.toHaveProperty('runSessionId');
+  });
+
+  it('runs the list: one orchestrator, in Ask, answered again when asked again', async () => {
+    const d = await offered();
+    d.runtime.startReceiver = { mayStart: async () => undefined } as unknown as NonNullable<typeof d.runtime.startReceiver>;
+    const started = await d.ok('followups.run', { id: d.id });
+    expect(started).toEqual({ sessionId: expect.any(String) });
+    expect(await d.ok('followups.run', { id: d.id, machine: null })).toEqual(started);
+    const sessions = (await d.workspace.state()).sessions;
+    expect(sessions).toHaveLength(2);
+    expect(d.fakes.claude.starts.at(-1)!.options.permission).toBe('ask');
+    expect((await d.page())[0]).toMatchObject({ runSessionId: started.sessionId });
+    expect(await d.ask('followups.run', { id: 'gone' })).toEqual({ ok: false, reason: 'Restore this followup before running it.' });
+  });
+
+  it('starts nothing for a phone while this computer takes no starts from other devices, and writes nothing', async () => {
+    const d = await offered();
+    d.runtime.startReceiver = { mayStart: async () => { throw new Refused(remoteStartsOff('your Mac')); } } as unknown as NonNullable<typeof d.runtime.startReceiver>;
+    expect(await d.ask('followups.run', { id: d.id })).toEqual({ ok: false, reason: remoteStartsOff('your Mac') });
+    expect((await d.workspace.state()).sessions).toHaveLength(1);
+    expect((await d.page())[0]).not.toHaveProperty('runSessionId');
+    // The window's own Run list is not a start from another device.
+    expect(await d.runtime.held.perform('followups.run', { id: d.id })).toEqual({ sessionId: expect.any(String) });
+  });
+
+  it('undoes an item an agent completed, once', async () => {
+    const d = await offered();
+    d.runtime.startReceiver = { mayStart: async () => undefined } as unknown as NonNullable<typeof d.runtime.startReceiver>;
+    await d.ok('followups.run', { id: d.id });
+    const row = (await d.lists.view()).rows[0]!;
+    const key = row.items[0]!.launchKey!;
+    await d.lists.patch(row, { launchKey: key, launchedSessionId: 'worker-1' });
+    await d.lists.patch(row, { completion: { key, worker: 'worker-1', title: 'Schema part' } });
+    const item = (await d.page())[0]!.items[0]!;
+    expect(item).toMatchObject({ checked: true, agentCompletion: { title: 'Schema part' } });
+    expect(await d.ok('followups.undoCompletion', { id: d.id, token: item.agentCompletion!.token })).toEqual({});
+    expect((await d.page())[0]!.items[0]!.checked).toBe(false);
+  });
+});
+
+describe('the message waiting above the reply box, from a phone (Matt, 2026-12-23)', () => {
+  /** A session at work with two messages waiting. */
+  const waiting = async () => {
+    const d = await desk((workspace, runtime) => ({ sessionRoute: sessionRoutes({ workspace, runtime, details: { sources: detailsSources(true), sample: true } }).route }));
+    d.fakes.claude.hold = true;
+    const session = await d.start('claude');
+    await until(() => d.fakes.claude.turns.length === 1, 'the first turn');
+    for (const text of ['first note', 'second note']) await d.runtime.reply(session.id, text);
+    const items = () => d.runtime.recordOf(session.id)!.queue.items;
+    expect(items().map((i) => i.text)).toEqual(['first note', 'second note']);
+    return { d, session, items };
+  };
+
+  it('removes one, by the id the page gave it', async () => {
+    const { d, session, items } = await waiting();
+    const { queue } = await d.ok('session.read', { sessionId: session.id });
+    expect(await d.ok('queue.remove', { sessionId: session.id, messageId: queue.items[0].id })).toEqual({});
+    expect(items().map((i) => i.text)).toEqual(['second note']);
+    d.fakes.claude.turns.at(-1)!.done();
+  });
+
+  it('sends what waits after a stop, and refuses while the agent works, in the window\'s words', async () => {
+    const { d, session, items } = await waiting();
+    expect(await d.ask('queue.send', { sessionId: session.id })).toEqual({ ok: false, reason: 'The agent is still working. Queued messages go when this turn ends.' });
+    await d.ok('session.stop', { sessionId: session.id });
+    await d.settle();
+    expect(items()).toHaveLength(2);
+    d.fakes.claude.hold = false;
+    expect(await d.ok('queue.send', { sessionId: session.id })).toEqual({});
+    await d.settle();
+    expect(items()).toEqual([]);
+    expect(d.fakes.claude.turns.at(-1)!.text).toMatch(/first note[^]*second note/);
+    expect(await d.ask('queue.send', { sessionId: session.id })).toEqual({ ok: false, reason: 'Nothing is queued.' });
+  });
+
+  it('takes back nothing another session queued: that stays between computers', async () => {
+    const { d, session, items } = await waiting();
+    expect(await d.ask('session.unqueue', { fromId: session.id, fromTitle: 'x', toId: session.id })).toEqual({ ok: false, reason: phoneRefusal('session.unqueue') });
+    expect(items()).toHaveLength(2);
+    d.fakes.claude.turns.at(-1)!.done();
   });
 });

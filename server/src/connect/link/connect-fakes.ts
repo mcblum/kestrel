@@ -469,6 +469,19 @@ export class FakeHeldService {
     return { expectation: row };
   }
 
+  /** The service's 30 days after a claim ended: it and who held it are forgotten, but for the newest `keep`. */
+  forgetEndedExpectations(keep = 0): number {
+    const ended = [...this.expectations].filter(([, { state }]) => state !== 'open' && state !== 'held').map(([id]) => id);
+    const forgotten = ended.slice(0, ended.length - keep);
+    for (const id of forgotten) {
+      this.expectations.delete(id);
+      this.priorHolders.delete(id);
+    }
+    const kept = this.expectationChanges.filter(({ id }) => !forgotten.includes(id));
+    this.expectationChanges.splice(0, this.expectationChanges.length, ...kept);
+    return forgotten.length;
+  }
+
   private expectationCall(device: string, method: string, parts: string[], params: URLSearchParams, body: Row) {
     const now = this.expectationNow();
     for (const [id, row] of this.expectations) {

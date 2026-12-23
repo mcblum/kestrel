@@ -17,6 +17,7 @@ import { scopeAction } from '../scope-of-work/routes.ts';
 import { FILE_CARRY_MAX } from '../shared/remote-carry.ts';
 import { shownOverConnect } from '../shared/connect-visibility.ts';
 import { conversationOverConnect, phoneScopes, runKeptOff } from './over-connect.ts';
+import { phoneFollowupsOf } from '../followups/over-connect.ts';
 import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import { localJobCard } from '@kestrel/agent-contract/core';
 import { draftRefs } from '../attachments/api.ts';
@@ -241,7 +242,9 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
       const found = transcriptPage(messages, page);
       // The page at the end carries how full the window is, by the call the window's ring makes.
       const context = 'before' in page ? {} : await deps.runtime.contextShown(sessionId);
-      return { sessionId, ...found, messages: found.messages, ...(queue ? { queue } : {}), ...context };
+      // And its followups as they are now, with every check and edit made on any device; a message keeps the checklist as it was offered.
+      const followups = 'before' in page ? undefined : await deps.runtime.followups?.view();
+      return { sessionId, ...found, messages: found.messages, ...(queue ? { queue } : {}), ...context, ...(followups ? { followups: phoneFollowupsOf(followups, sessionId) } : {}) };
     })
     .handle('scope.move', (args) => scope(args.sessionId, 'move', args))
     .handle('scope.remove', (args) => scope(args.sessionId, 'remove', args))

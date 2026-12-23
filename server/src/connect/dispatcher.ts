@@ -32,6 +32,8 @@ import { checkEnvelope, checkRequestFrom, CONNECT_PROTOCOL_VERSION, heldOf, isCo
 import { carriedFiles } from '../shared/remote-carry.ts';
 import type { SessionRoute } from '../session-routes.ts';
 import { deskSessionOp, isDeskSessionRequest } from './desk-session.ts';
+import { checkEditTravels, checkFollowupShown, phoneFollowupsOf, type PhoneFollowup } from '../followups/over-connect.ts';
+import { followupId, type FollowupsView } from '@kestrel/factories';
 import { pageRefusal, transcriptPage } from '@kestrel/agent-contract/sessions';
 import { AT } from '@kestrel/agent-contract/core';
 import { heldLists, heldPullRequests, type PullRequestsAnswer, type ReviewsAnswer, type StateAnswer, type TicketsAnswer } from '../shared/connect-lists.ts';
@@ -74,12 +76,15 @@ import { ticketsRoute, type TicketsApi } from '../tickets/api.ts';
 /** The ops another desktop may ask of a sidebar outside the funnel: watching it live and marking it seen, as its own window does. */
 const ASIDE_DESK_OPS: ReadonlySet<string> = new Set(['session.watch', 'session.unwatch', 'session.seen']);
 
+/** A live patch as another device is sent it. `followups`: the session's, whole, as they are now; a phone only (a desktop holds the account's book itself). */
+export type RemotePatch = LivePatch & { followups?: PhoneFollowup[] };
+
 /**
  * A frame pushed to a phone: live output of a session it watches, or the Code reviews or Tickets list
  * again when it changed, to a device that read it since its channel opened; and the state again when the
  * seen record changed, to a device that read the state since its channel opened.
  */
-export type ConnectPush = TerminalAcrossFrame | { type: 'live'; sessionId: string; patch: LivePatch } | { type: 'state'; state: StateAnswer } | { type: 'reviews'; reviews: ReviewsAnswer } | { type: 'tickets'; tickets: TicketsAnswer } | { type: 'pull-requests'; pullRequests: PullRequestsAnswer };
+export type ConnectPush = TerminalAcrossFrame | { type: 'live'; sessionId: string; patch: RemotePatch } | { type: 'state'; state: StateAnswer } | { type: 'reviews'; reviews: ReviewsAnswer } | { type: 'tickets'; tickets: TicketsAnswer } | { type: 'pull-requests'; pullRequests: PullRequestsAnswer };
 
 export interface ConnectDeps {
   workspace: Workspace;
@@ -147,8 +152,8 @@ export interface DeskOps {
  * where it stands; for a desktop also what its window draws beside the conversation (the changed files as carried, the
  * commands, background work and helpers), so the page there is this page. Never the agent's raw output.
  */
-function remotePatch(patch: LivePatch, desk: boolean): LivePatch | null {
-  const out: LivePatch = {
+function remotePatch(patch: RemotePatch, desk: boolean): RemotePatch | null {
+  const out: RemotePatch = {
     ...(patch.messages ? { messages: patch.messages.filter((message) => !localJobCard(message.suggestion)) } : {}),
     ...(patch.removedMessages ? { removedMessages: patch.removedMessages } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
@@ -157,7 +162,7 @@ function remotePatch(patch: LivePatch, desk: boolean): LivePatch | null {
     ...(patch.replacedBy ? { replacedBy: patch.replacedBy } : {}),
     // How full the context window is, as the window's ring shows it; counts and category names only.
     ...(patch.context ? { context: patch.context } : {}),
-    ...(desk ? deskPart(patch) : {}),
+    ...(desk ? deskPart(patch) : patch.followups ? { followups: patch.followups } : {}),
   };
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -190,7 +195,7 @@ const SOMETHING_WENT_WRONG = (here: string) => `Something went wrong on ${here}.
 export class ConnectDispatcher {
   /** Device id -> the sessions it watches. */
   private readonly watching = new Map<string, Set<string>>();
-  private readonly pending = new Map<string, LivePatch>();
+  private readonly pending = new Map<string, RemotePatch>();
   /** Device id -> the lists it has read since its channel opened, and so is sent again when they change. */
   private readonly reading = new Map<string, Set<ReadKind>>();
   private readonly changedLists = new Set<ReadKind>();
@@ -198,6 +203,10 @@ export class ConnectDispatcher {
   private counter = 0;
   private readonly lists: ConnectLists;
   private readonly unsubscribe: () => void;
+  /** Hears the followups change; set once a device watches a session (`followFollowups`). */
+  private offFollowups: (() => void) | null = null;
+  /** Session id -> its followups as last pushed, so a change to another session's list sends nothing. */
+  private readonly followupsSent = new Map<string, string>();
 
   constructor(private readonly deps: ConnectDeps) {
     // A start asked of this computer reaches it only through the funnel (@kestrel/held), whichever device asked.
@@ -322,6 +331,7 @@ export class ConnectDispatcher {
   close(): void {
     this.deps.desk?.values?.close();
     this.unsubscribe();
+    this.offFollowups?.();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.pending.clear();
@@ -375,6 +385,12 @@ export class ConnectDispatcher {
       await archiveElsewhere(this.deps.workspace, request.args.sessionId, request.args.archived);
       return {};
     }
+    // A followup is the account's: changed here by the window's own route, whichever computer's session offered it.
+    if (request.op === 'session.followupItem') {
+      await this.followupShown(device, followupId(request.args.sessionId, request.args.turn));
+      if ('edit' in request.args) checkEditTravels(request.args.edit);
+      return deskSessionOp(request, this.deps.sessionRoute ?? null, this.deps.runtime, this.deps.here);
+    }
     // A session's page as another desktop shows it: the route's own function (desk-session.ts).
     if (isDeskSessionRequest(request)) {
       await this.session(request.args.sessionId);
@@ -402,6 +418,13 @@ export class ConnectDispatcher {
         });
       case 'session.group':
         return this.group(request.args);
+      case 'followups.undoCompletion': {
+        const runs = this.deps.runtime.followupRuns;
+        if (!runs) throw new Refused(`Followups are not available on ${this.deps.here}.`);
+        await this.followupShown(device, request.args.id);
+        await runs.undo(request.args.id, request.args.token);
+        return {};
+      }
       case 'reviews.read':
         return this.readList(device, 'reviews');
       case 'tickets.read':
@@ -506,8 +529,33 @@ export class ConnectDispatcher {
     return sharedIds(state, this.deps.projectKeptOff);
   }
 
+  /** Refuses a followup the asking device is not shown (followups/over-connect.ts). */
+  private async followupShown(device: string, id: string): Promise<void> {
+    const { workspace, runtime } = this.deps;
+    if (runtime.followups) await checkFollowupShown({ workspace, followups: runtime.followups, keptOff: this.deps.projectKeptOff ?? null }, id, !isComputerKind(this.deps.desk?.kindOf(device) ?? null));
+  }
+
+  /** From the first watch on, each watched session's followups go to the phones watching it whenever they change, wherever they were changed. */
+  private followFollowups(): void {
+    this.offFollowups ??= this.deps.runtime.followups?.onChange((json) => {
+      const watched = new Set([...this.watching.values()].flatMap((ids) => [...ids]));
+      if (!watched.size) return;
+      const view = JSON.parse(json) as FollowupsView;
+      for (const sessionId of watched) {
+        const followups = phoneFollowupsOf(view, sessionId);
+        const said = JSON.stringify(followups);
+        if (this.followupsSent.get(sessionId) === said) continue;
+        this.followupsSent.set(sessionId, said);
+        this.publish(sessionId, { followups });
+      }
+    }) ?? null;
+  }
+
   private async watch(device: string, sessionId: string) {
     await this.session(sessionId);
+    this.followFollowups();
+    // What this device read before it watched is not known: the next change is sent whatever was sent before.
+    this.followupsSent.delete(sessionId);
     const set = this.watching.get(device) ?? new Set<string>();
     this.watching.set(device, set.add(sessionId));
     return { watching: true };
@@ -681,7 +729,7 @@ export class ConnectDispatcher {
   }
 
   /** Gathered for a moment and sent once per session to each device watching it, as the window's live channel does. */
-  private publish(sessionId: string, patch: LivePatch): void {
+  private publish(sessionId: string, patch: RemotePatch): void {
     if (!this.watched(sessionId)) return;
     this.pending.set(sessionId, mergePatch(this.pending.get(sessionId) ?? {}, patch));
     this.timer ??= setTimeout(() => this.flush(), LIVE_FLUSH_MS);
@@ -707,8 +755,9 @@ export class ConnectDispatcher {
     this.pending.clear();
     if (!pending.length) return;
     // With no kept-off check there is no Kestrel Connect sharing to keep anything from (a dispatcher on its own), so a batch
-    // needs no filtering unless a Scope of Work card goes with it, whose rows are checked against the sessions they name.
-    const filtered = !!this.deps.projectKeptOff || pending.some(([, patch]) => patch.messages?.some((m) => m.scope));
+    // needs no filtering unless a Scope of Work card goes with it, whose rows are checked against the sessions they name, or a
+    // followup checklist, which may hold a key.
+    const filtered = !!this.deps.projectKeptOff || pending.some(([, patch]) => patch.messages?.some((m) => m.scope || m.followup));
     // Batches are sent in the order they were gathered: one that needs no filtering goes at once only while no earlier batch
     // is still being filtered (a lookup waiting), else behind it in the same chain, so it never overtakes one a device would
     // then apply over it.
@@ -718,17 +767,18 @@ export class ConnectDispatcher {
       if (!filtered) return this.sendLive(pending);
       const state = await this.deps.workspace.state();
       const shared = this.sharedIds(state);
-      const allowed = this.deps.projectKeptOff ? new Set(state.sessions.filter((s) => shared.has(s.id)).map((s) => s.id)) : null;
+      // Archived sessions too: a device watches and reads one, and its followups change after it is archived.
+      const allowed = this.deps.projectKeptOff ? shared : null;
       // A shared conversation may show a card about a run kept off: it goes withheld, as a read of the transcript shows it.
-      const shown = await Promise.all(pending.filter(([id]) => !allowed || allowed.has(id)).map(async ([id, patch]): Promise<[string, LivePatch]> => [id, patch.messages ? { ...patch, messages: await this.withheldCards(patch.messages, shared) } : patch]));
+      const shown = await Promise.all(pending.filter(([id]) => !allowed || allowed.has(id)).map(async ([id, patch]): Promise<[string, RemotePatch]> => [id, patch.messages ? { ...patch, messages: await this.withheldCards(patch.messages, shared) } : patch]));
       this.sendLive(shown);
     }).catch((error) => console.error('[kestrel] connect live push failed', error)).finally(() => { this.liveFiltering--; });
   }
 
-  private sendLive(pending: [string, LivePatch][]): void {
+  private sendLive(pending: [string, RemotePatch][]): void {
     for (const [sessionId, gathered] of pending) {
       // Shaped once per kind of device: a phone gets the conversation's part, a desktop the page's too.
-      const shaped = new Map<boolean, LivePatch | null>();
+      const shaped = new Map<boolean, RemotePatch | null>();
       for (const [device, ids] of this.watching) {
         if (!ids.has(sessionId)) continue;
         const desk = isComputerKind(this.deps.desk?.kindOf(device));

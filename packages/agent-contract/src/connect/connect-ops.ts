@@ -321,6 +321,16 @@ export interface ConnectOpArgs {
   'session.aside': { sessionId: string; at: string; key?: string; subject?: AsideSubject | null; agent?: Agent };
   /** A followup checklist made from a finished reply, as `POST /api/sessions/:id/followup/:turn` (session-routes.ts). */
   'session.followup': { sessionId: string; turn: string };
+  /** One change to a followup checklist in the conversation, exactly as the window's `PATCH /api/sessions/:id/followup/:turn` takes it. */
+  'session.followupItem': { sessionId: string; turn: string } & FollowupChange;
+  /**
+   * Run list on a followup, by its id: starts its orchestrator on the computer asked, or answers the one it has.
+   * `machine`: where its workers run, one of the computers an earlier answer offered (null: the one that runs the
+   * orchestrator). `phone`: asked from a phone; set by the dispatcher of the computer the phone asked, never trusted from it.
+   */
+  'followups.run': { id: string; machine?: string | null; phone?: boolean };
+  /** Undo on an item an agent completed: `token` is its `agentCompletion.token`. */
+  'followups.undoCompletion': { id: string; token: string };
   'queue.send': { sessionId: string };
   'queue.remove': { sessionId: string; messageId: string };
   'background.stop': { sessionId: string; taskId: string };
@@ -471,6 +481,20 @@ export interface ConnectOpArgs {
   /** Desk only: the window's terminal messages for a session held on the asked computer, in order (shared/terminal-across.ts). */
   'session.terminal': TerminalAcrossRequest;
 }
+
+/**
+ * A change to a followup, one of two: check or uncheck an item by its place, with the `outline` ([text, depth] of every
+ * item) it was read with; or save an edited checklist (items added, reworded, moved or removed), with the `original` it
+ * was made from and, per saved item, its place in that original or null for a new one (`itemOrigins`).
+ */
+export type FollowupChange =
+  | { item: number; checked: boolean; outline: [string, number][] }
+  | { original: Record<string, unknown>; edit: Record<string, unknown>; itemOrigins: (number | null)[] };
+
+/** The largest change to a followup, as JSON in UTF-8: what the window's own request may be (http.ts `MAX_BODY_BYTES`). */
+export const FOLLOWUP_CHANGE_MAX_BYTES = 64 * 1024;
+/** A followup's id: its session and turn as JSON, or a UUID; the length the window's pin route takes. */
+export const FOLLOWUP_ID_MAX = 1024;
 
 /** What a person does to a factory draft (factories/drafts.ts `actHere`). */
 export const FACTORY_DRAFT_ACTIONS = ['approve', 'revise', 'again', 'discard'] as const;
@@ -680,6 +704,27 @@ const startLead = (a: Args, field: string): Checked<RunStartLead> => {
   if (!c.ok) return c;
   return Object.keys(l).every((k) => k === 'session' || k === 'title' || k === 'orchestrator') ? { ok: true, value: c.value as unknown as RunStartLead } : fail(`${field} takes only session, title and orchestrator.`);
 };
+const followupPlace = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const CHECK_FIELDS = ['item', 'checked', 'outline'];
+const EDIT_FIELDS = ['original', 'edit', 'itemOrigins'];
+/** One change to a followup: its shape and size here; what it may say is the followup's own check (server followups/edit.ts), for a window and a phone alike. */
+function followupChange(a: Args): Checked<Args> {
+  const edits = EDIT_FIELDS.some((f) => a[f] !== undefined);
+  if (edits && CHECK_FIELDS.some((f) => a[f] !== undefined)) return fail('Check an item or save an edit, not both.');
+  const outline = a.outline;
+  const origins = a.itemOrigins;
+  const checked = edits
+    ? all({
+        original: record(a, 'original'), edit: record(a, 'edit'),
+        itemOrigins: Array.isArray(origins) && origins.every((o) => o === null || followupPlace(o)) ? { ok: true, value: origins } : fail('itemOrigins must say, for each saved item, its place in the original or null.'),
+      })
+    : all({
+        item: followupPlace(a.item) ? { ok: true, value: a.item } : fail('item must be an item\'s place in the list, a whole number from 0.'), checked: flag(a, 'checked'),
+        outline: Array.isArray(outline) && outline.every((o) => Array.isArray(o) && o.length === 2 && typeof o[0] === 'string' && followupPlace(o[1])) ? { ok: true, value: outline } : fail('outline must list each item\'s text and depth.'),
+      });
+  if (!checked.ok) return checked;
+  return new TextEncoder().encode(JSON.stringify(checked.value)).length <= FOLLOWUP_CHANGE_MAX_BYTES ? checked : fail(`A change to a followup is at most ${FOLLOWUP_CHANGE_MAX_BYTES / 1024} KB.`);
+}
 const flag = (a: Args, field: string): Checked<boolean> => (typeof a[field] === 'boolean' ? { ok: true, value: a[field] as boolean } : fail(`${field} must be true or false.`));
 /** A session named by another computer's session: its id and its title, as `stop_session`'s `by`. */
 const sessionRef = (v: unknown): Checked<{ sessionId: string; title: string }> => {
@@ -1120,8 +1165,31 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       return all({ sessionId: id(a, 'sessionId'), at: text(200)(a, 'at'), key: optional(a, 'key', text(ASIDE_KEY_MAX)), subject: { ok: true, value: subject.subject ?? undefined }, agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)) });
     } },
   'session.followup': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'POST /api/sessions/:id/followup/:turn', who: 'desk', fields: ['sessionId', 'turn'], check: (a) => all({ sessionId: id(a, 'sessionId'), turn: id(a, 'turn') }) },
-  'queue.send': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'POST /api/sessions/:id/queue/send', who: 'desk', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
-  'queue.remove': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'DELETE /api/sessions/:id/queue/:messageId', who: 'desk', fields: ['sessionId', 'messageId'], check: (a) => all({ sessionId: id(a, 'sessionId'), messageId: id(a, 'messageId') }) },
+  // Matt, 2026-12-23: what the chat window does to a followup, a phone does too; the same writes, the same refusals.
+  'session.followupItem': {
+    notHeld: 'account book: a followup is the account\'s own record, written where it is asked and carried to every computer by its sync (followups/book.ts)',
+    mapsTo: 'PATCH /api/sessions/:id/followup/:turn (check, uncheck, add, edit and remove items)',
+    fields: ['sessionId', 'turn', ...CHECK_FIELDS, ...EDIT_FIELDS],
+    check: (a) => {
+      const change = followupChange(a);
+      return change.ok ? all({ sessionId: id(a, 'sessionId'), turn: id(a, 'turn'), ...spread(change) }) : change;
+    },
+  },
+  'followups.run': {
+    held: { kind: 'followup', by: 'id' },
+    mapsTo: 'POST /api/followups/run (FollowupRuns.start; a new start from another device by that computer\'s switch, never Bypass)',
+    fields: ['id', 'machine', 'phone'],
+    check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), machine: a.machine === null ? { ok: true, value: null } : optional(a, 'machine', id), phone: optional(a, 'phone', flag) }),
+  },
+  'followups.undoCompletion': {
+    notHeld: 'account book: a followup is the account\'s own record, written where it is asked and carried to every computer by its sync (followups/book.ts)',
+    mapsTo: 'POST /api/followups/undo-completion (FollowupRuns.undo)',
+    fields: ['id', 'token'],
+    check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), token: id(a, 'token') }),
+  },
+  // Matt, 2026-12-23: a phone sends or takes back the message waiting above its reply box, as the window does.
+  'queue.send': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'POST /api/sessions/:id/queue/send', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
+  'queue.remove': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'DELETE /api/sessions/:id/queue/:messageId', fields: ['sessionId', 'messageId'], check: (a) => all({ sessionId: id(a, 'sessionId'), messageId: id(a, 'messageId') }) },
   'background.stop': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'POST /api/sessions/:id/background-tasks/:taskId/stop', who: 'desk', fields: ['sessionId', 'taskId'], check: (a) => all({ sessionId: id(a, 'sessionId'), taskId: id(a, 'taskId') }) },
   'command.output': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'GET /api/sessions/:id/commands/:commandId/output', who: 'desk', fields: ['sessionId', 'commandId'], check: (a) => all({ sessionId: id(a, 'sessionId'), commandId: id(a, 'commandId') }) },
   'command.retry': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'POST /api/sessions/:id/commands/:commandId/retry', who: 'desk', fields: ['sessionId', 'commandId'], check: (a) => all({ sessionId: id(a, 'sessionId'), commandId: id(a, 'commandId') }) },

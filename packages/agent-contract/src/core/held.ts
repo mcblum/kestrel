@@ -4,7 +4,7 @@
 // its arguments names it. The server's funnel (server/src/held/) then finds the computer that holds the item and
 // carries the operation out there, by the same handler whether that is this computer or another. Pure.
 
-export const HELD_KINDS = ['session', 'run', 'workstream', 'project', 'draft', 'arrival', 'job', 'computer'] as const;
+export const HELD_KINDS = ['session', 'run', 'workstream', 'project', 'draft', 'arrival', 'job', 'followup', 'computer'] as const;
 export type HeldKind = (typeof HELD_KINDS)[number];
 
 /**
@@ -28,6 +28,7 @@ export const HELD_NOUN: Readonly<Record<HeldKind, string>> = {
   draft: 'draft',
   arrival: 'request',
   job: 'job',
+  followup: 'followup',
   computer: 'computer',
 };
 

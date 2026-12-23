@@ -8,7 +8,7 @@ import type { LivePatch } from '@kestrel/agent-contract/core';
 export const LIVE_FLUSH_MS = 40;
 
 /** Merge two patches: the newer message replaces an older one with the same id. */
-export function mergePatch(a: LivePatch, b: LivePatch): LivePatch {
+export function mergePatch<T extends LivePatch>(a: T, b: T): T {
   const messages = mergeMessages(a.messages ?? [], b.messages ?? []);
   return { ...a, ...b, ...(messages.length ? { messages } : {}) };
 }

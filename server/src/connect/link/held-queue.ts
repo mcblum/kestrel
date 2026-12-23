@@ -39,10 +39,10 @@ export interface Delivery {
 
 /**
  * What a held chunk withholds, as a version: raised when a change means chunks sent before may carry what they no longer
- * may (1: a Factory Card of a run kept off Kestrel Connect, in any conversation). A queue written under a lower one has
+ * may (1: a Factory Card of a run kept off Kestrel Connect, in any conversation; 2: a followup checklist with a key in it). A queue written under a lower one has
  * every held conversation read again once (`HeldConversations`).
  */
-export const HELD_REDACTION = 1;
+export const HELD_REDACTION = 2;
 
 export interface QueueState {
   v: 1;

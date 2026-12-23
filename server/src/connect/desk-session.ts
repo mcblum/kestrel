@@ -3,7 +3,8 @@
 // tagging and the pull request workflow are desk only: the dispatcher refuses those to a phone before it gets here;
 // archiving (`session.archive`) any device may ask (Matt, 2026-11-27: "Archive should be allowed from anywhere"),
 // tagging (`session.tag`) too, since tags are the account's arrangement (Matt, 2026-11-29: "one account, one view"), and
-// the workflow card's Start, Resume, Skip and cancel (`pr.*Workflow`, 2026-12-10), never a merge. Each operation is one route of the session's page, and is
+// the workflow card's Start, Resume, Skip and cancel (`pr.*Workflow`, 2026-12-10), never a merge, and a change to a
+// followup and the queued message's Send now and Remove (`session.followupItem`, `queue.*`; Matt, 2026-12-23). Each operation is one route of the session's page, and is
 // carried out by calling the route's own function (session-routes.ts) in process, never through the HTTP listener, so
 // the checks are this computer's: the session must be here, a path stays inside its folder, a merge checks the commit.
 import type { LivePatch } from '@kestrel/agent-contract/core';
@@ -38,6 +39,7 @@ export const DESK_SESSION_OPS = [
   'session.review',
   'session.fork',
   'session.followup',
+  'session.followupItem',
   'queue.send',
   'queue.remove',
   'background.stop',
@@ -109,6 +111,10 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
       return { method: 'POST', path: ['fork'], body: given({ turn: request.args.turn }) };
     case 'session.followup':
       return { method: 'POST', path: ['followup', seg(request.args.turn)], body: {} };
+    case 'session.followupItem': {
+      const { sessionId: _id, turn, ...change } = request.args;
+      return { method: 'PATCH', path: ['followup', seg(turn)], body: change };
+    }
     case 'queue.send':
       return { method: 'POST', path: ['queue', 'send'] };
     case 'queue.remove':

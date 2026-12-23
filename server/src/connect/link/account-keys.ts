@@ -8,7 +8,7 @@ import { createPrivateKey, randomBytes } from 'node:crypto';
 import { keyringSigned, newAccountKey, openRecord, openSealed, recoveryKey, recoverySecretFromWords, recoveryWords, sealRecord, sealWith, signKeyring, unwrapKey, wrapKey } from '../account-key.ts';
 import { publicIdentity, type Identity, type PublicIdentity } from '../keys.ts';
 import { Refused } from '@kestrel/agent-contract/core';
-import type { DeviceKind, ConnectKeys } from '@kestrel/agent-contract/connect';
+import { isComputerKind, type DeviceKind, type ConnectKeys } from '@kestrel/agent-contract/connect';
 import type { HeldApi, HeldRecord, KeysAnswer } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
 
@@ -150,6 +150,15 @@ export class AccountKeys {
   /** The ids of the devices in the current keyring. */
   memberIds(): string[] {
     return this.current?.keyring.devices.map((d) => d.id) ?? [];
+  }
+
+  /**
+   * Whether the keyring this device last accepted has another computer. Before the key is opened again after a restart,
+   * the protected store's list answers, as for `member`; a device kept there from before kinds were counts as one.
+   */
+  hasOtherComputer(me: string, removed: ReadonlySet<string>): boolean {
+    const devices: { id: string; kind?: DeviceKind }[] = this.current?.keyring.devices ?? this.deps.trust()?.devices ?? [];
+    return devices.some((d) => d.id !== me && !removed.has(d.id) && (d.kind === undefined || isComputerKind(d.kind)));
   }
 
   /** The state the key is in: locked means the account has a key this device does not hold. */

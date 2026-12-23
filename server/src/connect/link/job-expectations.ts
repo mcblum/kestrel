@@ -6,6 +6,7 @@ import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
 import { catchUpWindow } from '@kestrel/agent-contract/workflows';
 import { sealRecord, tagOf } from '../account-key.ts';
 import type { ServiceCall } from './held-api.ts';
+import { JoinApi } from './join-api.ts';
 import { BODY_MAX, TITLE_MAX, type PushPayload } from './push.ts';
 import { ServiceRefusal } from './service.ts';
 import type { JobVerdict } from '@kestrel/factories';
@@ -155,6 +156,54 @@ export class JobExpectations implements JobClaims {
     }
   }
 }
+
+/** What a followup's run is claimed under, where an arrival has its factory: never a factory's id. */
+const FOLLOWUP_RUN = 'followup-run';
+/** The claim is reported at once; when the service does not take the report, it stands this long. */
+const RUN_CLAIM_SECONDS = 86_400;
+
+/**
+ * Where the claim on a followup's run stands: the computer that has it, or the key it is claimed under when none does. A
+ * claim is settled for good, so one of a computer no longer on the account passes to the key made of the two, the same
+ * for every computer: they race for that one as for the first. Read fresh from the service, the devices last, so a
+ * computer that claimed after joining is never taken for a removed one. Null while the service cannot be asked.
+ */
+async function runClaim(claims: JobExpectations, followup: string): Promise<{ key: string; holder: string | null } | null> {
+  const link = claims.link();
+  if (!link) return null;
+  try {
+    const verdicts = new JobVerdicts(claims);
+    await verdicts.read();
+    const devices = new Set((await new JoinApi(link.call).devices()).map((d) => d.id));
+    // Without this computer in it, it is no list to call another computer removed by.
+    if (!devices.has(link.device)) return null;
+    let key = followup;
+    for (;;) {
+      const holder = verdicts.getArrival(FOLLOWUP_RUN, key)?.holder ?? null;
+      if (!holder || devices.has(holder)) return { key, holder };
+      key = JSON.stringify([key, holder]);
+    }
+  } catch (error) {
+    console.error('[kestrel] could not read who runs a followup', error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/** A followup's first run claimed for this computer, and settled at once (followups/claim.ts); `yours` again when it has it already. */
+export async function claimFollowupRun(claims: JobExpectations, followup: string): Promise<ClaimAnswer> {
+  const me = claims.link()?.device;
+  const before = await runClaim(claims, followup);
+  if (!me || !before) return 'unreachable';
+  if (before.holder) return before.holder === me ? 'yours' : 'held';
+  const answer = await claims.claimArrival(FOLLOWUP_RUN, before.key, 'A followup', RUN_CLAIM_SECONDS, true);
+  if (answer === 'yours') await claims.reportArrival(FOLLOWUP_RUN, before.key, 'A followup', 'ok', '', true);
+  // An answer that was lost may have been a win: the service says whose it is.
+  if (answer !== 'yours' && (await runClaim(claims, followup))?.holder === me) return 'yours';
+  return answer;
+}
+
+/** The computer of the account that has the claim on a followup's run; null when none does, or the service cannot be asked. */
+export const followupRunHolder = async (claims: JobExpectations, followup: string): Promise<string | null> => (await runClaim(claims, followup))?.holder ?? null;
 
 export class JobVerdicts {
   private cursor: number | null = null;
