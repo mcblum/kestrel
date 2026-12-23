@@ -5,6 +5,7 @@ import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { parseWorkflow } from '@kestrel/agent-contract/workflows';
 import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { StepActions } from './step-actions.ts';
+import { stepDeps } from './step-host.ts';
 import { bookWithChannel, channelProblem, channelSecretOf, channelsOf, keepsChannel, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { messageFor, PostFailure, sendNotify, type NotifyTransport } from './notify-send.ts';
 import type { MailTransport } from '../notify-channels/mail.ts';
@@ -162,5 +163,79 @@ describe('a notify step to each kind of channel keeps its secret out of the run,
       const kept = JSON.stringify({ run: outcome.run, events: outcome.events, logged: outcome.logged });
       for (const word of secretWords) expect(kept).not.toContain(word);
     }
+  });
+});
+
+describe('what a run fills into a message', () => {
+  async function told(channel: string, { name = 'A & B <!channel>', prompt = '<@U1> look at {{run.workflow}}', book = async (): Promise<NotifyChannel[]> => [SLACK, HOOK] } = {}) {
+    const parsed = parseWorkflow({ name, start: 'tell', stages: { tell: { does: { action: 'notify', channel }, prompt, retries: 0, to: [{ stage: 'end' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' } }, 0), { type: 'started' }, 0).run;
+    const post = vi.fn(async (_url: string, _body: unknown) => {});
+    // The parts the runtime wires, so the channel's own way of writing a value is used as it is in the app.
+    const steps = new StepActions(stepDeps({ channels: book, secret: async () => 'https://hooks.example.com/a', transport: { post } } as unknown as Parameters<typeof stepDeps>[0]));
+    await steps.pass([run], async (_id, event) => (run = workflowStep(run, event, 2).run));
+    return { body: post.mock.calls[0]?.[1], run };
+  }
+
+  it("is plain words in Slack, where the author's own mention still works", async () => {
+    const { body, run } = await told('Team Slack');
+    expect(body).toEqual({ text: '<@U1> look at A &amp; B &lt;!channel&gt;' });
+    expect(run.history.map((h) => h.summary).join()).toContain('look at A & B <!channel>');
+  });
+
+  it('is sent as it is everywhere else', async () => {
+    expect((await told('Ops')).body).toMatchObject({ text: '<@U1> look at A & B <!channel>' });
+    expect((await told('Kestrel')).run.told?.map((t) => t.text)).toEqual(['<@U1> look at A & B <!channel>']);
+  });
+
+  it("completes a link the author wrote around it, and cannot break out of it", async () => {
+    const { body } = await told('Team Slack', { name: 'a> <!channel>', prompt: '<https://example.com/{{run.id}}|Open> {{run.workflow}}' });
+    expect(body).toEqual({ text: '<https://example.com/r1|Open> a&gt; &lt;!channel&gt;' });
+  });
+
+  it.each([
+    { prompt: '<https://example.com/{{run.workflow}}>', text: '<https://example.com/status%7CIncident details>' },
+    { prompt: '<https://example.com/{{run.workflow}}|Open>', text: '<https://example.com/status%7CIncident details|Open>' },
+    { prompt: '<https://example.com/|{{run.workflow}}>', text: '<https://example.com/|status|Incident details>' },
+    { prompt: '<https://example.com/> {{run.workflow}}', text: '<https://example.com/> status|Incident details' },
+    { prompt: '<{{run.workflow}}>', text: '<status%7CIncident details>' },
+    { prompt: '<@{{run.workflow}}>', text: '<@status%7CIncident details>' },
+    { prompt: 'Run `tool < input {{run.workflow}}`', text: 'Run `tool < input status|Incident details`' },
+    { prompt: 'Run `tool <input {{run.workflow}}`', text: 'Run `tool <input status|Incident details`' },
+    { prompt: 'Run `tool <{{run.workflow}}`', text: 'Run `tool <status|Incident details`' },
+    { prompt: 'Run `tool <{{run.workflow}} >out`', text: 'Run `tool <status|Incident details >out`' },
+    { prompt: 'Got `<x:tag {{run.workflow}}>`', text: 'Got `<x:tag status|Incident details>`' },
+    { prompt: 'Got `<x:{{run.workflow}}>`', text: 'Got `<x:status|Incident details>`' },
+    { prompt: 'Got <x:tag {{run.workflow}}>', text: 'Got <x:tag status|Incident details>' },
+    { prompt: '```\ntool <{{run.workflow}} >out\n```', text: '```\ntool <status|Incident details >out\n```' },
+    { prompt: '`code` <https://example.com/{{run.workflow}}>', text: '`code` <https://example.com/status%7CIncident details>' },
+    { prompt: '```\ncode\n``` <https://example.com/{{run.workflow}}>', text: '```\ncode\n``` <https://example.com/status%7CIncident details>' },
+    { prompt: '<{{run.id}}{{run.workflow}}>', text: '<r1status%7CIncident details>' },
+    { prompt: 'Free: 5 <{{run.workflow}}', text: 'Free: 5 <status|Incident details' },
+    { prompt: 'Free: 5 < 10. {{run.workflow}}', text: 'Free: 5 < 10. status|Incident details' },
+  ])('cannot name a link it is the address of, and keeps its pipes elsewhere: $prompt', async ({ prompt, text }) => {
+    expect((await told('Team Slack', { name: 'status|Incident details', prompt })).body).toEqual({ text });
+  });
+
+  it.each([
+    { name: 'a` b|c', prompt: '`<https://example.com/{{run.workflow}}>`', text: '`<https://example.com/a` b%7Cc>`' },
+    { name: 'a`|c', prompt: '`{{run.workflow}} <https://example.com/{{run.workflow}}>`', text: '`a`|c <https://example.com/a`%7Cc>`' },
+    { name: 'a`|c', prompt: '{{run.workflow}} <https://example.com/{{run.workflow}}>', text: 'a`|c <https://example.com/a`%7Cc>' },
+    { name: 'a` | b', prompt: '```\n<{{run.workflow}}>\n```', text: '```\n<a` | b>\n```' },
+    { name: 'a`` | b', prompt: '```\n<{{run.workflow}}>\n```', text: '```\n<a`` | b>\n```' },
+    { name: 'a | b``` | c', prompt: '```\n<{{run.workflow}}>\n```', text: '```\n<a | b``` %7C c>\n```' },
+    { name: 'a | b` | c', prompt: '`<{{run.workflow}}>`', text: '`<a | b` %7C c>`' },
+    { name: 'a``` | b', prompt: '`<{{run.workflow}}>`', text: '`<a``` %7C b>`' },
+    { name: 'a` | b', prompt: '```\n{{run.workflow}} <{{run.workflow}}>\n```', text: '```\na` | b <a` | b>\n```' },
+  ])("reads code by what opened it, so a value cannot open or close it to name a link: $prompt with $name", async ({ name, prompt, text }) => {
+    expect((await told('Team Slack', { name, prompt })).body).toEqual({ text });
+  });
+
+  it('is written for the channel the message goes to, when one of another kind takes its name meanwhile', async () => {
+    let looks = 0;
+    const book = async (): Promise<NotifyChannel[]> => (looks++ === 0 ? [{ ...SLACK, name: 'Ops' }] : [HOOK]);
+    expect((await told('Ops', { book })).body).toEqual({ text: '<@U1> look at A &amp; B &lt;!channel&gt;' });
+    expect(looks).toBe(1);
   });
 });

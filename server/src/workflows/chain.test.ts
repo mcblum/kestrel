@@ -8,7 +8,7 @@ import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { parseWorkflow, workflowText, type KnownWorkflow } from '@kestrel/agent-contract/workflows';
-import { CHAIN_DEPTH_MAX, chainTooDeep } from '@kestrel/agent-contract/workflows';
+import { CHAIN_DEPTH_MAX, chainTooDeep, OUTSIDE_GATE } from '@kestrel/agent-contract/workflows';
 import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
@@ -138,6 +138,17 @@ describe('a workflow stage, as it runs', () => {
     const child = await runner.startChained(fromHook, 'hand');
     expect(Object.keys(child.def.stages).length).toBeGreaterThan(1);
     expect(child.input).toMatchObject({ kind: 'hook', from: 'the address Support, through the run "Triage"' });
+  });
+
+  it('puts no gate before a message in a run that one from outside starts, only before what is held', async () => {
+    const paging = { ok: { does: { action: 'notify', channel: 'On call' }, prompt: 'Look now.', to: [{ stage: 'open' }] }, open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } };
+    await service.save(null, { ...fix(), stages: paging }, FACTORY);
+    await service.save(null, triage({}), FACTORY);
+    const parent = await runner.start('Triage', 'lead', 'From outside.');
+    const child = await runner.startChained({ ...parent, input: { ...parent.input, kind: 'hook' as const, session: null, key: 'k1', from: 'the address Support', data: {} } }, 'hand');
+    expect(child.def.start).toBe('ok');
+    expect(child.def.stages.ok!.to).toEqual([expect.objectContaining({ stage: OUTSIDE_GATE })]);
+    expect(Object.keys(child.def.stages).sort()).toEqual([OUTSIDE_GATE, 'ok', 'open']);
   });
 
   it('refuses to delete a workflow others start, or change it so their answers no longer fit, naming them', async () => {

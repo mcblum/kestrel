@@ -9,12 +9,12 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
-import { DEDUP_KEY_MAX, emptyRefsIn, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '@kestrel/agent-contract/workflows';
+import { DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
 import type { StoreValue } from '@kestrel/agent-contract/factories';
 import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { WorkflowActions } from './runner.ts';
-import type { PagerParams } from './notify-send.ts';
+import type { NotifyText, PagerParams } from './notify-send.ts';
 
 /** A ticket change a step asks for on the ticket card. */
 export type TicketProposal =
@@ -31,7 +31,7 @@ export interface StepDeps {
    * Tell the user through the channel named: `kestrel` when it is Kestrel's own notification (the run keeps it). `pager`: what
    * the step says for a PagerDuty channel, when it says any. Throws a Refused with the reason.
    */
-  notify(run: Run, channel: string, text: string, pager?: PagerParams): Promise<{ kestrel: boolean; line: string }>;
+  notify(run: Run, channel: string, message: NotifyText, pager?: PagerParams): Promise<{ kestrel: boolean; line: string }>;
   /** The ticket card: raised for the run (or carried out at once under a standing "Allow always"), then looked at. */
   tickets: {
     /** `pending`: an Allow of an earlier try of this visit is still changing the tracker; asked again once it ends. */
@@ -210,8 +210,9 @@ export class StepActions implements WorkflowActions {
       case 'notify': {
         if (already !== undefined) return { outcome: 'done', summary: `${already} ${NOT_AGAIN}` };
         const text = fill(at.prompt, NOTIFY_TEXT_MAX, 'text');
+        const written = (as: WriteValue) => writtenParts(filledParts(at.prompt, source), NOTIFY_TEXT_MAX, as);
         const pager = pagerParamsOf(at.name, step, source, fill);
-        const sent = await this.deps.notify(run, step.channel!, text, ...(pager ? [pager] : []));
+        const sent = await this.deps.notify(run, step.channel!, { text, written }, ...(pager ? [pager] : []));
         const summary = `${sent.line}: ${firstWords(text)}`;
         // Kestrel's own notification is the run's `told`, which only the try the run acts on keeps: nothing landed outside.
         return { outcome: 'done', summary, ...(sent.kestrel ? { told: text } : { landed: { [visit]: summary } }) };

@@ -4,11 +4,13 @@ import type { FactoryInputSpec } from '@kestrel/agent-contract/factories';
 // One computer takes what arrived at a factory (workflows/inputs/intake.ts): two computers and one arrival record and
 // start it once; the next takes over when the first does not answer; a repeat of the same key takes nothing; a kind that
 // is off takes nothing; with no account it just takes it; an input that pins a workflow starts its run there (an address's
-// run with the outside gate), and one that pins none is recorded for the foreman.
-import { beforeEach, describe, expect, it } from 'vitest';
+// run with the outside gate, its messages sent without one), and one that pins none is recorded for the foreman.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JOB_STAGGER_MS } from '../../shared/job-step.ts';
-import { MY_FACTORY_ID } from '@kestrel/agent-contract/factories';
-import { OUTSIDE_GATE_NAME, type Arrival } from '@kestrel/agent-contract/workflows';
+import { MY_FACTORY_ID, type NotifyChannel } from '@kestrel/agent-contract/factories';
+import { OUTSIDE_GATE, OUTSIDE_GATE_NAME, type Arrival } from '@kestrel/agent-contract/workflows';
+import { sendNotify } from '../notify-send.ts';
+import { StepActions } from '../step-actions.ts';
 import { Intake } from './intake.ts';
 import { computer, FakeExpectations, inputOf } from './test-support.ts';
 import { until } from '../../test-agent.ts';
@@ -157,6 +159,40 @@ describe('one computer takes what arrived at a factory', () => {
     expect(Object.values(run!.def.stages).map((s) => s.name)).toContain(OUTSIDE_GATE_NAME);
     // The workflow itself is unchanged: the gate is the run's.
     expect(Object.values((await solo.service.workflow(id)).def.stages).map((s) => s.name)).not.toContain(OUTSIDE_GATE_NAME);
+  });
+
+  it.each([
+    { channel: 'Kestrel', posts: [], told: ['Down: TypeError'] },
+    { channel: 'On call', posts: [['https://hooks.example.com/a', { text: 'Down: TypeError' }]], told: [] },
+  ])("an address's run sends its message to $channel without waiting, then waits before its request", async ({ channel, posts, told }) => {
+    const solo = computer('local', [], null, clock);
+    const post = vi.fn(async () => {});
+    const channels: NotifyChannel[] = [{ name: 'On call', kind: 'slack', secret: 'hook' }];
+    solo.runner.useActions(new StepActions({
+      now: () => clock.t, tickets: null, requests: null, store: null,
+      notify: (run, name, text, pager) => sendNotify({ channels: () => channels, secret: async () => 'https://hooks.example.com/a', transport: { post } }, name, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project, pager),
+    }));
+    const { id } = await solo.service.save(null, { ...triage, on: [], stages: {
+      look: { ...triage.stages.look, to: [{ stage: 'page' }] },
+      page: { does: { action: 'notify', channel }, prompt: 'Down: {{look.summary}}', to: [{ stage: 'open' }] },
+      open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] },
+    } });
+    await solo.service.setSwitch('hook', true);
+    solo.factory.inputs = [inputOf('errors', { kind: 'hook', id: 'h1', signature: null, dedupe: null }, { workflow: id, project: null })];
+    await solo.intake.take(arrival('errors'));
+    await solo.background.quiesce();
+    await solo.runner.report('lead1', { outcome: 'done', to: 'page', headline: 'Found it', summary: 'TypeError', evidence: [] });
+    solo.runner.turnEnded('lead1', null);
+    for (let i = 0; i < 2; i++) {
+      await solo.runner.actionsNow();
+      await solo.background.quiesce();
+    }
+    const [run] = await solo.service.runs.list();
+    expect(post.mock.calls).toEqual(posts);
+    expect((run!.told ?? []).map((t) => t.text)).toEqual(told);
+    // The message went with no gate shown; the only one is before the request.
+    expect(run).toMatchObject({ state: 'waiting', at: OUTSIDE_GATE });
+    expect(solo.host.gates).toEqual([OUTSIDE_GATE]);
   });
 
   it('leaves an unpinned arrival for a computer that can run a factory workflow', async () => {

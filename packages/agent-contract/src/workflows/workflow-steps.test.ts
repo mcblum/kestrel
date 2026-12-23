@@ -3,7 +3,7 @@ import { BUILT_IN_ROLES } from '../core/roles.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
 import { localMinute, zonedMinute } from './job-schedule.ts';
 import { parseWorkflow, workflowText, WORKFLOW_FORMAT_WORDS, type WorkflowKnown } from './workflow.ts';
-import { filledText, refsIn, STEP_ACTIONS, stepAnswers, waitLine, waitUntil, WAIT_MINUTES_MAX } from './workflow-steps.ts';
+import { filledParts, filledText, refsIn, STEP_ACTIONS, stepAnswers, waitLine, waitUntil, WAIT_MINUTES_MAX, writtenParts } from './workflow-steps.ts';
 
 const known: WorkflowKnown = { roles: BUILT_IN_ROLES, agents: [] };
 // Token-shaped strings are built in two pieces so the file itself holds none.
@@ -122,6 +122,17 @@ describe('texts and references', () => {
     expect(filledText('{{run.id}} {{run.workflow}} {{look.state}} {{gate.ok}} {{build.summary}} {{missing.summary}}|', from)).toBe('r1 Fix new true Built it. |');
     expect(filledText('{{a.b}}', { ...from, answers: { 'a.b': 'x'.repeat(5000) } }).length).toBe(1000);
     expect(refsIn('{{ a.b }} and {{run.id}}')).toEqual(['a.b', 'run.id']);
+  });
+
+  it('cuts a text as it reads, then writes what was filled in, so an escape neither shortens it nor is cut', () => {
+    const escape = (value: string) => value.replace(/&/g, '&amp;');
+    const from = { id: 'r1', workflowName: 'Fix', answers: { 'a.b': '&'.repeat(20) }, summaries: {} };
+    const parts = filledParts('  {{a.b}} & end  ', from);
+    expect(writtenParts(parts, 100, escape)).toBe(`${'&amp;'.repeat(20)} & end`);
+    expect(writtenParts(parts, 100)).toBe(filledText('{{a.b}} & end', from));
+    expect(writtenParts(parts, 10, escape)).toBe(`${'&amp;'.repeat(9)}…`);
+    expect(writtenParts(parts, 24, escape)).toBe(`${'&amp;'.repeat(20)} & …`);
+    expect(writtenParts(filledParts(' {{no.value}} ', from), 10, escape)).toBe('');
   });
 
   it('keeps only the fields a step records', () => {

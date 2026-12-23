@@ -340,15 +340,58 @@ export interface TextSource {
 const valueWords = (v: AnswerValue | undefined): string => (v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
 const clipped = (s: string): string => (s.length > TEXT_VALUE_MAX ? `${s.slice(0, TEXT_VALUE_MAX - 1)}…` : s);
 
+/** A piece of a filled text: the author's own words, or what a reference brought in. */
+export interface FilledPart {
+  text: string;
+  filled: boolean;
+}
+
+function valueOf(ref: string, from: TextSource): string {
+  if (ref === 'run.id') return from.id;
+  if (ref === 'run.workflow') return clipped(from.workflowName);
+  const [stage, part] = ref.split('.');
+  if (part === 'summary' && stage && !(ref in from.answers)) return clipped(from.summaries[stage] ?? '');
+  return clipped(valueWords(from.answers[ref]));
+}
+
+/** A text with its references filled in, as its pieces in order, for a destination that writes the two differently. */
+export function filledParts(text: string, from: TextSource): FilledPart[] {
+  const parts: FilledPart[] = [];
+  let at = 0;
+  for (const m of text.matchAll(REF)) {
+    parts.push({ text: text.slice(at, m.index), filled: false }, { text: valueOf(m[1]!, from), filled: true });
+    at = m.index + m[0].length;
+  }
+  return [...parts, { text: text.slice(at), filled: false }];
+}
+
 /** A text with its references filled in, each value cut to TEXT_VALUE_MAX; one with no value is left empty. */
-export function filledText(text: string, from: TextSource): string {
-  return text.replace(REF, (_all, ref: string) => {
-    if (ref === 'run.id') return from.id;
-    if (ref === 'run.workflow') return clipped(from.workflowName);
-    const [stage, part] = ref.split('.');
-    if (part === 'summary' && stage && !(ref in from.answers)) return clipped(from.summaries[stage] ?? '');
-    return clipped(valueWords(from.answers[ref]));
-  });
+export const filledText = (text: string, from: TextSource): string => filledParts(text, from).map((p) => p.text).join('');
+
+/** Where a filled-in value stands: the author's own words `before` and `after` it (no filled value among them), and all `written` so far. */
+export interface ValuePlace {
+  before: string;
+  after: string;
+  written: string;
+}
+/** How a destination writes a filled-in value, given where it stands. */
+export type WriteValue = (value: string, place: ValuePlace) => string;
+
+/** The pieces as one text, trimmed and cut to `max` as read, and only then each filled piece written by `as` (an escape is never cut). */
+export function writtenParts(parts: readonly FilledPart[], max: number, as: WriteValue = (value) => value): string {
+  const whole = parts.map((p) => p.text).join('');
+  const start = whole.length - whole.trimStart().length;
+  const long = whole.trim().length > max;
+  const end = long ? start + max - 1 : whole.trimEnd().length;
+  let at = 0;
+  const authored = (some: readonly FilledPart[]): string => some.map((p) => (p.filled ? '' : p.text)).join('');
+  const out = parts.reduce((written, p, i) => {
+    const from = at;
+    at += p.text.length;
+    const kept = p.text.slice(Math.max(0, start - from), Math.max(0, end - from));
+    return written + (p.filled ? as(kept, { before: authored(parts.slice(0, i)), after: authored(parts.slice(i + 1)), written }) : kept);
+  }, '');
+  return `${out}${long ? '…' : ''}`;
 }
 
 /** The texts of a step that may hold references, by where they are in the definition (for the check when it is read). */

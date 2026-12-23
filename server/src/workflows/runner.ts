@@ -411,8 +411,8 @@ export class WorkflowRunner {
   /**
    * A run of what arrived at a factory (workflows/inputs/intake.ts), in the workflow and project its input pins or the
    * foreman chose, with what came in: its first stage's session is its lead, in Auto, never Bypass. What came through a
-   * hook gets the default gate before anything leaves the computer, decided now, whatever workflow it went to
-   * (`defForArrival`). The caller has made sure this computer is the one to start it. Refused, with the reason, before
+   * hook gets the default gate before a push, a request or a ticket change, decided now, whatever workflow it went to
+   * (`defForArrival`); its notify stages send without one. The caller has made sure this computer is the one to start it. Refused, with the reason, before
    * anything is stored.
    */
   async startFromInput(arrival: Arrival, route: { workflow: string; project: string; options?: Answers }, arrivalId: string, source?: { name: string; at: number }): Promise<Run> {

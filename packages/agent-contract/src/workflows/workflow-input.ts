@@ -1,7 +1,7 @@
 // What starts a run from outside a session (Factories design, section 7), the parts that are pure: each input kind's
 // definition and its check, what an input turns something that arrived into (`Arrival`), the one function that hands
-// what came in to a stage (`whatCameInText`), which stages leave the computer (`leavesComputer`) and the default gate
-// for outside work (`withOutsideGate`). Every input kind is read here and nowhere else in this shape; the parts that
+// what came in to a stage (`whatCameInText`), which stages wait for a person in outside work (`leavesComputer`) and the
+// default gate before them (`withOutsideGate`). Every input kind is read here and nowhere else in this shape; the parts that
 // watch for arrivals (server/src/workflows/inputs/) know their own kind only. Pure and browser-safe.
 //
 // What arrived is data. Nothing in it picks a workflow, a stage, a computer or a mode: an `Arrival` names the factory and
@@ -223,15 +223,16 @@ export function whatCameInText(input: { text: string; from?: string | null; data
 
 // ---- outside work, and its default gate (step 7) -----------------------------------------------------------------------
 
-/** The actions that leave the computer: they push, open or change a request, or propose a ticket move. */
-// The pre-made steps that reach a tracker, a pull request or a channel leave too (a notify step counts whatever channel it
-// names, since a channel is set up apart from the workflow); wait and store stay on the computer.
-const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'backport', 'cut-release']);
+/** The actions that leave the computer and wait for a person in outside work: they push, or change a request or a ticket. */
+// `notify` is left out on purpose, whatever kind of channel it names (the user's decision, 2026-12-23): a channel is approved
+// when it is set up and again with the workflow that names it, and its name is fixed in the definition (never a `{{ref}}`,
+// `stepTexts`), so what arrives cannot send a message elsewhere. wait and store stay on the computer.
+const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'backport', 'cut-release']);
 
 /**
- * Whether a stage leaves the computer: an action that pushes, opens or changes a request, or proposes a ticket move. A
- * session's own pushes are its agent's and go through the sandbox's rules; a command is the user's own line. One rule,
- * which the default gate (`withOutsideGate`) and the workflow's page use.
+ * Whether a stage leaves the computer in a way the default gate (`withOutsideGate`) holds: an action that pushes, or
+ * changes a request or a ticket. A message to a channel the user set up is not held (`LEAVING_ACTIONS`). A session's own
+ * pushes are its agent's and go through the sandbox's rules; a command is the user's own line.
  */
 export function leavesComputer(stage: Pick<WorkflowStage, 'does'>): boolean {
   return stageKind(stage.does) === 'action' && 'action' in stage.does && LEAVING_ACTIONS.has(stage.does.action);
@@ -240,9 +241,9 @@ export function leavesComputer(stage: Pick<WorkflowStage, 'does'>): boolean {
 /** The id the default gate is given (a number added when a stage already has it). */
 export const OUTSIDE_GATE = 'check-before-it-leaves';
 export const OUTSIDE_GATE_NAME = 'Check before it leaves this computer';
-/** What the workflow's page says of the default gate, once. */
+/** What the default gate is, in words for the user. */
 export const OUTSIDE_GATE_WORDS =
-  'Work started from an incoming address waits here before anything leaves this computer (a push, a pull request or a note on one, a ticket change, a message to a channel). Kestrel adds this gate when such a run starts, in whatever workflow it goes to.';
+  'Work started from an incoming address waits here before a push, a pull request or a note on one, or a ticket change. Messages to channels you set up are sent without waiting. Kestrel adds this gate when such a run starts, in whatever workflow it goes to.';
 
 /** Whether a stage is reached only through a gate: every way into it comes from a gate. */
 function gated(f: Workflow, id: string): boolean {
@@ -251,9 +252,10 @@ function gated(f: Workflow, id: string): boolean {
 }
 
 /**
- * The definition with a gate before every stage that leaves the computer and is not gated already, or the same object
+ * The definition with a gate before every stage `leavesComputer` names that is not gated already, or the same object
  * when there is none to add. Every way into such a stage goes to the gate instead, whose choices are "go on" (to the
- * stage) and "stop here" (the end). The default for a workflow with a hook input; the user removes it on the workflow.
+ * stage) and "stop here" (the end). Applied to a hook run's own copy (`defForArrival`), so the saved definition never shows
+ * it and it cannot be removed there; a gate the author puts before such a stage takes its place.
  */
 export function withOutsideGate(f: Workflow): Workflow {
   const leaving = Object.keys(f.stages).filter((id) => leavesComputer(f.stages[id]!) && !gated(f, id));

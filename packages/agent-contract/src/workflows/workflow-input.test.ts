@@ -1,9 +1,10 @@
 // The inputs' pure parts (shared/workflow-input.ts): each kind read and refused with its place, what an arrival is
-// bounded to, what a stage is given of it (as data, defused), which stages leave the computer, and the default gate.
+// bounded to, what a stage is given of it (as data, defused), which stages wait at the default gate, and that gate.
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_ROLES } from '../core/roles.ts';
-import { INPUTS_MOVED, parseWorkflow, STORED, type Workflow } from './workflow.ts';
-import { ARRIVAL_DATA_MAX, ARRIVAL_TEXT_MAX, boundedArrival, leavesComputer, OUTSIDE_GATE, readInput, whatCameInText, withOutsideGate, arrivalHoldsKey } from './workflow-input.ts';
+import { INPUTS_MOVED, parseWorkflow, STORED, WORKFLOW_ACTIONS, type Workflow } from './workflow.ts';
+import { ARRIVAL_DATA_MAX, ARRIVAL_TEXT_MAX, boundedArrival, defForArrival, leavesComputer, OUTSIDE_GATE, OUTSIDE_GATE_NAME, readInput, whatCameInText, withOutsideGate, arrivalHoldsKey } from './workflow-input.ts';
+import { stepTexts } from './workflow-steps.ts';
 
 const known = { roles: [...BUILT_IN_ROLES], agents: [] };
 const parse = (def: object): Workflow => {
@@ -103,9 +104,13 @@ describe('outside work and its default gate', () => {
     expect(leavesComputer(shipping.stages.draft!)).toBe(true);
     expect(leavesComputer(shipping.stages.fix!)).toBe(false);
     expect(leavesComputer({ does: { action: 'watch-ci' } })).toBe(false);
-    // The pre-made steps that reach a channel, a tracker or a request leave; wait and store stay here.
-    for (const action of ['notify', 'propose-ticket-move', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label']) expect(leavesComputer({ does: { action } as never }), action).toBe(true);
-    for (const action of ['wait', 'store']) expect(leavesComputer({ does: { action } as never }), action).toBe(false);
+  });
+
+  it('holds exactly these actions, so whether a new one waits is a deliberate choice', () => {
+    const held = WORKFLOW_ACTIONS.filter((action) => leavesComputer({ does: { action } as never }));
+    expect([...held].sort()).toEqual(['backport', 'create-ticket', 'cut-release', 'mark-complete', 'mark-ready', 'merge-when-green', 'open-draft', 'open-request', 'propose-ticket-move', 'request-comment', 'request-label', 'review', 'ticket-comment']);
+    const free = WORKFLOW_ACTIONS.filter((action) => !leavesComputer({ does: { action } as never }));
+    expect([...free].sort()).toEqual(['notify', 'store', 'wait', 'wait-for-merge', 'watch-base-pipeline', 'watch-ci']);
   });
 
   it('puts a gate before a stage that leaves, and adds none where one is there already', () => {
@@ -114,5 +119,35 @@ describe('outside work and its default gate', () => {
     expect(gated.stages.fix!.to[0]!.stage).toBe(OUTSIDE_GATE);
     expect(parseWorkflow(gated, known).ok).toBe(true);
     expect(withOutsideGate(gated)).toBe(gated);
+  });
+
+  const tell = (channel: string, to: string) => ({ does: { action: 'notify', channel }, prompt: 'It said {{look.summary}}', to: [{ stage: to }] });
+  const look = { does: { role: 'build' }, prompt: 'Look.', readOnly: true, to: [{ stage: 'tell' }] };
+
+  it.each(['Kestrel', 'On call'])('puts no gate before a message to the channel %s', (channel) => {
+    const paging = parse({ name: 'Page', start: 'look', stages: { look, tell: tell(channel, 'end') } });
+    expect(defForArrival(paging, 'hook')).toBe(paging);
+  });
+
+  it('gates only the other action of a workflow that also sends a message, its start and ways kept', () => {
+    const both = parse({ name: 'Page and fix', start: 'first', stages: { first: tell('On call', 'draft'), look: { ...look, readOnly: false }, tell: tell('Kestrel', 'draft'), draft: { does: { action: 'open-draft' }, to: [{ stage: 'end', when: 'Opened', on: 'pass' }, { stage: 'look', when: 'Failed', on: 'fail' }] } } });
+    const run = defForArrival(both, 'hook');
+    expect(Object.keys(run.stages).sort()).toEqual([OUTSIDE_GATE, 'draft', 'first', 'look', 'tell']);
+    expect(run.start).toBe('first');
+    for (const id of ['first', 'tell']) expect(run.stages[id]!.to.map((t) => t.stage)).toEqual([OUTSIDE_GATE]);
+    expect(run.stages.look).toEqual(both.stages.look);
+    expect(run.stages[OUTSIDE_GATE]!.to.map((t) => t.stage)).toEqual(['end', 'draft']);
+    expect(parseWorkflow(run, known).ok).toBe(true);
+  });
+
+  it("keeps an author's own gate before a message, adding none", () => {
+    const asked = parse({ name: 'Ask, then page', start: 'ask', stages: { ask: { does: { gate: true }, prompt: 'Page?', to: [{ stage: 'tell', when: 'Yes' }, { stage: 'end', when: 'No' }] }, tell: { does: { action: 'notify', channel: 'On call' }, prompt: 'Look now.', to: [{ stage: 'end' }] } } });
+    expect(defForArrival(asked, 'hook')).toBe(asked);
+    expect(Object.values(asked.stages).map((s) => s.name)).not.toContain(OUTSIDE_GATE_NAME);
+  });
+
+  it("never fills a message's channel from what the run holds", () => {
+    const does = { action: 'notify', channel: '{{look.summary}}', dedupKey: '{{look.summary}}' };
+    expect(stepTexts(does, 'Text', 'stages.tell').map((t) => t.where)).toEqual(['stages.tell.prompt', 'stages.tell.does.dedupKey']);
   });
 });

@@ -60,7 +60,7 @@ describe('notify', () => {
     const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent to Team' }));
     const h = harness({ notify }, begin({ tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Hello.', to: toEnd } }, 'tell'));
     await h.pass();
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'Team', 'Hello.');
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'Team', expect.objectContaining({ text: 'Hello.' }));
     expect(h.run()).toMatchObject({ state: 'ended' });
     expect(h.run().told ?? []).toEqual([]);
 
