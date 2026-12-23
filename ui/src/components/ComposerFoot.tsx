@@ -153,7 +153,7 @@ function ChildLink({ child }: { child: SessionView }) {
 function ChildAsk({ child }: { child: SessionView }) {
   const detail = useApp((s) => s.details.get(child.id));
   const live = useApp((s) => s.live.get(child.id)?.messages);
-  // The cached detail is dropped whenever the session changes; fetch it again then.
+  // The cached detail is stale once the session changes; read it again then.
   useEffect(() => actions.loadDetail(child.id), [child]);
   const text = excerpt(askText(openCard(detail?.messages, live), detail?.messages, child.note));
   return text

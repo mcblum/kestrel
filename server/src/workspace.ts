@@ -42,7 +42,7 @@ import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts'
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
 import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/core';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
-import { depthOf, workflowLinkId, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/core';
+import { depthOf, startLinkOf, workflowLinkId, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/core';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
 export const MAX_HANDOFFS_IN_A_ROW = 5;
@@ -949,6 +949,11 @@ export class Workspace {
   /** A stored conversation put back exactly as it was (a continuing that failed part-way, runtime/continue-import.ts). */
   async restoreDetail(id: string, detail: StoredDetail): Promise<void> {
     await this.db.putDetail(id, detail);
+  }
+
+  /** The link that started a session, from the stored links: `state()` leaves out one whose parent is archived. */
+  async storedStartLink(childId: string): Promise<Link | undefined> {
+    return startLinkOf(childId, await this.db.listLinks());
   }
 
   /**

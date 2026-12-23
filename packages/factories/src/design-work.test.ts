@@ -39,6 +39,7 @@ describe('what the designer is told', () => {
   it('ends the part by handing over screenshots in light and dark, the live thing where it can, or why not', () => {
     expect(designerText()).toContain(SHOW_WHAT_YOU_DREW);
     expect(SHOW_WHAT_YOU_DREW).toContain('screenshots in light and dark, each handed over with send_file');
+    expect(SHOW_WHAT_YOU_DREW).toContain('Caption each screenshot with a short title for its screen, two to four words');
     expect(SHOW_WHAT_YOU_DREW).toContain('Where you cannot, say exactly why.');
     expect(SHOW_WHAT_YOU_DREW).toContain('theme=light or theme=dark');
   });
@@ -113,6 +114,8 @@ describe('what the session a Design part reports to is told', () => {
     expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).toContain('answered “Looks right”: build on it.');
     expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1' })).not.toContain('comments');
     expect(designAnsweredText('approved', { title: 'Checkout', id: 'd1', comments: '- “Jobs”: Denser.' })).toMatch(/build on it\. They approved it with these comments, in their own words, for the build .*:\n- “Jobs”: Denser\.$/);
+    expect(designAnsweredText('returned', { title: 'Checkout', id: 'd1', note: 'Make it calmer.' })).toMatch(/so do not pass it on\. It is, as it was sent:\nMake it calmer\.$/);
+    expect(designAnsweredText('returned', { title: 'Checkout', id: 'd1' })).not.toContain('as it was sent');
     expect(buildWaitsRefusal({ title: 'Checkout', designerId: 'd1' }, 'Make the checkout')).toContain('the card for “Checkout” (d1) in “Make the checkout” has not been answered “Looks right”');
     expect(passesStoppedRefusal(3)).toContain('3 feedback-driven redraws');
   });

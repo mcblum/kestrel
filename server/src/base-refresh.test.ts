@@ -190,8 +190,16 @@ describe('starting from the latest base', () => {
     const { repo, pushNewer } = withRemote();
     const tip = pushNewer(1);
     const { run, calls } = countedFetch();
-    const refresh = new BaseRefresh({ enabled: on, fetch: run });
-    const starts = await Promise.all([refresh.startFor(repo), refresh.startFor(repo), refresh.startFor(repo)]);
+    // Each start asks git a few things before it fetches. The fetch is held until all three have asked for it: on a busy
+    // machine it could finish before the last one did, which then rightly fetches again.
+    let release = () => {};
+    const allAsked = new Promise<void>((resolve) => { release = resolve; });
+    const refresh = new BaseRefresh({ enabled: on, timeoutMs: GIT_TEST_TIMEOUT_MS, fetch: async (...args) => { await allAsked; await run(...args); } });
+    const asked = vi.spyOn(refresh as unknown as { fetchOnce: () => Promise<string | null> }, 'fetchOnce');
+    const pending = Promise.all([refresh.startFor(repo), refresh.startFor(repo), refresh.startFor(repo)]);
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(3), { timeout: GIT_TEST_TIMEOUT_MS });
+    release();
+    const starts = await pending;
     expect(starts.map((s) => s.start?.head)).toEqual([tip, tip, tip]);
     expect(calls).toHaveLength(1);
     const next = pushNewer(2);

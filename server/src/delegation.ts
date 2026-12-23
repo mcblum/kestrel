@@ -54,7 +54,7 @@ import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/sessions
 import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type ReviewedBy, type RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
-import { defaultComputer } from '@kestrel/agent-contract/delegation';
+import { boundFeedback, defaultComputer, findingsFeedbackText } from '@kestrel/agent-contract/delegation';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/sessions';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/sessions';
@@ -112,6 +112,8 @@ export function reportOf(text: string): string {
 const FAILED = 'failed: ';
 /** What `heldFor` holds while an author's answer waits for a design's sign-off. */
 const DESIGN_HOLD = 'design';
+/** Why feedback could not be kept for the session that started the one it was given to. */
+const NO_CONVERSATION = 'it has no conversation any more.';
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
 const REPEAT_HOLD = 'A requested fix is still open. Automatic merge waits for verification.';
 /**
@@ -3469,6 +3471,7 @@ export class Delegation {
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
   reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[]; branch?: ReportedBranch }): Promise<{ delivered: boolean; retry?: true }> {
+    if (a.as === 'feedback') return this.feedbackFromElsewhere(device, a);
     // What a Design part drew rides with it (design-reviews.ts): its cards are raised, or it goes on up, before the report
     // counts as delivered, so a card that could not be kept is asked for again, never lost with the report marked done.
     // How a request to another factory went: its outcome is kept for the session that asked before the report counts as
@@ -3529,6 +3532,60 @@ export class Delegation {
     return this.away.relayDesignNote(designerId, note);
   }
 
+  /**
+   * What the user told `childId` about its work, for the session that started it, on whichever computer that runs. It is
+   * stored when this resolves: with that session here (an archived one has it once restored), or held for its computer
+   * until that one has kept it. `wake`: news it acts on, as a report is; otherwise, and always for a workflow's stage
+   * (its lead hears how the run ends), it waits for the session's next turn and starts none. `noticeIn`: the session
+   * here that says so if the other computer refuses it. Null when kept, else why not.
+   */
+  async tellFeedback(starterId: string, childId: string, text: string, wake: boolean, noticeIn: string): Promise<string | null> {
+    const away = await this.away.whereRuns(starterId);
+    if (away) {
+      await this.rt.elsewhereReports.holdFeedback(childId, away, boundFeedback(text), wake, noticeIn);
+      return null;
+    }
+    const wakes = wake && !this.rt.workflowRunner.isStage(childId);
+    if (!(await this.rt.keepFeedback(starterId, childId, boundFeedback(text), wakes))) return NO_CONVERSATION;
+    if (wakes) await this.wakeIfIdle(starterId);
+    return null;
+  }
+
+  /**
+   * Held feedback from another computer: refused unless a session here started that child, and kept with that session
+   * before the report counts as delivered, so one that could not be stored is asked for again.
+   */
+  private async feedbackFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; completion?: CompletionMode }): Promise<{ delivered: boolean; retry?: true }> {
+    if (!(await this.startedBy(a.toId, a.fromId))) throw new Refused('That session did not start the session this feedback is about.');
+    const wakes = a.completion !== 'record' && !this.rt.workflowRunner.isStage(a.fromId);
+    return this.away.receive(device, a, async (toId, _text, _fromId, kept) => {
+      if (!kept) throw new Refused(NO_CONVERSATION);
+      if (wakes) await this.wakeIfIdle(toId);
+    }, () => this.rt.keepFeedback(a.toId, a.fromId, a.text, wakes));
+  }
+
+  /** Whether `starterId` delegated `childId`, here or on another computer. */
+  private async startedBy(starterId: string, childId: string): Promise<boolean> {
+    const link = await this.ws.storedStartLink(childId);
+    return (link?.kind === 'delegate' && link.parentId === starterId) || this.away.isChildElsewhere(starterId, childId);
+  }
+
+  /** The user's feedback on review findings in `childId`, already sent there, told to the session that started it, if any. Never rejects. */
+  async tellFindingsFeedback(childId: string, sent: string): Promise<void> {
+    try {
+      const state = await this.ws.state();
+      const child = state.sessions.find((s) => s.id === childId);
+      if (!child) return;
+      const link = await this.ws.storedStartLink(childId);
+      const parentId = link ? (link.kind === 'delegate' ? link.parentId : null) : (await this.ws.elsewhere()).parents.find((p) => p.childId === childId)?.parentId;
+      if (!parentId) return;
+      const why = await this.tellFeedback(parentId, childId, findingsFeedbackText(child, sent), false, childId);
+      if (why) this.rt.notice(childId, `Your feedback reached this session, but the session that started it could not be told: ${why}`, 'warning');
+    } catch (error) {
+      console.error('[kestrel] could not tell the parent of the user’s feedback on findings', childId, error);
+    }
+  }
+
   /** Approval gives the starter a turn even if its agent process has not been opened since restart. */
   async wakeForDesignApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined> {
     const away = await this.away.whereRuns(starterId);
@@ -3537,10 +3594,7 @@ export class Delegation {
 
   /** A desk can relay approval only to the session that delegated the design. */
   async receiveDesignApprovalFromElsewhere(starterId: string, designer: ApprovedDesign): Promise<string | undefined> {
-    const { links } = await this.ws.state();
-    const link = startLinkOf(designer.id, links);
-    const startedHere = link?.kind === 'delegate' && link.parentId === starterId;
-    if (!startedHere && !await this.away.isChildElsewhere(starterId, designer.id)) {
+    if (!(await this.startedBy(starterId, designer.id))) {
       throw new Refused('That session did not delegate this design.');
     }
     // A workflow's design stage here: the designer is told and its run moves, as a stage approved on its own computer is.

@@ -526,3 +526,33 @@ for (const view of VIEWS) {
     });
   }
 }
+
+test('a long screen title in a design review keeps to one line, whole in a tooltip, docked and over the full-screen dialog', { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?view=Composer`);
+    const long = 'Job details with the full run history and its pre-flight checks';
+    const card = tab.locator('.design-review', { hasText: '14 screens' }).last();
+    const hover = async (list: any) => {
+      const rows = list.locator('.dr-screen');
+      const heights = await rows.evaluateAll((all: HTMLElement[]) => all.map((row) => row.offsetHeight));
+      assert.equal(new Set(heights).size, 1, `every row is one line high: ${heights}`);
+      // Scrolled into view first: a scroll puts a tooltip away.
+      const row = rows.filter({ hasText: long });
+      await row.scrollIntoViewIfNeeded();
+      await tab.mouse.move(1, 1);
+      await tab.waitForTimeout(200);
+      await row.hover();
+      const tip = tab.locator('[role="tooltip"]');
+      await tip.waitFor({ timeout: 5000 });
+      assert.equal(await tip.textContent(), long);
+      // Drawn on top: in the open dialog when there is one, which covers the page.
+      return tip.evaluate((el: HTMLElement) => !!el.closest('dialog[open]'));
+    };
+    assert.equal(await hover(card.locator('.dr-screen-list')), false);
+    await card.locator('button.dr-shot').click();
+    assert.equal(await hover(tab.locator('dialog[open] .dr-screen-list')), true);
+  } finally {
+    await tab.close();
+  }
+});

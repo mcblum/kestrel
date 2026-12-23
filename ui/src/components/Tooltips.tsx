@@ -2,14 +2,18 @@
 // that shows only an icon and has an `aria-label`, gets a small popup after a short hover or on
 // keyboard focus. The browser's own slow tooltip is turned off for those elements. It sits
 // centred above the element, or below it when there is no room above, kept inside the window
-// (usePopupPlacement).
+// (usePopupPlacement). For an element in a modal dialog it is drawn inside that dialog: the browser
+// puts an open one above the whole page, so a tooltip outside it would be hidden behind it.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Rect } from '@kestrel/navigation';
 import { rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 
 interface Tip {
   text: string;
   anchor: Rect;
+  /** The open dialog the element is in, or null on the page itself. */
+  dialog: Element | null;
 }
 
 /** Space between the element and its tooltip. */
@@ -50,7 +54,7 @@ export function Tooltips() {
       current = el;
       timer = setTimeout(() => {
         if (!el.isConnected) return;
-        setTip({ text, anchor: rectOf(el) });
+        setTip({ text, anchor: rectOf(el), dialog: el.closest('dialog[open]') });
       }, delay);
     };
     const target = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLElement>(SELECTOR) : null);
@@ -81,7 +85,8 @@ export function Tooltips() {
       window.removeEventListener('blur', hide);
     };
   }, []);
-  return tip && <TipBox tip={tip} />;
+  if (!tip) return null;
+  return tip.dialog?.isConnected ? createPortal(<TipBox tip={tip} />, tip.dialog) : <TipBox tip={tip} />;
 }
 
 function TipBox({ tip }: { tip: Tip }) {

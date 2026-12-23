@@ -14,7 +14,7 @@ import { spendText, type DesignResult } from '@kestrel/agent-contract/reviews';
  * How a Design part ends (part 3): what it drew put in front of people. Kestrel shows the user what is handed over on
  * one card, and the work is built on only once they answer.
  */
-export const SHOW_WHAT_YOU_DREW = 'End the part by putting what you drew in front of people: screenshots in light and dark, each handed over with send_file (taken with browser_screenshot or your own means), and where you can, the live thing too (leave it open in the browser pane, or draw it with show_widget). A live page should open light or dark when its address says theme=light or theme=dark, because the card opens it in the appearance the user is looking at. Where you cannot, say exactly why. Kestrel shows the user what you handed over on a card, and the work goes on from their answer.';
+export const SHOW_WHAT_YOU_DREW = 'End the part by putting what you drew in front of people: screenshots in light and dark, each handed over with send_file (taken with browser_screenshot or your own means), and where you can, the live thing too (leave it open in the browser pane, or draw it with show_widget). Caption each screenshot with a short title for its screen, two to four words, such as “Sessions list” or “Sessions, narrow”: the user picks screens from a list of these titles. Give each screen its own title, the same on its light and dark screenshots and on every redraw, and say light or dark in the file names (sessions-light.png, sessions-dark.png), not in the title. Put explanations in your message. A live page should open light or dark when its address says theme=light or theme=dark, because the card opens it in the appearance the user is looking at. Where you cannot, say exactly why. Kestrel shows the user what you handed over on a card, and the work goes on from their answer.';
 
 /**
  * Every session's standing instruction, one sentence that never grows (Matt, 2026-11-30: "we should, wherever possible,
@@ -114,9 +114,10 @@ export function unsignedLine(titles: readonly string[]): string {
 /** What the starter S is told when the user answers a design card (delivered as a child's report is). */
 /**
  * `comments`: what the user wrote on screens they approved ("Approve with comments", shared/design-review.ts
- * `approvalCommentsText`), for whoever builds on the design; the designer never gets them.
+ * `approvalCommentsText`), for whoever builds on the design; the designer never gets them. `note`: what the user sent back, as the
+ * designer was given it, so the session leading the work knows what they asked for.
  */
-export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled', d: { title: string; id: string; finalPass?: boolean; comments?: string }): string {
+export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled', d: { title: string; id: string; finalPass?: boolean; comments?: string; note?: string }): string {
   const name = `“${d.title}” (${d.id})`;
   if (answer === 'cancelled') return `[Kestrel] The user cancelled the design review of ${name}: it no longer holds anything back. Do not build on it as signed off; ask the user what they want next.`;
   if (answer === 'approved') {
@@ -124,7 +125,9 @@ export function designAnsweredText(answer: 'approved' | 'returned' | 'cancelled'
     const comments = d.comments?.trim();
     return comments ? `${approved} They approved it with these comments, in their own words, for the build (the designer was not asked to redraw for them):\n${comments}` : approved;
   }
-  return `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: the revised card will appear at the end of the conversation. Once the redraw limit is reached, the user can approve the revised design or open the designer’s conversation.`;
+  const returned = `[Kestrel] The user sent the design ${name} back with a note, and its designer is redrawing it from their words. Do not build on it or patch it yourself: the revised card will appear at the end of the conversation. Once the redraw limit is reached, the user can approve the revised design or open the designer’s conversation.`;
+  const note = d.note?.trim();
+  return note ? `${returned} The designer already has their feedback, so do not pass it on. It is, as it was sent:\n${note}` : returned;
 }
 
 /** What the designer is told before the user's note when its pass is sent back: the note itself follows, as the user's own message. */

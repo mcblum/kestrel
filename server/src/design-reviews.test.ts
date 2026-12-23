@@ -286,7 +286,8 @@ describe('a Design part’s result, seen before it is built on', () => {
     const typed = w.runtime.recordOf(designer.id)!.messages.filter(typedByUser).map((m) => m.text);
     expect(typed).toContain(note);
     expect(userSaidOf(null, w.runtime.recordOf(designer.id)!.messages).messages.map((m) => m.text)).toContain(note);
-    expect(host.texts.some((t) => t.includes('back with a note, and its designer is redrawing it'))).toBe(true);
+    // The host hears what the user said, not only that they said something.
+    expect(host.texts.find((t) => t.includes('back with a note, and its designer is redrawing it'))).toContain(`It is, as it was sent:\n${note}`);
     expect(w.cards(hostId)[0]).toMatchObject({ state: 'answered', answer: 'return', payload: expect.objectContaining({ note }) });
     // The second pass: its spend says this pass and the total.
     expect(card().payload.spend).toEqual({ pass: 2234, total: 3468 });
@@ -1034,6 +1035,7 @@ describe('one design review per conversation (Matt, 2026-12-21)', () => {
     const answered = w.cards(hostId).find((c) => c.state === 'answered')!;
     expect(answered.payload.notes).toEqual({ [cart.id]: expect.stringContaining('- “Coupon”: Make the code field wider.') });
     expect(answered.line).toContain('being redrawn');
+    await quiet(() => heard.some((t) => t.includes(`“${cart.title}” (${cart.id}) back with a note`) && t.includes('- “Coupon”: Make the code field wider.')), 'the cart’s starter hears the notes');
     // Only the cart's designer is asked to redraw; the receipt's starter hears its design was approved.
     await quiet(() => heard.some((t) => t.includes('answered “Looks right”: build on it.') && t.includes(receipt.title)), 'the receipt approved at its starter');
     await quiet(() => w.cards(hostId).filter((c) => c.state === 'open').length === 1, 'the cart’s redraw');

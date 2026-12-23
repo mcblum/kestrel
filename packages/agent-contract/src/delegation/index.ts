@@ -8,3 +8,4 @@ export * from './stale-worktrees.ts';
 export * from './scope-of-work.ts';
 export * from './session-start.ts';
 export * from './start-computer.ts';
+export * from './child-feedback.ts';

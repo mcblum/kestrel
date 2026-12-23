@@ -181,8 +181,9 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .dr-screen-list .dr-screen{margin:1px 0;gap:8px;padding:6px 8px;line-height:18px}
 .dr-screen-list .dr-screen[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--s-line)}
 .dr-screen-list .dr-screen img,.dr-screen-list .dr-screen .dr-version-blank{flex:none;width:32px;height:22px}
-.dr-screen-list .dr-screen small{flex:none;display:flex;align-items:center;gap:5px;max-width:96px;line-height:16px;white-space:normal}
-.kestrel .dr-rail .dr-screen-list .dr-screen small{white-space:normal}
+.dr-screen-list .dr-screen>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-screen-list .dr-screen small{flex:none;display:flex;align-items:center;gap:5px;min-width:72px;line-height:16px;white-space:nowrap}
 .dr-screen-list .dr-screen small svg{width:12px;height:12px}
-.dr-screen-list .dr-screen small[data-status=Waiting] svg{width:7px;height:7px;fill:var(--s-amber);stroke:none}
+.dr-screen-list .dr-screen small[data-status=Waiting] svg{width:7px;height:7px;margin:0 2.5px;fill:var(--s-amber);stroke:none}
+.dr-screen-list .dr-screen small[data-status='Revision requested'] svg{color:var(--s-amber)}
 @media(max-height:730px),(max-width:650px){.dr-rail .dr-screen-rows{max-height:300px}}

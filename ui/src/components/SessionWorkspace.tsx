@@ -9,7 +9,7 @@ import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import { useWorkingTree } from '../workingTree.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { sideOf } from '@kestrel/agent-contract/sidebar';
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionFolder } from '../sessionFolder.ts';
 import { CommandsPane } from './CommandsPane.tsx';
 import { Changes } from './Changes.tsx';
@@ -49,6 +49,7 @@ import { Composer, waitsOnCard, type ConversationReply, type Inject } from './Co
 import { PRWorkflowCards } from './PRWorkflowCard.tsx';
 import { BlockingCards } from '../blockingCards.tsx';
 import { MessageList, type MessageListHandle } from './MessageList.tsx';
+import { useShownDetail } from '../data/shownDetail.ts';
 import { useFollowEnd } from '../conversationFollow.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
@@ -95,7 +96,7 @@ export function SessionWorkspace({ id }: { id: string }) {
   const session = useApp((s) => s.sessionsById.get(id));
   // The computer it runs on, for a session there; null for this computer's own.
   const machine = useMachineName(session?.runsOn);
-  const stored = useApp((s) => s.details.get(id));
+  const shown = useShownDetail(id);
   const live = useApp((s) => s.live.get(id));
   const projects = useApp((s) => s.workspace?.projects) ?? [];
   const loaded = useApp((s) => s.workspace !== null);
@@ -133,19 +134,9 @@ export function SessionWorkspace({ id }: { id: string }) {
   const handlers = useRef({ choose: (_: string) => {}, reply: (() => {}) as ConversationReply, reuse: (_: string) => {} });
   const [stable] = useState(() => ({ choose: (text: string) => handlers.current.choose(text), reply: (text: string, source?: 'next') => handlers.current.reply(text, source), reuse: (text: string) => handlers.current.reuse(text) }));
 
-  // `session` changes identity whenever the server reports a change to it, which also drops the cached detail.
-  // Start the transcript before child panels queue their passive-effect requests.
-  useLayoutEffect(() => {
-    if (session) actions.loadDetail(id);
-  }, [id, session, stored]);
   // Streaming output for this session only, on its own channel.
   useEffect(() => actions.watch(id), [id]);
   // The live channel is newer than the fetched detail wherever it has something to say.
-  // The cached detail is dropped and refetched whenever the session changes. Keep showing the last
-  // one meanwhile: swapping the conversation for a "Loading…" line collapses it and loses the scroll position.
-  const lastStored = useRef(stored);
-  if (stored) lastStored.current = stored;
-  const shown = stored ?? lastStored.current;
   // For a session on another computer, what streamed from it replaces the same message of the account's copy, or follows it.
   const elsewhere = machine !== null;
   const detail = useMemo(() => (shown && live ? { ...shown, messages: elsewhere ? (live.messages.length ? mergeMessages(shown.messages, live.messages) : shown.messages) : live.messages, files: live.files, agentOutput: live.agentOutput, kestrelTools: live.kestrelTools, kestrelMissing: live.kestrelMissing, ...(live.projectMissing.length ? { projectMissing: live.projectMissing } : {}), ...(live.mcpServers.length ? { mcpServers: live.mcpServers } : {}) } : shown), [shown, live, elsewhere]);
@@ -368,7 +359,7 @@ export function SessionWorkspace({ id }: { id: string }) {
           >
            <div className="conversation-inner" ref={setInner} style={{ paddingBottom: composerHeight + 96 }}>
             {!detail ? (
-              sentShown ? <SentThereMessage sent={sentShown} /> : <div className="muted">Loading conversation…</div>
+              sentShown ? <SentThereMessage sent={sentShown} /> : <div className="muted conversation-loading">Loading conversation…</div>
             ) : detail.messages.length === 0 ? (
               sentShown ? <SentThereMessage sent={sentShown} /> : <div className="muted">{machine && behind ? 'This computer has no copy of the conversation yet. It is read from Kestrel Connect when this computer is connected.' : 'No messages yet.'}</div>
             ) : (

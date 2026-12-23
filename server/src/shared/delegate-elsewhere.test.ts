@@ -152,6 +152,18 @@ describe('the records each computer keeps', () => {
     expect(withoutExpect(withExpect(NO_ELSEWHERE, EXPECT), EXPECT).expects).toEqual([]);
   });
 
+  it('drops the oldest ordinary reports over the limit, never what the user said, also when read back', () => {
+    const many = (as: HeldReport['as'], name: string) => Array.from({ length: 250 }, (_, i): HeldReport => ({ ...HELD, id: `${name}${i}`, as }));
+    const said = many('feedback', 'said').reduce(withHeld, NO_ELSEWHERE);
+    expect(said.outbox).toHaveLength(250);
+    // A backlog of feedback takes no ordinary report's place.
+    expect(withHeld(said, HELD).outbox.at(-1)).toEqual(HELD);
+    const full = many('parent', 'r').reduce(withHeld, said);
+    expect(full.outbox.filter((r) => r.as === 'feedback')).toEqual(said.outbox);
+    expect(full.outbox.filter((r) => r.as === 'parent').map((r) => r.id)).toEqual(many('parent', 'r').slice(50).map((r) => r.id));
+    expect(asElsewhereRecord(JSON.parse(JSON.stringify(full)))).toEqual(full);
+  });
+
   it('delivers a report once, only for a relation this computer made with that computer', () => {
     const report = { reportId: 'r1', fromId: 'c1', toId: 'p1', as: 'parent' as const, text: 'finished' };
     const record = withChild(NO_ELSEWHERE, CHILD);

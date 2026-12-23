@@ -110,7 +110,7 @@ function useOverflow(ref: RefObject<HTMLElement | null>, watch: boolean): boolea
  * Every screen of the review, docked beside the screenshot and in the full-screen sidebar alike (design/review-screens,
  * Matt's "Looks right", 2026-12-21): how many and how many are open and approved, then each design's screens under its
  * title, in arrival order, approved ones in place. A row shows the screen's thumbnail, name and status; the one on show
- * is pressed, and clicking a row shows it. When the designs run beyond the list, a jump to each heads it.
+ * is pressed, and clicking a row shows it. A name is kept to one line, the whole of it in the row's tooltip. When the designs run beyond the list, a jump to each heads it.
  */
 export function ScreenList({ m }: { m: RoundsModel }) {
   const rows = useRef<HTMLDivElement>(null);
@@ -143,7 +143,7 @@ export function ScreenList({ m }: { m: RoundsModel }) {
       {g.drawings.map((d) => {
         const status = screenStatus(d, m.marked);
         const Icon = STATUS_ICON[status];
-        return <button key={d.key} type="button" className="dr-screen" aria-pressed={m.current?.key === d.key} onClick={() => m.select(d.name)}>
+        return <button key={d.key} type="button" className="dr-screen" aria-pressed={m.current?.key === d.key} title={d.label ?? d.name} onClick={() => m.select(d.name)}>
           {d.thumb ? <img src={d.thumb} alt="" /> : <span className="dr-version-blank" aria-hidden />}
           <span>{d.label ?? d.name}</span>
           <small data-status={status}><Icon aria-hidden />{statusLabel(status)}</small>

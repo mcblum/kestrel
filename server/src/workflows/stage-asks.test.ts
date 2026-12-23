@@ -166,6 +166,8 @@ describe('a workflow stage that asks the user', () => {
     const first = w.designCards(lead).find((c) => c.state === 'open')!;
     await w.runtime.suggestions.answer(lead, first.id, DESIGN_ANSWER.sendBack, undefined, undefined, 'Make the button larger.');
     await quiet(() => script.passes() === 2 && w.designCards(lead).some((c) => c.state === 'open' && c.id !== first.id), 'the redraw');
+    // The lead has the note for its next turn, and gets no turn for it: it hears how the run ends.
+    expect(w.runtime.recordOf(lead)!.recordedReports.join('\n')).toContain('Make the button larger.');
     const run = (await w.run())!;
     expect(run).toMatchObject({ state: 'waiting', at: 'design', ask: { kind: 'design' } });
     expect(run.history.filter((h) => h.stage === 'design').map((h) => h.outcome)).toEqual(['asked', 'replied', 'asked']);

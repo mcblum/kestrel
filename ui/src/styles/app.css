@@ -725,6 +725,9 @@ body { background: light-dark(#fafbf9, #171a19); }
 
 /* Room between the last message and the message box. */
 .kestrel .conversation-inner { padding-bottom: 120px; box-sizing: border-box; }
+/* Said only when a conversation takes a moment to read: a quick read goes straight to it, with no words flashing by. */
+.kestrel .conversation-loading { animation: conversation-loading-in .15s .4s both; }
+@keyframes conversation-loading-in { from { opacity: 0; } }
 /* The conversation scrolls across the whole pane, so its scroll bar sits at the pane's right
    edge; only the text inside is held to the reading column. */
 .kestrel .conversation-body, .kestrel .focus-conversation .conversation-body { max-width: none; width: 100%; align-self: stretch; box-sizing: border-box; }

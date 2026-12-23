@@ -7,6 +7,7 @@
 // Everything decided here is pure: which computer a name means, what the caller's worktree needs before the start,
 // the records both computers keep, the lines the agents read and every refusal's words. The carriers
 // (server/src/delegate-elsewhere/) only read facts from git and the account and carry the step out.
+import { CHILD_FEEDBACK_MAX } from './child-feedback.ts';
 import { minuteLabel, DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes } from '../core/session-timeout.ts';
 import { readReportBody, type ReportBody } from './delegation-report.ts';
 import { DESIGN_RESULTS_MAX, sanitizeDesignResult, type DesignResult } from '../reviews/design-review.ts';
@@ -206,13 +207,17 @@ export const BETWEEN_SESSIONS_FROM_PHONE = 'What one session asks of another goe
  * of the work of a session on another computer by naming it (issue 141), told once how the review ended. The computer
  * the reviewed session runs on knows that asker from the review's own record (`Review.askedFrom`), not a listener.
  */
-export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review' | 'factory' | 'factory-note';
+export type ReportAs = 'parent' | 'asker' | 'waiter' | 'review' | 'factory' | 'factory-note' | 'feedback';
 /**
  * `factory`: how a request a session here sent to another factory ended (shared/factory-requests.ts), said once by the
  * computer that took it, about its arrival; `factory-note`: what it says before that (routed to a run, or waiting on the
  * user), which leaves the expectation in place for the end.
+ * `feedback`: what the user told a session about its work, for the session that started it (child-feedback.ts). It is no
+ * turn's end, so it settles nothing, and it may come from the computer that holds the card rather than the child's.
  */
-export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review', 'factory', 'factory-note'];
+export const REPORT_AS: readonly ReportAs[] = ['parent', 'asker', 'waiter', 'review', 'factory', 'factory-note', 'feedback'];
+/** The longest text of a report: the user's own words may run longer than what a turn's end says. */
+export const reportTextMax = (as: unknown): number => (as === 'feedback' ? CHILD_FEEDBACK_MAX : REPORT_TEXT_MAX);
 
 export const lostWorkerNote = (name: string, minutes = DEFAULT_TIMEOUT_MINUTES) => `No response from ${name} for ${minuteLabel(minutes)}. Kestrel will check the turn when the worker reconnects.`;
 
@@ -306,6 +311,8 @@ export interface HeldReport {
   design?: DesignResult[];
   /** To a parent: the child's branch and commit when its turn ended, and whether they are on `origin`. */
   branch?: ReportedBranch;
+  /** The session here whose conversation says so when that computer refuses it, when that is not `fromId`. */
+  noticeIn?: string;
 }
 
 export interface FoldRelease {
@@ -348,6 +355,14 @@ export const NO_ELSEWHERE: ElsewhereRecord = { children: [], parents: [], listen
 export const ELSEWHERE_MAX = 500;
 const DELIVERED_MAX = 500;
 const OUTBOX_MAX = 200;
+/**
+ * The held reports, written or read back: of the ordinary ones the newest `OUTBOX_MAX`, and all of the user's own words
+ * (`feedback`), which neither go for being old nor take an ordinary report's place.
+ */
+function boundOutbox(outbox: readonly HeldReport[]): HeldReport[] {
+  const kept = new Set(outbox.filter((x) => x.as !== 'feedback').slice(-OUTBOX_MAX));
+  return outbox.filter((x) => x.as === 'feedback' || kept.has(x));
+}
 
 const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
@@ -407,11 +422,12 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const as = REPORT_AS.find((x) => x === o.as);
     if (!id || !fromId || !toId || !machine || !as || typeof o.text !== 'string') return [];
     const design = (Array.isArray(o.design) ? o.design : []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null).slice(0, DESIGN_RESULTS_MAX);
-    const text = o.text.slice(0, REPORT_TEXT_MAX);
+    const text = o.text.slice(0, reportTextMax(as));
+    const noticeIn = str(o.noticeIn, 200);
     const body = readReportBody(o.reportBody, o.text);
     const reportBody = body && o.text.length > text.length ? { ...body, truncated: true } : body;
     const branch = sanitizeReportedBranch(o.branch);
-    return [{ id, fromId, toId, machine, as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
+    return [{ id, fromId, toId, machine, as, text, ...(noticeIn ? { noticeIn } : {}), ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   const releases = list(r.releases).flatMap((v): FoldRelease[] => {
@@ -425,7 +441,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     typeof o.targetId === 'string' && typeof o.whoId === 'string' && typeof o.machineId === 'string' && o.targetId.length <= 200 && o.whoId.length <= 200 && o.machineId.length <= 200
       ? [{ targetId: o.targetId, whoId: o.whoId, machineId: o.machineId }] : []).slice(-ANSWERED_FACTORY_MAX);
   const leadDelivered = (Array.isArray(r.leadDelivered) ? r.leadDelivered : []).filter((d): d is string => typeof d === 'string' && d.length <= 200).slice(-DELIVERED_MAX);
-  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: outbox.slice(-OUTBOX_MAX), delivered };
+  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: boundOutbox(outbox), delivered };
 }
 
 /** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
@@ -488,8 +504,8 @@ export function withoutAsks(record: ElsewhereRecord, e: Pick<ExpectElsewhere, 't
   return left.length ? withExpect(record, { ...had, asks: left }) : withoutExpect(record, e);
 }
 
-/** A report held for another computer, until it answered. At most `OUTBOX_MAX`: the oldest goes first. */
-export const withHeld = (record: ElsewhereRecord, report: HeldReport): ElsewhereRecord => ({ ...record, outbox: [...record.outbox.filter((x) => x.id !== report.id), report].slice(-OUTBOX_MAX) });
+/** A report held for another computer, until it answered. */
+export const withHeld = (record: ElsewhereRecord, report: HeldReport): ElsewhereRecord => ({ ...record, outbox: boundOutbox([...record.outbox.filter((x) => x.id !== report.id), report]) });
 export const withoutHeld = (record: ElsewhereRecord, reportId: string): ElsewhereRecord => ({ ...record, outbox: record.outbox.filter((x) => x.id !== reportId) });
 /** An event for a run's lead on another computer, held until answered, after those held before it. */
 export const withLeadEvent = (record: ElsewhereRecord, event: HeldLeadEvent): ElsewhereRecord => ({ ...record, leadOutbox: [...(record.leadOutbox ?? []).filter((x) => x.args.key !== event.args.key), event].slice(-RUN_LEAD_OUTBOX_MAX) });
@@ -528,6 +544,8 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
     // A part's report names its branch and head: kept, so `merge_part` fetches exactly that commit (shared/own-worktree.ts).
     return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text, ...(c.part && a.branch ? { part: withReportedBranch(c.part, a.branch) } : {}) } : c)) });
   }
+  // Whether that session started the other is checked before this (Delegation.feedbackFromElsewhere): it may be a link here.
+  if (a.as === 'feedback') return done(record);
   const as = a.as === 'factory-note' ? 'factory' : a.as;
   const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
   if (!expect) {

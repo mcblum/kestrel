@@ -4,9 +4,12 @@
 // or the card, and goes shortly after it leaves both. Never during a drag or with a button pressed.
 import { useSyncExternalStore, type PointerEvent } from 'react';
 import type { Rect } from '@kestrel/navigation';
+import { actions } from './store.ts';
 
 /** How long the pointer rests on a row before its card shows. */
 export const CARD_OPEN_DELAY_MS = 500;
+/** How long it rests on a session's row before the conversation is read ahead of a click: not for rows only crossed. */
+export const READ_AHEAD_DELAY_MS = 80;
 /** How long the card waits after the pointer leaves the row and the card, so it can cross the gap. */
 export const CARD_CLOSE_DELAY_MS = 180;
 /** The gap between the sidebar's right edge and the card. */
@@ -46,6 +49,7 @@ export interface CardAt extends CardTarget {
 let current: CardAt | null = null;
 let openTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
+let readTimer: ReturnType<typeof setTimeout> | undefined;
 let dragging = false;
 const listeners = new Set<() => void>();
 
@@ -93,7 +97,12 @@ export const useHoverCard = () => useSyncExternalStore((l) => (listeners.add(l),
 /** The pointer handlers for a row (a pressed button means a drag or a click: no card). */
 export function cardTrigger(target: CardTarget) {
   return {
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => event.buttons === 0 && hoverCard.enterRow(target, event.currentTarget),
-    onPointerLeave: () => hoverCard.leave(),
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+      if (event.buttons !== 0) return;
+      hoverCard.enterRow(target, event.currentTarget);
+      clearTimeout(readTimer);
+      if (target.kind === 'session') readTimer = setTimeout(() => actions.prefetchDetail(target.id), READ_AHEAD_DELAY_MS);
+    },
+    onPointerLeave: () => (clearTimeout(readTimer), hoverCard.leave()),
   };
 }

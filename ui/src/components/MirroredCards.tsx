@@ -29,11 +29,12 @@ export function useSessionMessages(session: Pick<SessionView, 'id' | 'runsOn'>, 
   const detail = useApp((state) => (enabled ? state.details.get(session.id) : undefined));
   const live = useApp((state) => (enabled ? state.live.get(session.id) : undefined));
   useEffect(() => (enabled ? actions.watch(session.id) : undefined), [session.id, enabled]);
+  // The row changes identity whenever the session changes, which makes the cached detail stale.
+  const row = useApp((state) => state.sessionsById.get(session.id));
   useEffect(() => {
     if (enabled) actions.loadDetail(session.id);
-  }, [session.id, enabled, detail]);
-  // A changed head invalidates the cached detail before the replacement arrives.
-  // Keep the same owner's last copy under the live patches during that read.
+  }, [session.id, enabled, row, detail]);
+  // Keep the same owner's last copy under the live patches while it is not held here.
   const previous = useRef<{ id: string; messages: readonly ChatMessage[] } | null>(null);
   if (detail) previous.current = { id: session.id, messages: detail.messages };
   const stored = enabled && previous.current?.id === session.id ? previous.current.messages : undefined;

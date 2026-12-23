@@ -61,8 +61,8 @@ export interface DesignReviewsHost {
   /** Keeps a session's `designHomes`, whether or not its record is loaded. */
   saveDesignHomes?(sessionId: string, homes: Record<string, string>): Promise<void>;
   suggestions: Suggestions;
-  /** Tell a session here, as a child's report is told (`Delegation.deliver`). */
-  deliver(toId: string, text: string, fromId: string): Promise<void>;
+  /** Tell the session that started a designer how the user answered, on whichever computer it runs; why it could not be told, else null. `cardIn`: where the card is, which says so if its computer refuses it later. */
+  tellStarter(starterId: string, designerId: string, text: string, cardIn: string): Promise<string | null>;
   /** Wake the starter to act on the approval, here or on another computer. */
   wakeForApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined>;
   /** The user's note, as their own message, to a designer here; its turn is a pass that reports up (`relay`). */
@@ -654,8 +654,8 @@ export class DesignReviews {
         await stage.declined(result.designerId, 'You cancelled the design review: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
         return 'Design review cancelled: the run is paused at this stage';
       }
-      await this.host.deliver(result.starterId, designAnsweredText('cancelled', { title: result.title, id: result.designerId }), result.designerId);
-      return 'Design review cancelled: nothing waits on it';
+      const untold = await this.tell(card, result, 'cancelled');
+      return `Design review cancelled: nothing waits on it${untold}`;
     }
     const text = (note ?? '').trim();
     if (await this.atLimit(result.starterId, state)) {
@@ -664,9 +664,19 @@ export class DesignReviews {
     // A designer on another computer (`machine`, set when its result was carried here) gets it there.
     const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text) : (await this.host.relayNote(result.designerId, text), null);
     if (failed) throw new Refused(`The note could not reach the designer: ${failed}`);
-    // A stage's lead hears how the run ends, not of each pass.
-    if (!stage) await this.host.deliver(result.starterId, designAnsweredText('returned', { title: result.title, id: result.designerId }), result.designerId);
-    return 'Sent back with your note: the designer is redrawing it';
+    return `Sent back with your note: the designer is redrawing it${await this.tell(card, result, 'returned', text)}`;
+  }
+
+  /**
+   * The session that started a design told how the user answered it, with their note. A stage's lead is told as well, to
+   * know, without a turn (Delegation.tellFeedback). The answer itself already went where it had to, so a starter that
+   * could not be told fails nothing: the returned words, '' when it was told, end the card's line.
+   */
+  private async tell(card: Pick<Suggestion, 'sessionId'>, design: Pick<DesignResult, 'starterId' | 'designerId' | 'title'>, answer: 'returned' | 'cancelled', note?: string): Promise<string> {
+    if (design.starterId === design.designerId) return '';
+    const why = await this.host.tellStarter(design.starterId, design.designerId, designAnsweredText(answer, { title: design.title, id: design.designerId, ...(note ? { note } : {}) }), card.sessionId)
+      .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    return why ? `. The session that started “${design.title}” could not be told: ${why}` : '';
   }
 
   /** A review of several designs put away (each design's run paused, for a stage) or cancelled (every starter told). */
@@ -675,13 +685,14 @@ export class DesignReviews {
     // A design whose approval already reached its starter (`signed`) is settled: putting the rest away or cancelling it
     // neither pauses its run nor tells its starter anything.
     const parts = partsOfPayload(card.payload).filter((p) => !p.withdrawn && !p.signed);
+    let untold = '';
     const stage = this.host.stage;
     const isStage = (p: DesignPart) => !p.machine && !!stage?.is(p.designerId);
     for (const part of parts) {
       if (isStage(part)) await stage!.declined(part.designerId, answer === 'cancel' ? 'You cancelled the design review: the run is paused at this stage. Resume it, or write to the designer, to carry on.' : 'You put the design away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
-      else if (answer === 'cancel') await this.host.deliver(part.starterId, designAnsweredText('cancelled', { title: part.title, id: part.designerId }), part.designerId);
+      else if (answer === 'cancel') untold += await this.tell(card, part, 'cancelled');
     }
-    if (answer === 'cancel') return parts.some(isStage) ? 'Design review cancelled: nothing waits on it, and a run waiting on it is paused' : 'Design review cancelled: nothing waits on it';
+    if (answer === 'cancel') return `Design review cancelled: nothing waits on it${parts.some(isStage) ? ', and a run waiting on it is paused' : ''}${untold}`;
     if (parts.length > 0 && parts.every(isStage)) return 'Put away unanswered: the run is paused at this stage';
     const starter = parts.find((p) => !isStage(p))?.starterId;
     return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === starter)?.title ?? 'the session that asked for it'}”`;
@@ -730,11 +741,8 @@ export class DesignReviews {
       else if (delivered.length === 0) throw new Refused(`The note could not reach the designer of “${title}”: ${failed}`);
       else undelivered.push({ title, id: designerId, why: failed });
     }
-    const stage = this.host.stage;
-    for (const { slice: { part } } of delivered) {
-      // A stage's lead hears how the run ends, not of each pass.
-      if (part.machine || !stage?.is(part.designerId)) await this.host.deliver(part.starterId, designAnsweredText('returned', { title: part.title, id: part.designerId }), part.designerId);
-    }
+    let untold = '';
+    for (const { slice: { part }, note } of delivered) untold += await this.tell(card, part, 'returned', note);
     const names = (list: readonly { title: string }[]) => list.map((x) => `“${x.title}”`).join(', ');
     // A design with no notes is approved only when it could be seen here and every screen of it was approved: one with
     // nothing to show, or a screen left undecided, was not looked at, and stays on the review to decide (`pending`).
@@ -748,6 +756,7 @@ export class DesignReviews {
       approved.length ? `; ${names(approved)} approved` : '',
       pending.length ? `; ${names(pending)} still to decide, on the review below` : '',
       undelivered.length ? `. Your notes did not reach ${undelivered.map((u) => `“${u.title}” (${u.why})`).join(', ')}: open its session to send them again` : '',
+      untold,
     ].join('');
     const notes = Object.fromEntries(delivered.map((x) => [x.slice.part.designerId, x.note]));
     const note = delivered.length === 1 ? delivered[0]!.note : delivered.map((x) => `On “${x.slice.part.title}”:\n${x.note}`).join('\n\n');

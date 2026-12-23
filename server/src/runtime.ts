@@ -642,7 +642,11 @@ export class SessionRuntime implements McpSessions {
       showCard: (id, card) => this.showCard(id, card),
       persist: (id) => this.saveRecordNow(id),
       // Asking for fixes is a step of the review, on this card as on the review-end card: Autopilot stays on.
-      send: (id, text, fix, ids, feedback, fixIds) => (fix || feedback !== undefined ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback, fixIds) : this.reply(id, text, {}, { autopilot: true })),
+      send: async (id, text, fix, ids, feedback, fixIds) => {
+        const sent = await (fix || feedback !== undefined ? this.delegation.sendReviewFix(id, text, ids ?? [], feedback, fixIds) : this.reply(id, text, {}, { autopilot: true }));
+        await this.delegation.tellFindingsFeedback(id, text);
+        return sent;
+      },
       submitted: async (id, endId) => { await this.reviewEnds.settleCard(id, endId); },
       findingsChanged: (id, cardId) => this.reviewEnds.findingsChanged(id, cardId),
     });
@@ -651,7 +655,11 @@ export class SessionRuntime implements McpSessions {
       showCard: (id, card) => this.showCard(id, card),
       persist: (id) => this.saveRecordNow(id),
       // A step of the review the user started, not the user taking the session back: Autopilot stays on (and holds until its turn ends).
-      send: (id, text, ids) => this.delegation.sendReviewFix(id, text, ids),
+      send: async (id, text, ids) => {
+        const sent = await this.delegation.sendReviewFix(id, text, ids);
+        await this.delegation.tellFindingsFeedback(id, text);
+        return sent;
+      },
       stateOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null,
       settle: async (id) => workspace.setState(id, 'done', await this.delegation.doneNote(id, false)),
       closed: (id) => this.delegation.reviewOver(id),
@@ -965,7 +973,7 @@ export class SessionRuntime implements McpSessions {
       },
       attachments: this.attachments,
       suggestions: this.suggestions,
-      deliver: (to, text, from) => this.delegation.deliver(to, text, from),
+      tellStarter: (to, from, text, cardIn) => this.delegation.tellFeedback(to, from, text, true, cardIn),
       wakeForApproval: (id, designer) => this.delegation.wakeForDesignApproval(id, designer),
       relayNote: async (id, note) => void (await this.relayDesignNote(id, note)),
       relayElsewhere: (id, note) => this.delegation.relayDesignNoteElsewhere(id, note),
@@ -2049,6 +2057,36 @@ export class SessionRuntime implements McpSessions {
     if (live && !live.stopped && !live.markedComplete && (rec.handle || rec.agentSessionId)) {
       await this.delegation.drainInbox(id, true);
     }
+  }
+
+  /**
+   * The user's feedback to `fromId`, kept for the session here that started it (Delegation.tellFeedback) and stored when
+   * this resolves. `wake`: news for the turn the caller gives it; otherwise, and for an archived session, it goes with the
+   * next turn. False when there is no such conversation. Rejects, keeping nothing, when it could not be stored, so a
+   * delivery made again adds it once; the same words given twice are two.
+   */
+  async keepFeedback(id: string, fromId: string, text: string, wake: boolean): Promise<boolean> {
+    const state = await this.workspace.state();
+    const live = state.sessions.find((s) => s.id === id);
+    const session = live ?? state.archived.sessions.find((s) => s.id === id);
+    const rec = session ? await this.recordFor(session) : null;
+    if (!rec) return false;
+    const news = !!live && wake;
+    if (news) {
+      rec.inbox = [...rec.inbox, text];
+      rec.newsFrom.push(fromId);
+    } else rec.recordedReports.push(text);
+    try {
+      await this.upkeep.persist(id, rec);
+    } catch (error) {
+      const without = <T>(list: readonly T[], item: T): T[] => list.filter((_, i) => i !== list.lastIndexOf(item));
+      if (news) {
+        rec.inbox = without(rec.inbox, text);
+        rec.newsFrom = without(rec.newsFrom, fromId);
+      } else rec.recordedReports = without(rec.recordedReports, text);
+      throw error;
+    }
+    return true;
   }
 
   async recordCompletion(session: Session, text: string, card?: ReportCard): Promise<void> {

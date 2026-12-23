@@ -63,6 +63,13 @@ export class ElsewhereReports {
     await this.flush();
   }
 
+  /** Holds the user's feedback for the session on another computer that started `fromId`; written down when this resolves, sent behind it. */
+  async holdFeedback(fromId: string, to: { id: string; machine: Machine }, text: string, wake: boolean, noticeIn: string): Promise<void> {
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.id, machine: to.machine, as: 'feedback', text, noticeIn, ...(wake ? {} : { completion: 'record' }), at: (this.deps.now ?? Date.now)() };
+    await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
+    void this.flush();
+  }
+
   /** Sends every held report now; one at a time, and a call while one runs makes it run once more after. Never rejects: a failure is logged. */
   flush(): Promise<void> {
     return this.runner.run();
@@ -147,6 +154,7 @@ export class ElsewhereReports {
       }
       // Refused there (that session is gone, or no longer expects it): said where it matters, a child's report to its parent.
       if (!answer.ok && report.as === 'parent') this.deps.notice(report.fromId, `${report.machine.name} did not take this session's report to the session that started it: ${answer.reason}`, 'warning');
+      if (!answer.ok && report.as === 'feedback') this.deps.notice(report.noticeIn ?? report.fromId, `Your feedback reached the session it was for, but the session on ${report.machine.name} that started it could not be told: ${answer.reason}`, 'warning');
       await this.deps.workspace.updateElsewhere((r) => withoutHeld(r, report.id));
     }
   }

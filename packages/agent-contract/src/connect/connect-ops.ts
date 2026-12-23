@@ -21,7 +21,7 @@ import { computerSettingRefusal, nodeSettingRefusal, PUBLISHED_WORKTREES_MAX, ty
 import { isSessionIdShape, SESSION_ID_SHAPE_REFUSAL } from '../core/session-id.ts';
 import { MAX_PIN_ID_LENGTH, PIN_KINDS } from '../sidebar/pins.ts';
 import { COMMAND_ACTIONS, CONTROL_REASON_MAX, commandRefusal, type CommandAction } from '../sessions/session-controls.ts';
-import { ASKS_MAX, BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, REPORT_TEXT_MAX, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from '../delegation/delegate-elsewhere.ts';
+import { ASKS_MAX, BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_AS, reportTextMax, SHA, STOP_REASON_MAX, type ElsewhereFrom, type ElsewhereLink, type ReportAs } from '../delegation/delegate-elsewhere.ts';
 import { NOTE_MAX } from '../sessions/notes.ts';
 import { REQUEST_TEXT_MAX } from '../factories/factory-requests.ts';
 import { REQUEST_TITLE_MAX } from '../sessions/request-title.ts';
@@ -1371,7 +1371,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         as: oneOf(REPORT_AS)(a, 'as'),
         completion: optional(a, 'completion', oneOf(['wake', 'record'] as const)),
         asks: optional(a, 'asks', (b, field) => (Array.isArray(b[field]) && (b[field] as unknown[]).length <= ASKS_MAX && (b[field] as unknown[]).every((x) => typeof x === 'string' && KEY.test(x)) ? { ok: true, value: b[field] as string[] } : fail(`${field} must be at most ${ASKS_MAX} ids.`))),
-        text: text(REPORT_TEXT_MAX)(a, 'text'),
+        text: text(reportTextMax(a.as))(a, 'text'),
         reportBody: optional(a, 'reportBody', (b, field) => {
           const body = readReportBody(b[field], typeof b.text === 'string' ? b.text : '');
           return body ? { ok: true as const, value: body } : fail('Invalid session report body.');

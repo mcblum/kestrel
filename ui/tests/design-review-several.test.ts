@@ -60,7 +60,7 @@ test('two designs of one title stay apart: the list groups by the design’s id'
 test('a row’s status, a group’s open count and the heading’s count', () => {
   const d = (key: string, state: 'waiting' | 'revised' | 'approved') => ({ key, name: key, state });
   assert.deepEqual([d('a', 'waiting'), d('b', 'revised'), d('c', 'approved')].map((x) => statusLabel(screenStatus(x, []))), ['Open', 'Revised', 'Approved']);
-  assert.equal(statusLabel(screenStatus(d('a', 'waiting'), ['a'])), 'Revision requested');
+  assert.equal(statusLabel(screenStatus(d('a', 'waiting'), ['a'])), 'To revise');
   // Revised counts toward open.
   assert.equal(openIn([d('a', 'waiting'), d('b', 'revised'), d('c', 'approved')]), 2);
   assert.deepEqual([screenCount(1), screenCount(48)], ['1 screen', '48 screens']);
@@ -108,7 +108,7 @@ test('the credit line follows the screen on show; the list counts progress acros
   assert.match(receipt, /Drawn by Nova <span>· Codex · Nova<\/span>/);
 });
 
-const rowsOf = (html: string) => [...html.matchAll(/<h3>([^<]+)<span>(\d+)<\/span><\/h3>|<button type="button" class="dr-screen" aria-pressed="(true|false)">.*?<span>([^<]+)<\/span><small data-status="[^"]+">.*?<\/svg>([^<]+)<\/small><\/button>/g)]
+const rowsOf = (html: string) => [...html.matchAll(/<h3>([^<]+)<span>(\d+)<\/span><\/h3>|<button type="button" class="dr-screen" aria-pressed="(true|false)" title="[^"]+">.*?<span>([^<]+)<\/span><small data-status="[^"]+">.*?<\/svg>([^<]+)<\/small><\/button>/g)]
   .map((x) => (x[1] ? `# ${x[1]} (${x[2]})` : `${x[3] === 'true' ? '>' : ' '} ${x[4]} · ${x[5]}`));
 
 test('the docked card lists every screen beside the screenshot, grouped by design, the one on show pressed; no dropdown', async () => {
@@ -116,6 +116,8 @@ test('the docked card lists every screen beside the screenshot, grouped by desig
   assert.doesNotMatch(html, /<select/);
   assert.match(html, /<section class="dr-pair-list" aria-label="Screens">/);
   assert.deepEqual(rowsOf(html), ['# Draw the cart (2)', '  Cart (Draw the cart) · Open', '> Coupon · Open', '# Draw the receipt (2)', '  Receipt · Open', '  Cart (Draw the receipt) · Open']);
+  // A name cut to one line is whole in the row's tooltip.
+  assert.match(html, /aria-pressed="false" title="Cart \(Draw the cart\)">/);
   // Under the screenshot: its name and version.
   assert.match(html, /<figcaption><strong>Coupon<\/strong><span>Version 1<\/span>/);
 });
@@ -128,7 +130,7 @@ test('the full-screen list is the same component: approved screens in place, sta
   const drawings = [row('Cart', 'Draw the cart'), row('Receipt', 'Draw the receipt', 'approved'), row('Coupon', 'Draw the cart', 'revised'), row('Tip', 'Draw the receipt')];
   const list = renderToStaticMarkup(createElement(ScreenList, { m: { drawings, current: drawings[2], marked: ['Tip'], select() {} } }));
   assert.match(list, /<strong>4 screens<\/strong><span>3 open · 1 approved<\/span>/);
-  assert.deepEqual(rowsOf(list), ['# Draw the cart (2)', '  Cart · Open', '> Coupon · Revised', '# Draw the receipt (2)', '  Receipt · Approved', '  Tip · Revision requested']);
+  assert.deepEqual(rowsOf(list), ['# Draw the cart (2)', '  Cart · Open', '> Coupon · Revised', '# Draw the receipt (2)', '  Receipt · Approved', '  Tip · To revise']);
 });
 
 test('a card of one screen has no list: the credit line says where it stands', async () => {

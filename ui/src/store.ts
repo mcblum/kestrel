@@ -649,15 +649,13 @@ function applyWorkspace(next: WorkspaceState) {
     ...(next.machines ? { machines: shareJson(prev?.machines, next.machines) } : {}),
   };
   const sessionsById = sessions === prev?.sessions ? current().sessionsById : new Map(sessions.map((s) => [s.id, s]));
-  // A cached detail is stale once its session changed; drop it so the next read refetches.
-  let details = current().details;
-  for (const [id, detail] of current().details) {
-    if (sessionsById.get(id) !== detail.session) {
-      if (details === current().details) details = new Map(current().details);
-      (details as Map<string, SessionDetail>).delete(id);
-    }
-  }
+  // A cached detail whose session changed is stale (`detailIsCurrent`), not gone: a view opening it draws that copy at
+  // once and `loadDetail` reads it again behind. Only a session that left the workspace takes its copy with it.
+  const kept = new Set([...sessionsById.keys(), ...workspace.archived.sessions.map((s) => s.id)]);
+  const details = [...current().details.keys()].every((id) => kept.has(id)) ? current().details
+    : new Map([...current().details].filter(([id]) => kept.has(id)));
   set({ workspace, sessionsById, details, connection: 'live', error: null });
+  tidyReads();
   if (prev) {
     // Each workflow reports its own completion once, whichever of a session's several it is (by its ref).
     const previous = new Set(prev.sessions.flatMap(session => sessionWorkflows(session).filter(flow => flow.completion).map(flow => workflowRef(session.id, flow))));
@@ -1151,7 +1149,72 @@ function connect() {
 if (launch) connect();
 else void refreshLaunch().then((found) => found && (set({ connection: 'connecting' }), connect()));
 
-const inFlight = new Map<string, Promise<void>>();
+/** The details being read, each with the row it is read for. */
+const inFlight = new Map<string, SessionView | undefined>();
+/** Details being read ahead of a click (`prefetchDetail`): a failure is nobody's error unless a view asked meanwhile. */
+const readingAhead = new Set<string>();
+/** At most this many reads ahead at once: the pointer wandering down the sidebar must not queue work behind a real open. */
+const READS_AHEAD = 2;
+/** Sessions whose detail a view asked for. Any other held detail was only read ahead, and only the newest `KEPT_AHEAD` of those are kept. */
+const opened = new Set<string>();
+const KEPT_AHEAD = 8;
+/** Sessions asked for again after their row changed under the read on its way: read once more when it lands. */
+const readAgain = new Set<string>();
+let reads = 0;
+/** Which read each held detail came from, so a page can tell one begun after it opened (`readSince`). */
+const readOf = new Map<string, number>();
+export const lastRead = () => reads;
+/** The held detail was asked of the server after `mark` (`lastRead`), so it has everything that was there then. */
+export const readSince = (id: string, mark: number) => (readOf.get(id) ?? 0) > mark;
+
+/** The session's row as the workspace holds it now, listed or archived. */
+const heldRow = (s: AppState, id: string) => s.sessionsById.get(id) ?? s.workspace?.archived.sessions.find((x) => x.id === id);
+
+/** The cached detail was read for the session as it is now. A stale one is still shown while it is read again. */
+export function detailIsCurrent(s: AppState, id: string): boolean {
+  const detail = s.details.get(id);
+  return detail !== undefined && detail.session === (heldRow(s, id) ?? detail.session);
+}
+
+/** What is noted of a read lasts as long as the detail it gave, or the read itself: nothing outlives an eviction or a removed session. */
+function tidyReads(): void {
+  const { details } = current();
+  for (const id of readOf.keys()) if (!details.has(id)) readOf.delete(id);
+  for (const id of opened) if (!details.has(id) && !inFlight.has(id)) opened.delete(id);
+}
+
+/** Ask the server for a session's detail and hold it, marked with the row it was asked for: one that changed meanwhile leaves it stale. */
+function readDetail(id: string, tryAgain = false): void {
+  if (current().detailFailures.has(id)) set({ detailFailures: withoutKey(current().detailFailures, id) });
+  const row = heldRow(current(), id);
+  const read = ++reads;
+  inFlight.set(id, row);
+  // `tryAgain`: the person pressed Try again on a session another computer runs, so that computer is asked afresh.
+  void call<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}${tryAgain ? '?again=1' : ''}`)
+    .then((detail) => {
+      // The session left the workspace meanwhile: its copy went with it.
+      if (row && !heldRow(current(), id)) return;
+      readOf.set(id, read);
+      // Reuse the store's session object so `detailIsCurrent` is by identity.
+      const details = new Map(current().details);
+      details.delete(id); // set again below, so the map runs from the oldest read to the newest
+      details.set(id, { ...detail, session: row ?? detail.session });
+      for (const old of [...details.keys()].filter((x) => !opened.has(x)).slice(0, -KEPT_AHEAD)) details.delete(old);
+      set({ details, ...settledCards(id, detail.messages), ...settledReplies(id, detail.messages, detail.queue) });
+    })
+    // Kept against the session too, so a page waiting on this conversation says why instead of loading for ever.
+    .catch((error) => {
+      if (readingAhead.has(id)) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      set({ error: reason, detailFailures: new Map(current().detailFailures).set(id, reason) });
+    })
+    .finally(() => {
+      inFlight.delete(id);
+      readingAhead.delete(id);
+      tidyReads();
+      if (readAgain.delete(id) && heldRow(current(), id)) actions.loadDetail(id);
+    });
+}
 /**
  * Before archiving `ids` (and the sessions under each): when one leads a workflow run still under way, ask, since
  * archiving it stops that run at its next stage. True when nothing does, or the person said Archive anyway.
@@ -1249,22 +1312,21 @@ export const actions = {
    * remote conversation whose copy was behind).
    */
   loadDetail(id: string, again = false, tryAgain = false): void {
-    if ((current().details.has(id) && !again) || inFlight.has(id)) return;
-    if (current().detailFailures.has(id)) set({ detailFailures: withoutKey(current().detailFailures, id) });
-    // `tryAgain`: the person pressed Try again on a session another computer runs, so that computer is asked afresh.
-    const request = call<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}${tryAgain ? '?again=1' : ''}`)
-      .then((detail) => {
-        // Reuse the store's session object so the cache check in applyWorkspace is by identity.
-        const session = current().sessionsById.get(id) ?? detail.session;
-        set({ details: new Map(current().details).set(id, { ...detail, session }), ...settledCards(id, detail.messages), ...settledReplies(id, detail.messages, detail.queue) });
-      })
-      // Kept against the session too, so a page waiting on this conversation says why instead of loading for ever.
-      .catch((error) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        set({ error: reason, detailFailures: new Map(current().detailFailures).set(id, reason) });
-      })
-      .finally(() => inFlight.delete(id));
-    inFlight.set(id, request);
+    readingAhead.delete(id);
+    opened.add(id);
+    if (inFlight.has(id)) {
+      if (inFlight.get(id) !== heldRow(current(), id)) readAgain.add(id);
+      return;
+    }
+    if (detailIsCurrent(current(), id) && !again) return;
+    readDetail(id, tryAgain);
+  },
+
+  /** Read a session's detail before it is opened (the pointer rests on its row), so opening it has something to draw. */
+  prefetchDetail(id: string): void {
+    if (inFlight.has(id) || readingAhead.size >= READS_AHEAD || !current().sessionsById.has(id) || detailIsCurrent(current(), id)) return;
+    readingAhead.add(id);
+    readDetail(id);
   },
 
   /** Start receiving a session's streaming output; the server answers with a snapshot. */

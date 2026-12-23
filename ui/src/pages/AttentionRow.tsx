@@ -5,7 +5,7 @@
 // because its pull request needs the user (failed checks, conflicts, requested changes:
 // @kestrel/agent-contract/sessions) says
 // so instead, with the request's mark in red and a cross, and needs no detail.
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect } from 'react';
 import { ArrowUpRight, GitPullRequest, X } from 'lucide-react';
 import { attentionLine, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
@@ -34,14 +34,10 @@ export const AttentionRow = memo(function AttentionRow({ session, workspace, att
   const status = statusOf(session);
   // Listed for its pull request alone: the session itself waits on nothing.
   const forRequest = attention !== null && status !== 'needs-you' && status !== 'failed';
-  const fetched = useApp((s) => s.details.get(session.id));
+  const detail = useApp((s) => s.details.get(session.id));
   const liveMessages = useApp((s) => s.live.get(session.id)?.messages);
   useEffect(() => void (forRequest ? undefined : actions.loadDetail(session.id)), [session, forRequest]);
-  // The cached detail is dropped (and fetched again) whenever the session changes. Keep showing the
-  // last one meanwhile, so an approval being answered here keeps its state instead of flickering away.
-  const last = useRef(fetched);
-  if (fetched) last.current = fetched;
-  const detail = fetched ?? last.current;
+  // After a change the held copy stays until it is read again, so an approval being answered here keeps its state.
   // The conversation may already have the resolution while this row still shows cached detail.
   const card = openCard(detail?.messages, liveMessages);
   const asked = detail?.messages.findLast((m) => m.question)?.question;

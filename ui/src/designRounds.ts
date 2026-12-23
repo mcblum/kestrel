@@ -109,8 +109,9 @@ export function byDesign<D extends { design?: string; designId?: string }>(drawi
   return groups;
 }
 
-/** What a screen's row says of it: "Open" for a screen still to be looked at, else its status. */
-export const statusLabel = (status: ScreenStatus): string => (status === 'Waiting' ? 'Open' : status);
+/** What a screen's row says of it, short enough for one line beside its name whatever is decided on it. */
+const STATUS_LABEL: Record<ScreenStatus, string> = { Waiting: 'Open', Approved: 'Approved', Revised: 'Revised', 'Revision requested': 'To revise' };
+export const statusLabel = (status: ScreenStatus): string => STATUS_LABEL[status];
 
 /** The list's heading: "5 screens", "1 screen". */
 export const screenCount = (n: number): string => `${n} ${n === 1 ? 'screen' : 'screens'}`;

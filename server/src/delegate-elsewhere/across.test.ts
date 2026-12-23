@@ -524,6 +524,29 @@ describe('delegate naming another computer', () => {
     expect(w.mini.runtime.recordOf(card()!.about!)!.queue.items).toEqual([]);
   });
 
+  it('tells an orchestrator on another computer what the user sent its design back with, and only the session that started it', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      if (turn.text.endsWith('Lead the checkout')) await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout', role: 'design' }] });
+      else if (turn.text.endsWith('Draw the checkout')) {
+        writeFileSync(join(turn.options.directory, 'checkout-light.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        await turn.options.tools.sendFile({ path: 'checkout-light.png' });
+      }
+    };
+    const root = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Lead the checkout', machine: 'Mac mini' }] });
+    });
+    const card = () => suggestionsIn(w.laptop.runtime.overlay(root.id)?.messages ?? []).find((c) => c.kind === 'design');
+    await until(() => !!card(), 'the laptop gets the design review');
+    expect(await w.laptop.runtime.elsewhere!.ask(w.mini.id(), 'session.report', { reportId: 'stranger', fromId: root.id, toId: card()!.payload.starterId as string, as: 'feedback', text: 'Unrelated.' }))
+      .toMatchObject({ ok: false, reason: 'That session did not start the session this feedback is about.' });
+    const known = async () => (await w.laptop.workspace.view()).sessions.map((x) => x.id);
+    await quiet(async () => (await known()).includes(card()!.about!) && (await known()).includes(card()!.payload.starterId as string), 'the laptop reads their heads');
+    await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'return', undefined, undefined, 'Calmer, like a receipt.');
+    await until(() => w.mini.fake.turns.some((t) => t.text.includes('It is, as it was sent:\nCalmer, like a receipt.')), 'the orchestrator there hears the note');
+    expect(card()!.line).toBe('Sent back with your note: the designer is redrawing it');
+  });
+
   it('an older computer that refuses the approval\'s comments still gets the approval, and the card\'s line says the comments did not go', async () => {
     const w = await world();
     const builds: ToolResult[] = [];
@@ -623,6 +646,50 @@ describe('delegate naming another computer', () => {
       listed = await turn.options.tools.listProjects();
     });
     expect(listed).toContainEqual(expect.objectContaining({ name: 'Shop', computers: [expect.objectContaining({ computer: 'Mac mini', has: 'yes' })] }));
+  });
+
+  it('feedback on a child\'s findings waits for its parent\'s computer, is asked for again until stored there, and is kept once, for an archived parent too', async () => {
+    const w = await world();
+    w.mini.fake.script = (turn) => turn.emit({ type: 'message', id: `m${turn.n}`, text: 'Checked.', delta: '', done: true });
+    let id = '';
+    const parent = await caller(w, async (turn) => {
+      if (turn.n > 1) return;
+      const text = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Check it.', title: 'Check', machine: 'Mac mini' }] })).text;
+      id = (JSON.parse(text.slice(text.indexOf('['))) as { id: string }[])[0]!.id;
+    });
+    await until(() => w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session')), 'the parent hears the child finished');
+    await w.laptop.settle();
+    const finding = { id: 'f1', brief: 'Divides by zero.', priority: 'high' as const, blocking: true, refs: [], question: 'Can it be empty?' };
+    w.mini.runtime.showCard(id, { type: 'card', id: 'round', roundFindings: { round: 1, rounds: 2, reviewer: 'Codex', verdict: 'findings', findings: [finding] } as never });
+    const held = async () => (await w.mini.workspace.elsewhere()).outbox.filter((r) => r.as === 'feedback');
+    const kept = async () => ((await w.laptop.workspace.storedDetail(parent.id))?.recordedReports ?? []).filter((t) => t.includes('Only on a first visit.'));
+
+    // The parent's computer is asleep: written down here before the answer is done.
+    const port = w.mini.runtime.elsewhere!;
+    w.mini.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'MacBook Pro did not answer.' }) });
+    await w.mini.runtime.findingActions.act(id, 'round', 'f1', 'answer', 'Only on a first visit.');
+    expect(await held()).toHaveLength(1);
+    const report = (await held())[0]!;
+    await w.mini.runtime.elsewhereReports.settled();
+    expect(await held()).toHaveLength(1);
+
+    // Awake, but it could not store it: not counted as delivered, so it stays held.
+    await w.laptop.workspace.setArchived('session', parent.id, true);
+    const keep = w.laptop.runtime.keepFeedback.bind(w.laptop.runtime);
+    w.laptop.runtime.keepFeedback = async () => { throw new Error('disk full'); };
+    w.mini.runtime.useElsewhere(port);
+    await w.mini.runtime.elsewhereReports.flush();
+    expect(await held()).toHaveLength(1);
+    expect(await kept()).toEqual([]);
+
+    // Stored: taken off, there for the archived parent, and the same report sent again changes nothing.
+    w.laptop.runtime.keepFeedback = keep;
+    await w.mini.runtime.elsewhereReports.flush();
+    expect(await held()).toEqual([]);
+    expect(await kept()).toHaveLength(1);
+    const again = await w.mini.desk.remote.ask(w.laptop.id(), 'session.report', { reportId: report.id, fromId: id, toId: parent.id, as: 'feedback', text: report.text, completion: 'record' });
+    expect(again).toMatchObject({ ok: true, result: { delivered: false } });
+    expect(await kept()).toHaveLength(1);
   });
 
   it('a report held while the caller\'s computer cannot be reached is delivered once it can, and only once', async () => {
