@@ -97,7 +97,8 @@ export const WidgetView = memo(function WidgetView({ widget, onPrompt }: { widge
   return (
     <figure className="widget-card" ref={box}>
       {widget.title && <figcaption>{widget.title}</figcaption>}
-      {doc && <iframe ref={frame} title={widget.title || 'Widget'} sandbox="allow-scripts" srcDoc={doc} style={{ height, visibility: measured ? 'visible' : 'hidden' }} />}
+      {/* Once measured the frame inherits its visibility, never sets `visible`: that would show it through a parked conversation, over an open PDF or other document tab. */}
+      {doc && <iframe ref={frame} title={widget.title || 'Widget'} sandbox="allow-scripts" srcDoc={doc} style={{ height, visibility: measured ? undefined : 'hidden' }} />}
     </figure>
   );
 });

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const required = !!process.env.KESTREL_REQUIRE_BROWSER_TESTS;
@@ -167,4 +168,44 @@ test('a jump to a message, with no part of it named, lands above the expanded do
     assert.ok(seen.top >= seen.from && seen.bottom <= seen.to, `row ${n} at ${seen.top}–${seen.bottom}, transcript shows ${seen.from}–${seen.to}`);
   }
   assert.equal((await p.evaluate(measure)).scrolled, 0, 'the session did not scroll');
+});
+
+/** The real widget component, built for the page: what it sets on its frame is what this checks. */
+async function widgetScript(): Promise<string> {
+  const { build } = await import('vite');
+  const entry = '\0widget-entry';
+  const component = JSON.stringify(fileURLToPath(new URL('components/Widget.tsx', src)));
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [{
+      name: 'widget-entry',
+      resolveId: (id: string) => (id.endsWith('widget-entry') ? entry : undefined),
+      load: (id: string) => (id === entry
+        ? `import { createElement } from 'react'; import { createRoot } from 'react-dom/client'; import { WidgetView } from ${component};
+           createRoot(document.getElementById('row-0')).render(createElement(WidgetView, { widget: { title: 'Drawing', code: '<p>Drawn</p>' }, onPrompt() {} }));`
+        : undefined),
+    }],
+    build: { write: false, minify: false, lib: { entry: 'widget-entry', formats: ['iife'], name: 'WidgetTest' } },
+  });
+  const [bundle] = [result].flat() as { output: { type: string; code?: string }[] }[];
+  return bundle!.output.find((file) => file.type === 'chunk')!.code!;
+}
+
+test('a drawn widget is hidden with its conversation while a document tab is open', { skip }, async () => {
+  const p = await page(0);
+  await p.addScriptTag({ content: await widgetScript() });
+  // The frame is hidden until it reports its height; wait for that, or a frame never measured would pass.
+  await p.waitForFunction(() => {
+    const frame = document.querySelector('.widget-card iframe');
+    return frame && getComputedStyle(frame).visibility === 'visible';
+  }, undefined, { timeout: 10_000 });
+  const parked = (value: boolean) => p.evaluate((value: boolean) => {
+    document.querySelector<HTMLElement>('.conversation')!.dataset.parked = String(value);
+    return getComputedStyle(document.querySelector('.widget-card iframe')!).visibility;
+  }, value);
+  assert.equal(await parked(true), 'hidden', 'it does not show over the document');
+  assert.equal(await parked(false), 'visible', 'it is back with the conversation');
 });
