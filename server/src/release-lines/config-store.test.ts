@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { accountSettingStore, ACCOUNT_SETTINGS, SettingsBook } from '../settings/book.ts';
 import { arrivingSettings, travellingSettings, type ProjectNames } from '../shared/account-settings.ts';
-import { releaseLineConfigProblem } from '@kestrel/agent-contract/projects';
-import { RELEASE_LINES_KEY, ReleaseLineSettings } from './config-store.ts';
+import { readReleaseLineConfig, releaseLineConfigProblem } from '@kestrel/agent-contract/projects';
+import { OLDER_KESTREL_SAYS, RELEASE_LINES_KEY, RELEASE_SOURCES_KEY, ReleaseLineSettings, setUpByNewer } from './config-store.ts';
 
 const REPO = 'account|gitlab.example.com/acme/shop';
 const OTHER = 'account|github.com/acme/tools';
@@ -24,7 +24,7 @@ function computer() {
   const db = memoryPersistence();
   const book = new SettingsBook(db);
   const store = accountSettingStore(db, book, names);
-  return { db, book, settings: new ReleaseLineSettings({ settings: store, names }) };
+  return { db, book, store, settings: new ReleaseLineSettings({ settings: store, names }) };
 }
 
 describe('ReleaseLineSettings', () => {
@@ -93,5 +93,106 @@ describe('ReleaseLineSettings', () => {
     await there.book.change((fields) => ({ book: { ...fields, ...arrivingSettings(ACCOUNT_SETTINGS, sent) }, answer: undefined }));
     expect(await there.settings.of('p1')).toEqual(shop);
     expect(await there.settings.of('p2')).toBeNull();
+  });
+});
+
+describe('settings an older Kestrel cannot read (B.13)', () => {
+  const commands = { ...shop, version: { from: 'commands', read: 'make -s version', set: 'make set-version', files: ['version.mk', 'app/version.txt'] } };
+  const stable = { ...shop, branchPattern: 'stable', version: { from: 'file', path: 'Cargo.toml', field: 'package.version', format: 'toml' }, prerelease: '', notes: null };
+  /** A computer of the account on a Kestrel from before the second setting: it reads and writes only the first. */
+  const older = (c: ReturnType<typeof computer>) => ({
+    async read(scope: string) {
+      const all = JSON.parse((await c.store.getSetting(RELEASE_LINES_KEY)) ?? '{}') as Record<string, { config: unknown }>;
+      return all[scope]?.config;
+    },
+    async write(scope: string, config: unknown) {
+      const all = JSON.parse((await c.store.getSetting(RELEASE_LINES_KEY)) ?? '{}') as Record<string, unknown>;
+      await c.store.putSetting(RELEASE_LINES_KEY, JSON.stringify({ ...all, [scope]: { project: scope, config } }));
+    },
+  });
+
+  it('keeps every new source and a fixed branch whole, through JSON and to another computer', async () => {
+    const here = computer();
+    await here.settings.set('p1', commands);
+    await here.settings.set('p2', stable);
+    expect(await here.settings.of('p1')).toEqual(commands);
+    expect(await here.settings.of('p2')).toEqual(stable);
+    const there = computer();
+    const sent = JSON.parse(JSON.stringify(travellingSettings(ACCOUNT_SETTINGS, await here.book.book(), new Set())));
+    await there.book.change((fields) => ({ book: { ...fields, ...arrivingSettings(ACCOUNT_SETTINGS, sent) }, answer: undefined }));
+    expect(await there.settings.of('p1')).toEqual(commands);
+    expect(await there.settings.of('p2')).toEqual(stable);
+  });
+
+  it('gives an older Kestrel settings it reads, whose version file says to update', async () => {
+    const c = computer();
+    await c.settings.set('p1', commands);
+    await c.settings.set('p2', stable);
+    for (const scope of [REPO, OTHER]) {
+      const seen = await older(c).read(scope);
+      expect(readReleaseLineConfig(seen)).toMatchObject({ ok: true });
+      // Only the fields and values the first shape had.
+      expect(seen).toMatchObject({ version: { from: 'file', path: OLDER_KESTREL_SAYS, field: 'version' } });
+      expect(Object.keys((seen as { version: object }).version)).toEqual(['from', 'path', 'field']);
+      expect((seen as { branchPattern: string }).branchPattern).toMatch(/\{major\}.*\{minor\}/);
+    }
+  });
+
+  it('loses nothing when an older Kestrel saves over what it was given', async () => {
+    const c = computer();
+    await c.settings.set('p1', commands);
+    await older(c).write(REPO, shop);
+    expect(await c.settings.of('p1')).toEqual(commands);
+  });
+
+  it('keeps settings of the first shape where every Kestrel reads them, and nowhere else', async () => {
+    const c = computer();
+    await c.settings.set('p1', shop);
+    expect(await older(c).read(REPO)).toEqual(shop);
+    expect(JSON.parse((await c.store.getSetting(RELEASE_SOURCES_KEY)) ?? '{}')).toEqual({});
+    await c.settings.set('p1', commands);
+    await c.settings.set('p1', tools);
+    expect(await c.settings.of('p1')).toEqual(tools);
+    expect(await older(c).read(REPO)).toEqual(tools);
+    expect(JSON.parse((await c.store.getSetting(RELEASE_SOURCES_KEY)) ?? '{}')).toEqual({});
+  });
+
+  it('says settings of a newer Kestrel are, and neither writes over nor removes them', async () => {
+    const c = computer();
+    const newer = { project: REPO, config: { ...shop, version: { from: 'registry', url: 'later' } }, format: 3 };
+    await c.store.putSetting(RELEASE_SOURCES_KEY, JSON.stringify({ [REPO]: newer }));
+    expect(await c.settings.look('p1')).toEqual({ config: null, problem: setUpByNewer });
+    await expect(c.settings.set('p1', shop)).rejects.toThrow(setUpByNewer);
+    await expect(c.settings.remove('p1')).rejects.toThrow(setUpByNewer);
+    await c.settings.set('p2', commands);
+    expect(JSON.parse((await c.store.getSetting(RELEASE_SOURCES_KEY))!)[REPO]).toEqual(newer);
+  });
+
+  it('reads one whole set of settings when a save stops between its two writes, whichever way it went', async () => {
+    const c = computer();
+    let failing = false;
+    let writes = 0;
+    const flaky = { getSetting: (k: string) => c.store.getSetting(k), putSetting: async (k: string, v: string) => { writes += 1; if (failing && writes === 2) throw new Error('disk full'); await c.store.putSetting(k, v); } };
+    const settings = new ReleaseLineSettings({ settings: flaky as never, names });
+    const cut = async (config: unknown) => { failing = true; writes = 0; await expect(settings.set('p1', config)).rejects.toThrow('disk full'); failing = false; };
+    await settings.set('p1', shop);
+    await cut(commands);
+    expect(await settings.of('p1')).toEqual(commands);
+    await settings.set('p1', commands);
+    await cut(tools);
+    expect(await settings.of('p1')).toEqual(commands);
+    // Saved again, it goes through.
+    await settings.set('p1', tools);
+    expect(await settings.of('p1')).toEqual(tools);
+  });
+
+  it('keeps a project kept off Kestrel Connect here in both settings, and removes both', async () => {
+    const c = computer();
+    await c.settings.set('p1', commands);
+    const sent = travellingSettings(ACCOUNT_SETTINGS, await c.book.book(), new Set([REPO]));
+    expect(Object.keys(sent).filter((f) => f.includes(REPO))).toEqual([]);
+    await c.settings.remove('p1');
+    expect(await c.settings.of('p1')).toBeNull();
+    expect(await older(c).read(REPO)).toBeUndefined();
   });
 });

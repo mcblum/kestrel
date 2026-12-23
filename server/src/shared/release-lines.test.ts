@@ -58,6 +58,14 @@ describe('releaseBranchPushRefusal', () => {
     expect(releaseBranchPushRefusal(config, 'trunk', 'backport/42-to-stable-1.2')).toBeNull();
   });
 
+  it('guards a release branch the project names outright, and only it', () => {
+    const fixed = { ...config, branchPattern: 'stable' };
+    expect(releaseBranchPushRefusal(fixed, 'trunk', 'stable')).toMatch(/release line/);
+    expect(releaseBranchPushRefusal(fixed, 'trunk', 'stable/1.2')).toBeNull();
+    expect(backportRefusal({ ...facts, config: fixed, line: 'stable' })).toBeNull();
+    expect(backportRefusal({ ...facts, config: fixed, line: 'stable/1.2' })).toMatch(/not a release line/);
+  });
+
   it('guards nothing when release lines are off', () => {
     expect(releaseBranchPushRefusal(null, 'trunk', 'stable/1.2')).toBeNull();
     expect(releaseBranchPushRefusal({ ...config, enabled: false }, 'trunk', 'stable/1.2')).toBeNull();
@@ -100,12 +108,9 @@ describe('the Connect operations\' argument checks', () => {
     expect(reason(null)).toMatch(/projectId/);
   });
 
-  it('reads release.cut.start and refuses a version that is not semver', () => {
-    expect(checkCutStart({ projectId: 'p1', line: 'stable/1.2', version: '1.2.4' })).toEqual({ ok: true, value: { projectId: 'p1', line: 'stable/1.2', version: '1.2.4' } });
-    const r = checkCutStart({ projectId: 'p1', line: 'stable/1.2', version: 'v1.2.4' });
-    expect(r.ok ? null : r.reason).toMatch(/"v1\.2\.4"/);
-    const lock = checkCutStart({ projectId: 'p1', line: 'stable/1.2', version: '1.2.4+build.lock' });
-    expect(lock.ok ? null : lock.reason).toMatch(/\.lock/);
+  it('reads release.cut.start with a version of any format, and refuses text that is none', () => {
+    for (const version of ['1.2.4', 'v1.2.4', '2026.04.09', 'Spring Boot 3', '$(id)']) expect(checkCutStart({ projectId: 'p1', line: 'stable/1.2', version })).toEqual({ ok: true, value: { projectId: 'p1', line: 'stable/1.2', version } });
+    for (const version of ['', ' 1.2.4', '1\n2', 4]) expect(checkCutStart({ projectId: 'p1', line: 'stable/1.2', version }).ok).toBe(false);
   });
 });
 
@@ -120,8 +125,9 @@ describe('readReleaseLineViews', () => {
 
   it('keeps distinct values through a JSON round trip', () => {
     const other = { ...view, branch: 'trunk', major: 9, minor: 8, version: null, versionProblem: 'No version file.', head: 'c'.repeat(40), unreleased: [], lacks: 0, develop: true, newest: false };
-    const r = readReleaseLineViews(JSON.parse(JSON.stringify([view, other])));
-    expect(r).toEqual({ ok: true, value: [view, other] });
+    const fixed = { ...view, branch: 'stable', major: 0, minor: 0, version: null, versionProblem: 'Kestrel is reading the version.', fixed: true, reading: true };
+    const r = readReleaseLineViews(JSON.parse(JSON.stringify([view, other, fixed])));
+    expect(r).toEqual({ ok: true, value: [view, other, fixed] });
   });
 
   it('refuses a reply that is not views, or carries more unreleased changes than the bound', () => {

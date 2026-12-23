@@ -3,12 +3,14 @@
 // stages as `data.request`) through the same backport every trigger uses, and `cut-release` opens a line's next version
 // through the same cut. Each waits, with what it started kept on the run under its stage's try, until every request is
 // open, then passes with their links. A run's lead is the session of the change, so a backport is its delegate child.
-import { formatVersion, nextVersions, parseVersion, type CutLine, type Proposal } from '@kestrel/release-lines';
+import { formatVersion, nextVersions, noNextVersion, parseVersion, type CutLine, type Proposal } from '@kestrel/release-lines';
 import type { HostKind } from '@kestrel/agent-contract/core';
+import { tagNeedsPerson } from '@kestrel/agent-contract/projects';
 import type { BackportRequest, BackportStarted, CutRequest, CutStarted, ReleaseLineConfig, ReleaseLineView } from '@kestrel/agent-contract/projects';
 import { attemptOf, type ActionResult, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import type { WorkflowActions } from '../workflows/runner.ts';
 import type { SessionRequest } from './backport.ts';
+import { stillReading } from './versions.ts';
 
 export interface ReleaseActionDeps {
   /** The project of the run's lead session; null when it has none. */
@@ -18,9 +20,14 @@ export interface ReleaseActionDeps {
   backport(req: BackportRequest): Promise<BackportStarted>;
   cut(req: CutRequest): Promise<CutStarted>;
   requestOf(sessionId: string, branch: string, opts?: { fresh?: boolean }): Promise<SessionRequest | null>;
+  readingWaitMs?: number;
   /** Why the session's PR workflow for `branch` ended without opening a request; null while it runs. */
   workflowEnded(sessionId: string, branch: string): Promise<string | null>;
 }
+
+/** How long a stage waits for a project's command to say a line's version, and how often it looks. */
+const READING_WAIT_MS = 90_000;
+const READING_LOOK_MS = 1_000;
 
 type Send = (id: string, event: RunEvent) => Promise<Run | null>;
 
@@ -40,15 +47,22 @@ function stageOf(run: Run): { stage: string; does: Record<string, unknown> } | n
   return does && typeof does.action === 'string' && ACTIONS.has(does.action) ? { stage: run.at, does } : null;
 }
 
-/** The proposals each bump takes. A patch cut on a release line is its next release, so also the first one of a new line. */
-const BUMP_KINDS: Record<string, readonly Proposal['kind'][]> = { patch: ['patch', 'first-release'], prerelease: ['prerelease', 'first-prerelease'], minor: ['first-prerelease', 'next-release'] };
+/**
+ * The proposals each bump takes. A patch cut on a release line is its next release, so also the first one of a new line
+ * and the next of a version made of numbers. A minor is semver's own idea, so no other version has one.
+ */
+const BUMP_KINDS: Record<string, readonly Proposal['kind'][]> = { patch: ['patch', 'first-release', 'next'], prerelease: ['prerelease', 'first-prerelease'], minor: ['first-prerelease', 'next-release'] };
 
 /** The version a cut with `bump` writes on a line now at `current`, or why there is none. */
 export function cutVersionFor(view: ReleaseLineView, bump: string, config: ReleaseLineConfig, existing: readonly { major: number; minor: number }[]): { ok: true; version: string } | { ok: false; reason: string } {
+  // The one known before the tags or branches changed is only shown: the next version follows from one read now.
+  if (view.reading) return { ok: false, reason: `${stillReading(view.branch)} Try the stage again when it has.` };
   if (!view.version) return { ok: false, reason: view.versionProblem ?? `${view.branch} has no version to cut from.` };
-  const line: CutLine = view.develop ? { kind: 'develop' } : { kind: 'release', major: view.major, minor: view.minor };
+  const line: CutLine = view.develop ? { kind: 'develop' } : view.fixed ? { kind: 'fixed' } : { kind: 'release', major: view.major, minor: view.minor };
   const proposals = nextVersions(view.version, line, config, existing);
   if (!proposals.ok) return proposals;
+  // Nothing says which version comes next, so nothing automatic chooses one.
+  if (!proposals.value.length) return { ok: false, reason: noNextVersion(view.version) };
   const found = proposals.value.find((p) => BUMP_KINDS[bump]?.includes(p.kind) && (bump !== 'minor' || isNextMinor(p.version, view.version!)));
   return found ? { ok: true, version: found.version } : { ok: false, reason: `${view.branch} at ${view.version} has no ${bump} version to cut: a ${bump} cut is ${bump === 'patch' ? 'for a release line' : 'for the develop line'}.` };
 }
@@ -144,6 +158,17 @@ export class ReleaseActions implements WorkflowActions {
     return { projectId, config, views: await this.deps.views(projectId) };
   }
 
+  /** The line to cut, once its version is read: a project's command may still be reading it behind the list. */
+  private async readLine(projectId: string, named: string, views: readonly ReleaseLineView[]): Promise<{ view: ReleaseLineView; views: readonly ReleaseLineView[] }> {
+    const until = Date.now() + (this.deps.readingWaitMs ?? READING_WAIT_MS);
+    for (let now = views; ; now = await this.deps.views(projectId)) {
+      const view = named === 'develop' ? now.find((v) => v.develop) : named === 'newest' ? now.find((v) => !v.develop) : now.find((v) => v.branch === named);
+      if (!view) throw new Error(named === 'newest' ? 'The project has no release line to cut yet.' : `There is no line ${named} on the project's host.`);
+      if (!view.reading || Date.now() >= until) return { view, views: now };
+      await new Promise((next) => setTimeout(next, READING_LOOK_MS));
+    }
+  }
+
   private async backport(run: Run, does: Record<string, unknown>): Promise<Started> {
     const request = run.data.request as { number?: unknown; host?: unknown } | undefined;
     if (typeof request?.number !== 'number' || (request.host !== 'github' && request.host !== 'gitlab')) throw new Error('The run has no merged request to backport: a request stage must open it and a merge stage merge it first.');
@@ -170,10 +195,10 @@ export class ReleaseActions implements WorkflowActions {
   }
 
   private async cut(run: Run, does: Record<string, unknown>): Promise<Started> {
-    const { projectId, config, views } = await this.projectOf(run);
-    const named = String(does.line);
-    const view = named === 'develop' ? views.find((v) => v.develop) : named === 'newest' ? views.find((v) => !v.develop) : views.find((v) => v.branch === named);
-    if (!view) throw new Error(named === 'newest' ? 'The project has no release line to cut yet.' : `There is no line ${named} on the project's host.`);
+    const { projectId, config, views: listed } = await this.projectOf(run);
+    // Pushing a tag can publish at once: a workflow never does it, however the stage was reached.
+    if (config.version.from === 'tag') throw new Error(tagNeedsPerson);
+    const { view, views } = await this.readLine(projectId, String(does.line), listed);
     const existing = views.filter((v) => !v.develop).map((v) => ({ major: v.major, minor: v.minor }));
     const version = cutVersionFor(view, String(does.bump), config, existing);
     if (!version.ok) throw new Error(version.reason);

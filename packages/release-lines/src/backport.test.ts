@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BACKPORT_COMMITS_MAX, backportBranch, backportCommits, cutBranch, cutBranchProblem } from './backport.ts';
+import { refNameProblem } from './ref-name.ts';
 
 const sha = (n: number): string => n.toString(16).padStart(40, 'a');
 const commit = (n: number, parents = 1) => ({ sha: sha(n), parents });
@@ -36,10 +37,19 @@ describe('cutBranch', () => {
   it('names the branch of a release cut', () => {
     assert.equal(cutBranch('0.4.10'), 'release-cut/0.4.10');
     assert.equal(cutBranch('0.5.0-beta.5'), 'release-cut/0.5.0-beta.5');
-    assert.throws(() => cutBranch('v1'), /"v1"/);
-    assert.throws(() => cutBranch('1.0.1+build.lock'), /\.lock/);
-    assert.throws(() => cutBranch('1.0.1-rc.lock'), /\.lock/);
     assert.equal(cutBranch('1.0.1+build.7'), 'release-cut/1.0.1+build.7');
+  });
+
+  it('cleans up what git refuses in a branch name, of any version', () => {
+    const cleaned: Record<string, string> = {
+      'v1': 'v1', 'Spring Boot 3': 'Spring-Boot-3', '1.0.1-rc.lock': '1.0.1-rc-lock', 'a/b': 'a-b', '1..2': '1-.2', '.5': '-5', '5.': '5-', 'x@{y': 'x--y',
+      '1~2^3:4?5*6[7\\8': '1-2-3-4-5-6-7-8', '$(touch x); "é"': '$(touch-x);-"é"',
+    };
+    for (const [version, part] of Object.entries(cleaned)) {
+      assert.equal(cutBranch(version), `release-cut/${part}`);
+      assert.equal(refNameProblem(cutBranch(version)), null, version);
+    }
+    for (const bad of ['', ' 1', '1\n2', '1\u00852', 'a'.repeat(257)]) assert.throws(() => cutBranch(bad), JSON.stringify(bad));
   });
 
   it('cuts a long version git takes, and blames the real cause when it does not', () => {

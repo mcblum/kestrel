@@ -9,9 +9,10 @@
 import { useEffect, useMemo } from 'react';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import {
-  readBackportStarted, readCutStarted, readReleaseActivity, readReleaseLineConfig, readReleaseLineViews,
+  readBackportStarted, readCutStarted, readReleaseActivity, readReleaseLineConfig, readReleaseLineViews, readReleaseSetup, readSourceCheck, readTagPushed, VERSION_FIELD,
   type ActivityState, type CutActivity, type ReleaseActivity as ServerActivity,
   type BackportRequest, type BackportState, type CutRequest, type LineStartRequest, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef,
+  type ReleaseSetup, type SourceCheck, type SourceCheckRequest, type TagPushRequest,
 } from '@kestrel/agent-contract/projects';
 import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource, useResource } from '../data/resources.ts';
@@ -22,6 +23,9 @@ export const configPath = (projectId: string): string => `${CONFIG_PATH}?project
 export const linesPath = (projectId: string): string => `/api/release-lines/views?project=${encodeURIComponent(projectId)}`;
 export const BACKPORT_PATH = '/api/release-lines/backport';
 export const CUT_PATH = '/api/release-lines/cut';
+export const TAG_PATH = '/api/release-lines/tag';
+export const CHECK_PATH = '/api/release-lines/check';
+export const SETUP_PATH = '/api/release-lines/setup';
 export const START_PATH = '/api/release-lines/start-line';
 
 /** A request the holder opened for a backport or cut. */
@@ -68,9 +72,22 @@ export interface CutOutcome {
   before?: string | null;
 }
 
+/** A release tag this window pushed to a line: `starting` until the holder answers, `unknown` when it did not in time. */
+export interface TagOutcome {
+  line: string;
+  version: string;
+  tag: string;
+  sha: string;
+  state: 'starting' | 'pushed' | 'unknown';
+  /** With `unknown`: why it is not known. */
+  note?: string;
+}
+
 export interface ReleaseActivity {
   backports: readonly BackportOutcome[];
   cuts: readonly CutOutcome[];
+  /** This window's own: the host's tags are the record, read with the lines. */
+  tags?: readonly TagOutcome[];
   /** Why the holder's record could not be read just now (only this window's own outcomes are shown then). */
   unread?: string;
 }
@@ -87,7 +104,9 @@ export const asLines = (raw: unknown): Sourced<ReleaseLineView[]> => {
 
 /** A project's settings as the account keeps them, or null for none (release lines off). */
 export const asConfig = (raw: unknown): Sourced<ReleaseLineConfig | null> => {
-  const config = fieldsOf(raw).config;
+  const { config, problem } = fieldsOf(raw);
+  // Settings that are there and not readable here (a newer Kestrel's) are said, never shown as none.
+  if (typeof problem === 'string' && problem) return unavailable(problem);
   if (config === null || config === undefined) return ready(null);
   const read = readReleaseLineConfig(config);
   return read.ok ? ready(read.value) : unavailable(read.reason);
@@ -161,7 +180,7 @@ export function mergeActivity(record: ReleaseActivity, own: ReleaseActivity): Re
     ...record.cuts,
     ...own.cuts.filter(o => keepsOwnCut(o) || !record.cuts.some(c => c.line === o.line)),
   ];
-  return { backports, cuts, ...(record.unread ? { unread: record.unread } : {}) };
+  return { backports, cuts, ...(own.tags?.length ? { tags: own.tags } : {}), ...(record.unread ? { unread: record.unread } : {}) };
 }
 
 /**
@@ -274,25 +293,40 @@ export interface BackportPair {
   fromCommit?: string;
 }
 
-/** How a write came back: its answer, refused (already reported), or unknown (no answer in time: a 504). */
+/** What became of a cut or a tag push, for the dialog that asked for it. Refused for the `version`: the same one would be again. */
+export type Answered = { kind: 'done' } | { kind: 'unknown' } | { kind: 'refused'; reason: string; version: boolean };
+/** Told as soon as there is an answer. True says a refusal is shown where it was asked; else it is reported in the app. */
+export type OnAnswer = (answer: Answered) => boolean;
+
+/** How a write came back: its answer, refused (already said), or unknown (it may have been done all the same). */
 type Asked<T> = { kind: 'answer'; value: T } | { kind: 'refused' } | { kind: 'unknown'; reason: string };
 
+/** A refusal has a 4xx status and words. No answer in time (504), a failure half-way (5xx) or a lost connection does not say what was done. */
+const leavesOpen = (error: unknown): boolean => ((error as { status?: number }).status ?? 0) >= 500 || error instanceof TypeError || error instanceof SyntaxError;
+
 /**
- * Send one write and read its answer. A refusal (or an answer that cannot be read) is reported in words. A holder that did
- * not answer in time (504, `unknown: true`) is neither: the work may have started, so it is returned as unknown.
+ * Send one write and read its answer. A refusal is said in words (`refused`: reported in the app, or shown by the
+ * dialog that asked). An answer that does not come, or cannot be read, is none: the work may have been done, so it is
+ * returned as unknown.
  */
-async function ask<T>(transport: Send, path: string, body: unknown, read: (raw: unknown) => { ok: true; value: T } | { ok: false; reason: string }): Promise<Asked<T>> {
+async function ask<T>(transport: Send, path: string, body: unknown, read: (raw: unknown) => { ok: true; value: T } | { ok: false; reason: string }, refused: (reason: string, field?: string) => void = reason => reportRefusal(reason)): Promise<Asked<T>> {
   try {
     const parsed = read(await transport<unknown>(path, { method: 'POST', body: JSON.stringify(body) }));
     if (parsed.ok) return { kind: 'answer', value: parsed.value };
-    reportRefusal(parsed.reason);
-    return { kind: 'refused' };
+    return { kind: 'unknown', reason: parsed.reason };
   } catch (error) {
-    if ((error as { status?: number }).status === 504) return { kind: 'unknown', reason: messageFor(error) };
-    reportRefusal(messageFor(error));
+    if (leavesOpen(error)) return { kind: 'unknown', reason: messageFor(error) };
+    refused(messageFor(error), (error as { field?: string }).field);
     return { kind: 'refused' };
   }
 }
+
+const refusedTo = (onAnswer: OnAnswer | undefined) => (reason: string, field?: string): void => {
+  if (!onAnswer?.({ kind: 'refused', reason, version: field === VERSION_FIELD })) reportRefusal(reason);
+};
+const tell = (onAnswer: OnAnswer | undefined, asked: Asked<unknown>): void => {
+  if (asked.kind !== 'refused') onAnswer?.({ kind: asked.kind === 'answer' ? 'done' : 'unknown' });
+};
 
 /**
  * Start one backport per (change, line) pair not started already. Each pair shows as starting at once; the holder's
@@ -319,17 +353,58 @@ export async function startBackports(projectId: string, pairs: readonly Backport
 }
 
 /** Open the cut request for `line` at `version`: shown as opening on the line at once, its session when the holder answers. */
-export async function cutRelease(projectId: string, line: string, version: string, host: HostKind, transport: Send = send): Promise<boolean> {
+export async function cutRelease(projectId: string, line: string, version: string, host: HostKind, transport: Send = send, onAnswer?: OnAnswer): Promise<boolean> {
   const before = heldRecord(projectId).cuts.find(c => c.line === line)?.sessionId ?? null;
   put(projectId, a => withCut(a, { line, version, host, state: 'starting', sessionId: null, before }));
   const body: CutRequest = { projectId, line, version };
-  const asked = await ask(transport, CUT_PATH, body, readCutStarted);
+  const asked = await ask(transport, CUT_PATH, body, readCutStarted, refusedTo(onAnswer));
   put(projectId, a => (asked.kind === 'answer'
     ? withCut(a, { line, version: asked.value.version, host, state: 'open', sessionId: asked.value.sessionId })
     : asked.kind === 'unknown' ? withCut(a, { line, version, host, state: 'unknown', sessionId: null, note: asked.reason, before }) : withoutCut(a, line)));
+  tell(onAnswer, asked);
   await reread(projectId);
   return asked.kind === 'answer';
 }
+
+const withTag = (activity: ReleaseActivity, line: string, outcome: TagOutcome | null): ReleaseActivity =>
+  ({ ...activity, tags: [...(activity.tags ?? []).filter(t => t.line !== line), ...(outcome ? [outcome] : [])] });
+
+/**
+ * Create a release's tag on the remote at `sha` (`release.tag.push`): exactly the tag and commit the dialog showed, which
+ * the request carries as confirmed. Shown on the line at once; the lines are read again after, for the new version. One
+ * with no answer in time may be there: asked again at the same commit, the holder finds it.
+ */
+export async function pushReleaseTag(projectId: string, line: string, version: string, tag: string, sha: string, transport: Send = send, onAnswer?: OnAnswer): Promise<boolean> {
+  const shown = { line, version, tag, sha };
+  put(projectId, a => withTag(a, line, { ...shown, state: 'starting' }));
+  const body: TagPushRequest = { projectId, line, version, tag, sha, confirmed: { tag, sha } };
+  const asked = await ask(transport, TAG_PATH, body, readTagPushed, refusedTo(onAnswer));
+  put(projectId, a => withTag(a, line, asked.kind === 'answer' ? { ...shown, state: 'pushed' } : asked.kind === 'unknown' ? { ...shown, state: 'unknown', note: asked.reason } : null));
+  tell(onAnswer, asked);
+  await fetchResource(linesPath(projectId), asLines);
+  return asked.kind === 'answer';
+}
+
+/** Tries an unsaved version source in a temporary copy (`release.source.check`). Throws with the reason, for the form to show. */
+export async function checkSource(req: SourceCheckRequest, transport: Send = send): Promise<SourceCheck> {
+  const read = readSourceCheck(await transport<unknown>(CHECK_PATH, { method: 'POST', body: JSON.stringify(req) }));
+  if (!read.ok) throw new Error(read.reason);
+  return read.value;
+}
+
+const setupAnswer = (raw: unknown): ReleaseSetup => {
+  const read = readReleaseSetup(raw);
+  if (!read.ok) throw new Error(read.reason);
+  return read.value;
+};
+
+/** Has an agent inspect the project and propose its version source, read as it goes, and cancelled (`release.setup.*`). */
+export const startSetup = async (projectId: string, config: ReleaseLineConfig): Promise<ReleaseSetup> =>
+  setupAnswer(await call<unknown>(SETUP_PATH, { method: 'POST', body: JSON.stringify({ projectId, config }) }));
+export const readSetup = async (projectId: string, id: string): Promise<ReleaseSetup> =>
+  setupAnswer(await call<unknown>(`${SETUP_PATH}?project=${encodeURIComponent(projectId)}&id=${encodeURIComponent(id)}`));
+export const cancelSetup = async (projectId: string, id: string): Promise<ReleaseSetup> =>
+  setupAnswer(await call<unknown>(`${SETUP_PATH}/cancel`, { method: 'POST', body: JSON.stringify({ projectId, id }) }));
 
 /**
  * Create a new release line on the remote at `sha` (`release.line.start`). The person confirmed this branch at this

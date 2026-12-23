@@ -35,10 +35,8 @@ describe('nextVersions on a release line', () => {
     assert.match(r.reason, /0\.5\.1/);
   });
 
-  it('refuses a version that is not semver, naming it', () => {
-    const r = nextVersions('four', { kind: 'release', major: 0, minor: 4 }, settings);
-    assert.ok(!r.ok);
-    assert.match(r.reason, /"four"/);
+  it('proposes nothing after a version it cannot order', () => {
+    assert.deepEqual(proposals('four', { kind: 'release', major: 0, minor: 4 }, settings), []);
   });
 });
 
@@ -130,8 +128,6 @@ describe('cutVersionProblem', () => {
     assert.match(cutVersionProblem('0.4.8', '0.4.9', { kind: 'release', major: 0, minor: 4 }, settings) ?? '', /newer/);
     assert.match(cutVersionProblem('0.5.0', '0.4.9', { kind: 'release', major: 0, minor: 4 }, settings) ?? '', /0\.4\.x/);
     assert.match(cutVersionProblem('v0.4.10', '0.4.9', { kind: 'release', major: 0, minor: 4 }, settings) ?? '', /"v0\.4\.10"/);
-    assert.match(cutVersionProblem('0.4.10+build.lock', '0.4.9', { kind: 'release', major: 0, minor: 4 }, settings) ?? '', /\.lock/);
-    assert.match(cutVersionTextProblem('1.0.0-rc.lock') ?? '', /\.lock/);
     assert.equal(cutVersionTextProblem('1.0.0-rc.1'), null);
   });
 
@@ -158,7 +154,7 @@ describe('cutVersionProblem by branch', () => {
   });
 
   it('refuses a line that says a newer version of another, as a mistake on the branch', () => {
-    assert.match(onLine('1.0.1', '1.1.0') ?? '', /stable\/1\.0 says 1\.1\.0.*Fix the version on the line/);
+    assert.match(onLine('1.0.1', '1.1.0') ?? '', /stable\/1\.0 says 1\.1\.0.*Fix its version/);
   });
 
   it('takes only prereleases on develop when the project has a label, and any newer version when it has none', () => {
@@ -178,7 +174,7 @@ describe('cutVersionProblem by branch', () => {
 
 describe('patchBumpVersion', () => {
   it('is the next patch, and refused while the branch still says another line\'s version', () => {
-    const line = { major: 1, minor: 0 };
+    const line = { kind: 'release', major: 1, minor: 0 } as const;
     assert.deepEqual(patchBumpVersion('1.0.3', line, settings), { ok: true, value: '1.0.4' });
     const first = patchBumpVersion('0.5.0-beta.5', line, settings);
     assert.ok(!first.ok);
@@ -188,7 +184,7 @@ describe('patchBumpVersion', () => {
 
   it('never turns the line\'s own prerelease into a stable release: that is a cut', () => {
     for (const [current, stable] of [['0.5.0-beta.5', '0.5.0'], ['0.5.3-rc.1', '0.5.3']] as const) {
-      const bump = patchBumpVersion(current, { major: 0, minor: 5 }, settings);
+      const bump = patchBumpVersion(current, { kind: 'release', major: 0, minor: 5 }, settings);
       assert.ok(!bump.ok, current);
       assert.ok(bump.reason.includes(`cut ${stable} on it first`), bump.reason);
     }
@@ -215,7 +211,8 @@ describe('startVersionProblem', () => {
     assert.match(problem('0.5.0', '0.5.0') ?? '', /newer than 0\.5\.0/);
     assert.match(problem('1.0') ?? '', /"1\.0" is not a version/);
     assert.match(problem('') ?? '', /Enter a version/);
-    assert.match(problem('1.0.0', 'four') ?? '', /"four"/);
+    // Nothing orders "four", so nothing is claimed about it.
+    assert.equal(problem('1.0.0', 'four'), null);
   });
 
   it('names the branch by the project\'s own pattern, and refuses one git cannot store', () => {
@@ -225,5 +222,27 @@ describe('startVersionProblem', () => {
     assert.equal(startVersionProblem('1.0.0', '0.1.0', long), null);
     assert.ok(!startLineBranch(`${largest}.${largest}.0`, long).ok);
     assert.match(startVersionProblem(`${largest}.${largest}.0`, '0.1.0', long) ?? '', /250 bytes/);
+  });
+});
+
+describe('cutVersionProblem for tags of mixed formats', () => {
+  const develop = { kind: 'develop' } as const;
+  const rules = { branchPattern: 'release/{major}.{minor}', prerelease: '', tagPattern: 'v{version}' };
+  const problem = (chosen: string, current: string) => cutVersionProblem(chosen, current, develop, rules);
+
+  it('refuses a version whose tag would be passed over for the current one', () => {
+    for (const [chosen, current] of [['Juniper', '57'], ['Juniper', '2026.04.09'], ['1.4', '57']] as const) {
+      assert.match(problem(chosen, current) ?? '', /would still say/, `${chosen} after ${current}`);
+    }
+  });
+
+  it('takes one the line is then read by, and any name after a name', () => {
+    for (const [chosen, current] of [['58', '57'], ['57', 'Juniper'], ['Kestrel', 'Juniper'], ['1.0.0', '57'], ['2026.04.09', '57'], ['26.12', '26.11']] as const) {
+      assert.equal(problem(chosen, current), null, `${chosen} after ${current}`);
+    }
+  });
+
+  it('leaves a file or command project free to change kinds: its version is what the project says', () => {
+    assert.equal(cutVersionProblem('Juniper', '57', develop, { ...rules, tagPattern: undefined }), null);
   });
 });

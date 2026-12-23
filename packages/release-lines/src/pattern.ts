@@ -1,10 +1,12 @@
 // Branch and tag patterns of release lines. A branch pattern names each line by `{major}` and `{minor}`
 // (`release/{major}.{minor}`, `stable-{major}-{minor}`); a tag pattern names each version by `{version}` (`v{version}`).
+// A branch pattern without placeholders is a branch's own name (`stable`): the project's one release line.
 // The fixed text is matched literally. Pure: the branches and tags themselves come from the caller.
 
 import { backportBranchProblem } from './backport.ts';
 import { refNameProblem } from './ref-name.ts';
 import { escapeRegExp, fill, placeholderProblem, splitPattern, type Piece } from './placeholders.ts';
+import { accept, refuse, type Result } from './result.ts';
 import { compareVersions, formatVersion, parseVersion, sameLine, type LineNumbers, type Version } from './semver.ts';
 
 export const PATTERN_MAX = 200;
@@ -15,7 +17,12 @@ const LARGEST = String(Number.MAX_SAFE_INTEGER);
 /** A release line found among branches. */
 export interface LineBranch extends LineNumbers {
   readonly branch: string;
+  /** The one release branch of a project that names it outright; its numbers are 0 and mean nothing. */
+  readonly fixed?: true;
 }
+
+/** Whether a branch pattern is a branch's own name rather than a pattern of numbers. */
+export const isFixedBranch = (pattern: string): boolean => typeof pattern === 'string' && pattern.trim() !== '' && !/[{}]/.test(pattern);
 
 function readPattern(pattern: string, what: string, allowed: readonly string[], once: readonly string[]): { readonly pieces: readonly Piece[] } | { readonly problem: string } {
   if (typeof pattern !== 'string' || !pattern.trim()) return { problem: `Enter a ${what}.` };
@@ -58,6 +65,7 @@ function largestBranchProblem(pieces: readonly Piece[]): string | null {
 
 /** Why `pattern` cannot be read as a branch pattern at all (as stored settings are read), or null when it can. */
 export function readableBranchPatternProblem(pattern: string): string | null {
+  if (isFixedBranch(pattern)) return pattern.length > PATTERN_MAX ? `A release branch can be at most ${PATTERN_MAX} characters.` : refNameProblem(pattern);
   const read = branchPieces(pattern);
   return 'problem' in read ? read.problem : null;
 }
@@ -68,6 +76,7 @@ export function readableBranchPatternProblem(pattern: string): string | null {
  * only a pattern that parses, so a branch that exists is still found under a pattern too long to save now.
  */
 export function branchPatternProblem(pattern: string): string | null {
+  if (isFixedBranch(pattern)) return readableBranchPatternProblem(pattern) ?? backportBranchProblem(Number.MAX_SAFE_INTEGER, pattern);
   const read = branchPieces(pattern);
   return 'problem' in read ? read.problem : largestBranchProblem(read.pieces);
 }
@@ -87,6 +96,9 @@ export function matchBranch(pattern: string, branch: string): LineNumbers | null
   const minor = Number(m.groups.minor);
   return Number.isSafeInteger(major) && Number.isSafeInteger(minor) ? { major, minor } : null;
 }
+
+/** Whether `branch` is a release branch under `pattern`: one of its lines, or the branch it names outright. */
+export const isLineBranch = (pattern: string, branch: string): boolean => (isFixedBranch(pattern) ? pattern === branch : matchBranch(pattern, branch) !== null);
 
 /** Why `line` has no branch git can store under `pattern` (a stored pattern can be too long for large numbers), or null. */
 export function lineBranchProblem(pattern: string, line: LineNumbers): string | null {
@@ -109,6 +121,7 @@ export function lineBranch(pattern: string, line: LineNumbers): string {
 
 /** The release lines among `branches`, newest first, each once. */
 export function listLines(pattern: string, branches: readonly string[]): readonly LineBranch[] {
+  if (isFixedBranch(pattern)) return branches.includes(pattern) ? [{ branch: pattern, major: 0, minor: 0, fixed: true }] : [];
   const seen = new Set<string>();
   const lines: LineBranch[] = [];
   for (const branch of branches) {
@@ -156,6 +169,22 @@ export function tagForProblem(pattern: string, version: Version): string | null 
   if ('problem' in read) return read.problem;
   const problem = refNameProblem(fill(read.pieces, { version: formatVersion(version) }));
   return problem ? `Version ${formatVersion(version).slice(0, 80)} cannot be tagged: ${problem}` : null;
+}
+
+/** The tag of `version`, whatever its format, under `pattern`, or why git cannot store it. */
+export function tagForText(pattern: string, version: string): Result<string> {
+  const read = tagPieces(pattern);
+  if ('problem' in read) return refuse(read.problem);
+  const tag = fill(read.pieces, { version });
+  const problem = refNameProblem(tag);
+  return problem ? refuse(`Version ${version.slice(0, 80)} cannot be tagged: ${problem}`) : accept(tag);
+}
+
+/** The version text `tag` carries under `pattern`, whatever its format, or null when the tag does not fit it. */
+export function versionTextOfTag(pattern: string, tag: string): string | null {
+  const read = tagPieces(pattern);
+  if ('problem' in read || typeof tag !== 'string') return null;
+  return matcher(read.pieces, { version: '(?<version>.+)' }).exec(tag)?.groups?.version ?? null;
 }
 
 /** The version `tag` names under `pattern`, or null when it names none. */

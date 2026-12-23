@@ -17,7 +17,7 @@ import { answerLate, AT, noSuchItem, notConnected, notHeldHere, type HeldBy, typ
  */
 export type Attempted =
   | { ok: true; result: unknown; machine: string | null }
-  | { ok: false; reached: boolean; reason: string; late?: true; notSent?: true; unconnected?: true; kind: HeldKind; machine: string | null };
+  | { ok: false; reached: boolean; reason: string; field?: string; failed?: true; late?: true; notSent?: true; unconnected?: true; kind: HeldKind; machine: string | null };
 
 /** Where an item is: on this computer, or on another the account names by its id. */
 export type Holder = { here: true } | { here: false; machine: string };
@@ -46,6 +46,17 @@ export class NotAnswered extends Refused {
   }
 }
 
+/** The computer that holds the item was reached, but cannot say what was done: its work broke, or what it asked never answered. */
+export class HeldFailed extends Refused {}
+
+/** A refusal as it is answered to whoever asked, here or on another computer. `failed`: no refusal, but unknown (`HeldFailed`). */
+export const refusalOf = (error: Refused): { ok: false; reason: string; field?: string; failed?: true } => ({
+  ok: false,
+  reason: error.message,
+  ...(error.field ? { field: error.field } : {}),
+  ...(error instanceof NotAnswered || error instanceof HeldFailed ? { failed: true as const } : {}),
+});
+
 export interface PerformOptions {
   /** For an operation asked of a chosen computer (`by: AT`): that computer's id. Never for any other. */
   at?: string;
@@ -55,7 +66,7 @@ export interface PerformOptions {
 }
 
 /** What another computer said: its answer, its refusal, or that it did not answer in time (`late`: unknown). */
-export type HeldAnswer = { ok: true; result: unknown } | { ok: false; reason: string; reached?: boolean; late?: true; notSent?: true };
+export type HeldAnswer = { ok: true; result: unknown } | { ok: false; reason: string; field?: string; failed?: true; reached?: boolean; late?: true; notSent?: true };
 
 /** The account's other computers, as the server's Connect link reaches them. */
 export interface HeldPort {
@@ -121,7 +132,8 @@ export class HeldFunnel {
     // This computer not connected to the account at all is a plain refusal; a holder the link could not reach (offline,
     // `notSent`) is no answer, and what was sent is kept for later.
     if (!answer.reached && answer.machine && !answer.unconnected) throw new NotAnswered(answer.reason, false);
-    throw new Refused(answer.reason);
+    if (answer.failed) throw new HeldFailed(answer.reason);
+    throw new Refused(answer.reason, answer.field);
   }
 
   /**
@@ -136,14 +148,14 @@ export class HeldFunnel {
     try {
       holder = await this.find(held, checked, opts?.at);
     } catch (error) {
-      if (error instanceof Refused) return { ok: false, reached: true, reason: error.message, kind: held.kind, machine: null };
+      if (error instanceof Refused) return { ...refusalOf(error), reached: true, kind: held.kind, machine: null };
       throw error;
     }
     if (holder.here) {
       try {
         return { ok: true, result: await carryOut(checked as never, null), machine: null };
       } catch (error) {
-        if (error instanceof Refused) return { ok: false, reached: true, reason: error.message, kind: held.kind, machine: null };
+        if (error instanceof Refused) return { ...refusalOf(error), reached: true, kind: held.kind, machine: null };
         throw error;
       }
     }

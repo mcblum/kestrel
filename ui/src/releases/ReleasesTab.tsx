@@ -5,7 +5,7 @@
 // selected together in that list's own selection bar; each change's backports stay on its row and link to the request
 // or session they opened. Cut release sits beside each branch, Start beside the section's heading. It works the same
 // for a project held on another computer: the server asks the computer that holds it.
-import { Fragment, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Project } from '@kestrel/agent-contract/core';
 import { DEFAULT_HOST, type HostKind } from '@kestrel/agent-contract/core';
@@ -21,13 +21,13 @@ import { PageSection } from '../components/PageSection.tsx';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { openSession } from '../route.ts';
 import { NO_ACTIVITY, useReleaseActivity, useReleaseConfig, useReleaseLines, type ReleaseActivity } from './client.ts';
-import { backportWords, cutPlan, cutWords, developOf, matchingChanges, orderLines, refText, startPlan, unreleasedCount, type CutPlan, type OutcomeWords, type StartPlan } from './model.ts';
+import { backportWords, cutPlan, cutWords, developOf, matchingChanges, orderLines, refText, startPlan, tagWords, unreleasedCount, type CutPlan, type OutcomeWords, type StartPlan } from './model.ts';
 import { CutDialog, ShipToDialog, StartLineDialog, type ShipSource } from './ReleaseDialogs.tsx';
 import '../styles/release-lines.css';
 
 type Dialog =
   | { kind: 'ship'; changes: ShipSource[] }
-  | { kind: 'cut'; plans: CutPlan[] }
+  | { kind: 'cut'; plans: CutPlan[]; views: readonly ReleaseLineView[] }
   | { kind: 'start'; plan: StartPlan };
 
 /** The branches a user opened, by project; the develop branch is open until they choose. */
@@ -149,6 +149,7 @@ function BranchRow({ line, open, toggle, selection, activity, lacksLabel, onCut 
   line: ReleaseLineView; open: boolean; toggle: () => void; selection: RowSelection; activity: ReleaseActivity; lacksLabel: string; onCut: () => void;
 }) {
   const cuts = activity.cuts.filter(c => c.line === line.branch);
+  const tags = activity.tags?.filter(t => t.line === line.branch) ?? [];
   const Arrow = open ? ChevronDown : ChevronRight;
   return (
     <div className={`trow release-branch${selection.checked ? ' checked' : ''}`} role="row" aria-expanded={open}>
@@ -162,7 +163,8 @@ function BranchRow({ line, open, toggle, selection, activity, lacksLabel, onCut 
             {line.develop && <span className="trow-sub"><span>Development</span></span>}
           </span>
           {cuts.map((c, n) => <Outcome key={`${c.sessionId ?? c.state}-${n}`} words={cutWords(c)} />)}
-          {line.versionProblem && <span className="trow-sub"><span title={line.versionProblem}>{line.versionProblem}</span></span>}
+          {tags.map(t => <Outcome key={t.tag} words={tagWords(t)} />)}
+          {line.reading ? <span className="trow-sub" role="status"><span>Reading the version…</span></span> : line.versionProblem && <span className="trow-sub"><span title={line.versionProblem}>{line.versionProblem}</span></span>}
         </span>
       </span>
       <span className="tcell release-num" role="cell"><span className="release-fact">Version </span>{line.version ?? '—'}</span>
@@ -194,7 +196,16 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
   const [open, toggle] = useOpenBranches(project.id, developLine?.branch);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const start = startPlan(config, lines);
-  const plans = (branches: readonly ReleaseLineView[]) => branches.map(l => cutPlan(config, l, lines));
+  const cut = (branches: readonly ReleaseLineView[]) => setDialog({ kind: 'cut', plans: branches.map(l => cutPlan(config, l, lines)), views: branches });
+  // What the dialog opened with stays put, except a line whose version was still being read: it takes the answer, once.
+  useEffect(() => setDialog(was => {
+    if (was?.kind !== 'cut') return was;
+    const plans = was.plans.map(p => {
+      const now = p.ok || !p.reading ? undefined : lines.find(l => l.branch === p.line && !l.reading);
+      return now ? cutPlan(config, now, lines) : p;
+    });
+    return plans.some((p, n) => p !== was.plans[n]) ? { ...was, plans } : was;
+  }), [config, lines]);
   const picked = shown.filter(l => selection.picked.has(l.branch));
   const lacksLabel = `missing changes from ${develop}`;
   return (
@@ -204,7 +215,7 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
       <p className="settings-help">Each release branch ships its own updates. Open a branch to see what’s merged since its last release.</p>
       {activity.unread && <p className="settings-help" role="status">Earlier backports and cuts could not be read just now: {activity.unread}</p>}
       <ListingControls selection={selection} scoped label={`Select all ${shown.length} shown`} search={{ label: 'Search branches', value: query, onChange: setQuery }}>
-        <ListingActionButton label="Cut release…" disabled={picked.length === 0} onClick={() => setDialog({ kind: 'cut', plans: plans(picked) })} />
+        <ListingActionButton label="Cut release…" disabled={picked.length === 0} onClick={() => cut(picked)} />
       </ListingControls>
       {shown.length === 0 ? <p className="settings-help">No matching branches.</p> : (
         <Listing layout="grid" className="release-lines-table" aria-label={`${project.name} release lines`}>
@@ -218,7 +229,7 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
           {shown.map(line => (
             <Fragment key={line.branch}>
               <BranchRow line={line} open={open.has(line.branch)} toggle={() => toggle(line.branch)} activity={activity} lacksLabel={lacksLabel}
-                selection={{ checked: selection.picked.has(line.branch), toggle: selection.toggle }} onCut={() => setDialog({ kind: 'cut', plans: plans([line]) })} />
+                selection={{ checked: selection.picked.has(line.branch), toggle: selection.toggle }} onCut={() => cut([line])} />
               {open.has(line.branch) && (line.develop
                 ? <DevelopChanges projectId={project.id} line={line} activity={activity} onShip={(changes) => setDialog({ kind: 'ship', changes })} />
                 : <LineChanges line={line} />)}
@@ -228,17 +239,30 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
       )}
       {shown.length > 0 && <ListingMore shown={shown.length} total={matching.length} next={Math.min(LISTING_PAGE, matching.length - shown.length)} of="branches" onMore={() => showMore()} />}
       {dialog?.kind === 'ship' && <ShipToDialog projectId={project.id} develop={develop} changes={dialog.changes} lines={lines} activity={activity} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'cut' && <CutDialog projectId={project.id} projectName={project.name} config={config} plans={dialog.plans} host={hostOf(lines)} activity={activity} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'cut' && <CutDialog projectId={project.id} projectName={project.name} config={config} plans={dialog.plans} views={dialog.views} host={hostOf(lines)} activity={activity} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'start' && developLine && <StartLineDialog projectId={project.id} projectName={project.name} config={config} plan={dialog.plan} lines={lines} develop={develop}
         head={developLine.head} commits={developLine.unreleased} onClose={() => setDialog(null)} onStarted={refresh} />}
     </PageSection>
   );
 }
 
+/** How often the lines are read again while a version is still being read. */
+const READING_REFRESH_MS = 3_000;
+
 export function ReleasesTab({ project }: { project: Project }) {
   const config = useReleaseConfig(project.id);
   const lines = useReleaseLines(config?.enabled ? project.id : null);
   const activity = useReleaseActivity(config?.enabled ? project.id : null);
+  // A version a slow command prints comes after the lines themselves: they are read again until it is there.
+  const reading = lines.value.state === 'ready' && lines.value.value.some(l => l.reading);
+  const { refresh } = lines;
+  const again = useRef(refresh);
+  again.current = refresh;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(() => void again.current(), READING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [reading, project.id]);
   if (!config?.enabled) return <p className="settings-help">{project.name} does not track release lines. Turn them on in the Settings tab.</p>;
   const loaded = lines.value;
   if (loaded.state !== 'ready') return <p className="settings-help">{loaded.state === 'loading' ? 'Reading release lines…' : loaded.reason === RESTART_REASON ? OLDER_SERVER : loaded.reason}</p>;

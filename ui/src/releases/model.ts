@@ -1,9 +1,9 @@
 // What the Releases tab and its dialogs show, worked out from the lines the holder read and the project's settings.
 // The rules (versions, patterns) are `@kestrel/release-lines`'; this only orders and words them. Pure.
-import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
-import { tagLinesReadOnly, UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef, type UnreleasedChange } from '@kestrel/agent-contract/projects';
-import { cutVersionProblem, nextVersions, notesFileFor, startLineBranch, startVersionProblem, type CutLine } from '@kestrel/release-lines';
-import type { BackportOutcome, CutOutcome } from './client.ts';
+import { hostTerms, type HostKind, requestNumber } from '@kestrel/agent-contract/core';
+import { UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef, type UnreleasedChange } from '@kestrel/agent-contract/projects';
+import { compareVersionText, cutVersionProblem, isFixedBranch, nextVersions, notesFileFor, startLineBranch, startVersionProblem, tagForText, versionFormatOf, type CutLine } from '@kestrel/release-lines';
+import type { BackportOutcome, CutOutcome, TagOutcome } from './client.ts';
 
 /** The develop line first, then the release lines newest first. */
 export function orderLines(lines: readonly ReleaseLineView[]): ReleaseLineView[] {
@@ -21,7 +21,11 @@ export const refText = (ref: ReleaseRequestRef): string => requestNumber(hostTer
 export const commitRef = (c: UnreleasedChange): string => [c.sha.slice(0, 7), c.request && refText(c.request)].filter(Boolean).join(' · ');
 
 /** Where the settings say a project's version is kept: "build/metadata.json · app.version". */
-export const versionSource = (config: ReleaseLineConfig): string => (config.version.from === 'file' ? `${config.version.path} · ${config.version.field}` : `Git tags (${config.version.pattern})`);
+export function versionSource(config: ReleaseLineConfig): string {
+  const source = config.version;
+  if (source.from === 'file') return [source.path, source.field].filter(Boolean).join(' · ');
+  return source.from === 'commands' ? 'Custom commands' : `Git tags (${source.pattern})`;
+}
 
 /** The changes a search finds, by subject, commit or request number; all of them for an empty search. */
 export function matchingChanges(changes: readonly UnreleasedChange[], query: string): readonly UnreleasedChange[] {
@@ -81,23 +85,36 @@ export function cutWords(outcome: CutOutcome): OutcomeWords {
   return requestWords(terms, `Cut ${outcome.version}`, outcome.opened, outcome.state === 'opening' ? 'open' : outcome.state, outcome.sessionId);
 }
 
-const lineNumbers = (lines: readonly ReleaseLineView[]) => lines.filter(l => !l.develop).map(l => ({ major: l.major, minor: l.minor }));
-const cutLineOf = (view: ReleaseLineView): CutLine => (view.develop ? { kind: 'develop' } : { kind: 'release', major: view.major, minor: view.minor });
+/** A tag this window pushed, as its line's row says it. */
+export function tagWords(outcome: TagOutcome): OutcomeWords {
+  if (outcome.state === 'starting') return { text: `Pushing the tag ${outcome.tag}…` };
+  if (outcome.state === 'unknown') return { text: `No answer about ${outcome.tag}, so it may have been pushed. Check the project’s tags on the host before you cut it again.` };
+  return { text: `Pushed ${outcome.tag} at ${outcome.sha.slice(0, 7)}` };
+}
+
+/** What to do about a cut with no answer: look first, never just ask again. */
+export const checkCuts = (host: HostKind): string => `Check the project’s ${hostTerms(host).long}s before you cut it again.`;
+
+const lineNumbers = (lines: readonly ReleaseLineView[]) => lines.filter(l => !l.develop && !l.fixed).map(l => ({ major: l.major, minor: l.minor }));
+const cutLineOf = (view: ReleaseLineView): CutLine => (view.develop ? { kind: 'develop' } : view.fixed ? { kind: 'fixed' } : { kind: 'release', major: view.major, minor: view.minor });
 
 /**
  * What Cut release can do on a line: its version now and the one the rules suggest (null when they have none, so the
  * person writes it), or why no version can be cut on it at all.
  */
 export type CutPlan =
-  | { ok: true; line: string; target: CutLine; current: string; suggestion: string | null }
-  | { ok: false; line: string; current: string | null; reason: string };
+  | { ok: true; line: string; target: CutLine; current: string | null; suggestion: string | null }
+  | { ok: false; line: string; current: string | null; reason: string; reading?: true };
 
 export function cutPlan(config: ReleaseLineConfig, view: ReleaseLineView, lines: readonly ReleaseLineView[]): CutPlan {
   const line = view.branch;
   const current = view.version;
-  if (config.version.from === 'tag') return { ok: false, line, current, reason: tagLinesReadOnly };
-  if (current === null) return { ok: false, line, current, reason: view.versionProblem ?? `${line} has no version Kestrel can read.` };
   const target = cutLineOf(view);
+  // The list may still show the version known before the tags or branches changed; what comes next waits for the new one.
+  if (view.reading) return { ok: false, line, current: null, reason: view.versionProblem ?? `Kestrel is reading ${line}’s version again.`, reading: true };
+  // No tag yet is no problem: the first release makes one.
+  if (current === null && config.version.from === 'tag') return { ok: true, line, target, current, suggestion: target.kind === 'release' ? `${target.major}.${target.minor}.0` : null };
+  if (current === null) return { ok: false, line, current, reason: view.versionProblem ?? `${line} has no version Kestrel can read.` };
   const proposals = nextVersions(current, target, config, lineNumbers(lines));
   if (!proposals.ok) return { ok: false, line, current, reason: proposals.reason };
   return { ok: true, line, target, current, suggestion: proposals.value.find(p => p.kind !== 'start-line')?.version ?? null };
@@ -107,22 +124,31 @@ export function cutPlan(config: ReleaseLineConfig, view: ReleaseLineView, lines:
 export interface CutDraft {
   problem: string | null;
   notes: string | null;
+  /** For a project released by tags: the tag cutting it pushes. */
+  tag: string | null;
+  /** Nothing says which of this version and the current one is newer. */
+  unordered: boolean;
 }
 
 export function cutDraft(config: ReleaseLineConfig, plan: Extract<CutPlan, { ok: true }>, version: string): CutDraft {
-  const problem = cutVersionProblem(version, plan.current, plan.target, config);
-  return { problem, notes: problem ? null : notesFileFor(config.notes, version) };
+  const pattern = config.version.from === 'tag' ? config.version.pattern : null;
+  const tag = pattern === null || !version ? null : tagForText(pattern, version);
+  const problem = cutVersionProblem(version, plan.current, plan.target, { ...config, branch: plan.line, ...(pattern === null ? {} : { tagPattern: pattern }) }) ?? (tag && !tag.ok ? tag.reason : null);
+  const unordered = plan.current !== null && (versionFormatOf(plan.current) === null || (version !== '' && !problem && compareVersionText(version, plan.current) === null));
+  return { problem, notes: problem || pattern !== null ? null : notesFileFor(config.notes, version), tag: !problem && tag?.ok ? tag.value : null, unordered };
 }
 
-/** What Start release line begins from: the develop line's version and the line suggested. Null while it has no version. */
+/** What Start release line begins from: the develop line's version and the line suggested. Null while it has no version, or it is being read again. */
 export interface StartPlan {
   current: string;
   suggestion: string | null;
 }
 
 export function startPlan(config: ReleaseLineConfig, lines: readonly ReleaseLineView[]): StartPlan | null {
-  const current = lines.find(l => l.develop)?.version;
-  if (!current) return null;
+  const developLine = lines.find(l => l.develop);
+  const current = developLine?.reading ? null : developLine?.version;
+  // One named release branch is all there is: no other line starts.
+  if (!current || isFixedBranch(config.branchPattern)) return null;
   const proposals = nextVersions(current, { kind: 'develop' }, config, lineNumbers(lines));
   return proposals.ok ? { current, suggestion: proposals.value.find(p => p.kind === 'start-line')?.version ?? null } : null;
 }

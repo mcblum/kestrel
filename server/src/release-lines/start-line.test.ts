@@ -1,9 +1,13 @@
 // Starting a release line (release-lines-plan.md, B.6 step 4; decision B-3): the branch is created on the host at a
 // commit of the develop branch, only as confirmed, never over a branch that is there, and checked again on the holder.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { notALine, releaseLinesOff, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { startLine } from './start-line.ts';
-import { fetchFails, testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { fetchFails, testRepo, versionsFor, versionFile, type TestRepo } from './test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));
@@ -19,7 +23,7 @@ function project() {
   return { r, first, second };
 }
 
-const deps = (r: TestRepo, c: ReleaseLineConfig | null = config) => ({ config: async () => c, checkout: async (projectId: string) => ({ projectId, path: r.clone }), baseBranch: async () => '' });
+const deps = (r: TestRepo, c: ReleaseLineConfig | null = config) => ({ config: async () => c, checkout: async (projectId: string) => ({ projectId, path: r.clone }), baseBranch: async () => '', versions: versionsFor(r) });
 const onHost = (r: TestRepo, branch: string): string => r.git('--git-dir', r.origin, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
 
 describe('startLine', () => {
@@ -30,6 +34,15 @@ describe('startLine', () => {
     expect(onHost(r, 'release/0.5')).toBe(first);
     // Asked again: the branch is there at that commit, so nothing is created and the answer says so.
     expect(await startLine(deps(r), ask)).toEqual({ line: 'release/0.5', sha: first, existed: true });
+  });
+
+  it('starts nothing when origin pushes to another repository than it fetches from', async () => {
+    const { r, first } = project();
+    const other = `${r.origin}-other`;
+    r.git('clone', '--quiet', '--bare', r.origin, other);
+    r.git('remote', 'set-url', '--push', 'origin', other);
+    await expect(startLine(deps(r), { projectId: 'p1', line: 'release/0.5', sha: first, confirmed: { line: 'release/0.5', sha: first } })).rejects.toThrow(/pushes to another repository/);
+    for (const host of [r.origin, other]) expect(r.git('--git-dir', host, 'for-each-ref', 'refs/heads/release/')).toBe('');
   });
 
   it('refuses a line whose x.y.0 is not newer than the version at the commit, pushing nothing', async () => {

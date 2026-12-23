@@ -16,16 +16,16 @@ function partsOf(rel: string): string[] {
 
 const statOf = (path: string) => lstat(path).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
 
-/** The absolute path of an existing regular file `rel` inside `worktree`, no part of it a link. */
-export async function regularFileIn(worktree: string, rel: string): Promise<string> {
+/** The absolute path of an existing regular file `rel` inside `worktree`, a checkout of `branch`, no part of it a link. */
+export async function regularFileIn(worktree: string, rel: string, branch: string): Promise<string> {
   const parts = partsOf(rel);
   let at = worktree;
   for (const [i, part] of parts.entries()) {
     at = join(at, part);
     const stat = await statOf(at);
-    if (!stat) throw new Refused(`There is no ${rel} in the line, so Kestrel cannot write its version.`);
+    if (!stat) throw new Refused(`There is no ${rel} on ${branch}, so Kestrel cannot write its version.`);
     if (stat.isSymbolicLink()) throw new Refused(linked(rel, parts.slice(0, i + 1).join('/')));
-    if (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) throw new Refused(`${rel} is not a plain file in the line, so Kestrel cannot write its version.`);
+    if (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) throw new Refused(`${rel} is not a plain file on ${branch}, so Kestrel cannot write its version.`);
   }
   return at;
 }

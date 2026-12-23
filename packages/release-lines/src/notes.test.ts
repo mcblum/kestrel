@@ -13,8 +13,12 @@ describe('notesFileFor', () => {
     assert.equal(notesFileFor(null, '1.0.0'), null);
   });
 
-  it('names no file for text that is not a version', () => {
-    assert.equal(notesFileFor({ path: '{version}.md', newFileFor: 'every' }, '1.0'), null);
-    assert.equal(notesPathFor('{major}-{version}', '1.0'), '-1.0');
+  it('names a file for any version, but never one whose path needs numbers the version has not', () => {
+    assert.equal(notesFileFor({ path: '{version}.md', newFileFor: 'every' }, 'aurora'), 'aurora.md');
+    assert.equal(notesFileFor({ path: '{major}.md', newFileFor: 'every' }, 'aurora'), null);
+    assert.equal(notesFileFor({ path: '{version}.md', newFileFor: 'minor' }, 'aurora'), null);
+    assert.equal(notesFileFor({ path: '{major}.{minor}.md', newFileFor: 'minor' }, '1.4'), '1.4.md');
+    assert.equal(notesFileFor({ path: '{major}.{minor}.md', newFileFor: 'minor' }, '1.4.0.1'), null);
+    assert.equal(notesPathFor('{major}-{version}', 'a/b:c'), '-a-b-c');
   });
 });

@@ -3,7 +3,7 @@
 // this decides from what they said. Pure.
 
 import { refNameProblem } from './ref-name.ts';
-import { parseVersion } from './semver.ts';
+import { versionTextProblem } from './version-text.ts';
 import { accept, refuse, type Result } from './result.ts';
 
 /** The most commits one backport cherry-picks. */
@@ -108,17 +108,25 @@ export function backportBranch(number: number, lineBranchName: string): string {
   return backportName(number, lineBranchName);
 }
 
+/**
+ * `version` as the last part of a branch name: each character git refuses there (and "/", which would start another
+ * part) becomes "-". The version itself is never changed; only the name of the branch its cut is made on.
+ */
+function branchPart(version: string): string {
+  return version.replace(/[\x00-\x20\x7f~^:?*[\\/]/g, '-').replaceAll('@{', '--').replace(/\.(?=\.)/g, '-').replace(/^\.|\.$/g, '-').replace(/\.lock$/, '-lock');
+}
+
 /** The branch a release cut of `version` is made on: `release-cut/0.4.10`. */
 export function cutBranch(version: string): string {
   const problem = cutBranchProblem(version);
   if (problem) throw new Error(problem);
-  return `release-cut/${version}`;
+  return `release-cut/${branchPart(version)}`;
 }
 
-/** Why `version` cannot be cut on a branch of its own (not semver, or not a name git takes), or null when it can. */
+/** Why `version` cannot be cut on a branch of its own (not a version, or too long to name one), or null when it can. */
 export function cutBranchProblem(version: string): string | null {
-  const parsed = parseVersion(version);
-  if (!parsed.ok) return parsed.reason;
-  const problem = refNameProblem(`release-cut/${version}`);
-  return problem ? `${version} cannot name a release-cut branch: ${problem} Choose another version.` : null;
+  const text = versionTextProblem(version);
+  if (text) return text;
+  const problem = refNameProblem(`release-cut/${branchPart(version)}`);
+  return problem ? `${version.slice(0, 80)} cannot name a release-cut branch: ${problem} Choose another version.` : null;
 }

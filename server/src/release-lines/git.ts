@@ -1,5 +1,5 @@
 // Git for release lines (release-lines-plan.md, B.2), through the git CLI in the project's checkout: the host's branches
-// as the last fetch left them (Kestrel's own `refs/kestrel/origin/…`), a file at a commit, tags, and the develop branch. Every call has
+// and tags as the last fetch left them (Kestrel's own `refs/kestrel/…`), a file at a commit, and the develop branch. Every call has
 // a time limit and runs with no terminal prompt. Reads never change the checkout.
 import { spawn } from 'node:child_process';
 import { Refused } from '@kestrel/agent-contract/core';
@@ -18,11 +18,11 @@ const subcommand = (args: readonly string[]): string => {
   return args[at] ?? 'git';
 };
 
-/** git in `cwd`, each call bounded by `timeoutMs`. */
-export function repoGit(cwd: string, timeoutMs = GIT_TIMEOUT_MS): RepoGit {
+/** git in `cwd`, each call bounded by `timeoutMs`; `env` is added to every call's environment. */
+export function repoGit(cwd: string, timeoutMs = GIT_TIMEOUT_MS, env: Readonly<Record<string, string>> = {}): RepoGit {
   return (args, opts = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn('git', [...args], { cwd, env: gitEnv(), timeout: timeoutMs, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn('git', [...args], { cwd, env: { ...gitEnv(), ...env }, timeout: timeoutMs, stdio: ['pipe', 'pipe', 'pipe'] });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       let size = 0;
@@ -53,13 +53,22 @@ const HOST_REFS = 'refs/kestrel/origin/';
 export const remoteRef = (branch: string): string => `${HOST_REFS}${branch}`;
 
 /**
- * Brings Kestrel's copy of the host's branches, and the tags, up to date. Answers null, or why it could not (the reads
- * then use the last fetch). The refspec covers every branch and only Kestrel's refs, so `--prune` drops exactly the
- * branches the host deleted; the empty `--refmap` keeps git from also moving the checkout's configured tracking refs.
+ * Kestrel's own copy of the host's tags. The checkout's `refs/tags/` also holds tags never published, ones the host has
+ * deleted since and ones it has at another commit, so no release is judged by those, and Kestrel never writes them.
+ */
+export const HOST_TAGS = 'refs/kestrel/tags/';
+
+/** Kestrel's ref for a host tag, as its last fetch left it. */
+export const hostTagRef = (tag: string): string => `${HOST_TAGS}${tag}`;
+
+/**
+ * Brings Kestrel's copy of the host's branches and tags up to date. Answers null, or why it could not (the reads
+ * then use the last fetch). The refspecs cover every branch and tag and only Kestrel's refs, so `--prune` drops exactly
+ * what the host deleted, and `--no-tags` leaves the checkout's own tags alone; the empty `--refmap` keeps git from also moving the checkout's configured tracking refs.
  */
 export async function fetchOrigin(git: RepoGit): Promise<string | null> {
   try {
-    await git(['fetch', '--quiet', '--prune', '--tags', '--no-recurse-submodules', '--refmap=', 'origin', `+refs/heads/*:${HOST_REFS}*`]);
+    await git(['fetch', '--quiet', '--prune', '--no-tags', '--no-recurse-submodules', '--refmap=', 'origin', `+refs/heads/*:${HOST_REFS}*`, `+refs/tags/*:${HOST_TAGS}*`]);
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -83,6 +92,80 @@ export async function fetchOriginOrLast(git: RepoGit): Promise<void> {
 export async function fetchOriginOrRefuse(git: RepoGit, doing: string): Promise<void> {
   const unfetched = await fetchOrigin(git);
   if (unfetched) throw new Refused(`Kestrel could not fetch the project's origin, so it does not ${doing} from branches it cannot see as they are now. Nothing was changed. Try again when the host answers: ${unfetched}`);
+}
+
+const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+/** Hosting services that publish `https://` and `git@` addresses of one repository under the same owner and name. */
+const PAIRED_HOSTS: ReadonlySet<string> = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
+
+/**
+ * Whether two addresses are one repository. Only the same address is, but for the usual pair on a service known to
+ * serve both from one place: `https://` to read and `git@` to push. On any other host the two can be different
+ * repositories (an SSH path is a folder there, a web path is whatever the server maps it to), and so can two addresses
+ * that differ in a port, a login, a leading slash or the case of a path.
+ */
+export function sameRepository(a: string, b: string): boolean {
+  if (a === b) return true;
+  const named = (host: string, path: string): string | null => (PAIRED_HOSTS.has(host) && !path.startsWith('/') ? `${host}/${path.replace(/\.git$/, '')}` : null);
+  const web = (address: string): string | null => {
+    const at = /^https:\/\/([^/:@?#]+)\/([^?#]+)$/.exec(address);
+    return at && named(at[1]!, at[2]!);
+  };
+  const ssh = (address: string): string | null => {
+    const at = /^ssh:\/\/git@([^/:@]+)\/(.+)$/.exec(address) ?? /^git@([^/:@]+):(.+)$/.exec(address);
+    return at && named(at[1]!, at[2]!);
+  };
+  const pair = (read: string, push: string): boolean => web(read) !== null && web(read) === ssh(push);
+  return pair(a, b) || pair(b, a);
+}
+
+/** The part of a configuration key a person names: `x.y` of `remote.x.y.url`. */
+const configured = (key: string): string => key.slice(key.indexOf('.') + 1, key.lastIndexOf('.'));
+
+/**
+ * Refuses an address Git would take for the name of a remote: it looks a word up among the project's remotes before it
+ * reads it as an address, and a remote may be named like a path or a whole URL. Git is asked what the address comes to
+ * as well, which also covers remotes kept in the old `.git/remotes` files.
+ */
+async function refuseRemoteName(git: RepoGit, address: string): Promise<void> {
+  const remotes = (await git(['config', '--null', '--name-only', '--get-regexp', '^remote\\.'], { allowFail: true })).split('\0').filter(Boolean);
+  const named = remotes.some((key) => configured(key) === address) || (await git(['ls-remote', '--get-url', address])).trim() !== address;
+  if (named) throw new Refused('Git would read origin\'s address as the name of another remote or address, so Kestrel cannot tell where a push would go. Rename that remote, or give origin its full address (git remote set-url origin …).');
+}
+
+/**
+ * The one address Kestrel publishes to (a release tag, a new line's branch): where `git push origin` goes, which can be
+ * another address than the one fetched from, or several. Refused unless it is one, and the same repository the branches
+ * were read from, since everything the person was shown and confirmed came from there. Every look at the host and the
+ * push itself then name this address, so none of them can mean another repository. An address the push would still
+ * rewrite is refused too: the checks and the push would go to different places.
+ */
+export async function publishTo(git: RepoGit): Promise<string> {
+  const [from] = lines(await git(['remote', 'get-url', '--all', 'origin']));
+  const to = lines(await git(['remote', 'get-url', '--push', '--all', 'origin']));
+  if (to.length !== 1) throw new Refused(`This project's origin pushes to ${to.length} addresses, so Kestrel cannot publish to exactly the one you confirmed. Keep one push address for origin (git remote set-url --push origin …).`);
+  const [address] = to as [string];
+  if (from === undefined || !sameRepository(from, address)) throw new Refused('This project\'s origin pushes to another repository, or another address, than the one it fetches from, so what you confirmed may not be what is there. Make the two the same (git remote set-url --push origin …).');
+  await refuseRemoteName(git, address);
+  const rewrites = (await git(['config', '--null', '--get-regexp', '^url\\..*\\.(pushinsteadof|insteadof)$'], { allowFail: true })).split('\0').filter(Boolean);
+  const rewritten = rewrites.some((entry) => {
+    const [key, prefix] = [entry.slice(0, entry.indexOf('\n')), entry.slice(entry.indexOf('\n') + 1)];
+    return address.startsWith(prefix) && configured(key) !== prefix;
+  });
+  if (rewritten) throw new Refused('Git\'s url…insteadOf settings rewrite this project\'s push address more than once, so Kestrel cannot tell where a push would go. Set origin\'s push address to the final one.');
+  return address;
+}
+
+/** The commit a tag names on the host at `address`, and the branch's there; null where it has none. Throws when it does not answer. */
+export async function onHost(git: RepoGit, address: string, tag: string, branch: string): Promise<{ tag: string | null; branch: string | null }> {
+  const ref = `refs/tags/${tag}`;
+  const refs = new Map(lines(await git(['ls-remote', address, ref, `${ref}^{}`, `refs/heads/${branch}`])).map((l) => {
+    const [sha, name] = l.split('\t');
+    return [name!, sha!] as const;
+  }));
+  // An annotated tag's own object is listed first and the commit it names as `^{}`.
+  return { tag: refs.get(`${ref}^{}`) ?? refs.get(ref) ?? null, branch: refs.get(`refs/heads/${branch}`) ?? null };
 }
 
 /** The host's branches, as the last fetch left them. */

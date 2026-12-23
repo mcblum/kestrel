@@ -7,12 +7,19 @@ import { DEFAULT_PR_WORKFLOW } from '@kestrel/agent-contract/reviews';
 import {
   checkBackportStart,
   checkLineStart,
+  checkSourceCheck,
+  checkTagPush,
+  cutStartedForWire,
   lineStartUnconfirmed,
   readBackportStarted,
   readCutStarted,
   readLineStarted,
-  readReleaseActivity,
+  readReleaseActivity, readReleaseLineViews,
+  readReleaseSetup,
+  readSourceCheck,
+  readTagPushed,
   RELEASE_OPS,
+  tagUnconfirmed,
   withReleaseLineWatch,
 } from '@kestrel/agent-contract/projects';
 
@@ -78,6 +85,55 @@ describe('replies from the computer that holds the project, rebuilt field by fie
     const line = { line: 'stable/1.3', sha: SHA, existed: false };
     expect(readLineStarted(line)).toEqual({ ok: true, value: line });
     expect(readLineStarted({ ...line, sha: 'HEAD' }).ok).toBe(false);
+  });
+});
+
+describe('a line\'s files across computers', () => {
+  const line = { branch: 'main', major: 1, minor: 4, version: '1.4.0', versionProblem: null, head: SHA, unreleased: [], lacks: 0, develop: true, newest: false };
+
+  it('are read with the line, absent from an older Kestrel, and a list that cannot be read hides nothing else', () => {
+    const files = ['app/package.json', 'package-lock.json'];
+    expect(readReleaseLineViews(JSON.parse(JSON.stringify([{ ...line, files }, line, { ...line, files: [1] }])))).toEqual({ ok: true, value: [{ ...line, files }, line, line] });
+  });
+});
+
+describe('version sources across computers', () => {
+  const push = { projectId: 'p1', line: 'main', version: '1.4.1', tag: 'v1.4.1', sha: SHA, confirmed: { tag: 'v1.4.1', sha: SHA } };
+  const config = { enabled: true, branchPattern: 'stable', developBranch: '', version: { from: 'commands' as const, read: './v get', set: './v set', files: ['VERSION'] }, prerelease: '', notes: null };
+
+  it('push a tag only as the person confirmed it: the same tag at the same full commit', () => {
+    expect(checkTagPush(push)).toEqual({ ok: true, value: push });
+    expect(reason(checkTagPush({ ...push, confirmed: undefined }))).toBe(tagUnconfirmed);
+    expect(reason(checkTagPush({ ...push, confirmed: { tag: 'v1.4.2', sha: SHA } }))).toBe(tagUnconfirmed);
+    expect(reason(checkTagPush({ ...push, confirmed: { tag: 'v1.4.1', sha: 'b'.repeat(40) } }))).toBe(tagUnconfirmed);
+    expect(reason(checkTagPush({ ...push, sha: 'abc1234', confirmed: { tag: 'v1.4.1', sha: 'abc1234' } }))).toMatch(/full id/);
+    expect(reason(checkTagPush({ ...push, tag: '--force' }))).toMatch(/git/);
+    const pushed = { tag: 'v1.4.1', sha: SHA, version: '1.4.1', existed: false };
+    expect(readTagPushed(JSON.parse(JSON.stringify(pushed)))).toEqual({ ok: true, value: pushed });
+    expect(readTagPushed({ ...pushed, sha: 'HEAD' }).ok).toBe(false);
+  });
+
+  it('send a cut of many files so an older Kestrel can read it, and this one reads them all', () => {
+    const cut = { sessionId: 's-2', branch: 'release-cut/1.2.4', version: '1.2.4', files: ['a', 'b', 'c', 'd'] };
+    const wire = JSON.parse(JSON.stringify(cutStartedForWire(cut))) as { files: string[] };
+    expect(wire.files).toEqual(['a', 'b']);
+    expect(readCutStarted(wire)).toEqual({ ok: true, value: cut });
+  });
+
+  it('keep every field of a check and a setup through JSON', () => {
+    const passed = { state: 'passed' as const, branch: 'main', commit: SHA, current: 'aurora', test: 'borealis', files: ['VERSION'], tag: 'v-borealis' };
+    const needs = { state: 'needs-value' as const, branch: 'main', commit: SHA, current: 'aurora', taken: 'v1.0.0', local: 'v1.0.1' };
+    for (const check of [passed, needs]) expect(readSourceCheck(JSON.parse(JSON.stringify(check)))).toEqual({ ok: true, value: check });
+    expect(readSourceCheck({ ...passed, commit: 'x' }).ok).toBe(false);
+    const setup = { id: 'setup-1', state: 'proposed' as const, sessionId: 's-1', config, check: passed, untested: true as const, reason: 'line one\nline two' };
+    expect(readReleaseSetup(JSON.parse(JSON.stringify(setup)))).toEqual({ ok: true, value: setup });
+    expect(readReleaseSetup({ ...setup, config: undefined }).ok).toBe(false);
+  });
+
+  it('check settings before they travel, and a test value as any version', () => {
+    expect(checkSourceCheck({ projectId: 'p1', config, testValue: 'x y' })).toEqual({ ok: true, value: { projectId: 'p1', config, testValue: 'x y' } });
+    expect(checkSourceCheck({ projectId: 'p1', config, testValue: '' }).ok).toBe(false);
+    expect(checkSourceCheck({ projectId: 'p1', config: { ...config, version: { from: 'commands', read: '', set: 'x', files: ['a'] } } }).ok).toBe(false);
   });
 });
 

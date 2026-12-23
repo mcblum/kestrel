@@ -2,6 +2,7 @@
 // cut as every other trigger, waiting until each request is open, then passing with the links. The engine stays generic:
 // these are a module the runner is given.
 import { describe, expect, it } from 'vitest';
+import { tagNeedsPerson } from '@kestrel/agent-contract/projects';
 import type { BackportStarted, ReleaseLineConfig, ReleaseLineView } from '@kestrel/agent-contract/projects';
 import type { Run, RunEvent } from '@kestrel/agent-contract/workflows';
 import { ReleaseActions } from './actions.ts';
@@ -178,5 +179,53 @@ describe('a release stage whose held answer is stale (review round 4, finding 10
     await t.a.pass([kept], t.send);
     expect(asked).toEqual([false, true]);
     expect(result(t.sent[0])).toMatchObject({ outcome: 'failed', reason: expect.stringMatching(/closed without merging/) });
+  });
+});
+
+describe('cut-release where Kestrel must not choose (B.13)', () => {
+  const cutOf = (bump = 'patch', line = 'newest') => run({ action: 'cut-release', line, bump });
+
+  it('never pushes a tag, whatever the stage says', async () => {
+    const t = actions({ config: { ...config, version: { from: 'tag', pattern: 'v{version}' } } });
+    await t.a.pass([cutOf()], t.send);
+    expect(t.cuts).toEqual([]);
+    expect(result(t.sent[0])).toMatchObject({ outcome: 'failed', reason: tagNeedsPerson });
+  });
+
+  it('cuts the next of numbers it can count, and fails with why for a name', async () => {
+    const fixed = (version: string) => actions({ config: { ...config, branchPattern: 'stable' }, views: [view('trunk', '1.0.0', { develop: true }), view('stable', version, { major: 0, minor: 0, fixed: true, newest: true })] });
+    const counted = fixed('41');
+    await counted.a.pass([cutOf()], counted.send);
+    expect(counted.cuts).toEqual([{ line: 'stable', version: '42' }]);
+    const named = fixed('autumn');
+    await named.a.pass([cutOf()], named.send);
+    expect(named.cuts).toEqual([]);
+    expect(result(named.sent[0])).toMatchObject({ outcome: 'failed', reason: expect.stringContaining('autumn') });
+  });
+
+  it('waits for a command still reading the line\'s version, instead of failing the stage', async () => {
+    const t = actions();
+    const reading = view('stable-2-1', '2.1.4', { newest: true, version: null, versionProblem: 'Reading.', reading: true });
+    let looks = 0;
+    (t.a as unknown as { deps: { views: unknown } }).deps.views = async () => ((looks += 1) === 1 ? [VIEWS[0], reading] : VIEWS);
+    await t.a.pass([cutOf()], t.send);
+    expect(looks).toBe(2);
+    expect(t.cuts).toEqual([{ line: 'stable-2-1', version: '2.1.5' }]);
+  });
+
+  it('never cuts from the version known before a read that has not ended', async () => {
+    const t = actions();
+    const old = view('stable-2-1', '2.1.4', { newest: true, reading: true });
+    let looks = 0;
+    const deps = (t.a as unknown as { deps: { views: unknown; readingWaitMs: number } }).deps;
+    deps.views = async () => ((looks += 1) === 1 ? [VIEWS[0], old] : [VIEWS[0], view('stable-2-1', '2.1.5', { newest: true })]);
+    await t.a.pass([cutOf()], t.send);
+    expect(t.cuts).toEqual([{ line: 'stable-2-1', version: '2.1.6' }]);
+    deps.views = async () => [VIEWS[0], old];
+    deps.readingWaitMs = 1;
+    const late = t.sent.length;
+    await t.a.pass([cutOf()], t.send);
+    expect(t.cuts).toHaveLength(1);
+    expect(result(t.sent[late])).toMatchObject({ outcome: 'failed', reason: expect.stringContaining('is reading stable-2-1') });
   });
 });

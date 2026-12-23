@@ -4,8 +4,9 @@
 // refused to the other computer, and reads come back rebuilt field by field.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { HeldFunnel, type HeldPort } from '@kestrel/held';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Refused } from '@kestrel/agent-contract/core';
+import { HeldFailed, HeldFunnel, NotAnswered, refusalOf, type HeldPort } from '@kestrel/held';
 import type { ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { fakeMergedRequests } from '../pull-requests/fake.ts';
@@ -14,12 +15,19 @@ import { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { Workspace } from '../workspace.ts';
 import type { BackportSessions } from './backport.ts';
+import type { SetupSessions } from './setup.ts';
+import { releaseLinesRoute } from './api.ts';
 import { registerReleaseOps, releaseOps } from './held-ops.ts';
+import { RELEASE_SOURCES_KEY, setUpByNewer } from './config-store.ts';
 import { cutSessionGone, ReleaseLines } from './service.ts';
 import { until } from '../test-agent.ts';
 import { CUT_LEDGER_KEY } from './cut.ts';
 import { LINES_MAX } from '@kestrel/agent-contract/projects';
-import { testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { scratchOf, testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));
@@ -59,6 +67,15 @@ async function holder(keptOff: string[] = []) {
     requestOf: async (id: string) => requests.get(id) ?? null,
     workflowEnded: async (id: string) => ended.get(id) ?? null,
   };
+  /** The agent's session, answering at once with `agent.said`. */
+  const agent = { said: '{"version": {"from": "file", "path": "app/package.json", "field": "version"}}', ended: 0 };
+  const setupSessions: SetupSessions = {
+    start: async () => 'agent-1',
+    reply: async () => undefined,
+    look: async () => ({ state: 'done', said: agent.said }),
+    end: async () => { agent.ended += 1; },
+    onChange: () => () => undefined,
+  };
   const settings = memorySettings();
   /** A new server run over the same stored records (a restart). */
   const launch = () => new ReleaseLines({
@@ -72,6 +89,8 @@ async function holder(keptOff: string[] = []) {
     openCut: async () => null,
     prefix: async () => '',
     sessions,
+    scratchDir: scratchOf(r),
+    setupSessions,
     onChange: () => () => undefined,
     background: null,
   });
@@ -82,7 +101,7 @@ async function holder(keptOff: string[] = []) {
   const deps = { workspace, me: () => 'mini', computers: () => [], keptOff: () => keptOff };
   registerProjectOps(funnel, { ...deps, scripts: new ProjectScriptsPrefs(), setupView: async () => ({}), files: {} as never });
   registerReleaseOps(funnel, { ...deps, lines: () => lines });
-  return { funnel, made, lines, requests, ended, launch, settings, gate };
+  return { funnel, made, lines, requests, ended, launch, settings, gate, agent, r };
 }
 
 /** The computer without the project: its funnel finds the holder by name and asks it, as Connect would, with its own id as `from`. */
@@ -94,7 +113,8 @@ function asker(mini: HeldFunnel): HeldFunnel {
         // Through JSON, as a frame carries it.
         return { ok: true, result: JSON.parse(JSON.stringify(await mini.receive(op, JSON.parse(JSON.stringify(args)), 'laptop'))) };
       } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : String(error), reached: true };
+        // As the dispatcher answers it.
+        return { ...JSON.parse(JSON.stringify(refusalOf(error as Refused))), reached: true };
       }
     },
   };
@@ -105,6 +125,35 @@ function asker(mini: HeldFunnel): HeldFunnel {
 }
 
 describe('release operations through the funnel', () => {
+  it('says from any computer what a refusal is about, and that an outcome nobody knows is no refusal', async () => {
+    const mini = await holder();
+    const laptop = asker(mini.funnel);
+    for (const [held, projectId] of [[mini.funnel, 'p1'], [laptop, 'machine|mini|p1']] as const) {
+      const cut = { projectId, line: 'release/1.0', version: '1.0.0' };
+      await expect(releaseOps(held).cut(cut)).rejects.toMatchObject({ field: 'version', message: expect.stringMatching(/newer than/) });
+      const other = await releaseOps(held).cut({ ...cut, line: 'release/9.9', version: '9.9.1' }).catch((e: unknown) => e);
+      expect(other).toMatchObject({ field: undefined, message: expect.stringMatching(/no branch release\/9\.9/) });
+      expect(other).not.toBeInstanceOf(HeldFailed);
+      const lost = vi.spyOn(mini.lines, 'pushTag').mockRejectedValueOnce(new NotAnswered('Kestrel cannot tell whether v1.0.1 was pushed.', true));
+      const sha = 'c'.repeat(40);
+      await expect(releaseOps(held).tag({ projectId, line: 'release/1.0', version: '1.0.1', tag: 'v1.0.1', sha, confirmed: { tag: 'v1.0.1', sha } })).rejects.toBeInstanceOf(HeldFailed);
+      lost.mockRestore();
+    }
+  });
+
+  it('takes an answer it cannot read, after the work was asked for, as unknown all the way to HTTP: never as a refusal', async () => {
+    const laptop = new HeldFunnel({ port: () => ({ ask: async () => ({ ok: true, result: { odd: true } }) }) });
+    laptop.holdersOf('project', async () => ({ here: false, machine: 'mini' }));
+    registerReleaseOps(laptop, { workspace: new Workspace(memoryPersistence()), me: () => 'laptop', keptOff: () => [], lines: () => null });
+    const post = (what: string, body: Record<string, unknown>) => releaseLinesRoute(['api', 'release-lines', what], 'POST', new URLSearchParams(), async () => ({ projectId: 'machine|mini|p1', line: 'release/1.0', ...body }), { settings: {} as never, ops: releaseOps(laptop) });
+    const sha = 'c'.repeat(40);
+    for (const [what, body] of [
+      ['cut', { version: '1.0.1' }], ['tag', { version: '1.0.1', tag: 'v1.0.1', sha, confirmed: { tag: 'v1.0.1', sha } }],
+      ['backport', { request: { host: 'github', number: 7 } }], ['start-line', { sha, confirmed: { line: 'release/1.0', sha } }],
+    ] as const) expect(await post(what, body), what).toMatchObject({ status: 504, body: { unknown: true } });
+    expect(await releaseLinesRoute(['api', 'release-lines', 'views'], 'GET', new URLSearchParams('project=machine|mini|p1'), async () => ({}), { settings: {} as never, ops: releaseOps(laptop) })).toMatchObject({ status: 400 });
+  });
+
   it('a backport asked on another computer runs on the holder, and the holder\'s own ask answers the same one', async () => {
     const mini = await holder();
     const laptop = asker(mini.funnel);
@@ -202,7 +251,7 @@ describe('a project\'s earlier backports and cuts, read after the fact (release.
     expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'opening', sessionId: second.sessionId }]);
     // Its session deleted before the request opened: ended too, with why.
     mini.made[mini.made.indexOf(second.sessionId)] = 'deleted';
-    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'failed', reason: cutSessionGone }]);
+    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'failed', reason: cutSessionGone('release/1.0') }]);
     expect(await laptop.cut({ projectId: 'machine|mini|p1', line: 'release/1.0', version: '1.0.3' })).toMatchObject({ version: '1.0.3' });
   });
 
@@ -260,5 +309,79 @@ describe('a cut read while it is still being made (review round 2, finding 7)', 
     expect((await mini.lines.activity('p1')).cuts[0]).toMatchObject({ state: 'opening', request: null });
     open();
     await cutting;
+  });
+});
+
+describe('version sources from another computer (B.13)', () => {
+  const projectId = 'machine|mini|p1';
+  const tags: ReleaseLineConfig = { ...config, version: { from: 'tag', pattern: 'v{version}' } };
+
+  it('checks an unsaved source in a scratch copy on the holder, saving nothing', async () => {
+    const mini = await holder();
+    const laptop = releaseOps(asker(mini.funnel));
+    const sha = mini.r.git('rev-parse', 'origin/main');
+    expect(await laptop.check({ projectId, config })).toEqual({ state: 'passed', branch: 'main', commit: sha, current: '1.0.0', test: '1.0.1', files: ['app/package.json'] });
+    await expect(laptop.check({ projectId, config: { ...config, version: { from: 'file', path: 'gone.json', field: 'version' } } })).rejects.toThrow(/gone\.json/);
+    expect(await laptop.check({ projectId, config: tags })).toMatchObject({ state: 'passed', branch: 'release/1.0', current: null, test: '1.0.0', files: [], tag: 'v1.0.0' });
+    expect(mini.r.git('--git-dir', mini.r.origin, 'tag', '--list')).toBe('');
+    expect(await mini.lines.configOf('p1')).toEqual(config);
+  });
+
+  it('pushes a confirmed tag from the holder, and refuses one that was not confirmed before anything is asked', async () => {
+    const mini = await holder();
+    await mini.lines.settings.set('p1', tags);
+    const laptop = releaseOps(asker(mini.funnel));
+    const sha = mini.r.git('rev-parse', 'origin/release/1.0');
+    const ask = { projectId, line: 'release/1.0', version: '1.0.1', tag: 'v1.0.1', sha, confirmed: { tag: 'v1.0.1', sha } };
+    await expect(laptop.tag({ ...ask, confirmed: { tag: 'v1.0.1', sha: 'b'.repeat(40) } })).rejects.toThrow(/Confirm the tag/);
+    await expect(laptop.cut({ projectId, line: 'release/1.0', version: '1.0.1' })).rejects.toThrow();
+    expect(mini.r.git('--git-dir', mini.r.origin, 'tag', '--list')).toBe('');
+    expect(await laptop.tag(ask)).toEqual({ tag: 'v1.0.1', sha, version: '1.0.1', existed: false });
+    expect(mini.r.git('--git-dir', mini.r.origin, 'rev-parse', 'v1.0.1')).toBe(sha);
+    expect(mini.made).toEqual([]);
+  });
+
+  it('asks an agent on the holder, and answers its tested proposal, saving nothing', async () => {
+    const mini = await holder();
+    const laptop = releaseOps(asker(mini.funnel));
+    const { id } = await laptop.setupStart({ projectId, config: tags });
+    await expect.poll(async () => (await laptop.setupRead({ projectId, id })).state, { timeout: 10_000 }).toBe('proposed');
+    expect(await laptop.setupRead({ projectId, id })).toMatchObject({ config: { version: config.version }, check: { state: 'passed', current: '1.0.0' } });
+    expect(await laptop.setupCancel({ projectId, id })).toMatchObject({ state: 'proposed' });
+    expect(mini.agent.ended).toBe(1);
+    expect(await mini.lines.configOf('p1')).toEqual(config);
+  });
+
+  it('refuses each of them for a project kept off Kestrel Connect', async () => {
+    const mini = await holder(['p1']);
+    const laptop = releaseOps(asker(mini.funnel));
+    const sha = 'a'.repeat(40);
+    const asks = [
+      () => laptop.check({ projectId, config }), () => laptop.setupStart({ projectId, config }), () => laptop.setupRead({ projectId, id: 'x' }), () => laptop.setupCancel({ projectId, id: 'x' }),
+      () => laptop.tag({ projectId, line: 'main', version: '1.0.1', tag: 'v1.0.1', sha, confirmed: { tag: 'v1.0.1', sha } }),
+    ];
+    for (const ask of asks) await expect(ask()).rejects.toThrow(/kept off Kestrel Connect/);
+  });
+
+  it('lists lines without waiting for the project\'s command, then with the version it read', async () => {
+    const mini = await holder();
+    mini.r.commit('own command', { 'read.cjs': "setTimeout(()=>console.log('build-7'),400)" });
+    mini.r.push('main');
+    await mini.lines.settings.set('p1', { ...config, branchPattern: 'release/1.0', version: { from: 'commands', read: 'node read.cjs', set: 'node set.cjs', files: ['v.txt'] } });
+    const laptop = releaseOps(asker(mini.funnel));
+    const first = (await laptop.views(projectId)).find((v) => v.develop)!;
+    expect(first).toMatchObject({ version: null, reading: true });
+    await mini.lines.versions.settled();
+    const [develop, line] = await laptop.views(projectId);
+    expect(develop).toMatchObject({ version: 'build-7' });
+    expect(develop).not.toHaveProperty('reading');
+    // The release branch has no such script: its line says so, and the list still answers.
+    expect(line).toMatchObject({ branch: 'release/1.0', fixed: true, version: null, versionProblem: expect.stringMatching(/read command failed/) });
+  });
+
+  it('says a project\'s settings are a newer Kestrel\'s, rather than that it has none', async () => {
+    const mini = await holder();
+    await mini.settings.putSetting(RELEASE_SOURCES_KEY, JSON.stringify({ [SCOPE]: { project: SCOPE, format: 9, config: {} } }));
+    await expect(releaseOps(asker(mini.funnel)).views(projectId)).rejects.toThrow(setUpByNewer);
   });
 });

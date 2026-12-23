@@ -3,10 +3,10 @@
 // `release.lines.read`, `release.backport.start` and `release.cut.start` operations. The rules themselves (patterns,
 // versions, commits) are `@kestrel/release-lines`; this file only words and checks. Pure.
 
-import { cutVersionTextProblem, matchBranch, refNameProblem, type ReleaseLineConfig } from '@kestrel/release-lines';
+import { COMMAND_FILES_MAX, cutVersionTextProblem, isLineBranch, refNameProblem, type ReleaseLineConfig } from '@kestrel/release-lines';
 import { hostTerms, isHostKind, requestNumber, type HostKind } from '../core/host-terms.ts';
 
-export { readReleaseLineConfig, releaseLineConfigProblem, type ReleaseLineConfig, type ReleaseNotesStub, type VersionSource } from '@kestrel/release-lines';
+export { readReleaseLineConfig, releaseLineConfigProblem, type ReleaseLineConfig, type CommandSource, type FileFormat, type FileSource, type ReleaseNotesStub, type TagSource, type VersionSource } from '@kestrel/release-lines';
 
 /** A merged request a backport starts from. */
 export interface ReleaseRequestRef {
@@ -43,6 +43,12 @@ export interface ReleaseLineView {
   develop: boolean;
   /** The highest release line. */
   newest: boolean;
+  /** The project's one release branch, named outright: `major` and `minor` are 0 and say nothing. */
+  fixed?: true;
+  /** The version is being read by the project's own command; ask again shortly. `versionProblem` says so for older readers. */
+  reading?: true;
+  /** The files a release of this line changes besides its notes, when its version is in a file: that one, and lock files that repeat it. */
+  files?: string[];
 }
 
 export const UNRELEASED_MAX = 200;
@@ -97,12 +103,15 @@ const requestName = (ref: ReleaseRequestRef): string => {
 // Refusals (B.4, step 1). Each says what is wrong and what to do.
 export const releaseLinesOff = 'This project has no release lines. Turn them on in the project\'s Settings tab first.';
 export const lineIsDevelop = (branch: string): string => `${branch} is the develop branch, where changes land first; a backport goes to a release line.`;
-export const notALine = (branch: string): string => `${branch} is not a release line: it does not match the project's branch pattern. Choose one of the lines on the Releases tab.`;
+export const notALine = (branch: string): string => `${branch} is not a release line: it does not match the project's release branch setting. Choose one of the lines on the Releases tab.`;
 export const noSuchLine = (branch: string): string => `There is no branch ${branch} in the project's repository. Create the line first, or choose one that exists.`;
 export const notMergedIntoDevelop = (ref: ReleaseRequestRef, develop: string): string => `${requestName(ref)} is not merged into ${develop}. Only merged changes are backported: merge it first.`;
 export const notTheRequestsCommit = (ref: ReleaseRequestRef, sha: string): string => `The commit ${sha.slice(0, 7)} is not ${requestName(ref)}'s change: its message names ${requestName(ref)}, but the host says that request merged as other commits. Nothing was backported; ship the request from the Pull requests page instead.`;
 export const alreadyOnLine = (ref: ReleaseRequestRef, branch: string): string => `${requestName(ref)} is already on ${branch}, so there is nothing to backport.`;
-export const tagLinesReadOnly = 'This project\'s version is a Git tag, which its CI or a person creates. Kestrel shows tag-based lines but does not cut releases on them.';
+export const tagLinesNoRequest = 'This project\'s version is a Git tag, so a release is a tag and not a request. Create it from Cut release on the project\'s Releases tab.';
+export const tagNeedsPerson = 'This project\'s version is a Git tag, and pushing one may publish at once, so only a person creates it. Open Cut release on the project\'s Releases tab.';
+export const tagNoBump = 'This project\'s version is a Git tag, so a backport has no version file to bump. Backport without the patch bump, then create the tag from the Releases tab.';
+export const notATagProject = 'This project keeps its version in the repository, so a release opens a request. Cut it from the Releases tab.';
 export const cutAlreadyOpen = (branch: string, link: string): string => `${branch} already has an open release cut: ${link}. Merge or close it first.`;
 
 /** What the holder found out about a backport before starting it. */
@@ -122,7 +131,7 @@ export interface BackportFacts {
 export function backportRefusal(f: BackportFacts): string | null {
   if (!f.config?.enabled) return releaseLinesOff;
   if (f.line === f.developBranch) return lineIsDevelop(f.line);
-  if (!matchBranch(f.config.branchPattern, f.line)) return notALine(f.line);
+  if (!isLineBranch(f.config.branchPattern, f.line)) return notALine(f.line);
   if (!f.lineExists) return noSuchLine(f.line);
   if (!f.mergedIntoDevelop) return notMergedIntoDevelop(f.request, f.developBranch);
   if (f.alreadyOnLine) return alreadyOnLine(f.request, f.line);
@@ -136,7 +145,7 @@ export function backportRefusal(f: BackportFacts): string | null {
 export function releaseBranchPushRefusal(config: ReleaseLineConfig | null, developBranch: string, branch: string): string | null {
   if (!config?.enabled) return null;
   if (branch === developBranch) return `Kestrel does not push to ${branch}, the develop branch. Open a request instead.`;
-  if (matchBranch(config.branchPattern, branch)) return `Kestrel does not push to ${branch}, a release line. Open a request against it instead.`;
+  if (isLineBranch(config.branchPattern, branch)) return `Kestrel does not push to ${branch}, a release line. Open a request against it instead.`;
   return null;
 }
 
@@ -227,6 +236,10 @@ function readView(value: unknown): ReleaseLineView | null {
     lacks: v.lacks as number,
     develop: v.develop,
     newest: v.newest,
+    ...(v.fixed === true ? { fixed: true as const } : {}),
+    ...(v.reading === true ? { reading: true as const } : {}),
+    // Only said beside the version: a list that cannot be read never hides the line.
+    ...(Array.isArray(v.files) && v.files.length <= CUT_FILES_MAX && v.files.every(f => isText(f, 1_000)) ? { files: [...(v.files as string[])] } : {}),
   };
 }
 
@@ -238,10 +251,10 @@ export function readReleaseLineViews(raw: unknown): Checked<ReleaseLineView[]> {
   return { ok: true, value: views as ReleaseLineView[] };
 }
 
-// ---- The four operations, their confirmation and their replies (B.2; decision B-3) --------------------------------
+// ---- The operations, their confirmation and their replies (B.2; decision B-3) --------------------------------
 
 /** The operations on a project's release lines, each carried to the computer that holds its checkout. */
-export const RELEASE_OPS = ['release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start'] as const;
+export const RELEASE_OPS = ['release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start', 'release.tag.push', 'release.source.check', 'release.setup.start', 'release.setup.read', 'release.setup.cancel'] as const;
 export type ReleaseOp = (typeof RELEASE_OPS)[number];
 
 /**
@@ -287,6 +300,9 @@ export interface BackportStarted {
   reason?: string;
 }
 
+/** `Refused.field` of a cut or tag refused for the version itself: the same one would be refused again. */
+export const VERSION_FIELD = 'version';
+
 /** The reply of `release.cut.start`: the session the cut was committed in, on its branch, and the files it changed. */
 export interface CutStarted {
   sessionId: string;
@@ -294,6 +310,14 @@ export interface CutStarted {
   version: string;
   files: string[];
 }
+
+/** The most files one cut changes: every version file of a command, and the notes. */
+export const CUT_FILES_MAX = COMMAND_FILES_MAX + 1;
+/** What a Kestrel from before custom commands reads as a cut's files; more would make it call the whole answer unreadable. */
+const FIRST_FILES_MAX = 2;
+
+/** A started cut as another computer is sent it: readable by an older Kestrel, with every file beside for this one. */
+export const cutStartedForWire = (cut: CutStarted): CutStarted & { allFiles: string[] } => ({ ...cut, files: cut.files.slice(0, FIRST_FILES_MAX), allFiles: [...cut.files] });
 
 /** The reply of `release.line.start`. `existed`: the branch was already there at that commit, so nothing was created. */
 export interface LineStarted {
@@ -325,7 +349,8 @@ export function readBackportStarted(raw: unknown): Checked<BackportStarted> {
 /** The reply of `release.cut.start` from another computer, or why it cannot be read. */
 export function readCutStarted(raw: unknown): Checked<CutStarted> {
   const v = argsOf(raw);
-  const files = Array.isArray(v.files) && v.files.length <= 2 && v.files.every(f => isText(f, 1_000)) ? (v.files as string[]) : null;
+  const listed = v.allFiles ?? v.files;
+  const files = Array.isArray(listed) && listed.length <= CUT_FILES_MAX && listed.every(f => isText(f, 1_000)) ? (listed as string[]) : null;
   if (!isId(v.sessionId) || !isBranch(v.branch) || !isText(v.version, 300) || !files) return fail(unreadable);
   return { ok: true, value: { sessionId: v.sessionId, branch: v.branch, version: v.version, files: [...files] } };
 }

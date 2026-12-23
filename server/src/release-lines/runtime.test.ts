@@ -10,7 +10,7 @@ import type { ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { PullRequestStore } from '../pull-requests/store.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { FakeAgents, whenQuiet } from '../test-agent.ts';
+import { FakeAgents, until, whenQuiet } from '../test-agent.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { releaseOps } from './held-ops.ts';
@@ -22,7 +22,7 @@ import { sessionRoutes } from '../session-routes.ts';
 import { releaseLinesRoute } from './api.ts';
 import { detailsSources } from '../details-api.ts';
 import { ready } from '@kestrel/agent-contract/core';
-import type { PullRequest } from '@kestrel/agent-contract/core';
+import type { Agent, PullRequest } from '@kestrel/agent-contract/core';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -45,7 +45,7 @@ afterEach(() => repos.splice(0).forEach((r) => r.done()));
 
 const config: ReleaseLineConfig = { enabled: true, branchPattern: 'release/{major}.{minor}', developBranch: '', version: { from: 'file', path: 'app/package.json', field: 'version' }, prerelease: '', notes: null };
 
-async function world(conflict: boolean) {
+async function world(conflict: boolean, agent: Agent = 'claude') {
   const r = testRepo();
   repos.push(r);
   r.commit('1.0.0', { 'app/package.json': versionFile('1.0.0'), 'app.txt': 'one\ntwo\n' });
@@ -66,7 +66,7 @@ async function world(conflict: boolean) {
 
   const workspace = new Workspace(memoryPersistence());
   const claude = new FakeAgents();
-  const runtime = new SessionRuntime(workspace, { claude: claude.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-release-'))));
+  const runtime = new SessionRuntime(workspace, { [agent]: { ...claude.adapter(), agent } }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-release-'))));
   runtime.watchRequestAttention(new PullRequestStore(() => 0));
   await runtime.completionPrefs.change({ lastPRWorkflow: { order: 'skip', ci: true, merge: false, pipeline: true, complete: false } });
   const project = await runtime.registerProject(r.clone, 'shop');
@@ -298,6 +298,47 @@ describe('backport targets ticked on the pull request workflow card', () => {
       expect((await w.shown()).backportTargets).toBeUndefined();
     } finally {
       await w.runtime.shutdown();
+    }
+  });
+});
+
+describe('Ask agent to set up, through the runtime (B.13)', () => {
+  it.each(['claude', 'codex', 'opencode'] as const)('%s: a read-only session proposes, Kestrel tests, nothing is saved, and the session is archived', async (agent) => {
+    const { r, workspace, claude, runtime, project } = await world(false, agent);
+    try {
+      claude.script = (turn) => {
+        turn.emit({ type: 'message', id: 'm1', text: 'It is in the app.\n\n```json\n{"version": {"from": "file", "path": "app/package.json", "field": "version"}}\n```', delta: '', done: true });
+        turn.done();
+      };
+      const ops = releaseOps(runtime.held);
+      const draft: ReleaseLineConfig = { ...config, version: { from: 'tag', pattern: 'v{version}' } };
+      const { id } = await ops.setupStart({ projectId: project.id, config: draft });
+      await until(async () => !['inspecting', 'testing'].includes((await ops.setupRead({ projectId: project.id, id })).state));
+      const done = await ops.setupRead({ projectId: project.id, id });
+      expect(done).toMatchObject({ state: 'proposed', config: { ...draft, version: config.version }, check: { state: 'passed', current: '1.0.0', test: '1.0.1' } });
+      expect(claude.starts).toHaveLength(1);
+      expect(claude.starts[0]!.options.permission).toBe('readonly');
+      await until(async () => !(await workspace.state()).sessions.some((s) => s.id === done.sessionId));
+      expect(await runtime.releaseLines.configOf(project.id)).toEqual(config);
+      expect(r.git('status', '--porcelain')).toBe('');
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it('cancelled mid-turn: the agent is stopped, its session archived, and nothing proposed', async () => {
+    const { workspace, claude, runtime, project } = await world(false);
+    try {
+      claude.hold = true;
+      const ops = releaseOps(runtime.held);
+      const { id } = await ops.setupStart({ projectId: project.id, config });
+      await until(() => claude.starts.length === 1);
+      const cancelled = await ops.setupCancel({ projectId: project.id, id });
+      expect(cancelled).toMatchObject({ state: 'cancelled' });
+      expect(claude.starts[0]!.handle.busy()).toBe(false);
+      expect((await workspace.state()).sessions.some((s) => s.id === cancelled.sessionId)).toBe(false);
+    } finally {
+      await runtime.shutdown();
     }
   });
 });

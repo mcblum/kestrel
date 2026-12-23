@@ -2,10 +2,11 @@
 // `package.version`). Writing replaces only the field's value: every other character of the text, its spacing, key
 // order and line ends, stays as it was. Pure: the caller reads and writes the file.
 
-import { parseVersion } from './semver.ts';
+import { versionTextProblem } from './version-text.ts';
 import { accept, refuse, type Result } from './result.ts';
 
-interface Span {
+/** Where a value is in the text. */
+export interface TextSpan {
   readonly start: number;
   readonly end: number;
 }
@@ -19,7 +20,7 @@ class TooDeep extends Error {}
 
 /** Walks JSON text the parser has already accepted, collecting the spans of values whose key path is `target`. */
 class Scanner {
-  private readonly found: Span[] = [];
+  private readonly found: TextSpan[] = [];
   /** The dotted keys on the target's path that an object repeats: JSON readers see only the last copy. */
   readonly repeated: string[] = [];
   private readonly text: string;
@@ -30,7 +31,7 @@ class Scanner {
     this.target = target;
   }
 
-  spans(start: number): readonly Span[] {
+  spans(start: number): readonly TextSpan[] {
     this.value(this.skip(start), 0);
     return this.found;
   }
@@ -86,15 +87,17 @@ class Scanner {
   }
 }
 
-function locate(text: string, field: string): Result<Span> {
+/** Where the text value at the path `keys` of the JSON in `text` is, its quotes included, or why it is not one. */
+export function jsonTextSpan(text: string, keys: readonly string[]): Result<TextSpan> {
+  const field = keys.join('.');
   const start = text.startsWith('\uFEFF') ? 1 : 0;
   try {
     JSON.parse(text.slice(start));
   } catch {
     return refuse('The version file is not valid JSON, so Kestrel cannot read its version. Fix the file first.');
   }
-  const scanner = new Scanner(text, field.split('.'));
-  let spans: readonly Span[];
+  const scanner = new Scanner(text, keys);
+  let spans: readonly TextSpan[];
   try {
     spans = scanner.spans(start);
   } catch (error) {
@@ -112,15 +115,15 @@ function locate(text: string, field: string): Result<Span> {
 
 /** The text of the field `field` (dot-separated keys) of the JSON in `text`, or why it cannot be read. */
 export function readVersionField(text: string, field: string): Result<string> {
-  const span = locate(text, field);
+  const span = jsonTextSpan(text, field.split('.'));
   return span.ok ? accept(JSON.parse(text.slice(span.value.start, span.value.end)) as string) : span;
 }
 
 /** `text` with the field's value replaced by `version` and nothing else changed, or why it cannot be written. */
 export function writeVersionField(text: string, field: string, version: string): Result<string> {
-  const parsed = parseVersion(version);
-  if (!parsed.ok) return parsed;
-  const span = locate(text, field);
+  const problem = versionTextProblem(version);
+  if (problem) return refuse(problem);
+  const span = jsonTextSpan(text, field.split('.'));
   if (!span.ok) return span;
   return accept(`${text.slice(0, span.value.start)}${JSON.stringify(version)}${text.slice(span.value.end)}`);
 }

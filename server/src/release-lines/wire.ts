@@ -12,10 +12,10 @@ import { workflowPlan, type WorkflowPrefs } from '@kestrel/agent-contract/review
 import type { PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
 import { withReleaseLineWatch } from '@kestrel/agent-contract/projects';
 import { partOf, roleNamed, type RoleRun } from '@kestrel/agent-contract/core';
-import { nextRunner, runnersOf, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { nextRunner, orchestratorsOf, runnersOf, type WhoDoesWhat } from '@kestrel/agent-contract';
 import type { PullRequestLookup } from '@kestrel/agent-contract/core';
 import type { Sourced } from '@kestrel/agent-contract/core';
-import { matchBranch } from '@kestrel/release-lines';
+import { isLineBranch } from '@kestrel/release-lines';
 import { renameBranch } from '../branch-rename.ts';
 import { originUrl } from '../git.ts';
 import { resolveProvider } from '../pull-requests/choose.ts';
@@ -30,12 +30,16 @@ import type { BackportSessions } from './backport.ts';
 import { openCutOnHost } from './open-cuts.ts';
 import { workflowLive } from '../pull-requests/workflow-records.ts';
 import type { ReleaseLinesHost } from './service.ts';
+import type { SetupSessions } from './setup.ts';
 
 /** What of the runtime release lines use. */
 export interface ReleaseRuntime {
   start(req: StartRequest): Promise<Session>;
   reply(sessionId: string, text: string): Promise<unknown>;
   isRunning(sessionId: string): boolean;
+  stop(sessionId: string): Promise<void>;
+  lastAgentText(sessionId: string): string;
+  archiveSession(sessionId: string, skipScript?: boolean, agreed?: readonly string[], alone?: boolean): Promise<{ reason: string } | null>;
   availableAgents(): Agent[];
   startPRWorkflow(session: SessionView, form: PRForm, branch: string, choices: PRWorkflowChoices, remember: Record<string, never>): Promise<void>;
   workflowReviewer(sessionId: string): Promise<{ reviewer: unknown }>;
@@ -48,6 +52,8 @@ export interface ReleaseRuntime {
 export interface ReleaseWireDeps {
   runtime: ReleaseRuntime;
   workspace: Workspace;
+  /** This computer's folder for scratch copies of projects (scratch.ts). */
+  scratchDir: string;
   /** This computer's id on the account; null while it has none. */
   me(): string | null;
   /** The session's requests as the PR store holds them. */
@@ -145,6 +151,48 @@ function sessionsPort(deps: ReleaseWireDeps): BackportSessions {
   };
 }
 
+/** How long a stopped setup session is given to end its turn before it is archived anyway. */
+const STOP_WAIT_MS = 10_000;
+const STOP_LOOK_MS = 50;
+
+/** The session an agent inspects a project in (setup.ts): read-only, on the first Orchestrate choice that can run now. */
+function setupPort(deps: ReleaseWireDeps): SetupSessions {
+  const { runtime, workspace } = deps;
+  const find = async (id: string) => (await workspace.state()).sessions.find((s) => s.id === id) ?? null;
+  return {
+    async start(projectId, developBranch, title, prompt) {
+      const available = runtime.availableAgents();
+      const preset = nextRunner(orchestratorsOf(await runtime.whoDoesWhat.current()), [], available);
+      const agent = preset?.agent ?? available[0];
+      if (!agent) throw new Refused('No agent is connected on the computer that holds this project, so none can look at it. Connect one in Settings, or fill the settings in yourself.');
+      const session = await runtime.start({
+        agent, projectId, prompt, title, permission: 'readonly', byUser: false, base: 'default',
+        ...(developBranch ? { startBranch: developBranch } : {}),
+        ...(preset ? { model: preset.model, modelChosen: true, ...(preset.effort ? { effort: preset.effort } : {}), ...(preset.fast === undefined ? {} : { fast: preset.fast }) } : {}),
+      });
+      return session.id;
+    },
+    reply: async (id, text) => void (await runtime.reply(id, text)),
+    async look(id) {
+      const session = await find(id);
+      if (!session) return { state: 'ended', reason: 'The agent\'s session was archived or deleted, so there is no proposal.' };
+      if (runtime.isRunning(id) || session.state === 'running') return { state: 'working' };
+      if (session.state !== 'done') return { state: 'ended', reason: session.note || 'The agent\'s turn ended before it proposed anything.' };
+      return session.stopped ? { state: 'ended', reason: 'The agent was stopped before it proposed anything.' } : { state: 'done', said: runtime.lastAgentText(id) };
+    },
+    async end(id) {
+      // The row follows the agent's end by a moment, and archiving goes by the row.
+      const isWorking = async () => runtime.isRunning(id) || (await find(id))?.state === 'running';
+      if (!(await find(id))) return;
+      if (runtime.isRunning(id)) await runtime.stop(id);
+      for (const until = Date.now() + STOP_WAIT_MS; Date.now() < until && (await isWorking());) await new Promise((next) => setTimeout(next, STOP_LOOK_MS));
+      const refused = await runtime.archiveSession(id, true, undefined, true);
+      if (refused) throw new Refused(refused.reason);
+    },
+    onChange: (listener) => workspace.onChange(listener),
+  };
+}
+
 export function releaseLinesHost(deps: ReleaseWireDeps): ReleaseLinesHost {
   const { workspace, runtime } = deps;
   return {
@@ -170,10 +218,12 @@ export function releaseLinesHost(deps: ReleaseWireDeps): ReleaseLinesHost {
     openCut: (cwd, kind, line) => (deps.samples() ? Promise.resolve(null) : openCutOnHost(cwd, kind, line)),
     prefix: () => runtime.gitPrefs.prefixForNewBranch(),
     sessions: sessionsPort(deps),
+    scratchDir: deps.scratchDir,
+    setupSessions: setupPort(deps),
     onChange: (listener) => workspace.onChange(listener),
     background: workspace.background,
   };
 }
 
 /** Whether `branch` is one of `projectId`'s release lines under its settings. */
-export const isReleaseLine = (config: { enabled: boolean; branchPattern: string } | null, branch: string): boolean => !!config?.enabled && matchBranch(config.branchPattern, branch) !== null;
+export const isReleaseLine = (config: { enabled: boolean; branchPattern: string } | null, branch: string): boolean => !!config?.enabled && isLineBranch(config.branchPattern, branch);

@@ -1,11 +1,15 @@
 // Which commits a backport cherry-picks (release-lines-plan.md, B.4 step 2), for each way a request can be merged, on
 // real repositories: the host's record says what it knows, Git the rest. And whether a change is already on a line, by
 // patch-id, so a cherry-pick made by hand counts.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MergedRequest } from '../pull-requests/merged.ts';
 import { repoGit, remoteRef } from './git.ts';
 import { cherryPickFor, pickedOnLine } from './picks.ts';
 import { testRepo, type TestRepo } from './test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));

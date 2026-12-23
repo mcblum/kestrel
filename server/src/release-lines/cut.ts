@@ -1,19 +1,21 @@
 // Cut release (release-lines-plan.md, B.6): on a line (or the develop line), a session from that branch on
-// `release-cut/<version>` (under the branch prefix) where Kestrel itself, with no model, writes the version into the
-// version file by replacing only the field's value (the library's `writeVersionField`), and the notes stub from its
-// template when one is due, as one commit `chore(release): <version>`; the PR workflow then opens it against the line.
-// A person merges it and the project's CI does the rest: Kestrel never tags, builds or publishes. A tag-based line is
-// read-only in v1 (decision B-4) and says why. One cut per line at a time: while one is open it is refused, linking it.
-import { readFile, writeFile } from 'node:fs/promises';
+// `release-cut/<version>` (under the branch prefix) where Kestrel itself, with no model, writes the version (into the
+// version file, replacing only the version's own characters, or with the project's set command, run and checked in a
+// scratch copy before the session is made: prepare.ts), and the notes stub from its template when one is due, as one
+// commit `chore(release): <version>`; the PR workflow then opens it against the line. A person merges it and the
+// project's CI does the rest: a cut never tags, builds or publishes. A project whose version is a tag is released by
+// pushing one (tag-cut.ts). One cut per line at a time: while one is open it is refused, linking it.
 import { Refused } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
-import { cutAlreadyOpen, notALine, noSuchLine, releaseLinesOff, tagLinesReadOnly, type CutRequest, type CutStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
-import { cutBranch, cutVersionProblem, matchBranch, notesFileFor, patchBumpVersion, readVersionField, writeVersionField, type CutLine } from '@kestrel/release-lines';
+import { cutAlreadyOpen, notALine, noSuchLine, releaseLinesOff, tagLinesNoRequest, tagNoBump, type CutRequest, type CutStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
+import { cutBranch, cutVersionTextProblem, patchBumpVersion, releaseLineOf, type CutLine } from '@kestrel/release-lines';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { BackportSessions } from './backport.ts';
 import { commitOf, developBranchOf, fetchOriginOrRefuse, remoteRef, repoGit, type RepoGit } from './git.ts';
+import { refuseCutVersion, versionRefused } from './version-refusal.ts';
 import { versionOfLine } from './versions.ts';
-import { newFileIn, regularFileIn } from './safe-path.ts';
+import { filesBetween, type PreparedVersion, releaseSubject } from './prepare.ts';
+import type { ProjectVersions } from './project-versions.ts';
 
 export const CUT_LEDGER_KEY = 'release-lines.cuts';
 
@@ -28,6 +30,7 @@ export interface CutDeps {
   openCut(cwd: string, host: HostKind, line: string): Promise<string | null>;
   prefix(): Promise<string>;
   sessions: CutSessions;
+  versions: ProjectVersions;
   /** Where this computer's cuts are kept, so a second cut of a line waits for the first (the Persistence facade's settings). */
   store: SettingStore;
   git?(cwd: string): RepoGit;
@@ -45,40 +48,39 @@ export interface CutEntry {
 }
 
 /**
- * Writes `version` into the worktree's version file (only the field's value changes) and, when due and not there yet,
- * the notes stub, then commits them as `chore(release): <version>`. Answers the files the commit changed.
+ * Commits a version as `chore(release): <version>`, as it was set and checked in a scratch copy of this same commit: the
+ * files, lock files and a notes stub among them, come from that copy's Git tree, so what is committed is exactly what was
+ * checked, and no command is run again. Answers the files the commit changed.
  */
-export async function writeCut(git: RepoGit, worktree: string, config: ReleaseLineConfig, version: string): Promise<string[]> {
-  if (config.version.from !== 'file') throw new Refused(tagLinesReadOnly);
-  const { path, field } = config.version;
-  // Every path is checked before anything is written: no link, nothing outside the worktree (safe-path.ts).
-  const target = await regularFileIn(worktree, path);
-  const written = writeVersionField(await readFile(target, 'utf8'), field, version);
-  if (!written.ok) throw new Refused(written.reason);
-  const notes = notesFileFor(config.notes, version);
-  const notesAt = notes ? await newFileIn(worktree, notes) : null;
-  await writeFile(target, written.value);
-  const files = [path];
-  if (notes && notesAt) {
-    await writeFile(notesAt, `# ${version}\n`, { flag: 'wx' });
-    files.push(notes);
-  }
-  await git(['add', '--', ...files]);
-  await git(['commit', '--quiet', '-m', `chore(release): ${version}`, '--', ...files]);
-  return files;
+export async function commitPrepared(git: RepoGit, prepared: PreparedVersion): Promise<string[]> {
+  await git(['read-tree', '-m', '-u', 'HEAD', prepared.tree]);
+  await git(['commit', '--quiet', '-m', releaseSubject(prepared.version)]);
+  const altered = await filesBetween(git, prepared.tree, 'HEAD');
+  if (altered.length) throw new Refused(`The release commit is not what was checked: ${altered.slice(0, 5).join(', ')} changed while committing, by a commit hook for example. No request opened.`);
+  return prepared.files;
 }
 
-/** The line's next patch version written into a backport's worktree as a second commit (B.10, 6). */
-export async function writePatchBump(git: RepoGit, worktree: string, config: ReleaseLineConfig, line: string): Promise<string> {
-  if (config.version.from !== 'file') throw new Refused(tagLinesReadOnly);
-  const numbers = matchBranch(config.branchPattern, line);
-  if (!numbers) throw new Refused(notALine(line));
-  const current = readVersionField(await readFile(await regularFileIn(worktree, config.version.path), 'utf8'), config.version.field);
-  if (!current.ok) throw new Refused(current.reason);
-  const next = patchBumpVersion(current.value, numbers, config);
-  if (!next.ok) throw new Refused(next.reason);
-  await writeCut(git, worktree, config, next.value);
-  return next.value;
+/** The line's next patch version, set and checked in a scratch copy of the commit `sha` of the repository at `repo`. */
+export async function preparePatchBump(repo: string, sha: string, config: ReleaseLineConfig, line: string, versions: ProjectVersions): Promise<PreparedVersion> {
+  const source = config.version;
+  if (source.from === 'tag') throw new Refused(tagNoBump);
+  const target = releaseLineOf(config.branchPattern, line);
+  if (!target) throw new Refused(notALine(line));
+  const bump = (current: string): string => {
+    const next = patchBumpVersion(current, target, config);
+    if (!next.ok) throw new Refused(next.reason);
+    return next.value;
+  };
+  const prepared = await versions.prepare(repo, sha, source, config.notes, bump, { branch: line, outcome: 'No request opened.' });
+  if (prepared.version === null) throw new Error('A patch bump always has a version to write.');
+  return prepared;
+}
+
+/** The line's next patch version written into a backport's worktree as a second commit (B.10, 6), checked on what was picked. */
+export async function writePatchBump(git: RepoGit, worktree: string, config: ReleaseLineConfig, line: string, versions: ProjectVersions): Promise<string> {
+  const prepared = await preparePatchBump(worktree, (await git(['rev-parse', 'HEAD'])).trim(), config, line, versions);
+  await commitPrepared(git, prepared);
+  return prepared.version;
 }
 
 export class Cuts {
@@ -163,35 +165,43 @@ export class Cuts {
   private async startOnce(key: string, req: CutRequest, _by: string | null): Promise<CutStarted> {
     const config = await this.deps.config(req.projectId);
     if (!config?.enabled) throw new Refused(releaseLinesOff);
-    if (config.version.from === 'tag') throw new Refused(tagLinesReadOnly);
+    const source = config.version;
+    if (source.from === 'tag') throw new Refused(tagLinesNoRequest);
+    const textProblem = cutVersionTextProblem(req.version);
+    if (textProblem) throw versionRefused(textProblem);
     const checkout = await this.deps.checkout(req.projectId);
     const git = this.gitOf(checkout.path);
     await fetchOriginOrRefuse(git, 'cut a release');
     const develop = await developBranchOf(git, config.developBranch, await this.deps.baseBranch(checkout.projectId));
-    const numbers = req.line === develop ? null : matchBranch(config.branchPattern, req.line);
-    if (req.line !== develop && !numbers) throw new Refused(notALine(req.line));
+    const target = req.line === develop ? null : releaseLineOf(config.branchPattern, req.line);
+    if (req.line !== develop && !target) throw new Refused(notALine(req.line));
     const lineHead = await commitOf(git, remoteRef(req.line));
     if (!lineHead) throw new Refused(noSuchLine(req.line));
-    const line: CutLine = numbers ? { kind: 'release', ...numbers } : { kind: 'develop' };
-    const current = await versionOfLine(git, lineHead, req.line, config.version, numbers);
-    if (current.problem) throw new Refused(current.problem);
-    const problem = cutVersionProblem(req.version, current.version, line, config);
-    if (problem) throw new Refused(problem);
+    const line: CutLine = target ?? { kind: 'develop' };
+    const refuseVersion = (current: string | null): void => refuseCutVersion(req.version, current, line, { ...config, branch: req.line });
+    if (source.from === 'file') {
+      const current = await versionOfLine(git, lineHead, req.line, source, target, this.deps.versions.command(checkout.path, source, 'wait'));
+      if (current.problem) throw new Refused(current.problem);
+      refuseVersion(current.version);
+    }
     await this.earlierCut(key, req.line);
     const host = await this.deps.host(checkout.path);
     const open = host ? await this.deps.openCut(checkout.path, host, req.line) : null;
     if (open) throw new Refused(cutAlreadyOpen(req.line, open));
+    // The version is set and read back before a session or a request exists.
+    const prepared = await this.deps.versions.prepare(checkout.path, lineHead, source, config.notes, (current) => (refuseVersion(current), req.version), { branch: req.line, outcome: 'No request opened.' });
+    if (prepared.version === null) throw new Error('A cut always has a version to write.');
 
     const prefix = await this.deps.prefix();
     const leaf = cutBranch(req.version);
-    const title = `chore(release): ${req.version}`;
+    const title = releaseSubject(req.version);
     // Cut from the exact commit whose version was just read (finding 4).
     const made = await this.deps.sessions.start({ projectId: checkout.projectId, line: req.line, at: lineHead, branch: prefix ? `${prefix}/${leaf}` : leaf, title, prompt: `${title}\n\nKestrel sets ${req.line}'s version to ${req.version} and opens the request against ${req.line}.`, parent: null });
     const entry: CutEntry = { sessionId: made.sessionId, branch: made.branch, version: req.version, state: 'committing' };
     await this.keep(key, entry);
     let files: string[];
     try {
-      files = await writeCut(this.gitOf(made.worktree), made.worktree, config, req.version);
+      files = await commitPrepared(this.gitOf(made.worktree), prepared);
     } catch (error) {
       await this.keep(key, null);
       throw error;

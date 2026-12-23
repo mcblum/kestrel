@@ -2,15 +2,14 @@
 // One rule, `releaseLineConfigProblem`, decides whether settings can be saved; `readReleaseLineConfig` returns the
 // settings as they are kept, and also takes stored settings that rules added since would no longer let be saved. Generic: no project's own branches or files are assumed. Pure.
 
-import { branchPatternProblem, matchBranch, readableBranchPatternProblem, readableTagPatternProblem, tagPatternProblem } from './pattern.ts';
+import { branchPatternProblem, isFixedBranch, isLineBranch, readableBranchPatternProblem, readableTagPatternProblem, tagPatternProblem } from './pattern.ts';
 import { fill, placeholderProblem, splitPattern } from './placeholders.ts';
-import { fieldProblem, relativePathProblem } from './paths.ts';
+import { relativePathProblem } from './paths.ts';
 import { refNameProblem } from './ref-name.ts';
 import { accept, refuse, type Result } from './result.ts';
+import { readCommandSource, readFileSource, type CommandSource, type FileSource, type TagSource } from './sources.ts';
 
-export type VersionSource =
-  | { readonly from: 'file'; readonly path: string; readonly field: string }
-  | { readonly from: 'tag'; readonly pattern: string };
+export type VersionSource = FileSource | CommandSource | TagSource;
 
 export const NOTES_NEW_FILE_FOR = ['every', 'minor', 'none'] as const;
 export type NotesNewFileFor = (typeof NOTES_NEW_FILE_FOR)[number];
@@ -23,7 +22,7 @@ export interface ReleaseNotesStub {
 
 export interface ReleaseLineConfig {
   readonly enabled: boolean;
-  /** Placeholders {major} {minor}; nothing else. */
+  /** Placeholders {major} {minor}, or a branch's own name (`stable`) when releases always come from one branch. */
   readonly branchPattern: string;
   /** Where next-version work lands; '' = the project's base branch (Git defaults) or the host's default. */
   readonly developBranch: string;
@@ -51,21 +50,16 @@ export function prereleaseLabelProblem(label: string): string | null {
 }
 
 function readVersionSource(value: unknown): Result<VersionSource> {
-  if (!isObject(value)) return refuse('Send version as { from: "file", path, field } or { from: "tag", pattern }.');
-  if (value.from === 'file') {
-    const path = trimmed(value.path);
-    const field = trimmed(value.field);
-    if (path === null || field === null) return refuse('Send the version file\'s path and field as text.');
-    const problem = relativePathProblem(path, 'version file') ?? fieldProblem(field);
-    return problem ? refuse(problem) : accept({ from: 'file', path, field });
-  }
+  if (!isObject(value)) return refuse('Send version as { from: "file", path, field, format }, { from: "commands", read, set, files } or { from: "tag", pattern }.');
+  if (value.from === 'file') return readFileSource(value);
+  if (value.from === 'commands') return readCommandSource(value);
   if (value.from === 'tag') {
     const pattern = trimmed(value.pattern);
     if (pattern === null) return refuse('Send the tag pattern as text, such as v{version}.');
     const problem = readableTagPatternProblem(pattern);
     return problem ? refuse(problem) : accept({ from: 'tag', pattern });
   }
-  return refuse('The version comes from "file" or "tag".');
+  return refuse('The version comes from "file", "commands" or "tag".');
 }
 
 function readNotes(value: unknown): Result<ReleaseNotesStub | null> {
@@ -91,14 +85,16 @@ export function readReleaseLineConfig(value: unknown): Result<ReleaseLineConfig>
   if (!isObject(value)) return refuse('Send the release-line settings as an object.');
   if (typeof value.enabled !== 'boolean') return refuse('Send enabled as true or false.');
   const branchPattern = trimmed(value.branchPattern);
-  if (branchPattern === null) return refuse('Send branchPattern as text, such as release/{major}.{minor}.');
+  if (branchPattern === null) return refuse('Send branchPattern as text, such as release/{major}.{minor} or stable.');
   const patternProblem = readableBranchPatternProblem(branchPattern);
   if (patternProblem) return refuse(patternProblem);
   const developBranch = trimmed(value.developBranch);
   if (developBranch === null) return refuse('Send developBranch as text; empty for the project\'s base branch.');
   const developProblem = developBranch ? refNameProblem(developBranch) : null;
   if (developProblem) return refuse(developProblem);
-  if (developBranch && matchBranch(branchPattern, developBranch)) return refuse(`The develop branch ${developBranch} matches the branch pattern, so it would be a release line. Choose another develop branch or pattern.`);
+  if (developBranch && isLineBranch(branchPattern, developBranch)) return refuse(isFixedBranch(branchPattern)
+    ? `${developBranch} is both the release branch and the develop branch, so it would be a release line. Choose another branch for one of them.`
+    : `The develop branch ${developBranch} matches the branch pattern, so it would be a release line. Choose another develop branch or pattern.`);
   if (!('version' in value)) return refuse('Send version: where the project keeps its version.');
   const version = readVersionSource(value.version);
   if (!version.ok) return version;
@@ -121,4 +117,13 @@ export function releaseLineConfigProblem(value: unknown): string | null {
   if (!read.ok) return read.reason;
   const { branchPattern, version, prerelease } = read.value;
   return branchPatternProblem(branchPattern) ?? (version.from === 'tag' ? tagPatternProblem(version.pattern, prerelease) : null);
+}
+
+/**
+ * Whether a Kestrel from before other formats, commands and fixed release branches reads these settings as they are
+ * (a JSON file or tags, and a pattern with numbers). The store keeps the others where such a Kestrel cannot misread them.
+ */
+export function isFirstFormatConfig(config: ReleaseLineConfig): boolean {
+  const { version } = config;
+  return !isFixedBranch(config.branchPattern) && (version.from === 'tag' || (version.from === 'file' && version.format === undefined));
 }

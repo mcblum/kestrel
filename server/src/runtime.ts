@@ -1103,7 +1103,7 @@ export class SessionRuntime implements McpSessions {
     registerHookOps(this.held, { here: hereName, hooks: () => this.factoryHooks ?? null });
     registerProjectOps(this.held, { workspace, scripts: { set: (projectId, scripts) => this.projectScripts.scripts.set(projectId, scripts), all: () => this.projectScripts.scripts.all() }, setupView: (id) => this.projectSetupView(id), files: this.projectFiles, me: () => this.elsewhere?.here()?.id ?? null, computers: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [] , removed: (id) => this.projectRemovedHere?.(id) });
     this.releaseLines = new ReleaseLines(releaseLinesHost({
-      runtime: this, workspace, me: () => this.elsewhere?.here()?.id ?? null, samples: () => this.releaseSamples,
+      runtime: this, workspace, scratchDir: join(dataDir, 'release-scratch'), me: () => this.elsewhere?.here()?.id ?? null, samples: () => this.releaseSamples,
       // `fresh`: asked of the host now (the store's held answer may be stale until its next ask).
       requests: (id, fresh) => {
         if (fresh) this.requestStore?.due(id);
@@ -3826,6 +3826,7 @@ export class SessionRuntime implements McpSessions {
   private releaseToolsFor(sessionId: string) {
     const ops = releaseOps(this.held);
     return releaseTools(sessionId, {
+      configOf: (projectId) => this.releaseLines.configOf(projectId),
       projectOf: async (id) => (await this.workspace.state()).sessions.find((x) => x.id === id)?.startedIn ?? null,
       hostOf: async (projectId) => {
         const project = (await this.workspace.state()).projects.find((p) => p.id === projectId);

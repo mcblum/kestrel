@@ -39,6 +39,7 @@ import { REASON_MAX as ARRIVAL_REASON_MAX } from '../sessions/arrivals.ts';
 import { checkTerminalAcross, type TerminalAcrossRequest } from '../computers/terminal-across.ts';
 import { ASIDE_KEY_MAX, checkSubject, type AsideSubject } from '../sessions/asides.ts';
 import { checkBackportStart, checkCutStart, checkLineStart, checkReleaseLinesRead, readTargetLines } from '../projects/release-lines.ts';
+import { checkSetupRef, checkSetupStart, checkSourceCheck, checkTagPush } from '../projects/release-sources.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -387,6 +388,14 @@ export interface ConnectOpArgs {
   'release.cut.start': import('../projects/release-lines.ts').CutRequest;
   /** Release lines: create a new line's branch at a commit of the develop branch, as confirmed (B.6, 4; decision B-3). Desk only. */
   'release.line.start': import('../projects/release-lines.ts').LineStartRequest;
+  /** Release lines: create a release's tag at a commit of its line, as the person confirmed it (B.13). It may publish. Desk only. */
+  'release.tag.push': import('../projects/release-sources.ts').TagPushRequest;
+  /** Release lines: try unsaved settings' version source in a scratch copy of the project (B.13). Desk only. */
+  'release.source.check': import('../projects/release-sources.ts').SourceCheckRequest;
+  /** Release lines: an agent looks for the project's version source and proposes it; nothing is saved (B.13). Desk only. */
+  'release.setup.start': import('../projects/release-sources.ts').SetupStartRequest;
+  'release.setup.read': import('../projects/release-sources.ts').SetupRef;
+  'release.setup.cancel': import('../projects/release-sources.ts').SetupRef;
   /** Release lines: the lines a session's pull request workflow ships to once it merges, ticked before then. Desk only. */
   'session.backportTargets': { sessionId: string; workflowId: string; lines: string[] };
   /**
@@ -560,7 +569,18 @@ export const RUN_CONTROL_NOTE_MAX = 4_000;
  */
 export type RunControlArgs = { run: string; control: RunControlName; to?: string; stage?: string; answers?: Record<string, unknown>; revision?: string; note?: string; phone?: boolean };
 
-export type ConnectResponse = { ok: true; result: unknown } | { ok: false; reason: string };
+/**
+ * A refusal may name the `field` it is about (`Refused.field`). `failed`: the work broke there, so what was done is not
+ * known; `reason` says so. Both are left out by, and mean nothing to, a Kestrel from before them.
+ */
+export type ConnectResponse = { ok: true; result: unknown } | { ok: false; reason: string; field?: string; failed?: true };
+
+const FIELD_NAME = /^[\w.-]{1,64}$/;
+/** What a refusal's reply says beside its reason, as far as it can be read. */
+export const refusalMarks = (reply: { field?: unknown; failed?: unknown }): { field?: string; failed?: true } => ({
+  ...(typeof reply.field === 'string' && FIELD_NAME.test(reply.field) ? { field: reply.field } : {}),
+  ...(reply.failed === true ? { failed: true as const } : {}),
+});
 
 /** What of a project `project.change` changes; `value` is what that tab's own route takes (projects/held-ops.ts checks it). */
 /** The longest signing secret `hook.signing` carries. */
@@ -1325,7 +1345,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     who: 'desk',
     never: 'release',
     held: { kind: 'project', by: 'projectId' },
-    fields: ['projectId', 'request', 'line', 'bump', 'fromSession'],
+    fields: ['projectId', 'request', 'line', 'bump', 'fromSession', 'fromCommit'],
     check: (a) => checkBackportStart(a) as unknown as Checked<Args>,
   },
   'release.cut.start': {
@@ -1343,6 +1363,46 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     held: { kind: 'project', by: 'projectId' },
     fields: ['projectId', 'line', 'sha', 'confirmed'],
     check: (a) => checkLineStart(a) as unknown as Checked<Args>,
+  },
+  'release.tag.push': {
+    mapsTo: 'POST /api/release-lines/tag on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'line', 'version', 'tag', 'sha', 'confirmed'],
+    check: (a) => checkTagPush(a) as unknown as Checked<Args>,
+  },
+  'release.source.check': {
+    mapsTo: 'POST /api/release-lines/check on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'config', 'testValue'],
+    check: (a) => checkSourceCheck(a) as unknown as Checked<Args>,
+  },
+  'release.setup.start': {
+    mapsTo: 'POST /api/release-lines/setup on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'config'],
+    check: (a) => checkSetupStart(a) as unknown as Checked<Args>,
+  },
+  'release.setup.read': {
+    mapsTo: 'GET /api/release-lines/setup?project=<id>&id=<id> on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'id'],
+    check: (a) => checkSetupRef(a) as unknown as Checked<Args>,
+  },
+  'release.setup.cancel': {
+    mapsTo: 'POST /api/release-lines/setup/cancel on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'id'],
+    check: (a) => checkSetupRef(a) as unknown as Checked<Args>,
   },
   'session.backportTargets': {
     mapsTo: 'POST /api/release-lines/targets on the computer that holds the session (release-lines/held-ops.ts)',

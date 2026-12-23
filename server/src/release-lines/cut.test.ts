@@ -1,15 +1,21 @@
 // Cut release (release-lines-plan.md, B.6) on real repositories: a session from the line whose one commit changes only
 // the version (and the notes stub when due), opened against the line with no model; refused, linking it, while the line
-// has an open cut; refused, saying why, on a tag-based line; and for a second project's own pattern and version file.
+// has an open cut; refused, saying why, for a project released by tags; and for a second project's own pattern and version file.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { noSuchLine, tagLinesReadOnly, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { noSuchLine, tagLinesNoRequest, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { memorySettings } from '../suggestions/prefs.ts';
 import type { BackportSessions } from './backport.ts';
-import { CUT_LEDGER_KEY, Cuts } from './cut.ts';
-import { fetchFails, testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { CUT_LEDGER_KEY, Cuts, writePatchBump } from './cut.ts';
+import { repoGit } from './git.ts';
+import { fetchFails, testRepo, versionsFor, versionFile, type TestRepo } from './test-repo.ts';
+import { readLineViews } from './views.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));
@@ -61,6 +67,7 @@ const deps = (r: TestRepo, c: ReleaseLineConfig) => ({
   host: async () => 'github' as const,
   openCut: async () => null,
   prefix: async () => 'kestrel',
+  versions: versionsFor(r),
 });
 
 function cuts(r: TestRepo, over: { config?: ReleaseLineConfig; openCut?: string | null; git?: typeof fetchFails } = {}) {
@@ -72,6 +79,7 @@ function cuts(r: TestRepo, over: { config?: ReleaseLineConfig; openCut?: string 
     host: async () => 'github',
     openCut: async () => over.openCut ?? null,
     prefix: async () => 'kestrel',
+    versions: versionsFor(r),
     sessions: s.port,
     store: memorySettings(),
     ...(over.git ? { git: over.git } : {}),
@@ -99,6 +107,15 @@ describe('Cuts.start', () => {
     expect(s.woken()).toBe(0);
   });
 
+  it('opens nothing when the commit does not hold the version that was written', async () => {
+    const r = project();
+    r.git('config', 'filter.keep.clean', "sed 's/0\\.4\\.10/0.4.9/'");
+    writeFileSync(join(r.clone, '.git', 'info', 'attributes'), 'app/package.json filter=keep\n');
+    const { c, s } = cuts(r, { config: { ...config, notes: { path: 'whats-new/{major}.{minor}.{version}.md', newFileFor: 'every' } } });
+    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.10' }, null)).rejects.toThrow('Read back 0.4.9 instead of 0.4.10. No request opened.');
+    expect(s.opened).toEqual([]);
+  });
+
   it('writes the notes stub when it is due, with its title line only', async () => {
     const r = project();
     const { c, s } = cuts(r, { config: { ...config, notes: { path: 'whats-new/{major}.{minor}.{version}.md', newFileFor: 'every' } } });
@@ -106,6 +123,41 @@ describe('Cuts.start', () => {
     expect(started.files).toEqual(['app/package.json', 'whats-new/0.4.0.4.10.md']);
     expect(readFileSync(join(s.made.get(started.sessionId)!.worktree, 'whats-new/0.4.0.4.10.md'), 'utf8')).toBe('# 0.4.10\n');
     expect(commitsOn(s.made.get(started.sessionId)!.worktree, 'release/0.4')).toBe(1);
+  });
+
+  it('keeps the lock file in step: in the commit, the request, what a list says ahead, and a backport\'s patch bump', async () => {
+    const lock = (v: string) => `{"name":"app","version":"${v}","lockfileVersion":3,"packages":{"":{"version":"${v}"}}}\n`;
+    const r = testRepo();
+    repos.push(r);
+    r.commit('0.4.9', { 'app/package.json': versionFile('0.4.9'), 'app/package-lock.json': lock('0.4.9') });
+    r.git('branch', 'release/0.4');
+    r.push('main', 'release/0.4');
+    const { c, s } = cuts(r);
+    const views = await readLineViews(repoGit(r.clone), config, 'main', null, async () => null);
+    expect(views.map((v) => v.files)).toEqual([['app/package.json', 'app/package-lock.json'], ['app/package.json', 'app/package-lock.json']]);
+    const started = await c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.10' }, null);
+    expect(started.files).toEqual(['app/package-lock.json', 'app/package.json']);
+    expect(readFileSync(join(s.made.get(started.sessionId)!.worktree, 'app/package-lock.json'), 'utf8')).toBe(lock('0.4.10'));
+    expect(s.opened[0]!.form.body).toContain('`app/package-lock.json`, `app/package.json`');
+    r.git('checkout', '--quiet', '-b', 'backport', 'release/0.4');
+    expect(await writePatchBump(repoGit(r.clone), r.clone, config, 'release/0.4', versionsFor(r))).toBe('0.4.10');
+    expect(r.git('show', 'HEAD:app/package-lock.json')).toBe(lock('0.4.10').trim());
+  });
+
+  it('makes no session when the lock file has no entry for the project', async () => {
+    const r = project();
+    r.git('checkout', '--quiet', 'release/0.4');
+    r.commit('a lock file', { 'app/package-lock.json': '{"version":"0.4.9","packages":{}}' });
+    r.push('release/0.4');
+    const { c, s } = cuts(r);
+    const ask = { projectId: 'p1', line: 'release/0.4', version: '0.4.10' };
+    // Not the version's fault, and not said to be.
+    await expect(c.start(ask, null)).rejects.toMatchObject({ message: expect.stringMatching(/app\/package-lock\.json has no entry.*No request opened\./), field: undefined });
+    expect(s.made.size).toBe(0);
+    // The lock file fixed on the host, the same version goes through.
+    r.commit('the lock file fixed', { 'app/package-lock.json': '{"version":"0.4.9","packages":{"":{"version":"0.4.9"}}}' });
+    r.push('release/0.4');
+    expect((await c.start(ask, null)).files).toEqual(['app/package-lock.json', 'app/package.json']);
   });
 
   it('writes no stub for a patch when stubs are for each minor', async () => {
@@ -136,18 +188,18 @@ describe('Cuts.start', () => {
     await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.11' }, null)).resolves.toMatchObject({ version: '0.4.11' });
   });
 
-  it('refuses on a tag-based line, saying why', async () => {
+  it('refuses for a project released by tags, saying why', async () => {
     const r = project();
     const { c, s } = cuts(r, { config: { ...config, version: { from: 'tag', pattern: 'v{version}' } } });
-    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.10' }, null)).rejects.toThrow(tagLinesReadOnly);
+    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.10' }, null)).rejects.toThrow(tagLinesNoRequest);
     expect(s.made.size).toBe(0);
   });
 
   it('refuses a version that is not newer, or not of the line', async () => {
     const r = project();
     const { c } = cuts(r);
-    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.9' }, null)).rejects.toThrow(/newer than 0\.4\.9/);
-    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.5.0' }, null)).rejects.toThrow(/not a version of this line/);
+    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.4.9' }, null)).rejects.toMatchObject({ message: expect.stringMatching(/newer than 0\.4\.9/), field: 'version' });
+    await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.5.0' }, null)).rejects.toMatchObject({ message: '0.5.0 is not a version of release/0.4: choose a 0.4.x version.', field: 'version' });
   });
 
   it('cuts the first release of a line that still says the older version it was started from, at any version of the line', async () => {
@@ -171,7 +223,7 @@ describe('Cuts.start', () => {
     r.git('branch', 'release/1.0');
     r.push('main', 'release/1.0');
     const { c, s } = cuts(r);
-    await expect(c.start({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null)).rejects.toThrow(/release\/1\.0 says 1\.2\.0.*Fix the version on the line/);
+    await expect(c.start({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null)).rejects.toThrow(/release\/1\.0 says 1\.2\.0.*Fix its version/);
     expect(s.made.size).toBe(0);
   });
 

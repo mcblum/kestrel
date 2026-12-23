@@ -391,7 +391,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'release_lines',
-        "Read this session's project's release lines: the develop line and each release line, newest first, with its version, its commits since that version with the requests they came from, and how many develop changes it lacks. Read only; refused with the reason when the project has no release lines.",
+        "Read this session's project's release lines: the develop line and each release line, newest first, with its version, its commits since that version with the requests they came from, and how many develop changes it lacks. A line whose version the project's own command is still reading says `reading`: ask again in a moment. Read only; refused with the reason when the project has no release lines.",
         {},
         () => guarded(() => host.releaseLines({})),
       ),
@@ -407,10 +407,10 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'cut_release',
-        "Offer to cut a release: a request against the line (or the develop branch) whose one commit sets the version, and the release notes stub when the project has one. It never acts: it raises a card, and the user's click opens it. Merging it is the release; the project's CI does the rest. Tag-based lines are refused with the reason.",
+        "Offer to cut a release: a request against the line (or the develop branch) whose one commit sets the version, and the release notes stub when the project has one; merging it is the release, and the project's CI does the rest. For a project released by Git tags the card names the tag and the full commit at the line's head instead, and the click pushes that tag, which may publish at once. It never acts: only the user's own click does. End your turn after it.",
         {
           line: z.string().describe("The line's branch, or the develop branch, as release_lines lists it."),
-          version: z.string().describe('The version to cut, newer than the line says now, such as 1.4.1. On a develop branch with a prerelease label, a prerelease.'),
+          version: z.string().describe('The version to cut, written as the project writes its versions (1.4.1, 2026.03.01, a name) and newer than the line says now where versions have an order. On a develop branch with a prerelease label, a prerelease.'),
         },
         (args) => guarded(() => host.cutRelease(args)),
       ),

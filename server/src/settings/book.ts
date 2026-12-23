@@ -54,6 +54,8 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
   // A project's release lines (release-lines/config-store.ts): one property per project, named by its repository, so a
   // project kept off Kestrel Connect and a plain folder stay on their computer.
   { key: 'release-lines', area: 'git', shape: 'object', fallback: {}, scopeProp: 'project' },
+  // What of them a Kestrel from before other version sources cannot read, kept apart so it never writes over it.
+  { key: 'release-line-sources', area: 'git', shape: 'object', fallback: {}, scopeProp: 'project' },
   // Settings → Code reviews. Whether reviews start on their own stays each computer's (`mode`): with it on the account,
   // every computer would start the same review.
   { key: 'review-requests', area: 'reviews', shape: 'object', fallback: DEFAULT_REVIEW_SETTINGS, local: ['mode'], projects: { prop: 'projects', kind: 'list' } },

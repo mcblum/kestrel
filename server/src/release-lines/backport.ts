@@ -12,15 +12,16 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
-import { backportKey, backportRefusal, backportTitle, notTheRequestsCommit, tagLinesReadOnly, type BackportFacts, type BackportRequest, type BackportStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
+import { backportKey, backportRefusal, backportTitle, notTheRequestsCommit, tagNoBump, type BackportFacts, type BackportRequest, type BackportStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import type { Sourced } from '@kestrel/agent-contract/core';
-import { backportBranch, matchBranch, patchBumpVersion, type CherryPick } from '@kestrel/release-lines';
+import { backportBranch, type CherryPick } from '@kestrel/release-lines';
 import type { PRForm } from '../pull-requests/create.ts';
 import type { MergedRequest } from '../pull-requests/merged.ts';
 import { commitOf, developBranchOf, fetchOriginOrRefuse, isInHistory, remoteRef, repoGit, type RepoGit } from './git.ts';
 import type { BackportLedger, LedgerEntry } from './ledger.ts';
 import { cherryPickFor, pickedOnLine } from './picks.ts';
-import { versionOfLine } from './versions.ts';
+import type { ProjectVersions } from './project-versions.ts';
+import { preparePatchBump } from './cut.ts';
 
 /** The sessions a backport works in, as the runtime makes and runs them. */
 export interface BackportSessions {
@@ -71,6 +72,7 @@ export interface BackportDeps {
   /** The account's branch prefix ('' for none). */
   prefix(): Promise<string>;
   sessions: BackportSessions;
+  versions: ProjectVersions;
   /** A second commit with the line's next patch version (B.10, 6), when asked; absent, a bump is refused. */
   patchBump?(worktree: string, projectId: string, line: string): Promise<void>;
   git?(cwd: string): RepoGit;
@@ -131,7 +133,7 @@ export class Backports {
     const lineHead = await commitOf(git, remoteRef(req.line));
     const lineExists = lineHead !== null;
     // A patch bump writes the version file: refused before anything is made when the version is a tag (finding 9).
-    if (req.bump === 'patch' && config?.version.from !== 'file') throw new Refused(tagLinesReadOnly);
+    if (req.bump === 'patch' && config?.version.from === 'tag') throw new Refused(tagNoBump);
     const before = early({ developBranch: develop, lineExists });
     if (before) throw new Refused(before);
     const host = await this.deps.host(checkout.path);
@@ -152,18 +154,17 @@ export class Backports {
     const already = await pickedOnLine(git, pick.value, remoteRef(req.line), developRef);
     const refusal = backportRefusal({ config, developBranch: develop, line: req.line, lineExists, mergedIntoDevelop: merged, alreadyOnLine: already, request: req.request });
     if (refusal) throw new Refused(refusal);
-    if (req.bump === 'patch') await this.refuseBump(git, config!, req.line, lineHead!);
+    if (req.bump === 'patch') await this.refuseBump(checkout.path, config!, req.line, lineHead!);
     return { request, pick: pick.value, projectId: checkout.projectId, lineHead: lineHead! };
   }
 
-  /** A patch bump that could not be written is refused here, before a session or a pick is made. */
-  private async refuseBump(git: RepoGit, config: ReleaseLineConfig, line: string, lineHead: string): Promise<void> {
+  /**
+   * A patch bump that could not be written is refused here, before a session or a pick is made: it is set and checked on
+   * the line as it is. It is made after the pick, and checked again on what was picked (`patchBump`).
+   */
+  private async refuseBump(repo: string, config: ReleaseLineConfig, line: string, lineHead: string): Promise<void> {
     if (!this.deps.patchBump) throw new Refused('A patch bump cannot be added to this backport here. Cut the release separately.');
-    const numbers = matchBranch(config.branchPattern, line)!;
-    const current = await versionOfLine(git, lineHead, line, config.version, numbers);
-    if (current.version === null) throw new Refused(current.problem ?? `${line} has no version Kestrel can read.`);
-    const next = patchBumpVersion(current.version, numbers, config);
-    if (!next.ok) throw new Refused(next.reason);
+    await preparePatchBump(repo, lineHead, config, line, this.deps.versions);
   }
 
   /** Step 4: the session, from the line's branch, recorded before the pick runs. */

@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Refused } from '@kestrel/agent-contract/core';
-import { remoteRef, repoGit, type RepoGit } from './git.ts';
+import { ProjectVersions } from './project-versions.ts';
+import { hostTagRef, remoteRef, repoGit, type RepoGit } from './git.ts';
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com', GIT_CONFIG_NOSYSTEM: '1' };
 
@@ -19,6 +20,8 @@ export interface TestRepo {
   commit(subject: string, files: Record<string, string>, body?: string): string;
   /** Pushes branches to origin and fetches, as a person's pushes and an earlier read by Kestrel would leave the clone. */
   push(...branches: string[]): void;
+  /** Pushes tags to origin and fetches, likewise. */
+  pushTags(...tags: string[]): void;
   done(): void;
 }
 
@@ -55,9 +58,17 @@ export function testRepo(defaultBranch = 'main'): TestRepo {
       git('fetch', '--quiet', 'origin');
       git('fetch', '--quiet', '--refmap=', 'origin', `+refs/heads/*:${remoteRef('*')}`);
     },
+    pushTags(...tags) {
+      git('push', '--quiet', 'origin', ...tags.map((t) => `refs/tags/${t}:refs/tags/${t}`));
+      git('fetch', '--quiet', '--no-tags', '--refmap=', 'origin', `+refs/tags/*:${hostTagRef('*')}`);
+    },
     done: () => rmSync(root, { recursive: true, force: true }),
   };
 }
+
+/** Reads and writes the project's version as the server does, in scratch copies beside the repository. */
+export const versionsFor = (r: TestRepo): ProjectVersions => new ProjectVersions(scratchOf(r));
+export const scratchOf = (r: TestRepo): string => join(r.clone, '..', 'scratch');
 
 /** A `package.json`-like file's text with `version` at `field` (dotted), formatted as a person would keep it. */
 export function versionFile(version: string, field = 'version'): string {

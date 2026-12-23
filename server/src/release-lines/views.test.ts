@@ -1,11 +1,15 @@
 // The Releases view's lines (release-lines-plan.md, B.2): read from Git on the computer that holds the checkout, never
 // stored. Real repositories: a project shaped like Kestrel's own, and a second project with another branch pattern,
 // develop branch and version file, and a third whose version is a tag, so nothing assumes one project's names.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UNRELEASED_MAX, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { remoteRef, repoGit } from './git.ts';
 import { GIT_LINES_AT_ONCE, readLineViews, VIEW_DEFAULTS } from './views.ts';
 import { testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));
@@ -16,6 +20,9 @@ const made = (branch?: string): TestRepo => {
 };
 
 const fileConfig = (over: Partial<ReleaseLineConfig> = {}): ReleaseLineConfig => ({ enabled: true, branchPattern: 'release/{major}.{minor}', developBranch: '', version: { from: 'file', path: 'app/package.json', field: 'version' }, prerelease: 'beta', notes: null, ...over });
+
+/** These projects keep their version in a file or tags, so no command is ever asked. */
+const noCommand = async () => null;
 
 describe('readLineViews, version in a file', () => {
   it('lists the develop line first, then lines newest first, with versions, unreleased changes and what each lacks', async () => {
@@ -37,7 +44,7 @@ describe('readLineViews, version in a file', () => {
     r.git('checkout', '--quiet', 'main');
     r.push('main', 'release/0.4', 'release/0.3');
 
-    const views = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'gitlab');
+    const views = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'gitlab', noCommand);
 
     expect(views.map((v) => [v.branch, v.version, v.develop, v.newest])).toEqual([
       ['main', '0.5.0-beta.3', true, false],
@@ -63,7 +70,7 @@ describe('readLineViews, version in a file', () => {
     r.commit('drop the file', { 'app/package.json': '{ not json' });
     r.git('checkout', '--quiet', 'main');
     r.push('main', 'release/1.0');
-    const [, line] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github');
+    const [, line] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', noCommand);
     expect(line).toMatchObject({ branch: 'release/1.0', version: null, versionProblem: expect.stringMatching(/not valid JSON/) });
   });
 
@@ -73,7 +80,7 @@ describe('readLineViews, version in a file', () => {
     r.commit('chore(release): 1.0.0', { 'app/package.json': versionFile('1.0.0') });
     for (let i = 0; i < 5; i += 1) r.commit(`change ${i}`, { [`f${i}.txt`]: `${i}\n` });
     r.push('main');
-    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', { ...VIEW_DEFAULTS, unreleasedMax: 3 });
+    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', noCommand, { ...VIEW_DEFAULTS, unreleasedMax: 3 });
     expect(develop!.unreleased.map((c) => c.subject)).toEqual(['change 4', 'change 3', 'change 2']);
   });
 
@@ -81,7 +88,7 @@ describe('readLineViews, version in a file', () => {
     const r = made();
     r.commit('start', { 'app/package.json': versionFile('1.0.0') });
     r.push('main');
-    await expect(readLineViews(repoGit(r.clone), fileConfig(), 'develop', 'github')).rejects.toThrow(/develop/);
+    await expect(readLineViews(repoGit(r.clone), fileConfig(), 'develop', 'github', noCommand)).rejects.toThrow(/develop/);
   });
 });
 
@@ -95,7 +102,7 @@ describe('readLineViews, another project\'s names', () => {
     r.git('branch', 'release/1.2');
     r.push('trunk', 'stable-1-2', 'release/1.2');
     const config = fileConfig({ branchPattern: 'stable-{major}-{minor}', developBranch: 'trunk', version: { from: 'file', path: 'meta/version.json', field: 'meta.version' }, prerelease: '' });
-    const views = await readLineViews(repoGit(r.clone), config, 'trunk', 'github');
+    const views = await readLineViews(repoGit(r.clone), config, 'trunk', 'github', noCommand);
     expect(views.map((v) => [v.branch, v.version, v.lacks])).toEqual([['trunk', '1.2.0', 0], ['stable-1-2', '1.2.0', 1]]);
     expect(views[0]!.unreleased).toEqual([{ sha: expect.any(String), subject: 'Add export (#40)', request: { host: 'github', number: 40 }, onLines: [] }]);
   });
@@ -104,14 +111,16 @@ describe('readLineViews, another project\'s names', () => {
     const r = made();
     r.commit('one', { 'a.txt': '1\n' });
     r.git('tag', 'v2.0.0');
+    r.pushTags('v2.0.0');
     r.git('branch', 'maint/2.0');
     r.commit('two', { 'b.txt': '2\n' });
     r.git('tag', 'v2.1.0-rc.1');
+    r.pushTags('v2.1.0-rc.1');
     r.commit('three', { 'c.txt': '3\n' });
     r.git('push', '--quiet', 'origin', '--tags');
     r.push('main', 'maint/2.0');
     const config = fileConfig({ branchPattern: 'maint/{major}.{minor}', version: { from: 'tag', pattern: 'v{version}' } });
-    const views = await readLineViews(repoGit(r.clone), config, 'main', 'github');
+    const views = await readLineViews(repoGit(r.clone), config, 'main', 'github', noCommand);
     expect(views.map((v) => [v.branch, v.version, v.unreleased.map((c) => c.subject)])).toEqual([
       ['main', '2.1.0-rc.1', ['three']],
       ['maint/2.0', '2.0.0', []],
@@ -138,7 +147,7 @@ describe('which lines a develop change is on (by patch-id)', () => {
     r.git('cherry-pick', '-x', feat);
     r.git('checkout', '--quiet', 'main');
     r.push('main', 'release/1.0', 'release/1.1');
-    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github');
+    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', noCommand);
     const on = Object.fromEntries(develop!.unreleased.map((c) => [c.subject, c.onLines]));
     expect(on).toEqual({
       'Merge pull request #3 from acme/feature': ['release/1.1'],
@@ -166,7 +175,7 @@ describe('which lines a develop change is on (by patch-id)', () => {
     r.git('cherry-pick', '-x', '-m', '1', merge);
     r.git('checkout', '--quiet', 'main');
     r.push('main', 'release/1.0', 'release/1.1');
-    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github');
+    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', noCommand);
     expect(develop!.unreleased.find((c) => c.sha === merge)?.onLines).toEqual(['release/1.1']);
   });
 });
@@ -192,7 +201,7 @@ describe('a merge that changed more than its side (review round 1, finding 1)', 
     // A line cut from develop after the merge holds the whole merge (round 2, finding 5).
     r.git('branch', 'release/1.2');
     r.push('main', 'release/1.0', 'release/1.1', 'release/1.2');
-    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github');
+    const [develop] = await readLineViews(repoGit(r.clone), fileConfig(), 'main', 'github', noCommand);
     expect(develop!.unreleased.find((c) => c.sha === merge)!.onLines).toEqual(['release/1.2', 'release/1.1']);
   });
 });
@@ -219,7 +228,7 @@ describe('the Git work of one view (review round 3, finding 8)', () => {
         running -= 1;
       }
     };
-    const views = await readLineViews(counted, fileConfig(), 'main', 'github');
+    const views = await readLineViews(counted, fileConfig(), 'main', 'github', noCommand);
     expect(views[0]!.unreleased).toHaveLength(5);
     expect(calls.filter((a) => a[0] === 'merge-base' && a[1] === '--is-ancestor')).toHaveLength(0);
     expect(calls.filter((a) => a[0] === 'rev-list' && a.includes('--first-parent') && a.includes('--not'))).toHaveLength(lines.length);
@@ -249,7 +258,7 @@ describe('a fetch during the view (review round 4, finding 10)', () => {
       }
       return out;
     };
-    const [develop] = await readLineViews(moving, fileConfig(), 'main', 'github');
+    const [develop] = await readLineViews(moving, fileConfig(), 'main', 'github', noCommand);
     expect(moved).toBe(true);
     expect(develop!.unreleased.map((c) => [c.subject, c.onLines])).toEqual([4, 3, 2, 1, 0].map((i) => [`change ${i}`, []]));
   });

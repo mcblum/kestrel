@@ -4,12 +4,13 @@
 // `LINES_MAX` lines and `UNRELEASED_MAX` unreleased changes per line.
 import { Refused } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
-import { LINES_MAX, UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type UnreleasedChange } from '@kestrel/agent-contract/projects';
-import { listLines, parseVersion, type LineBranch } from '@kestrel/release-lines';
+import { LINES_MAX, SUBJECT_MAX, UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type UnreleasedChange } from '@kestrel/agent-contract/projects';
+import { listLines, numbersOfVersion, releaseLineOf, type LineBranch } from '@kestrel/release-lines';
 import { LACKS_MAX, missingFromLine, unreleasedOn } from './changes.ts';
 import { commitOf, remoteBranches, remoteRef, type RepoGit } from './git.ts';
+import { releaseFilesAt } from './lock-files/index.ts';
 import { linePatchIds } from './picks.ts';
-import { versionOfLine } from './versions.ts';
+import { versionOfLine, type ReadCommand } from './versions.ts';
 
 export interface ViewBounds {
   unreleasedMax: number;
@@ -21,6 +22,9 @@ export const VIEW_DEFAULTS: ViewBounds = { unreleasedMax: UNRELEASED_MAX, linesM
 /** Why the develop branch cannot be read. */
 export const noDevelopBranch = (branch: string): string => `There is no branch ${branch} on the project's Git host, so Kestrel cannot read its release lines. Check the develop branch in the project's release-line settings.`;
 
+/** A reason as a view carries it: one line, however many a command printed. */
+const oneLine = (reason: string | null): string | null => reason && reason.replace(/[\u0000-\u001f\s]+/g, ' ').trim().slice(0, SUBJECT_MAX);
+
 /** A line's view, and the develop commits it lacks by patch-id (`complete`: the list is whole, not cut at its bound). */
 interface Read {
   view: ReleaseLineView;
@@ -28,15 +32,23 @@ interface Read {
   complete: boolean;
 }
 
-async function lineView(git: RepoGit, config: ReleaseLineConfig, line: LineBranch, developRef: string, host: HostKind | null, bounds: ViewBounds): Promise<Read | null> {
+/** The files a cut of the line at `sha` changes, when they are more than its version file. Only told ahead: a cut looks again. */
+async function filesOf(git: RepoGit, sha: string, source: ReleaseLineConfig['version']): Promise<{ files?: string[] }> {
+  const files = source.from === 'file' ? await releaseFilesAt(git, sha, source).catch(() => []) : [];
+  return files.length > 1 ? { files: [...files] } : {};
+}
+
+async function lineView(git: RepoGit, config: ReleaseLineConfig, line: LineBranch, developRef: string, host: HostKind | null, bounds: ViewBounds, command: ReadCommand): Promise<Read | null> {
   // Every read of the line is of the commit its branch was at when the view began, and develop's pinned commit
   // (round 4, finding 10): a fetch meanwhile never mixes two states of a branch into one view.
   const head = await commitOf(git, remoteRef(line.branch));
   if (!head) return null;
   const ref = head;
-  const version = await versionOfLine(git, ref, line.branch, config.version, line);
-  const [unreleased, missing] = await Promise.all([unreleasedOn(git, ref, version.since, host, bounds.unreleasedMax), missingFromLine(git, ref, developRef)]);
-  const view: ReleaseLineView = { branch: line.branch, major: line.major, minor: line.minor, version: version.version, versionProblem: version.problem, head, unreleased, lacks: missing.length, develop: false, newest: false };
+  const version = await versionOfLine(git, ref, line.branch, config.version, releaseLineOf(config.branchPattern, line.branch), command);
+  const [unreleased, missing] = await Promise.all([
+    unreleasedOn(git, ref, version.since, host, bounds.unreleasedMax), missingFromLine(git, ref, developRef)]);
+  const files = await filesOf(git, ref, config.version);
+  const view: ReleaseLineView = { branch: line.branch, major: line.major, minor: line.minor, version: version.version, versionProblem: oneLine(version.problem), head, unreleased, lacks: missing.length, develop: false, newest: false, ...(line.fixed ? { fixed: true as const } : {}), ...(version.reading ? { reading: true as const } : {}), ...files };
   return { view, missing: new Set(missing), complete: missing.length < LACKS_MAX };
 }
 
@@ -124,29 +136,32 @@ async function inHistoryOf(git: RepoGit, lineRef: string, developRef: string, sh
 
 /**
  * Every line of the project, read from its checkout's remote-tracking branches (the caller fetches first). `develop` is
- * the develop branch as resolved (`developBranchOf`); `host` names the requests commits came from, null when unknown.
+ * the develop branch as resolved (`developBranchOf`); `host` names the requests commits came from, null when unknown;
+ * `command` reads a version the project's own command says, and never makes the list wait (`ProjectVersions.command`).
  */
-export async function readLineViews(git: RepoGit, config: ReleaseLineConfig, develop: string, host: HostKind | null, bounds: ViewBounds = VIEW_DEFAULTS): Promise<ReleaseLineView[]> {
+export async function readLineViews(git: RepoGit, config: ReleaseLineConfig, develop: string, host: HostKind | null, command: ReadCommand, bounds: ViewBounds = VIEW_DEFAULTS): Promise<ReleaseLineView[]> {
   const developHead = await commitOf(git, remoteRef(develop));
   if (!developHead) throw new Refused(noDevelopBranch(develop));
   // The develop branch as it was when the view began: every later read (its version, its changes, what each line
   // lacks, which lines hold which change) is of this commit, never the branch, which a fetch may move meanwhile.
   const developRef = developHead;
   const lines = listLines(config.branchPattern, await remoteBranches(git)).filter((l) => l.branch !== develop).slice(0, Math.max(0, bounds.linesMax - 1));
-  const version = await versionOfLine(git, developRef, develop, config.version, null);
-  const parsed = version.version ? parseVersion(version.version) : null;
-  const reads = (await mapLimit(lines, GIT_LINES_AT_ONCE, (line) => lineView(git, config, line, developRef, host, bounds))).filter((v): v is Read => v !== null);
+  const version = await versionOfLine(git, developRef, develop, config.version, null, command);
+  const numbers = version.version ? numbersOfVersion(version.version) : null;
+  const reads = (await mapLimit(lines, GIT_LINES_AT_ONCE, (line) => lineView(git, config, line, developRef, host, bounds, command))).filter((v): v is Read => v !== null);
   const developView: ReleaseLineView = {
     branch: develop,
-    major: parsed?.ok ? parsed.value.major : 0,
-    minor: parsed?.ok ? parsed.value.minor : 0,
+    major: numbers?.major ?? 0,
+    minor: numbers?.minor ?? 0,
     version: version.version,
-    versionProblem: version.problem,
+    versionProblem: oneLine(version.problem),
     head: developHead,
     unreleased: await withLines(git, await unreleasedOn(git, developRef, version.since, host, bounds.unreleasedMax), reads, developRef),
     lacks: 0,
     develop: true,
     newest: false,
+    ...(version.reading ? { reading: true as const } : {}),
+    ...(await filesOf(git, developHead, config.version)),
   };
   return [developView, ...reads.map((r, i) => (i === 0 ? { ...r.view, newest: true } : r.view))];
 }

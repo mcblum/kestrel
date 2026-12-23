@@ -5,22 +5,27 @@
 import type { ToolResult } from '@kestrel/agent-contract';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
-import { checkBackportStart, checkCutStart, type BackportRequest, type BackportStarted, type CutRequest, type CutStarted, type ReleaseLineView } from '@kestrel/agent-contract/projects';
+import { checkBackportStart, checkCutStart, checkTagPush, type ReleaseLineConfig, type TagPushed, type TagPushRequest, type BackportRequest, type BackportStarted, type CutRequest, type CutStarted, type ReleaseLineView } from '@kestrel/agent-contract/projects';
+import { tagForText } from '@kestrel/release-lines';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
 export const BACKPORT_CARD = 'backport';
 export const CUT_CARD = 'release-cut';
+/** Raised for a project released by a tag; it names the tag and the whole commit id the press confirms. */
+export const TAG_CARD = 'release-tag';
 
 export interface ReleaseOps {
   views(projectId: string): Promise<ReleaseLineView[]>;
   backport(req: BackportRequest): Promise<BackportStarted>;
   cut(req: CutRequest): Promise<CutStarted>;
+  tag(req: TagPushRequest): Promise<TagPushed>;
 }
 
 export interface ReleaseToolDeps {
   /** The session's project; null when it has none. */
   projectOf(sessionId: string): Promise<string | null>;
+  configOf(projectId: string): Promise<ReleaseLineConfig | null>;
   /** The host of the project's origin; null when it has none Kestrel works with. */
   hostOf(projectId: string): Promise<HostKind | null>;
   ops: ReleaseOps;
@@ -74,6 +79,8 @@ export function releaseTools(sessionId: string, deps: ReleaseToolDeps) {
       try {
         const checked = checkCutStart({ projectId: await project(), line: args.line, version: args.version });
         if (!checked.ok) return error(checked.reason);
+        const source = (await deps.configOf(checked.value.projectId))?.version;
+        if (source?.from === 'tag') return await raiseTag(deps, checked.value, source.pattern);
         await deps.raise({ kind: CUT_CARD, ...checked.value });
         return { text: 'The release cut card is shown. The user cuts it with a click. End your turn.' };
       } catch (e) {
@@ -83,7 +90,23 @@ export function releaseTools(sessionId: string, deps: ReleaseToolDeps) {
   };
 }
 
-/** The two cards: shown from the tool's checked arguments, carried out only when the user presses. */
+/** A cut that is a tag: the card names the tag and the commit the line is at now, which is what the press confirms. */
+async function raiseTag(deps: ReleaseToolDeps, cut: CutRequest, pattern: string): Promise<ToolResult> {
+  const tag = tagForText(pattern, cut.version);
+  if (!tag.ok) return error(tag.reason);
+  const line = (await deps.ops.views(cut.projectId)).find((v) => v.branch === cut.line);
+  if (!line) return error(`There is no line ${cut.line} on the project's host. release_lines lists them.`);
+  const checked = checkTagPush({ projectId: cut.projectId, line: cut.line, version: cut.version, tag: tag.value, sha: line.head, confirmed: { tag: tag.value, sha: line.head } });
+  if (!checked.ok) return error(checked.reason);
+  const { confirmed: _confirmed, ...shown } = checked.value;
+  await deps.raise({ kind: TAG_CARD, ...shown });
+  return { text: `The card to create and push the tag ${tag.value} at ${line.head} is shown. Only the user's click pushes it, as that may publish the release. End your turn.` };
+}
+
+/** The card's own words are what a press confirms: the tag and commit it was shown with. */
+const tagOnCard = (payload: Record<string, unknown>) => checkTagPush({ ...payload, confirmed: { tag: payload.tag, sha: payload.sha } });
+
+/** The cards: shown from the tool's checked arguments, carried out only when the user presses. */
 export function releaseCardKinds(ops: ReleaseOps): SuggestionKind[] {
   const backport: SuggestionKind = {
     kind: BACKPORT_CARD,
@@ -121,5 +144,24 @@ export function releaseCardKinds(ops: ReleaseOps): SuggestionKind[] {
       return { state: 'answered', line: `Release cut ${started.version} on ${checked.value.line} committed on ${started.branch}; its request opens against ${checked.value.line}.` };
     },
   };
-  return [backport, cut];
+  const tag: SuggestionKind = {
+    kind: TAG_CARD,
+    dismiss: 'skip',
+    kestrelOnly: true,
+    async propose(_ctx, payload): Promise<Proposal> {
+      const checked = tagOnCard(payload);
+      if (!checked.ok) return { type: 'refuse', reason: checked.reason };
+      const { confirmed: _confirmed, ...v } = checked.value;
+      // No `apply`: nothing but the user's own click may push a tag, whatever the session's permission mode.
+      return { type: 'show', draft: { title: `Push ${v.tag} from ${v.line}`, reason: `Commit ${v.sha}. Pushing this tag may publish immediately. There is no pull request, and deleting the tag won’t undo a publication.`, payload: { ...v }, buttons: [{ id: 'push', label: 'Create and push tag', primary: true }] } };
+    },
+    async press(_ctx, suggestion: Suggestion, button): Promise<Pressed> {
+      if (button !== 'push') return { state: 'dismissed', line: 'Not pushed' };
+      const checked = tagOnCard(suggestion.payload);
+      if (!checked.ok) return { state: 'expired', line: checked.reason };
+      const pushed = await ops.tag(checked.value);
+      return { state: 'answered', line: `${pushed.tag} ${pushed.existed ? 'was already' : 'is'} on the host at ${pushed.sha.slice(0, 12)}.` };
+    },
+  };
+  return [backport, cut, tag];
 }

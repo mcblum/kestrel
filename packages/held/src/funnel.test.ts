@@ -1,7 +1,8 @@
 // The funnel's own rules, over a real funnel with fake holders and a fake account (Matt, 2026-12-20: one way only).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HeldFunnel, NotAnswered, type HeldAnswer, type Holder } from './funnel.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { HeldFailed, HeldFunnel, NotAnswered, refusalOf, type HeldAnswer, type Holder } from './funnel.ts';
 import { registerComputers } from './computers.ts';
 
 type Call = [string, string, Record<string, unknown>, unknown];
@@ -127,6 +128,15 @@ describe('HeldFunnel', () => {
     assert.equal(!off.ok && off.reached === false && off.notSent === true, true);
     assert.deepEqual(await f.held.attempt('run.stop', { run: 'nope' }), { ok: false, reached: true, reason: 'There is no such run on any computer of the account that has been heard from.', kind: 'run', machine: null });
     assert.deepEqual(await f.held.attempt('run.stop', { run: 'mine' }), { ok: true, result: { stopped: 'mine' }, machine: null });
+  });
+
+  it('keeps what a refusal is about, and says work that broke there is no refusal of its own', async () => {
+    const f = funnel({ r1: { here: false, machine: 'node02' } });
+    f.answerNext({ ok: false, reached: true, reason: 'Choose another.', field: 'version' });
+    await assert.rejects(f.held.perform('run.stop', { run: 'r1' }), (e: unknown) => e instanceof Refused && !(e instanceof HeldFailed) && e.field === 'version');
+    f.answerNext({ ok: false, reached: true, reason: 'Something went wrong on node02.', failed: true });
+    await assert.rejects(f.held.perform('run.stop', { run: 'r1' }), (e: unknown) => e instanceof HeldFailed && /went wrong/.test(e.message));
+    assert.deepEqual(refusalOf(new NotAnswered('No answer.', true)), { ok: false, reason: 'No answer.', failed: true });
   });
 
   it('refuses when this computer is not connected, and keeps (NotAnswered) when the link could not reach the holder', async () => {

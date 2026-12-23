@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdapter, InputAnswer, ModelOption, InputRequest, KestrelToolHost } from '@kestrel/agent-contract';
 import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Pin, type Project, type Session } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
@@ -60,6 +60,7 @@ import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
 import { recordScopeChanges } from '../scope-of-work/recorded.ts';
 import { followupId } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
+import { NotAnswered } from '@kestrel/held';
 import { FOLLOWUP_EDIT_HOLDS_KEY, FOLLOWUP_KEPT_OFF, FOLLOWUP_STAYS, type PhoneFollowup } from '../followups/over-connect.ts';
 import { FollowupRuns } from '../followups/runs.ts';
 import { FollowupsService } from '../followups/service.ts';
@@ -850,6 +851,20 @@ describe('a review card posted from a phone', () => {
 });
 
 describe('frames', () => {
+  it('answers a refusal with what it is about, and an outcome it cannot tell as failed, never as a refusal', async () => {
+    const d = await desk();
+    const run = vi.spyOn(d.dispatcher as unknown as { run(): Promise<unknown> }, 'run');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answer = async (error: Error) => {
+      run.mockRejectedValueOnce(error);
+      return (await d.dispatcher.receive({ v: CONNECT_PROTOCOL_VERSION, from: PHONE, to: MAC, kind: 'request', id: 'x1', body: { op: 'state.read' } }))?.body;
+    };
+    expect(await answer(new Refused('Choose another.', 'version'))).toEqual({ ok: false, reason: 'Choose another.', field: 'version' });
+    expect(await answer(new NotAnswered('The host does not answer.', true))).toEqual({ ok: false, reason: 'The host does not answer.', failed: true });
+    expect(await answer(new Error('broke'))).toEqual({ ok: false, reason: expect.stringMatching(/Something went wrong/), failed: true });
+    logged.mockRestore();
+  });
+
   it('answers a frame of another version, or for another device, with the reason', async () => {
     const d = await desk();
     const newer = await d.dispatcher.receive({ v: CONNECT_PROTOCOL_VERSION + 1, from: PHONE, to: MAC, kind: 'request', id: 'x1', body: { op: 'state.read' } });

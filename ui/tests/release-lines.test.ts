@@ -35,15 +35,13 @@ const planOf = (config: ReleaseLineConfig, line: ReleaseLineView, lines = LINES)
 test('Cut release suggests the next version, and says why where none can be cut', () => {
   assert.deepEqual(planOf(CONFIG, LINES[2]!), { ok: true, line: 'release/0.4', target: { kind: 'release', major: 0, minor: 4 }, current: '0.4.9', suggestion: '0.4.10' });
   assert.equal(planOf(CONFIG, LINES[1]!).suggestion, '0.5.0-beta.4');
-  const tag = cutPlan({ ...CONFIG, version: { from: 'tag', pattern: 'v{version}' } }, LINES[2]!, LINES);
-  assert.equal(tag.ok, false);
-  assert.match((tag as { reason: string }).reason, /Git tag/);
+  assert.equal(planOf({ ...CONFIG, version: { from: 'tag', pattern: 'v{version}' } }, LINES[2]!).suggestion, '0.4.10');
   const unreadable = cutPlan(CONFIG, view('release/0.2', null, { versionProblem: 'package.json has no "version" field.' }), LINES);
   assert.deepEqual(unreadable, { ok: false, line: 'release/0.2', current: null, reason: 'package.json has no "version" field.' });
   // A new line still says the older version it was started from: its first release. A newer one is a mistake.
   const line = (version: string) => view('release/1.0', version, { major: 1, minor: 0 });
   assert.equal(planOf(CONFIG, line('0.5.0-beta.5')).suggestion, '1.0.0');
-  assert.match((cutPlan(CONFIG, line('1.1.0'), LINES) as { reason: string }).reason, /Fix the version on the line/);
+  assert.match((cutPlan(CONFIG, line('1.1.0'), LINES) as { reason: string }).reason, /Fix its version/);
   // Develop without a prerelease label can be cut, at the next stable minor; with a label that would go back, the person writes it.
   assert.equal(planOf({ ...CONFIG, prerelease: '' }, view('main', '0.4.0', { develop: true })).suggestion, '0.5.0');
   assert.equal(planOf(CONFIG, view('main', '1.0.0-rc.1', { develop: true })).suggestion, null);
@@ -52,12 +50,12 @@ test('Cut release suggests the next version, and says why where none can be cut'
 test('a chosen version is checked by the library\'s rules, and its notes file follows it', () => {
   const minor = { ...CONFIG, notes: { path: 'whats-new/{major}.{minor}.md', newFileFor: 'minor' as const } };
   const first = planOf(minor, view('release/1.0', '0.5.0-beta.5', { major: 1, minor: 0 }));
-  assert.deepEqual(cutDraft(minor, first, '1.0.0'), { problem: null, notes: 'whats-new/1.0.md' });
-  assert.deepEqual(cutDraft(minor, first, '1.0.1'), { problem: null, notes: null });
+  assert.deepEqual(cutDraft(minor, first, '1.0.0'), { problem: null, notes: 'whats-new/1.0.md', tag: null, unordered: false });
+  assert.deepEqual(cutDraft(minor, first, '1.0.1'), { problem: null, notes: null, tag: null, unordered: false });
   assert.match(cutDraft(minor, first, '1.1.0').problem!, /1\.0\.x/);
   assert.match(cutDraft(CONFIG, planOf(CONFIG, LINES[1]!), '0.5.0').problem!, /Only prereleases/);
   assert.equal(cutDraft({ ...CONFIG, prerelease: '' }, planOf(CONFIG, LINES[1]!), '0.5.0').problem, null);
-  assert.deepEqual(cutDraft(CONFIG, planOf(CONFIG, LINES[2]!), '0.4.12'), { problem: null, notes: 'notes/0.4.12.md' });
+  assert.deepEqual(cutDraft(CONFIG, planOf(CONFIG, LINES[2]!), '0.4.12'), { problem: null, notes: 'notes/0.4.12.md', tag: null, unordered: false });
 });
 
 test('Start suggests the first free line, stays offered when the next one exists, and names the branch by the pattern', () => {
@@ -90,7 +88,7 @@ test('the settings form names the field at fault in the library\'s words, and pr
   assert.equal(draftProblem(draft), 'Fix the highlighted field before saving.');
   assert.match(fieldProblems({ ...draftOf(CONFIG), developBranch: 'release/1.2' }).developBranch!, /matches the release branch pattern/);
   assert.ok(fieldProblems({ ...draftOf(CONFIG), versionPath: '../package.json' }).versionPath);
-  assert.ok(fieldProblems({ ...draftOf(CONFIG), versionFrom: 'tag', tagPattern: 'nothing' }).tagPattern);
+  assert.ok(fieldProblems({ ...draftOf(CONFIG), source: 'tag', tagPattern: 'nothing' }).tagPattern);
   assert.ok(fieldProblems({ ...draftOf(CONFIG), notesPath: '/abs/{version}.md' }).notesPath);
   assert.equal(draftProblem(draftOf(CONFIG)), null);
   assert.deepEqual(previews(draftOf(CONFIG), { major: 0, minor: 4, version: '0.4.10' }), { branchPattern: 'release/0.4', notesPath: 'notes/0.4.10.md' });
@@ -604,7 +602,7 @@ test('Cut release has a field on develop without a prerelease label, and none on
     const cut = (branch: string) => press([...document.querySelectorAll('.release-branch')].find((r) => r.querySelector('.release-fold')!.textContent === branch)!, 'Cut release…');
     await cut('release/0.4');
     let dialog = document.querySelector('dialog')!;
-    assert.match(dialog.textContent!, /Current version 0\.6\.0.*Fix the version on the line/);
+    assert.match(dialog.textContent!, /Current version 0\.6\.0.*Fix its version/);
     assert.equal(field(dialog), undefined);
     assert.deepEqual(facts(dialog), ['Version source: package.json · version']);
     assert.equal(dialog.querySelector('.pr-merge-confirm'), null);

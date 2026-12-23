@@ -4,7 +4,7 @@
 // refusal says why, and lets the key go so it may be asked again.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { alreadyOnLine, lineIsDevelop, noSuchLine, notALine, notTheRequestsCommit, releaseLinesOff, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import { fakeMergedRequests } from '../pull-requests/fake.ts';
 import type { PRForm } from '../pull-requests/create.ts';
@@ -14,7 +14,11 @@ import { Backports, type BackportSessions } from './backport.ts';
 import { writePatchBump } from './cut.ts';
 import { repoGit } from './git.ts';
 import { BackportLedger } from './ledger.ts';
-import { fetchFails, testRepo, versionFile, type TestRepo } from './test-repo.ts';
+import { fetchFails, testRepo, versionsFor, versionFile, type TestRepo } from './test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const repos: TestRepo[] = [];
 afterEach(() => repos.splice(0).forEach((r) => r.done()));
@@ -80,9 +84,10 @@ function backports(r: TestRepo, records: MergedRequest[], over: { config?: Relea
     host: async () => records[0]?.host ?? 'github',
     merged: async (cwd, _host, number) => fakeMergedRequests(records).mergedRequest(cwd, number),
     prefix: async () => 'kestrel',
+    versions: versionsFor(r),
     sessions: s.port,
     ...(over.git ? { git: over.git } : {}),
-    ...(over.bump ? { patchBump: async (worktree: string, _p: string, line: string) => void (await writePatchBump(repoGit(worktree), worktree, used!, line)) } : {}),
+    ...(over.bump ? { patchBump: async (worktree: string, _p: string, line: string) => void (await writePatchBump(repoGit(worktree), worktree, used!, line, versionsFor(r))) } : {}),
   });
   return { b, s, store };
 }
@@ -372,6 +377,30 @@ describe('a backport with a patch bump (decision B-6)', () => {
     await expect(b.start({ ...ask, bump: 'patch' }, null)).rejects.toThrow(/still says 1\.0\.0-beta\.5.*cut 1\.0\.0 on it first/);
     expect(s.made.size).toBe(0);
     await expect(b.start(ask, null)).resolves.toMatchObject({ existing: false });
+  });
+
+  it('is refused before anything is made when the bump could not be written, though the version can be read', async () => {
+    const r = project();
+    r.git('checkout', '--quiet', 'release/1.0');
+    r.commit('a broken lock file', { 'app/package-lock.json': '{ broken' });
+    r.git('checkout', '--quiet', 'main');
+    const squash = r.commit('Fix the crash (#7)', { 'b.txt': 'b\n' });
+    r.push('main', 'release/1.0');
+    const { b, s } = backports(r, [record({ mergeSha: squash })], { bump: true });
+    await expect(b.start({ ...ask, bump: 'patch' }, null)).rejects.toThrow(/cannot read app\/package-lock\.json.*No request opened/);
+    expect(s.made.size).toBe(0);
+    await expect(b.start(ask, null)).resolves.toMatchObject({ state: 'opening' });
+  });
+
+  it('is checked again on what was picked, and opens nothing when the change broke it', async () => {
+    for (const [files, reason] of [[{ 'app/package.json': versionFile('1.1.0') }, /says 1\.1\.0, which is not a 1\.0 version/], [{ 'app/package-lock.json': '{ broken' }, /cannot read app\/package-lock\.json/]] as const) {
+      const r = project();
+      const squash = r.commit('Fix the crash (#7)', { ...files, 'b.txt': 'b\n' });
+      r.push('main', 'release/1.0');
+      const { b, s } = backports(r, [record({ mergeSha: squash })], { bump: true });
+      expect(await b.start({ ...ask, bump: 'patch' }, null)).toMatchObject({ state: 'failed', reason: expect.stringMatching(reason) });
+      expect(s.opened).toEqual([]);
+    }
   });
 
   it('is refused where no bump can be written, before anything is made', async () => {

@@ -2,18 +2,35 @@
 // patch, or its first release while it still carries the older version it was branched with; the develop line proposes
 // its next prerelease (without a prerelease label, its next minor release) and starting a new line. The one definition
 // the dialogs show and the computer holding the checkout enforces.
-// Generic semver: no project's own numbering. Pure.
+// Semver is counted here; other versions made of numbers are counted in numbered.ts, and a version Kestrel cannot order
+// gets no proposal and no claim about which is newer. Generic: no project's own numbering. Pure but for the default of
+// `today`, which only a dated version's suggestion uses.
 
-import { lineBranch, lineBranchProblem, tagForProblem } from './pattern.ts';
+import { isFixedBranch, lineBranch, lineBranchProblem, matchBranch, tagForText } from './pattern.ts';
 import { compareVersions, formatVersion, parseVersion, prereleaseOf, releaseOf, sameLine, type LineNumbers, type Version } from './semver.ts';
+import { newestTagByName } from './newest-tag.ts';
 import { cutBranchProblem } from './backport.ts';
 import { accept, refuse, type Result } from './result.ts';
+import { awaitsFirstNumbered, numberedProposals } from './numbered.ts';
+import { compareVersionText, numbersOf, numbersOfLine, todayOf, versionFormatOf, type Today } from './version-text.ts';
 
-/** The line a cut is on: a release line by its numbers, or the develop line. */
-export type CutLine = { readonly kind: 'release'; readonly major: number; readonly minor: number } | { readonly kind: 'develop' };
+/** A release branch a cut or backport goes to: a line by its numbers, or the project's one branch, named outright. */
+export type ReleaseCutLine = { readonly kind: 'release'; readonly major: number; readonly minor: number } | { readonly kind: 'fixed' };
+
+/** The line a cut is on: a release branch, or the develop line. */
+export type CutLine = ReleaseCutLine | { readonly kind: 'develop' };
+
+/** The release line `branch` is under `pattern`, or null when it is none. */
+export function releaseLineOf(pattern: string, branch: string): ReleaseCutLine | null {
+  if (isFixedBranch(pattern)) return pattern === branch ? { kind: 'fixed' } : null;
+  const line = matchBranch(pattern, branch);
+  return line && { kind: 'release', ...line };
+}
 
 export type Proposal =
   | { readonly kind: 'patch' | 'prerelease' | 'first-prerelease'; readonly version: string }
+  /** The next version made of numbers that are not semver: the next count, or today's date. */
+  | { readonly kind: 'next'; readonly version: string }
   /** The x.y.0 of a release line whose branch still says the older version of another line it was started from. */
   | { readonly kind: 'first-release'; readonly version: string }
   /** The develop line's next stable release, in a project that cuts no prereleases. */
@@ -30,8 +47,8 @@ export interface NextSettings {
 const lineName = (line: LineNumbers): string => `${line.major}.${line.minor}`;
 const version = (major: number, minor: number, patch: number, prerelease: Version['prerelease'] = []): Version => ({ major, minor, patch, prerelease, build: [] });
 
-function notOfLine(current: Version, line: LineNumbers, settings: NextSettings): string {
-  return `${lineBranch(settings.branchPattern, line)} says ${formatVersion(current)}, which is not a ${lineName(line)} version. Fix the version on the line before cutting a release.`;
+function notOfLine(current: string, line: LineNumbers, settings: NextSettings): string {
+  return `${lineBranch(settings.branchPattern, line)} says ${current}, which is not a ${lineName(line)} version. Fix its version before cutting a release.`;
 }
 
 /** n + 1, or null when that is past the numbers a version can hold exactly. */
@@ -79,15 +96,15 @@ function nextRelease(current: Version, stable: Version | null, existing: readonl
 function developProposals(current: Version, settings: NextSettings, existing: readonly LineNumbers[]): readonly Proposal[] {
   const stable = nextStable(current, existing);
   const cut = settings.prerelease ? prereleaseProposal(current, settings.prerelease) : nextRelease(current, stable, existing);
-  return [cut, stable && startLineProposal(stable, settings)].filter((p): p is Proposal => p !== null);
+  return [cut, stable && !isFixedBranch(settings.branchPattern) ? startLineProposal(stable, settings) : null].filter((p): p is Proposal => p !== null);
 }
 
 /** Whether the line still says the older version of another line it was branched with: its first release is x.y.0. */
 const awaitsFirstRelease = (current: Version, line: LineNumbers): boolean => !sameLine(current, line) && compareVersions(current, version(line.major, line.minor, 0)) < 0;
 
-function releaseLineProposal(current: Version, line: LineNumbers, settings: NextSettings): Result<Proposal> {
-  if (awaitsFirstRelease(current, line)) return accept({ kind: 'first-release', version: formatVersion(version(line.major, line.minor, 0)) });
-  if (!sameLine(current, line)) return refuse(notOfLine(current, line, settings));
+function releaseLineProposal(current: Version, line: ReleaseCutLine, settings: NextSettings): Result<Proposal> {
+  if (line.kind === 'release' && awaitsFirstRelease(current, line)) return accept({ kind: 'first-release', version: formatVersion(version(line.major, line.minor, 0)) });
+  if (line.kind === 'release' && !sameLine(current, line)) return refuse(notOfLine(formatVersion(current), line, settings));
   if (current.prerelease.length) return accept({ kind: 'patch', version: formatVersion(releaseOf(current)) });
   const nextPatch = plusOne(current.patch);
   if (nextPatch === null) return refuse(`${formatVersion(current)} is the highest patch a version can count to exactly. Choose the next version by hand.`);
@@ -95,36 +112,60 @@ function releaseLineProposal(current: Version, line: LineNumbers, settings: Next
 }
 
 /**
- * The versions a cut on `line` proposes, given the version the line says now. `existingLines` are the release lines
- * the project has, so neither starting one that exists nor a stable develop version of it is proposed. A release line
- * that still says an older version of another line proposes its x.y.0. Refused when `current` is not semver, or is a
- * newer version of another line. `settings.branchPattern` must be valid.
+ * Whether `current` is counted as numbers (numbered.ts) rather than semver: numbers that are not semver, and a date
+ * that happens to be semver too (2026.12.9), whose next version is a day and not a next minor. A date on a numbered
+ * line, or on develop with a prerelease label, keeps the semver rules those names are made of.
  */
-export function nextVersions(current: string, line: CutLine, settings: NextSettings, existingLines: readonly LineNumbers[] = []): Result<readonly Proposal[]> {
+function countsAsNumbers(current: string, line: CutLine, settings: NextSettings): boolean {
+  if (!parseVersion(current).ok) return numbersOf(current) !== null;
+  return versionFormatOf(current) === 'calendar' && line.kind !== 'release' && !(line.kind === 'develop' && settings.prerelease);
+}
+
+/**
+ * The versions a cut on `line` proposes, given the version the line says now; none when Kestrel cannot tell what comes
+ * after it (`noNextVersion` says so). `existingLines` are the release lines the project has, so neither starting one
+ * that exists nor a stable develop version of it is proposed. A release line that still says an older version of
+ * another line proposes its first release. Refused when the line says a newer version of another line.
+ * `settings.branchPattern` must be valid.
+ */
+export function nextVersions(current: string, line: CutLine, settings: NextSettings, existingLines: readonly LineNumbers[] = [], today: Today = todayOf(new Date())): Result<readonly Proposal[]> {
+  const existing = isFixedBranch(settings.branchPattern) ? [] : existingLines;
+  if (countsAsNumbers(current, line, settings)) {
+    const proposals = numberedProposals(current, line, existing, today, isFixedBranch(settings.branchPattern) ? null : (l) => lineBranch(settings.branchPattern, l));
+    return proposals ? accept(proposals) : refuse(notOfLine(current, line as LineNumbers, settings));
+  }
   const parsed = parseVersion(current);
-  if (!parsed.ok) return parsed;
-  if (line.kind === 'develop') return accept(developProposals(parsed.value, settings, existingLines));
+  if (!parsed.ok) return accept([]);
+  if (line.kind === 'develop') return accept(developProposals(parsed.value, settings, existing));
   const next = releaseLineProposal(parsed.value, line, settings);
   return next.ok ? accept([next.value]) : next;
 }
 
+/** Why nothing automatic can pick the version after `current`. */
+export const noNextVersion = (current: string): string => `Kestrel cannot tell which version comes after ${JSON.stringify(current)}, so it cannot choose one. Cut the release with the version you want instead.`;
+
 /**
  * The version a backport's patch bump sets on a release line, or why there is none. Only a stable version of the line
  * is patched. From another line's version, or a prerelease, the next one is a stable release a person cuts, never the
- * side effect of shipping one change.
+ * side effect of shipping one change. `branch` is the line's, for the reason.
  */
-export function patchBumpVersion(current: string, line: LineNumbers, settings: NextSettings): Result<string> {
-  const next = nextVersions(current, { kind: 'release', major: line.major, minor: line.minor }, settings);
+export function patchBumpVersion(current: string, line: ReleaseCutLine, settings: NextSettings, today: Today = todayOf(new Date())): Result<string> {
+  const next = nextVersions(current, line, settings, [], today);
   if (!next.ok) return next;
   const [proposal] = next.value;
+  if (!proposal) return refuse(noNextVersion(current));
   const now = parseVersion(current);
-  if (now.ok && !now.value.prerelease.length && sameLine(now.value, line)) return accept(proposal!.version);
-  return refuse(`${lineBranch(settings.branchPattern, line)} still says ${current}, so it has no release to patch. Backport without the patch bump, or cut ${proposal!.version} on it first.`);
+  const patches = proposal.kind === 'next' || (proposal.kind === 'patch' && now.ok && !now.value.prerelease.length);
+  if (patches) return accept(proposal.version);
+  const branch = line.kind === 'fixed' ? settings.branchPattern : lineBranch(settings.branchPattern, line);
+  return refuse(`${branch} still says ${current}, so it has no release to patch. Backport without the patch bump, or cut ${proposal.version} on it first.`);
 }
 
 export interface CutRules extends NextSettings {
   /** The tag pattern when the project's versions are tags: the tag of the chosen version must be one git can store. */
   readonly tagPattern?: string;
+  /** The branch's own name, for the reasons; the develop line's is not in the settings. */
+  readonly branch?: string;
 }
 
 function developCutProblem(chosen: Version, current: Version | null, settings: NextSettings): string | null {
@@ -133,55 +174,120 @@ function developCutProblem(chosen: Version, current: Version | null, settings: N
   return `Only prereleases are cut on the development branch: choose one${example ? ` such as ${example.version}` : ''}, or start a release line for ${formatVersion(chosen)}.`;
 }
 
+const branchName = (line: CutLine, rules: CutRules): string =>
+  rules.branch ?? (line.kind === 'release' ? lineBranch(rules.branchPattern, line) : line.kind === 'fixed' ? rules.branchPattern : 'the development branch');
+
+/** A version of the line's own, as far as its text says: the reason when it plainly belongs to another line. */
+function ofAnotherLine(chosen: string, line: CutLine, rules: CutRules): string | null {
+  if (line.kind !== 'release') return null;
+  const parsed = parseVersion(chosen);
+  const own = parsed.ok ? sameLine(parsed.value, line) : numbersOfLine(chosen, line) !== false;
+  return own ? null : `${chosen} is not a version of ${branchName(line, rules)}: choose a ${lineName(line)}.x version.`;
+}
+
+const newerThan = (chosen: string, current: string): string | null => {
+  if (chosen === current) return `${current} is already the current version. Choose another.`;
+  const order = compareVersionText(chosen, current);
+  return order !== null && order <= 0 ? `Choose a version newer than ${current}.` : null;
+};
+
+/**
+ * Whether a tag for `chosen` would be passed over when the line is read again: beside a version with an order, a name
+ * (or a number of another kind) is never the newest, so the line would go on saying `current`.
+ */
+function tagNotRead(chosen: string, current: string, line: CutLine, pattern: string, rules: CutRules): string | null {
+  const now = tagForText(pattern, current);
+  const next = tagForText(pattern, chosen);
+  if (!now.ok || !next.ok || versionFormatOf(current) === null) return null;
+  const read = newestTagByName(pattern, [now.value, next.value], line.kind === 'release' ? line : null);
+  return read?.tag === next.value ? null : `${chosen} does not follow from ${current}: Kestrel cannot order the two, so ${branchName(line, rules)} would still say ${current} after it. Choose a version of the same kind, or give the new versions a tag pattern of their own in project settings.`;
+}
+
+/** The cut of a semver version on a line that says a semver version, or none yet. */
+function semverCutProblem(chosen: string, current: string | null, line: CutLine, rules: CutRules): string | null {
+  const parsed = parseVersion(chosen);
+  if (!parsed.ok) return parsed.reason;
+  const other = ofAnotherLine(chosen, line, rules);
+  if (other) return other;
+  const read = current === null ? null : parseVersion(current);
+  const now = read?.ok ? read.value : null;
+  if (line.kind === 'release' && now && !sameLine(now, line) && !awaitsFirstRelease(now, line)) return notOfLine(formatVersion(now), line, rules);
+  const developProblem = line.kind === 'develop' ? developCutProblem(parsed.value, now, rules) : null;
+  if (developProblem) return developProblem;
+  return now && compareVersions(parsed.value, now) <= 0 ? `Choose a version newer than ${formatVersion(now)}.` : null;
+}
+
 /**
  * Why `chosen` cannot be cut on `line`, whose version is `current` (null when the line has none yet), or null when it
- * can: it must be semver and newer than `current`; on a release line a version of that line, whose branch does not say
- * a newer version of another; on the develop line of a project with a prerelease label, a prerelease.
+ * can. A project that versions with semver cuts semver: newer than `current`, of the line on a release line whose
+ * branch does not say a newer version of another, and a prerelease on the develop line of a project with a label. Any
+ * other project cuts any text that is not the current version, held to being newer only where the two can be ordered.
  */
 export function cutVersionProblem(chosen: string, current: string | null, line: CutLine, rules: CutRules): string | null {
   const textProblem = cutVersionTextProblem(chosen);
   if (textProblem) return textProblem;
+  const tag = rules.tagPattern === undefined ? null : tagForText(rules.tagPattern, chosen);
+  const semver = parseVersion(chosen).ok;
+  const usesSemver = current === null ? semver : parseVersion(current).ok && (semver || versionFormatOf(current) !== 'calendar');
+  const tagProblem = tag && !tag.ok ? tag.reason : null;
+  if (usesSemver) return (semver ? tagProblem : null) ?? semverCutProblem(chosen, current, line, rules);
+  const problem = tagProblem ?? ofAnotherLine(chosen, line, rules);
+  if (problem || current === null) return problem;
+  if (line.kind === 'release' && numbersOfLine(current, line) === false && !awaitsFirstNumbered(current, line)) return notOfLine(current, line, rules);
+  return newerThan(chosen, current) ?? (tag?.ok ? tagNotRead(chosen, current, line, rules.tagPattern!, rules) : null);
+}
+
+/** Whether a `cutVersionProblem` is about what the line says now, so that no version could be cut on it. */
+export function isLineProblem(problem: string, current: string | null, line: CutLine, settings: NextSettings): boolean {
+  const next = current === null ? null : nextVersions(current, line, settings);
+  return !!next && !next.ok && next.reason === problem;
+}
+
+/** The line a new release line at `chosen` would be, and whether it starts there: x.y.0, or x.y with only zeros after. */
+function lineStart(chosen: string): Result<LineNumbers> {
   const parsed = parseVersion(chosen);
-  if (!parsed.ok) return parsed.reason;
-  const tagProblem = rules.tagPattern === undefined ? null : tagForProblem(rules.tagPattern, parsed.value);
-  if (tagProblem) return tagProblem;
-  if (line.kind === 'release' && !sameLine(parsed.value, line)) return `${chosen} is not a version of this line: choose a ${lineName(line)}.x version.`;
-  const now = current === null ? null : parseVersion(current);
-  if (now && !now.ok) return `The line says ${JSON.stringify(current)}, which is not a version, so there is nothing to compare ${chosen} with. Fix the version on the line first.`;
-  if (line.kind === 'release' && now && !sameLine(now.value, line) && !awaitsFirstRelease(now.value, line)) return notOfLine(now.value, line, rules);
-  const developProblem = line.kind === 'develop' ? developCutProblem(parsed.value, now?.value ?? null, rules) : null;
-  if (developProblem) return developProblem;
-  return now && compareVersions(parsed.value, now.value) <= 0 ? `Choose a version newer than ${formatVersion(now.value)}.` : null;
+  if (parsed.ok) return accept({ major: parsed.value.major, minor: parsed.value.minor });
+  const parts = numbersOf(chosen);
+  if (!parts || parts.length < 2 || chosen.includes('-')) return refuse(parsed.reason);
+  if (parts.slice(0, 2).some(p => p.length > 1 && p.startsWith('0'))) return refuse(`${chosen} has a leading zero, which a branch made from {major} and {minor} cannot carry. Name one release branch in the project's settings instead.`);
+  return accept({ major: Number(parts[0]), minor: Number(parts[1]) });
 }
 
 /** The branch of the release line `chosen` belongs to under `branchPattern`, or why there is none. */
 export function startLineBranch(chosen: string, branchPattern: string): Result<string> {
+  if (isFixedBranch(branchPattern)) return refuse(`This project releases from ${branchPattern} alone, so it starts no other release lines.`);
+  const line = lineStart(chosen);
+  if (!line.ok) return line;
+  const problem = lineBranchProblem(branchPattern, line.value);
+  return problem ? refuse(problem) : accept(lineBranch(branchPattern, line.value));
+}
+
+function startsLine(chosen: string): boolean {
   const parsed = parseVersion(chosen);
-  if (!parsed.ok) return parsed;
-  const problem = lineBranchProblem(branchPattern, parsed.value);
-  return problem ? refuse(problem) : accept(lineBranch(branchPattern, parsed.value));
+  if (parsed.ok) return parsed.value.patch === 0 && !parsed.value.prerelease.length && !parsed.value.build.length;
+  return (numbersOf(chosen) ?? []).slice(2).every(p => /^0+$/.test(p));
 }
 
 /**
  * Why a release line cannot start at `chosen`, or null when it can: a stable x.y.0 (a branch records only major and
  * minor), of a line the project does not have, newer than `current`, the version the new branch will say, since its
- * first cut could not succeed otherwise. `current` is null when there is none to compare with.
+ * first cut could not succeed otherwise. `current` is null when there is none to compare with. Where develop says a
+ * version that is not semver, x.y starts a line too, and it is held to being newer only where the two can be ordered.
  */
 export function startVersionProblem(chosen: string, current: string | null, branchPattern: string, existingLines: readonly LineNumbers[] = []): string | null {
   const textProblem = cutVersionTextProblem(chosen);
   if (textProblem) return textProblem;
   const parsed = parseVersion(chosen);
-  if (!parsed.ok) return parsed.reason;
-  const v = parsed.value;
-  if (v.patch !== 0 || v.prerelease.length || v.build.length) return `A release line starts at a stable version ending in .0, such as ${v.major}.${v.minor}.0.`;
+  if (!parsed.ok && current !== null && parseVersion(current).ok) return parsed.reason;
   const branch = startLineBranch(chosen, branchPattern);
+  const line = lineStart(chosen);
+  if (!line.ok) return line.reason;
+  if (!startsLine(chosen)) return `A release line starts at a stable version ending in .0, such as ${line.value.major}.${line.value.minor}.0.`;
   if (!branch.ok) return branch.reason;
-  if (existingLines.some(l => sameLine(v, l))) return `${branch.value} already exists. Choose another major or minor version.`;
-  if (current === null) return null;
-  const now = parseVersion(current);
-  if (!now.ok) return `The development branch says ${JSON.stringify(current)}, which is not a version, so there is nothing to compare ${chosen} with. Fix the version there first.`;
-  return compareVersions(v, now.value) > 0 ? null : `Choose a version newer than ${formatVersion(now.value)}, the version on the development branch.`;
+  if (existingLines.some(l => l.major === line.value.major && l.minor === line.value.minor)) return `${branch.value} already exists. Choose another major or minor version.`;
+  const order = current === null ? null : compareVersionText(chosen, current);
+  return order !== null && order <= 0 ? `Choose a version newer than ${current}, the version on the development branch.` : null;
 }
 
-/** Why `version` cannot be cut at all, on any line (not semver, or not usable in the cut's branch name), or null. */
-export const cutVersionTextProblem = (version: string): string | null => (version === '' ? 'Enter a version, such as 1.4.0.' : cutBranchProblem(version));
+/** Why `version` cannot be cut at all, on any line (not one line of text, or too long for the cut's branch name), or null. */
+export const cutVersionTextProblem = (version: string): string | null => cutBranchProblem(version);

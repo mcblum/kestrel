@@ -44,7 +44,7 @@ export function ProjectSettingsTab({ project, section }: { project: Project; sec
     ) },
     { id: 'release-lines', label: 'Release lines', content: (
       <section className="settings-block" aria-labelledby={heading('release-lines')}>
-        <SettingHeading id={heading('release-lines')} title="Release lines" help={<p>A release line is a branch you maintain for one version series. Track what’s waiting to ship on each, bring selected fixes over from development, and open the request that cuts a release. Kestrel only opens requests and branches; {project.name}’s own CI does whatever merging them triggers.</p>} />
+        <SettingHeading id={heading('release-lines')} title="Release lines" help={<p>A release line is a branch you maintain for one version series. Track what’s waiting to ship on each, bring selected fixes over from development, and cut releases. A project that keeps its version in files gets a request to merge; one released by Git tags gets the tag you confirm. {project.name}’s own CI does whatever either one triggers.</p>} />
         <p className="settings-help">A release line is a branch you maintain for one version series. Track what’s waiting to ship and bring selected fixes over from development.</p>
         <ReleaseLinesSetting key={project.id} project={project} />
       </section>

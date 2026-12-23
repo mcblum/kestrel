@@ -10,7 +10,7 @@
 import type { LivePatch } from '@kestrel/agent-contract/core';
 import type { PullRequestLookup } from '@kestrel/agent-contract/core';
 import type { Sourced } from '@kestrel/agent-contract/core';
-import type { ConnectOp } from '@kestrel/agent-contract/connect';
+import { refusalMarks, type ConnectOp } from '@kestrel/agent-contract/connect';
 import { asRemotePatch, type RemotePage } from '@kestrel/agent-contract/computers';
 import { CALL_TIMEOUT_MS, CallFailed, CallNotSent, CallTimedOut, DeskCaller, type CallerDeps } from './caller.ts';
 
@@ -21,7 +21,7 @@ export type RemoteRead = { ok: true; page: RemotePage } | { ok: false; reached: 
  * What another computer said to a request: its answer, its refusal (`reached`), or that it could not be reached.
  * `late`: the request went to it and no answer came in time, so it may still have been carried out there.
  */
-export type RemoteAnswer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string; late?: true; notSent?: true };
+export type RemoteAnswer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string; field?: string; failed?: true; late?: true; notSent?: true };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -63,7 +63,7 @@ export class RemoteSessions {
   async ask(machine: string, op: ConnectOp, args: Record<string, unknown>, opts: { timeoutMs?: number; fresh?: boolean } = {}): Promise<RemoteAnswer> {
     try {
       const answer = await this.caller.request(machine, op, args, opts);
-      return answer.ok ? answer : { ok: false, reached: true, reason: answer.reason };
+      return answer.ok ? answer : { ok: false, reached: true, reason: answer.reason, ...refusalMarks(answer) };
     } catch (error) {
       if (error instanceof CallTimedOut) return { ok: false, reached: false, reason: error.message, late: true };
       // Never left this computer: known not done there.

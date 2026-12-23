@@ -41,6 +41,7 @@ import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { ASIDE_REFUSAL, CONNECT_OPS } from '@kestrel/agent-contract/connect';
 import { connectCompletionRefusal, parentsIn, shownOverConnect, workflowsShown } from '../shared/connect-visibility.ts';
 import { isComputerKind, type DeviceKind } from '@kestrel/agent-contract/connect';
+import { refusalOf } from '@kestrel/held';
 import { asCardPayload, CARD_KEPT_OFF, CARD_KIND, withheldCardMessages } from '@kestrel/agent-contract/factories';
 import type { Workspace } from '../workspace.ts';
 import { phoneScopes, sharedIds, travellingMessages } from '../sessions/over-connect.ts';
@@ -298,9 +299,9 @@ export class ConnectDispatcher {
     try {
       return { ok: true, result: await this.run(device, request.value) };
     } catch (error) {
-      if (error instanceof Refused) return { ok: false, reason: error.message };
+      if (error instanceof Refused) return refusalOf(error);
       console.error('[kestrel] connect request failed', request.value.op, error);
-      return { ok: false, reason: SOMETHING_WENT_WRONG(this.deps.here) };
+      return { ok: false, reason: SOMETHING_WENT_WRONG(this.deps.here), failed: true };
     }
   }
 

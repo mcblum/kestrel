@@ -91,10 +91,12 @@ describe('writeVersionField', () => {
     assert.deepEqual(readVersionField(`{"version":"1.0.0","x":${'['.repeat(100)}${']'.repeat(100)}}`, 'version'), { ok: true, value: '1.0.0' });
   });
 
-  it('refuses to write a version that is not semver, and refuses what reading refuses', () => {
-    const bad = writeVersionField(pkg, 'version', 'next');
+  it('writes a version of any format, escaped, and refuses text that is none and what reading refuses', () => {
+    const named = writeVersionField('{"version":"1"}', 'version', 'a"\\b');
+    assert.deepEqual(named, { ok: true, value: '{"version":"a\\"\\\\b"}' });
+    const bad = writeVersionField(pkg, 'version', 'a\nb');
     assert.ok(!bad.ok);
-    assert.match(bad.reason, /"next"/);
+    assert.match(bad.reason, /one line/);
     const missing = writeVersionField(pkg, 'nope', '1.0.0');
     assert.ok(!missing.ok);
     assert.match(missing.reason, /no "nope"/);

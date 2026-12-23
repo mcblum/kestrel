@@ -41,7 +41,7 @@ describe('releaseLineConfigProblem', () => {
     assert.match(releaseLineConfigProblem(without('version')) ?? '', /version/);
     assert.match(releaseLineConfigProblem(without('prerelease')) ?? '', /prerelease/);
     assert.match(releaseLineConfigProblem(without('notes')) ?? '', /notes/);
-    assert.match(releaseLineConfigProblem({ ...fileConfig, version: { from: 'svn' } }) ?? '', /"file" or "tag"/);
+    assert.match(releaseLineConfigProblem({ ...fileConfig, version: { from: 'svn' } }) ?? '', /"file", "commands" or "tag"/);
     assert.match(releaseLineConfigProblem({ ...fileConfig, notes: { path: 'x.md', newFileFor: 'sometimes' } }) ?? '', /every.*minor.*none/);
   });
 
