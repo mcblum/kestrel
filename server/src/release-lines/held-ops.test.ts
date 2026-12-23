@@ -129,6 +129,18 @@ describe('release operations through the funnel', () => {
     await expect(releaseOps(mini.funnel).views('p1')).resolves.toHaveLength(2);
   });
 
+  it('starts a line and cuts its first release from another computer, by the version rules the holder checks', async () => {
+    const mini = await holder();
+    const laptop = releaseOps(asker(mini.funnel));
+    const projectId = 'machine|mini|p1';
+    const sha = repos.at(-1)!.git('rev-parse', 'main');
+    const start = (line: string) => laptop.startLine({ projectId, line, sha, confirmed: { line, sha } });
+    await expect(start('release/0.9')).rejects.toThrow(/newer than 1\.0\.0, the version on the development branch/);
+    expect(await start('release/2.0')).toMatchObject({ line: 'release/2.0', existed: false });
+    await expect(laptop.cut({ projectId, line: 'release/2.0', version: '1.0.1' })).rejects.toThrow(/choose a 2\.0\.x version/);
+    expect(await laptop.cut({ projectId, line: 'release/2.0', version: '2.0.0' })).toMatchObject({ version: '2.0.0' });
+  });
+
   it('refuses a new line without the confirmation before anything reaches the holder', async () => {
     const mini = await holder();
     const sha = 'a'.repeat(40);

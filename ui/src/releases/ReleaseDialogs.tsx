@@ -1,18 +1,18 @@
 // The three release-line dialogs (design/release-lines, approved 2026-12-22), each on the shipped DialogShell: Also ship
-// to… (which lines a merged change goes to), Cut release (open the request that sets a line's next version) and Start
-// a release line (create its branch on the remote at a chosen commit). Every one only asks; the work is the client's
+// to… (which lines a merged change goes to), Cut release (open the request that sets a line's next version, which the
+// person chooses) and Start release line (create its branch on the remote, for a chosen version at a chosen commit). Every one only asks; the work is the client's
 // (client.ts), which shows it at once and runs it behind. The same for a project held on another computer.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight, GitBranch, GitPullRequestArrow, Tag } from 'lucide-react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { GitBranch, GitPullRequestArrow, Tag } from 'lucide-react';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { hostTerms } from '@kestrel/agent-contract/core';
-import type { ReleaseLineView, ReleaseRequestRef, UnreleasedChange } from '@kestrel/agent-contract/projects';
+import type { ReleaseLineConfig, ReleaseLineView, ReleaseRequestRef, UnreleasedChange } from '@kestrel/agent-contract/projects';
 import { DialogShell } from '../components/DialogShell.tsx';
 import '../styles/pull-request.css';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { backportStarted, cutRelease, startBackports, startReleaseLine, useReleaseActivity, useReleaseLines, type ReleaseActivity } from './client.ts';
 import { CommitPicker } from './CommitPicker.tsx';
-import { backportWords, commitRef, cutWords, PLACEHOLDER_VERSION, refText, shipTargets, type CutPlan, type OutcomeWords } from './model.ts';
+import { backportWords, cutDraft, cutWords, refText, shipTargets, startDraft, versionSource, type CutPlan, type OutcomeWords, type StartPlan } from './model.ts';
 import { openSession } from '../route.ts';
 import { openProjectSettings } from '../projectNav.ts';
 
@@ -103,67 +103,129 @@ function OpenCut({ words }: { words: OutcomeWords }) {
   }}>{link.label}</button></>}</p>;
 }
 
-/** Cut release: what each chosen line's request will change, and that merging it may publish through the project's CI. */
-export function CutDialog({ projectId, projectName, plans, host, activity, onClose }: {
-  projectId: string; projectName: string; plans: readonly CutPlan[]; host: HostKind; activity: ReleaseActivity; onClose: () => void;
+const eyebrowOf = (projectName: string) => `${projectName} · Releases`.toLocaleUpperCase();
+
+/** The version a person chooses, starting as the suggestion; one changed can go back to it. Its problem is said under it. */
+function VersionField({ label, value, suggestion, problem, autoFocus, onChange }: {
+  label: string; value: string; suggestion: string | null; problem: string | null; autoFocus: boolean; onChange: (version: string) => void;
+}) {
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const restore = () => {
+    if (suggestion === null) return;
+    onChange(suggestion);
+    // The button goes once the suggestion is back, so the keyboard returns to the field.
+    field.current?.focus();
+  };
+  return <>
+    <div className="version-label">
+      <label htmlFor={id}>{label}</label>
+      {suggestion !== null && value !== suggestion && <button type="button" className="link-button" onClick={restore}>Use {suggestion}</button>}
+    </div>
+    <input ref={field} id={id} className="form-control" value={value} data-autofocus={autoFocus || undefined} spellCheck={false} autoComplete="off" autoCapitalize="off"
+      aria-invalid={problem !== null} aria-describedby={problem ? `${id}-problem` : undefined} onFocus={e => e.target.select()} onChange={e => onChange(e.target.value.trim())} />
+    <div aria-live="polite">{problem && <p id={`${id}-problem`} className="worktree-warning">{problem}</p>}</div>
+  </>;
+}
+
+/** The project's settings that decide what the dialog does. The title opens them. */
+function ProjectSettings({ projectId, facts, onClose }: { projectId: string; facts: readonly (readonly [string, string])[]; onClose: () => void }) {
+  const open = () => {
+    onClose();
+    openProjectSettings(projectId, 'release-lines');
+  };
+  return (
+    <div className="release-settings">
+      <button type="button" className="link-button" onClick={open}>Project settings</button>
+      <dl>{facts.map(([name, value]) => <Fragment key={name}><dt>{name}</dt><dd>{value}</dd></Fragment>)}</dl>
+    </div>
+  );
+}
+
+type OpenPlan = Extract<CutPlan, { ok: true }>;
+
+/** One branch's version to cut, with what the settings make of it. */
+function CutFields({ projectId, config, plan, version, autoFocus, onChange, onClose }: {
+  projectId: string; config: ReleaseLineConfig; plan: OpenPlan; version: string; autoFocus: boolean; onChange: (version: string) => void; onClose: () => void;
+}) {
+  const { problem, notes } = cutDraft(config, plan, version);
+  const label = plan.target.kind === 'develop' && config.prerelease ? 'Prerelease version' : 'Release version';
+  return <>
+    <VersionField label={label} value={version} suggestion={plan.suggestion} problem={problem} autoFocus={autoFocus} onChange={onChange} />
+    <ProjectSettings projectId={projectId} onClose={onClose} facts={[['Version source', versionSource(config)], ...(notes ? [['Release notes', notes] as const] : [])]} />
+  </>;
+}
+
+/** Cut release: the version each chosen line's request sets, starting as the suggested one. Each line keeps its own draft. */
+export function CutDialog({ projectId, projectName, config, plans, host, activity, onClose }: {
+  projectId: string; projectName: string; config: ReleaseLineConfig; plans: readonly CutPlan[]; host: HostKind; activity: ReleaseActivity; onClose: () => void;
 }) {
   const terms = hostTerms(host);
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const versionOf = (plan: OpenPlan) => drafts[plan.line] ?? plan.suggestion ?? '';
   // The holder reports a cut opening or open only while it really is (one let go is left out of its record), so such a
   // line is shown with its cut and not cut again; nor is one this window is sending now. A cut of this window's with no
   // answer is said, and may be asked again: the holder finds it, or refuses with the reason.
   const openCut = (line: string) => activity.cuts.find(c => c.line === line && (c.state === 'opening' || c.state === 'open'));
   const unanswered = (line: string) => activity.cuts.find(c => c.line === line && c.state === 'unknown');
   const sending = (line: string) => activity.cuts.some(c => c.line === line && c.state === 'starting');
-  const ready = plans.filter((p): p is Extract<CutPlan, { ok: true }> => p.ok && !sending(p.line) && !openCut(p.line));
+  const ready = plans.filter((p): p is OpenPlan => p.ok && !sending(p.line) && !openCut(p.line));
+  const blocked = ready.some(plan => cutDraft(config, plan, versionOf(plan)).problem !== null);
   const confirm = () => {
     onClose();
-    for (const plan of ready) void cutRelease(projectId, plan.line, plan.next, host);
+    for (const plan of ready) void cutRelease(projectId, plan.line, versionOf(plan), host);
   };
   const actions = ready.length > 0 ? (
-    <button type="button" className="pr-merge-confirm" data-autofocus onClick={confirm}>
+    <button type="button" className="pr-merge-confirm" disabled={blocked} onClick={confirm}>
       {ready.length === 1 ? `Open ${terms.long}` : `Open ${plural(ready.length, terms.long)}`}
     </button>
   ) : <></>;
+  const body = (plan: CutPlan) => {
+    if (sending(plan.line)) return <p className="pr-merge-note" role="status">This line's cut is being opened now.</p>;
+    const open = openCut(plan.line);
+    if (open) return <OpenCut words={cutWords(open)} />;
+    const waiting = unanswered(plan.line);
+    return <>
+      {plan.current !== null && <p className="pr-merge-note">Current version <strong>{plan.current}</strong></p>}
+      {waiting && <p className="pr-merge-note" role="status">{cutWords(waiting).text} Asking again finds it, or says why not.</p>}
+      {plan.ok
+        ? <CutFields projectId={projectId} config={config} plan={plan} version={versionOf(plan)} autoFocus={ready[0] === plan} onClose={onClose}
+          onChange={version => setDrafts(prev => ({ ...prev, [plan.line]: version }))} />
+        : <>
+          <p className="pr-merge-note" role="status">{plan.reason}</p>
+          <ProjectSettings projectId={projectId} onClose={onClose} facts={[['Version source', versionSource(config)]]} />
+        </>}
+    </>;
+  };
   return (
-    <DialogShell icon={<Tag size={20} aria-hidden />} eyebrow={`${projectName} · Releases`} title="Cut release" busy={false} onClose={onClose} actions={actions} focusClose={ready.length === 0}>
+    <DialogShell className="start-line-dialog version-dialog" icon={<Tag size={20} aria-hidden />} eyebrow={eyebrowOf(projectName)} title="Cut release" busy={false} onClose={onClose} actions={actions} focusClose={ready.length === 0}>
       {plans.map(plan => (
         <section key={plan.line} aria-label={plan.line}>
-          <p className="pr-merge-title">Target branch · {plan.line}</p>
-          {sending(plan.line) ? <p className="pr-merge-note" role="status">This line's cut is being opened now.</p> : <>
-          {openCut(plan.line) ? <OpenCut words={cutWords(openCut(plan.line)!)} /> : <>
-          {unanswered(plan.line) && <p className="pr-merge-note" role="status">{cutWords(unanswered(plan.line)!).text} Asking again finds it, or says why not.</p>}
-          {plan.ok ? <>
-            <div className="pr-merge-branches"><code>{plan.current}</code><ArrowRight size={14} aria-label="to" /><code>{plan.next}</code></div>
-            <p className="pr-merge-note">Update version <code>{plan.versionFile}</code>{plan.notes && <><br />Start notes <code>{plan.notes}</code></>}</p>
-          </> : <p className="pr-merge-note" role="status">{plan.reason}</p>}
-          </>}
-          </>}
+          <p className="pr-merge-title">Target: {plan.line}</p>
+          {body(plan)}
         </section>
       ))}
-      {ready.length > 0 && (
-        <p className="pr-merge-note">
-          <strong>Merging may publish through project CI.</strong> Kestrel only opens the {terms.long}. Review the version and release notes before merging.
-        </p>
-      )}
     </DialogShell>
   );
 }
 
 /**
- * Start a release line at the newest develop commit, or at another one picked from the list in the dialog. It says the
- * version it goes by and where that comes from. The commit is held from when the dialog opened: a list read again
- * behind it never changes what Create branch sends.
+ * Start a release line at a version the person chooses, on the newest develop commit or another one picked from the
+ * list in the dialog. Its branch follows the version by the project's pattern; only the branch and the commit are sent.
+ * The commit is held from when the dialog opened: a list read again behind it never changes what Create branch sends.
+ * `head` is the develop branch's own commit, started from when nothing was merged since its version last changed.
  */
-export function StartLineDialog({ projectId, branch, version, current, source, develop, commits, onClose, onStarted }: {
-  projectId: string; branch: string; version: string; /** The develop branch's version now, and where it is read. */ current: string; source: string; develop: string; commits: readonly UnreleasedChange[]; onClose: () => void; onStarted: () => void;
+export function StartLineDialog({ projectId, projectName, config, plan, lines, develop, head, commits, onClose, onStarted }: {
+  projectId: string; projectName: string; config: ReleaseLineConfig; plan: StartPlan; lines: readonly ReleaseLineView[]; develop: string; head: string; commits: readonly UnreleasedChange[]; onClose: () => void; onStarted: () => void;
 }) {
-  const [commit, setCommit] = useState<UnreleasedChange | undefined>(commits[0]);
+  const [version, setVersion] = useState(plan.suggestion ?? '');
+  const newest: UnreleasedChange = commits[0] ?? { sha: head, subject: '' };
+  const [commit, setCommit] = useState(newest);
   const [picking, setPicking] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const newest = commits[0];
-  const latest = commit?.sha === newest?.sha;
-  const placeholder = current === PLACEHOLDER_VERSION;
+  const latest = commit.sha === newest.sha;
+  const { branch, problem } = startDraft(config, lines, plan.current, version);
   useEffect(() => {
     if (picking) picker.current?.querySelector('input')?.focus();
   }, [picking]);
@@ -171,7 +233,7 @@ export function StartLineDialog({ projectId, branch, version, current, source, d
     setPicking(false);
     trigger.current?.focus();
   };
-  const choose = (next: UnreleasedChange | undefined) => {
+  const choose = (next: UnreleasedChange) => {
     setCommit(next);
     closePicker();
   };
@@ -183,33 +245,23 @@ export function StartLineDialog({ projectId, branch, version, current, source, d
     closePicker();
   };
   const confirm = () => {
-    if (!commit) return;
+    if (!branch || problem) return;
     onClose();
     void startReleaseLine(projectId, branch, commit.sha).then(started => { if (started) onStarted(); });
   };
-  const openSettings = () => {
-    onClose();
-    openProjectSettings(projectId, 'release-lines');
-  };
-  const actions = (
-    <button type="button" className="pr-merge-confirm" data-autofocus={placeholder ? undefined : true} disabled={!commit} onClick={confirm}>Create branch</button>
-  );
+  const actions = <button type="button" className="pr-merge-confirm" disabled={!branch || problem !== null} onClick={confirm}>Create branch</button>;
   return (
-    <DialogShell className="start-line-dialog" icon={<GitBranch size={20} aria-hidden />} eyebrow="NEW RELEASE LINE" title={`Start ${branch}`} busy={false} onClose={onClose} focusClose={placeholder || !commit} actions={actions}>
-      <p className="pr-merge-note">{develop} version <strong>{current}</strong> from <code>{source}</code></p>
-      {placeholder && <p className="pr-merge-note"><span className="pr-tone-amber">{PLACEHOLDER_VERSION} may be a placeholder. Check the version source in <button type="button" className="link-button" onClick={openSettings}>project settings</button> before creating {branch}.</span></p>}
-      {commit ? <>
-        <div className="start-line-commit" aria-live="polite">
-          <p className="pr-merge-note">{latest ? 'Latest on' : 'Earlier commit on'} {develop} · {commitRef(commit)}</p>
-          <p className="pr-merge-title">{commit.subject}</p>
-        </div>
-        <div className="start-line-choices">
-          <button type="button" ref={trigger} className="link-button" aria-expanded={picking} onClick={() => (picking ? closePicker() : setPicking(true))}>{picking ? 'Hide commits' : 'Choose another commit'}</button>
-          {!latest && <button type="button" className="link-button" onClick={() => choose(newest)}>Use latest</button>}
-        </div>
-        {picking && <div className="start-line-picker" ref={picker} onKeyDown={onPickerKey}><CommitPicker commits={commits} picked={commit.sha} develop={develop} onPick={choose} /></div>}
-        <p className="pr-merge-note">Creates <strong>{branch}</strong> at <code>{commit.sha.slice(0, 7)}</code> on the Git host. This may trigger CI. This doesn’t release {version}. Do that next with Cut release.</p>
-      </> : <p className="pr-merge-note">No commits on {develop} since the last version change.</p>}
+    <DialogShell className="start-line-dialog version-dialog" icon={<GitBranch size={20} aria-hidden />} eyebrow={eyebrowOf(projectName)} title="Start release line" busy={false} onClose={onClose} actions={actions}>
+      <p className="pr-merge-title" aria-live="polite">Target: {branch ?? '—'}</p>
+      <p className="pr-merge-note">Current version <strong>{plan.current}</strong> on {develop}</p>
+      <VersionField label="Starting version" value={version} suggestion={plan.suggestion} problem={problem} autoFocus onChange={setVersion} />
+      <ProjectSettings projectId={projectId} onClose={onClose} facts={[['Version source', versionSource(config)], ['Branch pattern', config.branchPattern]]} />
+      <div className="start-line-choices">
+        <span title={commit.subject || undefined} aria-live="polite">{latest ? 'Latest' : 'Commit'} · {commit.sha.slice(0, 7)}</span>
+        {commits.length > 0 && <button type="button" ref={trigger} className="link-button" aria-expanded={picking} onClick={() => (picking ? closePicker() : setPicking(true))}>{picking ? 'Hide commits' : 'Choose another commit'}</button>}
+        {!latest && <button type="button" className="link-button" onClick={() => choose(newest)}>Use latest</button>}
+      </div>
+      {picking && <div className="start-line-picker" ref={picker} onKeyDown={onPickerKey}><CommitPicker commits={commits} picked={commit.sha} develop={develop} onPick={choose} /></div>}
     </DialogShell>
   );
 }

@@ -410,7 +410,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         "Offer to cut a release: a request against the line (or the develop branch) whose one commit sets the version, and the release notes stub when the project has one. It never acts: it raises a card, and the user's click opens it. Merging it is the release; the project's CI does the rest. Tag-based lines are refused with the reason.",
         {
           line: z.string().describe("The line's branch, or the develop branch, as release_lines lists it."),
-          version: z.string().describe('The version to cut, newer than the line says now, such as 1.4.1.'),
+          version: z.string().describe('The version to cut, newer than the line says now, such as 1.4.1. On a develop branch with a prerelease label, a prerelease.'),
         },
         (args) => guarded(() => host.cutRelease(args)),
       ),

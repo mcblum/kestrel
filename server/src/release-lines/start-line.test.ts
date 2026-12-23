@@ -32,6 +32,45 @@ describe('startLine', () => {
     expect(await startLine(deps(r), ask)).toEqual({ line: 'release/0.5', sha: first, existed: true });
   });
 
+  it('refuses a line whose x.y.0 is not newer than the version at the commit, pushing nothing', async () => {
+    const { r, second } = project();
+    const start = (line: string) => startLine(deps(r), { projectId: 'p1', line, sha: second, confirmed: { line, sha: second } });
+    await expect(start('release/0.4')).rejects.toThrow(/newer than 0\.5\.0-beta\.3/);
+    expect(r.git('--git-dir', r.origin, 'for-each-ref', 'refs/heads/release/')).toBe('');
+    await expect(start('release/1.0')).resolves.toMatchObject({ existed: false });
+  });
+
+  it('reads the project\'s own pattern, version field and a 0.0.0 to start from', async () => {
+    const r = testRepo('trunk');
+    repos.push(r);
+    const sha = r.commit('first', { 'meta/version.json': versionFile('0.0.0', 'app.version') });
+    r.push('trunk');
+    const own: ReleaseLineConfig = { ...config, branchPattern: 'stable-{major}-{minor}', developBranch: 'trunk', version: { from: 'file', path: 'meta/version.json', field: 'app.version' }, prerelease: '' };
+    const start = (line: string) => startLine(deps(r, own), { projectId: 'p1', line, sha, confirmed: { line, sha } });
+    await expect(start('stable-0-0')).rejects.toThrow(/newer than 0\.0\.0/);
+    await expect(start('stable-0-1')).resolves.toMatchObject({ existed: false });
+    await expect(start('stable-1-0')).resolves.toMatchObject({ existed: false });
+  });
+
+  it('refuses a commit whose version file is missing or unreadable, pushing nothing', async () => {
+    const r = testRepo();
+    repos.push(r);
+    const before = r.commit('before the version file', { 'app.txt': 'one\n' });
+    const broken = r.commit('no version in it', { 'app/package.json': '{}\n' });
+    r.commit('chore: 0.5.0-beta.1', { 'app/package.json': versionFile('0.5.0-beta.1') });
+    r.push('main');
+    const start = (sha: string) => startLine(deps(r), { projectId: 'p1', line: 'release/0.5', sha, confirmed: { line: 'release/0.5', sha } });
+    await expect(start(before)).rejects.toThrow(/There is no app\/package\.json.*Choose another commit/);
+    await expect(start(broken)).rejects.toThrow(/There is no "version" in the version file.*Choose another commit/);
+    expect(r.git('--git-dir', r.origin, 'for-each-ref', 'refs/heads/release/')).toBe('');
+  });
+
+  it('starts a line of a tag-versioned project that has no tag yet', async () => {
+    const { r, first } = project();
+    const tags: ReleaseLineConfig = { ...config, version: { from: 'tag', pattern: 'v{version}' } };
+    await expect(startLine(deps(r, tags), { projectId: 'p1', line: 'release/0.5', sha: first, confirmed: { line: 'release/0.5', sha: first } })).resolves.toMatchObject({ existed: false });
+  });
+
   it('never moves a branch that is there at another commit', async () => {
     const { r, first, second } = project();
     await startLine(deps(r), { projectId: 'p1', line: 'release/0.5', sha: first, confirmed: { line: 'release/0.5', sha: first } });

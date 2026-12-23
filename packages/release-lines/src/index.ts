@@ -8,6 +8,7 @@ export { branchPatternProblem, lineBranch, listLines, matchBranch, matchTag, new
 export { LABEL_MAX, NOTES_NEW_FILE_FOR, prereleaseLabelProblem, readReleaseLineConfig, releaseLineConfigProblem, type NotesNewFileFor, type ReleaseLineConfig, type ReleaseNotesStub, type VersionSource } from './config.ts';
 export { fieldProblem, relativePathProblem, FIELD_MAX, PATH_MAX } from './paths.ts';
 export { refNameProblem } from './ref-name.ts';
-export { cutVersionProblem, cutVersionTextProblem, nextVersions, type CutLine, type NextSettings, type Proposal } from './next.ts';
+export { cutVersionProblem, cutVersionTextProblem, nextVersions, patchBumpVersion, startLineBranch, startVersionProblem, type CutLine, type CutRules, type NextSettings, type Proposal } from './next.ts';
+export { notesFileFor, notesPathFor } from './notes.ts';
 export { BACKPORT_COMMITS_MAX, backportBranch, backportBranchProblem, backportCommits, cutBranch, cutBranchProblem, type CherryPick, type CommitRef, type MergedRequestShape } from './backport.ts';
 export { readVersionField, writeVersionField } from './version-file.ts';

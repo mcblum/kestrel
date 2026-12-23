@@ -341,10 +341,10 @@ for (const theme of ['light', 'dark']) {
         assert.equal(await history.count(), 0);
         assert.match(await tab.evaluate(() => (document.activeElement as HTMLElement).innerText), /^Earlier change 19\b/);
         await tab.setViewportSize({ width, height: 600 });
-        await tab.getByRole('button', { name: 'Start 0.5…' }).click();
+        await tab.getByRole('button', { name: 'Start release line…' }).click();
         const dialog = tab.getByRole('dialog');
-        const create = dialog.getByRole('button', { name: 'Create branch' });
-        assert.equal(await create.evaluate((el: Element) => el === document.activeElement), true);
+        const version = dialog.getByRole('textbox', { name: 'Starting version' });
+        assert.equal(await version.evaluate((el: Element) => el === document.activeElement), true, 'the version takes the focus');
         await dialog.getByRole('button', { name: 'Choose another commit' }).click();
         const search = dialog.getByRole('textbox', { name: 'Search by title, SHA or request' });
         assert.equal(await search.evaluate((el: Element) => el === document.activeElement), true, 'the search takes the focus');

@@ -2,10 +2,9 @@
 // keeps and back, each field's problem in the library's own words, and a preview of the names the patterns make.
 // Every rule is `@kestrel/release-lines`'; this only says which field it is about. Pure.
 import {
-  branchPatternProblem, fieldProblem, lineBranch, matchBranch, prereleaseLabelProblem, refNameProblem, relativePathProblem,
+  branchPatternProblem, fieldProblem, lineBranch, matchBranch, notesPathFor, prereleaseLabelProblem, refNameProblem, relativePathProblem,
   releaseLineConfigProblem, tagFor, tagPatternProblem, parseVersion, type NotesNewFileFor, type ReleaseLineConfig,
 } from '@kestrel/release-lines';
-import { notesPathFor } from './model.ts';
 
 export interface ConfigDraft {
   developBranch: string;

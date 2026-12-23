@@ -14,12 +14,13 @@ import type { HostKind } from '@kestrel/agent-contract/core';
 import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
 import { backportKey, backportRefusal, backportTitle, notTheRequestsCommit, tagLinesReadOnly, type BackportFacts, type BackportRequest, type BackportStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
 import type { Sourced } from '@kestrel/agent-contract/core';
-import { backportBranch, type CherryPick } from '@kestrel/release-lines';
+import { backportBranch, matchBranch, patchBumpVersion, type CherryPick } from '@kestrel/release-lines';
 import type { PRForm } from '../pull-requests/create.ts';
 import type { MergedRequest } from '../pull-requests/merged.ts';
 import { commitOf, developBranchOf, fetchOriginOrRefuse, isInHistory, remoteRef, repoGit, type RepoGit } from './git.ts';
 import type { BackportLedger, LedgerEntry } from './ledger.ts';
 import { cherryPickFor, pickedOnLine } from './picks.ts';
+import { versionOfLine } from './versions.ts';
 
 /** The sessions a backport works in, as the runtime makes and runs them. */
 export interface BackportSessions {
@@ -151,8 +152,18 @@ export class Backports {
     const already = await pickedOnLine(git, pick.value, remoteRef(req.line), developRef);
     const refusal = backportRefusal({ config, developBranch: develop, line: req.line, lineExists, mergedIntoDevelop: merged, alreadyOnLine: already, request: req.request });
     if (refusal) throw new Refused(refusal);
-    if (req.bump === 'patch' && !this.deps.patchBump) throw new Refused('A patch bump cannot be added to this backport here. Cut the release separately.');
+    if (req.bump === 'patch') await this.refuseBump(git, config!, req.line, lineHead!);
     return { request, pick: pick.value, projectId: checkout.projectId, lineHead: lineHead! };
+  }
+
+  /** A patch bump that could not be written is refused here, before a session or a pick is made. */
+  private async refuseBump(git: RepoGit, config: ReleaseLineConfig, line: string, lineHead: string): Promise<void> {
+    if (!this.deps.patchBump) throw new Refused('A patch bump cannot be added to this backport here. Cut the release separately.');
+    const numbers = matchBranch(config.branchPattern, line)!;
+    const current = await versionOfLine(git, lineHead, line, config.version, numbers);
+    if (current.version === null) throw new Refused(current.problem ?? `${line} has no version Kestrel can read.`);
+    const next = patchBumpVersion(current.version, numbers, config);
+    if (!next.ok) throw new Refused(next.reason);
   }
 
   /** Step 4: the session, from the line's branch, recorded before the pick runs. */

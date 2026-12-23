@@ -8,7 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { cutAlreadyOpen, notALine, noSuchLine, releaseLinesOff, tagLinesReadOnly, type CutRequest, type CutStarted, type ReleaseLineConfig } from '@kestrel/agent-contract/projects';
-import { cutBranch, cutVersionProblem, matchBranch, nextVersions, parseVersion, readVersionField, writeVersionField, type CutLine } from '@kestrel/release-lines';
+import { cutBranch, cutVersionProblem, matchBranch, notesFileFor, patchBumpVersion, readVersionField, writeVersionField, type CutLine } from '@kestrel/release-lines';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { BackportSessions } from './backport.ts';
 import { commitOf, developBranchOf, fetchOriginOrRefuse, remoteRef, repoGit, type RepoGit } from './git.ts';
@@ -44,20 +44,6 @@ export interface CutEntry {
   requestState?: 'open' | 'merged' | 'closed';
 }
 
-/** Whether the notes stub is written for `version`: every cut, each new minor (x.y.0), or never. */
-function notesDue(config: ReleaseLineConfig, version: string): boolean {
-  if (!config.notes || config.notes.newFileFor === 'none') return false;
-  if (config.notes.newFileFor === 'every') return true;
-  const parsed = parseVersion(version);
-  return parsed.ok && parsed.value.patch === 0 && parsed.value.prerelease.length === 0;
-}
-
-const fillNotes = (path: string, version: string): string => {
-  const parsed = parseVersion(version);
-  const [major, minor] = parsed.ok ? [parsed.value.major, parsed.value.minor] : [0, 0];
-  return path.replaceAll('{version}', version).replaceAll('{major}', String(major)).replaceAll('{minor}', String(minor));
-};
-
 /**
  * Writes `version` into the worktree's version file (only the field's value changes) and, when due and not there yet,
  * the notes stub, then commits them as `chore(release): <version>`. Answers the files the commit changed.
@@ -69,7 +55,7 @@ export async function writeCut(git: RepoGit, worktree: string, config: ReleaseLi
   const target = await regularFileIn(worktree, path);
   const written = writeVersionField(await readFile(target, 'utf8'), field, version);
   if (!written.ok) throw new Refused(written.reason);
-  const notes = config.notes && notesDue(config, version) ? fillNotes(config.notes.path, version) : null;
+  const notes = notesFileFor(config.notes, version);
   const notesAt = notes ? await newFileIn(worktree, notes) : null;
   await writeFile(target, written.value);
   const files = [path];
@@ -89,11 +75,10 @@ export async function writePatchBump(git: RepoGit, worktree: string, config: Rel
   if (!numbers) throw new Refused(notALine(line));
   const current = readVersionField(await readFile(await regularFileIn(worktree, config.version.path), 'utf8'), config.version.field);
   if (!current.ok) throw new Refused(current.reason);
-  const next = nextVersions(current.value, { kind: 'release', ...numbers }, config);
+  const next = patchBumpVersion(current.value, numbers, config);
   if (!next.ok) throw new Refused(next.reason);
-  const version = next.value[0]!.version;
-  await writeCut(git, worktree, config, version);
-  return version;
+  await writeCut(git, worktree, config, next.value);
+  return next.value;
 }
 
 export class Cuts {
@@ -190,7 +175,7 @@ export class Cuts {
     const line: CutLine = numbers ? { kind: 'release', ...numbers } : { kind: 'develop' };
     const current = await versionOfLine(git, lineHead, req.line, config.version, numbers);
     if (current.problem) throw new Refused(current.problem);
-    const problem = cutVersionProblem(req.version, current.version, line);
+    const problem = cutVersionProblem(req.version, current.version, line, config);
     if (problem) throw new Refused(problem);
     await this.earlierCut(key, req.line);
     const host = await this.deps.host(checkout.path);

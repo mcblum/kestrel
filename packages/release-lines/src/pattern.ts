@@ -88,15 +88,23 @@ export function matchBranch(pattern: string, branch: string): LineNumbers | null
   return Number.isSafeInteger(major) && Number.isSafeInteger(minor) ? { major, minor } : null;
 }
 
+/** Why `line` has no branch git can store under `pattern` (a stored pattern can be too long for large numbers), or null. */
+export function lineBranchProblem(pattern: string, line: LineNumbers): string | null {
+  const read = branchPieces(pattern);
+  if ('problem' in read) return read.problem;
+  if (![line.major, line.minor].every(n => Number.isSafeInteger(n) && n >= 0)) return 'A release line needs whole, non-negative major and minor numbers.';
+  return refNameProblem(fill(read.pieces, lineValues(line)));
+}
+
+const lineValues = (line: LineNumbers): Readonly<Record<string, string>> => ({ major: String(line.major), minor: String(line.minor) });
+
 /** The branch of a line under `pattern`. The pattern must be valid (`branchPatternProblem`). */
 export function lineBranch(pattern: string, line: LineNumbers): string {
+  const problem = lineBranchProblem(pattern, line);
+  if (problem) throw new Error(problem);
   const read = branchPieces(pattern);
   if ('problem' in read) throw new Error(read.problem);
-  if (![line.major, line.minor].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('A release line needs whole, non-negative major and minor numbers.');
-  const branch = fill(read.pieces, { major: String(line.major), minor: String(line.minor) });
-  const problem = refNameProblem(branch);
-  if (problem) throw new Error(problem);
-  return branch;
+  return fill(read.pieces, lineValues(line));
 }
 
 /** The release lines among `branches`, newest first, each once. */

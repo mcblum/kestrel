@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { act, createElement } from 'react';
-import type { ReleaseLineView } from '@kestrel/agent-contract/projects';
-import { backportWords, commitRef, cutPlan, matchingChanges, notesDue, orderLines, startProposal, unreleasedCount, versionSource } from '../src/releases/model.ts';
+import type { ReleaseLineConfig, ReleaseLineView } from '@kestrel/agent-contract/projects';
+import { backportWords, cutDraft, cutPlan, matchingChanges, orderLines, startDraft, startPlan, unreleasedCount, versionSource } from '../src/releases/model.ts';
 import { LISTING_PAGE } from '../src/components/listingPages.ts';
 import { configOf, draftOf, draftProblem, fieldProblems, previews, STARTING_CONFIG } from '../src/releases/settings-form.ts';
 import { withDesktopDOM } from './desktop-dom.ts';
@@ -25,23 +25,50 @@ test('lines are ordered develop first, then newest first', () => {
   assert.deepEqual(orderLines(LINES).map(l => l.branch), ['main', 'release/0.4', 'release/0.3']);
 });
 
-test('Cut release proposes the next version with its files, and says why where it cannot', () => {
-  assert.deepEqual(cutPlan(CONFIG, LINES[2]!, LINES), { ok: true, line: 'release/0.4', current: '0.4.9', next: '0.4.10', versionFile: 'package.json', notes: 'notes/0.4.10.md' });
-  assert.equal((cutPlan(CONFIG, LINES[1]!, LINES) as { next: string }).next, '0.5.0-beta.4');
+type OpenPlan = Extract<ReturnType<typeof cutPlan>, { ok: true }>;
+const planOf = (config: ReleaseLineConfig, line: ReleaseLineView, lines = LINES): OpenPlan => {
+  const plan = cutPlan(config, line, lines);
+  assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+  return plan;
+};
+
+test('Cut release suggests the next version, and says why where none can be cut', () => {
+  assert.deepEqual(planOf(CONFIG, LINES[2]!), { ok: true, line: 'release/0.4', target: { kind: 'release', major: 0, minor: 4 }, current: '0.4.9', suggestion: '0.4.10' });
+  assert.equal(planOf(CONFIG, LINES[1]!).suggestion, '0.5.0-beta.4');
   const tag = cutPlan({ ...CONFIG, version: { from: 'tag', pattern: 'v{version}' } }, LINES[2]!, LINES);
   assert.equal(tag.ok, false);
   assert.match((tag as { reason: string }).reason, /Git tag/);
   const unreadable = cutPlan(CONFIG, view('release/0.2', null, { versionProblem: 'package.json has no "version" field.' }), LINES);
-  assert.deepEqual(unreadable, { ok: false, line: 'release/0.2', reason: 'package.json has no "version" field.' });
-  // Notes for each new minor only start on x.y.0.
-  const minor = { ...CONFIG, notes: { path: 'whats-new/{major}.{minor}.0.md', newFileFor: 'minor' as const } };
-  assert.equal(notesDue(minor, '0.4.10'), null);
-  assert.equal(notesDue(minor, '0.6.0'), 'whats-new/0.6.0.md');
+  assert.deepEqual(unreadable, { ok: false, line: 'release/0.2', current: null, reason: 'package.json has no "version" field.' });
+  // A new line still says the older version it was started from: its first release. A newer one is a mistake.
+  const line = (version: string) => view('release/1.0', version, { major: 1, minor: 0 });
+  assert.equal(planOf(CONFIG, line('0.5.0-beta.5')).suggestion, '1.0.0');
+  assert.match((cutPlan(CONFIG, line('1.1.0'), LINES) as { reason: string }).reason, /Fix the version on the line/);
+  // Develop without a prerelease label can be cut, at the next stable minor; with a label that would go back, the person writes it.
+  assert.equal(planOf({ ...CONFIG, prerelease: '' }, view('main', '0.4.0', { develop: true })).suggestion, '0.5.0');
+  assert.equal(planOf(CONFIG, view('main', '1.0.0-rc.1', { develop: true })).suggestion, null);
 });
 
-test('Start offers the next minor line from develop, and nothing once that line exists', () => {
-  assert.deepEqual(startProposal(CONFIG, LINES), { branch: 'release/0.5', version: '0.5.0', label: '0.5' });
-  assert.equal(startProposal(CONFIG, [...LINES, view('release/0.5', '0.5.0')]), null);
+test('a chosen version is checked by the library\'s rules, and its notes file follows it', () => {
+  const minor = { ...CONFIG, notes: { path: 'whats-new/{major}.{minor}.md', newFileFor: 'minor' as const } };
+  const first = planOf(minor, view('release/1.0', '0.5.0-beta.5', { major: 1, minor: 0 }));
+  assert.deepEqual(cutDraft(minor, first, '1.0.0'), { problem: null, notes: 'whats-new/1.0.md' });
+  assert.deepEqual(cutDraft(minor, first, '1.0.1'), { problem: null, notes: null });
+  assert.match(cutDraft(minor, first, '1.1.0').problem!, /1\.0\.x/);
+  assert.match(cutDraft(CONFIG, planOf(CONFIG, LINES[1]!), '0.5.0').problem!, /Only prereleases/);
+  assert.equal(cutDraft({ ...CONFIG, prerelease: '' }, planOf(CONFIG, LINES[1]!), '0.5.0').problem, null);
+  assert.deepEqual(cutDraft(CONFIG, planOf(CONFIG, LINES[2]!), '0.4.12'), { problem: null, notes: 'notes/0.4.12.md' });
+});
+
+test('Start suggests the first free line, stays offered when the next one exists, and names the branch by the pattern', () => {
+  assert.deepEqual(startPlan(CONFIG, LINES), { current: '0.5.0-beta.3', suggestion: '0.5.0' });
+  assert.deepEqual(startPlan(CONFIG, [...LINES, view('release/0.5', '0.5.0')]), { current: '0.5.0-beta.3', suggestion: '0.6.0' });
+  assert.equal(startPlan(CONFIG, [view('main', null, { develop: true })]), null);
+  const own = { ...CONFIG, branchPattern: 'stable-{major}-{minor}' };
+  assert.deepEqual(startDraft(own, LINES, '0.0.0', '1.0.0'), { branch: 'stable-1-0', problem: null });
+  assert.deepEqual(startDraft(own, LINES, '0.0.0', '0.1.0'), { branch: 'stable-0-1', problem: null });
+  assert.match(startDraft(own, LINES, '0.0.0', '0.4.0').problem!, /stable-0-4 already exists/);
+  assert.equal(startDraft(own, LINES, '0.0.0', '1.').branch, null);
 });
 
 test('a backport says what happened on its change, linking the request or the Build session', () => {
@@ -162,7 +189,7 @@ test('the Releases tab draws develop first with its changes under it, and Also s
     // A commit with no merged request has nothing to ship from.
     const ships = [...document.querySelectorAll('.release-change button')].filter((b) => b.textContent === 'Also ship to…') as HTMLButtonElement[];
     assert.deepEqual(ships.map((b) => b.disabled), [false, true]);
-    assert.match(document.body.textContent!, /Start 0\.5…/);
+    assert.match(document.body.textContent!, /Start release line…/);
 
     await act(async () => ships[0]!.click());
     const dialog = document.querySelector('dialog')!;
@@ -425,7 +452,7 @@ test('picks on a branch reach only drawn changes, say so, and stay when more are
 });
 
 /** The Releases tab of a project with these lines, drawn; what it posts is kept. */
-async function withReleases(id: string, lines: ReleaseLineView[], work: (posted: { path: string; body: unknown }[], load: (path: string) => Promise<Record<string, any>>) => Promise<void>) {
+async function withReleases(id: string, lines: ReleaseLineView[], work: (posted: { path: string; body: unknown }[], load: (path: string) => Promise<Record<string, any>>) => Promise<void>, config: ReleaseLineConfig = CONFIG) {
   const realFetch = globalThis.fetch;
   try {
     await withDesktopDOM(async (vite, root) => {
@@ -437,7 +464,7 @@ async function withReleases(id: string, lines: ReleaseLineView[], work: (posted:
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(String(input)).pathname;
         if (init?.method === 'POST') { posted.push({ path, body: JSON.parse(String(init.body)) }); return Response.json({}); }
-        if (path === '/api/release-lines/config') return Response.json({ config: CONFIG });
+        if (path === '/api/release-lines/config') return Response.json({ config });
         if (path === '/api/release-lines/views') return Response.json({ lines });
         return Response.json({}, { status: 404 });
       }) as typeof fetch;
@@ -460,15 +487,22 @@ const press = (scope: ParentNode, text: string | RegExp) => act(async () => {
   (found as HTMLButtonElement).click();
 });
 
+const field = (scope: ParentNode, n = 0) => [...scope.querySelectorAll('.version-label + input')][n] as HTMLInputElement;
+const type = (input: Element, value: string) => act(async () => {
+  const props = (input as unknown as Record<string, { onChange(event: object): void }>)[Object.keys(input).find((k) => k.startsWith('__reactProps'))!]!;
+  props.onChange({ target: { value } });
+});
+const button = (scope: ParentNode, text: string) => [...scope.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+const facts = (scope: ParentNode) => [...scope.querySelectorAll('.release-settings dt')].map((dt) => `${dt.textContent}: ${dt.nextElementSibling!.textContent}`);
+
 test('Start takes the latest commit, or an earlier one from beyond the first page, and sends its exact SHA', async () => {
   const many = Array.from({ length: 45 }, (_, n) => ({ sha: `${(0xc0000000 + n * 7919).toString(16)}${'0'.repeat(32)}`, subject: `Change number ${n + 1}.` }));
   await withReleases('start', [view('main', '0.5.0-beta.3', { develop: true, unreleased: many })], async (posted) => {
-    await press(document, 'Start 0.5…');
+    await press(document, 'Start release line…');
     const dialog = document.querySelector('dialog')!;
-    assert.match(dialog.textContent!, /main version 0\.5\.0-beta\.3 from package\.json/);
-    assert.ok(dialog.textContent!.includes(`Latest on main · ${commitRef(many[0]!)}Change number 1.`));
-    assert.match(dialog.textContent!, /This doesn’t release 0\.5\.0\. Do that next with Cut release\./);
-    assert.doesNotMatch(dialog.textContent!, /placeholder/);
+    assert.match(dialog.textContent!, /NORTHSTAR · RELEASES.*Target: release\/0\.5Current version 0\.5\.0-beta\.3 on main/);
+    assert.deepEqual(facts(dialog), ['Version source: package.json · version', 'Branch pattern: release/{major}.{minor}']);
+    assert.ok(dialog.textContent!.includes(`Latest · ${many[0]!.sha.slice(0, 7)}`));
     assert.equal(dialog.querySelector('.start-commit'), null, 'the list opens on request');
     await press(dialog, 'Choose another commit');
     assert.equal(dialog.querySelectorAll('.start-commit').length, LISTING_PAGE);
@@ -476,41 +510,112 @@ test('Start takes the latest commit, or an earlier one from beyond the first pag
     assert.equal(dialog.querySelectorAll('.start-commit').length, 40);
     await press(dialog, /^Change number 33\./);
     assert.equal(dialog.querySelector('.start-commit'), null, 'choosing closes the list');
-    assert.ok(dialog.textContent!.includes(`Earlier commit on main · ${commitRef(many[32]!)}Change number 33.`));
+    assert.ok(dialog.textContent!.includes(`Commit · ${many[32]!.sha.slice(0, 7)}`));
     await press(dialog, 'Create branch');
     assert.equal(document.querySelector('dialog'), null);
     assert.deepEqual(posted.map((p) => p.body), [{ projectId: 'start', line: 'release/0.5', sha: many[32]!.sha, confirmed: { line: 'release/0.5', sha: many[32]!.sha } }]);
     // Use latest goes back to the newest.
-    await press(document, 'Start 0.5…');
+    await press(document, 'Start release line…');
     const again = document.querySelector('dialog')!;
     await press(again, 'Choose another commit');
     await press(again, /^Change number 2\./);
     await press(again, 'Use latest');
-    assert.match(again.textContent!, /Latest on main/);
+    assert.match(again.textContent!, /Latest · /);
   });
 });
 
-test('Start warns about version 0.0.0, links the release-line settings, and still allows the branch; with no commit it cannot', async () => {
-  const one = [{ sha: 'dc910a2a', subject: 'Keep unsaved edits' }];
-  await withReleases('placeholder', [view('main', '0.0.0', { develop: true, unreleased: one })], async (_posted, load) => {
-    await press(document, 'Start 0.1…');
+test('Start follows the version typed: its branch, why it cannot start there, and back to the suggestion', async () => {
+  const one = [{ sha: `dc910a2a${'0'.repeat(32)}`, subject: 'Keep unsaved edits' }];
+  // The next line exists already: Start is still offered, with the first free one.
+  await withReleases('typed', [view('main', '0.5.0-beta.3', { develop: true, unreleased: one }), view('release/0.5', '0.5.0')], async (posted) => {
+    await press(document, 'Start release line…');
     const dialog = document.querySelector('dialog')!;
-    assert.match(dialog.textContent!, /0\.0\.0 may be a placeholder\. Check the version source in project settings before creating release\/0\.1\./);
-    const create = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Create branch') as HTMLButtonElement;
-    assert.equal(create.disabled, false, 'the warning is advice');
-    assert.equal(dialog.querySelector('[data-autofocus]')!.textContent, 'Cancel');
-    await press(dialog, 'project settings');
+    const create = () => button(dialog, 'Create branch')!;
+    assert.equal(field(dialog).getAttribute('value') ?? field(dialog).value, '0.6.0');
+    assert.ok(field(dialog).hasAttribute('data-autofocus'));
+    assert.equal(button(dialog, 'Use 0.6.0'), undefined);
+    await type(field(dialog), '0.5.0');
+    assert.match(dialog.textContent!, /Target: release\/0\.5.*release\/0\.5 already exists/);
+    assert.equal(create().disabled, true);
+    await type(field(dialog), '1.0.1');
+    assert.match(dialog.querySelector('.worktree-warning')!.textContent!, /ending in \.0, such as 1\.0\.0/);
+    await type(field(dialog), '1.');
+    assert.match(dialog.textContent!, /Target: —/);
+    await press(dialog, 'Use 0.6.0');
+    assert.match(dialog.textContent!, /Target: release\/0\.6/);
+    assert.equal(dialog.querySelector('.worktree-warning'), null);
+    await type(field(dialog), '1.0.0');
+    assert.equal(create().disabled, false);
+    await press(dialog, 'Create branch');
+    assert.deepEqual(posted.map((p) => p.body), [{ projectId: 'typed', line: 'release/1.0', sha: one[0]!.sha, confirmed: { line: 'release/1.0', sha: one[0]!.sha } }]);
+  });
+});
+
+test('Project settings opens the release-line settings; right after a version change a line starts at the branch itself', async () => {
+  const one = [{ sha: 'dc910a2a', subject: 'Keep unsaved edits' }];
+  await withReleases('settings', [view('main', '0.0.0', { develop: true, unreleased: one })], async (_posted, load) => {
+    await press(document, 'Start release line…');
+    const dialog = document.querySelector('dialog')!;
+    assert.match(dialog.textContent!, /Target: release\/0\.1Current version 0\.0\.0/);
+    await press(dialog, 'Project settings');
     assert.equal(document.querySelector('dialog'), null);
     const { tabsView } = await load('/src/tabsStore.ts');
-    assert.match(JSON.stringify(tabsView()), /placeholder\/settings\/release-lines/);
+    assert.match(JSON.stringify(tabsView()), /settings\/settings\/release-lines/);
   });
-  await withReleases('none', [view('main', '0.5.0-beta.3', { develop: true })], async () => {
-    await press(document, 'Start 0.5…');
+  const head = `abcdef1${'0'.repeat(33)}`;
+  await withReleases('none', [view('main', '0.5.0-beta.3', { develop: true, head })], async (posted) => {
+    await press(document, 'Start release line…');
     const dialog = document.querySelector('dialog')!;
-    assert.match(dialog.textContent!, /No commits on main since the last version change\./);
-    assert.equal(([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Create branch') as HTMLButtonElement).disabled, true);
+    assert.match(dialog.textContent!, /Latest · abcdef1/);
+    assert.equal(button(dialog, 'Choose another commit'), undefined, 'there is no other to choose');
+    await press(dialog, 'Create branch');
+    assert.deepEqual(posted.map((p) => p.body), [{ projectId: 'none', line: 'release/0.5', sha: head, confirmed: { line: 'release/0.5', sha: head } }]);
   });
   assert.equal(versionSource({ ...CONFIG, version: { from: 'tag', pattern: 'v{version}' } }), 'Git tags (v{version})');
+  assert.equal(versionSource({ ...CONFIG, version: { from: 'file', path: 'build/metadata.json', field: 'app.version' } }), 'build/metadata.json · app.version');
+});
+
+test('Cut release keeps a draft per branch: one that is invalid holds them all, and each is sent as reviewed', async () => {
+  await withReleases('cuts', [view('main', '0.5.0-beta.3', { develop: true }), view('release/0.4', '0.4.9'), view('release/1.0', '0.5.0-beta.3', { major: 1, minor: 0 })], async (posted) => {
+    await act(async () => tick(document.querySelector('.listing-bar > .listing-check')!));
+    await press(document, 'Cut release…');
+    const dialog = document.querySelector('dialog')!;
+    const values = () => [0, 1, 2].map((n) => field(dialog, n).getAttribute('value') ?? field(dialog, n).value);
+    assert.deepEqual([...dialog.querySelectorAll('.pr-merge-title')].map((t) => t.textContent), ['Target: main', 'Target: release/1.0', 'Target: release/0.4']);
+    assert.deepEqual(values(), ['0.5.0-beta.4', '1.0.0', '0.4.10']);
+    assert.deepEqual([...dialog.querySelectorAll('label')].map((l) => l.textContent), ['Prerelease version', 'Release version', 'Release version']);
+    const open = () => button(dialog, 'Open 3 pull requests')!;
+    assert.equal(open().disabled, false);
+    await type(field(dialog, 0), '0.5.0');
+    assert.match(dialog.querySelector('.worktree-warning')!.textContent!, /Only prereleases/);
+    assert.equal(open().disabled, true);
+    await type(field(dialog, 2), '0.4.12');
+    assert.ok(facts(dialog).includes('Release notes: notes/0.4.12.md'));
+    assert.equal(open().disabled, true, 'the other branch is still invalid');
+    await press(dialog, 'Use 0.5.0-beta.4');
+    assert.deepEqual(values(), ['0.5.0-beta.4', '1.0.0', '0.4.12']);
+    await press(dialog, 'Open 3 pull requests');
+    assert.deepEqual(posted.map((p) => p.body), [['main', '0.5.0-beta.4'], ['release/1.0', '1.0.0'], ['release/0.4', '0.4.12']].map(([line, version]) => ({ projectId: 'cuts', line, version })));
+  });
+});
+
+test('Cut release has a field on develop without a prerelease label, and none on a branch that cannot be cut', async () => {
+  await withReleases('plain', [view('main', '0.5.0', { develop: true }), view('release/0.4', '0.6.0', { major: 0, minor: 4 })], async (posted) => {
+    const cut = (branch: string) => press([...document.querySelectorAll('.release-branch')].find((r) => r.querySelector('.release-fold')!.textContent === branch)!, 'Cut release…');
+    await cut('release/0.4');
+    let dialog = document.querySelector('dialog')!;
+    assert.match(dialog.textContent!, /Current version 0\.6\.0.*Fix the version on the line/);
+    assert.equal(field(dialog), undefined);
+    assert.deepEqual(facts(dialog), ['Version source: package.json · version']);
+    assert.equal(dialog.querySelector('.pr-merge-confirm'), null);
+    await press(dialog, 'Cancel');
+    await cut('main');
+    dialog = document.querySelector('dialog')!;
+    assert.equal(dialog.querySelector('label')!.textContent, 'Release version');
+    await type(field(dialog), '1.0.0');
+    await press(dialog, 'Open pull request');
+    assert.deepEqual(posted.map((p) => p.body), [{ projectId: 'plain', line: 'main', version: '1.0.0' }]);
+  }, { ...CONFIG, prerelease: '' });
 });
 
 test('many release branches are drawn a page at a time, and the search reaches the ones not drawn', async () => {

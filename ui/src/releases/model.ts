@@ -2,7 +2,7 @@
 // The rules (versions, patterns) are `@kestrel/release-lines`'; this only orders and words them. Pure.
 import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
 import { tagLinesReadOnly, UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef, type UnreleasedChange } from '@kestrel/agent-contract/projects';
-import { nextVersions, parseVersion, type Proposal } from '@kestrel/release-lines';
+import { cutVersionProblem, nextVersions, notesFileFor, startLineBranch, startVersionProblem, type CutLine } from '@kestrel/release-lines';
 import type { BackportOutcome, CutOutcome } from './client.ts';
 
 /** The develop line first, then the release lines newest first. */
@@ -20,11 +20,8 @@ export const refText = (ref: ReleaseRequestRef): string => requestNumber(hostTer
 /** "dc910a2 · #482": a commit, and the request it came from when known. */
 export const commitRef = (c: UnreleasedChange): string => [c.sha.slice(0, 7), c.request && refText(c.request)].filter(Boolean).join(' · ');
 
-/** The version a project's file holds before anybody sets one: a release line proposed from it may be a mistake. */
-export const PLACEHOLDER_VERSION = '0.0.0';
-
-/** Where the settings say a project's version is kept, as the Start dialog names it. */
-export const versionSource = (config: ReleaseLineConfig): string => (config.version.from === 'file' ? config.version.path : `Git tags (${config.version.pattern})`);
+/** Where the settings say a project's version is kept: "build/metadata.json · app.version". */
+export const versionSource = (config: ReleaseLineConfig): string => (config.version.from === 'file' ? `${config.version.path} · ${config.version.field}` : `Git tags (${config.version.pattern})`);
 
 /** The changes a search finds, by subject, commit or request number; all of them for an empty search. */
 export function matchingChanges(changes: readonly UnreleasedChange[], query: string): readonly UnreleasedChange[] {
@@ -84,49 +81,59 @@ export function cutWords(outcome: CutOutcome): OutcomeWords {
   return requestWords(terms, `Cut ${outcome.version}`, outcome.opened, outcome.state === 'opening' ? 'open' : outcome.state, outcome.sessionId);
 }
 
-/** A notes path with its placeholders filled for `version`. */
-export function notesPathFor(path: string, version: string): string {
-  const parsed = parseVersion(version);
-  const major = parsed.ok ? String(parsed.value.major) : '';
-  const minor = parsed.ok ? String(parsed.value.minor) : '';
-  return path.replaceAll('{version}', version).replaceAll('{major}', major).replaceAll('{minor}', minor);
-}
-
-/** Whether a cut to `version` starts a notes file under the settings. */
-export function notesDue(config: ReleaseLineConfig, version: string): string | null {
-  if (!config.notes || config.notes.newFileFor === 'none') return null;
-  if (config.notes.newFileFor === 'minor') {
-    const parsed = parseVersion(version);
-    if (!parsed.ok || parsed.value.patch !== 0 || parsed.value.prerelease.length > 0) return null;
-  }
-  return notesPathFor(config.notes.path, version);
-}
-
-/** What Cut release on `line` would do, or why it cannot. */
-export type CutPlan =
-  | { ok: true; line: string; current: string; next: string; versionFile: string; notes: string | null }
-  | { ok: false; line: string; reason: string };
-
 const lineNumbers = (lines: readonly ReleaseLineView[]) => lines.filter(l => !l.develop).map(l => ({ major: l.major, minor: l.minor }));
+const cutLineOf = (view: ReleaseLineView): CutLine => (view.develop ? { kind: 'develop' } : { kind: 'release', major: view.major, minor: view.minor });
+
+/**
+ * What Cut release can do on a line: its version now and the one the rules suggest (null when they have none, so the
+ * person writes it), or why no version can be cut on it at all.
+ */
+export type CutPlan =
+  | { ok: true; line: string; target: CutLine; current: string; suggestion: string | null }
+  | { ok: false; line: string; current: string | null; reason: string };
 
 export function cutPlan(config: ReleaseLineConfig, view: ReleaseLineView, lines: readonly ReleaseLineView[]): CutPlan {
   const line = view.branch;
-  if (config.version.from === 'tag') return { ok: false, line, reason: tagLinesReadOnly };
-  if (view.version === null) return { ok: false, line, reason: view.versionProblem ?? `${line} has no version Kestrel can read.` };
-  const where = view.develop ? { kind: 'develop' as const } : { kind: 'release' as const, major: view.major, minor: view.minor };
-  const proposals = nextVersions(view.version, where, { branchPattern: config.branchPattern, prerelease: config.prerelease }, lineNumbers(lines));
-  if (!proposals.ok) return { ok: false, line, reason: proposals.reason };
-  const next = proposals.value.find((p: Proposal) => p.kind !== 'start-line');
-  if (!next) return { ok: false, line, reason: `${line} is the develop branch. Set a prerelease label in the project's settings to cut prereleases on it, or start a release line.` };
-  return { ok: true, line, current: view.version, next: next.version, versionFile: config.version.path, notes: notesDue(config, next.version) };
+  const current = view.version;
+  if (config.version.from === 'tag') return { ok: false, line, current, reason: tagLinesReadOnly };
+  if (current === null) return { ok: false, line, current, reason: view.versionProblem ?? `${line} has no version Kestrel can read.` };
+  const target = cutLineOf(view);
+  const proposals = nextVersions(current, target, config, lineNumbers(lines));
+  if (!proposals.ok) return { ok: false, line, current, reason: proposals.reason };
+  return { ok: true, line, target, current, suggestion: proposals.value.find(p => p.kind !== 'start-line')?.version ?? null };
 }
 
-/** The release line Start would create from the develop line, and the version it starts at; null when there is none to start. */
-export function startProposal(config: ReleaseLineConfig, lines: readonly ReleaseLineView[]): { branch: string; version: string; label: string } | null {
-  const develop = lines.find(l => l.develop);
-  if (!develop?.version) return null;
-  const proposals = nextVersions(develop.version, { kind: 'develop' }, { branchPattern: config.branchPattern, prerelease: config.prerelease }, lineNumbers(lines));
-  if (!proposals.ok) return null;
-  const start = proposals.value.find(p => p.kind === 'start-line');
-  return start && start.kind === 'start-line' ? { branch: start.line.branch, version: start.version, label: `${start.line.major}.${start.line.minor}` } : null;
+/** What cutting `version` on a plan's line would do: why it cannot be cut, or the notes file it starts when one is due. */
+export interface CutDraft {
+  problem: string | null;
+  notes: string | null;
+}
+
+export function cutDraft(config: ReleaseLineConfig, plan: Extract<CutPlan, { ok: true }>, version: string): CutDraft {
+  const problem = cutVersionProblem(version, plan.current, plan.target, config);
+  return { problem, notes: problem ? null : notesFileFor(config.notes, version) };
+}
+
+/** What Start release line begins from: the develop line's version and the line suggested. Null while it has no version. */
+export interface StartPlan {
+  current: string;
+  suggestion: string | null;
+}
+
+export function startPlan(config: ReleaseLineConfig, lines: readonly ReleaseLineView[]): StartPlan | null {
+  const current = lines.find(l => l.develop)?.version;
+  if (!current) return null;
+  const proposals = nextVersions(current, { kind: 'develop' }, config, lineNumbers(lines));
+  return proposals.ok ? { current, suggestion: proposals.value.find(p => p.kind === 'start-line')?.version ?? null } : null;
+}
+
+/** The branch a line starting at `version` gets (null while it names none), and why it cannot start there. */
+export interface StartDraft {
+  branch: string | null;
+  problem: string | null;
+}
+
+export function startDraft(config: ReleaseLineConfig, lines: readonly ReleaseLineView[], current: string, version: string): StartDraft {
+  const branch = startLineBranch(version, config.branchPattern);
+  return { branch: branch.ok ? branch.value : null, problem: startVersionProblem(version, current, config.branchPattern, lineNumbers(lines)) };
 }

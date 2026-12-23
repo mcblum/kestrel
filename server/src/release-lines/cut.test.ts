@@ -150,6 +150,41 @@ describe('Cuts.start', () => {
     await expect(c.start({ projectId: 'p1', line: 'release/0.4', version: '0.5.0' }, null)).rejects.toThrow(/not a version of this line/);
   });
 
+  it('cuts the first release of a line that still says the older version it was started from, at any version of the line', async () => {
+    for (const [current, line, version] of [['0.5.0-beta.5', 'release/1.0', '1.0.0'], ['0.0.0', 'release/0.1', '0.1.0'], ['0.0.0', 'release/1.0', '1.0.0'], ['0.5.0-beta.5', 'release/1.0', '1.0.1']] as const) {
+      const r = testRepo();
+      repos.push(r);
+      r.commit(current, { 'app/package.json': versionFile(current) });
+      r.git('branch', line);
+      r.push('main', line);
+      const { c, s } = cuts(r, { config: { ...config, notes: { path: 'changes/{major}.{minor}.md', newFileFor: 'minor' } } });
+      const started = await c.start({ projectId: 'p1', line, version }, null);
+      expect(started.files).toEqual(['app/package.json', ...(version.endsWith('.0') ? [`changes/${version.slice(0, 3)}.md`] : [])]);
+      expect(JSON.parse(readFileSync(join(s.made.get(started.sessionId)!.worktree, 'app/package.json'), 'utf8')).version).toBe(version);
+    }
+  });
+
+  it('refuses a line that says a newer version of another line, as a mistake on the branch', async () => {
+    const r = testRepo();
+    repos.push(r);
+    r.commit('1.2.0', { 'app/package.json': versionFile('1.2.0') });
+    r.git('branch', 'release/1.0');
+    r.push('main', 'release/1.0');
+    const { c, s } = cuts(r);
+    await expect(c.start({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null)).rejects.toThrow(/release\/1\.0 says 1\.2\.0.*Fix the version on the line/);
+    expect(s.made.size).toBe(0);
+  });
+
+  it('cuts only prereleases on develop with a label, and any newer version without one', async () => {
+    const r = project();
+    const labelled = cuts(r);
+    await expect(labelled.c.start({ projectId: 'p1', line: 'main', version: '0.5.0' }, null)).rejects.toThrow(/Only prereleases are cut on the development branch/);
+    expect(labelled.s.made.size).toBe(0);
+    const plain = cuts(r, { config: { ...config, prerelease: '' } });
+    await expect(plain.c.start({ projectId: 'p1', line: 'main', version: '0.5.0' }, null)).resolves.toMatchObject({ version: '0.5.0' });
+    expect(plain.s.opened[0]!.form.body).toContain('Merging it is the release');
+  });
+
   it('works for another project\'s pattern, develop branch and version file', async () => {
     const r = testRepo('trunk');
     repos.push(r);

@@ -348,6 +348,32 @@ describe('a backport with a patch bump (decision B-6)', () => {
     expect(s.opened).toHaveLength(1);
   });
 
+  it('is refused on a line that still says the older version it was started from, before anything is made; a plain backport goes', async () => {
+    const r = testRepo();
+    repos.push(r);
+    r.commit('chore(release): 0.5.0-beta.5', { 'app/package.json': versionFile('0.5.0-beta.5'), 'app.txt': 'one\n' });
+    r.git('branch', 'release/1.0');
+    const squash = r.commit('Fix the crash (#7)', { 'b.txt': 'b\n' });
+    r.push('main', 'release/1.0');
+    const { b, s } = backports(r, [record({ mergeSha: squash })], { bump: true });
+    await expect(b.start({ ...ask, bump: 'patch' }, null)).rejects.toThrow(/still says 0\.5\.0-beta\.5.*cut 1\.0\.0 on it first/);
+    expect(s.made.size).toBe(0);
+    await expect(b.start(ask, null)).resolves.toMatchObject({ existing: false });
+  });
+
+  it('is refused on a line still at its own prerelease, whose stable release a person cuts', async () => {
+    const r = testRepo();
+    repos.push(r);
+    r.commit('chore(release): 1.0.0-beta.5', { 'app/package.json': versionFile('1.0.0-beta.5'), 'app.txt': 'one\n' });
+    r.git('branch', 'release/1.0');
+    const squash = r.commit('Fix the crash (#7)', { 'b.txt': 'b\n' });
+    r.push('main', 'release/1.0');
+    const { b, s } = backports(r, [record({ mergeSha: squash })], { bump: true });
+    await expect(b.start({ ...ask, bump: 'patch' }, null)).rejects.toThrow(/still says 1\.0\.0-beta\.5.*cut 1\.0\.0 on it first/);
+    expect(s.made.size).toBe(0);
+    await expect(b.start(ask, null)).resolves.toMatchObject({ existing: false });
+  });
+
   it('is refused where no bump can be written, before anything is made', async () => {
     const r = project();
     const squash = r.commit('Fix the crash (#7)', { 'b.txt': 'b\n' });

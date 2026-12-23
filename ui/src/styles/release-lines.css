@@ -51,20 +51,15 @@
 .kestrel .release-lines-table .release-changes-indent { margin-inline-start: 22px; }
 .kestrel .release-lines-table .release-scope { margin: 6px var(--listing-inset) 8px; }
 
-/* Start a release line: its header and footer stay in view and the commits scroll between them. Neutral, as drawn: the
+/* Start release line and Cut release: header and footer stay in view and the body scrolls between them. Neutral, as drawn: the
    branch it makes is no success yet. */
 .kestrel.pr-merge-dialog.start-line-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
 .start-line-dialog > :is(.pr-merge-header, .pr-merge-actions) { flex: none; }
 .start-line-dialog > .pr-merge-body { min-height: 0; overflow: auto; }
 .start-line-dialog .pr-merge-note { overflow-wrap: anywhere; }
 .start-line-dialog .pr-merge-note strong { color: var(--s-ink); }
-.start-line-dialog .pr-merge-body > .pr-merge-note:first-child,
-.start-line-dialog .start-line-commit > .pr-merge-note { margin-top: 0; }
-.start-line-dialog .pr-merge-body > .pr-merge-note + .pr-merge-note { margin-top: 6px; }
 .start-line-dialog .pr-merge-note .link-button { font-size: inherit; color: inherit; }
-.start-line-dialog .start-line-commit { margin-top: 14px; }
-.start-line-dialog .pr-merge-title { margin: 2px 0 4px; }
-.start-line-dialog .start-line-choices { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.start-line-dialog .start-line-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 14px; font-size: 12px; color: var(--s-muted); }
 .start-line-dialog .start-line-choices .link-button { font-size: 12px; }
 .start-line-dialog .start-line-picker { margin-top: 14px; }
 .start-line-dialog .start-line-picker > .pr-merge-note { margin: 6px 0; }
@@ -76,6 +71,22 @@
 .start-line-dialog .pr-merge-emblem { color: var(--s-ink); background: var(--s-side); }
 .start-line-dialog .pr-merge-actions .pr-merge-confirm { background: var(--s-ink); color: var(--s-paper); }
 .start-line-dialog .pr-merge-actions .pr-merge-confirm:disabled { opacity: .45; }
+
+/* The version to start or cut, in both dialogs: the target and its version now, the field with its label row, and the
+   project settings it goes by. Several branches are divided by a rule. */
+.version-dialog .pr-merge-title { margin: 0; }
+.version-dialog .pr-merge-title + .pr-merge-note { margin-top: 0; }
+.version-dialog .version-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 14px 0 6px; font-size: 12px; font-weight: 500; }
+.version-dialog .version-label .link-button { font-size: inherit; }
+.version-dialog .form-control { width: 100%; min-width: 0; height: 36px; }
+.version-dialog .form-control[aria-invalid='true'] { border-color: light-dark(#b3403a, #e07b74); }
+.version-dialog .worktree-warning { margin-top: 6px; overflow-wrap: anywhere; }
+.version-dialog .release-settings { margin-top: 12px; padding: 10px 12px; border-radius: 7px; background: var(--s-side); font-size: 12px; }
+.version-dialog .release-settings .link-button { font-size: inherit; }
+.version-dialog .release-settings dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 6px 0 0; }
+.version-dialog .release-settings dt { color: var(--s-muted); }
+.version-dialog .release-settings dd { margin: 0; overflow-wrap: anywhere; }
+.version-dialog section + section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--s-line); }
 
 /* Release lines settings (releases/ReleaseLinesSetting.tsx): the rows sit in the settings block as its own rows do; a
    field the library refuses is marked as the project page's other fields are (project-page.css). */

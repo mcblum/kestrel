@@ -40,21 +40,24 @@ function stageOf(run: Run): { stage: string; does: Record<string, unknown> } | n
   return does && typeof does.action === 'string' && ACTIONS.has(does.action) ? { stage: run.at, does } : null;
 }
 
+/** The proposals each bump takes. A patch cut on a release line is its next release, so also the first one of a new line. */
+const BUMP_KINDS: Record<string, readonly Proposal['kind'][]> = { patch: ['patch', 'first-release'], prerelease: ['prerelease', 'first-prerelease'], minor: ['first-prerelease', 'next-release'] };
+
 /** The version a cut with `bump` writes on a line now at `current`, or why there is none. */
 export function cutVersionFor(view: ReleaseLineView, bump: string, config: ReleaseLineConfig, existing: readonly { major: number; minor: number }[]): { ok: true; version: string } | { ok: false; reason: string } {
   if (!view.version) return { ok: false, reason: view.versionProblem ?? `${view.branch} has no version to cut from.` };
   const line: CutLine = view.develop ? { kind: 'develop' } : { kind: 'release', major: view.major, minor: view.minor };
   const proposals = nextVersions(view.version, line, config, existing);
   if (!proposals.ok) return proposals;
-  const wanted: Record<string, readonly Proposal['kind'][]> = { patch: ['patch'], prerelease: ['prerelease', 'first-prerelease'], minor: ['first-prerelease'] };
-  const found = proposals.value.find((p) => wanted[bump]?.includes(p.kind) && (bump !== 'minor' || isNextMinor(p.version, view.version!)));
+  const found = proposals.value.find((p) => BUMP_KINDS[bump]?.includes(p.kind) && (bump !== 'minor' || isNextMinor(p.version, view.version!)));
   return found ? { ok: true, version: found.version } : { ok: false, reason: `${view.branch} at ${view.version} has no ${bump} version to cut: a ${bump} cut is ${bump === 'patch' ? 'for a release line' : 'for the develop line'}.` };
 }
 
+/** A later minor of the same major: the next one, or the first after the lines that exist. */
 const isNextMinor = (next: string, now: string): boolean => {
   const a = parseVersion(next);
   const b = parseVersion(now);
-  return a.ok && b.ok && a.value.major === b.value.major && a.value.minor === b.value.minor + 1 && formatVersion(a.value) === next;
+  return a.ok && b.ok && a.value.major === b.value.major && a.value.minor > b.value.minor && formatVersion(a.value) === next;
 };
 
 export class ReleaseActions implements WorkflowActions {

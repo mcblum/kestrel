@@ -21,14 +21,14 @@ import { PageSection } from '../components/PageSection.tsx';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { openSession } from '../route.ts';
 import { NO_ACTIVITY, useReleaseActivity, useReleaseConfig, useReleaseLines, type ReleaseActivity } from './client.ts';
-import { backportWords, cutPlan, cutWords, developOf, matchingChanges, orderLines, refText, startProposal, unreleasedCount, versionSource, type CutPlan, type OutcomeWords } from './model.ts';
+import { backportWords, cutPlan, cutWords, developOf, matchingChanges, orderLines, refText, startPlan, unreleasedCount, type CutPlan, type OutcomeWords, type StartPlan } from './model.ts';
 import { CutDialog, ShipToDialog, StartLineDialog, type ShipSource } from './ReleaseDialogs.tsx';
 import '../styles/release-lines.css';
 
 type Dialog =
   | { kind: 'ship'; changes: ShipSource[] }
   | { kind: 'cut'; plans: CutPlan[] }
-  | { kind: 'start'; branch: string; version: string; label: string; current: string };
+  | { kind: 'start'; plan: StartPlan };
 
 /** The branches a user opened, by project; the develop branch is open until they choose. */
 function useOpenBranches(projectId: string, develop: string | undefined) {
@@ -181,6 +181,7 @@ const hostOf = (lines: readonly ReleaseLineView[]): HostKind => lines.flatMap(l 
 function Table({ project, config, lines, activity, refresh }: { project: Project; config: ReleaseLineConfig; lines: ReleaseLineView[]; activity: ReleaseActivity; refresh: () => void }) {
   const ordered = useMemo(() => orderLines(lines), [lines]);
   const develop = developOf(config, lines);
+  const developLine = ordered.find(l => l.develop);
   const [query, setQuery] = useState('');
   const { limit, showMore } = useListingPages(query);
   const matching = useMemo(() => {
@@ -190,16 +191,15 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
   const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
   const keys = useMemo(() => shown.map(l => l.branch), [shown]);
   const selection = useListingSelection(keys, accountStorageKey(`release-lines.branches.${project.id}`));
-  const [open, toggle] = useOpenBranches(project.id, ordered.find(l => l.develop)?.branch);
+  const [open, toggle] = useOpenBranches(project.id, developLine?.branch);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const start = startProposal(config, lines);
-  const current = ordered.find(l => l.develop)?.version ?? '';
+  const start = startPlan(config, lines);
   const plans = (branches: readonly ReleaseLineView[]) => branches.map(l => cutPlan(config, l, lines));
   const picked = shown.filter(l => selection.picked.has(l.branch));
   const lacksLabel = `missing changes from ${develop}`;
   return (
     <PageSection title="Release lines" headingAction={start && (
-      <button type="button" className="secondary-button small" onClick={() => setDialog({ kind: 'start', ...start, current })}>Start {start.label}…</button>
+      <button type="button" className="secondary-button small" onClick={() => setDialog({ kind: 'start', plan: start })}>Start release line…</button>
     )}>
       <p className="settings-help">Each release branch ships its own updates. Open a branch to see what’s merged since its last release.</p>
       {activity.unread && <p className="settings-help" role="status">Earlier backports and cuts could not be read just now: {activity.unread}</p>}
@@ -228,9 +228,9 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
       )}
       {shown.length > 0 && <ListingMore shown={shown.length} total={matching.length} next={Math.min(LISTING_PAGE, matching.length - shown.length)} of="branches" onMore={() => showMore()} />}
       {dialog?.kind === 'ship' && <ShipToDialog projectId={project.id} develop={develop} changes={dialog.changes} lines={lines} activity={activity} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'cut' && <CutDialog projectId={project.id} projectName={project.name} plans={dialog.plans} host={hostOf(lines)} activity={activity} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'start' && <StartLineDialog projectId={project.id} branch={dialog.branch} version={dialog.version} current={dialog.current} source={versionSource(config)} develop={develop}
-        commits={ordered.find(l => l.develop)?.unreleased ?? []} onClose={() => setDialog(null)} onStarted={refresh} />}
+      {dialog?.kind === 'cut' && <CutDialog projectId={project.id} projectName={project.name} config={config} plans={dialog.plans} host={hostOf(lines)} activity={activity} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'start' && developLine && <StartLineDialog projectId={project.id} projectName={project.name} config={config} plan={dialog.plan} lines={lines} develop={develop}
+        head={developLine.head} commits={developLine.unreleased} onClose={() => setDialog(null)} onStarted={refresh} />}
     </PageSection>
   );
 }

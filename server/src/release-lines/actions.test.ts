@@ -14,14 +14,14 @@ function run(does: Record<string, unknown>, data: Record<string, unknown> = { re
   return { id: 'r1', state: 'running', at: 'ship', lead: 'lead', options: {}, data, history: [], startedAt: 1, stages: { ship: { tries: 1, runs: 1 } }, def: { name: 'W', start: 'ship', stages: { ship: { name: 'Ship', does, to: [{ stage: 'end' }] } } } } as unknown as Run;
 }
 
-function actions(over: { open?: boolean; closed?: boolean; ended?: string; refuse?: (line: string) => string | null } = {}) {
+function actions(over: { views?: ReleaseLineView[]; config?: ReleaseLineConfig; open?: boolean; closed?: boolean; ended?: string; refuse?: (line: string) => string | null } = {}) {
   const backports: { line: string; bump: string }[] = [];
   const cuts: { line: string; version: string }[] = [];
   const sent: RunEvent[] = [];
   const a = new ReleaseActions({
     projectOf: async () => 'p1',
-    config: async () => config,
-    views: async () => VIEWS,
+    config: async () => over.config ?? config,
+    views: async () => over.views ?? VIEWS,
     backport: async (req) => {
       const refused = over.refuse?.(req.line);
       if (refused) throw new Error(refused);
@@ -86,6 +86,18 @@ describe('cut-release', () => {
     await t.a.pass([run({ action: 'cut-release', line: 'develop', bump: 'prerelease' })], t.send);
     expect(t.cuts).toEqual([{ line: 'trunk', version: '2.2.0-rc.4' }]);
     expect(result(t.sent[0])).toMatchObject({ outcome: 'done' });
+  });
+
+  it('takes a patch cut on a new line as its first release, x.y.0', async () => {
+    const t = actions({ views: [view('trunk', '2.2.0-rc.3', { develop: true }), view('stable-3-0', '2.2.0-rc.3', { major: 3, minor: 0, newest: true })] });
+    await t.a.pass([run({ action: 'cut-release', line: 'newest', bump: 'patch' })], t.send);
+    expect(t.cuts).toEqual([{ line: 'stable-3-0', version: '3.0.0' }]);
+  });
+
+  it('takes a minor cut on develop as the next free stable minor when the project cuts no prereleases', async () => {
+    const t = actions({ config: { ...config, prerelease: '' }, views: [view('trunk', '2.1.0', { develop: true }), view('stable-2-2', '2.1.0', { major: 2, minor: 2, newest: true })] });
+    await t.a.pass([run({ action: 'cut-release', line: 'develop', bump: 'minor' })], t.send);
+    expect(t.cuts).toEqual([{ line: 'trunk', version: '2.3.0' }]);
   });
 
   it('fails with a reason for a bump the line has no proposal for', async () => {
