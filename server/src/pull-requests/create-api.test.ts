@@ -108,6 +108,17 @@ describe('the New PR routes', () => {
     expect((await post(route, workspace, 'git', 'pr-create', FORM))!.status).toBe(200);
   });
 
+  it('refuses to push a branch the project\'s release lines protect, naming the project it asks about', async () => {
+    const workspace = await world();
+    const calls: string[][] = [];
+    const asked: unknown[][] = [];
+    const run: CommandRunner = async (bin, args) => { calls.push([bin, ...args]); return { stdout: args[0] === 'pr' ? '[]' : '' }; };
+    const route = routeWith({ run, branchOf: async () => 'release/1.2', pushRefusal: async (...args) => { asked.push(args); return 'Kestrel does not push to release/1.2, a release line.'; } });
+    expect(await post(route, workspace, 'git', 'pr-create', FORM)).toEqual({ status: 400, body: { error: 'Kestrel does not push to release/1.2, a release line.' } });
+    expect(asked).toEqual([['repo', expect.any(String), 'release/1.2']]);
+    expect(calls.some((c) => c[1] === 'push')).toBe(false);
+  });
+
   it('on a GitLab host glab is signed in to: prepares and creates through glab, in merge-request words', async () => {
     const workspace = await world();
     const ran: string[] = [];

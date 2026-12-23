@@ -13,11 +13,34 @@ CI publishes macOS arm64 first. Windows x64 and Linux x64 follow when their pack
 A release is cut by CI when a merge raises the version (below); every step can still be run by
 hand. What each platform has and lacks once installed is in the design doc ("Windows and Linux").
 
+## Branches
+
+| Branch | Holds | Publishes | Fixes |
+|---|---|---|---|
+| `main` (the default branch) | the next version (`0.5.0-beta.N`) | **betas only** | land here first |
+| `release/<major>.<minor>` (`release/0.4`) | one shipped minor | **stable `x.y.z` of that minor only** | cherry-picked from `main` (`git cherry-pick -x`) |
+
+Fix on `main` first, then backport. Nothing merges between branches by itself: a fix reaches a release line only
+through a merge request into it ("Patches and backports", below).
+
+The branch decides what may publish (`scripts/release/release-branches.mjs`, asked by `release-needed.sh` in every
+release job): a stable version on `main` or a beta on a release line is not due, and the jobs skip; a release line
+holding another line's version (`0.5.0` on `release/0.4`) fails the pipeline, with the reason. Any other branch
+publishes nothing. The stable desktop pipeline (`plan-stable-release`, `stable-release`) exists only on a release
+line and `release-beta-desktop` only on `main`. Creating a release branch starts no pipeline, and neither does a
+schedule or a trigger on any branch.
+
+`main` and every `release/*` branch are protected, because the publish token is a protected variable that GitLab
+hands only to protected branches. For `release/*`: Maintainers merge, nobody pushes, nobody force-pushes. Merge
+requests stay fast-forward only. On a release line a Maintainer's Run pipeline (or
+`POST /projects/:id/pipeline?ref=release/<x>.<y>`) retries whatever is due there.
+
 ## What a merge does
 
 [GitLab CI](.gitlab-ci.yml) runs these checks in parallel after lint. For code changes on
-`main` and version branches, all seven must pass before publishing. Ordinary merge requests
-run the [affected checks](DEVELOPMENT.md#merge-request-checks).
+`main` and release lines, all seven must pass before publishing. Ordinary merge requests
+run the [affected checks](DEVELOPMENT.md#merge-request-checks); a merge request into a release line
+always runs all of them, because a backport goes into a shipping branch.
 
 | Job | What it checks |
 |---|---|
@@ -28,8 +51,8 @@ run the [affected checks](DEVELOPMENT.md#merge-request-checks).
 | `test-browser` | Card gallery and session scrolling in headless Chromium |
 | `build-ui` | Production Vite build after splitting out the UI typecheck |
 
-A version-only MR skips automatic verification before installing dependencies. Manual
-package jobs still run on request. A version bump on a release branch runs all checks.
+A version-only MR into `main` skips automatic verification before installing dependencies. Manual
+package jobs still run on request. A version bump pushed to `main` or a release line runs all checks.
 
 On a merge request `package-linux`, `package-windows`, `package-node-x64` and `package-node-arm64` are
 there to start by hand (the play button), to try a build before merging. Nothing is published from a
@@ -37,9 +60,13 @@ merge request.
 
 ## A release: raise the version and merge
 
-Bump `version` in `app/package.json` and merge to `main`. Stable releases need notes. A beta is cut
-from the version's branch instead ("Cutting a beta", below). A patch can reuse
-its minor release’s page. Both channels publish automatically.
+Bump `version` in `app/package.json` in a merge request, and merge it. Both channels publish automatically:
+
+- **A beta:** a merge request to `main` that sets `x.y.z-beta.n` ("Cutting a beta", below).
+- **A stable release:** a merge request to `release/x.y` that sets `x.y.z`. For a new minor, cut `release/x.y`
+  from `main` first ("Cutting a minor").
+
+Stable releases need notes; a patch can reuse its minor release’s page ("Release notes").
 
 | Job | What it does |
 |---|---|
@@ -49,6 +76,37 @@ its minor release’s page. Both channels publish automatically.
 | `release-stable-desktop` | Publishes Windows and Linux after smoke and the matching macOS publication. |
 | `release-beta-desktop` | Publishes Windows and Linux to beta after packaging and macOS. Betas skip native smoke. |
 | `release-worker` | Publishes the available Linux worker bundles after macOS and worker packaging, independently of desktop smoke. |
+
+### Cutting a minor
+
+1. Cut `release/x.y` from `main` at the commit that should ship (`release/0.5` for 0.5.0). Creating it runs nothing.
+2. On a branch from it, open a merge request into `release/x.y` that sets `x.y.0` and adds `whats-new/x.y.0.md`.
+   Merging it is the release.
+3. Move `main` to the next minor's first beta (`0.6.0-beta.1`) when the next beta is wanted, so the version on
+   `main` is never a stable one.
+
+### Patches and backports
+
+1. Merge the fix to `main`.
+2. Cut a branch from `release/x.y` and run `git cherry-pick -x <sha>` for each commit; the `-x` line says which
+   commit on `main` it came from. Open a merge request into `release/x.y`.
+3. Raise the patch version (`x.y.z+1`) in that merge request or a separate one. A patch reuses
+   `whats-new/x.y.0.md` unless it needs its own page.
+
+`check-backport-origin` runs on every merge request into a release line. It lists each commit without a
+`(cherry picked from commit <sha>)` line naming a commit on `main`, and warns: for now it blocks nothing.
+Label the merge request `release-only` when its commits are for that line alone (a version bump, a fix that does
+not apply to `main`).
+
+### Which lines publish
+
+A stable version is due only when it is newer than what `latest-mac.yml` serves, and there is one stable feed.
+So only the newest line can publish: once `0.5.0` ships, `release/0.4` can no longer reach users through the
+updater, and `release-needed.sh` says so on that line. An older line is kept for reference. Betas from `main` and
+stable versions from the newest line interleave: a stable `0.4.9` leaves the beta feed on `0.5.0-beta.3`, the next
+beta is due against both, and `0.5.0` is written to both feeds.
+
+### Publication
 
 Stable desktop packaging and smoke run independently of macOS publication. The child pipeline’s
 `wait-for-mac` job checks the matching macOS feed on an ordinary runner. A newer
@@ -96,14 +154,14 @@ Swift apps.
 The three jobs run only when Kestrel's code changed: `server/`, `ui/`, `app/`, `scripts/release/`, the lockfile and
 workspace files, or the CI file itself. A change to docs, the design prototype or the spike
 scripts runs a single `no-code-changes` job instead, so the merge request still has a passing
-pipeline. The same rule applies again on `main` after the merge. Nothing is built for release,
+pipeline. The same rule applies again on `main` or the release line after the merge. Nothing is built for release,
 tagged or deployed by a merge.
 
 Two more jobs concern the public copy on GitHub (Kestrel is open source, AGPL 3.0):
 
 | Job | What it does |
 |---|---|
-| `check-public-tree` | on every merge request and on `main`: builds the tree GitHub would get and fails if it has no LICENSE or holds anything private (a home path, a private address, a key, a line matching `GITHUB_SYNC_DENY`) |
+| `check-public-tree` | on every merge request, on `main` and on release lines: builds the tree GitHub would get and fails if it has no LICENSE or holds anything private (a home path, a private address, a key, a line matching `GITHUB_SYNC_DENY`) |
 | `sync-github` | on `main` only, last: commits that tree to GitHub as one new commit |
 
 GitHub gets the tree without the paths in `scripts/public/exclude.txt` (the design doc,
@@ -114,8 +172,8 @@ commit as something the public may read. `sync-github` is off until the CI varia
 `scripts/public/sync-github.sh` lists the rest. Run `scripts/public/sync-github.sh --check`
 locally to see what a merge would publish.
 
-Merge requests are fast-forward only and need a passing pipeline. Nobody pushes to `main`
-directly.
+Merge requests are fast-forward only and need a passing pipeline. Nobody pushes to `main` or a
+release line directly.
 
 ## Release notes
 
@@ -229,31 +287,15 @@ is on.
 
 ### Cutting a beta
 
-Betas come from the version's branch, not from `main` (Matt, 2026-12-17), so `main` keeps shipping
-patch releases of the current version while the next one is in beta:
+Betas come from `main`, which holds the next version ("Branches", above). A merge request to `main` that
+changes `app/package.json` starts the beta release jobs when it is merged; they publish only when the version is a
+beta newer than the served versions. A stable version is never released from `main`: there `release-needed.sh`
+says no release is due, with the reason, so the jobs skip and `main` stays green.
 
-- The next version's work lives on `feat/<x.y.z>` (`feat/0.3.0`), cut from `main`. Every branch named
-  that way is protected (the rule `feat/*.*.*`: Maintainers push and merge, nobody force-pushes),
-  because the publish token is a protected variable that GitLab hands only to protected branches.
-- A merge request from that branch runs ordinary MR checks. A push changing
-  `app/package.json` starts a beta release pipeline with full verification. The release jobs
-  publish only when the version is a beta newer than the served versions. Other pushes get
-  ordinary MR checks if an MR is open.
-- A stable version is never released from it: there `release-needed.sh` says no release is due, with
-  the reason, so the jobs skip and the branch stays green while it waits to be merged to `main`.
-- CI keeps the branch merged with `main`: after every push to `main`, `sync-version-branches`
-  (`scripts/release/sync-version-branches.mjs`) merges `main` into each version's branch that lacks it
-  (a merge, never a rebase) and pushes the merge, never forced, so its betas carry the patch releases'
-  fixes. The branch keeps its own version in `app/package.json`. Any other conflict pushes nothing: the job ends as a warning and
-  says once on the branch's merge request which files need a person, who merges `main` in by hand.
-  When the version is ready, set the release version (`0.0.32`), merge `main` into
-  the branch once more (so it fast-forwards, which `main` requires, without a rebase) and merge the
-  branch into `main`: that is the release, as for any other.
-
-1. On the version's branch, set `version` in `app/package.json` to the next version with a beta
-   number: `0.0.32-beta.1` (then `0.0.32-beta.2`, …; the release itself is `0.0.32`), and push.
-   The push starts the release pipeline. To retry the same version, use Run pipeline in GitLab or the API's
-   `POST /projects/:id/pipeline?ref=feat/<x.y.z>`.
+1. In a merge request to `main`, set `version` in `app/package.json` to the next version with a beta number:
+   `0.0.32-beta.1` (then `0.0.32-beta.2`, …; the release itself is `0.0.32`, from its release line), and merge it.
+   The merge starts the release pipeline. To retry, retry the failed job in that pipeline: Run pipeline on `main`
+   starts nothing.
 2. `release-notify` posts "Kestrel 0.0.32-beta.1 (beta channel only) is releasing".
 3. `release` starts by itself once the checks pass; there is nothing to press. It builds, signs, notarizes, uploads, commits `beta-mac.yml`, checks the
    public beta feed, and ends with:
@@ -402,7 +444,7 @@ to be a Linux ELF of the right architecture before it is packed.
   first run.
 - A Mac cannot build one (node-pty has to be compiled for Linux); `DEVELOPMENT.md` says how to build one in Docker.
 
-On a version bump on `main` both jobs start automatically. `release-worker` takes the
+On a version bump on `main` or a release line both jobs start automatically. `release-worker` takes the
 available `dist/node` artifacts after the Mac job. Worker builds and publication may fail
 independently of the Mac and desktop releases.
 

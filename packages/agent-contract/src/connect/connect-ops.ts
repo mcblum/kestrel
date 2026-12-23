@@ -38,6 +38,7 @@ import { ARRIVAL_TEXT_MAX } from '../workflows/workflow-input.ts';
 import { REASON_MAX as ARRIVAL_REASON_MAX } from '../sessions/arrivals.ts';
 import { checkTerminalAcross, type TerminalAcrossRequest } from '../computers/terminal-across.ts';
 import { ASIDE_KEY_MAX, checkSubject, type AsideSubject } from '../sessions/asides.ts';
+import { checkBackportStart, checkCutStart, checkLineStart, checkReleaseLinesRead, readTargetLines } from '../projects/release-lines.ts';
 
 /**
  * The protocol version this copy of Kestrel speaks, and puts on every frame it sends.
@@ -366,6 +367,18 @@ export interface ConnectOpArgs {
   'project.change': ProjectChangeArgs;
   /** Projects and computer settings: what a project's Settings tab shows of its setup or scripts, read where it is held. Desk only. */
   'project.read': { projectId: string; what: ProjectRead };
+  /** Release lines (release-lines-plan.md, B.2): a project's lines, versions and unreleased changes, read where its checkout is. Desk only. */
+  'release.lines.read': { projectId: string };
+  /** Release lines: what a project's backports and cuts came to, from the durable records where its checkout is. Desk only. */
+  'release.activity.read': { projectId: string };
+  /** Release lines: ship a merged request to a release line (B.4), carried out where the project's checkout is. Desk only. */
+  'release.backport.start': import('../projects/release-lines.ts').BackportRequest;
+  /** Release lines: open the request that sets a line's next version (B.6). Desk only. */
+  'release.cut.start': import('../projects/release-lines.ts').CutRequest;
+  /** Release lines: create a new line's branch at a commit of the develop branch, as confirmed (B.6, 4; decision B-3). Desk only. */
+  'release.line.start': import('../projects/release-lines.ts').LineStartRequest;
+  /** Release lines: the lines a session's pull request workflow ships to once it merges, ticked before then. Desk only. */
+  'session.backportTargets': { sessionId: string; workflowId: string; lines: string[] };
   /**
    * Projects and computer settings: one file added to a project held on another computer, its bytes in base64 within one
    * attachment's size (as `session.attach` carries a photo). `addId` is the add's idempotency key: a retry of the same add
@@ -1218,6 +1231,59 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     fields: ['projectId', 'what'],
     check: (a) => all({ projectId: projectRef(a, 'projectId'), what: oneOf(PROJECT_READS)(a, 'what') }),
   },
+  // Release lines (release-lines-plan.md, B.2, B.4, B.6): each carried out by a computer that holds the project's
+  // checkout (release-lines/held-ops.ts), with the same handler whichever computer asked.
+  'release.lines.read': {
+    mapsTo: 'GET /api/release-lines/views?project=<id> on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId'],
+    check: (a) => checkReleaseLinesRead(a) as Checked<Args>,
+  },
+  'release.activity.read': {
+    mapsTo: 'GET /api/release-lines/activity?project=<id> on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId'],
+    check: (a) => checkReleaseLinesRead(a) as Checked<Args>,
+  },
+  'release.backport.start': {
+    mapsTo: 'POST /api/release-lines/backport on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'request', 'line', 'bump', 'fromSession'],
+    check: (a) => checkBackportStart(a) as unknown as Checked<Args>,
+  },
+  'release.cut.start': {
+    mapsTo: 'POST /api/release-lines/cut on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'line', 'version'],
+    check: (a) => checkCutStart(a) as unknown as Checked<Args>,
+  },
+  'release.line.start': {
+    mapsTo: 'POST /api/release-lines/start-line on the computer that holds the project (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'project', by: 'projectId' },
+    fields: ['projectId', 'line', 'sha', 'confirmed'],
+    check: (a) => checkLineStart(a) as unknown as Checked<Args>,
+  },
+  'session.backportTargets': {
+    mapsTo: 'POST /api/release-lines/targets on the computer that holds the session (release-lines/held-ops.ts)',
+    who: 'desk',
+    never: 'release',
+    held: { kind: 'session', by: 'sessionId' },
+    fields: ['sessionId', 'workflowId', 'lines'],
+    check: (a) => {
+      const lines = readTargetLines(a.lines);
+      return lines.ok ? all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId'), lines: lines }) : lines;
+    },
+  },
   // Matt, 2026-11-29 (worker-nodes.md section 11): a delegated child's report crossing back to its parent's computer.
   'session.report': {
     // Agent tools across computers (delegate-elsewhere/held-ops.ts): carried only by the funnel.
@@ -1486,6 +1552,7 @@ export const NEVER_REMOTE: Readonly<Record<string, string>> = {
   'computer.settings': 'A computer\'s settings are changed from a desktop, not from a phone.',
   'computer.worktrees': 'A computer\'s worktrees are removed from a desktop or its own Settings, not from a phone.',
   'project.change': 'A project\'s settings are changed from a desktop, not from a phone.',
+  release: 'Release lines are worked on from a desktop, not from a phone.',
   delegate: DELEGATE_FROM_PHONE,
   'between-sessions': BETWEEN_SESSIONS_FROM_PHONE,
   // A sidebar is a pane beside its conversation, which a phone never draws (kestrel-connect.md, "Sidebars").

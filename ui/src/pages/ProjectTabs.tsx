@@ -1,5 +1,5 @@
 import { localOpener, showLocal } from '../route.ts';
-// A project page's local tabs, Sessions · Instructions · Files · Settings: quiet underlined labels under the header,
+// A project page's local tabs, Sessions · Releases (when it tracks release lines) · Instructions · Files · Settings: quiet underlined labels under the header,
 // sections of this one project (not workspace tabs). Switching changes the path of the workspace tab
 // in front and never opens another one; arrow keys, Home and End move between them. Each tab is left
 // at its own scroll position and found there again.
@@ -8,7 +8,7 @@ import { rememberScroll, scrollFor, tabForKey, type ScrollMemory } from '@kestre
 import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/navigation';
 
 const TABS: readonly ProjectTab[] = PROJECT_TABS;
-const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', artifacts: 'Artifacts', agents: 'Agents', settings: 'Settings' };
+const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', releases: 'Releases', instructions: 'Instructions', files: 'Files', artifacts: 'Artifacts', agents: 'Agents', settings: 'Settings' };
 export const tabId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-tab`;
 export const panelId = (projectId: string, tab: ProjectTab) => `project-${projectId}-${tab}-panel`;
 

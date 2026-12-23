@@ -1,4 +1,5 @@
 import { childLinkOf, isWorkflowLink } from '@kestrel/agent-contract/core';
+import { leadBaseOf } from '@kestrel/agent-contract/workflows';
 import { noteText } from '@kestrel/agent-contract/sessions';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -150,6 +151,11 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
       if (archived) throw new Refused('The run’s lead is archived. Restore it, then retry the stage.');
       if (run.lead && !lead) throw new Refused('The run’s workspace is gone (a scheduled run that failed keeps it for 7 days). Start the run again.');
       if (!run.project) throw new Refused('Choose a project with a folder before starting this workflow.');
+      // A run whose open stage names a base (release-lines-plan.md, B.5) cuts its lead from that base, resolved here on
+      // the computer that holds the project, so its request is not opened from a branch cut from the default branch.
+      // Refused, with the reason, before anything is made.
+      const base = leadBaseOf(run.def);
+      const cutFrom = base ? await rt.releaseLines.requestBaseAt(run.project, base, run.options) : undefined;
       // Held from before its worktree exists, so the clean-up never sees the new checkout unclaimed; the runner lets go
       // once the run is stored with this lead.
       const id = randomUUID();
@@ -162,11 +168,15 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         prompt: `Prepare the workspace for the workflow “${run.def.name}”.`,
         title,
         permission: 'auto',
+        // The exact commit of the host's branch (round 3, finding 16), with that branch as the lead's base.
+        ...(cutFrom ? { start: { head: cutFrom.sha, base: cutFrom.sha, baseRef: cutFrom.branch } } : {}),
         prepareOnly: run.input.kind === 'schedule' ? 'scheduled' : true,
       }).catch((error: unknown) => {
         release();
         throw error;
       });
+      // The concrete branch the lead was cut from: its request opens against exactly it, never a base resolved again later.
+      if (cutFrom) await ws.setDetail(session.id, { requestBase: { run: run.id, branch: cutFrom.branch } });
       // What a request the foreman routed causes stays one piece of work, nested with the foreman: each run's own lead
       // joins the foreman's workstream, as its stage sessions did when the foreman led the run.
       if (lead?.purpose === 'foreman') await ws.joinRequestWorkstream(lead.id, [session.id], run.def.name).catch(() => false);

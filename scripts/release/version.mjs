@@ -15,6 +15,11 @@ import { channelOf, feedFileName, feedsFor, isNewer, parseVersion, releaseDue } 
 
 const [command, ...args] = process.argv.slice(2);
 const orNull = (v) => (v === undefined || v === '' ? null : v);
+/** Whether `a` is on a later major.minor than `b`. */
+function newerLine(a, b) {
+  const [x, y] = [parseVersion(a), parseVersion(b)];
+  return x.major > y.major || (x.major === y.major && x.minor > y.minor);
+}
 
 function run() {
   switch (command) {
@@ -43,7 +48,10 @@ function run() {
       const what = channel === 'beta' ? `a beta of ${v}` : `a release of ${v}`;
       if (against === null) console.log(`nothing is published yet: ${what} is due`);
       else if (due) console.log(`the feeds serve ${against}: ${what} is due`);
-      else console.log(`the feeds already serve ${against}, and app/package.json says ${v}: no release due (bump the version to cut one)`);
+      else if (channel === 'stable' && newerLine(against, v)) {
+        // One stable feed: once a newer minor ships, an older line can never publish again (RELEASING.md, "Which lines publish").
+        console.log(`the stable feed serves ${against}, from a newer line than ${v}: no release due, and none can be from this line again (there is one stable feed)`);
+      } else console.log(`the feeds already serve ${against}, and app/package.json says ${v}: no release due (bump the version to cut one)`);
       return due ? 0 : 1;
     }
     default:

@@ -51,6 +51,9 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
   { key: SESSION_PRESETS_KEY, area: 'workflow', shape: 'object', fallback: {}, scopeProp: 'project' },
   // Settings → Git: the branch prefix, start from latest, Pull requests that need you, Autopilot.
   { key: 'git', area: 'git', shape: 'object', fallback: { branchPrefix: DEFAULT_BRANCH_PREFIX, startFromLatest: true, requestAttention: DEFAULT_ATTENTION_PREFS, autopilot: DEFAULT_AUTOPILOT_PREFS } },
+  // A project's release lines (release-lines/config-store.ts): one property per project, named by its repository, so a
+  // project kept off Kestrel Connect and a plain folder stay on their computer.
+  { key: 'release-lines', area: 'git', shape: 'object', fallback: {}, scopeProp: 'project' },
   // Settings → Code reviews. Whether reviews start on their own stays each computer's (`mode`): with it on the account,
   // every computer would start the same review.
   { key: 'review-requests', area: 'reviews', shape: 'object', fallback: DEFAULT_REVIEW_SETTINGS, local: ['mode'], projects: { prop: 'projects', kind: 'list' } },

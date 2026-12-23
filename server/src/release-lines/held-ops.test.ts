@@ -1,0 +1,252 @@
+// Release lines on a project another computer holds (release-lines-plan.md, B.2 and B.4 acceptance): the same backport
+// asked on a computer without the project runs on the one that holds it, through the real funnel and its `receive`, and
+// answers there; asked again on the holder by its own id, it is the same backport. A project kept off Kestrel Connect is
+// refused to the other computer, and reads come back rebuilt field by field.
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HeldFunnel, type HeldPort } from '@kestrel/held';
+import type { ReleaseLineConfig } from '@kestrel/agent-contract/projects';
+import { memoryPersistence } from '../persistence/memory.ts';
+import { fakeMergedRequests } from '../pull-requests/fake.ts';
+import { registerProjectOps } from '../projects/held-ops.ts';
+import { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';
+import { memorySettings } from '../suggestions/prefs.ts';
+import { Workspace } from '../workspace.ts';
+import type { BackportSessions } from './backport.ts';
+import { registerReleaseOps, releaseOps } from './held-ops.ts';
+import { cutSessionGone, ReleaseLines } from './service.ts';
+import { until } from '../test-agent.ts';
+import { CUT_LEDGER_KEY } from './cut.ts';
+import { LINES_MAX } from '@kestrel/agent-contract/projects';
+import { testRepo, versionFile, type TestRepo } from './test-repo.ts';
+
+const repos: TestRepo[] = [];
+afterEach(() => repos.splice(0).forEach((r) => r.done()));
+
+const SCOPE = 'account|example.com/acme/shop';
+const config: ReleaseLineConfig = { enabled: true, branchPattern: 'release/{major}.{minor}', developBranch: '', version: { from: 'file', path: 'app/package.json', field: 'version' }, prerelease: '', notes: null };
+
+async function holder(keptOff: string[] = []) {
+  const r = testRepo();
+  repos.push(r);
+  r.commit('1.0.0', { 'app/package.json': versionFile('1.0.0') });
+  r.git('branch', 'release/1.0');
+  const fix = r.commit('Fix the crash (#7)', { 'b.txt': 'b\n' });
+  r.push('main', 'release/1.0');
+
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addProject({ id: 'p1', name: 'Shop', path: r.clone, isGit: true });
+  const made: string[] = [];
+  /** The host's answer per session, as the PR store holds it. */
+  const requests = new Map<string, { url: string; number: number; open: boolean; state: 'draft' | 'open' | 'merged' | 'closed' }>();
+  const ended = new Map<string, string>();
+  /** Holds a workflow's start, so a read can come while a cut is still being made. */
+  const gate: { at: Promise<void> } = { at: Promise.resolve() };
+  const sessions: BackportSessions = {
+    async start(args) {
+      const sessionId = `s-${made.length + 1}`;
+      const worktree = join(r.clone, '..', sessionId);
+      execFileSync('git', ['worktree', 'add', '--quiet', '-b', args.branch, worktree, args.at], { cwd: r.clone });
+      made.push(sessionId);
+      return { sessionId, worktree, branch: args.branch };
+    },
+    exists: async (id) => made.includes(id),
+    worktreeOf: async (id) => join(r.clone, '..', id),
+    wake: async () => { throw new Error('a clean backport wakes no agent'); },
+    working: () => false,
+    openRequest: async () => { await gate.at; },
+    requestOf: async (id: string) => requests.get(id) ?? null,
+    workflowEnded: async (id: string) => ended.get(id) ?? null,
+  };
+  const settings = memorySettings();
+  /** A new server run over the same stored records (a restart). */
+  const launch = () => new ReleaseLines({
+    accountSettings: settings,
+    localSettings: settings,
+    names: async () => ({ scopeOf: (id) => (id === 'p1' ? SCOPE : null), idsOf: (s) => (s === SCOPE ? ['p1'] : []) }),
+    checkout: async (projectId) => ({ projectId, path: r.clone }),
+    baseBranch: async () => '',
+    host: async () => 'github',
+    merged: (cwd, _host, number) => fakeMergedRequests([{ host: 'github', number: 7, title: 'Fix the crash', url: 'https://github.com/acme/shop/pull/7', state: 'merged', baseBranch: 'main', mergeSha: fix, method: null, commits: [] }]).mergedRequest(cwd, number),
+    openCut: async () => null,
+    prefix: async () => '',
+    sessions,
+    onChange: () => () => undefined,
+    background: null,
+  });
+  const lines = launch();
+  await lines.settings.set('p1', config);
+
+  const funnel = new HeldFunnel({ port: () => null });
+  const deps = { workspace, me: () => 'mini', computers: () => [], keptOff: () => keptOff };
+  registerProjectOps(funnel, { ...deps, scripts: new ProjectScriptsPrefs(), setupView: async () => ({}), files: {} as never });
+  registerReleaseOps(funnel, { ...deps, lines: () => lines });
+  return { funnel, made, lines, requests, ended, launch, settings, gate };
+}
+
+/** The computer without the project: its funnel finds the holder by name and asks it, as Connect would, with its own id as `from`. */
+function asker(mini: HeldFunnel): HeldFunnel {
+  const port: HeldPort = {
+    async ask(machine, op, args) {
+      expect(machine).toBe('mini');
+      try {
+        // Through JSON, as a frame carries it.
+        return { ok: true, result: JSON.parse(JSON.stringify(await mini.receive(op, JSON.parse(JSON.stringify(args)), 'laptop'))) };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error), reached: true };
+      }
+    },
+  };
+  const laptop = new HeldFunnel({ port: () => port });
+  laptop.holdersOf('project', async (id) => (id.startsWith('machine|mini|') ? { here: false, machine: 'mini' } : null));
+  registerReleaseOps(laptop, { workspace: new Workspace(memoryPersistence()), me: () => 'laptop', keptOff: () => [], lines: () => null });
+  return laptop;
+}
+
+describe('release operations through the funnel', () => {
+  it('a backport asked on another computer runs on the holder, and the holder\'s own ask answers the same one', async () => {
+    const mini = await holder();
+    const laptop = asker(mini.funnel);
+    const ask = { request: { host: 'github' as const, number: 7 }, line: 'release/1.0', bump: 'none' as const };
+    const there = await releaseOps(laptop).backport({ projectId: 'machine|mini|p1', ...ask });
+    expect(there).toMatchObject({ key: 'backport|p1|github#7|release/1.0', sessionId: 's-1', branch: 'backport/7-to-release-1.0', state: 'opening', existing: false });
+    const here = await releaseOps(mini.funnel).backport({ projectId: 'p1', ...ask });
+    expect(here).toMatchObject({ sessionId: 's-1', existing: true });
+    expect(mini.made).toEqual(['s-1']);
+  });
+
+  it('reads the lines on the holder, rebuilt field by field', async () => {
+    const mini = await holder();
+    const views = await releaseOps(asker(mini.funnel)).views('machine|mini|p1');
+    expect(views.map((v) => [v.branch, v.version, v.develop])).toEqual([['main', '1.0.0', true], ['release/1.0', '1.0.0', false]]);
+  });
+
+  it('refuses a project kept off Kestrel Connect to the other computer, by any of its names', async () => {
+    const mini = await holder(['p1']);
+    await expect(releaseOps(asker(mini.funnel)).views('machine|mini|p1')).rejects.toThrow(/kept off Kestrel Connect/);
+    // On the holder itself it is read as ever.
+    await expect(releaseOps(mini.funnel).views('p1')).resolves.toHaveLength(2);
+  });
+
+  it('refuses a new line without the confirmation before anything reaches the holder', async () => {
+    const mini = await holder();
+    const sha = 'a'.repeat(40);
+    await expect(releaseOps(asker(mini.funnel)).startLine({ projectId: 'machine|mini|p1', line: 'release/1.1', sha, confirmed: { line: 'release/1.1', sha: 'b'.repeat(40) } })).rejects.toThrow(/Confirm the branch and commit/);
+  });
+});
+
+describe('a lead pinned to a base when origin cannot be fetched (review round 4, finding 17)', () => {
+  it('refuses rather than pinning the cached tip, and pins once the fetch works', async () => {
+    const mini = await holder();
+    const r = repos.at(-1)!;
+    r.git('remote', 'set-url', 'origin', join(r.origin, '..', 'gone.git'));
+    await expect(mini.lines.requestBaseAt('p1', 'line:newest', {})).rejects.toThrow(/could not fetch the project's origin/);
+    r.git('remote', 'set-url', 'origin', r.origin);
+    expect(await mini.lines.requestBaseAt('p1', 'line:newest', {})).toEqual({ branch: 'release/1.0', sha: r.git('rev-parse', 'origin/release/1.0') });
+  });
+});
+
+describe('a workflow stage\'s base, resolved on the holder', () => {
+  it('names the develop branch, the newest line, or a line from the run\'s answers, and refuses any other branch', async () => {
+    const mini = await holder();
+    expect(await mini.lines.requestBase('p1', 'develop', {})).toBe('main');
+    expect(await mini.lines.requestBase('p1', 'line:newest', {})).toBe('release/1.0');
+    expect(await mini.lines.requestBase('p1', 'line:{{options.line}}', { line: 'release/1.0' })).toBe('release/1.0');
+    await expect(mini.lines.requestBase('p1', 'line:{{options.line}}', { line: 'release/9.9' })).rejects.toThrow(/no line release\/9\.9/);
+    await expect(mini.lines.requestBase('p1', 'feature/x', {})).rejects.toThrow(/not a release line/);
+  });
+});
+
+describe('a project\'s earlier backports and cuts, read after the fact (release.activity.read)', () => {
+  it('answers them from the durable records, on the holder, to another computer, with the host\'s word on each request', async () => {
+    const mini = await holder();
+    const laptop = releaseOps(asker(mini.funnel));
+    expect(await laptop.activity('machine|mini|p1')).toEqual({ backports: [], cuts: [] });
+    const ask = { projectId: 'machine|mini|p1', request: { host: 'github' as const, number: 7 }, line: 'release/1.0', bump: 'none' as const };
+    const started = await laptop.backport(ask);
+    const cut = await laptop.cut({ projectId: 'machine|mini|p1', line: 'release/1.0', version: '1.0.1' });
+
+    const opening = await laptop.activity('machine|mini|p1');
+    expect(opening.backports).toEqual([{ source: { host: 'github', number: 7 }, line: 'release/1.0', state: 'opening', sessionId: started.sessionId, request: null, at: expect.any(Number) }]);
+    expect(opening.cuts).toEqual([{ line: 'release/1.0', version: '1.0.1', state: 'opening', sessionId: cut.sessionId, request: null }]);
+
+    mini.requests.set(started.sessionId, { url: 'https://github.com/acme/shop/pull/12', number: 12, open: false, state: 'merged' });
+    mini.requests.set(cut.sessionId, { url: 'https://github.com/acme/shop/pull/13', number: 13, open: false, state: 'closed' });
+    const later = await laptop.activity('machine|mini|p1');
+    expect(later.backports[0]).toMatchObject({ state: 'merged', request: { url: 'https://github.com/acme/shop/pull/12', number: 12 } });
+    expect(later.cuts[0]).toMatchObject({ state: 'closed', request: { url: 'https://github.com/acme/shop/pull/13', number: 13 } });
+  });
+
+  it('says a cut that was let go has ended, as a new cut of the line would judge it, and keeps one still opening (review round 1, finding 4)', async () => {
+    const mini = await holder();
+    const laptop = releaseOps(asker(mini.funnel));
+    const first = await laptop.cut({ projectId: 'machine|mini|p1', line: 'release/1.0', version: '1.0.1' });
+    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'opening', sessionId: first.sessionId }]);
+    // Its PR workflow ended before opening anything: no longer opening, and a new cut of the line is taken.
+    mini.ended.set(first.sessionId, 'The workflow was cancelled.');
+    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'failed', reason: 'The workflow was cancelled.' }]);
+    const second = await laptop.cut({ projectId: 'machine|mini|p1', line: 'release/1.0', version: '1.0.2' });
+    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'opening', sessionId: second.sessionId }]);
+    // Its session deleted before the request opened: ended too, with why.
+    mini.made[mini.made.indexOf(second.sessionId)] = 'deleted';
+    expect((await laptop.activity('machine|mini|p1')).cuts).toMatchObject([{ state: 'failed', reason: cutSessionGone }]);
+    expect(await laptop.cut({ projectId: 'machine|mini|p1', line: 'release/1.0', version: '1.0.3' })).toMatchObject({ version: '1.0.3' });
+  });
+
+  it('refuses a project kept off Kestrel Connect to the other computer', async () => {
+    const mini = await holder(['p1']);
+    await expect(releaseOps(asker(mini.funnel)).activity('machine|mini|p1')).rejects.toThrow(/kept off Kestrel Connect/);
+  });
+});
+
+describe('release activity, after a restart and at its bounds (review round 1)', () => {
+  it('keeps the host\'s last word on each request when a new server run has nothing in its PR store (finding 2)', async () => {
+    const mini = await holder();
+    const ask = { projectId: 'p1', request: { host: 'github' as const, number: 7 }, line: 'release/1.0', bump: 'none' as const };
+    const started = await mini.lines.backport(ask, null);
+    const cut = await mini.lines.cut({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null);
+    mini.requests.set(started.sessionId, { url: 'https://github.com/acme/shop/pull/12', number: 12, open: false, state: 'merged' });
+    mini.requests.set(cut.sessionId, { url: 'https://github.com/acme/shop/pull/13', number: 13, open: false, state: 'closed' });
+    await mini.lines.activity('p1');
+    // A restart: a new service over the same records, its PR store empty.
+    mini.requests.clear();
+    const again = await mini.launch().activity('p1');
+    expect(again.backports[0]).toMatchObject({ state: 'merged', request: { url: 'https://github.com/acme/shop/pull/12', number: 12 } });
+    expect(again.cuts[0]).toMatchObject({ state: 'closed', request: { url: 'https://github.com/acme/shop/pull/13', number: 13 } });
+  });
+
+  it('says a cut whose workflow ended before opening a request failed, with the reason (finding 3)', async () => {
+    const mini = await holder();
+    const cut = await mini.lines.cut({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null);
+    expect((await mini.lines.activity('p1')).cuts[0]).toMatchObject({ state: 'opening' });
+    mini.ended.set(cut.sessionId, 'Its pull request workflow was cancelled before the request opened.');
+    expect((await mini.lines.activity('p1')).cuts[0]).toMatchObject({ state: 'failed', reason: 'Its pull request workflow was cancelled before the request opened.' });
+  });
+
+  it('answers at most the bound of cut records, newest versions first, and the reply still reads (finding 4)', async () => {
+    const mini = await holder();
+    const many = Object.fromEntries(Array.from({ length: LINES_MAX + 1 }, (_, i) => [`p1|stable/${i}.0`, { sessionId: `s-${i}`, branch: `release-cut/${i}.0.1`, version: `${i}.0.1`, state: 'opening' }]));
+    await mini.settings.putSetting(CUT_LEDGER_KEY, JSON.stringify(many));
+    const read = await releaseOps(mini.funnel).activity('p1');
+    expect(read.cuts).toHaveLength(LINES_MAX);
+    expect(read.cuts[0]).toMatchObject({ line: `stable/${LINES_MAX}.0`, version: `${LINES_MAX}.0.1` });
+    expect(read.cuts.some((c) => c.line === 'stable/0.0')).toBe(false);
+  });
+});
+
+describe('a cut read while it is still being made (review round 2, finding 7)', () => {
+  it('is opening, not failed, though its workflow is not there yet', async () => {
+    const mini = await holder();
+    let open!: () => void;
+    mini.gate.at = new Promise((resolve) => { open = resolve; });
+    const cutting = mini.lines.cut({ projectId: 'p1', line: 'release/1.0', version: '1.0.1' }, null);
+    // Its record is written and its commit made; its workflow has not started: the real adapter says it is gone.
+    await until(async () => mini.made.length === 1);
+    mini.ended.set(mini.made[0]!, 'Its pull request workflow is gone, so no request was opened.');
+    await until(async () => (await mini.lines.activity('p1')).cuts.length === 1);
+    expect((await mini.lines.activity('p1')).cuts[0]).toMatchObject({ state: 'opening', request: null });
+    open();
+    await cutting;
+  });
+});

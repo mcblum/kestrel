@@ -1,0 +1,322 @@
+// Holds .gitlab-ci.yml's release rules (its header, rule 4; RELEASING.md, "Branches"): main publishes betas, a release
+// line release/<x>.<y> stable versions of its minor, and nothing else starts a release. The configuration is parsed and
+// every `if:` evaluated as GitLab would for a set of pipelines, so a rule is judged by what it matches, not its text.
+//
+// `changes:` is taken at its widest by default: true for a rule that adds a job, false for one that excludes it. GitLab
+// treats `changes:` as true on every pipeline that is not a push or a merge request, so this is what a schedule or an
+// API call would get. Where a test needs it, `changes:` is false instead: a merge request that changed no code.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const reference = { tag: '!reference', collection: 'seq', resolve: seq => seq };
+const load = file => parse(readFileSync(join(root, file), 'utf8'), { merge: true, customTags: [reference] });
+
+// ---- GitLab's rule expressions (docs: "CI/CD job rules", `rules:if`) ----------------------------------------------
+
+function tokenize(text) {
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    const space = /^\s+/.exec(rest);
+    if (space) { i += space[0].length; continue; }
+    const previous = tokens.at(-1)?.op;
+    if (previous === '=~' || previous === '!~') {
+      const regex = /^\/((?:\\.|[^\\/])*)\/([a-z]*)/.exec(rest);
+      if (!regex) throw new Error(`expected a regular expression at "${rest}"`);
+      tokens.push({ regex: new RegExp(regex[1], regex[2]) });
+      i += regex[0].length;
+      continue;
+    }
+    const op = /^(\(|\)|&&|\|\||==|!=|=~|!~)/.exec(rest);
+    if (op) { tokens.push({ op: op[1] }); i += op[1].length; continue; }
+    const variable = /^\$(?:\{(\w+)\}|(\w+))/.exec(rest);
+    if (variable) { tokens.push({ variable: variable[1] ?? variable[2] }); i += variable[0].length; continue; }
+    const string = /^"([^"]*)"|^'([^']*)'/.exec(rest);
+    if (string) { tokens.push({ string: string[1] ?? string[2] }); i += string[0].length; continue; }
+    if (rest.startsWith('null')) { tokens.push({ string: null }); i += 4; continue; }
+    throw new Error(`cannot read "${rest}"`);
+  }
+  return tokens;
+}
+
+/** Whether `expression` is true for `vars` (an unset variable is null). */
+export function evaluate(expression, vars) {
+  const tokens = tokenize(expression);
+  let at = 0;
+  const peek = () => tokens[at]?.op;
+  const value = token => ('variable' in token ? vars[token.variable] ?? null : token.string);
+  function primary() {
+    if (peek() === '(') {
+      at++;
+      const inner = or();
+      if (peek() !== ')') throw new Error(`unbalanced parentheses in ${expression}`);
+      at++;
+      return inner;
+    }
+    const left = tokens[at++];
+    if (!left || 'op' in left) throw new Error(`expected a value in ${expression}`);
+    const op = peek();
+    if (op === '==' || op === '!=') {
+      at++;
+      const equal = value(left) === value(tokens[at++]);
+      return op === '==' ? equal : !equal;
+    }
+    if (op === '=~' || op === '!~') {
+      at++;
+      const { regex } = tokens[at++];
+      const text = value(left);
+      const matches = text !== null && regex.test(text);
+      return op === '=~' ? matches : !matches;
+    }
+    const alone = value(left);
+    return alone !== null && alone !== '';
+  }
+  function and() {
+    let result = primary();
+    while (peek() === '&&') { at++; result = primary() && result; }
+    return result;
+  }
+  function or() {
+    let result = and();
+    while (peek() === '||') { at++; result = and() || result; }
+    return result;
+  }
+  const result = or();
+  if (at !== tokens.length) throw new Error(`unexpected text in ${expression}`);
+  return result;
+}
+
+/**
+ * The first rule that matches, or null: what GitLab does with a job's or the workflow's `rules:`. `changed` is
+ * 'widest' (a change is assumed for a rule that adds, none for a rule that excludes) or false (nothing matched).
+ */
+function firstMatch(rules, vars, changed = 'widest') {
+  for (const rule of rules ?? []) {
+    if (rule.if !== undefined && !evaluate(rule.if, vars)) continue;
+    if (rule.changes !== undefined && (changed === false || rule.when === 'never')) continue;
+    return rule;
+  }
+  return null;
+}
+const runs = (rules, vars, changed) => {
+  const rule = firstMatch(rules, vars, changed);
+  return rule !== null && rule.when !== 'never';
+};
+
+// ---- the configuration ---------------------------------------------------------------------------------------------
+
+const ci = load('.gitlab-ci.yml');
+const included = ci.include.map(({ local }) => load(local));
+const config = Object.assign({}, ...included, ci);
+const reserved = new Set(['include', 'stages', 'workflow', 'variables', 'default', 'image', 'services', 'cache',
+  'before_script', 'after_script']);
+
+/** A key of a job, through `extends:` (the last template listed wins, and the job's own key over all). */
+function resolved(name, key) {
+  const job = config[name];
+  if (!job) throw new Error(`no job or template ${name}`);
+  if (job[key] !== undefined) return job[key];
+  const parents = [job.extends ?? []].flat();
+  for (const parent of parents.reverse()) {
+    const found = resolved(parent, key);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+const jobs = Object.keys(config).filter(name => !name.startsWith('.') && !reserved.has(name));
+const rulesOf = name => resolved(name, 'rules') ?? [];
+
+// ---- the pipelines to try ------------------------------------------------------------------------------------------
+
+const ZERO = '0'.repeat(40);
+const SOURCES = ['push', 'web', 'api', 'schedule', 'trigger', 'pipeline', 'parent_pipeline', 'chat', 'external',
+  'webide', 'external_pull_request_event', 'ondemand_dast_scan', 'security_orchestration_policy'];
+const BRANCHES = ['main', 'release/0.4', 'release/0.5', 'release/10.12', 'release/0.4.9', 'release/0', 'feat/0.5.0',
+  'backport/fix-release-0.4', 'xrelease/0.4'];
+const isLine = branch => /^release\/[0-9]+\.[0-9]+$/.test(branch);
+// Every optional variable a rule tests for is set, so no rule is skipped for want of one.
+const base = { CI_DEFAULT_BRANCH: 'main', KESTREL_GITLAB_TOKEN: 'x', GITHUB_SYNC_REPO: 'x', GITHUB_SYNC_KEY: 'x' };
+
+const branchPipelines = BRANCHES.flatMap(branch => SOURCES.flatMap(source => [ZERO, '1'.repeat(40)].map(before => ({
+  ...base, CI_PIPELINE_SOURCE: source, CI_COMMIT_BRANCH: branch, CI_COMMIT_REF_NAME: branch, CI_COMMIT_BEFORE_SHA: before,
+}))));
+const mergeRequests = BRANCHES.flatMap(target => ['topic', 'github-pr/7'].map(source => ({
+  ...base, CI_PIPELINE_SOURCE: 'merge_request_event', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target,
+  CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: source, CI_MERGE_REQUEST_LABELS: `pr-bridge::ci-approved-${'a'.repeat(40)}`,
+  CI_COMMIT_REF_NAME: source,
+})));
+const pipelines = [...branchPipelines, ...mergeRequests];
+const push = (branch, before = '1'.repeat(40)) =>
+  ({ ...base, CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: branch, CI_COMMIT_BEFORE_SHA: before });
+const describe = vars => vars.CI_PIPELINE_SOURCE === 'merge_request_event'
+  ? `MR ${vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} → ${vars.CI_MERGE_REQUEST_TARGET_BRANCH_NAME}`
+  : `${vars.CI_PIPELINE_SOURCE} on ${vars.CI_COMMIT_BRANCH}${vars.CI_COMMIT_BEFORE_SHA === ZERO ? ' (new branch)' : ''}`;
+
+// The jobs that build for or take part in a release.
+const RELEASING = jobs.filter(name => ['package', 'smoke', 'release'].includes(resolved(name, 'stage')));
+
+// ---- the evaluator itself ------------------------------------------------------------------------------------------
+
+test('expressions are evaluated the way GitLab does: precedence, parentheses, regexes and unset variables', () => {
+  const vars = { A: 'main', B: 'main', E: '' };
+  assert.equal(evaluate('$A == $B && $A == "main"', vars), true);
+  assert.equal(evaluate('$A == "x" || $A == "main" && $B == "y"', vars), false);
+  assert.equal(evaluate('($A == "x" || $A == "main") && $B == "main"', vars), true);
+  assert.equal(evaluate('$A =~ /^ma/ && $A !~ /^x/', vars), true);
+  assert.equal(evaluate('$UNSET =~ /.*/', vars), false);
+  assert.equal(evaluate('$UNSET !~ /x/', vars), true);
+  assert.equal(evaluate('$UNSET == null', vars), true);
+  assert.equal(evaluate('$A && $E', vars), false);
+  assert.equal(evaluate("$CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+$/", { CI_COMMIT_BRANCH: 'release/0.4' }), true);
+  assert.equal(evaluate("$CI_COMMIT_BRANCH =~ /^release\\/[0-9]+\\.[0-9]+$/", { CI_COMMIT_BRANCH: 'release/0.4.9' }), false);
+  assert.throws(() => evaluate('$A == "main" &&', vars));
+});
+
+test('the configuration has the jobs these rules are about', () => {
+  for (const name of ['release', 'release-notify', 'stable-release', 'plan-stable-release', 'release-worker',
+    'release-beta-desktop', 'package-linux', 'package-windows', 'package-node-x64', 'package-node-arm64',
+    'check-public-tree', 'check-backport-origin', 'sync-github']) {
+    assert.ok(jobs.includes(name), name);
+  }
+  for (const name of ['release', 'stable-release', 'plan-stable-release', 'release-worker', 'release-beta-desktop']) {
+    assert.ok(RELEASING.includes(name), name);
+  }
+});
+
+// ---- the workflow --------------------------------------------------------------------------------------------------
+
+test('only merge requests, pushes to main and a release line\'s pushes and retries start a pipeline', () => {
+  const started = pipelines.filter(vars => runs(ci.workflow.rules, vars)).map(describe);
+  const expected = [
+    ...['release/0.4', 'release/0.5', 'release/10.12'].flatMap(b => [`push on ${b}`, `web on ${b}`, `web on ${b} (new branch)`,
+      `api on ${b}`, `api on ${b} (new branch)`]),
+    'push on main', 'push on main (new branch)',
+    ...BRANCHES.map(target => `MR topic → ${target}`), ...BRANCHES.map(target => `MR github-pr/7 → ${target}`),
+  ];
+  assert.deepEqual(new Set(started), new Set(expected));
+});
+
+test('creating a release line starts nothing: cutting a branch is not a release', () => {
+  assert.equal(runs(ci.workflow.rules, push('release/0.4', ZERO)), false);
+  assert.equal(runs(ci.workflow.rules, push('release/0.4')), true);
+});
+
+test('no schedule, trigger or other source starts a pipeline on any branch', () => {
+  for (const vars of branchPipelines.filter(v => !['push', 'web', 'api'].includes(v.CI_PIPELINE_SOURCE))) {
+    assert.equal(runs(ci.workflow.rules, vars), false, describe(vars));
+  }
+});
+
+// ---- job rules, judged without the workflow, so they hold even if it changes ---------------------------------------
+
+test('every job rule with changes: outside a merge request is tied to a push (or a release line\'s retry)', () => {
+  for (const name of jobs) {
+    for (const rule of rulesOf(name)) {
+      if (rule.changes === undefined || rule.when === 'never') continue;
+      for (const vars of branchPipelines) {
+        if (rule.if !== undefined && !evaluate(rule.if, vars)) continue;
+        const source = vars.CI_PIPELINE_SOURCE;
+        const allowed = source === 'push' || (isLine(vars.CI_COMMIT_BRANCH) && (source === 'web' || source === 'api'));
+        assert.ok(allowed, `${name}: the rule "${rule.if ?? '(no if)'}" with changes: matches ${describe(vars)}`);
+        if (vars.CI_COMMIT_BRANCH === vars.CI_DEFAULT_BRANCH) assert.equal(source, 'push', `${name} on main`);
+      }
+    }
+  }
+});
+
+test('no release job runs for a schedule, a trigger or any source but push, web, api or a merge request', () => {
+  for (const name of RELEASING) {
+    for (const vars of branchPipelines.filter(v => !['push', 'web', 'api'].includes(v.CI_PIPELINE_SOURCE))) {
+      assert.equal(runs(rulesOf(name), vars), false, `${name}: ${describe(vars)}`);
+    }
+  }
+});
+
+test('the stable release and its plan run only on a release line, never on main or a merge request', () => {
+  for (const name of ['stable-release', 'plan-stable-release']) {
+    for (const vars of pipelines) {
+      const expected = isLine(vars.CI_COMMIT_BRANCH ?? '') && ['push', 'web', 'api'].includes(vars.CI_PIPELINE_SOURCE);
+      assert.equal(runs(rulesOf(name), vars), expected, `${name}: ${describe(vars)}`);
+    }
+  }
+});
+
+test('the beta desktop companion runs only on a push to main, never on a release line', () => {
+  for (const vars of pipelines) {
+    const expected = vars.CI_COMMIT_BRANCH === 'main' && vars.CI_PIPELINE_SOURCE === 'push';
+    assert.equal(runs(rulesOf('release-beta-desktop'), vars), expected, describe(vars));
+  }
+});
+
+test('the Mac release, its notice, the worker bundles and the desktop packages run for main and every release line', () => {
+  for (const name of ['release', 'release-notify', 'release-worker', 'package-linux', 'package-windows',
+    'package-node-x64', 'package-node-arm64']) {
+    for (const branch of ['main', 'release/0.4', 'release/10.12']) assert.equal(runs(rulesOf(name), push(branch)), true, `${name} on ${branch}`);
+    for (const branch of ['feat/0.5.0', 'release/0.4.9', 'backport/fix-release-0.4']) {
+      assert.equal(runs(rulesOf(name), push(branch)), false, `${name} on ${branch}`);
+    }
+  }
+  // A release build on a branch says so to its script.
+  assert.equal(firstMatch(rulesOf('package-linux'), push('release/0.4')).variables?.DESKTOP_FOR_RELEASE, '1');
+  assert.equal(firstMatch(rulesOf('package-node-x64'), push('release/0.4')).variables?.NODE_BUNDLE_FOR_RELEASE, '1');
+});
+
+test('a release line is verified like main, and its public tree is checked', () => {
+  for (const name of ['typecheck-server', 'test-server', 'test-app', 'test-ui', 'test-browser', 'build-ui', 'check-public-tree']) {
+    assert.equal(runs(rulesOf(name), push('release/0.4')), true, name);
+    assert.equal(runs(rulesOf(name), push('main')), true, name);
+  }
+});
+
+test('the GitHub copy follows main only', () => {
+  for (const vars of branchPipelines) {
+    assert.equal(runs(rulesOf('sync-github'), vars), vars.CI_COMMIT_BRANCH === 'main', describe(vars));
+  }
+});
+
+test('the backport check runs on merge requests into a release line only, and only warns', () => {
+  for (const vars of pipelines) {
+    const expected = vars.CI_PIPELINE_SOURCE === 'merge_request_event' && isLine(vars.CI_MERGE_REQUEST_TARGET_BRANCH_NAME)
+      && vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME !== 'github-pr/7';
+    assert.equal(runs(rulesOf('check-backport-origin'), vars), expected, describe(vars));
+  }
+  assert.equal(config['check-backport-origin'].allow_failure, true);
+});
+
+test('nothing merges between branches by itself any more', () => {
+  assert.equal(config['sync-version-branches'], undefined);
+  assert.doesNotMatch(readFileSync(join(root, '.gitlab-ci.yml'), 'utf8'), /sync-version-branches|feat\//);
+});
+
+const VERIFICATION = ['typecheck-server', 'typecheck-ui', 'test-server', 'test-app', 'test-ui', 'test-browser', 'build-ui'];
+const mergeRequest = target => mergeRequests.find(v => v.CI_MERGE_REQUEST_TARGET_BRANCH_NAME === target &&
+  v.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME === 'topic');
+
+test('a merge request into a release line runs every check even when it changed no code', () => {
+  for (const target of ['release/0.4', 'release/10.12']) {
+    for (const name of VERIFICATION) assert.equal(runs(rulesOf(name), mergeRequest(target), false), true, `${name} → ${target}`);
+    assert.equal(runs(rulesOf('no-code-changes'), mergeRequest(target), false), false, target);
+  }
+  // Into main, or a branch that only looks like a line, a docs-only request still runs just the marker.
+  for (const target of ['main', 'release/0.4.9']) {
+    for (const name of VERIFICATION) assert.equal(runs(rulesOf(name), mergeRequest(target), false), false, `${name} → ${target}`);
+    assert.equal(runs(rulesOf('no-code-changes'), mergeRequest(target), false), true, target);
+  }
+});
+
+test('a merge request into a release line must hold a version of that line before it can merge', () => {
+  for (const vars of pipelines) {
+    const expected = vars.CI_PIPELINE_SOURCE === 'merge_request_event' && isLine(vars.CI_MERGE_REQUEST_TARGET_BRANCH_NAME)
+      && vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME !== 'github-pr/7';
+    assert.equal(runs(rulesOf('check-release-version'), vars, false), expected, describe(vars));
+  }
+  const job = config['check-release-version'];
+  assert.equal(job.allow_failure, undefined, 'it blocks the merge');
+  assert.match(job.script.join('\n'), /release-branches\.mjs refuses "\$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"/);
+});

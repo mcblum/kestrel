@@ -104,6 +104,18 @@ test('main, beta, imported, manual, forced and incomplete comparisons run all ch
   assert.deepEqual(plan({ CI_PIPELINE_SOURCE: 'merge_request_event' }).jobs, all);
 });
 
+test('a merge request into a release line always runs all checks, and only a release line', () => {
+  const mr = { CI_PIPELINE_SOURCE: 'merge_request_event', CI_MERGE_REQUEST_DIFF_BASE_SHA: 'nope' };
+  for (const target of ['release/0.4', 'release/10.12']) {
+    const into = plan({ ...mr, CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target });
+    assert.equal(into.reason, 'Release line', target);
+    assert.deepEqual(into.jobs, all);
+  }
+  for (const target of ['main', 'release/0.4.9', 'xrelease/0.4', 'feat/0.5.0']) {
+    assert.equal(plan({ ...mr, CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target }).reason, 'Missing MR comparison', target);
+  }
+});
+
 test('compare the complete MR, including version edits, moves and unavailable history', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ci-checks-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -120,20 +132,24 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   manifest({ version: '1.0.0' });
   const base = commit();
   const script = fileURLToPath(new URL('./checks.mjs', import.meta.url));
-  function decision(head, job, from = base) {
+  function decision(head, job, from = base, target = 'main') {
     const env = { ...process.env, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
       CI_MERGE_REQUEST_DIFF_BASE_SHA: from, CI_COMMIT_SHA: head, CI_JOB_MANUAL: 'false',
-      CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '' };
+      CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '',
+      CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target };
     return execFileSync(process.execPath, [script], { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
   }
   manifest({ version: '1.0.1-beta.1' });
   const bump = commit();
   assert.equal(decision(bump, 'test-ui'), 'skip');
+  // A version bump into a release line is the stable release itself: everything runs.
+  assert.equal(decision(bump, 'test-ui', base, 'release/1.0'), 'run');
   writeFileSync(join(cwd, 'ui/src/a.ts'), '');
   const mixed = commit();
   assert.equal(decision(mixed, 'test-ui'), 'run');
   assert.equal(decision(mixed, 'test-server'), 'run');
   assert.equal(decision(mixed, 'typecheck-server'), 'skip');
+  assert.equal(decision(mixed, 'typecheck-server', base, 'release/1.0'), 'run');
   assert.equal(decision(mixed, 'typecheck-server', '1'.repeat(40)), 'run');
   renameSync(join(cwd, 'ui/src/a.ts'), join(cwd, 'ui/src/b.ts'));
   assert.equal(decision(commit(), 'typecheck-server', mixed), 'run');

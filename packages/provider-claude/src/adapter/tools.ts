@@ -390,6 +390,31 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         (args) => guarded(() => host.offerPRWorkflow(args)),
       ),
       tool(
+        'release_lines',
+        "Read this session's project's release lines: the develop line and each release line, newest first, with its version, its commits since that version with the requests they came from, and how many develop changes it lacks. Read only; refused with the reason when the project has no release lines.",
+        {},
+        () => guarded(() => host.releaseLines({})),
+      ),
+      tool(
+        'backport',
+        'Offer to ship a merged request of this project to a release line. It never acts: it raises a card, and the user\'s click starts the backport (Kestrel cherry-picks with -x and opens the request against the line; a conflict goes to Build). End your turn after it. Refused with the reason when the request is not merged into the develop branch, the line is not a release line, or the change is on the line already.',
+        {
+          request: z.union([z.string(), z.number()]).describe("The merged request's number or its link."),
+          to: z.string().describe("The release line's branch, as release_lines lists it."),
+          bump: z.enum(['none', 'patch']).optional().describe("'patch' also writes the line's next patch version as a second commit. Default none."),
+        },
+        (args) => guarded(() => host.backport(args)),
+      ),
+      tool(
+        'cut_release',
+        "Offer to cut a release: a request against the line (or the develop branch) whose one commit sets the version, and the release notes stub when the project has one. It never acts: it raises a card, and the user's click opens it. Merging it is the release; the project's CI does the rest. Tag-based lines are refused with the reason.",
+        {
+          line: z.string().describe("The line's branch, or the develop branch, as release_lines lists it."),
+          version: z.string().describe('The version to cut, newer than the line says now, such as 1.4.1.'),
+        },
+        (args) => guarded(() => host.cutRelease(args)),
+      ),
+      tool(
         'post_review',
         "Only when this session is reviewing somebody else's pull or merge request (Kestrel started it as a review), or reviewing another session's work in its worktree: hand over your finished review. For a pull request it is shown to the user as a card they can change and post; nothing reaches the host from this call unless the user chose that. For another session's work, its findings go to that session and to the user as a card. Call it once, at the end, instead of commenting or approving on the host yourself. " + REVIEW_IS_LAST,
         {

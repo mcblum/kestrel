@@ -18,6 +18,7 @@ import { checkAnswers, parseForm, STAGE_OUTCOME_FIELDS, type Answers, type Field
 import { conditionJson, parseCondition, refsOf, strandedDetail, type CheckedStage, type Condition } from './workflow-conditions.ts';
 
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
+import { backportBeforeMerge, backportNeedsMerge, openBasesProblem, isReleaseStageAction, readReleaseParams, ReleaseParamProblem, RELEASE_ACTION_WORDS, type ReleaseStageParams } from './workflow-release.ts';
 import { isStepAction, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
 import { COMMAND_SECRETS_MAX, COMMAND_SECRETS_WORDS, envNameProblem, vaultKeyProblem } from './command-secrets.ts';
 import { COMMAND_ARTIFACTS_WORDS, commandArtifactsOf } from './command-artifacts.ts';
@@ -75,7 +76,7 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on, quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on, quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${RELEASE_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
@@ -94,7 +95,7 @@ export function retargetWay<T extends Pick<StageTo, 'stage' | 'as'>>(way: T, sta
  * carried out by a module the runner is given (`WorkflowActions` in workflows/runner.ts); a run no module handles
  * stops at the stage with the reason.
  */
-export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store'] as const;
+export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store', 'backport', 'cut-release'] as const;
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
 export const isWorkflowAction = (value: unknown): value is WorkflowAction => (WORKFLOW_ACTIONS as readonly unknown[]).includes(value);
 
@@ -131,7 +132,8 @@ export interface FactoryCall {
   waits: boolean;
 }
 /** An action stage: the action, and a pre-made step's parameters beside it (shared/workflow-steps.ts). */
-export type ActionDoes = { action: WorkflowAction } & StepParams;
+/** A backport's `to` shares its name with a ticket move's: it is read as release parameters (`releaseParamsOf`). */
+export type ActionDoes = { action: WorkflowAction } & StepParams & Omit<ReleaseStageParams, 'to'>;
 export type StageDoes = { role: string } | { agent: string } | ActionDoes | { command: string } | { gate: true } | WorkflowCall | FactoryCall;
 export const STAGE_KINDS = ['role', 'agent', 'action', 'command', 'gate', 'workflow', 'request'] as const;
 export type StageKind = (typeof STAGE_KINDS)[number];
@@ -377,6 +379,14 @@ function readDoes(value: unknown, where: string, known: WorkflowKnown): StageDoe
   }
   if (key === 'action') {
     if (!isWorkflowAction(value.action)) return fail(`${where}.action`, `there is no action "${String(value.action)}". The actions are: ${WORKFLOW_ACTIONS.join(', ')}.`);
+    if (isReleaseStageAction(value.action)) {
+      try {
+        return { action: value.action, ...readReleaseParams(value.action, value) } as ActionDoes;
+      } catch (error) {
+        if (error instanceof ReleaseParamProblem) fail(`${where}.${error.field}`, error.message);
+        throw error;
+      }
+    }
     if (!isStepAction(value.action)) return { action: value.action };
     try {
       return { action: value.action, ...readStepParams(value.action, value, where, known.home?.id === NEST_ID) };
@@ -820,6 +830,10 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
   for (const [id, stage] of Object.entries(stages)) if (stage.readOnly && id !== start) fail(`stages.${id}.readOnly`, 'only the first stage runs read-only: the stages after it are sessions under it, in Auto.');
   const limits = obj(value.limits) ? value.limits : {};
   if (value.limits !== undefined && !obj(value.limits)) fail('limits', 'write { "stages", "minutes" }.');
+  const early = backportBeforeMerge({ start, stages });
+  if (early) fail(`stages.${early}`, backportNeedsMerge);
+  const bases = openBasesProblem({ start, stages });
+  if (bases) fail(`stages.${bases.stage}.does.base`, bases.problem);
   const workflow: Workflow = {
     name,
     project,

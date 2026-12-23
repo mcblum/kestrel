@@ -12,9 +12,15 @@
 #                             never follows the release it leads to
 #
 # Exit 0   due: nothing is published yet, or the feeds serve an older version.
-# Exit 1   not due, with one line saying why (the feeds already serve this version or a later one).
-# Exit 2   cannot tell (a feed could not be fetched, or the version is not 1.2.3 or 1.2.3-beta.4):
-#          never read as "not due", so an outage fails loudly instead of quietly skipping a release.
+# In CI the branch decides first (scripts/release/release-branches.mjs): main publishes betas, release/<x>.<y> stable
+# x.y versions.
+#
+# Exit 0   due: nothing is published yet, or the feeds serve an older version.
+# Exit 1   not due, with one line saying why (the feeds already serve this version or a later one, or this branch
+#          does not publish this kind of version).
+# Exit 2   cannot tell, or a mistake (a feed could not be fetched, the version is not 1.2.3 or 1.2.3-beta.4, or a
+#          release branch holds a version of another line): never read as "not due", so it fails loudly instead
+#          of quietly skipping a release.
 #
 # The feeds are public; no token is needed.
 set -uo pipefail
@@ -28,7 +34,7 @@ while [ $# -gt 0 ]; do
     --mac-ready) MODE=ready ;;
     --feeds) FEEDS="${2:?--feeds needs a base URL or a folder}"; shift ;;
     --version) VERSION="${2:?--version needs a version}"; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "!! unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -37,13 +43,10 @@ done
 [ -n "$VERSION" ] || VERSION="$(node -p "require('$ROOT/app/package.json').version" 2>/dev/null)"
 channel="$(node "$ROOT/scripts/release/version.mjs" channel "$VERSION")" || exit 2
 
-# Stable releases come from main; a version's branch (feat/<x.y.z>, .gitlab-ci.yml rule 4) cuts betas only. A stable
-# version there is the release waiting to be merged (RELEASING.md): not due here, so the branch's jobs skip and its
-# pipeline stays green for the merge that releases it.
-if [ "$channel" != beta ] && [ -n "${CI_COMMIT_BRANCH:-}" ] && [ -n "${CI_DEFAULT_BRANCH:-}" ] && [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
-  echo "no release due on $CI_COMMIT_BRANCH: $VERSION is a stable version, released only from $CI_DEFAULT_BRANCH when this branch is merged there; $CI_COMMIT_BRANCH releases betas (1.2.3-beta.4)."
-  exit 1
-fi
+# Which branch may publish this version (scripts/release/release-branches.mjs, .gitlab-ci.yml rule 4): main betas,
+# release/<x>.<y> stable x.y versions. Not this branch's kind of version: 1, so its jobs skip and stay green. A version
+# of another line on a release branch: 2, so the pipeline fails instead of quietly skipping.
+node "$ROOT/scripts/release/release-branches.mjs" allows "${CI_COMMIT_BRANCH:-}" "${CI_DEFAULT_BRANCH:-}" "$VERSION" || exit $?
 
 body="$(mktemp)"; trap 'rm -f "$body"' EXIT
 # The version a feed file serves, '' when it is not there (nothing published on that feed yet).

@@ -32,6 +32,11 @@ import type { ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** A prepared workflow lead can take its first turn even after a server restart. */
   workflowLead?: boolean;
+  /**
+   * The branch a workflow lead was cut from for its open stage's base (release-lines-plan.md, B.5), and the run that
+   * chose it: only that run's request opens against it (another run led by the same session resolves its own).
+   */
+  requestBase?: { run: string; branch: string };
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
   inbox?: readonly InboxNews[];
   /** Started by `spawn`: it has no link to say so, and it is held to its own worktree like any other child. */

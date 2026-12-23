@@ -76,14 +76,21 @@ describe('page routes', () => {
     expect(parseViewPath('#/project/p1/settings/nowhere')).toEqual({ kind: 'project', id: 'p1', tab: 'settings' });
   });
 
-  it("gives a project's Instructions, Files and Artifacts tabs a path each, and Sessions · Instructions · Files · Artifacts · Agents · Settings is the bar's order", () => {
-    expect(PROJECT_TABS).toEqual(['sessions', 'instructions', 'files', 'artifacts', 'agents', 'settings']);
+  it("gives a project's Instructions, Files and Artifacts tabs a path each, and Sessions · Releases · Instructions · Files · Artifacts · Agents · Settings is the bar's order", () => {
+    expect(PROJECT_TABS).toEqual(['sessions', 'releases', 'instructions', 'files', 'artifacts', 'agents', 'settings']);
     expect(viewPath(projectTab('p1', 'instructions'))).toBe('#/project/p1/instructions');
     expect(viewPath(projectTab('p1', 'files'))).toBe('#/project/p1/files');
     expect(projectTab('p1', 'sessions')).toEqual({ kind: 'project', id: 'p1' });
     expect(parseViewPath('#/project/p1/files')).toEqual({ kind: 'project', id: 'p1', tab: 'files' });
     expect(projectTabOf(parseViewPath('#/project/p1/instructions'))).toBe('instructions');
     expect(containerOf(projectTab('p1', 'files'))).toEqual({ kind: 'project', id: 'p1' });
+  });
+
+  it("gives a project's Releases tab and its Release lines settings a path each", () => {
+    expect(viewPath(projectTab('p1', 'releases'))).toBe('#/project/p1/releases');
+    expect(parseViewPath('#/project/p1/releases')).toEqual({ kind: 'project', id: 'p1', tab: 'releases' });
+    expect(parseViewPath('#/project/p1/settings/release-lines')).toEqual({ kind: 'project', id: 'p1', tab: 'settings', section: 'release-lines' });
+    expect(containerOf(projectTab('p1', 'releases'))).toEqual({ kind: 'project', id: 'p1' });
   });
 
   it('Create project and adding several from a folder are one page with two ways in', () => {

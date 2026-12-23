@@ -1,0 +1,17 @@
+{
+  "name": "@kestrel/release-lines",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test-unit": "node --test \"src/**/*.test.ts\""
+  },
+  "nx": {
+    "tags": [
+      "type:util"
+    ]
+  }
+}

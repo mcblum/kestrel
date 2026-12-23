@@ -25,6 +25,16 @@ export interface DialogShellProps {
 export function DialogShell({ icon, eyebrow, title, busy, danger, className, dismissOnBackdrop, focusClose, onShown, closeLabel = 'Cancel', onClose, children, actions }: DialogShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // The control that opened the dialog gets the focus back when it goes, however it goes (Escape, Cancel, an action):
+  // a dialog taken off the page while open does not hand focus back by itself.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    opener.current = document.activeElement as HTMLElement | null;
+    return () => {
+      const back = opener.current;
+      if (back?.isConnected && typeof back.focus === 'function') back.focus();
+    };
+  }, []);
   useEffect(() => {
     dialog.current?.showModal();
     // An action marked data-autofocus takes the focus, so Enter does it; else the dialog's own choice.

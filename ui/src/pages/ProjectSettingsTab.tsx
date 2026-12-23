@@ -18,6 +18,7 @@ import { ConnectKeepOffSwitch } from '../components/ConnectHeldSetting.tsx';
 import { openView } from '../route.ts';
 import { projectSettings } from '@kestrel/navigation';
 import { SettingsLayout, type SettingsItem } from '../components/SettingsLayout.tsx';
+import { ReleaseLinesSetting } from '../releases/ReleaseLinesSetting.tsx';
 
 const sectionId = (projectId: string, section: ProjectSection) => `project-${projectId}-${section}`;
 
@@ -39,6 +40,13 @@ export function ProjectSettingsTab({ project, section }: { project: Project; sec
         <GitDefaultsSetting key={project.id} project={project} />
         {project.folders.some((f) => f.isGit) && <CleanupPolicySetting key={`cleanup-${project.id}`} scope={project.id} />}
         {project.folders.some((f) => f.isGit) && <ReviewRequestsSetting projectId={project.id} />}
+      </section>
+    ) },
+    { id: 'release-lines', label: 'Release lines', content: (
+      <section className="settings-block" aria-labelledby={heading('release-lines')}>
+        <SettingHeading id={heading('release-lines')} title="Release lines" help={<p>A release line is a branch you maintain for one version series. Track what’s waiting to ship on each, bring selected fixes over from development, and open the request that cuts a release. Kestrel only opens requests and branches; {project.name}’s own CI does whatever merging them triggers.</p>} />
+        <p className="settings-help">A release line is a branch you maintain for one version series. Track what’s waiting to ship and bring selected fixes over from development.</p>
+        <ReleaseLinesSetting key={project.id} project={project} />
       </section>
     ) },
     { id: 'actions', label: 'Actions', content: (

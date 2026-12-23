@@ -230,12 +230,46 @@ for (const theme of ['light', 'dark']) {
       }
     });
 
+    test(`Releases: a branch's changes sit under it with their own bar, indented, separators stopping at the indent (${theme}, ${size})`, { skip }, async () => {
+      const { tab, errors, close } = await open('releases', theme, width);
+      try {
+        const rows = tab.locator('.release-lines-table > .trow, .release-lines-table > .release-changes-bar');
+        const kinds = await rows.evaluateAll((els: Element[]) => els.map((el) => (el.classList.contains('release-changes-bar') ? 'bar' : el.classList.contains('release-change') ? 'change' : el.querySelector('.release-fold')!.textContent)));
+        assert.deepEqual(kinds, ['main', 'bar', 'change', 'change', 'change', 'change', 'release/0.4', 'release/0.3'], 'develop first, its changes directly under it, then the lines newest first');
+        const nestedAll = await tab.locator('.release-changes-bar .listing-bar > .listing-check').boundingBox();
+        const change = tab.locator('.release-lines-table .release-change').first();
+        const nestedCheck = await change.locator('.listing-check').boundingBox();
+        assert.ok(Math.abs(nestedAll.x - nestedCheck.x) <= 1, `the changes' Select all at ${nestedAll.x}, their checkboxes at ${nestedCheck.x}`);
+        const rule = await change.locator('.release-rule').boundingBox();
+        assert.ok(Math.abs(rule.x - nestedCheck.x) <= 1, `the separator starts at ${rule.x}, the indent at ${nestedCheck.x}`);
+        await checkHovered(tab, '.release-lines-table .release-change');
+        // Each list selects on its own: the branches' bar counts branches, the changes' bar counts changes.
+        const checks = tab.locator('.release-lines-table .release-change .listing-check');
+        await checks.nth(0).click();
+        await checks.nth(2).click({ modifiers: ['Shift'] });
+        assert.equal(await tab.locator('.release-changes-bar .listing-count').textContent(), '3 selected');
+        assert.equal(await tab.locator('.listing-count').first().textContent(), '0 selected');
+        // Also ship to… opens the target picker; Escape closes it and gives the focus back to the button.
+        const ship = change.getByRole('button', { name: 'Also ship to…' });
+        await ship.click();
+        await tab.getByRole('dialog').waitFor();
+        await tab.keyboard.press('Escape');
+        await tab.getByRole('dialog').waitFor({ state: 'detached' });
+        assert.equal(await ship.evaluate((el: Element) => el === document.activeElement), true, 'the focus is back on Also ship to…');
+        assert.match(await tab.locator('.release-lines-table').innerText(), /release\/0\.4 · Pull request #496 open/);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
       ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['mcp-other', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
+      ['releases', '.release-lines-table .trow.release-branch', true],
     ];
     test(`artifacts tiles keep their checkbox, name and menu inside the tile, hovered or not (${theme}, ${size})`, { skip }, async () => {
       const { tab, errors, close } = await open('artifacts&view=grid', theme, width);

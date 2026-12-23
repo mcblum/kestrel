@@ -63,6 +63,8 @@ import { cleanupPolicyRoute } from './cleanup/api.ts';
 import { notificationsRoute } from './notifications/api.ts';
 import { gitDefaultsRoute } from './git-defaults/api.ts';
 import { sessionPresetsRoute } from './session-presets/api.ts';
+import { releaseLinesRoute } from './release-lines/api.ts';
+import { releaseOps } from './release-lines/held-ops.ts';
 import { savedActionsRoute } from './saved-actions/api.ts';
 import { resolveAction, type PreviewWait } from './saved-actions/run.ts';
 import { projectEnvRoute } from './project-env/api.ts';
@@ -796,6 +798,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A project's base branch and remote (git-defaults/api.ts).
     const gitDefaults = runtime ? await gitDefaultsRoute(parts, method, url.searchParams, () => readJson(req), workspace, runtime.gitDefaults) : null;
     if (gitDefaults) return send(req, res, gitDefaults.status, gitDefaults.body);
+    // Release lines: the account's settings here, the project's repository through the funnel (release-lines/api.ts).
+    const releaseLines = runtime ? await releaseLinesRoute(parts, method, url.searchParams, () => readJson(req), { settings: runtime.releaseLines.settings, ops: releaseOps(runtime.held) }) : null;
+    if (releaseLines) return send(req, res, releaseLines.status, releaseLines.body);
     // New session's session presets (session-presets/api.ts).
     const sessionPresets = await sessionPresetsRoute(parts, method, () => readJson(req), workspace.sessionPresets);
     if (sessionPresets) return send(req, res, sessionPresets.status, sessionPresets.body);

@@ -89,10 +89,39 @@ test('desktop waits for the final stable Mac feed even when its beta twin is liv
   assert.equal(ask('0.0.37', { stable: '0.0.38', mode: '--mac-ready' }).code, 1);
 });
 
-test('a version\'s branch releases betas only: a stable version there is not due, with the reason, until it is merged to main', () => {
-  const stable = ask('0.3.0', { stable: '0.2.12', branch: 'feat/0.3.0' });
-  assert.equal(stable.code, 1);
-  assert.match(stable.said, /released only from main when this branch is merged there; feat\/0\.3\.0 releases betas/);
-  assert.equal(ask('0.3.0-beta.1', { stable: '0.2.12', branch: 'feat/0.3.0' }).code, 0);
-  assert.equal(ask('0.3.0', { stable: '0.2.12', branch: 'main' }).code, 0);
+// RELEASING.md, "Branches": main publishes betas, release/<x>.<y> stable x.y versions. The feeds as they were when
+// release lines began: 0.4.8 stable, 0.5.0-beta.3 beta.
+const lines = [
+  // branch, version, expected exit, what it says
+  ['release/0.4', '0.4.9', 0, /a release of 0\.4\.9 is due/],
+  ['release/0.4', '0.4.8', 1, /no release due \(bump the version to cut one\)/],
+  ['release/0.4', '0.5.0', 2, /release\/0\.4 publishes stable 0\.4\.x versions only, and app\/package\.json says 0\.5\.0/],
+  ['release/0.4', '0.4.9-beta.1', 1, /betas come from main/],
+  ['main', '0.5.0-beta.4', 0, /a beta of 0\.5\.0-beta\.4 is due/],
+  ['main', '0.5.0-beta.3', 1, /no release due/],
+  ['main', '0.5.0', 1, /main publishes betas; stable 0\.5\.0 is released from release\/0\.5/],
+  ['release/0.5', '0.5.0', 0, /a release of 0\.5\.0 is due/],
+  [null, '0.4.9', 0, /a release of 0\.4\.9 is due/],
+  ['feat/0.5.0', '0.5.0-beta.4', 1, /only main \(betas\) and release\/<major>\.<minor>/],
+];
+for (const [branch, version, code, says] of lines) {
+  test(`${branch ?? 'outside CI'} with ${version}: exit ${code}`, () => {
+    const run = ask(version, { stable: '0.4.8', beta: '0.5.0-beta.3', branch });
+    assert.equal(run.code, code, run.said);
+    assert.match(run.said, says);
+  });
+}
+
+test('the branch rule holds in every mode, so a companion or the stable plan never publishes off its line', () => {
+  for (const mode of ['--include-current', '--mac-ready']) {
+    assert.equal(ask('0.5.0', { stable: '0.4.8', branch: 'release/0.4', mode }).code, 2, mode);
+    assert.equal(ask('0.5.0', { stable: '0.4.8', branch: 'main', mode }).code, 1, mode);
+    assert.equal(ask('0.4.9', { stable: '0.4.9', branch: 'release/0.4', mode }).code, 0, mode);
+  }
+});
+
+test('an older line cannot publish once a newer minor is the stable feed, and the reason says so', () => {
+  const old = ask('0.4.10', { stable: '0.5.0', beta: '0.5.0', branch: 'release/0.4' });
+  assert.equal(old.code, 1);
+  assert.match(old.said, /the stable feed serves 0\.5\.0, from a newer line than 0\.4\.10: no release due, and none can be from this line again/);
 });

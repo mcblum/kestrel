@@ -1,0 +1,41 @@
+/* A project's Releases tab (releases/ReleasesTab.tsx): SessionTable's rows, indentation and branch connectors
+   (organize.css, session-connectors.css) with this table's own columns. Rows keep the shared padding, inset and
+   hover; only the columns, the changes' indented selection bar and where a nested row's separator starts are set here. */
+.kestrel .stable.release-lines-table .thead,
+.kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) 96px 84px 132px 112px; }
+@container session-list (max-width: 620px) {
+  .kestrel .stable.release-lines-table .thead,
+  .kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) 76px 52px 52px 104px; gap: 8px; }
+}
+.kestrel .release-lines-table .thead-cell { white-space: normal; line-height: 1.2; }
+
+/* A change spans the branch columns: it has no version or counts of its own. */
+.kestrel .release-lines-table .release-change > .tcell-main { grid-column: 1 / 5; }
+.kestrel .release-lines-table .tcell-main > .release-text { grid-row: 1 / span 2; display: grid; gap: 2px; min-width: 0; }
+.kestrel .release-lines-table .release-outcome { white-space: normal; }
+.kestrel .release-lines-table .release-outcome .link-button { font-size: inherit; }
+
+.kestrel .release-lines-table .release-fold { display: inline-flex; align-items: center; gap: 4px; }
+.kestrel .release-lines-table .release-fold svg { flex: none; color: var(--s-muted); }
+.kestrel .release-lines-table .release-num { font-size: 12px; font-variant-numeric: tabular-nums; }
+.kestrel .release-lines-table .release-row-action { justify-self: end; }
+
+/* A nested row's separator starts at its indent, under its checkbox, never across the connectors. */
+.kestrel .release-lines-table .trow.release-change { border-bottom-color: transparent; }
+.kestrel .release-lines-table .release-rule {
+  position: absolute;
+  left: calc(var(--session-row-inset) + 22px);
+  right: 0;
+  bottom: -1px;
+  border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent);
+  pointer-events: none;
+}
+
+/* The develop branch's own selection bar, indented with its changes so Select all sits over their checkboxes. */
+.kestrel .release-lines-table .release-changes-bar { position: relative; padding-block: 6px; }
+.kestrel .release-lines-table .release-changes-indent { margin-inline-start: 22px; }
+
+/* Release lines settings (releases/ReleaseLinesSetting.tsx): the rows sit in the settings block as its own rows do; a
+   field the library refuses is marked as the project page's other fields are (project-page.css). */
+.kestrel .release-lines-settings { display: contents; }
+.kestrel .release-lines-settings .form-control[aria-invalid='true'] { border-color: light-dark(#b3403a, #e07b74); }

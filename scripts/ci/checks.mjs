@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { isVersion } from '../../app/release-channel.mjs';
+import { RELEASE_LINE } from '../release/release-branches.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
@@ -86,6 +87,8 @@ export function plan(env) {
       env.KESTREL_FULL_CI === '1' || env.CI_MERGE_REQUEST_LABELS?.split(',').includes('full-ci')) {
     return full('Full verification');
   }
+  // A backport goes into a shipping branch: a small diff, but suites can behave differently on the older code.
+  if (RELEASE_LINE.test(env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME ?? '')) return full('Release line');
   const base = env.CI_MERGE_REQUEST_DIFF_BASE_SHA;
   const head = env.CI_COMMIT_SHA;
   if (![base, head].every(sha => /^[0-9a-f]{40}$/.test(sha) && !/^0+$/.test(sha))) return full('Missing MR comparison');

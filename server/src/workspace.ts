@@ -159,10 +159,10 @@ export function withElsewhereWorkflows(view: WorkspaceState, runs: readonly Run[
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
 function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
-  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision } = record;
+  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision, backportTargets } = record;
   const base = record.base ?? record.form?.base;
   const title = record.title ?? record.form?.title;
-  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }) };
+  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }), ...(backportTargets ? { backportTargets } : {}) };
 }
 
 /** The last place given in the order this computer makes sidebars (`AsideOf.order`). This computer's own: never synced. */
@@ -1864,6 +1864,22 @@ export class Workspace {
     });
     this.changed();
     return result;
+  }
+
+  /**
+   * Makes `childId`, a session already here, a delegate child of `parentId` (a backport started from the session the
+   * change was made in: release-lines/wire.ts), so its report lands where the change was made. Nothing when either is
+   * gone or the link is there.
+   */
+  async linkChild(parentId: string, childId: string): Promise<void> {
+    const linked = await this.db.transaction(async (tx) => {
+      const [sessions, links] = await Promise.all([tx.listSessions(), tx.listLinks()]);
+      if (!sessions.some((s) => s.id === parentId) || !sessions.some((s) => s.id === childId)) return false;
+      if (links.some((l) => l.childId === childId)) return false;
+      await tx.insertLink({ id: randomUUID(), parentId, childId, kind: 'delegate' });
+      return true;
+    });
+    if (linked) this.changed();
   }
 
   /** When folding, count existing branches beyond the first remote child as well as the sessions here. */

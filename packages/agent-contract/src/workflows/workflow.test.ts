@@ -62,9 +62,11 @@ describe('parseWorkflow', () => {
 
   it('accepts every action in the closed list', () => {
     // The pre-made steps take their parameters, and those that send their prompt need one (workflow-steps.test.ts).
-    const params: Record<string, Record<string, unknown>> = { notify: { channel: 'Kestrel' }, 'propose-ticket-move': { to: 'in-review' }, 'create-ticket': { source: 'jira', in: 'P', title: 'T' }, 'request-label': { label: 'qa' }, wait: { minutes: 5 }, store: { collection: 'c', id: 'i', read: ['n'] } };
+    const params: Record<string, Record<string, unknown>> = { notify: { channel: 'Kestrel' }, 'propose-ticket-move': { to: 'in-review' }, 'create-ticket': { source: 'jira', in: 'P', title: 'T' }, 'request-label': { label: 'qa' }, wait: { minutes: 5 }, store: { collection: 'c', id: 'i', read: ['n'] }, backport: { to: 'newest' }, 'cut-release': { line: 'newest', bump: 'patch' } };
     for (const action of WORKFLOW_ACTIONS) {
-      expect(workflowProblem({ name: 'A', stages: { a: { does: { action, ...params[action] }, prompt: 'Text.', to: [{ stage: 'end' }] } } }, known), action).toBeNull();
+      // A backport ships a merged request, so a merge stage comes first (shared/workflow-release.ts).
+      const merge = action === 'backport' ? { m: { does: { action: 'wait-for-merge' }, to: [{ stage: 'a' }] } } : {};
+      expect(workflowProblem({ name: 'A', ...(action === 'backport' ? { start: 'm' } : {}), stages: { ...merge, a: { does: { action, ...params[action] }, prompt: 'Text.', to: [{ stage: 'end' }] } } }, known), action).toBeNull();
     }
   });
 

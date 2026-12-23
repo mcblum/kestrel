@@ -2,11 +2,14 @@
 // route.ts builds on these, and the sidebar asks `selectsRow` which row the open page belongs to.
 import { DEFAULT_REQUEST_FILTER, isRequestFilter, type RequestFilter } from './pull-request-list.ts';
 
-/** A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. */
-export const PROJECT_TABS = ['sessions', 'instructions', 'files', 'artifacts', 'agents', 'settings'] as const;
+/**
+ * A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. Releases
+ * shows only for a project that tracks release lines (ui ListPage).
+ */
+export const PROJECT_TABS = ['sessions', 'releases', 'instructions', 'files', 'artifacts', 'agents', 'settings'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 /** The sections of a project's Settings tab, in menu order; a path selects the visible section. */
-export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'actions', 'scripts', 'environment', 'agent-setup'] as const;
+export const PROJECT_SECTIONS = ['general', 'folders', 'git', 'release-lines', 'actions', 'scripts', 'environment', 'agent-setup'] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 /** Settings' sections, in the order of its list (ui SettingsPage draws its list from this). */
@@ -101,7 +104,7 @@ function parseProject(id: string, c: string | undefined, d: string | undefined, 
   if (c === 'folders') return projectSettings(id, 'folders');
   if (c === 'settings') return projectSettings(id, isSection(d) ? d : undefined);
   if (c === 'agents') return { kind: 'project', id, tab: 'agents', ...(d ? { agent: decodeURIComponent(d) } : {}), ...(d === 'new' && e ? { role: decodeURIComponent(e) } : {}) };
-  if (c === 'instructions' || c === 'files' || c === 'artifacts') return projectTab(id, c);
+  if (c === 'releases' || c === 'instructions' || c === 'files' || c === 'artifacts') return projectTab(id, c);
   return { kind: 'project', id };
 }
 

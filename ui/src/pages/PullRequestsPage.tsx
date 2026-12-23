@@ -6,6 +6,8 @@ import { localOpener, opener, openSession, openView } from '../route.ts';
 // Pull and merge requests linked to a session, grouped in sidebar project order. The title opens
 // the request in its first live session, and the status retains its merge or checks action.
 import { useMemo, useState } from 'react';
+import { ShipRequestDialog } from '../releases/ReleaseDialogs.tsx';
+import { useReleaseConfig } from '../releases/client.ts';
 import { RefreshCw } from 'lucide-react';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
@@ -55,6 +57,11 @@ function RequestRow({ entry, onRefresh, checked, toggle }: RowSelection & { entr
   const number = requestNumber(terms, entry.pullRequest.number);
   const title = entry.minimal ? `Could not load this ${terms.long}` : entry.pullRequest.title || `${terms.longTitle} ${number}`;
   const status = pullRequestStatus(entry.pullRequest);
+  // A request merged into the develop branch of a project that tracks release lines can also ship to its lines.
+  const releases = useReleaseConfig(entry.projectId);
+  const develop = releases?.developBranch || entry.pullRequest.baseBranch || '';
+  const shippable = !!releases?.enabled && !!entry.projectId && entry.pullRequest.state === 'merged' && (!releases.developBranch || entry.pullRequest.baseBranch === releases.developBranch);
+  const [shipping, setShipping] = useState(false);
   return (
     <li className="inbox-row prs-row">
       <ListingCheckbox id={requestKey(entry)} label={`${number} ${title}`} checked={checked} toggle={toggle} />
@@ -88,11 +95,13 @@ function RequestRow({ entry, onRefresh, checked, toggle }: RowSelection & { entr
       {url && (
         <InboxRowMenu label={`Actions for ${number}`} onClick={(event) => {
           contextMenu.openFrom(event.currentTarget, [
+            ...(shippable ? [{ id: 'ship', label: 'Also ship to…' }] : []),
             { id: 'open-link', label: `Open on ${terms.service}`, action: { type: 'open-link', url } },
             { id: 'copy-link', label: 'Copy link', action: { type: 'copy', text: url, what: 'Link' } },
-          ], { returnFocus: event.currentTarget });
+          ], { returnFocus: event.currentTarget, onPick: (item) => (item.id === 'ship' ? setShipping(true) : item.action && void runMenuAction(item.action)) });
         }} />
       )}
+      {shipping && entry.projectId && <ShipRequestDialog projectId={entry.projectId} develop={develop} source={{ host: entry.host, number: entry.pullRequest.number }} subject={title} {...(first ? { fromSession: first.id } : {})} onClose={() => setShipping(false)} />}
       {merge.confirmation}
     </li>
   );

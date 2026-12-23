@@ -14,6 +14,7 @@
 import type { PullRequest } from '@kestrel/agent-contract/core';
 import { ready } from '@kestrel/agent-contract/core';
 import type { ByNumberProvider } from './by-number.ts';
+import type { MergedRequest, MergedRequestProvider } from './merged.ts';
 import type { PRForm } from './create.ts';
 import type { NewRequestLink } from './session-requests.ts';
 import type { PipelineProvider, PullRequestProvider } from './types.ts';
@@ -126,7 +127,7 @@ const SAMPLE_REPOSITORY_URL = 'https://github.com/example/sample';
 /** The default branch the sample pre-fill offers. */
 export const SAMPLE_BASE = 'main';
 
-export interface SamplePullRequests extends PullRequestProvider, ByNumberProvider, PipelineProvider {
+export interface SamplePullRequests extends PullRequestProvider, ByNumberProvider, PipelineProvider, MergedRequestProvider {
   /** Opens a made-up pull request for `branch`, or returns the open one it already has. */
   create(branch: string, form: PRForm): PullRequest;
 }
@@ -145,6 +146,11 @@ export function samplePullRequests(): SamplePullRequests {
     pullRequestByNumber: async (_repoPath, number) => {
       const everyBranch = [...Object.values(made), ...Object.values(SAMPLE)].flat();
       return ready(everyBranch.find((pr) => pr.number === number) ?? null);
+    },
+    // A sample request as a backport reads it: merged ones only say their merge commit when the sample has one.
+    mergedRequest: async (_repoPath, number) => {
+      const pr = [...Object.values(made), ...Object.values(SAMPLE)].flat().find((p) => p.number === number);
+      return ready(pr ? { host: 'github', number: pr.number, title: pr.title, url: pr.url, state: pr.state, baseBranch: pr.baseBranch ?? SAMPLE_BASE, mergeSha: pr.mergeSha ?? null, method: null, commits: [] } : null);
     },
     create(branch, form) {
       const existing = all(branch).find(isActive);
@@ -170,4 +176,12 @@ export function samplePrefill(sessionTitle: string, branch: string, generated: b
     'Not recorded.',
   ].join('\n');
   return { title: sessionTitle, body, base: SAMPLE_BASE, inherited: 0 };
+}
+
+/**
+ * A host that answers merged requests from the records a test gives it (release-lines' backports): each merge method,
+ * on a real repository, without gh or glab.
+ */
+export function fakeMergedRequests(records: readonly MergedRequest[]): MergedRequestProvider {
+  return { mergedRequest: async (_repoPath, number) => ready(records.find((r) => r.number === number) ?? null) };
 }

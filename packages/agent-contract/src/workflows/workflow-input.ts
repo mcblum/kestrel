@@ -226,7 +226,7 @@ export function whatCameInText(input: { text: string; from?: string | null; data
 /** The actions that leave the computer: they push, open or change a request, or propose a ticket move. */
 // The pre-made steps that reach a tracker, a pull request or a channel leave too (a notify step counts whatever channel it
 // names, since a channel is set up apart from the workflow); wait and store stay on the computer.
-const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label']);
+const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'backport', 'cut-release']);
 
 /**
  * Whether a stage leaves the computer: an action that pushes, opens or changes a request, or proposes a ticket move. A
