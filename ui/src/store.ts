@@ -1527,13 +1527,14 @@ export const actions = {
    * The archive request itself: true when it was stored. A session's archive takes it and the sessions under it out of
    * the sidebar before it is sent (`archiving`), and brings them back when it is refused.
    */
-  sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean, receipt?: (result: { changed: string[]; accountRoot?: string }) => void, exactRestore = false): Promise<boolean> => {
+  sendArchive: (kind: 'session' | 'project' | 'group', id: string, archived: boolean, receipt?: (result: { changed: string[]; accountRoot?: string }) => void, exactRestore = false, agreed?: readonly string[]): Promise<boolean> => {
     const ws = current().workspace;
-    const mine = kind === 'session' && archived ? subtreeIds(id, ws?.links ?? []).filter((each) => each === id || !ws || ws.sessions.some((s) => s.id === each)) : [];
+    const mine = kind === 'session' && archived ? (agreed ?? subtreeIds(id, ws?.links ?? [])).filter((each) => each === id || !ws || ws.sessions.some((s) => s.id === each)) : [];
+    const told = agreed && archived ? { agreed } : {};
     setArchiving(mine, true);
     return act(async () => {
       const send = async (skipScript: boolean) => {
-        const result = await call<{ changed: string[]; accountRoot?: string }>('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(receipt ? { receipt: true } : {}), ...(exactRestore ? { exactRestore } : {}), ...(skipScript ? { skipScript } : {}) }) });
+        const result = await call<{ changed: string[]; accountRoot?: string }>('/api/archive', { method: 'POST', body: JSON.stringify({ kind, id, archived, ...(receipt ? { receipt: true } : {}), ...(exactRestore ? { exactRestore } : {}), ...told, ...(skipScript ? { skipScript } : {}) }) });
         if (receipt && result) {
           receipt(result);
           setArchiving(mine.filter(sid => !result.changed.includes(sid)), false);
@@ -1654,7 +1655,8 @@ export const actions = {
       await batch.undo();
     });
   },
-  archiveSessionBatch: async (ids: readonly string[]) => {
+  /** `agreed`: what each archive takes, as the person was told; the server refuses one that would take another. */
+  archiveSessionBatch: async (ids: readonly string[], agreed?: Readonly<Record<string, string[]>>) => {
     const changed = new Set<string>();
     const restores = new Map<string, boolean>();
     for (const id of ids) {
@@ -1663,15 +1665,41 @@ export const actions = {
         for (const sid of receipt.changed) changed.add(sid);
         if (receipt.accountRoot) restores.set(receipt.accountRoot, false);
         else for (const sid of receipt.changed) restores.set(sid, true);
-      });
+      }, false, agreed?.[id]);
     }
     return { count: changed.size, undo: async () => {
       for (const [sid, exact] of restores) await actions.sendArchive('session', sid, false, undefined, exact);
     } };
   },
-  archiveSelectedSessions: async (ids: readonly string[]) => {
-    if (!(await confirmArchiveOverRuns(ids))) return;
-    const batch = await actions.archiveSessionBatch(ids);
+  /**
+   * Archive the picked sessions of a list. A session takes the ones under it along, so any of those not picked (behind
+   * a Show more, or filtered out) are said and asked about first: what is archived is never more than what was agreed to.
+   */
+  archiveSelectedSessions: async (picked: readonly string[]) => {
+    // The server says what each archive takes: the window is not sent the links that touch a session out of sight.
+    const read = () => act(async () => (await call<{ plans: Record<string, string[]> }>('/api/archive/plan', { method: 'POST', body: JSON.stringify({ ids: picked }) })).plans);
+    const agreed = new Set(picked);
+    const extraIn = (plans: Record<string, string[]>) => [...new Set(Object.values(plans).flat())].filter((id) => !picked.includes(id));
+    const unsaid = (plans: Record<string, string[]>) => extraIn(plans).some((id) => !agreed.has(id));
+    let plans = await read();
+    if (!plans) return;
+    // Each question is about the sessions there when it was asked, so either one is asked again when more joined meanwhile.
+    do {
+      while (unsaid(plans)) {
+        const extra = extraIn(plans);
+        const one = picked.length === 1;
+        if (!(await askDialog(`Archiving ${one ? 'this session' : 'these sessions'} also archives ${counted(extra.length, 'session')} under ${one ? 'it' : 'them'} that you did not select.`, `Archive all ${picked.length + extra.length}`))) return;
+        for (const id of extra) agreed.add(id);
+        plans = await read();
+        if (!plans) return;
+      }
+      if (!(await confirmArchiveOverRuns(Object.values(plans).flat()))) return;
+      plans = await read();
+      if (!plans) return;
+    } while (unsaid(plans));
+    const taken = plans;
+    const roots = picked.filter((id) => !picked.some((other) => other !== id && taken[other]?.includes(id)));
+    const batch = await actions.archiveSessionBatch(roots, taken);
     if (batch.count) toasts.show(`Archived ${counted(batch.count, 'session')}`, batch.undo);
   },
   /** Delete a workstream and its sessions for good, after asking: nothing of it can be brought back. */

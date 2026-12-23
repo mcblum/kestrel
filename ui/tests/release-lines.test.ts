@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { act, createElement } from 'react';
 import type { ReleaseLineView } from '@kestrel/agent-contract/projects';
-import { backportWords, cutPlan, notesDue, orderLines, startProposal } from '../src/releases/model.ts';
+import { backportWords, commitRef, cutPlan, matchingChanges, notesDue, orderLines, startProposal, unreleasedCount, versionSource } from '../src/releases/model.ts';
+import { LISTING_PAGE } from '../src/components/listingPages.ts';
 import { configOf, draftOf, draftProblem, fieldProblems, previews, STARTING_CONFIG } from '../src/releases/settings-form.ts';
 import { withDesktopDOM } from './desktop-dom.ts';
 
@@ -367,5 +368,168 @@ test('a timed-out retry remembers which attempt the holder showed, so that attem
     assert.deepEqual([own.cuts[0].state, own.cuts[0].before], ['unknown', 'c1']);
     const shown = client.mergeActivity({ backports: [failed], cuts: [{ line: 'release/0.4', version: '0.4.10', host: 'github', state: 'closed', sessionId: 'c1' }] }, own);
     assert.deepEqual([shown.backports[0].state, shown.cuts.map((c: { state: string }) => c.state)], ['unknown', ['closed', 'unknown']]);
+  });
+});
+
+test('a long list of changes is drawn a page at a time, and the search looks through all of it', async () => {
+  const realFetch = globalThis.fetch;
+  after(() => { globalThis.fetch = realFetch; });
+  const many = Array.from({ length: 200 }, (_, n) => ({ sha: (0xc0000000 + n).toString(16), subject: `Change number ${n + 1}.` }));
+  const lines = [view('main', '0.5.0-beta.3', { develop: true, unreleased: many }), view('release/0.4', '0.4.9', { newest: true })];
+  assert.equal(unreleasedCount(lines[0]!), '200+');
+  assert.equal(unreleasedCount({ ...lines[0]!, unreleased: many.slice(0, 199) }), '199');
+  assert.deepEqual(matchingChanges(many, 'number 150.').map((c) => c.subject), ['Change number 150.']);
+  await withDesktopDOM(async (vite, root) => {
+    Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
+    Object.assign(globalThis, { WebSocket: class { onmessage = null; close() {} send() {} } });
+    const w = window as unknown as Record<string, unknown>;
+    Object.assign(globalThis, { MouseEvent: w.MouseEvent ?? class {}, Element: w.Element, HTMLElement: w.HTMLElement, KeyboardEvent: w.KeyboardEvent ?? class {} });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/release-lines/config') return Response.json({ config: CONFIG });
+      if (path === '/api/release-lines/views') return Response.json({ lines });
+      return Response.json({}, { status: 404 });
+    }) as typeof fetch;
+    const { ReleasesTab } = await vite.ssrLoadModule('/src/releases/ReleasesTab.tsx');
+    await act(async () => root.render(createElement(ReleasesTab, { project: { id: 'many', name: 'Northstar', folders: [] } })));
+    for (let n = 0; n < 10; n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+    const drawn = () => document.querySelectorAll('.release-change .release-text').length;
+    const more = () => document.querySelector('.listing-more')!;
+    assert.equal(drawn(), LISTING_PAGE);
+    assert.match(more().textContent!, /^Show 20 more20 of 200 shown$/);
+    await act(async () => more().querySelector('button')!.click());
+    assert.equal(drawn(), LISTING_PAGE * 2);
+    for (let n = 0; n < 8; n++) await act(async () => more().querySelector('button')!.click());
+    assert.equal(drawn(), 200);
+    assert.equal(more(), null, 'all of it is drawn, so nothing is said under it');
+    assert.equal(document.querySelector('.release-scope')!.textContent, 'Search covers the newest 200 changes on main.');
+    assert.ok(document.querySelector('input[aria-label="Search 200 changes"]'));
+  });
+});
+
+test('picks on a branch reach only drawn changes, say so, and stay when more are shown', async () => {
+  const many = Array.from({ length: 45 }, (_, n) => ({ sha: (0xc0000000 + n * 7919).toString(16), subject: `Change number ${n + 1}.`, request: { host: 'github' as const, number: 500 - n } }));
+  await withReleases('picks', [view('main', '0.5.0-beta.3', { develop: true, unreleased: many }), view('release/0.4', '0.4.9', { newest: true })], async () => {
+    const bar = document.querySelector('.release-changes-bar')!;
+    const count = () => bar.querySelector('.listing-count')!.textContent;
+    const checked = () => [...document.querySelectorAll('.release-change .listing-check')].filter((c) => (c as HTMLInputElement).checked).length;
+    assert.equal(count(), 'Select all 20 shown');
+    await act(async () => tick(bar.querySelector('.listing-check')!));
+    assert.equal(count(), '20 selected · 20 shown');
+    await act(async () => (document.querySelector('.listing-more button') as HTMLButtonElement).click());
+    assert.equal(count(), '20 selected · 40 shown', 'the picks stay and the new rows are not picked');
+    assert.equal(checked(), 20);
+    await act(async () => ([...bar.querySelectorAll('button')].find((b) => b.textContent === 'Also ship to…') as HTMLButtonElement).click());
+    assert.match(document.querySelector('dialog')!.textContent!, /20 merged changes/, 'the action takes the picks, not every change');
+  });
+});
+
+/** The Releases tab of a project with these lines, drawn; what it posts is kept. */
+async function withReleases(id: string, lines: ReleaseLineView[], work: (posted: { path: string; body: unknown }[], load: (path: string) => Promise<Record<string, any>>) => Promise<void>) {
+  const realFetch = globalThis.fetch;
+  try {
+    await withDesktopDOM(async (vite, root) => {
+      Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
+      Object.assign(globalThis, { WebSocket: class { onmessage = null; close() {} send() {} } });
+      const w = window as unknown as Record<string, unknown>;
+      Object.assign(globalThis, { MouseEvent: w.MouseEvent ?? class {}, Element: w.Element, HTMLElement: w.HTMLElement, KeyboardEvent: w.KeyboardEvent ?? class {} });
+      const posted: { path: string; body: unknown }[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input)).pathname;
+        if (init?.method === 'POST') { posted.push({ path, body: JSON.parse(String(init.body)) }); return Response.json({}); }
+        if (path === '/api/release-lines/config') return Response.json({ config: CONFIG });
+        if (path === '/api/release-lines/views') return Response.json({ lines });
+        return Response.json({}, { status: 404 });
+      }) as typeof fetch;
+      const { ReleasesTab } = await vite.ssrLoadModule('/src/releases/ReleasesTab.tsx');
+      await act(async () => root.render(createElement(ReleasesTab, { project: { id, name: 'Northstar', folders: [] } })));
+      for (let n = 0; n < 10; n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+      await work(posted, (path) => vite.ssrLoadModule(path));
+    });
+  } finally { globalThis.fetch = realFetch; }
+}
+
+/** Tick a box: linkedom's own click does not change one. */
+const tick = (box: Element) => {
+  const props = (box as unknown as Record<string, { onChange(event: object): void }>)[Object.keys(box).find((k) => k.startsWith('__reactProps'))!]!;
+  props.onChange({ target: { checked: true }, nativeEvent: {} });
+};
+const press = (scope: ParentNode, text: string | RegExp) => act(async () => {
+  const found = [...scope.querySelectorAll('button')].find((b) => (typeof text === 'string' ? b.textContent === text : text.test(b.textContent ?? '')));
+  assert.ok(found, `a button reading ${text}`);
+  (found as HTMLButtonElement).click();
+});
+
+test('Start takes the latest commit, or an earlier one from beyond the first page, and sends its exact SHA', async () => {
+  const many = Array.from({ length: 45 }, (_, n) => ({ sha: `${(0xc0000000 + n * 7919).toString(16)}${'0'.repeat(32)}`, subject: `Change number ${n + 1}.` }));
+  await withReleases('start', [view('main', '0.5.0-beta.3', { develop: true, unreleased: many })], async (posted) => {
+    await press(document, 'Start 0.5…');
+    const dialog = document.querySelector('dialog')!;
+    assert.match(dialog.textContent!, /main version 0\.5\.0-beta\.3 from package\.json/);
+    assert.ok(dialog.textContent!.includes(`Latest on main · ${commitRef(many[0]!)}Change number 1.`));
+    assert.match(dialog.textContent!, /This doesn’t release 0\.5\.0\. Do that next with Cut release\./);
+    assert.doesNotMatch(dialog.textContent!, /placeholder/);
+    assert.equal(dialog.querySelector('.start-commit'), null, 'the list opens on request');
+    await press(dialog, 'Choose another commit');
+    assert.equal(dialog.querySelectorAll('.start-commit').length, LISTING_PAGE);
+    await press(dialog, 'Show 20 more');
+    assert.equal(dialog.querySelectorAll('.start-commit').length, 40);
+    await press(dialog, /^Change number 33\./);
+    assert.equal(dialog.querySelector('.start-commit'), null, 'choosing closes the list');
+    assert.ok(dialog.textContent!.includes(`Earlier commit on main · ${commitRef(many[32]!)}Change number 33.`));
+    await press(dialog, 'Create branch');
+    assert.equal(document.querySelector('dialog'), null);
+    assert.deepEqual(posted.map((p) => p.body), [{ projectId: 'start', line: 'release/0.5', sha: many[32]!.sha, confirmed: { line: 'release/0.5', sha: many[32]!.sha } }]);
+    // Use latest goes back to the newest.
+    await press(document, 'Start 0.5…');
+    const again = document.querySelector('dialog')!;
+    await press(again, 'Choose another commit');
+    await press(again, /^Change number 2\./);
+    await press(again, 'Use latest');
+    assert.match(again.textContent!, /Latest on main/);
+  });
+});
+
+test('Start warns about version 0.0.0, links the release-line settings, and still allows the branch; with no commit it cannot', async () => {
+  const one = [{ sha: 'dc910a2a', subject: 'Keep unsaved edits' }];
+  await withReleases('placeholder', [view('main', '0.0.0', { develop: true, unreleased: one })], async (_posted, load) => {
+    await press(document, 'Start 0.1…');
+    const dialog = document.querySelector('dialog')!;
+    assert.match(dialog.textContent!, /0\.0\.0 may be a placeholder\. Check the version source in project settings before creating release\/0\.1\./);
+    const create = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Create branch') as HTMLButtonElement;
+    assert.equal(create.disabled, false, 'the warning is advice');
+    assert.equal(dialog.querySelector('[data-autofocus]')!.textContent, 'Cancel');
+    await press(dialog, 'project settings');
+    assert.equal(document.querySelector('dialog'), null);
+    const { tabsView } = await load('/src/tabsStore.ts');
+    assert.match(JSON.stringify(tabsView()), /placeholder\/settings\/release-lines/);
+  });
+  await withReleases('none', [view('main', '0.5.0-beta.3', { develop: true })], async () => {
+    await press(document, 'Start 0.5…');
+    const dialog = document.querySelector('dialog')!;
+    assert.match(dialog.textContent!, /No commits on main since the last version change\./);
+    assert.equal(([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Create branch') as HTMLButtonElement).disabled, true);
+  });
+  assert.equal(versionSource({ ...CONFIG, version: { from: 'tag', pattern: 'v{version}' } }), 'Git tags (v{version})');
+});
+
+test('many release branches are drawn a page at a time, and the search reaches the ones not drawn', async () => {
+  const lines = [view('main', '9.0.0', { develop: true }), ...Array.from({ length: 30 }, (_, n) => view(`release/1.${n}`, `1.${n}.0`))];
+  await withReleases('branches', lines, async () => {
+    const drawn = () => [...document.querySelectorAll('.release-branch .release-fold')].map((b) => b.textContent);
+    const footer = () => document.querySelector('.release-lines-table + .listing-more');
+    const count = () => document.querySelector('.listing-count')!.textContent;
+    assert.equal(drawn().length, LISTING_PAGE);
+    assert.equal(footer()!.textContent, 'Show 11 more20 of 31 shown');
+    await act(async () => tick(document.querySelector('.listing-bar > .listing-check')!));
+    assert.equal(count(), '20 selected · 20 shown');
+    await act(async () => footer()!.querySelector('button')!.click());
+    assert.equal(drawn().length, 31);
+    assert.equal(count(), '20 selected · 31 shown', 'the new branches come unpicked');
+    const search = document.querySelector('input[aria-label="Search branches"]')!;
+    const props = (search as unknown as Record<string, { onChange(e: object): void }>)[Object.keys(search).find((k) => k.startsWith('__reactProps'))!]!;
+    await act(async () => props.onChange({ target: { value: 'release/1.3' } }));
+    assert.deepEqual(drawn(), ['release/1.3'], 'found though the first page does not hold it');
+    assert.equal(count(), 'Select all 1 shown');
   });
 });

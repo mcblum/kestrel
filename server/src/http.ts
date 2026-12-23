@@ -1275,22 +1275,31 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       await workspace.renameProject(parts[2]!, str((await readJson(req)).name, 'name', 80));
       return send(req, res, 204);
     }
+    // What archiving these sessions would archive with each, read before the person is asked. Nothing is written.
+    if (parts[1] === 'archive' && parts[2] === 'plan' && method === 'POST' && parts.length === 3) {
+      const { ids } = await readJson(req);
+      if (!(Array.isArray(ids) && ids.every((each) => typeof each === 'string'))) throw new BadRequest('ids must be a list of session ids');
+      return send(req, res, 200, { plans: await workspace.archivePlans(ids) });
+    }
     // Archive or restore a session, a project or a group.
     if (parts[1] === 'archive' && method === 'POST' && parts.length === 2) {
       const body = await readJson(req);
       if (!isArchiveKind(body.kind)) throw new BadRequest('kind must be session, project or group');
       const id = str(body.id, 'id', 100);
+      // The sessions whoever asked was told of: an archive that would take more is refused, here or on its own computer.
+      if (body.agreed !== undefined && !(Array.isArray(body.agreed) && body.agreed.every((each) => typeof each === 'string'))) throw new BadRequest('agreed must be a list of session ids');
+      const agreed = body.agreed as string[] | undefined;
       // A session on another computer of the account is archived or restored there, as one here is (session.archive).
       const found = body.kind === 'session' ? await remoteSession(id) : null;
       // With an account its archive is the account's: set here, every device draws it at once, and that computer carries
       // it out when it next reads the account, or sets it back with why (issue 123). Nothing is asked of it, so there
       // is no wait for a session whose start it has not answered yet: its field is set at once like any other.
-      const archiveBody = { archived: body.archived !== false, skipScript: body.skipScript === true, receipt: body.receipt === true, exactRestore: body.exactRestore === true };
+      const archiveBody = { archived: body.archived !== false, skipScript: body.skipScript === true, receipt: body.receipt === true, exactRestore: body.exactRestore === true, ...(agreed ? { agreed } : {}) };
       if (found) {
         if (body.receipt === true && body.archived !== false) {
-          return send(req, res, 200, await workspace.archiveAccountMember(id));
+          return send(req, res, 200, await workspace.archiveAccountMember(id, agreed));
         }
-        await archiveElsewhere(workspace, id, body.archived !== false);
+        await archiveElsewhere(workspace, id, body.archived !== false, agreed);
         return send(req, res, 204);
       }
       const awayP = body.kind === 'project' ? await awayProject(id) : null;

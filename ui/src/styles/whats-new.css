@@ -70,7 +70,6 @@
 .kestrel .whats-new-earlier h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .kestrel .whats-new-earlier ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .kestrel .whats-new-earlier .link-button { font-size: 13px; padding: 0; text-align: left; }
-.kestrel .whats-new-earlier .link-button:hover { text-decoration: underline; }
 
 .kestrel [data-large-spotlight] .whats-new-spotlight {
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -2,7 +2,7 @@
 // to… (which lines a merged change goes to), Cut release (open the request that sets a line's next version) and Start
 // a release line (create its branch on the remote at a chosen commit). Every one only asks; the work is the client's
 // (client.ts), which shows it at once and runs it behind. The same for a project held on another computer.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, GitBranch, GitPullRequestArrow, Tag } from 'lucide-react';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { hostTerms } from '@kestrel/agent-contract/core';
@@ -11,8 +11,10 @@ import { DialogShell } from '../components/DialogShell.tsx';
 import '../styles/pull-request.css';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { backportStarted, cutRelease, startBackports, startReleaseLine, useReleaseActivity, useReleaseLines, type ReleaseActivity } from './client.ts';
-import { backportWords, cutWords, refText, shipTargets, type CutPlan, type OutcomeWords } from './model.ts';
+import { CommitPicker } from './CommitPicker.tsx';
+import { backportWords, commitRef, cutWords, PLACEHOLDER_VERSION, refText, shipTargets, type CutPlan, type OutcomeWords } from './model.ts';
 import { openSession } from '../route.ts';
+import { openProjectSettings } from '../projectNav.ts';
 
 /** A merged change offered for shipping: its request and what to call it. */
 export interface ShipSource {
@@ -147,34 +149,67 @@ export function CutDialog({ projectId, projectName, plans, host, activity, onClo
   );
 }
 
-/** Start a release line: choose the develop commit the new branch is created at. */
-export function StartLineDialog({ projectId, branch, version, develop, commits, onClose, onStarted }: {
-  projectId: string; branch: string; version: string; develop: string; commits: readonly UnreleasedChange[]; onClose: () => void; onStarted: () => void;
+/**
+ * Start a release line at the newest develop commit, or at another one picked from the list in the dialog. It says the
+ * version it goes by and where that comes from. The commit is held from when the dialog opened: a list read again
+ * behind it never changes what Create branch sends.
+ */
+export function StartLineDialog({ projectId, branch, version, current, source, develop, commits, onClose, onStarted }: {
+  projectId: string; branch: string; version: string; /** The develop branch's version now, and where it is read. */ current: string; source: string; develop: string; commits: readonly UnreleasedChange[]; onClose: () => void; onStarted: () => void;
 }) {
-  const [sha, setSha] = useState(commits[0]?.sha ?? '');
+  const [commit, setCommit] = useState<UnreleasedChange | undefined>(commits[0]);
+  const [picking, setPicking] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const newest = commits[0];
+  const latest = commit?.sha === newest?.sha;
+  const placeholder = current === PLACEHOLDER_VERSION;
+  useEffect(() => {
+    if (picking) picker.current?.querySelector('input')?.focus();
+  }, [picking]);
+  const closePicker = () => {
+    setPicking(false);
+    trigger.current?.focus();
+  };
+  const choose = (next: UnreleasedChange | undefined) => {
+    setCommit(next);
+    closePicker();
+  };
+  // Escape in the list closes the list; the next one closes the dialog.
+  const onPickerKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePicker();
+  };
   const confirm = () => {
+    if (!commit) return;
     onClose();
-    void startReleaseLine(projectId, branch, sha).then(started => { if (started) onStarted(); });
+    void startReleaseLine(projectId, branch, commit.sha).then(started => { if (started) onStarted(); });
+  };
+  const openSettings = () => {
+    onClose();
+    openProjectSettings(projectId, 'release-lines');
   };
   const actions = (
-    <button type="button" className="pr-merge-confirm" data-autofocus disabled={!sha} onClick={confirm}>Create branch</button>
+    <button type="button" className="pr-merge-confirm" data-autofocus={placeholder ? undefined : true} disabled={!commit} onClick={confirm}>Create branch</button>
   );
   return (
-    <DialogShell icon={<GitBranch size={20} aria-hidden />} eyebrow="NEW RELEASE LINE" title={`Start ${branch}`} busy={false} onClose={onClose} actions={actions}>
-      <p className="pr-merge-title">Choose a commit from {develop}</p>
-      {commits.length === 0
-        ? <p className="pr-merge-note">{develop} has no commits since its version last changed to start from.</p>
-        : <fieldset className="pr-merge-method">
-          <legend>Starting commit</legend>
-          {commits.map((c, n) => (
-            <label key={c.sha} className={`pr-merge-option${sha === c.sha ? ' selected' : ''}`}>
-              <input type="radio" name={`start-${branch}`} checked={sha === c.sha} onChange={() => setSha(c.sha)} />
-              <span>{c.subject}</span>
-              <span className="start-base-hint">{[c.sha.slice(0, 7), c.request && refText(c.request), n === 0 && 'Latest'].filter(Boolean).join(' · ')}</span>
-            </label>
-          ))}
-        </fieldset>}
-      {sha && <p className="pr-merge-note">Create <strong>{branch}</strong> on the remote at <code>{sha.slice(0, 7)}</code>. This may trigger CI. Cut {version} separately.</p>}
+    <DialogShell className="start-line-dialog" icon={<GitBranch size={20} aria-hidden />} eyebrow="NEW RELEASE LINE" title={`Start ${branch}`} busy={false} onClose={onClose} focusClose={placeholder || !commit} actions={actions}>
+      <p className="pr-merge-note">{develop} version <strong>{current}</strong> from <code>{source}</code></p>
+      {placeholder && <p className="pr-merge-note"><span className="pr-tone-amber">{PLACEHOLDER_VERSION} may be a placeholder. Check the version source in <button type="button" className="link-button" onClick={openSettings}>project settings</button> before creating {branch}.</span></p>}
+      {commit ? <>
+        <div className="start-line-commit" aria-live="polite">
+          <p className="pr-merge-note">{latest ? 'Latest on' : 'Earlier commit on'} {develop} · {commitRef(commit)}</p>
+          <p className="pr-merge-title">{commit.subject}</p>
+        </div>
+        <div className="start-line-choices">
+          <button type="button" ref={trigger} className="link-button" aria-expanded={picking} onClick={() => (picking ? closePicker() : setPicking(true))}>{picking ? 'Hide commits' : 'Choose another commit'}</button>
+          {!latest && <button type="button" className="link-button" onClick={() => choose(newest)}>Use latest</button>}
+        </div>
+        {picking && <div className="start-line-picker" ref={picker} onKeyDown={onPickerKey}><CommitPicker commits={commits} picked={commit.sha} develop={develop} onPick={choose} /></div>}
+        <p className="pr-merge-note">Creates <strong>{branch}</strong> at <code>{commit.sha.slice(0, 7)}</code> on the Git host. This may trigger CI. This doesn’t release {version}. Do that next with Cut release.</p>
+      </> : <p className="pr-merge-note">No commits on {develop} since the last version change.</p>}
     </DialogShell>
   );
 }

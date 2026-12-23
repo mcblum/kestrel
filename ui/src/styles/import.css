@@ -1,8 +1,4 @@
-/* Import shares the inbox pages' tabs, toolbar, and two-line rows. Its selection is neutral. */
-.kestrel .import-page .inbox-tabs .chip.selected {
-  background: var(--s-soft);
-  box-shadow: inset 0 -2px var(--s-muted);
-}
+/* Import shares the inbox pages' toolbar and two-line rows. Its selection is neutral. */
 .kestrel .import-found-note { margin: 0; font-size: 11px; }
 .kestrel .import-found-note .link-button { color: var(--s-muted); }
 .kestrel .import-page input[type="checkbox"] { accent-color: var(--s-ink); }

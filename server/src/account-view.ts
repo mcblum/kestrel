@@ -24,7 +24,7 @@ import { remoteLinks, remoteWorkstreams } from '@kestrel/agent-contract/delegati
 import { arrangedElsewhere, arrangedProject, arrangedWorkstream } from './shared/account-arrangement.ts';
 import { accountArchive, type ArchiveFact } from '@kestrel/agent-contract/sidebar';
 import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from '@kestrel/agent-contract/sidebar';
-import type { Fields } from '@kestrel/agent-contract/sidebar';
+import { archivedField, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
 import { listedNowhere } from './filing.ts';
 import { buildTree } from '@kestrel/agent-contract/core';
@@ -35,6 +35,13 @@ const NO_TAGS: readonly string[] = [];
 export function archivedOnAccountOf(heads: readonly AccountHead[], own: ReadonlySet<string>, arranged: Fields | null): (id: string) => boolean {
   const facts = new Map<string, ArchiveFact>(heads.map((h) => [h.id, { archived: Boolean(h.archived), on: h.runsOn, ...(h.archivedWith ? { archivedWith: h.archivedWith } : {}), ...(h.archivedWithContainer ? { withContainer: true } : {}) }]));
   return accountArchive(arranged, facts, remoteLinks(heads, own));
+}
+
+/** The sessions of other computers that archiving `id` on the account would take out of sight, itself among them: the plan a window asks about, and the write's own. */
+export function takenOnAccount(id: string, heads: readonly AccountHead[], own: ReadonlySet<string>, book: Fields, at: number): string[] {
+  const before = archivedOnAccountOf(heads, own, book);
+  const after = archivedOnAccountOf(heads, own, stampSet(book, { [archivedField(id)]: true }, at));
+  return heads.filter((h) => !own.has(h.id) && !before(h.id) && after(h.id)).map((h) => h.id);
 }
 
 /**

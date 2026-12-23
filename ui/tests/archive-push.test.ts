@@ -332,6 +332,7 @@ test('archiving a session selection offers one Undo for all successful writes', 
   try {
     g.fetch = async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
+      if (url.endsWith('/api/archive/plan')) return { ok: true, status: 200, json: async () => ({ plans: Object.fromEntries(body.ids.map((id: string) => [id, [id]])) }) };
       sent.push({ path: new URL(url).pathname, body });
       if (body.id === 'blocked') return { ok: false, status: 409, json: async () => ({ error: 'Still working' }) };
       return { ok: true, status: 200, json: async () => ({ changed: [body.id] }) };

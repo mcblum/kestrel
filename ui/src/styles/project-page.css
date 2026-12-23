@@ -4,8 +4,8 @@
 .kestrel { --col-collection: 960px; --project-section-top: 4px; }
 .kestrel .page.column.collection { max-width: calc(var(--col-collection) + 2 * var(--pad)); }
 
-.kestrel .local-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--s-line); margin-top: calc(var(--space-section) * -0.5); }
-.kestrel .local-tab { position: relative; background: none; border: 0; padding: 6px 0 8px; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
+.kestrel .local-tabs { display: flex; flex-wrap: wrap; gap: 2px 20px; border-bottom: 1px solid var(--s-line); margin-top: calc(var(--space-section) * -0.5); }
+.kestrel .local-tab { position: relative; white-space: nowrap; background: none; border: 0; padding: 6px 0 8px; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .local-tab:hover { color: var(--s-ink); }
 .kestrel .local-tab.selected { color: var(--s-ink); font-weight: 500; }
 .kestrel .local-tab.selected::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 1px; background: var(--s-ink); }
@@ -14,8 +14,8 @@
 .kestrel .local-panel[hidden] { display: none; }
 
 /* The folder count under the title: a link, but as quiet as the line it sits in. */
-.kestrel .page-head-line .quiet-link { flex: none; padding: 0; font-size: inherit; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
-.kestrel .page-head-line .quiet-link:hover { color: var(--s-ink); text-decoration-color: currentColor; }
+.kestrel .page-head-line .quiet-link { flex: none; padding: 0; font-size: inherit; color: inherit; }
+.kestrel .page-head-line .quiet-link:hover { color: var(--s-ink); }
 
 /* The Instructions and Files tabs: one column, as wide as a settings section's body. The editor is
    the review instructions' (review-requests.css), and the list is Settings → Storage's. */

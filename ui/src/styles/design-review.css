@@ -152,7 +152,7 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .dr-comment-box .icon-button svg{width:14px;height:14px}
 .dr-comment-box .icon-button:disabled{opacity:.4}
 .kestrel .design-review .interaction-card-footer>.dr-comment-box{width:100%;margin-bottom:10px}
-.kestrel .dr-footer .dr-unposted{justify-self:start;padding:0;font-size:12px;text-decoration:underline}
+.kestrel .dr-footer .dr-unposted{justify-self:start;padding:0;font-size:12px}
 /* The list of every screen (design/review-screens, Matt's "Looks right", 2026-12-21): docked beside the screenshot (above
    it on a narrow card), and in the full-screen sidebar, one component. Its header (and the jumps to each design, when the
    designs run beyond it) stay put while its rows scroll on their own; each design's title stays at the top of its rows. */

@@ -1234,6 +1234,9 @@ describe.each([
       // The middle one is hidden with its group: it is walked through, and gets no flag (or script) of its own.
       expect((await ws.archivePlan('o')).ids.sort()).toEqual(['o', grandchild].sort());
       expect((await ws.archivePlan('o', { alone: true })).ids).toEqual(['o']);
+      // A window is not sent the links through the middle one, so it reads the plan, once for all it picked.
+      expect((await ws.view()).links).toEqual([]);
+      expect(await ws.archivePlans(['o', grandchild])).toEqual({ o: ['o', grandchild], [grandchild]: [grandchild] });
       // The merged session's clean-up archives it alone.
       await ws.setArchived('session', 'o', true, { only: ['o'] });
       expect((await ws.state()).sessions.map((s) => s.id)).toEqual([grandchild]);

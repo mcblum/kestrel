@@ -4,25 +4,20 @@ import { localOpener, openView, showLocal } from '../route.ts';
 // … menu at the right) and a narrower column. A project page adds two local tabs under its header,
 // Sessions and Settings; the Sessions panel stays mounted while Settings shows, so its filters and
 // search are as they were left (ProjectTabs.tsx keeps each tab's scroll).
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Folder } from 'lucide-react';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { item } from '@kestrel/agent-contract/core';
-import { DEFAULT_SORT, NO_FILTERS, applyFilters, countByFilter, emptyState, hasFilters, inView, sortSessions, type Filters, type Sort, type SortKey } from '@kestrel/agent-contract/core';
+import { inView } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
-import { AGENT_LABEL, projectName } from '../labels.ts';
 import type { View } from '../route.ts';
-import { actions } from '../store.ts';
 import { GroupContext, ProjectContext } from '../components/ScopeContext.tsx';
 import { ProjectChanges } from '../components/ProjectChanges.tsx';
-import { EmptyState } from './EmptyState.tsx';
-import { FilterBar } from './FilterBar.tsx';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { ProjectColourPicker, TagColourPicker } from '../components/ColoursSetting.tsx';
 import { ScopePage } from './ScopePage.tsx';
-import { SessionTable } from './SessionTable.tsx';
+import { SessionList, sessionCount } from './SessionList.tsx';
 import { viewTitle } from './viewTitle.ts';
-import { openCreateProject } from '../projectNav.ts';
 import { ProjectFolderLine } from './ProjectFolderLine.tsx';
 import { ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
@@ -33,26 +28,16 @@ import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibr
 import { PROJECT_TABS, projectTabOf } from '@kestrel/navigation';
 import { ReleasesTab } from '../releases/ReleasesTab.tsx';
 import { tracksReleaseLines, useReleaseConfig } from '../releases/client.ts';
-import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
+import { ProjectElsewhereAdd, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
 import { notHere } from '../awayProjects.ts';
 import '../styles/away-projects.css';
 
-const sessionCount = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
-
 export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'updates' } | { kind: 'artifacts' } | { kind: 'artifact' } | { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
-  const [filters, setFilters] = useState<Filters>(() => view.kind === 'all' && view.filter ? { ...NO_FILTERS, status: view.filter } : NO_FILTERS);
-  const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const inScope = useMemo(() => workspace.sessions.filter((s) => inView(s, view)), [workspace.sessions, view]);
-  const counts = useMemo(() => countByFilter(inScope), [inScope]);
-  const rows = useMemo(() => {
-    const haystack = (s: (typeof inScope)[number]) => `${s.title} ${projectName(s, workspace.projects)} ${workspace.groups.find((g) => g.id === s.groupId)?.name ?? ''} ${AGENT_LABEL[s.agent]} ${s.note} ${s.tags.join(' ')}`;
-    return sortSessions(applyFilters(inScope, filters, haystack), sort, (s) => projectName(s, workspace.projects));
-  }, [inScope, filters, sort, workspace]);
 
   const title = viewTitle(view, workspace);
   const project = view.kind === 'project' ? workspace.projects.find((p) => p.id === view.id) : undefined;
   const group = view.kind === 'group' ? workspace.groups.find((g) => g.id === view.id) : undefined;
-  const empty = emptyState({ view: view.kind, shown: rows.length, unfiltered: inScope.length, projects: workspace.projects.length, sessions: workspace.sessions.length });
   const newSession = (newTab: boolean) => void runMenuAction(item.newSession(view.kind === 'project' ? { projectId: view.id } : view.kind === 'group' ? { groupId: view.id } : {}).action!, newTab);
 
   // Only another computer of the account has it: every tab and control as for this computer's own, each carried to a
@@ -70,30 +55,9 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
     `Every session tagged ${title}, wherever it is filed.`
   ) : undefined;
   const menu = project ? { kind: 'project' as const, id: project.id } : group ? { kind: 'folder' as const, id: group.id } : view.kind === 'tag' ? { kind: 'tag' as const, id: view.id } : undefined;
-  const onSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'updated' ? 'desc' : 'asc' }));
-
   const tagged = view.kind === 'tag';
   const tab = projectTabOf(view);
-  const sessions = (
-    <>
-      {inScope.length > 0 && <FilterBar showCompleted={view.kind === 'project'} counts={counts} filters={filters} onChange={setFilters} />}
-      {tagged && inScope.length === 0 ? (
-        <div className="empty">
-          <h2>No session is tagged “{title}” now</h2>
-        </div>
-      ) : elsewhere && inScope.length === 0 ? (
-        <ProjectElsewhereEmpty project={elsewhere} />
-      ) : empty && empty !== 'filtered' ? (
-        <EmptyState kind={empty} name={title} onNewSession={newSession} onAddProject={() => openCreateProject()} onClearFilters={() => setFilters(NO_FILTERS)} />
-      ) : (
-        // Nothing matching keeps the bar and its search, so typing or clearing the query brings the list back.
-        <SessionTable selectable openConversation={filters.status === 'completed'} sessions={rows} workspace={workspace} showProject={view.kind !== 'project'} showGroup={view.kind !== 'group' && inScope.some((s) => s.groupId !== null)} sort={view.kind === 'all' ? sort : undefined} onSort={view.kind === 'all' ? onSort : undefined}
-          search={{ label: 'Search sessions', value: filters.query, onChange: (query) => setFilters({ ...filters, query }) }}
-          empty={<EmptyState kind="filtered" onNewSession={newSession} onAddProject={() => undefined} onClearFilters={() => setFilters(NO_FILTERS)} />} />
-      )}
-      {hasFilters(filters) && rows.length > 0 && <p className="filter-note">{rows.length} of {inScope.length} shown</p>}
-    </>
-  );
+  const sessions = <SessionList view={view} workspace={workspace} sessions={inScope} title={title} elsewhere={elsewhere} onNewSession={newSession} />;
   const projectAgents = useProjectAgents(project?.id);
   // Releases is a tab only for a project that tracks release lines (its Settings tab turns them on); open by its path, it says so.
   const releases = tracksReleaseLines(useReleaseConfig(project?.id));
@@ -107,10 +71,10 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
       <PageHeader
-        views={(view.kind === 'all' || view.kind === 'unscoped') && <>
-          <button className={`local-tab${view.kind === 'all' ? ' selected' : ''}`} {...localOpener({ kind: 'all' })}>All sessions</button>
-          <button className={`local-tab${view.kind === 'unscoped' ? ' selected' : ''}`} {...localOpener({ kind: 'unscoped' })}>Sessions</button>
-        </>}
+        views={(view.kind === 'all' || view.kind === 'unscoped') && <div className="local-tabs" role="group" aria-label="Sessions view">
+          <PageHeaderTab label="All sessions" selected={view.kind === 'all'} aria-pressed={view.kind === 'all'} {...localOpener({ kind: 'all' })} />
+          <PageHeaderTab label="Sessions" selected={view.kind === 'unscoped'} aria-pressed={view.kind === 'unscoped'} {...localOpener({ kind: 'unscoped' })} />
+        </div>}
         title={title}
         onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : artifactsTab ? addFile : newSession}
         newLabel={agentsLanding ? 'New agent' : artifactsTab ? 'Add file' : undefined}

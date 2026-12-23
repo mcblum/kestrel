@@ -2,6 +2,7 @@
 // computers' beside them, filed as their own machine filed them, under this computer's project of the
 // same repository; `state()` never holds them; and the HTTP routes read a remote session and refuse to
 // act on it, naming its machine.
+import { MORE_UNDER_IT } from '@kestrel/navigation';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,6 +113,29 @@ describe.each([
     expect((await ws.arrangement.book())?.['s|r|archived']?.[1]).toBe(true);
     await ws.arrangement.setElsewhere({ 's|r|archived': null });
     expect((await ws.view()).archived.sessions.map(s => s.id)).toEqual(['prior']);
+  });
+
+  test('an account archive told of some sessions is refused when it would take another, and keeps the list for the computer that holds them', async () => {
+    const { ws, take } = await desk();
+    const child = (id: string) => head(id, { link: { parentId: 'r', kind: 'delegate' } });
+    await take([head('r'), child('told'), child('late')]);
+    await expect(ws.archiveAccountMember('r', ['r', 'told'])).rejects.toThrow(MORE_UNDER_IT);
+    expect((await ws.arrangement.book())?.['s|r|archived']).toBeUndefined();
+    const { changed } = await ws.archiveAccountMember('r', ['r', 'told', 'late']);
+    expect(changed.sort()).toEqual(['late', 'r', 'told']);
+    expect((await ws.arrangement.book())?.['s|r|archived']?.[1]).toEqual({ agreed: ['r', 'told', 'late'] });
+  });
+
+  test('the plan of an account archive reaches past a session out of sight with its group, and the archive agreed to it is taken', async () => {
+    const { ws, take } = await desk();
+    const under = (parentId: string) => ({ link: { parentId, kind: 'delegate' as const } });
+    await take([head('r'), head('middle', { ...under('r'), archived: true, archivedWithContainer: true }), head('leaf', under('middle'))]);
+    expect((await ws.view()).links).toEqual([]);
+    const plans = await ws.archivePlans(['r', 'leaf', 'own']);
+    expect(plans).toEqual({ r: ['r', 'leaf'], leaf: ['leaf'], own: ['own'] });
+    expect((await ws.view()).sessions.map((s) => s.id)).toEqual(['own', 'r', 'leaf']);
+    expect((await ws.archiveAccountMember('r', plans.r)).changed).toEqual(['r', 'leaf']);
+    expect((await ws.view()).sessions.map((s) => s.id)).toEqual(['own']);
   });
 
   test('the view is computed once per change, and again when the replica changes', async () => {

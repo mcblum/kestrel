@@ -43,12 +43,18 @@ export type ListingSearch = { label: string; value: string; onChange: (value: st
  * with no filter toolbar of its own passes its search here (the Sessions search drawing,
  * design/session-search): it stays in the same element whatever the width, so typing, focus and the query
  * survive the change, and it stays when nothing matches.
+ *
+ * A listing that can draw less than it holds says what Select all covers (`scoped`): its label beside the unticked box,
+ * then how many are picked of how many are shown.
  */
-export function ListingControls({ selection, search, label = 'Select all shown', children }: { selection: Selection; search?: ListingSearch; label?: string; children: ReactNode }) {
+export function ListingControls({ selection, search, label = 'Select all shown', scoped = false, children }: { selection: Selection; search?: ListingSearch; label?: string; scoped?: boolean; children: ReactNode }) {
   const { visible, selected, selectShown } = selection;
+  const count = !scoped ? `${selected.length} selected`
+    : selected.length ? `${selected.length} selected · ${visible.length} shown`
+    : visible.length ? label : '0 selected';
   const bar = <div className={`inbox-selection review-queue-selection listing-bar${search ? ' with-search' : ''}`}>
     <SelectAll label={label} selection={{ keys: visible, state: !selected.length ? 'none' : selected.length === visible.length ? 'all' : 'some' }} onChange={selectShown} />
-    <span role="status" className="listing-count">{selected.length} selected</span>
+    <span role="status" className="listing-count">{count}</span>
     {search && <span className="inbox-toolbar listing-search" role="group" aria-label={search.label}><InboxSearch {...search} /></span>}
     {children}
   </div>;

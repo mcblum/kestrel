@@ -95,7 +95,7 @@
 .kestrel .project-agent-detail .project-agents-heading { margin-top: .8rem; }
 .kestrel .project-agent-detail .project-agents-heading h2 { font: 650 32px/1.2 Georgia, serif; }
 .project-agent-detail .project-agents-heading p { margin-bottom: 0; }
-.kestrel .project-agent-detail > .local-tabs { margin-top: .9rem; overflow-x: auto; white-space: nowrap; }
+.kestrel .project-agent-detail > .local-tabs { margin-top: .9rem; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
 .project-agent-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(190px, 29%);

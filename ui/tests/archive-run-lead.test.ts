@@ -68,3 +68,48 @@ test('archiving a run’s lead asks first: Cancel sends nothing, Archive anyway 
     assert.deepEqual(archived.map((b) => (b as { id: string }).id), ['lead', 'old']);
   });
 });
+
+test('a session that joins while the run question is open is asked about too, and the request names every session agreed to', async () => {
+  const realFetch = globalThis.fetch;
+  after(() => { globalThis.fetch = realFetch; });
+  await withDesktopDOM(async (vite) => {
+    Object.assign(window, { __KESTREL__: { port: 1, token: 't' } });
+    let socket: { onmessage: ((event: { data: unknown }) => void) | null } | null = null;
+    Object.assign(globalThis, { WebSocket: class { onmessage = null; constructor() { socket = this; } close() {} send() {} } });
+    const w = window as unknown as Record<string, unknown>;
+    Object.assign(globalThis, { MouseEvent: w.MouseEvent ?? class {}, Element: w.Element, HTMLElement: w.HTMLElement, KeyboardEvent: w.KeyboardEvent ?? class {} });
+    const archived: { id: string; agreed?: string[] }[] = [];
+    let plan = ['lead', 'a'];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/archive')) { archived.push(JSON.parse(String(init?.body))); return Response.json({ changed: ['lead', 'a', 'late'] }); }
+      if (String(input).endsWith('/api/archive/plan')) return Response.json({ plans: { lead: plan } });
+      return Response.json({}, { status: 404 });
+    }) as typeof fetch;
+    const { actions } = await vite.ssrLoadModule('/src/store.ts');
+    const push = (...children: string[]) => socket!.onmessage!({ data: JSON.stringify({ type: 'state', state: {
+      projects: [], groups: [], trees: {}, archived: { sessions: [], projects: [], groups: [] }, pins: [], workstreams: [], archivedWorkstreams: [], waits: [],
+      sessions: ['lead', ...children].map((id) => ({ id, title: id, state: 'done', filing: { projectId: null }, tags: [], updatedAt: 1, groupId: null, startedIn: null })),
+      links: children.map((childId) => ({ id: childId, parentId: 'lead', childId, kind: 'delegate' })),
+    } }) });
+    await act(async () => {
+      push('a');
+      socket!.onmessage!({ data: JSON.stringify({ type: 'workflows', view: { workflows: [], runs: [run('r1', 'lead', 'running')], inputs: {}, missed: [] } }) });
+    });
+    const press = async (label: string) => {
+      const button = () => [...document.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+      for (let n = 0; n < 40 && !button(); n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+      assert.ok(button(), `the dialog offers ${label}`);
+      await act(async () => button()!.click());
+    };
+    const done = actions.archiveSelectedSessions(['lead']);
+    await press('Archive all 2');
+    for (let n = 0; n < 40 && !/still under way/.test(document.body.textContent!); n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+    await act(async () => { plan = ['lead', 'a', 'late']; push('a', 'late'); });
+    await press('Archive anyway');
+    assert.deepEqual(archived, [], 'the late session was not agreed to yet');
+    await press('Archive all 3');
+    await press('Archive anyway');
+    await done;
+    assert.deepEqual(archived.map((b) => [b.id, [...b.agreed!].sort()]), [['lead', ['a', 'late', 'lead']]]);
+  });
+});

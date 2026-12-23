@@ -80,15 +80,16 @@ async function open(page: string, theme: string, width: number) {
 }
 
 /** Select all sits over the row checkboxes, and each end of a row keeps the inset from its background. */
-async function checkInsets(tab: any, rowSelector: string, checkEnds = true) {
+async function checkInsets(tab: any, rowSelector: string, centeredOn = rowSelector) {
   const all = await tab.locator('.review-queue-selection .listing-check').first().boundingBox();
   const row = tab.locator(rowSelector).first();
   const rowBox = await row.boundingBox();
   const check = await row.locator('.listing-check').first().boundingBox();
   assert.ok(Math.abs(all.x - check.x) <= 1, `Select all at ${all.x}, the row's checkbox at ${check.x}`);
   assert.ok(check.x - rowBox.x >= INSET - 1, `the row's checkbox is ${check.x - rowBox.x}px inside its row`);
-  assert.ok(Math.abs(check.y + check.height / 2 - (rowBox.y + rowBox.height / 2)) <= 1, 'the row checkbox is vertically centered');
-  if (!checkEnds) return;
+  // Centered on the row, or on the part of it that holds the title where other facts sit under that.
+  const middle = await tab.locator(centeredOn).first().boundingBox();
+  assert.ok(Math.abs(check.y + check.height / 2 - (middle.y + middle.height / 2)) <= 1, 'the row checkbox is vertically centered');
   // The rightmost text, checkbox, icon or control drawn in the row, not the cells that hold them.
   const ends = await row.evaluate((el: Element) => {
     const r = el.getBoundingClientRect();
@@ -184,7 +185,7 @@ for (const theme of ['light', 'dark']) {
       const { tab, errors, close } = await open('sessions', theme, width);
       try {
         const bar = await tab.locator('.listing-bar').boundingBox();
-        const search = tab.getByRole('textbox', { name: 'Search sessions' });
+        const search = tab.getByRole('textbox', { name: /^Search \d+ sessions?$/ });
         const field = await search.boundingBox();
         if (width === WIDE) {
           assert.ok(field.y >= bar.y && bottom(field) <= bottom(bar), 'the search is inside the bar');
@@ -194,6 +195,10 @@ for (const theme of ['light', 'dark']) {
         } else {
           const gray = await tab.locator('.listing-bar .listing-check').first().boundingBox();
           assert.ok(bottom(field) < gray.y, 'the search is on its own row above the bar');
+          // All sessions has no container around its table: Project and Group are gone, not wrapped into rows of their own.
+          assert.match((await tab.locator('.stable').getAttribute('class'))!, /with-project.*with-group/);
+          const cells = await tab.locator('.stable :is(.tcell-project, .tcell-group)').evaluateAll((els: Element[]) => els.map((el) => getComputedStyle(el).display));
+          assert.deepEqual([...new Set(cells)], ['none']);
         }
         const tabs = await tab.getByRole('group', { name: 'Filter by status' }).boundingBox();
         assert.ok(Math.abs(bar.y - bottom(tabs) - 8) <= 1, 'the status tabs sit 8px above the controls');
@@ -202,14 +207,13 @@ for (const theme of ['light', 'dark']) {
         const title = await tab.locator('.stable .trow-title').first().boundingBox();
         const metadata = await tab.locator('.stable .trow-sub').first().boundingBox();
         assert.ok(Math.abs(title.x - metadata.x) <= 1, 'the title and metadata share the same left edge');
-        // At narrow widths the session table keeps its columns and scrolls sideways, as drawn.
-        await checkInsets(tab, '.stable .trow', width === WIDE);
+        await checkInsets(tab, '.stable .trow');
 
         // Shift-range, Select all's mixed state and the split button.
         const checks = tab.locator('.stable .trow .listing-check');
         await checks.nth(0).click();
         await checks.nth(2).click({ modifiers: ['Shift'] });
-        assert.equal(await tab.locator('.listing-count').textContent(), '3 selected');
+        assert.match(await tab.locator('.listing-count').textContent(), /^3 selected · \d+ shown$/);
         assert.equal(await tab.locator('.listing-bar > .listing-check').evaluate((el: HTMLInputElement) => el.indeterminate), true);
         await tab.getByRole('button', { name: 'More actions for selected sessions' }).click();
         await tab.getByRole('menu').waitFor();
@@ -247,8 +251,8 @@ for (const theme of ['light', 'dark']) {
         const checks = tab.locator('.release-lines-table .release-change .listing-check');
         await checks.nth(0).click();
         await checks.nth(2).click({ modifiers: ['Shift'] });
-        assert.equal(await tab.locator('.release-changes-bar .listing-count').textContent(), '3 selected');
-        assert.equal(await tab.locator('.listing-count').first().textContent(), '0 selected');
+        assert.equal(await tab.locator('.release-changes-bar .listing-count').textContent(), '3 selected · 4 shown');
+        assert.equal(await tab.locator('.listing-count').first().textContent(), 'Select all 3 shown');
         // Also ship to… opens the target picker; Escape closes it and gives the focus back to the button.
         const ship = change.getByRole('button', { name: 'Also ship to…' });
         await ship.click();
@@ -263,13 +267,113 @@ for (const theme of ['light', 'dark']) {
       }
     });
 
+    test(`A project of 700 sessions opens a page at a time, families whole, statuses in one column and dots after titles (${theme}, ${size})`, { skip }, async () => {
+      const { tab, errors, close } = await open('project-sessions', theme, width);
+      try {
+        const rows = tab.locator('.stable .trow');
+        assert.equal(await rows.count(), 22, 'the page takes the whole of its last family');
+        assert.equal(await tab.locator('.stable .trow.nested').count(), 4);
+        const page = await tab.locator('.page').evaluate((el: Element) => ({ content: el.scrollWidth, box: el.clientWidth }));
+        assert.ok(page.content <= page.box, `the page is ${page.box}px wide and holds ${page.content}px`);
+        // Status words start at one x, whatever the row's dot, indent or computer.
+        const starts = await tab.locator('.stable .tcell-status').evaluateAll((els: Element[]) => els.map((el) => {
+          const range = document.createRange(); range.selectNodeContents(el); return Math.round(range.getBoundingClientRect().x);
+        }));
+        assert.equal(new Set(starts).size, 1, `status words start at ${[...new Set(starts)]}`);
+        // A dot sits right after the last word drawn, on that word's line, wrapped or not.
+        const dotsNow = () => tab.locator('.trow-title-button:has(> .status-dot)').evaluateAll((els: Element[]) => els.map((el) => {
+          const range = document.createRange(); range.selectNodeContents(el.querySelector('.trow-title-text')!);
+          const lines = [...range.getClientRects()]; const word = lines[lines.length - 1]!; const dot = el.querySelector('.status-dot')!.getBoundingClientRect();
+          return { lines: lines.length, after: dot.left - word.right, level: Math.abs(dot.top + dot.height / 2 - (word.top + word.height / 2)) };
+        }));
+        const beside = (dots: { after: number; level: number }[]) => dots.length > 0 && dots.every((d) => d.after >= 0 && d.after <= 12 && d.level <= 3);
+        const dots = await dotsNow();
+        assert.ok(beside(dots), JSON.stringify(dots));
+        if (width === NARROW) {
+          assert.ok(dots.some((d: { lines: number }) => d.lines > 1), 'one of them wraps');
+          // Whatever the font, some width makes a title fill its line exactly: the dot never drops to the next line alone.
+          const alone: string[] = [];
+          for (let w = NARROW - 40; w <= NARROW + 40; w += 1) {
+            await tab.setViewportSize({ width: w, height: 800 });
+            const at = await dotsNow();
+            if (!beside(at)) alone.push(`${w}px: ${JSON.stringify(at)}`);
+          }
+          assert.deepEqual(alone, []);
+          await tab.setViewportSize({ width: NARROW, height: 800 });
+        }
+        // The end of the list has no background, hovered or not, and its words keep the inset.
+        const more = tab.locator('.stable + .listing-more');
+        await more.hover();
+        assert.equal(await more.evaluate((el: Element) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+        assert.equal(await more.innerText().then((t: string) => t.replace(/\s+/g, ' ')), 'Show 20 more 22 of 700 shown');
+        await rows.nth(1).locator('.listing-check').click();
+        // By keyboard: the focus goes to the first row Show more brought, not past it.
+        const focusedRow = () => tab.evaluate(() => [...document.querySelectorAll('.stable .trow')].indexOf(document.activeElement!.closest('.trow')!));
+        await more.getByRole('button').focus();
+        await tab.keyboard.press('Enter');
+        assert.equal(await focusedRow(), 22);
+        assert.match(await tab.locator('.listing-count').textContent(), /^1 selected · \d+ shown$/);
+        await more.getByRole('button').click();
+        const family = tab.locator('.listing-more-row');
+        assert.match(await family.innerText(), /Show 7 more\s+5 of 12 shown/);
+        const cut = await family.evaluate((el: Element) => [...document.querySelectorAll('.stable .trow, .stable .listing-more-row')].indexOf(el));
+        await family.getByRole('button').focus();
+        await tab.keyboard.press('Enter');
+        assert.equal(await family.count(), 0);
+        assert.equal(await focusedRow(), cut, 'the last page takes the button away, and the focus is on its first row');
+        await tab.getByRole('textbox', { name: 'Search 700 sessions' }).fill('avalanche');
+        await tab.locator('.trow-title-text', { hasText: 'Display avalanche warnings' }).waitFor();
+        assert.equal(await rows.count(), 1);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+
+    test(`Start a release line keeps its footer in view while its commits scroll, and Escape closes the list first (${theme}, ${size})`, { skip }, async () => {
+      const { tab, errors, close } = await open('releases&view=many', theme, width);
+      try {
+        // A release branch's history has no controls: its last page puts the focus on its own first new row.
+        await tab.getByRole('button', { name: 'release/0.4', exact: true }).click();
+        const history = tab.getByRole('button', { name: 'Show 5 more changes on release/0.4' });
+        await history.focus();
+        await tab.keyboard.press('Enter');
+        assert.equal(await history.count(), 0);
+        assert.match(await tab.evaluate(() => (document.activeElement as HTMLElement).innerText), /^Earlier change 19\b/);
+        await tab.setViewportSize({ width, height: 600 });
+        await tab.getByRole('button', { name: 'Start 0.5…' }).click();
+        const dialog = tab.getByRole('dialog');
+        const create = dialog.getByRole('button', { name: 'Create branch' });
+        assert.equal(await create.evaluate((el: Element) => el === document.activeElement), true);
+        await dialog.getByRole('button', { name: 'Choose another commit' }).click();
+        const search = dialog.getByRole('textbox', { name: 'Search by title, SHA or request' });
+        assert.equal(await search.evaluate((el: Element) => el === document.activeElement), true, 'the search takes the focus');
+        await dialog.getByRole('button', { name: 'Show 20 more' }).click();
+        assert.equal(await dialog.locator('.start-commit').count(), 40);
+        assert.equal(await dialog.locator('.start-commit').nth(20).locator('.inbox-open').evaluate((el: Element) => el === document.activeElement), true, 'the first new commit has the focus');
+        const footer = await dialog.locator('.pr-merge-actions').boundingBox();
+        const box = await dialog.boundingBox();
+        assert.ok(bottom(footer) <= bottom(box) && bottom(box) <= 600, 'the footer is inside the dialog, the dialog inside the window');
+        await search.fill('Earlier change 190');
+        assert.equal(await dialog.locator('.start-commit').count(), 1);
+        await tab.keyboard.press('Escape');
+        assert.equal(await dialog.isVisible(), true, 'Escape closes the list, not the dialog');
+        assert.equal(await dialog.locator('.start-commit').count(), 0);
+        await tab.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
       ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['mcp-other', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
-      ['releases', '.release-lines-table .trow.release-branch', true],
+      ['releases', '.release-lines-table .trow.release-branch', true], ['project-sessions', '.stable .trow', true],
     ];
     test(`artifacts tiles keep their checkbox, name and menu inside the tile, hovered or not (${theme}, ${size})`, { skip }, async () => {
       const { tab, errors, close } = await open('artifacts&view=grid', theme, width);
@@ -299,7 +403,7 @@ for (const theme of ['light', 'dark']) {
       test(`${page} rows, header and bar share the listing inset (${theme}, ${size})`, { skip }, async () => {
         const { tab, errors, close } = await open(page, theme, width);
         try {
-          await checkInsets(tab, row);
+          await checkInsets(tab, row, page === 'releases' && width === NARROW ? `${row} > .tcell-main` : row);
           await checkHovered(tab, row);
           // A page with a filter toolbar keeps its search there, never in the bar.
           if (!searchInBar) assert.equal(await tab.locator('.review-queue-selection .inbox-search').count(), 0);

@@ -30,8 +30,7 @@
 .kestrel .job-settings-body > h2:first-child { margin-top: 0; }
 .job-settings-body input[type=checkbox] { accent-color: var(--s-muted); }
 
-.kestrel .jobs-page .link-button { font-size: inherit; text-decoration: none; }
-.kestrel .jobs-page .link-button:hover { text-decoration: underline; }
+.kestrel .jobs-page .link-button { font-size: inherit; }
 
 .job-schedule-layout {
   display: flex;

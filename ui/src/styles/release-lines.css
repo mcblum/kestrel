@@ -3,14 +3,29 @@
    hover; only the columns, the changes' indented selection bar and where a nested row's separator starts are set here. */
 .kestrel .stable.release-lines-table .thead,
 .kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) 96px 84px 132px 112px; }
-@container session-list (max-width: 620px) {
-  .kestrel .stable.release-lines-table .thead,
-  .kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) 76px 52px 52px 104px; gap: 8px; }
-}
 .kestrel .release-lines-table .thead-cell { white-space: normal; line-height: 1.2; }
+/* With room, the longest heading stays on one line; a long branch name is cut, whole in its tooltip. */
+@container session-list (min-width: 760px) {
+  .kestrel .stable.release-lines-table .thead,
+  .kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) 96px 84px 195px 112px; }
+  .kestrel .release-lines-table .release-missing { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+/* What a number counts, said in the row where there are no headings. */
+.kestrel .release-lines-table .release-fact { display: none; }
+@container session-list (max-width: 640px) {
+  .kestrel .stable.release-lines-table .thead { display: none; }
+  .kestrel .stable.release-lines-table .trow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .kestrel .release-lines-table .release-branch > .release-row-action { grid-column: 2; grid-row: 1; }
+  .kestrel .release-lines-table .release-branch > .release-num { grid-column: 1 / -1; padding-inline-start: calc(var(--listing-check) + var(--listing-inset)); font-size: 11px; color: var(--s-muted); }
+  .kestrel .release-lines-table .release-branch > .release-none { display: none; }
+  .kestrel .release-lines-table .release-fact { display: inline; }
+  .kestrel .release-lines-table .release-change .trow-sub { white-space: normal; }
+}
 
 /* A change spans the branch columns: it has no version or counts of its own. */
-.kestrel .release-lines-table .release-change > .tcell-main { grid-column: 1 / 5; }
+@container session-list (min-width: 640.01px) {
+  .kestrel .release-lines-table .release-change > .tcell-main { grid-column: 1 / 5; }
+}
 .kestrel .release-lines-table .tcell-main > .release-text { grid-row: 1 / span 2; display: grid; gap: 2px; min-width: 0; }
 .kestrel .release-lines-table .release-outcome { white-space: normal; }
 .kestrel .release-lines-table .release-outcome .link-button { font-size: inherit; }
@@ -34,6 +49,33 @@
 /* The develop branch's own selection bar, indented with its changes so Select all sits over their checkboxes. */
 .kestrel .release-lines-table .release-changes-bar { position: relative; padding-block: 6px; }
 .kestrel .release-lines-table .release-changes-indent { margin-inline-start: 22px; }
+.kestrel .release-lines-table .release-scope { margin: 6px var(--listing-inset) 8px; }
+
+/* Start a release line: its header and footer stay in view and the commits scroll between them. Neutral, as drawn: the
+   branch it makes is no success yet. */
+.kestrel.pr-merge-dialog.start-line-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.start-line-dialog > :is(.pr-merge-header, .pr-merge-actions) { flex: none; }
+.start-line-dialog > .pr-merge-body { min-height: 0; overflow: auto; }
+.start-line-dialog .pr-merge-note { overflow-wrap: anywhere; }
+.start-line-dialog .pr-merge-note strong { color: var(--s-ink); }
+.start-line-dialog .pr-merge-body > .pr-merge-note:first-child,
+.start-line-dialog .start-line-commit > .pr-merge-note { margin-top: 0; }
+.start-line-dialog .pr-merge-body > .pr-merge-note + .pr-merge-note { margin-top: 6px; }
+.start-line-dialog .pr-merge-note .link-button { font-size: inherit; color: inherit; }
+.start-line-dialog .start-line-commit { margin-top: 14px; }
+.start-line-dialog .pr-merge-title { margin: 2px 0 4px; }
+.start-line-dialog .start-line-choices { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.start-line-dialog .start-line-choices .link-button { font-size: 12px; }
+.start-line-dialog .start-line-picker { margin-top: 14px; }
+.start-line-dialog .start-line-picker > .pr-merge-note { margin: 6px 0; }
+.start-line-dialog .start-commits { height: min(230px, 30dvh); min-height: 120px; overflow: auto; border-block: 1px solid var(--s-line); scrollbar-gutter: stable; }
+.kestrel .inbox-row.start-commit { grid-template-columns: minmax(0, 1fr); }
+.start-line-dialog .start-commit .inbox-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+.kestrel .start-line-dialog .start-commit .inbox-open:hover .inbox-title,
+.kestrel.start-line-dialog .start-commit .inbox-open:hover .inbox-title { text-decoration: none; }
+.start-line-dialog .pr-merge-emblem { color: var(--s-ink); background: var(--s-side); }
+.start-line-dialog .pr-merge-actions .pr-merge-confirm { background: var(--s-ink); color: var(--s-paper); }
+.start-line-dialog .pr-merge-actions .pr-merge-confirm:disabled { opacity: .45; }
 
 /* Release lines settings (releases/ReleaseLinesSetting.tsx): the rows sit in the settings block as its own rows do; a
    field the library refuses is marked as the project page's other fields are (project-page.css). */

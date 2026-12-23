@@ -11,16 +11,6 @@
 .kestrel .inbox-page .page-head-top { flex-wrap: wrap; }
 .kestrel .inbox-page .page-head-actions { flex-wrap: wrap; max-width: 100%; }
 .kestrel .inbox-controls { display: grid; gap: 10px; min-width: 0; }
-.kestrel .inbox-tabs {
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--s-line);
-}
-.kestrel .inbox-tabs .chip.selected {
-  background: color-mix(in srgb, var(--palette-purple) 12%, var(--s-bg));
-  box-shadow: inset 0 -2px var(--palette-purple);
-}
 .kestrel .inbox-controls:empty { display: none; }
 .kestrel .inbox-view-note { margin: 0; color: var(--s-muted); font-size: 12px; }
 .kestrel .inbox-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -194,11 +184,18 @@
   border-color: var(--s-line);
 }
 .kestrel .stable .trow.checked,
-.kestrel .inbox-row.review-select-row.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
+.kestrel .inbox-row.review-select-row.checked,
+.kestrel .inbox-row.start-commit.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
 .kestrel .review-select-row .inbox-title { font-size: 14px; }
 .kestrel .review-select-row .inbox-meta { font-size: 12px; }
 .kestrel .review-select-row .inbox-meta > .inbox-reference { display: inline-block; }
 .kestrel .review-select-row .inbox-reference svg { display: none; }
+
+/* The end of a long listing (components/ListingMore.tsx): the next page's button, then how much is drawn. It is no
+   row: it has no background, hovered or not. Under a branch it sits on the branch's connector. */
+.kestrel .listing-more { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px var(--listing-inset); font-size: 11px; color: var(--s-muted); }
+.kestrel .listing-more .link-button { font-size: inherit; }
+.kestrel .listing-more-row { position: relative; padding-inline-start: 22px; }
 
 /* Native tables in the listing standard (docs/designs/listings.md): the first and last cells keep the
    listing inset, so content sits as far inside a row's hover and selected background as an inbox row's,

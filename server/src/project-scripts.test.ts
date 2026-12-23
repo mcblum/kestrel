@@ -1,6 +1,7 @@
 // A project's setup and archive scripts (shared/project-scripts.ts, project-scripts/*,
 // runtime/project-scripts.ts): the rules, the real runner on real shells, and a session's start
 // and archive on a real repository.
+import { MORE_UNDER_IT } from '@kestrel/navigation';
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -188,14 +189,32 @@ describe('a session in a project with scripts', () => {
     const app = createKestrelServer(workspace, policy, runtime);
     await app.listen();
     policy.port = (app.server.address() as AddressInfo).port;
-    const archive = (extra: Record<string, unknown> = {}) => fetch(`http://127.0.0.1:${policy.port}/api/archive`, { method: 'POST', headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'session', id: session.id, archived: true, ...extra }) });
+    const post = (path: string, body: object) => fetch(`http://127.0.0.1:${policy.port}${path}`, { method: 'POST', headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const archive = (extra: Record<string, unknown> = {}) => post('/api/archive', { kind: 'session', id: session.id, archived: true, ...extra });
     try {
       const refused = await archive();
       expect(refused.status).toBe(409);
       expect(await refused.json()).toEqual({ error: 'The project\'s archive script failed (exit 4). The session was not archived.', archiveScript: { output: 'port busy' } });
       expect((await workspace.state()).sessions.some((s) => s.id === session.id)).toBe(true);
-      expect((await archive({ skipScript: true })).status).toBe(204);
-      expect((await workspace.state()).archived.sessions.some((s) => s.id === session.id)).toBe(true);
+      // The window names the sessions the person agreed to: an archive that takes any other is refused, whatever asks for it.
+      const unasked = await archive({ skipScript: true, agreed: ['another'] });
+      expect([unasked.status, (await unasked.json()).error]).toEqual([409, MORE_UNDER_IT]);
+      expect((await archive({ skipScript: true, agreed: session.id })).status).toBe(400);
+      expect((await workspace.state()).archived.sessions).toEqual([]);
+      // One under a delegate whose group is archived is in the plan the window reads, so agreeing to the plan is enough.
+      const middle = (await workspace.delegate(session.id, [{ projectId: project.id, brief: 'Middle' }])).children[0]!.id;
+      const leaf = (await workspace.delegate(middle, [{ projectId: project.id, brief: 'Leaf' }])).children[0]!.id;
+      for (const id of [middle, leaf]) await workspace.setState(id, 'done');
+      const away = await workspace.addGroup('Put away');
+      await workspace.moveSession(middle, away.id);
+      await workspace.moveSession(leaf, null);
+      await workspace.setArchived('group', away.id, true);
+      expect((await archive({ skipScript: true, agreed: [session.id] })).status).toBe(409);
+      expect((await post('/api/archive/plan', { ids: session.id })).status).toBe(400);
+      const { plans } = await (await post('/api/archive/plan', { ids: [session.id] })).json();
+      expect(plans).toEqual({ [session.id]: [session.id, leaf] });
+      expect((await archive({ skipScript: true, agreed: plans[session.id] })).status).toBe(204);
+      expect((await workspace.state()).sessions).toEqual([]);
     } finally {
       await app.close();
     }

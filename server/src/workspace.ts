@@ -27,7 +27,7 @@ import { primaryWorkflow, prunedWorkflows, putWorkflow, readWorkflowLists, visib
 import { Background } from './background/registry.ts';
 import type { FiledBefore } from '@kestrel/imported-sessions';
 import { archiveSessions, restoreArchivedIds, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
-import { archivedWithOf, archivedField } from '@kestrel/agent-contract/sidebar';
+import { ARCHIVE_AGREED_MAX, archivedValue, archivedWithOf, archivedField, tooManyAgreed } from '@kestrel/agent-contract/sidebar';
 import { withArchiveRefusals } from '@kestrel/agent-contract/sidebar';
 import { fileRefusal } from '@kestrel/agent-contract/sessions';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
@@ -55,9 +55,8 @@ import { Refused } from '@kestrel/agent-contract/core';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
 import { remoteLinks } from '@kestrel/agent-contract/delegation';
-import { stampSet } from '@kestrel/agent-contract/sidebar';
-import { archivedOnAccountOf, withRemote } from './account-view.ts';
-import { archiveScope } from '@kestrel/navigation';
+import { archivedOnAccountOf, takenOnAccount, withRemote } from './account-view.ts';
+import { archiveScope, MORE_UNDER_IT } from '@kestrel/navigation';
 import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
 import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
 import { AccountProjects, heldProjects } from './account-projects.ts';
@@ -966,6 +965,20 @@ export class Workspace {
     return { ids, links, titles: new Map(sessions.map((s) => [s.id, s.title])) };
   }
 
+  /**
+   * What archiving each of `ids` would archive, itself first, for a window to ask about before it does: this computer's
+   * by `archivePlan`'s rule, another computer's by the account's (`archiveAccountMember`). A window cannot work this out:
+   * it is not sent the links that touch a session out of sight, and what is under one of those goes along too.
+   */
+  async archivePlans(ids: readonly string[]): Promise<Record<string, string[]>> {
+    const [sessions, links, state, heads, book] = await Promise.all([this.db.listSessions(), this.db.listLinks(), this.state(), this.db.listAccountSessions(), this.arrangement.book()]);
+    const own = new Set(sessions.map((s) => s.id));
+    const inSight = new Set(state.sessions.map((s) => s.id));
+    const at = Date.now();
+    const planOf = (id: string) => (own.has(id) ? archivePlanOf(id, links, inSight) : takenOnAccount(id, heads, own, book ?? {}, at));
+    return Object.fromEntries([...new Set(ids)].map((id) => [id, [...new Set([id, ...planOf(id)])]]));
+  }
+
   /** Who took each archived session along: session id -> the top session whose archive took it (shared/archive.ts, `along`). */
   async archivedWith(): Promise<Map<string, string>> {
     return archivedWithOf((await settings.readArchived(this.db)).along);
@@ -1010,17 +1023,19 @@ export class Workspace {
   }
 
   /** A bulk archive on the account. Snapshot its precise effect while holding the book writer.
-   * Clearing this root field undoes its cascade, including before the owner has taken it. */
-  async archiveAccountMember(id: string) {
+   * Clearing this root field undoes its cascade, including before the owner has taken it.
+   * `agreed`: the sessions whoever asked was told of; more under it is refused here, and by the owner when it takes it. */
+  async archiveAccountMember(id: string, agreed?: readonly string[]) {
+    if (agreed && new Set(agreed).size > ARCHIVE_AGREED_MAX) throw new Refused(tooManyAgreed(new Set(agreed).size));
     return this.arrangement.fieldTransaction(async (tx, book, fields, at) => {
       const heads = await tx.listAccountSessions();
       const own = new Set((await tx.listSessions()).map(s => s.id));
       const before = archivedOnAccountOf(heads, own, book);
       if (!heads.some(h => h.id === id) || before(id)) return { changed: [] };
       const key = archivedField(id);
-      const after = archivedOnAccountOf(heads, own, stampSet(book, { [key]: true }, at));
-      const changed = heads.filter(h => !own.has(h.id) && !before(h.id) && after(h.id)).map(h => h.id);
-      fields[key] = true;
+      const changed = takenOnAccount(id, heads, own, book, at);
+      if (agreed && changed.some(each => !agreed.includes(each))) throw new Refused(MORE_UNDER_IT);
+      fields[key] = archivedValue(agreed);
       return { changed, accountRoot: id };
     });
   }

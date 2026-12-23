@@ -1,7 +1,7 @@
 // What the Releases tab and its dialogs show, worked out from the lines the holder read and the project's settings.
 // The rules (versions, patterns) are `@kestrel/release-lines`'; this only orders and words them. Pure.
 import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
-import { tagLinesReadOnly, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef } from '@kestrel/agent-contract/projects';
+import { tagLinesReadOnly, UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type ReleaseRequestRef, type UnreleasedChange } from '@kestrel/agent-contract/projects';
 import { nextVersions, parseVersion, type Proposal } from '@kestrel/release-lines';
 import type { BackportOutcome, CutOutcome } from './client.ts';
 
@@ -16,6 +16,25 @@ export const shipTargets = (lines: readonly ReleaseLineView[]): ReleaseLineView[
 export const changeKey = (sha: string): string => sha;
 export const refKey = (ref: ReleaseRequestRef): string => `${ref.host}#${ref.number}`;
 export const refText = (ref: ReleaseRequestRef): string => requestNumber(hostTerms(ref.host), ref.number);
+
+/** "dc910a2 · #482": a commit, and the request it came from when known. */
+export const commitRef = (c: UnreleasedChange): string => [c.sha.slice(0, 7), c.request && refText(c.request)].filter(Boolean).join(' · ');
+
+/** The version a project's file holds before anybody sets one: a release line proposed from it may be a mistake. */
+export const PLACEHOLDER_VERSION = '0.0.0';
+
+/** Where the settings say a project's version is kept, as the Start dialog names it. */
+export const versionSource = (config: ReleaseLineConfig): string => (config.version.from === 'file' ? config.version.path : `Git tags (${config.version.pattern})`);
+
+/** The changes a search finds, by subject, commit or request number; all of them for an empty search. */
+export function matchingChanges(changes: readonly UnreleasedChange[], query: string): readonly UnreleasedChange[] {
+  const q = query.trim().toLowerCase();
+  return q ? changes.filter(c => `${c.subject} ${c.sha} ${c.request ? refText(c.request) : ''}`.toLowerCase().includes(q)) : changes;
+}
+
+/** A line's unreleased count; "200+" at the most the holder reads, where there may be more. */
+export const unreleasedCount = (line: ReleaseLineView): string =>
+  line.unreleased.length >= UNRELEASED_MAX ? `${UNRELEASED_MAX}+` : String(line.unreleased.length);
 
 /** The develop branch as the settings name it, else the develop line the holder resolved. */
 export const developOf = (config: ReleaseLineConfig | null, lines: readonly ReleaseLineView[]): string =>

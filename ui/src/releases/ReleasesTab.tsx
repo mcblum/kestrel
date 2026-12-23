@@ -9,24 +9,26 @@ import { Fragment, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Project } from '@kestrel/agent-contract/core';
 import { DEFAULT_HOST, type HostKind } from '@kestrel/agent-contract/core';
-import type { ReleaseLineConfig, ReleaseLineView, UnreleasedChange } from '@kestrel/agent-contract/projects';
+import { UNRELEASED_MAX, type ReleaseLineConfig, type ReleaseLineView, type UnreleasedChange } from '@kestrel/agent-contract/projects';
 import { accountStorageKey } from '../account-storage.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { Listing } from '../components/Listing.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
+import { ListingMore, NestedListingMore } from '../components/ListingMore.tsx';
+import { LISTING_PAGE, useListingPages } from '../components/listingPages.ts';
 import { ListingCheckbox, ListingControls, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { openSession } from '../route.ts';
 import { NO_ACTIVITY, useReleaseActivity, useReleaseConfig, useReleaseLines, type ReleaseActivity } from './client.ts';
-import { backportWords, cutPlan, cutWords, developOf, orderLines, refText, startProposal, type CutPlan, type OutcomeWords } from './model.ts';
+import { backportWords, cutPlan, cutWords, developOf, matchingChanges, orderLines, refText, startProposal, unreleasedCount, versionSource, type CutPlan, type OutcomeWords } from './model.ts';
 import { CutDialog, ShipToDialog, StartLineDialog, type ShipSource } from './ReleaseDialogs.tsx';
 import '../styles/release-lines.css';
 
 type Dialog =
   | { kind: 'ship'; changes: ShipSource[] }
   | { kind: 'cut'; plans: CutPlan[] }
-  | { kind: 'start'; branch: string; version: string; label: string };
+  | { kind: 'start'; branch: string; version: string; label: string; current: string };
 
 /** The branches a user opened, by project; the develop branch is open until they choose. */
 function useOpenBranches(projectId: string, develop: string | undefined) {
@@ -98,10 +100,12 @@ function ChangeRow({ change, last, selection, activity, onShip }: {
 /** The develop branch's changes: their own selection bar, then a row each. */
 function DevelopChanges({ projectId, line, activity, onShip }: { projectId: string; line: ReleaseLineView; activity: ReleaseActivity; onShip: (changes: ShipSource[]) => void }) {
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? line.unreleased.filter(c => `${c.subject} ${c.sha} ${c.request ? refText(c.request) : ''}`.toLowerCase().includes(q)) : line.unreleased;
-  }, [line.unreleased, query]);
+  // The search looks through every change read, not only those drawn; a new search starts at its first page.
+  const { limit, showMore } = useListingPages(query);
+  const matching = useMemo(() => matchingChanges(line.unreleased, query), [line.unreleased, query]);
+  const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
+  const bounded = line.unreleased.length >= UNRELEASED_MAX;
+  const more = matching.length > shown.length;
   const keys = useMemo(() => shown.map(c => c.sha), [shown]);
   const selection = useListingSelection(keys, accountStorageKey(`release-lines.changes.${projectId}`));
   const chosen = shown.filter(c => selection.picked.has(c.sha) && c.request).map(c => ({ source: c.request!, subject: c.subject, fromCommit: c.sha, ...(c.onLines ? { onLines: c.onLines } : {}) }));
@@ -109,26 +113,36 @@ function DevelopChanges({ projectId, line, activity, onShip }: { projectId: stri
     <div className="release-changes-bar" role="row">
       <span className="table-guides" aria-hidden><span className="table-rail" style={{ '--depth': 1 } as CSSProperties} /></span>
       <div className="release-changes-indent" role="cell">
-        <ListingControls selection={selection} label={`Select all changes on ${line.branch}`} search={{ label: 'Search changes', value: query, onChange: setQuery }}>
+        {bounded && <p className="settings-help release-scope">Search covers the newest {UNRELEASED_MAX} changes on {line.branch}.</p>}
+        <ListingControls selection={selection} scoped label={`Select all ${shown.length} shown`} search={{ label: `Search ${line.unreleased.length} ${line.unreleased.length === 1 ? 'change' : 'changes'}`, value: query, onChange: setQuery }}>
           <ListingActionButton label="Also ship to…" disabled={chosen.length === 0} onClick={() => onShip(chosen)} />
         </ListingControls>
       </div>
     </div>
     {shown.length === 0 && <div className="trow nested release-change last-nested" role="row"><span className="tcell tcell-main" role="cell" style={{ '--depth': 1 } as CSSProperties}><span className="trow-sub">{query ? 'No matching changes.' : 'All merged changes have shipped.'}</span></span></div>}
     {shown.map((c, n) => (
-      <ChangeRow key={c.sha} change={c} last={n === shown.length - 1} activity={activity}
+      <ChangeRow key={c.sha} change={c} last={!more && n === shown.length - 1} activity={activity}
         selection={{ checked: selection.picked.has(c.sha), toggle: selection.toggle }} onShip={(one) => onShip([one])} />
     ))}
+    <NestedListingMore shown={shown.length} total={matching.length} next={Math.min(LISTING_PAGE, matching.length - shown.length)} of={`changes on ${line.branch}`} onMore={() => showMore()} />
   </>;
 }
 
 /** A release line's unreleased changes: read only, nothing to act on one by one. */
 function LineChanges({ line }: { line: ReleaseLineView }) {
+  const { limit, showMore } = useListingPages();
   if (line.unreleased.length === 0) {
     return <div className="trow nested release-change last-nested" role="row"><span className="table-guides" aria-hidden><span className="table-branch last" style={{ '--depth': 1 } as CSSProperties} /></span><span className="tcell tcell-main" role="cell" style={{ '--depth': 1 } as CSSProperties}><span className="trow-sub">Nothing merged since {line.version ?? 'its last release'}.</span></span></div>;
   }
   // A line's own commits are not shipped anywhere from here, so no backport is said on them.
-  return <>{line.unreleased.map((c, n) => <ChangeRow key={c.sha} change={c} last={n === line.unreleased.length - 1} selection={null} activity={NO_ACTIVITY} onShip={null} />)}</>;
+  const shown = line.unreleased.slice(0, limit);
+  const bounded = line.unreleased.length >= UNRELEASED_MAX;
+  const more = bounded || line.unreleased.length > shown.length;
+  return <>
+    {shown.map((c, n) => <ChangeRow key={c.sha} change={c} last={!more && n === shown.length - 1} selection={null} activity={NO_ACTIVITY} onShip={null} />)}
+    <NestedListingMore shown={shown.length} total={line.unreleased.length} next={Math.min(LISTING_PAGE, line.unreleased.length - shown.length)} of={`changes on ${line.branch}`}
+      note={bounded ? `Only the newest ${UNRELEASED_MAX} changes are listed.` : undefined} onMore={() => showMore()} />
+  </>;
 }
 
 function BranchRow({ line, open, toggle, selection, activity, lacksLabel, onCut }: {
@@ -151,9 +165,9 @@ function BranchRow({ line, open, toggle, selection, activity, lacksLabel, onCut 
           {line.versionProblem && <span className="trow-sub"><span title={line.versionProblem}>{line.versionProblem}</span></span>}
         </span>
       </span>
-      <span className="tcell release-num" role="cell">{line.version ?? '—'}</span>
-      <span className="tcell release-num" role="cell" aria-label={`${line.unreleased.length} unreleased`}>{line.unreleased.length}</span>
-      <span className="tcell release-num" role="cell" aria-label={line.develop ? undefined : `${line.lacks} ${lacksLabel}`}>{line.develop ? '—' : line.lacks}</span>
+      <span className="tcell release-num" role="cell"><span className="release-fact">Version </span>{line.version ?? '—'}</span>
+      <span className="tcell release-num" role="cell" aria-label={`${unreleasedCount(line)} unreleased`}>{unreleasedCount(line)}<span className="release-fact"> unreleased</span></span>
+      <span className={`tcell release-num${line.develop ? ' release-none' : ''}`} role="cell" aria-label={line.develop ? undefined : `${line.lacks} ${lacksLabel}`}>{line.develop ? '—' : line.lacks}{!line.develop && <span className="release-fact"> {lacksLabel}</span>}</span>
       <span className="tcell release-row-action" role="cell">
         <button type="button" className="secondary-button small" onClick={onCut}>Cut release…</button>
       </span>
@@ -168,25 +182,28 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
   const ordered = useMemo(() => orderLines(lines), [lines]);
   const develop = developOf(config, lines);
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => {
+  const { limit, showMore } = useListingPages(query);
+  const matching = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? ordered.filter(l => l.branch.toLowerCase().includes(q)) : ordered;
   }, [ordered, query]);
+  const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
   const keys = useMemo(() => shown.map(l => l.branch), [shown]);
   const selection = useListingSelection(keys, accountStorageKey(`release-lines.branches.${project.id}`));
   const [open, toggle] = useOpenBranches(project.id, ordered.find(l => l.develop)?.branch);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const start = startProposal(config, lines);
+  const current = ordered.find(l => l.develop)?.version ?? '';
   const plans = (branches: readonly ReleaseLineView[]) => branches.map(l => cutPlan(config, l, lines));
   const picked = shown.filter(l => selection.picked.has(l.branch));
   const lacksLabel = `missing changes from ${develop}`;
   return (
     <PageSection title="Release lines" headingAction={start && (
-      <button type="button" className="secondary-button small" onClick={() => setDialog({ kind: 'start', ...start })}>Start {start.label}…</button>
+      <button type="button" className="secondary-button small" onClick={() => setDialog({ kind: 'start', ...start, current })}>Start {start.label}…</button>
     )}>
       <p className="settings-help">Each release branch ships its own updates. Open a branch to see what’s merged since its last release.</p>
       {activity.unread && <p className="settings-help" role="status">Earlier backports and cuts could not be read just now: {activity.unread}</p>}
-      <ListingControls selection={selection} label="Select all branches" search={{ label: 'Search branches', value: query, onChange: setQuery }}>
+      <ListingControls selection={selection} scoped label={`Select all ${shown.length} shown`} search={{ label: 'Search branches', value: query, onChange: setQuery }}>
         <ListingActionButton label="Cut release…" disabled={picked.length === 0} onClick={() => setDialog({ kind: 'cut', plans: plans(picked) })} />
       </ListingControls>
       {shown.length === 0 ? <p className="settings-help">No matching branches.</p> : (
@@ -195,7 +212,7 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
             <span className="thead-cell tcell-main" role="columnheader">Branch</span>
             <span className="thead-cell" role="columnheader">Version</span>
             <span className="thead-cell" role="columnheader">Unreleased</span>
-            <span className="thead-cell" role="columnheader">Missing changes from {develop}</span>
+            <span className="thead-cell release-missing" role="columnheader" title={`Missing changes from ${develop}`}>Missing changes from {develop}</span>
             <span className="thead-cell" role="columnheader"><span className="visually-hidden">Actions</span></span>
           </div>
           {shown.map(line => (
@@ -209,9 +226,10 @@ function Table({ project, config, lines, activity, refresh }: { project: Project
           ))}
         </Listing>
       )}
+      {shown.length > 0 && <ListingMore shown={shown.length} total={matching.length} next={Math.min(LISTING_PAGE, matching.length - shown.length)} of="branches" onMore={() => showMore()} />}
       {dialog?.kind === 'ship' && <ShipToDialog projectId={project.id} develop={develop} changes={dialog.changes} lines={lines} activity={activity} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'cut' && <CutDialog projectId={project.id} projectName={project.name} plans={dialog.plans} host={hostOf(lines)} activity={activity} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'start' && <StartLineDialog projectId={project.id} branch={dialog.branch} version={dialog.version} develop={develop}
+      {dialog?.kind === 'start' && <StartLineDialog projectId={project.id} branch={dialog.branch} version={dialog.version} current={dialog.current} source={versionSource(config)} develop={develop}
         commits={ordered.find(l => l.develop)?.unreleased ?? []} onClose={() => setDialog(null)} onStarted={refresh} />}
     </PageSection>
   );

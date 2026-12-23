@@ -286,7 +286,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     const archived = body.archived !== false;
     const changed: string[] = [];
     if (runtime && archived) {
-      const failure = await runtime.archiveSession(id, body.skipScript === true, undefined, false, changed);
+      const failure = await runtime.archiveSession(id, body.skipScript === true, Array.isArray(body.agreed) ? (body.agreed as string[]) : undefined, false, changed);
       if (failure) return { status: 409, body: { error: failure.reason, archiveScript: { output: failure.output } } };
     } else {
       await workspace.setArchived('session', id, archived, { changedIds: changed, exactRestore: body.exactRestore === true });

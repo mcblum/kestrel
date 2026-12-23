@@ -19,7 +19,7 @@ import { asksFirst, hasAny, importHeldBack, importLabel } from '../importPlan.ts
 import { AGENT_LABEL } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
-import { PageHeader } from './PageHeader.tsx';
+import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
 import { ImportConnectStep, type ImportDestination, type ImportSelection } from './ImportConnectStep.tsx';
 import { ImportClaudeAiHelp } from './ImportClaudeAiHelp.tsx';
 import { canPick, chatRow, claudeProjectRow, filterImportRows, foundListing, foundRow, groupFound, importedListRows, importGroupPresentation, importSelectionFrom, importSelectionOf, NO_FILTERS, updateImportSelection, WITHOUT_PROJECT, type ImportFilters, type ImportGroup, type ImportGroupView, type ImportListRow, type ImportTab, type ProjectNames } from './importRows.ts';
@@ -288,11 +288,12 @@ export function ImportPage({ tab, initialProject, refreshKey, run, starting = fa
               </button>
             : tab === 'imported' && <button type="button" className="primary-button small" disabled={chosen.length === 0 || !onMove} onClick={(event) => onMove?.(chosen.flatMap((row) => row.kind === 'imported' ? [row.sessionId] : []), event.currentTarget)}>Move to project</button>}
         </>
+      } views={
+        <div className="local-tabs" role="group" aria-label="Import view">
+          <PageHeaderTab label="Found" selected={tab === 'found'} aria-pressed={tab === 'found'} {...localOpener({ kind: 'import' })} />
+          <PageHeaderTab label="Imported" selected={tab === 'imported'} aria-pressed={tab === 'imported'} {...localOpener(IMPORTED_VIEW)} />
+        </div>
       } />
-      <div className="chips inbox-tabs" role="group" aria-label="Import view">
-        <button type="button" className={`chip${tab === 'found' ? ' selected' : ''}`} aria-pressed={tab === 'found'} {...localOpener({ kind: 'import' })}>Found</button>
-        <button type="button" className={`chip${tab === 'imported' ? ' selected' : ''}`} aria-pressed={tab === 'imported'} {...localOpener(IMPORTED_VIEW)}>Imported</button>
-      </div>
 
       {tab === 'found' && (
         <section className="import-source-section" aria-label="Import sources">

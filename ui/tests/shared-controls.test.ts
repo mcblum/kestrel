@@ -42,3 +42,18 @@ test('no stylesheet draws its own switch track or knob', () => {
   const drawn = files.filter(({ name, text }) => name.endsWith('.css') && /\.(?:switch|toggle)-?(?:track|knob|thumb)\b|\.track\b[^{]*\{[^}]*border-radius/.test(text)).map((f) => f.name);
   assert.deepEqual(drawn, [], 'Switches are drawn by .tag-rule-switch alone.');
 });
+
+test('a text link is never underlined, at rest or hovered', () => {
+  // Every class the app puts on a link-button, so a page's own rule for one cannot bring the underline back either.
+  const classes = new Set(['link-button']);
+  for (const { name, text } of files) {
+    if (!name.endsWith('.tsx')) continue;
+    for (const [, list] of text.matchAll(/className="([^"]*\blink-button\b[^"]*)"/g)) for (const c of list!.split(/\s+/)) if (c) classes.add(c);
+  }
+  const link = new RegExp(`\\.(?:${[...classes].join('|')})(?![\\w-])`);
+  const wrong = files.filter(f => f.name.endsWith('.css')).flatMap(({ name, text }) =>
+    [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector, body]) => link.test(selector!) && /text-decoration(?:-line)?\s*:[^;]*underline/.test(body!))
+      .map(([, selector]) => `${name}: ${selector!.trim()}`));
+  assert.deepEqual(wrong, [], 'Text links carry no underline; .link-button already sets them apart.');
+});
