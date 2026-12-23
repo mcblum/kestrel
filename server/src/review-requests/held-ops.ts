@@ -3,10 +3,10 @@
 // request in this computer's own list (`key`), and a session elsewhere asked to review a pull request in a project only
 // this computer holds (`start_review`, by its link). Both under this computer's switch for starts from other devices,
 // never in Bypass, never in a project kept off Kestrel Connect.
-import type { Project, Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import type { Project, Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
 import type { HeldFunnel } from '@kestrel/held';
 import { NOT_A_REQUEST, noProjectFor, parseRequestRef, requestHome, type RequestHome } from './convert.ts';
 import { startRequestedReview } from './start-requested.ts';

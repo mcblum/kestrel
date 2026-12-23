@@ -13,7 +13,7 @@
   import React from 'react';
   import { createRoot } from 'react-dom/client';
   import { flushSync } from 'react-dom';
-  import { openCardsOf } from '@kestrel/server/open-cards';
+  import { openCardsOf } from '@kestrel/agent-contract/sessions';
   document.documentElement.style.colorScheme = location.search.includes('dark') ? 'dark' : 'light';
   window.__KESTREL__ = { port: 1, token: 'test' };
   const sent = [];

@@ -3,13 +3,13 @@
 // to the run's lead and never moved; a review request taken by a workflow, which Code reviews then leaves alone.
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { workflowsOf } from '../../shared/account-workflows.ts';
-import { jobsOf } from '../../shared/account-jobs.ts';
-import type { FactoryInput } from '@kestrel/agent-contract/shared/factory-inputs';
-import { INPUTS_OFF } from '@kestrel/agent-contract/shared/workflow-input';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { workflowsOf } from '@kestrel/factories';
+import { jobsOf } from '@kestrel/factories';
+import type { FactoryInput } from '@kestrel/agent-contract/factories';
+import { INPUTS_OFF } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
 import { WorkflowsBook } from '../book.ts';
 import { WorkflowsService } from '../service.ts';
 import { Runs } from '../runs.ts';

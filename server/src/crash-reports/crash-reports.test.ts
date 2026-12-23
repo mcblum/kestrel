@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { crashReportSetup, sanitizeCrashReportPrefs, scrubHome, scrubReport } from '../shared/crash-reports.ts';
+import { crashReportSetup, sanitizeCrashReportPrefs, scrubHome, scrubReport } from '@kestrel/settings';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { crashReportsRoute } from './api.ts';
 import { CRASH_REPORTS_KEY, CrashReports } from './prefs.ts';

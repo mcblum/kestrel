@@ -1,16 +1,16 @@
 // The routes the pages read for artifacts and workflows (docs/designs/kestrel-artifacts.md, sections 7, 8 and 10): the
 // scripts a workflow's next run will use, what a run kept and what its stages made, a session's outputs with those of the
 // sessions under it, Changes between two versions, and the user's choice of the version in use ("Use version N").
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { instructionsDiff, PROPOSAL_DIFF_MAX } from '../agent-book/propose.ts';
-import { artifactKind, artifactName, isTextKind, keptVersions, versionNumber } from '@kestrel/agent-contract/shared/artifacts';
-import { subtreeIds } from '@kestrel/agent-contract/tree';
-import type { Link } from '@kestrel/agent-contract/model';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { artifactKind, artifactName, isTextKind, keptVersions, versionNumber } from '@kestrel/agent-contract/artifacts';
+import { subtreeIds } from '@kestrel/agent-contract/core';
+import type { Link } from '@kestrel/agent-contract/core';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { Workflow } from '@kestrel/agent-contract/workflows';
 import type { ArtifactStore } from './store.ts';
 import type { WorkflowArtifacts } from './workflow-artifacts.ts';
-import type { ArtifactChanges } from '../shared/artifact-views.ts';
+import type { ArtifactChanges } from '@kestrel/artifacts';
 
 type Answer = { status: number; body: unknown };
 

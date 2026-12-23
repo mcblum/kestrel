@@ -25,24 +25,24 @@
 //
 // Every pass goes through the one background runner; the arrivals are written only through their store's queue.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ArrivalAnswerArgs, ConnectOpArgs, RunStartArgs, RunStartLead } from '@kestrel/agent-contract/shared/connect-ops';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ArrivalAnswerArgs, ConnectOpArgs, RunStartArgs, RunStartLead } from '@kestrel/agent-contract/connect';
 import type { RunLedBy } from '../workflows/runner.ts';
-import { workflowRunsOn } from '@kestrel/agent-contract/shared/workflow';
+import { workflowRunsOn } from '@kestrel/agent-contract/workflows';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { arrivalId, arrivalIsMine, arrivalSummaryOf, firstLineOf, REASON_MAX, type ArrivalBy, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
-import { compactsBeforeRun } from '../shared/account-jobs.ts';
-import { NEST_ID } from '@kestrel/agent-contract/shared/factory-ids';
-import { factoryOf, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { arrivalId, arrivalIsMine, arrivalSummaryOf, firstLineOf, REASON_MAX, type ArrivalBy, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/sessions';
+import { compactsBeforeRun } from '@kestrel/factories';
+import { NEST_ID } from '@kestrel/agent-contract/factories';
+import { factoryOf, type AccountFactory } from '@kestrel/agent-contract/factories';
 import {
   arrivalForForeman, foremanBlock, foremanNotices, type ForemanNotice, foremanRunners, foremanTurnText, foremanWords, FOREMAN_KIND, FOREMAN_NUDGES, FOREMAN_PURPOSE, NEVER_CHOSE, noForemanReason,
   questionPayload, routeChoice, routeWords, workflowLine, type ForemanChoices, type ForemanQuestionPayload,
-} from '../shared/foreman.ts';
-import { cannotRunNow, nextRunner, orchestratorsOf, type ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
-import { boundedArrival, ARRIVAL_TEXT_MAX } from '@kestrel/agent-contract/shared/workflow-input';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Session } from '@kestrel/agent-contract/model';
+} from '@kestrel/factories';
+import { cannotRunNow, nextRunner, orchestratorsOf, type ModelPreset } from '@kestrel/agent-contract';
+import { boundedArrival, ARRIVAL_TEXT_MAX } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { Session } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
 

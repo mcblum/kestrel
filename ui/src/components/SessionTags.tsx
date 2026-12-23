@@ -1,7 +1,7 @@
 // A session's tags, in its Details pane: small quiet chips, each opening the page of every session with
 // that tag and each removable, then "+ tag", which opens a text box in place. Enter adds, Escape or
 // leaving the box cancels. The tags already in use elsewhere are offered as you type.
-import { tagColour } from '@kestrel/server/colours';
+import { tagColour } from '@kestrel/navigation';
 import { tintFor, useColours } from '../colours.ts';
 import { useMemo, type KeyboardEvent } from 'react';
 import { Plus, X } from 'lucide-react';

@@ -15,10 +15,10 @@ import type { Browser, BrowserContext, Page, Route } from 'playwright-core';
 import type { BridgeOutcome } from '../browser-bridge.ts';
 import { ONLY_OWN_SESSION } from '../browser-bridge.ts';
 import type { BrowserBackend } from '../browser-tools.ts';
-import { appendConsole, checkBrowserUrl, consoleLevel, NAVIGATE_WAIT_MS, NO_PAGE, type BrowserGuard, type BrowserOp, type ConsoleEntry, type NavigateResult } from '../shared/browser.ts';
-import { performOp, type PageDriver, type PagePicture } from '../shared/browser-perform.ts';
-import { refStoreKey } from '../shared/browser-scripts.ts';
-import { parseScope } from '@kestrel/agent-contract/shared/scope';
+import { appendConsole, checkBrowserUrl, consoleLevel, NAVIGATE_WAIT_MS, NO_PAGE, type BrowserGuard, type BrowserOp, type ConsoleEntry, type NavigateResult } from '@kestrel/panes';
+import { performOp, type PageDriver, type PagePicture } from '@kestrel/panes';
+import { refStoreKey } from '@kestrel/panes';
+import { parseScope } from '@kestrel/agent-contract/core';
 
 /** Pages one session may have open at once (popups included); the oldest that is not in front is closed past it. */
 export const MAX_PAGES = 4;

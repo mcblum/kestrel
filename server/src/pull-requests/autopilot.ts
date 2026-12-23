@@ -6,13 +6,13 @@
 // of the target branch's pipeline, which the PR store keeps current (`watchPipeline`); a failure there is a
 // round that opens a new request, and the record waits for it. It reads only the store's held answers.
 import { randomUUID } from 'node:crypto';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { AUTOPILOT_DISENGAGED, CONTROLS_YOURS, autopilotStep, autopilotText, carriedOver, isAtWork, isWanted, newRecord, offeredRequest, pipelineName, recordFor, type AutopilotAct, type AutopilotChoice, type AutopilotPrefs, type AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
-import type { BasePipeline, PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
-import { isIdle, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { AUTOPILOT_DISENGAGED, CONTROLS_YOURS, autopilotStep, autopilotText, carriedOver, isAtWork, isWanted, newRecord, offeredRequest, pipelineName, recordFor, type AutopilotAct, type AutopilotChoice, type AutopilotPrefs, type AutopilotRecord } from '@kestrel/agent-contract/reviews';
+import type { BasePipeline, PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
+import { isIdle, type AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { Background } from '../background/registry.ts';
 import { Runner, type Timers } from '../background/runner.ts';
 

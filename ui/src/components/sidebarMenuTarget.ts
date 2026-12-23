@@ -1,18 +1,18 @@
 // Which context menu a sidebar row gets. One place for the right-click on a row and the row's …
 // button, so the two always open the same menu (menu.ts holds the items themselves).
-import { isFoldLink, subtreeIds } from '@kestrel/agent-contract/tree';
-import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/agent-contract/shared/workstreams';
-import type { PinKind, WorkspaceState } from '@kestrel/agent-contract/model';
-import { sidebarMenu, type MenuTarget } from '@kestrel/agent-contract/shared/menu';
-import { isPinned } from '@kestrel/agent-contract/shared/pins';
-import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
-import { projectOn } from '@kestrel/agent-contract/shared/start-computer';
-import { awaitsContinuing } from '@kestrel/server/imported-sessions';
-import { removeBlockedShort, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
-import type { Seen } from '@kestrel/agent-contract/shared/unread';
-import { readAlongMany, unreadAlong, unreadOf } from '@kestrel/server/read-along';
-import type { FolderApp } from '@kestrel/agent-contract/shared/file-menu';
+import { isFoldLink, subtreeIds } from '@kestrel/agent-contract/core';
+import { isArchived, isComplete, isOpenWork, leadOf } from '@kestrel/agent-contract/delegation';
+import type { PinKind, WorkspaceState } from '@kestrel/agent-contract/core';
+import { sidebarMenu, type MenuTarget } from '@kestrel/agent-contract/core';
+import { isPinned } from '@kestrel/agent-contract/sidebar';
+import { hostTerms } from '@kestrel/agent-contract/core';
+import { fitsGroup } from '@kestrel/agent-contract/projects';
+import { projectOn } from '@kestrel/agent-contract/delegation';
+import { awaitsContinuing } from '@kestrel/imported-sessions';
+import { removeBlockedShort, workstreamOf } from '@kestrel/agent-contract/delegation';
+import type { Seen } from '@kestrel/agent-contract/core';
+import { readAlongMany, unreadAlong, unreadOf } from '@kestrel/conversation';
+import type { FolderApp } from '@kestrel/agent-contract/core';
 import { openSession, openView } from '../route.ts';
 import { splitItem, type OpenDestination } from '../splitNavigation.ts';
 import { tabActions } from '../tabsStore.ts';

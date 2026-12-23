@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import { awayProjectOf, convertAsk, hostKindOf, noProjectFor, parseRequestRef, requestHome } from './convert.ts';
 
 describe('what the user named', () => {

@@ -7,21 +7,21 @@
 //
 // A session may have several workflows, one per request (design/workflow-dock/): each advances on its own, and is
 // cancelled, resumed and started by its own id, never touching its siblings.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { actionsOnlyHost } from '../workflows/actions-host.ts';
-import { resumableStep, workflowFinished } from '@kestrel/agent-contract/shared/pr-workflow';
+import { resumableStep, workflowFinished } from '@kestrel/agent-contract/reviews';
 import { findWorkflow } from './workflow-records.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 import { RequestActions, type RequestActionDeps } from './request-actions.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 
 export type { PRWorkflowRecord } from './pr-runs.ts';
 
-interface Deps extends PRActionDeps, Partial<Pick<RequestActionDeps, 'prepare' | 'openRequest' | 'askToCommit' | 'branchWorking'>> {
+interface Deps extends PRActionDeps, Partial<Pick<RequestActionDeps, 'prepare' | 'openRequest' | 'askToCommit' | 'branchWorking' | 'reviewReport' | 'publications'>> {
   /** The clock a cancellation is stamped with (`endedByUserAt`); a test gives its own. */
   now?: () => number;
   /** The workflow runner to carry the workflows: the server's one. A test leaves it out and gets one of its own. */

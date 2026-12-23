@@ -1,6 +1,6 @@
 // Bearings as the server starts it (one line in start-server.ts): the service on this computer's workspace, its
 // side asks, and what a turn's end tells it. With sample or scripted data nothing is asked of a real agent.
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import type { Persistence } from '../persistence/types.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
@@ -15,7 +15,7 @@ import { opencodeLauncher } from '@kestrel/provider-opencode/adapter/process';
 import { BearingsService, timerScheduler } from './service.ts';
 import { storedBearingsSettings } from './settings-store.ts';
 import { onTurnEnd } from './turn-ends.ts';
-import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
+import { isComputerKind } from '@kestrel/agent-contract/connect';
 import type { LeadFacts } from '../shared/bearings-lead.ts';
 
 export interface StartBearings {

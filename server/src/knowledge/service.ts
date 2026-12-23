@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGitFetch } from '../base-refresh.ts';
 import { git, originUrl } from '../git.ts';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import {
   appliesTo, asKnowledgeSettings, entryPath, entryProblem, indexText, isStale, KNOWLEDGE_OFF_REASON, KNOWLEDGE_STALE_DAYS, likelySecret, NO_KNOWLEDGE, parseEntry, proposalBranch,
   renderEntry, repositoryKey, sameTopic, searchIndex, slugFor,
   type KnowledgeCandidate, type KnowledgeEntry, type KnowledgeSettings, type KnowledgeView,
-} from '@kestrel/agent-contract/shared/knowledge';
-import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
+} from '@kestrel/agent-contract/factories';
+import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 import { Refused } from '../workspace.ts';
 import { mergeProposal } from './merge.ts';

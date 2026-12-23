@@ -1,12 +1,12 @@
 // The DOM side of the message box (MessageInput.tsx): drawing the text as styled lines, reading it
 // back, and moving the selection by character offset. The box holds the draft's text exactly: one
 // block per line, each line's text followed by its line break. An empty last line holds a
-// placeholder <br> that is not text. The fence lines of a code block (@kestrel/server/fence-blocks)
+// placeholder <br> that is not text. The fence lines of a code block (@kestrel/conversation)
 // are blocks like any other but drawn with `display: none`: their characters are still in the DOM,
 // so reading the text and turning DOM positions into offsets count them exactly, while the browser
 // lays nothing out for them, so it never puts the caret there and a screen reader does not read them.
-import type { CodePiece } from '@kestrel/server/code-spans';
-import { boxLines, visibleOffset, type BoxLine } from '@kestrel/server/fence-blocks';
+import type { CodePiece } from '@kestrel/conversation';
+import { boxLines, visibleOffset, type BoxLine } from '@kestrel/conversation';
 import { messageLine, type MessagePiece } from './messageFormatting.ts';
 
 const PLACEHOLDER = 'data-ph';

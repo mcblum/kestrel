@@ -5,7 +5,7 @@
 // whose Undo puts the lessons back by the same route the other way.
 import { memo, useMemo } from 'react';
 import { ArrowUpRight, Check, ChevronRight, Layers } from 'lucide-react';
-import { LESSON_FROM_LABEL, LESSON_MAX, LESSONS_MAX, lessonWaits, pendingLessons, type AccountAgent, type AgentLesson, type LearningMode } from '@kestrel/agent-contract/shared/account-agents';
+import { LESSON_FROM_LABEL, LESSON_MAX, LESSONS_MAX, lessonWaits, pendingLessons, type AccountAgent, type AgentLesson, type LearningMode } from '@kestrel/agent-contract/factories';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rowClick, useListingSelection, type RowSelection } from '../components/ListingSelection.tsx';
 import { openSession, opener } from '../route.ts';

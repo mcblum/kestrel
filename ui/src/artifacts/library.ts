@@ -4,9 +4,9 @@
 // again. Remove and restore are each other's Undo, the same route the other way (CLAUDE.md, "A toast says what was
 // done"); a rename shows where it was done and gets no toast. Save a copy opens the version on the server and saves the
 // ordinary file: nothing the user sees says how it is kept.
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { ArtifactLibrary, ArtifactRow } from '@kestrel/server/artifact-library';
-import type { ArtifactShareView } from '@kestrel/agent-contract/shared/artifact-links';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import type { ArtifactLibrary, ArtifactRow } from '@kestrel/artifacts';
+import type { ArtifactShareView } from '@kestrel/agent-contract/artifacts';
 import { act, appStore, call, fetchFile, sendBytes } from '../store.ts';
 import { askHeldAgain, fetchResource, useResource } from '../data/resources.ts';
 import { toasts } from '../toasts.ts';
@@ -65,6 +65,35 @@ export async function removeArtifacts(ids: readonly string[], name?: string): Pr
 export async function restoreArtifacts(ids: readonly string[], name?: string): Promise<void> {
   const changed = await change('restore', ids);
   if (changed.length) toasts.show(changed.length === 1 && name ? `Restored ${name}` : `Restored ${count(changed.length)}`, async () => void (await change('remove', changed)));
+}
+
+/**
+ * When these artifacts move to Removed by themselves (a time, ms since the epoch), or null for never: one or several at
+ * once. Said in a toast whose Undo puts back what each had. Answers the refusal in words when none changed, else null.
+ */
+export async function setExpiry(targets: readonly { id: string; name: string; expires: number | null }[], expires: number | null): Promise<string | null> {
+  const ids = targets.map((t) => t.id);
+  if (!ids.length) return null;
+  let answer: Changed;
+  try {
+    answer = await call<Changed>('/api/artifacts/expire', { method: 'POST', body: JSON.stringify({ ids, expires }) });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  await relist();
+  const changed = targets.filter((t) => answer.changed.includes(t.id));
+  if (answer.refused?.length) toasts.show(answer.refused[0]!);
+  if (!changed.length) return null;
+  const what = changed.length === 1 ? changed[0]!.name.split('/').pop()! : count(changed.length);
+  const undo = async () => {
+    // Back to what each had: grouped by that time, one call per group (a time that has passed since stays cleared).
+    const groups = new Map<number | null, string[]>();
+    for (const t of changed) groups.set(t.expires, [...(groups.get(t.expires) ?? []), t.id]);
+    for (const [was, group] of groups) await act(() => call('/api/artifacts/expire', { method: 'POST', body: JSON.stringify({ ids: group, expires: was !== null && was <= Date.now() ? null : was }) }));
+    await relist();
+  };
+  toasts.show(expires === null ? `Cleared the expiration date of ${what}` : `${what} will expire ${new Date(expires).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`, undo);
+  return null;
 }
 
 /** The user's new name; true when the server kept it. */

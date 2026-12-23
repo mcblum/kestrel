@@ -2,7 +2,7 @@
 // is asked of a chosen computer by name, and reading it also has that computer push them again to the device that
 // read them whenever they change (as a phone that read them is sent them). The dispatcher, which keeps who reads what,
 // attaches the reader once Kestrel Connect runs.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
 import type { ListKind } from './lists.ts';
 

@@ -33,6 +33,11 @@ describe('what Bearings owes', () => {
     expect(readableSessions({ sessions, links, keptOff: [], includeImported: false }).map((c) => c.id)).toEqual(['parent', 'rev', 'revchild']);
   });
 
+  test('scripted onboarding conversations stay out until the user starts chatting', () => {
+    const sessions = [s('sample', 1, { purpose: 'onboarding' }), s('live', 2, { purpose: 'onboarding-live' })];
+    expect(readableSessions({ ...none, includeImported: true, sessions }).map(s => s.id)).toEqual(['live']);
+  });
+
   test('a handoff is not a child: both are read', () => {
     const sessions = [s('from', 1), s('to', 1)];
     expect(readableSessions({ sessions, links: [{ parentId: 'from', childId: 'to', kind: 'handoff' }], keptOff: [], includeImported: false }).map((c) => c.id)).toEqual(['from', 'to']);

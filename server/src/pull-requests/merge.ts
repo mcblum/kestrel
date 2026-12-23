@@ -1,7 +1,7 @@
 import { execRunner, GH_FIELDS, mapGhItem } from './github.ts';
 import { mapGlabMergeRequest } from './gitlab.ts';
-import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
 import type { CommandRunner } from './types.ts';
 
 export interface MergeContext { cwd: string; host: HostKind; repository: string; hostname: string; branch: string }

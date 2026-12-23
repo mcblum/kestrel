@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
+import { nodeInstallPaths } from '@kestrel/agent-contract/computers';
 
 /** The install script inside a bundle. */
 export const BUNDLE_INSTALLER = 'share/install.sh';

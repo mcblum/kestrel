@@ -6,12 +6,12 @@
 // the workflow card's Start, Resume, Skip and cancel (`pr.*Workflow`, 2026-12-10), never a merge. Each operation is one route of the session's page, and is
 // carried out by calling the route's own function (session-routes.ts) in process, never through the HTTP listener, so
 // the checks are this computer's: the session must be here, a path stays inside its folder, a merge checks the commit.
-import type { LivePatch } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { LivePatch } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
 import { BadRequest } from '../request-fields.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Body, RouteAnswer, SessionRoute } from '../session-routes.ts';
-import type { ConnectOpArgs, ConnectRequest } from '@kestrel/agent-contract/shared/connect-ops';
+import type { ConnectOpArgs, ConnectRequest } from '@kestrel/agent-contract/connect';
 import { carriedFiles, FILE_CARRY_MAX } from '../shared/remote-carry.ts';
 
 /** The operations answered here: every desk-only one that names a session, archiving and tagging one, and its pull request workflow. */

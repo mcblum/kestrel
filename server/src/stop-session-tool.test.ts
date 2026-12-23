@@ -3,7 +3,7 @@
 // that session. Any other session is refused with no card; so is one not running, and the caller itself. Nothing under
 // the stopped session is stopped. Whoever the stopped turn was news for hears it was stopped, by whom and why; the
 // stopper does not. Through a real runtime with a scripted agent, and over the MCP endpoint Codex and OpenCode call.
-import { inboxText } from '@kestrel/agent-contract/shared/delegation-report';
+import { inboxText } from '@kestrel/agent-contract/delegation';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';

@@ -7,8 +7,8 @@
 // and shows the second code. The service carries every step and is trusted with none of it. Every frame
 // here is a `hello` in the clear.
 import { codesMatch, joinCode, joinConfirmCode, joinDeclinedSigned, joinJoinedSigned, signJoinDeclined, signJoinJoined, JOIN_DECLINED_REASONS, type JoinDeclined, joinCommitment, joinCommitted, joinWelcomeSigned, newJoinNonce, publicIdentity, shownCode, signJoinWelcome, typedCode, type Identity, type PublicIdentity } from '../keys.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { DeviceKind, ConnectJoining, ConnectJoinRequest } from '@kestrel/agent-contract/shared/connect';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { DeviceKind, ConnectJoining, ConnectJoinRequest } from '@kestrel/agent-contract/connect';
 import type { JoinAnchor } from './account-keys.ts';
 import type { JoinApi, JoinRequest } from './join-api.ts';
 

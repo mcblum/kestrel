@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, presetRoleOf, roleNamed, rolesWith, sanitizeRolePart, sanitizeRoleRun, unknownRoleRefusal, type RoleDef } from '@kestrel/agent-contract/shared/roles';
-import { guestEditRefusal, guestFor, guestIntro, sanitizeGuest, writerRefusal } from './worktree-guests.ts';
-import { roleOpening, userSaidPart, withRoleOpening, designerText, verifierText } from '@kestrel/agent-host/shared/design-work';
-import { fallbackNotice } from '@kestrel/agent-contract/shared/who-does-what';
+import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, presetRoleOf, roleNamed, rolesWith, sanitizeRolePart, sanitizeRoleRun, unknownRoleRefusal, type RoleDef } from '@kestrel/agent-contract/core';
+import { guestEditRefusal, guestFor, guestIntro, sanitizeGuest, writerRefusal } from '@kestrel/factories';
+import { roleOpening, userSaidPart, withRoleOpening, designerText, verifierText } from '@kestrel/factories';
+import { fallbackNotice } from '@kestrel/agent-contract';
 
 const QA: RoleDef = { id: 'r-qa', name: 'QA', kind: 'verify', about: 'Runs it and says what it saw' };
 const DOCS: RoleDef = { id: 'r-docs', name: 'Docs', kind: 'build', about: 'Writes the docs' };

@@ -6,14 +6,14 @@
 // A project is named as the view lists it: this computer's own id, or the name a project only other computers have
 // travels under (`account|<repository key>`, `machine|<computer>|<id>`). A computer holds it when one of its own
 // projects is that one; a project kept off Kestrel Connect is held by nobody else and changed by nobody else.
-import type { Project } from '@kestrel/agent-contract/model';
-import { awayIdOfFolder, awayIdOfRepo } from '@kestrel/agent-contract/shared/account-projects';
-import type { ConnectOpArgs, ProjectChangeArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Project } from '@kestrel/agent-contract/core';
+import { awayIdOfFolder, awayIdOfRepo } from '@kestrel/agent-contract/connect';
+import type { ConnectOpArgs, ProjectChangeArgs } from '@kestrel/agent-contract/connect';
 
 type ProjectReadArgs = ConnectOpArgs['project.read'];
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel, Holder } from '@kestrel/held';
-import { scriptProblem } from '../shared/project-scripts.ts';
+import { scriptProblem } from '@kestrel/setup';
 import { addFolder, removeFolder, reorderFolders, setDefaultFolder } from '../project-store.ts';
 import type { Workspace } from '../workspace.ts';
 import type { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';

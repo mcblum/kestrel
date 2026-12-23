@@ -4,8 +4,8 @@
 // and nothing reaches the service.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memorySettings } from '../../suggestions/prefs.ts';
-import { setupListOf } from '../../shared/setup-list.ts';
-import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { setupListOf } from '@kestrel/setup';
+import { setupLabel, SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/connect';
 import { SETUP_FILES_VERSION, setupFilesLabel, type SetupFileRecord } from '../../shared/setup-files.ts';
 import { tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';

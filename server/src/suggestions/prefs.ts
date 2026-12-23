@@ -1,8 +1,8 @@
 // Where the answers that outlive one suggestion are kept: the tag rules and the "Suggest tags"
 // switch (shared/tag-rules.ts), and the standing answers to ticket changes (shared/ticket-changes.ts), in the store's small named settings, so both persistence backends
 // keep them. Writes run one after another, so two quick changes never lose one.
-import { sanitizeTagPrefs, withRule, type RuleValue, type TagSuggestionPrefs } from '../shared/tag-rules.ts';
-import { asTicketAnswers, withTicketAnswer, type AnswerSource, type StandingAnswer, type TicketAnswer, type TicketChange } from '../shared/ticket-changes.ts';
+import { sanitizeTagPrefs, withRule, type RuleValue, type TagSuggestionPrefs } from '@kestrel/navigation';
+import { asTicketAnswers, withTicketAnswer, type AnswerSource, type StandingAnswer, type TicketAnswer, type TicketChange } from '@kestrel/factories';
 
 /** The part of Persistence this needs; tests and the in-memory default pass their own. */
 export interface SettingStore {

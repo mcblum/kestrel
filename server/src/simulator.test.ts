@@ -11,7 +11,7 @@ import type { Child, RunResult, Runner, Spawner } from './sim-process.ts';
 import { SimTools } from './sim-tools.ts';
 import { Simulator } from './simulator.ts';
 import { PictureSettle, type SettleTimers } from './sim-settle.ts';
-import { NEEDS_MAC, orientationFromDevicectl, osOfRuntime, parseDevices, pointerToDevice, rotate, shownSize, toDevicePoint } from './shared/simulator.ts';
+import { NEEDS_MAC, orientationFromDevicectl, osOfRuntime, parseDevices, pointerToDevice, rotate, shownSize, toDevicePoint } from '@kestrel/panes';
 
 // ---- fakes ----------------------------------------------------------------------------------
 

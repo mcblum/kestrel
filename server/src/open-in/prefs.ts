@@ -1,7 +1,7 @@
 // Where the default "Open in" app is kept (Settings → Workflow; shared/file-menu.ts): one small
 // named setting in the store, so both persistence backends keep it. Shaped like
 // project-edits/prefs.ts: writes run one after another.
-import { sanitizeOpenInPrefs, type OpenInPrefs } from '@kestrel/agent-contract/shared/file-menu';
+import { sanitizeOpenInPrefs, type OpenInPrefs } from '@kestrel/agent-contract/core';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const OPEN_IN_KEY = 'open-in';

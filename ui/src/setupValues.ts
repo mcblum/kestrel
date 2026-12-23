@@ -3,8 +3,8 @@
 // (setupSteps.ts hands the message on: one handler holds the `setup-` prefix). Nothing here ever holds a
 // value: the copy route answers names, the request card shows names, and the record of what was sent
 // holds names. Every action says what it did in a toast; a copy's Undo calls the server's own undo.
-import { asSentList, sentText, type SentEntry, type ValueRequestView } from '@kestrel/agent-contract/shared/setup-values';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { asSentList, sentText, type SentEntry, type ValueRequestView } from '@kestrel/agent-contract/connect';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource } from './data/resources.ts';
 import { asSetupList, SETUP_PATH } from './setupList.ts';
 import { act, call, putResource, setApp, useApp } from './store.ts';

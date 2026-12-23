@@ -4,9 +4,9 @@
 // page; an argument or a part of the address that was left out (it looked like a key) cannot be held as a
 // slot, so such a server is refused with where to add it by hand. A `~/` path becomes this home folder's.
 import type { McpServerStore } from '../mcp-servers/store.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { blankText, type SetupMcpServer } from '@kestrel/agent-contract/shared/setup-record';
-import { listNameOf, type McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
+import { Refused } from '@kestrel/agent-contract/core';
+import { blankText, type SetupMcpServer } from '@kestrel/agent-contract/connect';
+import { listNameOf, type McpServerView } from '@kestrel/agent-contract/connect';
 import { homePathHere, type McpTarget } from './execute.ts';
 
 export type McpStoreLike = Pick<McpServerStore, 'save' | 'remove' | 'list'>;

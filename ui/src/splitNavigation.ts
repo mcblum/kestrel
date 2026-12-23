@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
-import { MAX_TABS } from '@kestrel/agent-contract/shared/tabs';
+import type { MenuItem } from '@kestrel/agent-contract/core';
+import { MAX_TABS } from '@kestrel/agent-contract/sidebar';
 import { contextMenu } from './menuState.ts';
 import { isMac } from './shortcuts.ts';
 import { tabActions, tabsView } from './tabsStore.ts';

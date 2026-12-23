@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { ColourPrefs } from './colours/prefs.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import type { Persistence } from './persistence/types.ts';
-import { DEFAULT_COLOURS } from './shared/colours.ts';
+import { DEFAULT_COLOURS } from '@kestrel/navigation';
 import { orderWithTag, renamedOrder, renameTag } from '@kestrel/session-tags';
 import { putTagBack, removeTagEverywhere, renameTagEverywhere, tagRoute } from './tag-actions.ts';
 import { Workspace } from './workspace.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 const head = (id: string) => ({ id, runsOn: 'mini', title: id, agent: 'claude' as const, state: 'done' as const, note: '', project: null, repos: [], filing: 'unscoped' as const, branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0 });
 

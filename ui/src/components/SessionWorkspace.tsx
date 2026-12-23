@@ -1,8 +1,14 @@
+import { ROLE_REQUEST } from '@kestrel/setup';
+import { askDialog } from './askDialog.ts';
+import { useComputerOffers } from '../startComputers.ts';
+import { AGENTS_PATH, asAgentStatus } from './useAgents.ts';
+import { useResource } from '../data/resources.ts';
+import { AGENT_LABEL } from '../labels.ts';
 import { ReviewLightbox } from './ReviewLightbox.tsx';
 import { ReviewLightboxContext } from '../reviewLightbox.ts';
 import { useWorkingTree } from '../workingTree.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
-import { sideOf } from '@kestrel/agent-contract/shared/tabs';
+import { sideOf } from '@kestrel/agent-contract/sidebar';
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sessionFolder } from '../sessionFolder.ts';
 import { CommandsPane } from './CommandsPane.tsx';
@@ -17,13 +23,13 @@ import { ArtifactDocumentView } from './ArtifactDocumentView.tsx';
 import { useSessionDocuments, openPullRequest, reconcilePullRequests } from '../sessionView.ts';
 import { takeAwaitingLookup } from '../newPullRequest.ts';
 import { SessionDocumentTabs } from './SessionDocumentTabs.tsx';
-import { mergeMessages } from '@kestrel/server/merge-messages';
-import { lookupHost, primaryPullRequest } from '@kestrel/agent-contract/shared/details';
-import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { uncommittedCount } from '@kestrel/server/commit-request';
+import { mergeMessages } from '@kestrel/conversation';
+import { lookupHost, primaryPullRequest } from '@kestrel/agent-contract/core';
+import { hostTerms } from '@kestrel/agent-contract/core';
+import { uncommittedCount } from '@kestrel/code-review';
 import { SessionBar } from './SessionBar.tsx';
 import { PaneArea } from './PaneArea.tsx';
-import type { ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import type { ReportCard } from '@kestrel/agent-contract/delegation';
 import { DelegationReportPane, ReportContext } from './DelegationReport.tsx';
 import { AsidePane } from './AsidePane.tsx';
 import { AsideContext, type AsideHost } from '../asides.ts';
@@ -33,10 +39,10 @@ import { serveRuns } from '../codeRun.ts';
 import { usePanes } from '../paneState.ts';
 import { serveChangesFocus } from '../changesFocus.ts';
 import { CameFrom, Lineage } from './Lineage.tsx';
-import { queuedChanges, type Agent, type SessionQueue, type SessionSettings } from '@kestrel/agent-contract/model';
-import { awaitsContinuing, CHAT_CARRY_PLACEHOLDER, isClaudeChat } from '@kestrel/server/imported-sessions';
-import { openSession, opener } from '../route.ts';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { queuedChanges, type Agent, type SessionQueue, type SessionSettings } from '@kestrel/agent-contract/core';
+import { awaitsContinuing, CHAT_CARRY_PLACEHOLDER, isClaudeChat } from '@kestrel/imported-sessions';
+import { openSession, opener, openView } from '../route.ts';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { ComposerControls } from './ComposerControls.tsx';
 import { useRunningAgent } from './useSessionAgent.ts';
 import { Composer, waitsOnCard, type ConversationReply, type Inject } from './Conversation.tsx';
@@ -49,18 +55,18 @@ import { ComposerFoot } from './ComposerFoot.tsx';
 import { act, actions, focusRequests, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
 import { listenForJumps } from '../messageJumps.ts';
 import { PendingReplies, SentThereMessage } from './SentThere.tsx';
-import { notAnsweredText } from '@kestrel/agent-contract/shared/machines';
+import { notAnsweredText } from '@kestrel/agent-contract/computers';
 import { useMachineName } from '../machines.ts';
 import { useBehindRetry } from '../behindRetry.ts';
 import { FilesElsewhere } from './HeldElsewhere.tsx';
 import '../styles/machines.css';
-import { presetForRole, ROLE_LABEL } from '@kestrel/agent-contract/shared/who-does-what';
+import { presetForRole, ROLE_LABEL } from '@kestrel/agent-contract';
 import { preparingReview, startRole } from '../review.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { useTabs } from '../tabsStore.ts';
-import { dayLabel } from '@kestrel/agent-contract/shared/when';
+import { dayLabel } from '@kestrel/agent-contract/core';
 import { WorkingFoot, type ForkContext } from './TurnFoot.tsx';
-import { isOpenWork } from '@kestrel/agent-contract/shared/workstreams';
+import { isOpenWork } from '@kestrel/agent-contract/delegation';
 
 const NO_QUEUE: SessionQueue = { items: [], held: false };
 
@@ -169,7 +175,27 @@ export function SessionWorkspace({ id }: { id: string }) {
   // An imported claude.ai chat: its first message starts a new session with the agent chosen in its box
   // (design section 8, "Continuing one"); once it has, the box says where it went on.
   const claudeChat = session ? isClaudeChat(session) : false;
-  const choosesAgent = claudeChat && session ? awaitsContinuing(session) : false;
+  const [requestingRoles, setRequestingRoles] = useState(false);
+  const sample = session?.purpose === 'onboarding';
+  const guide = sample || session?.purpose === 'onboarding-live';
+  const first = guide ? detail?.messages[0] : undefined;
+  const rolesGuide = first?.id === 'onboarding-roles-0' || (first?.id === 'onboarding-0' && first.text.startsWith('Help me choose a simple setup'));
+  const usageGuide = first?.id === 'onboarding-usage-0' || (first?.id === 'onboarding-0' && first.text.includes('Settings → Usage'));
+  const choosesAgent = sample || Boolean(claudeChat && session && awaitsContinuing(session));
+  const holder = guide && session?.runsOn;
+  const offers = useComputerOffers(holder ? [holder] : []);
+  const remote = holder ? offers(holder) : null;
+  const providers = useResource(guide && !holder ? AGENTS_PATH : null, asAgentStatus).value;
+  const available = remote ? (remote.state === 'ready' ? remote.choices.providers.map(p => p.agent) : [])
+    : providers.state === 'ready' ? providers.value.available : [];
+  const guideAgent = sample ? pending.agent ?? available[0] : session?.agent;
+  const disabledReason = !guide ? undefined
+    : (remote ? remote.state === 'asking' : providers.state === 'loading') ? 'Checking agent availability…'
+    : remote?.state === 'unreachable' ? remote.reason
+    : !remote && providers.state === 'unavailable' ? 'Could not check which agents are connected.'
+    : !available.length ? (remote ? `No agent is connected on ${machine}. Sign in to a provider there to chat.` : 'No agent is connected. Sign in to a provider to chat.')
+    : !guideAgent || !available.includes(guideAgent) ? 'The selected agent is unavailable. Check its connection.'
+    : undefined;
   const runningAgent = useRunningAgent(choosesAgent ? undefined : session);
   const wentOnId = useApp((s) => (claudeChat ? s.workspace?.links.find((l) => l.parentId === id && l.kind === 'handoff')?.childId : undefined));
   const wentOn = useApp((s) => (wentOnId ? (s.sessionsById.get(wentOnId) ?? s.workspace?.archived.sessions.find((x) => x.id === wentOnId)) : undefined));
@@ -181,7 +207,7 @@ export function SessionWorkspace({ id }: { id: string }) {
     const at = messageFocus.get(id);
     messageFocus.delete(id);
     return (at !== undefined && (list.current?.scrollToMessage(at) ?? false)) || (focusRequests.delete(id) && (list.current?.scrollToPendingCard() ?? false));
-  });
+  }, guide ? 'bottom' : 'restore');
   // Already open: a jump asked of this conversation (Show in thread on a review finding) goes through the list too.
   useEffect(() => receivesRequests ? listenForJumps(id, (at, focus) => {
     const jumped = list.current?.scrollToMessage(at, focus) ?? false;
@@ -193,14 +219,14 @@ export function SessionWorkspace({ id }: { id: string }) {
   // for its turn). Kept while it says the same, so no row is drawn again as text streams.
   // Before the return below: a session just created is not in the workspace on its first render,
   // and every hook must still run then.
-  const forkAgent = session?.agent;
+  const forkAgent = sample ? undefined : session?.agent;
   const forkBusy = session ? isOpenWork(session) : false;
   const fork = useMemo<ForkContext | undefined>(() => (forkAgent ? { sessionId: id, agent: forkAgent, busy: forkBusy } : undefined), [id, forkAgent, forkBusy]);
 
   // The roles the user gave an agent (Settings → Models & roles → Who does what): what is typed can be sent
   // to one of them instead, to be done in this session's worktree (server: delegation.ts `startRole`).
   const who = useWhoDoesWhat();
-  // The branch a pull request is made from: a guest's is its host's (@kestrel/server/working-tree).
+  // The branch a pull request is made from: a guest's is its host's (@kestrel/code-review).
   const workingTree = useWorkingTree(session ?? NO_TREE).tree;
   const requestBranch = workingTree?.branch ?? '';
   // A session there has its worktree on that computer: its branch is what is known of it here.
@@ -252,21 +278,26 @@ export function SessionWorkspace({ id }: { id: string }) {
   const queue = live?.queue ?? detail?.queue ?? NO_QUEUE;
   const queued = queuedChanges(queue.items);
   const nextSettings = settings && { ...settings, ...queued };
-  const current: Controls = { agent: (choosesAgent ? pending.agent : undefined) ?? session.agent, model: pending.model ?? nextSettings?.model ?? '', effort: pending.effort ?? nextSettings?.effort ?? '', fast: pending.fast ?? nextSettings?.fast ?? false, permission: pending.permission ?? nextSettings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
-  const change = { ...changedSettings(pending, nextSettings), ...(choosesAgent && pending.agent && pending.agent !== session.agent ? { agent: pending.agent } : {}) };
+  const current: Controls = { agent: (sample ? guideAgent : choosesAgent ? pending.agent : undefined) ?? session.agent, model: pending.model ?? nextSettings?.model ?? '', effort: pending.effort ?? nextSettings?.effort ?? '', fast: pending.fast ?? nextSettings?.fast ?? false, permission: pending.permission ?? nextSettings?.permission ?? (session.startedIn ? 'ask' : 'readonly'), projectId: session.startedIn, groupId: session.groupId };
+  const change = { ...changedSettings(pending, nextSettings), ...(sample ? { agent: current.agent, confirmUsage: true } : choosesAgent && pending.agent && pending.agent !== session.agent ? { agent: pending.agent } : {}) };
   const queuedSettings = Object.keys(changedSettings(queued, settings)).length > 0;
   const changed = Object.keys(change).length > 0;
   const projectIsPlain = sessionFolder(session, projects.find((p) => p.id === session.startedIn))?.isGit === false;
   const agentCard = <SubAgentList agents={live?.subagents ?? []} openId={open.agent ? panes.state.agentId : null} onOpen={panes.toggleAgent} />;
   // The index of the message the card sits under; -1 puts it at the end.
   const anchorAt = live?.subagentsAfter ? (detail?.messages.findIndex((m) => m.id === live.subagentsAfter) ?? -1) : -1;
-  const choose = (choice: string) => setInject({ id, text: `${choice}.`, n: Date.now() });
+  const choose = (choice: string) => setInject({ id, text: /[.!?]$/.test(choice) ? choice : `${choice}.`, n: Date.now() });
   const stepRunning = detail?.messages.at(-1)?.activity?.some((a) => a.status === 'running') ?? false;
   // A running step already says what is happening on its own line, so the turn's line stays general then.
   // It is always there while the turn runs: taking it away during steps made the text below jump.
   const workingText = stepRunning ? 'Working…' : live?.status || 'Working…';
   const waiting = waitsOnCard(session.state, detail?.messages);
   const send = async (text: string, files: AttachmentRefs | null = null) => {
+    if (disabledReason) return false;
+    if (sample && !(await askDialog(
+      `No agent has read this scripted conversation yet. Sending shares the full conversation, your message${text === ROLE_REQUEST ? ', and your connected providers and model lists' : ' and any attachments'} with ${AGENT_LABEL[current.agent]}. This message and future replies in this session count toward your provider’s usage and may incur charges.`,
+      'Send and start live chat',
+    ))) return false;
     toBottom(); // sending a message always returns to the latest
     // Only what differs rides on the message: a session in Bypass on another computer keeps it while its model changes.
     const sent = await actions.reply(id, text, change, files);
@@ -380,7 +411,8 @@ export function SessionWorkspace({ id }: { id: string }) {
             </div>
           ) : (
           <Composer
-            {...(choosesAgent ? { idlePlaceholder: CHAT_CARRY_PLACEHOLDER } : {})}
+            disabledReason={disabledReason}
+            idlePlaceholder={sample ? 'Ask a follow-up about this example…' : choosesAgent ? CHAT_CARRY_PLACEHOLDER : undefined}
             sendTo={sendTo}
             key={id}
             draftKey={id}
@@ -392,7 +424,19 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<div className="composer-above"><BlockingCards><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></BlockingCards></div>}
+            above={<div className="composer-above">
+              {guide && <div className="remote-as-of" role="status">
+                {disabledReason ? <span>{disabledReason} {!holder && <button type="button" className="link-button" onClick={() => openView({ kind: 'settings', section: 'connections' }, true)}>Open Connections</button>}</span>
+                  : sample ? 'Reading is free. Sending starts a live agent and uses your plan.' : 'Live conversation · Provider usage applies.'}
+                {usageGuide && <button type="button" className="link-button" onClick={() => openView({ kind: 'settings', section: 'usage' }, true)}>Open Usage</button>}
+                {rolesGuide &&
+                  <button type="button" className="primary-button small" disabled={Boolean(disabledReason) || requestingRoles || waiting || session.state === 'running'}
+                    onClick={async () => {
+                      setRequestingRoles(true);
+                      try { await send(ROLE_REQUEST); } finally { setRequestingRoles(false); }
+                    }}>Recommend my roles</button>}
+              </div>}
+              <BlockingCards><PRWorkflowCards sessionId={id} messages={detail?.messages} /><ComposerFoot sessionId={id} messages={detail?.messages} queue={queue} running={session.state === 'running'} waiting={waiting} onEdit={editQueued} onOpenCommand={panes.showCommand} /></BlockingCards></div>}
             controls={
               <>
                 {machine && !settings ? (
@@ -400,7 +444,7 @@ export function SessionWorkspace({ id }: { id: string }) {
                   // for them until it has said, and when it cannot be reached the row says why (issue 79).
                   <span className="ctl-note">{unreached ?? `${machine} has not said this session’s model and mode yet`}</span>
                 ) : (
-                  <ComposerControls value={current} mode="running" sessionId={id} projectAgents={runningAgent} {...(choosesAgent ? { choosesAgent: true } : {})} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending(c.agent !== current.agent
+                  <ComposerControls value={current} readOnly={guide} mode="running" sessionId={id} projectAgents={runningAgent} {...(choosesAgent ? { choosesAgent: true } : {})} {...(session.runsOn ? { runsOn: session.runsOn } : {})} onChange={(c) => setPending(c.agent !== current.agent
                     // Another agent: what the controls chose with it (its remembered model, or a preset's), taken whole.
                     ? { agent: c.agent, model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission }
                     : { ...changedSettings({ model: c.model, effort: c.effort ?? '', fast: c.fast ?? false, permission: c.permission }, nextSettings), ...(choosesAgent ? { agent: c.agent } : {}) })} />

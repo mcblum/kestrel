@@ -2,7 +2,7 @@
 // Under systemd the node logs to the journal (journalctl, for the unit); started by hand it writes Kestrel's own
 // log file (log-file.ts). Which one is decided purely (`logSourceOf`); reading it hands the terminal to that program.
 import { spawn } from 'node:child_process';
-import { NODE_UNIT_NAME, type ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import { NODE_UNIT_NAME, type ServiceState } from '@kestrel/agent-contract/computers';
 import type { LogOptions } from './args.ts';
 
 export type LogSource = { from: 'journal' } | { from: 'file'; path: string } | { from: 'none'; reason: string };

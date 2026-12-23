@@ -5,10 +5,10 @@ import { WorkflowDefinitionEditor } from './WorkflowDefinitionEditor.tsx';
 import { useMemo } from 'react';
 import { Diff, Hunk, parseDiff } from 'react-diff-view';
 import 'react-diff-view/style/index.css';
-import { workflowVersion } from '@kestrel/server/account-workflows';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { versionChange } from '@kestrel/server/workflow-changes';
+import { workflowVersion } from '@kestrel/factories';
+import type { WorkflowSummary } from '@kestrel/factories';
+import { workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
+import { versionChange } from '@kestrel/factories';
 import { useVersionDiff, useWholeWorkflow } from './workflowPageData.ts';
 import { useRemembered } from './remembered.ts';
 

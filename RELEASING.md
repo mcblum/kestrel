@@ -180,7 +180,7 @@ The app remembers the page it showed, so an update that reuses unchanged notes l
 
   `publish.sh` asks again, then makes the GitLab Release's description from the file: the text under
   the title, pictures left out, then the download lines. `scripts/release/release-notes.mjs check|body
-  <version>` is the one reader; it uses the app's own rules (`server/src/shared/whats-new.ts`).
+  <version>` is the one reader; it uses the app's own rules (`packages/whats-new/src/whats-new.ts`).
 - **Trying it.** The page is `#/whats-new` in a checkout too. A checkout never opens it by itself;
   `KESTREL_WHATS_NEW_AS_INSTALLED=1` on the server makes it behave as an installed copy would. The real
   path is an installed beta updating to the next beta whose notes changed (design doc, "What's new").

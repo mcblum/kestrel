@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import { ProjectChoices, type ProjectChoice } from './ProjectChoices.tsx';
-import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
-import type { Project } from '@kestrel/agent-contract/model';
+import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
+import type { Project } from '@kestrel/agent-contract/core';
 import { PathDetail } from './PathDetail.tsx';
 import { Popup } from './Popup.tsx';
 import { actions } from '../store.ts';

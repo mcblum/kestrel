@@ -5,7 +5,7 @@
 import { delimiter, dirname, join } from 'node:path';
 import { dataDir as resolveDataDir } from '../data-dir.ts';
 import { hostKind } from '../host.ts';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
 
 type Env = Record<string, string | undefined>;
 

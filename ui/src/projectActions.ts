@@ -1,9 +1,9 @@
 // The project and directory calls behind the Create project page and a project page's directories.
 // Each returns the project or an error to show inline, naming the field it concerns when the server
 // says. A server older than this window answers 404 for the new routes: then the error says to restart.
-import type { BatchOutcome, FolderListing } from '@kestrel/server/folder-batch';
-import { moveBatches, type FolderMoveOffer, type Relocated, type RelocatedMany } from '@kestrel/server/folder-moves';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { BatchOutcome, FolderListing } from '@kestrel/navigation';
+import { moveBatches, type FolderMoveOffer, type Relocated, type RelocatedMany } from '@kestrel/navigation';
+import type { Project } from '@kestrel/agent-contract/core';
 import { call } from './store.ts';
 
 /** `project` is the project as saved; a rename answers without it. */

@@ -3,9 +3,9 @@
 // words. It drives the node's own Kestrel Connect module through the same methods a window's buttons call, and
 // watches the view it pushes; nothing here decides what to trust (join.ts does). The terminal going away withdraws
 // what is under way. Only the sign-in's short code and the two six-digit codes are ever said.
-import type { ConnectView } from '@kestrel/agent-contract/shared/connect';
+import type { ConnectView } from '@kestrel/agent-contract/connect';
 import type { DeviceSignInPrompt } from '../connect/link/device-sign-in.ts';
-import { JOIN_AGAIN, JOIN_NEXT } from '@kestrel/agent-contract/shared/node-commands';
+import { JOIN_AGAIN, JOIN_NEXT } from '@kestrel/agent-contract/computers';
 import { TerminalGone, type JoinEnd, type JoinIo } from './join-socket.ts';
 
 /** What of the Connect module (connect/link/connect.ts) the join uses. */

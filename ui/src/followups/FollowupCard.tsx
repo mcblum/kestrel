@@ -4,16 +4,16 @@ import { PageSection } from '../components/PageSection.tsx';
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
-import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/server/followups';
-import type { Followup } from '@kestrel/agent-contract/model';
+import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/factories';
+import type { Followup } from '@kestrel/agent-contract/core';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { MenuItem } from '@kestrel/agent-contract/core';
 import { contextMenu } from '../menuState.ts';
-import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/agent-contract/shared/status';
+import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/agent-contract/core';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
 
 /** "1 of 3 complete" and its bar. */

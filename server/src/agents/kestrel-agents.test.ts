@@ -4,7 +4,7 @@ import { agentsBin, kestrelAgentDirs, nodeAgentsEnv, toolsBin } from '@kestrel/a
 import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
 import { hereOf } from '../connect/link/start.ts';
 import { nodeSandbox } from '../node-control/start-node.ts';
-import { codexSignedInFrom, lastLineOf, NODE_SIGN_IN_ARGS, nodeAgentReason, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/shared/node-agents';
+import { codexSignedInFrom, lastLineOf, NODE_SIGN_IN_ARGS, nodeAgentReason, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/computers';
 import { missingSandboxPackages, sandboxInstallCommand } from '../shared/node-sandbox.ts';
 
 describe('the agents’ own answers, read', () => {

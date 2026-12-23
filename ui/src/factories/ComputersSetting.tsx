@@ -2,7 +2,7 @@
 // factory work, one row per computer with its switch, each read from that computer's own record and changed on that
 // computer (workflows/computersData.ts). A computer that cannot be reached is listed with why, never left out. Built in
 // the layout of the sections above it: the drawing of Settings → Factories shows only Learning.
-import { FACTORY_WORK_LABEL } from '@kestrel/agent-contract/shared/computer-settings';
+import { FACTORY_WORK_LABEL } from '@kestrel/agent-contract/computers';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { setFactoryWork, THIS_COMPUTER, useFactoryComputers } from './computersData.ts';
 

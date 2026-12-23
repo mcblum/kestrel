@@ -4,7 +4,8 @@
 import type { PublicIdentity } from '../keys.ts';
 import type { ServiceCall } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
-import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/shared/connect';
+import { deviceStatusOf, type DeviceStatusBody } from './machine-status.ts';
+import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/connect';
 
 /** A request to be let in, as the service carries it. */
 export interface JoinRequest {
@@ -21,6 +22,8 @@ export interface ServiceDevice {
   name: string;
   kind: DeviceKind;
   keys: PublicIdentity | null;
+  /** Its last status beat as the service holds it (machine-status.ts), or null: none, or a service from before them. */
+  status: DeviceStatusBody | null;
 }
 
 const obj = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {});
@@ -66,7 +69,7 @@ export class JoinApi {
     return list.flatMap((raw) => {
       const d = obj(raw);
       const id = str(d.id);
-      return id ? [{ id, name: str(d.name) ?? 'A device', kind: deviceKindOf(d.kind), keys: keysOf(d.keys) }] : [];
+      return id ? [{ id, name: str(d.name) ?? 'A device', kind: deviceKindOf(d.kind), keys: keysOf(d.keys), status: deviceStatusOf(d.status) }] : [];
     });
   }
 

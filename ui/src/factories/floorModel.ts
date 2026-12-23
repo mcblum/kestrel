@@ -1,20 +1,20 @@
 // What the factory level's pages say (design/factories-studio), worked out from the store's slices: what waits on the
 // user across factories, a run's status and title, an arrival's decision in words, and the Arrivals filter. Pure and
 // browser-safe: the pages and their tests use it, and each word below means one thing on every page.
-import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { answerWords } from '@kestrel/agent-contract/shared/workflow-fields';
-import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/shared/arrivals';
-import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
-import { endedFailed, failedEndStage, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { shortLineOf } from '@kestrel/agent-contract/shared/request-title';
-import { endingOf } from '@kestrel/server/factory-results';
-import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/shared/pr-workflow';
-import { projectOn } from '@kestrel/agent-contract/shared/start-computer';
-import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { isOwnLesson, type AgentLesson } from '@kestrel/agent-contract/shared/account-agents';
+import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows';
+import { answerWords } from '@kestrel/agent-contract/workflows';
+import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/sessions';
+import { runFactoryOf } from '@kestrel/agent-contract/factories';
+import { endedFailed, failedEndStage, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/workflows';
+import { shortLineOf } from '@kestrel/agent-contract/sessions';
+import { endingOf } from '@kestrel/factories';
+import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/reviews';
+import { projectOn } from '@kestrel/agent-contract/delegation';
+import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { isOwnLesson, type AgentLesson } from '@kestrel/agent-contract/factories';
 
 /**
  * Use live definitions so an open manual routing form follows changes to the workflow's computer list. `on`: the computer

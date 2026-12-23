@@ -9,8 +9,8 @@ import { opener, openView } from '../route.ts';
 // toast floats at the window's bottom-left, lifted above the message box when they would meet.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PanelsTopLeft, RefreshCw, Sparkles, X } from 'lucide-react';
-import { workingHere } from '@kestrel/server/quit-check';
-import { releaseOf } from '@kestrel/server/whats-new';
+import { workingHere } from '@kestrel/settings';
+import { releaseOf } from '@kestrel/whats-new';
 import type { UpdateState } from '../store.ts';
 import { act, setApp, useApp } from '../store.ts';
 import { awaitingRelaunch, cliAction, cliNames, useCliUpdates } from '../cliUpdates.ts';

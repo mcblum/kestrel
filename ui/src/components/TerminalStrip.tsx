@@ -4,7 +4,7 @@
 // menu rows can be dragged into a new order, can be renamed by double-click, and closed.
 import { memo, useState, type DragEvent } from 'react';
 import { Plus, X } from 'lucide-react';
-import { terminalStripMode } from '@kestrel/server/terminals';
+import { terminalStripMode } from '@kestrel/settings';
 import type { TerminalInfo } from '../terminalStore.ts';
 import { PaneClose } from './PaneHead.tsx';
 import { TerminalMenu } from './TerminalMenu.tsx';

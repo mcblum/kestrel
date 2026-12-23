@@ -40,7 +40,9 @@ export interface FollowEnd {
  * `count`: how many messages are drawn (the first time there are any, the place is restored). `land`: asked then
  * whether the page jumped somewhere of its own (a card waiting, a message linked to); if so it does not follow.
  */
-export function useFollowEnd(id: string, count: number, land?: () => boolean): FollowEnd {
+export function useFollowEnd(id: string, count: number, land?: () => boolean, opening: 'restore' | 'bottom' = 'restore'): FollowEnd {
+  // Onboarding always opens at its latest turn. Explicit jumps still take precedence.
+  const initialTop = opening === 'restore' ? scrollMemory.get(id) : undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   // Held in state, not refs: they are not on the page until the session has loaded, and the effects that watch
   // them have to run again when they appear.
@@ -79,12 +81,12 @@ export function useFollowEnd(id: string, count: number, land?: () => boolean): F
     if (!bodyRef.current || count === 0 || restored.current === id) return;
     restored.current = id;
     const landed = landing.current?.() ?? false;
-    const top = scrollMemory.get(id);
+    const top = initialTop;
     // On the way to the end every step is downwards, so none of them reads as the reader scrolling up.
     lastTop.current = top ?? 0;
     follow.current = !landed && top === undefined;
     setAway(!follow.current);
-  }, [count, id]);
+  }, [count, id, initialTop]);
   // Anything that makes the conversation taller (a message, streamed text, a tool step, the status line) keeps
   // the bottom in view, unless the reader has scrolled up.
   useEffect(() => {
@@ -107,10 +109,10 @@ export function useFollowEnd(id: string, count: number, land?: () => boolean): F
     if (isAtBottom(el)) follow.current = true;
     else if (el.scrollTop < lastTop.current - 1) follow.current = false;
     lastTop.current = el.scrollTop;
-    if (follow.current) scrollMemory.delete(id);
+    if (follow.current || opening === 'bottom') scrollMemory.delete(id);
     else scrollMemory.set(id, el.scrollTop);
     setAway(!follow.current);
   };
 
-  return { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, letGo, onScroll, initialTop: scrollMemory.get(id) };
+  return { bodyRef, setInner, setDock, composerHeight, isFollowing, away, toBottom, letGo, onScroll, initialTop };
 }

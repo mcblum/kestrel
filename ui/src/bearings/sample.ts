@@ -1,4 +1,4 @@
-import { DEFAULT_COLOURS, sessionColour, type PaletteColour } from '@kestrel/server/colours';
+import { DEFAULT_COLOURS, sessionColour, type PaletteColour } from '@kestrel/navigation';
 
 export interface Project {
   name: string;

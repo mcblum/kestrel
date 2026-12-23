@@ -4,10 +4,10 @@ import { opener, openView } from '../route.ts';
 // sit on a slim row above the code, so they never cover it and are not part of a selection of it.
 // Copy copies the plain code, never the coloured spans. Run sends the block to the session's Run terminal (codeRun.ts); while it runs
 // its button stops it. Open shows the block whole in a tab of its own (pages/CodePage.tsx): the tab points at
-// the block in its message (@kestrel/server/code-ref), so a block with no message to point at has no Open.
+// the block in its message (@kestrel/conversation), so a block with no message to point at has no Open.
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { LoaderCircle, Pause, Play, SquareArrowOutUpRight } from 'lucide-react';
-import { runnableBlock } from '@kestrel/server/code-run';
+import { runnableBlock } from '@kestrel/conversation';
 import { runBlock, stopRun, useBlockRun } from '../codeRun.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { HighlightedCode } from '../highlight/HighlightedCode.tsx';

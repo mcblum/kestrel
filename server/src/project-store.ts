@@ -8,10 +8,10 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { repoRoot } from './git.ts';
-import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/model';
+import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import { expandHome, realDirectory } from './runtime/projects.ts';
-import { folderName, folderOf, isFolderPermutation, resolveStartedFolder } from '@kestrel/agent-contract/shared/project-folders';
+import { folderName, folderOf, isFolderPermutation, resolveStartedFolder } from '@kestrel/agent-contract/projects';
 import { Refused, type Workspace } from './workspace.ts';
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 

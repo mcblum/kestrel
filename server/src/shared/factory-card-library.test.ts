@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bookWithNewFactory, keptFactories, travellingFactories, NEST_ID } from '@kestrel/agent-contract/shared/account-factories';
-import { bookWithCardTemplate, cardKeyOf, cardListing, cardTemplateRefusal, factoryCardsOf } from '@kestrel/agent-contract/shared/factory-card-library';
-import { CARD_TEMPLATE_SIZE_MAX, CARD_TEMPLATES_MAX, parseTemplate, templateDigest, type CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
-import { draftOfArgs, type FactoryDraft } from '@kestrel/agent-contract/shared/factory-draft';
+import { bookWithNewFactory, keptFactories, travellingFactories, NEST_ID } from '@kestrel/agent-contract/factories';
+import { bookWithCardTemplate, cardKeyOf, cardListing, cardTemplateRefusal, factoryCardsOf } from '@kestrel/agent-contract/factories';
+import { CARD_TEMPLATE_SIZE_MAX, CARD_TEMPLATES_MAX, parseTemplate, templateDigest, type CardTemplate } from '@kestrel/agent-contract/factories';
+import { draftOfArgs, type FactoryDraft } from '@kestrel/agent-contract/factories';
 import { draftPlan, standInIds, type DraftWorld } from './factory-draft-check.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, workflowText } from '@kestrel/agent-contract/shared/workflow';
-import { NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, workflowText } from '@kestrel/agent-contract/workflows';
+import { NOBODY } from '@kestrel/agent-contract';
 
 const F = 'f-1';
 const raw = (title = 'Plan'): Record<string, unknown> => ({ title, slots: { summary: { kind: 'text', label: 'Summary', required: true } }, blocks: [{ type: 'text', from: 'summary' }] });

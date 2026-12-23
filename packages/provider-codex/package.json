@@ -5,11 +5,29 @@
   "type": "module",
   "exports": {
     ".": "./src/adapter/index.ts",
-    "./adapter/*": "./src/adapter/*.ts"
+    "./adapter/allow-list": "./src/adapter/allow-list.ts",
+    "./adapter/approvals": "./src/adapter/approvals.ts",
+    "./adapter/binary": "./src/adapter/binary.ts",
+    "./adapter/config": "./src/adapter/config.ts",
+    "./adapter/context": "./src/adapter/context.ts",
+    "./adapter/foreign": "./src/adapter/foreign.ts",
+    "./adapter/handle": "./src/adapter/handle.ts",
+    "./adapter/input": "./src/adapter/input.ts",
+    "./adapter/map": "./src/adapter/map.ts",
+    "./adapter/models": "./src/adapter/models.ts",
+    "./adapter/policy": "./src/adapter/policy.ts",
+    "./adapter/process": "./src/adapter/process.ts",
+    "./adapter/quiet": "./src/adapter/quiet.ts",
+    "./adapter/rpc": "./src/adapter/rpc.ts",
+    "./adapter/servers": "./src/adapter/servers.ts",
+    "./adapter/side-ask": "./src/adapter/side-ask.ts",
+    "./adapter/skills": "./src/adapter/skills.ts",
+    "./adapter/title": "./src/adapter/title.ts"
   },
   "dependencies": {
     "@kestrel/agent-contract": "workspace:*",
-    "@kestrel/agent-host": "workspace:*"
+    "@kestrel/agent-host": "workspace:*",
+    "@kestrel/settings": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

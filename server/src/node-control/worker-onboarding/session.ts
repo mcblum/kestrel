@@ -3,7 +3,7 @@
 // plain transcript draws; this turns them into one `WorkerFrame` per operation, their questions into typed prompts,
 // and their interactive programs (sudo, an agent's or a git tool's sign-in) into handoffs. It holds no Ink: the
 // terminal it drives is given (terminal.tsx, loaded only when `canUseWorkerInk()` says so), so it is tested alone.
-import { NODE_ANSWER_MAX_CHARS, type JoinStep, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import { NODE_ANSWER_MAX_CHARS, type JoinStep, type NodeJoinEvent } from '@kestrel/agent-contract/computers';
 import { groupedCode, nestedEvent, type DrawEvent } from '../join-draw.ts';
 import { answerText, trustOf, workerPromptOf, type AskHint } from './ask.ts';
 import type { WorkerDetail, WorkerFrame, WorkerStep } from './model.ts';

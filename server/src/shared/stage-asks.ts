@@ -5,9 +5,9 @@
 // move (`isOpenNextStep`, or one with only an `ask` to answer in words). Its design and verify cards are the runner's
 // own (`WorkflowHost.showDesign`, `showClaims`). A question written in prose with none of these is not read: the stage's
 // opening tells it to ask with next_step. Pure.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { isOpenNextStep } from '@kestrel/agent-contract/shared/conversation-ends';
-import { statusOf, type Statused } from '@kestrel/agent-contract/shared/status';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { isOpenNextStep } from '@kestrel/agent-contract/sessions';
+import { statusOf, type Statused } from '@kestrel/agent-contract/core';
 
 const NEEDS_YOU = /^Needs you · /;
 

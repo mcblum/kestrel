@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { SessionRuntime } from '../runtime.ts';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, itemPrompt, type FollowupRow } from '@kestrel/agent-host/shared/followups';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { hasSubsteps, hasUnassignedWork, itemPrompt, type FollowupRow } from '@kestrel/factories';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { FollowupsService } from './service.ts';
 
 export const COMPLETE_ITEM = 'Complete my assigned followup item.';

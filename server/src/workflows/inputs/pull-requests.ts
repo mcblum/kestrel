@@ -8,9 +8,9 @@
 // one Autopilot watches after a merge it looks after, and acts on itself), and no host is polled from here for them. A
 // definition naming either is refused with the reason (`PULL_REQUEST_NOT_READ`, shared/workflow-input.ts).
 import type { ReviewRequestStore } from '../../review-requests/store.ts';
-import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import type { Arrival, InputSwitches } from '@kestrel/agent-contract/shared/workflow-input';
+import { repositoryKey } from '@kestrel/agent-contract/factories';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
+import type { Arrival, InputSwitches } from '@kestrel/agent-contract/workflows';
 import type { InputRef, InputSource } from './sources.ts';
 
 /** The repository a request is in, by `repositoryKey`. */

@@ -8,7 +8,7 @@ import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
-import { suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
+import { suggestionsIn } from '@kestrel/agent-contract/core';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
 

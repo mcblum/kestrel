@@ -41,7 +41,7 @@ test('the block is one list: title and branch, the started parts, a divider and 
   await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement });
     const { ScopeOfWork } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
-    const { scopeView } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/scope-of-work');
+    const { scopeView } = await vite.ssrLoadModule('@kestrel/agent-contract/delegation');
     const view = scopeView('lead', scopes.scopes[0], { sessions, links });
     await act(() => root.render(h(ScopeOfWork, { view })));
     const text = document.querySelector('.plan')!.textContent!;
@@ -86,7 +86,7 @@ test('a queued part moves by its grip: Up and Down by one, a drop as far as it w
   await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0), CSS: { escape: (s: string) => s } });
     const { ScopeOfWork, dropIndex } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
-    const { scopeView } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/scope-of-work');
+    const { scopeView } = await vite.ssrLoadModule('@kestrel/agent-contract/delegation');
     const posted: { url: string; body: unknown }[] = [];
     globalThis.fetch = (async (url: string, init?: { body?: string }) => { posted.push({ url: String(url), body: JSON.parse(init?.body ?? 'null') }); return new Response(JSON.stringify(scopes), { status: 200 }); }) as typeof fetch;
     const three = { ...scopes.scopes[0], queued: [...scopes.scopes[0]!.queued, part('q3', 'Third', 3)] };
@@ -114,7 +114,7 @@ test('an out-of-scope draft stays with its session, and a Save made from lines c
   await withScopeDOM(async (vite, root) => {
     Object.assign(globalThis, { Element: window.Element, HTMLElement: window.HTMLElement, requestAnimationFrame: (f: () => void) => setTimeout(f, 0), CSS: { escape: (s: string) => s } });
     const { ScopeOfWork } = await vite.ssrLoadModule('/src/scope/ScopeOfWork.tsx');
-    const { scopeView, OUT_OF_SCOPE_CHANGED } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/scope-of-work');
+    const { scopeView, OUT_OF_SCOPE_CHANGED } = await vite.ssrLoadModule('@kestrel/agent-contract/delegation');
     const withLines = (lines: string[]) => ({ ...scopes.scopes[0], outOfScope: lines });
     let current = ['A'];
     let refuse = true;
@@ -161,7 +161,7 @@ test('the column is closed until the user opens it, from the sidebar button or a
     const { ScopeButton } = await vite.ssrLoadModule('/src/scope/ScopeButton.tsx');
     const { ScopeReceiptCard } = await vite.ssrLoadModule('/src/scope/ScopeReceiptCard.tsx');
     const { setApp, appStore, applyScopes } = await vite.ssrLoadModule('/src/store.ts');
-    const { scopeSeenKey } = await vite.ssrLoadModule('@kestrel/agent-contract/shared/account-seen');
+    const { scopeSeenKey } = await vite.ssrLoadModule('@kestrel/agent-contract/sidebar');
     const posted: unknown[] = [];
     globalThis.fetch = (async (_url: string, init?: { body?: string }) => { posted.push(JSON.parse(init?.body ?? 'null')); return new Response('{}', { status: 200 }); }) as typeof fetch;
     const Column = ({ id }: { id: string }) => (useScopeColumnShown(id) ? h(ScopeColumn, { sessionId: id }) : null);

@@ -5,7 +5,7 @@ import { configuredModel, fastTiers, toOptions } from './models.ts';
 import { CodexUnavailable, NOT_SIGNED_IN, type AppServer, type Launch } from './process.ts';
 import type { RpcConnection } from './rpc.ts';
 import { listSkills, type CodexSkill } from './skills.ts';
-import type { PlanUsage } from '@kestrel/agent-contract/shared/plan-usage';
+import type { PlanUsage } from '@kestrel/agent-contract';
 import { limitsFromRead } from './usage.ts';
 
 /** Starts a throwaway app-server and asks what skills Codex offers a session in `directory`. Always ends the process. No turn runs. */

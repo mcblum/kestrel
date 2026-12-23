@@ -16,8 +16,8 @@
 import { ghFailureReason, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import { postedSummary, withFolded, type OutgoingReview, type ReviewLineComment } from '@kestrel/agent-contract/shared/review-reply';
+import type { HostKind } from '@kestrel/agent-contract/core';
+import { postedSummary, withFolded, type OutgoingReview, type ReviewLineComment } from '@kestrel/agent-contract/reviews';
 import { Refused } from '../workspace.ts';
 
 const GH_EVENT = { comment: 'COMMENT', approve: 'APPROVE', request_changes: 'REQUEST_CHANGES' } as const;

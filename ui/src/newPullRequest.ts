@@ -2,13 +2,13 @@
 // request carries) when "Manually" or "Generated" is chosen, or again once the agent has committed
 // (commitRequest.ts), and creates the pull request. Every step lands in the session's document store
 // (sessionView.ts), so the form shows it wherever the user has gone meanwhile.
-import { pullRequestNumberOf, type NewPullRequestMode, type PullRequestDraft } from '@kestrel/server/session-documents';
-import type { WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
+import { pullRequestNumberOf, type NewPullRequestMode, type PullRequestDraft } from '@kestrel/code-review';
+import type { WorkspaceSide } from '@kestrel/agent-contract/sidebar';
 import { call } from './store.ts';
 import { openSession } from './route.ts';
 import { setWorkflowSidebar, showWorkflowCard } from './components/PRWorkflowCard.tsx';
-import type { PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
-import type { WorkflowRemember } from '@kestrel/agent-contract/shared/pr-workflow-parts';
+import type { PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
+import type { WorkflowRemember } from '@kestrel/agent-contract/reviews';
 import {
   documentKey,
   chooseNewPullRequestFor,

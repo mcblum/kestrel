@@ -1,6 +1,6 @@
 // The line under a job's last run (design/run-review): what it did since, schedule decisions apart. Pure.
-import type { JobRunRow } from '@kestrel/server/jobs';
-import type { SinceResult } from '@kestrel/server/job-run-groups';
+import type { JobRunRow } from '@kestrel/factories';
+import type { SinceResult } from '@kestrel/factories';
 import { formatJobTime } from './JobScheduleFields.tsx';
 
 /** "6 checks since then found nothing to do. Latest …" and, apart, the schedule's decisions since: missed or stopped by pre-flight. */

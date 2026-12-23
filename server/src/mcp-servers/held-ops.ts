@@ -11,8 +11,8 @@
 // arguments, address, plain variables or plain headers changed (that would point them at another program or backend)
 // while any such value is stored, clearing in the same save included (clear first, then change), and a Test answers only how many tools it has, or that it failed.
 // Save, Remove and Test act only on the definition that was checked: a change in between is refused.
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { McpComputerList, McpServerDef } from '@kestrel/agent-contract/shared/mcp-servers';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { McpComputerList, McpServerDef } from '@kestrel/agent-contract/connect';
 import type { HeldFunnel } from '@kestrel/held';
 import type { McpServersApi } from './api.ts';
 import { probeServer, type ProbeResult } from './probe.ts';

@@ -1,6 +1,6 @@
 // How an OpenCode turn ends, as Kestrel's terminal event. Pure.
 import type { AgentEvent } from '@kestrel/agent-contract';
-import { realTokens, type TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
+import { realTokens, type TurnTokens } from '@kestrel/agent-contract';
 
 export interface TurnOutcome {
   /** The error OpenCode reported for the turn (`session.error`, the message's `error`). */

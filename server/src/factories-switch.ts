@@ -3,9 +3,9 @@
 // once (the tool list a session starts with, a route, the intake's claim) need not wait for the book. Off until the book
 // has been read, and off for a book that never had the field.
 import type { FieldBook } from './field-book.ts';
-import { factoriesOn } from '@kestrel/agent-contract/shared/account-agents';
-import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { factoriesOn } from '@kestrel/agent-contract/factories';
+import { FACTORIES_OFF } from '@kestrel/factories';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export class FactoriesSwitch {
   private value = false;

@@ -1,8 +1,8 @@
 // A comment the user types on a ticket's page (comment.ts): one function, the tracker scripted.
 import { describe, expect, it } from 'vitest';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
-import { TICKETS_OFF_REASON, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
+import { TICKETS_OFF_REASON, type Ticket } from '@kestrel/agent-contract/tickets';
 import { ticketsRoute } from './api.ts';
 import { commentOnTicket, TICKET_COMMENT_LIMIT } from './comment.ts';
 import type { TicketSource } from './source.ts';

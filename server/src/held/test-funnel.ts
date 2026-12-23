@@ -1,7 +1,7 @@
 // For tests only: a funnel over a fake transport, as a test's fake `ask` answers. It routes the way the real funnel does
 // (@kestrel/held): an operation asked of a computer by name goes to that computer; any other to `holder`, the computer
 // a test says holds the item.
-import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import type { ConnectOp } from '@kestrel/agent-contract/connect';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import type { Attempted, HeldFunnel, PerformOptions } from '@kestrel/held';
 

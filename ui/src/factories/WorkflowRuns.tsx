@@ -3,7 +3,7 @@
 // every chosen run takes here), and each run's outcome, latest stage and last change. Search, filter and selection are
 // remembered per workflow; coming back from a run brings back the row it was opened from and where the page was.
 import { memo, useLayoutEffect, useMemo } from 'react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { ReportMark } from '../components/RunReport.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { runResult, WorkflowLastRun } from './runReview.tsx';

@@ -1,5 +1,5 @@
 // Who does a stage, as its card, the run's status and the stage's split say it.
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { useAgent, useRoles } from './agentsData.ts';
 
 /** An agent's name, or a role's agent; none for a gate, a command or an action. */

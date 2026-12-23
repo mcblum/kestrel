@@ -4,7 +4,7 @@
 // brings it back. Pictures are JPEG; identical ones are dropped.
 import type { Child, Spawner } from './sim-process.ts';
 import { lineReader } from './sim-process.ts';
-import type { Orientation } from './shared/simulator.ts';
+import type { Orientation } from '@kestrel/panes';
 
 export interface FrameTimers {
   every(fn: () => void, ms: number): unknown;

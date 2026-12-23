@@ -7,7 +7,7 @@ import { NO_TOOLS } from './agents/test-support.ts';
 import { KESTREL_TOOLS } from '@kestrel/agent-contract';
 import { BrowserBridge, type BridgeTimers } from './browser-bridge.ts';
 import { BrowserTools, formatConsole } from './browser-tools.ts';
-import { NO_WINDOW } from './shared/browser.ts';
+import { NO_WINDOW } from '@kestrel/panes';
 
 /** A bridge whose one window answers every request with `answer(op, args)`, synchronously. */
 function withWindow(answer: (op: string, args: Record<string, any>) => { ok: boolean; result?: unknown; error?: string }) {

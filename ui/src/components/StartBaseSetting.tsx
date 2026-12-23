@@ -2,9 +2,9 @@
 // start-base/api.ts). The project's remembered answer to the New session box's question, or Ask each
 // time. Git projects only. Held once in the app store through useResource; a change writes back what
 // the server stored.
-import type { Project } from '@kestrel/agent-contract/model';
-import type { StartBasePrefs } from '@kestrel/server/start-base';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Project } from '@kestrel/agent-contract/core';
+import type { StartBasePrefs } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingRow } from './SettingRow.tsx';

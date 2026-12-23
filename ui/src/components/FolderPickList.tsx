@@ -2,8 +2,8 @@
 // A row shows the name the project will get, the path quietly beneath, and git or plain; one that
 // cannot be added (already a project, not readable, inside a repository) is drawn disabled and says
 // why. A folder the last batch could not add keeps its reason under it. Grey, like FolderList.
-import type { ListedFolder } from '@kestrel/server/folder-batch';
-import { canAdd, worktreeNote } from '@kestrel/server/folder-batch';
+import type { ListedFolder } from '@kestrel/navigation';
+import { canAdd, worktreeNote } from '@kestrel/navigation';
 import { PathDetail } from './PathDetail.tsx';
 
 type Props = {

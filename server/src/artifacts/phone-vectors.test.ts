@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { openRecord, sealWith, tagOf } from '../connect/account-key.ts';
-import { ARTIFACT_LABELS, asHeldArtifact, type HeldArtifact } from '../shared/artifact-manifest.ts';
+import { ARTIFACT_LABELS, asHeldArtifact, type HeldArtifact } from '@kestrel/artifacts';
 import { openChunk, sealChunk } from './seal.ts';
 
 const ID_KEY = Buffer.alloc(32, 0x01);

@@ -7,10 +7,10 @@
 // A ticket that left a source's list in a ready answer is asked about on its own (`status`): done, it is
 // held in Closed; anything else, it was reassigned. A failed ask decides nothing and is asked again
 // after the next ready answer.
-import { reasonOf, unavailable } from '@kestrel/agent-contract/shared/sourced';
-import { TICKETS_OFF_REASON, ticketSourceOn, ticketsOn } from '@kestrel/agent-contract/shared/tickets';
+import { reasonOf, unavailable } from '@kestrel/agent-contract/core';
+import { TICKETS_OFF_REASON, ticketSourceOn, ticketsOn } from '@kestrel/agent-contract/tickets';
 import type { TicketSource } from './source.ts';
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
 import type { TicketStore } from './store.ts';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';

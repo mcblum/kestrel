@@ -13,12 +13,12 @@
 import { randomUUID } from 'node:crypto';
 import type { HeldFunnel } from '@kestrel/held';
 import { draftRefs } from '../attachments/api.ts';
-import type { Agent, Project } from '@kestrel/agent-contract/model';
+import type { Agent, Project } from '@kestrel/agent-contract/core';
 import { asked, attemptAsk, failedRemoteAction, sendPictures, type ActionAnswer, type Body, type RemoteActionDeps } from '../sessions/remote-actions.ts';
-import { BYPASS_FROM_ELSEWHERE, checkRequest, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import { BYPASS_FROM_ELSEWHERE, checkRequest, type ConnectOp } from '@kestrel/agent-contract/connect';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
-import { asStartChoices, cloneOn, doesNotHave, projectOn, startMayHaveHappened, type RemoteStartChoices } from '@kestrel/agent-contract/shared/start-computer';
+import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
+import { asStartChoices, cloneOn, doesNotHave, projectOn, startMayHaveHappened, type RemoteStartChoices } from '@kestrel/agent-contract/delegation';
 
 /**
  * How long a start on another computer is waited for. Not the 5 s of a call (CALL_TIMEOUT_MS): that computer answers

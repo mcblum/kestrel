@@ -19,11 +19,11 @@
 import { listFolder } from './folder-listing.ts';
 import { projectChanges } from './git.ts';
 import { createProjects } from './project-batch.ts';
-import { missingFolders, SHOWN_MOVES_MAX } from './shared/folder-moves.ts';
+import { missingFolders, SHOWN_MOVES_MAX } from '@kestrel/navigation';
 import { askRetryRollbacks, folderThere, relocateFolder, relocateMoved, type ShownMove } from './project-relocate.ts';
 import { addFolder, checkFolder, createProject, FieldRefused, MAX_FOLDERS_PER_PROJECT, MAX_PROJECT_NAME, removeFolder, reorderFolders, setDefaultFolder } from './project-store.ts';
 import type { SessionRuntime } from './runtime.ts';
-import { defaultFolder, folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import { defaultFolder, folderOf } from '@kestrel/agent-contract/projects';
 import type { Workspace } from './workspace.ts';
 
 export type ProjectAnswer = { status: number; body?: unknown };

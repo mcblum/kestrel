@@ -13,11 +13,11 @@
 //   answer (or there is no account to ask through). A finished session with a whole copy never says it.
 // - A page (`?last=` or `?before=&limit=`): from the kept copy; asked of the other computer only when the copy does
 //   not have the message the page starts from.
-import type { ChatMessage, SessionDetail, SessionSettings, SessionView } from '@kestrel/agent-contract/model';
+import type { ChatMessage, SessionDetail, SessionSettings, SessionView } from '@kestrel/agent-contract/core';
 import type { RemoteRead } from './connect/link/remote-sessions.ts';
-import { PAGE_MAX } from '@kestrel/agent-contract/shared/connect-ops';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import { messageKey, pageRefusal, transcriptPage, type PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
+import { PAGE_MAX } from '@kestrel/agent-contract/connect';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import { messageKey, pageRefusal, transcriptPage, type PageAsk } from '@kestrel/agent-contract/sessions';
 import { EMPTY_DETAIL } from './workspace-records.ts';
 
 /** At most this many pages are read back to meet the kept copy (PAGE_MAX each). */

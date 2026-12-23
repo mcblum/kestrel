@@ -5,7 +5,7 @@
 // the row's button, not in it, so it neither opens the session nor starts dragging the row.
 import type { DragEvent, MouseEvent } from 'react';
 import { Archive } from 'lucide-react';
-import { archiveLabel } from '@kestrel/server/row-slot';
+import { archiveLabel } from '@kestrel/code-review';
 import { runMenuAction } from '../commands.ts';
 
 /** Pressing it must never start dragging anything. */

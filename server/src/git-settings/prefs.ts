@@ -4,9 +4,9 @@
 // run one after another, so two quick changes never lose one. Also resolves the prefix a new
 // worktree's branch gets, which never fails: anything wrong falls back to the default.
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
-import { customPrefixProblem, DEFAULT_PREFIX, readBranchPrefixChoice, resolvePrefix, sanitizeBranchPrefix, type BranchPrefixSetting } from '../shared/branch-prefix.ts';
-import { DEFAULT_ATTENTION_PREFS, isAttentionReason, sanitizeAttentionPrefs, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import { checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, sanitizeAutopilotPrefs, type AutopilotPrefs } from '@kestrel/agent-contract/shared/autopilot';
+import { customPrefixProblem, DEFAULT_PREFIX, readBranchPrefixChoice, resolvePrefix, sanitizeBranchPrefix, type BranchPrefixSetting } from '@kestrel/settings';
+import { DEFAULT_ATTENTION_PREFS, isAttentionReason, sanitizeAttentionPrefs, type AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import { checkAutopilotChange, DEFAULT_AUTOPILOT_PREFS, sanitizeAutopilotPrefs, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
 import { githubLoginLookup, type AccountLogin } from './github-login.ts';
 import { gitlabLoginLookup } from './gitlab-login.ts';
 import { usernameLookup } from './username.ts';

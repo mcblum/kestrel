@@ -5,16 +5,16 @@
 // In a session, a Markdown or PDF file can be opened rendered in a tab of the session (FileDocumentView.tsx).
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, File, Folder, PanelTop } from 'lucide-react';
-import type { FileContent, FileEntry } from '@kestrel/server/files';
-import { parseScope } from '@kestrel/agent-contract/shared/scope';
+import type { FileContent, FileEntry } from '@kestrel/panes';
+import { parseScope } from '@kestrel/agent-contract/core';
 import { useApp } from '../store.ts';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
-import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
+import { defaultFolder, folderOf, NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 import { AddFolderLink } from './AddFolderLink.tsx';
 import { FolderSwitch } from './FolderSwitch.tsx';
 import { CopyButton } from './CopyButton.tsx';
-import { viewableKind } from '@kestrel/server/viewable-files';
+import { viewableKind } from '@kestrel/code-review';
 import { fileOpener } from '../sessionView.ts';
 
 type Listing = { root: string; entries: FileEntry[] };

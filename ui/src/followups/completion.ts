@@ -1,12 +1,12 @@
 // A session marked complete that was started from a followup item: its item is checked off too, asked each time or
 // always (Settings → Workflow → Completing a session; shared/completion-prefs.ts). The check is the one write every
 // check goes through (checkItem), and a toast says what was checked off, with Undo.
-import type { CompletionPrefs } from '@kestrel/server/completion-prefs';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { CompletionPrefs } from '@kestrel/settings';
+import { ready } from '@kestrel/agent-contract/core';
 import { appStore, call, putResource } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { COMPLETION_PREFS_PATH, changeCompletionPrefs } from '../completionPrefs.ts';
-import type { CheckedFollowup } from '@kestrel/agent-contract/shared/pr-workflow';
+import type { CheckedFollowup } from '@kestrel/agent-contract/reviews';
 import { checkItem } from './actions.ts';
 import { indexNow, itemsStartedFrom, type Pending } from './started-from.ts';
 

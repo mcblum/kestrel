@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { LOADING, ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { LOADING, ready, unavailable } from '@kestrel/agent-contract/core';
 import { CHANGING_POLL_MS, IDLE_POLL_MS, nextPullRequestAsk, OPEN_POLL_MS, pullRequestPollMs, WATCHED_POLL_MS } from './pull-request-poll.ts';
 
 const open: PullRequest = { number: 7, title: 'Docs', url: 'https://example.com/7', state: 'open', checks: 'passing', review: 'none', readiness: 'ready' };

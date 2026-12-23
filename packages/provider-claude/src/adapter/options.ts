@@ -1,7 +1,7 @@
 // The SDK options Kestrel runs Claude with, from the spike (docs/spike-results.md, "Claude").
 // Kept apart from the adapter so the safety-relevant choices can be read and tested alone.
 import type { EffortLevel, Options } from '@anthropic-ai/claude-agent-sdk';
-import { claudePermission } from '@kestrel/agent-contract/shared/permissions';
+import { claudePermission } from '@kestrel/agent-contract/core';
 import type { StartOptions } from '@kestrel/agent-contract';
 import { claudeEnv } from './env.ts';
 import { claudeExecutable } from './executable.ts';

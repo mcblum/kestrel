@@ -3,20 +3,20 @@ import { ThinkingMark } from './ThinkingMark.tsx';
 // The quiet line under a turn. While the agent works it says so (WorkingFoot); once the turn is
 // finished the SAME line, in the same place and the same box, becomes: how long it took, when it finished, and a copy button that
 // opens a small menu (Copy text, Copy markdown). Which turns are finished and what their response is
-// comes from @kestrel/server/turns; the menu items from @kestrel/server/menu. Every finished turn
+// comes from @kestrel/agent-contract; the menu items from @kestrel/agent-contract/core. Every finished turn
 // also has Fork: the session menu's own item (`forkItem`) for that turn, so the two are enabled alike
 // and the reason a turn cannot be forked from is the server's own (shared/fork.ts `forkRefusal`).
 // Beside it, a sidebar from this point (AsideStart), on the session page.
 import { memo, useId, useMemo, useState } from 'react';
 import { Check, Copy, GitFork, ListChecks, ListTodo } from 'lucide-react';
-import { durationText } from '@kestrel/agent-contract/shared/turns';
-import { finishedText } from '@kestrel/agent-contract/shared/when';
-import { markdownToText } from '@kestrel/server/markdown-text';
-import { copyResponseMenu, forkItem, type MenuItem } from '@kestrel/agent-contract/shared/menu';
-import type { Agent, Followup } from '@kestrel/agent-contract/model';
-import type { TurnFork } from '@kestrel/agent-contract/shared/turns';
+import { durationText } from '@kestrel/agent-contract';
+import { finishedText } from '@kestrel/agent-contract/core';
+import { markdownToText } from '@kestrel/conversation';
+import { copyResponseMenu, forkItem, type MenuItem } from '@kestrel/agent-contract/core';
+import type { Agent, Followup } from '@kestrel/agent-contract/core';
+import type { TurnFork } from '@kestrel/agent-contract';
 import { messageFor, useApp } from '../store.ts';
-import { followupId } from '@kestrel/server/followups';
+import { followupId } from '@kestrel/factories';
 import { createFollowup } from '../followups/actions.ts';
 import { FollowupActions, FollowupItems, FollowupProgress, PinButton } from '../followups/FollowupCard.tsx';
 import { runMenuAction } from '../commands.ts';

@@ -14,7 +14,7 @@
 // A message names its files as `{ draftId, attachments: [id, …] }` on reply and on start; `draftRefs` reads that.
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_PER_MESSAGE, formatSize, type Attachment } from '@kestrel/agent-contract/shared/attachments';
+import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_PER_MESSAGE, formatSize, type Attachment } from '@kestrel/agent-contract/sessions';
 import { Refused } from '../workspace.ts';
 import { isSafeId } from './naming.ts';
 import type { AttachmentStore, DraftRefs } from './store.ts';

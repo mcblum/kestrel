@@ -3,8 +3,8 @@
 // the tag suggestion prefs; a change writes back what the server stored.
 import { SettingSection } from './SettingHelp.tsx';
 import { thisComputer } from '../platform.ts';
-import type { ProjectEditPrefs } from '@kestrel/server/project-edits';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { ProjectEditPrefs } from '@kestrel/setup';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

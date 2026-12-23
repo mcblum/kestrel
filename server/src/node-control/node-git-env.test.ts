@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '@kestrel/agent-contract/shared/node-git';
+import { EMPTY_GIT_SETTINGS, nodeGitPaths, nodeGitSettingsText } from '@kestrel/agent-contract/computers';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { applyNodeGitEnv, readNodeGitSettings, sessionGitEnv, withProjectEnv } from './node-git-env.ts';
 

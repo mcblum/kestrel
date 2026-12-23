@@ -3,7 +3,7 @@
 // like git-settings/github-login.ts: signing in takes effect after Kestrel is reopened), and its
 // failures said plainly. The runner is injected, so tests never call the real glab.
 import { homedir } from 'node:os';
-import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
+import { reasonOf } from '@kestrel/agent-contract/core';
 import { execRunner } from './github.ts';
 import type { CommandRunner } from './types.ts';
 

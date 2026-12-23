@@ -4,16 +4,16 @@
 // too (`turnEnded`): its order is what delegation and the queue rely on. Moved out of runtime.ts as
 // it was (0.0.18).
 import { clearTurnWatch, watchTurn } from './turn-watch.ts';
-import { TIMEOUT_NOTE } from '@kestrel/agent-contract/shared/status';
+import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
 import { lastingTrouble } from './agent-trouble.ts';
 import type { AgentEvent } from '@kestrel/agent-contract';
-import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import { addTurnCost } from '@kestrel/agent-contract/shared/details';
-import { UPDATED_REVIEW, VERDICT_LABEL } from '@kestrel/agent-contract/shared/review-reply';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import { afterTurn, shouldFlush } from '@kestrel/agent-contract/shared/queue';
-import { appendSubagentOutput, isSubagentTool } from '@kestrel/agent-contract/shared/subagents';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
+import type { ContextUsage } from '@kestrel/agent-contract';
+import { addTurnCost } from '@kestrel/agent-contract/core';
+import { UPDATED_REVIEW, VERDICT_LABEL } from '@kestrel/agent-contract/reviews';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
+import { afterTurn, shouldFlush } from '@kestrel/agent-contract/sessions';
+import { appendSubagentOutput, isSubagentTool } from '@kestrel/agent-contract';
 import { appendOutput, liveStatus } from '../transcript.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { imageCard } from './images.ts';

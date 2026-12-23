@@ -3,7 +3,7 @@
 // the computer that holds it), a rename there arrives here, and a project kept off Kestrel Connect is never named.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProject } from '../../project-store.ts';
-import { workstreamRows } from '@kestrel/agent-contract/shared/workstreams';
+import { workstreamRows } from '@kestrel/agent-contract/delegation';
 import { account, closeDesks, laptopWindow } from './two-desks.ts';
 
 afterEach(closeDesks);

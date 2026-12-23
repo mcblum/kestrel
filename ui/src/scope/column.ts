@@ -4,7 +4,7 @@
 // it stays open from session to session until the user closes it, as the followups column does, and shows the scope of
 // the session in front or of the one a part belongs to (Matt, 2026-12-20). Pure, but for the one localStorage entry it
 // is kept in; the store holds it (store.ts `scopeColumn`).
-import type { Link } from '@kestrel/agent-contract/model';
+import type { Link } from '@kestrel/agent-contract/core';
 import { accountStorageKey } from '../account-storage.ts';
 
 export interface ScopeColumnState {

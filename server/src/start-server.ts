@@ -5,7 +5,7 @@ import { startWorkflowInputs } from './workflows/inputs/start.ts';
 import { FactoryWorkStore } from './workflows/inputs/factory-work.ts';
 import { workflowInputSources } from './workflows/inputs/wiring.ts';
 import { factoryTakes, factoryTakesWords } from './workflows/inputs/pull-requests.ts';
-import { LOCAL_AGENT_MACHINE } from '@kestrel/agent-contract/shared/account-agents';
+import { LOCAL_AGENT_MACHINE } from '@kestrel/agent-contract/factories';
 // Starts Kestrel's server: the one start function both entries call, index.ts for the app (Electron, `pnpm dev:server`,
 // `pnpm demo`) and node.ts for a worker node (docs/designs/worker-nodes.md, section 3). Everything that was wired at
 // the top of index.ts is wired here, in the same order; the entry says what kind of server this is, where its data is
@@ -15,11 +15,11 @@ import { createProject } from './project-store.ts';
 import { AdoptHere } from './account-adopt.ts';
 import { folderHere, lookReport, oneLook } from './account-project-here.ts';
 import { fileURLToPath } from 'node:url';
-import { hasNoWindow, type KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { hasNoWindow, type KestrelKind } from '@kestrel/agent-contract/core';
 import { applyNodeDefaults } from './node-control/defaults.ts';
 import type { AgentAdapter } from '@kestrel/agent-contract';
-import type { Agent } from '@kestrel/agent-contract/model';
-import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import type { Agent } from '@kestrel/agent-contract/core';
+import type { ConnectStorage } from '@kestrel/agent-contract/connect';
 import type { KestrelConnect } from './connect/link/connect.ts';
 import { notesSource } from './whats-new/notes.ts';
 import { WhatsNew } from './whats-new/store.ts';
@@ -42,9 +42,9 @@ import { NodeProjectPrefsStore } from './project-clone/prefs.ts';
 import { NodePusher } from './runtime/node-push.ts';
 import { nodeUpdater } from './node-update/start.ts';
 import { nodeSettings } from './node-settings/start.ts';
-import { CLONES_FOLDER } from '@kestrel/agent-contract/shared/project-clone';
+import { CLONES_FOLDER } from '@kestrel/agent-contract/projects';
 import { startCrashReporter } from './crash-reports/start.ts';
-import { crashReportSetup } from './shared/crash-reports.ts';
+import { crashReportSetup } from '@kestrel/settings';
 import { detailsSources, watchBasePipeline } from './details-api.ts';
 import { sessionRoutes } from './session-routes.ts';
 import { syncPullRequests } from './pull-request-sync.ts';
@@ -58,9 +58,9 @@ import { ReviewRequestStore } from './review-requests/store.ts';
 import { trackReviewed } from './review-requests/reviewed.ts';
 import { REVIEW_CHECK_MS, syncReviewRequests } from './review-requests/sync.ts';
 import { reviewStarter } from './review-requests/auto.ts';
-import { asDismissedKeys, asReviewOrder, reviewSessionTitle } from '@kestrel/agent-contract/shared/review-requests';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
-import { asClosedTickets, asStoredTickets, asTicketLinks, asTicketSettings } from '@kestrel/agent-contract/shared/tickets';
+import { asDismissedKeys, asReviewOrder, reviewSessionTitle } from '@kestrel/agent-contract/reviews';
+import { ready } from '@kestrel/agent-contract/core';
+import { asClosedTickets, asStoredTickets, asTicketLinks, asTicketSettings } from '@kestrel/agent-contract/tickets';
 import { madeTicketsKept } from './tickets/made.ts';
 import { TicketStore } from './tickets/store.ts';
 import { syncTickets } from './tickets/sync.ts';
@@ -68,13 +68,13 @@ import { sessionTickets } from './tickets/session.ts';
 import { ticketSources } from './tickets/sources/index.ts';
 import { sampleSeenKeys, sampleTicketLinks } from './tickets/sources/fake.ts';
 import { plainCredentials, sealedCredentials } from './tickets/credentials.ts';
-import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/core';
 import { McpServerStore } from './mcp-servers/store.ts';
 import { plainSecrets, sealedSecrets } from './mcp-servers/secrets.ts';
 import { JiraConnection, SAMPLE_TRACKERS_REASON } from './tickets/jira-connection.ts';
 import { LinearConnection } from './tickets/linear-connection.ts';
 import { readVaultKey } from './connect/link/vault.ts';
-import { SHUTDOWN_DEADLINE_MS, timedSteps } from '@kestrel/agent-contract/shared/shutdown';
+import { SHUTDOWN_DEADLINE_MS, timedSteps } from '@kestrel/agent-contract/core';
 import { FollowupRuns } from './followups/runs.ts';
 import { SessionRuntime } from './runtime.ts';
 import { memoryPersistence } from './persistence/memory.ts';
@@ -88,6 +88,8 @@ import { seedFactoryRuns } from './workflows/seed-factory-runs.ts';
 import { seedSidebar } from './seed-sidebar.ts';
 import { RELEASE_TRY, seedRelease } from './seed-release.ts';
 import { seedDesignReview } from './seed-design-review.ts';
+import { seedDemoArtifacts } from './artifacts/demo-seed.ts';
+import { vaultProjects } from './kestrel-vault/projects.ts';
 import { LOOPBACK_HOST, newLaunchToken, sessionToken } from './security.ts';
 import { mcpUrl } from './kestrel-mcp.ts';
 import { previewStartComputers, seedAccountPreview } from './seed-account.ts';
@@ -169,6 +171,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const designReviewDemo = demo && env.KESTREL_DEMO_SCENE === 'design-review';
   // KESTREL_DEMO_SCENE=factory-runs (`pnpm demo --factory-runs`): a factory's runs at different points (workflows/seed-factory-runs.ts).
   const factoryRunsDemo = demo && env.KESTREL_DEMO_SCENE === 'factory-runs';
+  // KESTREL_DEMO_SCENE=artifacts (`pnpm demo --artifacts`): the demo with a library of artifacts in folders (artifacts/demo-seed.ts).
+  const artifactsDemo = demo && env.KESTREL_DEMO_SCENE === 'artifacts';
   // KESTREL_FAKE=1 opens the separate seeded fake store. Real sessions work in both.
   const fake = demo || env.KESTREL_FAKE === '1';
 
@@ -182,7 +186,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   }
 
   const db = openPersistence();
-  const workspace = new Workspace(db);
+  const withGuide = kind === 'app' && !fake;
+  const workspace = new Workspace(db, Date.now, withGuide);
+  // Decide first-run setup before inserting anything. A fresh workspace gets the guide on Finish or Skip.
+  if (withGuide) await workspace.onboarding.read();
   // What other devices call this computer, and what a refusal names (shared/no-window.ts).
   const here = computerName();
   await workspace.adoptEarlierDelegates();
@@ -214,6 +221,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.factoryStoreBin = storeBin(dataDir, env);
   runtime.factoryStoreHost = kind;
   if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
+  if (artifactsDemo && seeded) {
+    const projects = await vaultProjects(workspace, runtime.workflows.machine());
+    await seedDemoArtifacts(runtime.artifacts, (localId) => projects.find((p) => p.localId === localId)?.id ?? localId);
+  }
   if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
   if (fake && !story && !sidebarDemo && !prWorkflowDemo) {

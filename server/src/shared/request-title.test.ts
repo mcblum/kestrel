@@ -1,10 +1,10 @@
 // A request's one-line title (shared/request-title.ts): what an agent gives, cleaned and capped, and the shorter line read
 // from the text when it gave none (older records, hooks, email), with a leading "Label:" or "(...)" preamble dropped.
 import { describe, expect, it } from 'vitest';
-import { cleanRequestTitle, REQUEST_TITLE_MAX, shortLineOf } from '@kestrel/agent-contract/shared/request-title';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { asRun, newRun, runJson, type RunInput } from '@kestrel/agent-contract/shared/workflow-run';
+import { cleanRequestTitle, REQUEST_TITLE_MAX, shortLineOf } from '@kestrel/agent-contract/sessions';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { asRun, newRun, runJson, type RunInput } from '@kestrel/agent-contract/workflows';
 
 describe('a request title an agent gives', () => {
   it('is kept as one plain line', () => {

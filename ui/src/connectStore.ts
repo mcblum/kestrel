@@ -3,10 +3,11 @@ import { askDialog } from './components/askDialog.ts';
 // Kestrel Connect outside React. Its state is the store's `connect` slice (this module owns the
 // writes), filled from the server's `connect-state` push and from the answer to each action; the
 // server holds the one copy (server/src/connect/link/connect.ts). Registered on import.
-import type { ConnectView, SetupPermissions } from '@kestrel/agent-contract/shared/connect';
-import type { UpdateNowAnswer } from '@kestrel/agent-contract/shared/node-update';
-import { computerSettingsPath, computerWorktreesPath, type ComputerSettingKey, type NodeRestartAnswer } from '@kestrel/agent-contract/shared/computer-settings';
-import { act, appStore, call, connectSocket, setApp, useApp } from './store.ts';
+import type { ConnectView, SetupPermissions } from '@kestrel/agent-contract/connect';
+import type { UpdateNowAnswer } from '@kestrel/agent-contract/computers';
+import { computerSettingsPath, computerWorktreesPath, type ComputerSettingKey, type NodeRestartAnswer } from '@kestrel/agent-contract/computers';
+import { act, appStore, call, connectSocket, setApp, useApp, type ConnectLastSeen } from './store.ts';
+import { DEFAULT_STATUS_MS } from '@kestrel/agent-contract/connect';
 import { toasts } from './toasts.ts';
 
 export const CONNECT_PATH = '/api/connect';
@@ -27,8 +28,24 @@ const put = (view: ConnectView | undefined) => {
   revision = view.accountRevision;
   // A device that was not in the account a moment ago and is now: say so.
   if (before && before.accounts?.find((account) => account.active)?.id === view.accounts?.find((account) => account.active)?.id) for (const device of view.devices) if (device.inAccount && !device.here && before.devices.some((d) => d.id === device.id && !d.inAccount)) toasts.show(`${device.name} is in your account`);
-  setApp({ connect: view });
+  setApp({ connect: view, connectLastSeen: lastSeenOf(view, appStore.get().connectLastSeen) });
 };
+
+/** The active account's identity in a view: its id among the accounts, else the signed-in address; null when signed out. */
+const accountOf = (view: ConnectView): string | null =>
+  view.accounts?.find((account) => account.active)?.id ?? (view.account?.state === 'signed-in' ? view.account.email : null);
+
+/**
+ * What Overview → Cluster keeps through a lost connection: replaced by every connected view, kept while the same account
+ * is merely disconnected, dropped on sign-out or another account. Taken here, on every push, whichever page is open.
+ */
+export function lastSeenOf(view: ConnectView, before: ConnectLastSeen | null): ConnectLastSeen | null {
+  const account = accountOf(view);
+  // Signed out, or Connect switched off: nothing to keep.
+  if (!account || !view.link || view.link.state === 'off') return null;
+  if (view.link.state === 'connected') return { account, devices: view.devices ?? [], statusMs: view.statusMs ?? DEFAULT_STATUS_MS };
+  return before?.account === account ? before : null;
+}
 
 connectSocket.register({
   message: (message) => {

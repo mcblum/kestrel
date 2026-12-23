@@ -6,17 +6,17 @@
 // comes up, when heads from that computer are read, and at start (delegate-elsewhere/wire.ts, as held reports are).
 // On the lead's computer, `apply` carries an event out with the code a local lead uses and remembers its key.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { withLeadDelivered, withLeadEvent, withoutLeadEvent, withoutTicketAnswerHeld, withTicketAnswer, withTicketAnswerHeld } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import type { RunLeadArgs, RunTicketArgs } from '@kestrel/agent-contract/shared/run-lead';
-import { STEP_CARD_GONE } from '@kestrel/agent-contract/shared/workflow-steps';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { asCardPayload, CARD_KIND } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { Refused } from '@kestrel/agent-contract/core';
+import { withLeadDelivered, withLeadEvent, withoutLeadEvent, withoutTicketAnswerHeld, withTicketAnswer, withTicketAnswerHeld } from '@kestrel/agent-contract/delegation';
+import type { RunLeadArgs, RunTicketArgs } from '@kestrel/agent-contract/workflows';
+import { STEP_CARD_GONE } from '@kestrel/agent-contract/workflows';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import { asCardPayload, CARD_KIND } from '@kestrel/agent-contract/factories';
 import { NotAnswered, type HeldFunnel } from '@kestrel/held';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { requestCardHome } from '../shared/request-cards.ts';
-import { asGatePayload, GATE_KIND } from '../shared/workflow-gates.ts';
+import { requestCardHome } from '@kestrel/code-review';
+import { asGatePayload, GATE_KIND } from '@kestrel/factories';
 import { TICKET_KIND, visitOfAttempt, type StepPresses } from '../suggestions/ticket-kind.ts';
 import { NOT_AGAIN } from './step-actions.ts';
 import type { Workspace } from '../workspace.ts';

@@ -6,9 +6,9 @@ import { localOpener, openView, showLocal } from '../route.ts';
 // search are as they were left (ProjectTabs.tsx keeps each tab's scroll).
 import { useMemo, useState } from 'react';
 import { Folder } from 'lucide-react';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { item } from '@kestrel/agent-contract/shared/menu';
-import { DEFAULT_SORT, NO_FILTERS, applyFilters, countByFilter, emptyState, hasFilters, inView, sortSessions, type Filters, type Sort, type SortKey } from '@kestrel/agent-contract/shared/status';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { item } from '@kestrel/agent-contract/core';
+import { DEFAULT_SORT, NO_FILTERS, applyFilters, countByFilter, emptyState, hasFilters, inView, sortSessions, type Filters, type Sort, type SortKey } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
 import { AGENT_LABEL, projectName } from '../labels.ts';
 import type { View } from '../route.ts';
@@ -29,8 +29,8 @@ import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
 import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
-import { ArtifactsLibrary } from '../artifacts/ArtifactsLibrary.tsx';
-import { projectTabOf } from '@kestrel/server/routes';
+import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
+import { projectTabOf } from '@kestrel/navigation';
 import { ProjectElsewhereAdd, ProjectElsewhereEmpty, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
 import { notHere } from '../awayProjects.ts';
 import '../styles/away-projects.css';
@@ -110,6 +110,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
         onNewSession={view.kind === 'unscoped' || tagged ? undefined : agentsLanding ? newAgent : artifactsTab ? addFile : newSession}
         newLabel={agentsLanding ? 'New agent' : artifactsTab ? 'Add file' : undefined}
         newId={agentsLanding ? NEW_AGENT_ID : undefined}
+        actions={artifactsTab ? <ArtifactViewSwitch /> : undefined}
         line={line}
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).

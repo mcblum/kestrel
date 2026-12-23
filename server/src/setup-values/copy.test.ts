@@ -3,10 +3,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
-import type { SetupLine, SetupList } from '../shared/setup-list.ts';
+import { NEVER_REMOTE } from '@kestrel/agent-contract/connect';
+import type { SetupLine, SetupList } from '@kestrel/setup';
 import { copyValues, type CopyDeps } from './copy.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { NotAnswered } from '@kestrel/held';
 
 const line = (extra: Partial<SetupLine> = {}): SetupLine => ({ id: 'mcp:ha', group: 'mcp', kind: 'bring', title: 'ha', does: '', from: ['MacBook Pro'], secrets: ['A', 'B'], done: false, action: null, run: 'user', command: null, url: null, page: null, needs: [], dismissed: false, askAgent: false, items: null, copy: { missing: ['A', 'B'], offers: [{ id: 'laptop', name: 'MacBook Pro', names: ['A', 'B'], older: false }] }, ...extra });

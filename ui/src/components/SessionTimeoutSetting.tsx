@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { DEFAULT_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES, TIMEOUT_PROBLEM, validTimeoutMinutes } from '@kestrel/agent-contract/shared/session-timeout';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { DEFAULT_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES, TIMEOUT_PROBLEM, validTimeoutMinutes } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { useDraft } from '../unsaved.ts';

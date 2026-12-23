@@ -30,7 +30,7 @@ import {
   type SimAbility,
   type SimButton,
   type SimDevice,
-} from './shared/simulator.ts';
+} from '@kestrel/panes';
 import { Refused } from './workspace.ts';
 
 export type SimToolHost = Pick<

@@ -2,10 +2,10 @@
 // a request in this computer's own list by its key (a phone's Start review), or a pull request a session elsewhere was
 // asked to review by its link (start_review), each started here under the same checks.
 import { describe, expect, it, vi } from 'vitest';
-import type { Project, Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { Project, Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
+import { ready } from '@kestrel/agent-contract/core';
 import { HeldFunnel } from '@kestrel/held';
 import { registerReviewStartOps, type ReviewStartDeps } from './held-ops.ts';
 import { ReviewRequestStore } from './store.ts';

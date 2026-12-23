@@ -3,14 +3,14 @@
 // page; the preset Who does what gives the role when no agent fills it), its retries, its time limit, its session, where
 // it runs, and its last 30 days.
 import { memo } from 'react';
-import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
-import { whoDoes } from '@kestrel/agent-contract/shared/account-factories';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { END, isSessionStage, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import { flowStatus } from '@kestrel/server/run-live';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/shared/roles';
-import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { AccountAgent } from '@kestrel/agent-contract/factories';
+import { whoDoes } from '@kestrel/agent-contract/factories';
+import type { WorkflowSummary } from '@kestrel/factories';
+import { END, isSessionStage, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { flowStatus } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/core';
+import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import { opener, openView } from '../route.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import { useAgents, useRoles } from './agentsData.ts';
@@ -18,7 +18,7 @@ import { useRunTitle } from './runTitles.ts';
 import { useFactoryWork } from './workflowPageData.ts';
 import { FlowStatusMark } from './FlowAtoms.tsx';
 import { runsOn } from './FlowTab.tsx';
-import { actionLabel } from '@kestrel/server/request-actions';
+import { actionLabel } from '@kestrel/code-review';
 
 /** Who runs a session stage: the agent (with its id, for its page), else the preset its role's kind is given; null for any other stage. */
 export function runnerOf(stage: Pick<WorkflowStage, 'does'>, project: string, agents: readonly AccountAgent[], roles: readonly RoleDef[], who: WhoDoesWhat, factory: string | null = null): { agent: AccountAgent } | { preset: string } | null {

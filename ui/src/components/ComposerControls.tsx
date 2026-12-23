@@ -9,31 +9,31 @@
 // ones that computer published (machine-offers.ts), and its mode is Manual or Auto from here, never Bypass.
 import { useEffect } from 'react';
 import { Laptop } from 'lucide-react';
-import { ENVIRONMENTS, showEnvironmentControl } from '@kestrel/server/environments';
-import type { Agent, Project } from '@kestrel/agent-contract/model';
-import { modelLabel } from '@kestrel/agent-contract/shared/model-choice';
-import { PERMISSION_LEVELS, permissionHint } from '@kestrel/agent-contract/shared/permissions';
-import { pickBetween, picksModel } from '@kestrel/agent-contract/shared/sticky-controls';
-import { switchAgent } from '@kestrel/server/model-picker';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { ENVIRONMENTS, showEnvironmentControl } from '@kestrel/setup';
+import type { Agent, Project } from '@kestrel/agent-contract/core';
+import { modelLabel } from '@kestrel/agent-contract';
+import { PERMISSION_LEVELS, permissionHint } from '@kestrel/agent-contract/core';
+import { pickBetween, picksModel } from '@kestrel/agent-contract';
+import { switchAgent } from '@kestrel/settings';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { ModePicker } from './ModePicker.tsx';
 import { useApp } from '../store.ts';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { tabActions, tabsView } from '../tabsStore.ts';
 import { ProjectPicker } from './ProjectPicker.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { ProviderControl } from './controls/ProviderControl.tsx';
 import { ModelControl } from './controls/ModelControl.tsx';
-import type { ShownAgent } from '@kestrel/server/agent-book-routes';
-import type { SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
+import type { ShownAgent } from '@kestrel/factories';
+import type { SessionPreset } from '@kestrel/agent-contract';
 import { PresetControl } from './controls/PresetControl.tsx';
 import { ContextRing } from './controls/ContextRing.tsx';
 import { ComputerControl } from './controls/ComputerControl.tsx';
 import { RemoteAgentControls } from './controls/RemoteAgentControls.tsx';
 import { useComputerOffers, useOtherComputers } from '../startComputers.ts';
-import { cloneOn, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteBypass, remoteMode, remoteRunningModes, remoteRunningNote, REMOTE_PICKER_MODES, type ComputerStatus } from '@kestrel/agent-contract/shared/start-computer';
-import type { ModelOption } from '@kestrel/server/agent-types';
+import { cloneOn, modelOptionsOf, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteBypass, remoteMode, remoteRunningModes, remoteRunningNote, REMOTE_PICKER_MODES, type ComputerStatus } from '@kestrel/agent-contract/delegation';
+import type { ModelOption } from '@kestrel/agent-contract';
 import { useMachineName } from '../machines.ts';
 import { AutopilotControl } from './controls/AutopilotControl.tsx';
 import { useCapabilities } from './controls/useCapabilities.ts';
@@ -185,7 +185,7 @@ export function ComposerControls({ projectAgents, value, mode, onChange, session
     <div className="ctl-set">
       {/* The computer first: it decides which agents and projects there are (Matt, 2026-11-26). */}
       {!fixed && computers && others && others.length > 0 && <ComputerControl value={machine} others={others} onChange={switchComputer} />}
-      {machine ? remote('agent') : <ProviderControl
+      {machine || (elsewhere && choosesAgent && readOnly) ? remote('agent') : <ProviderControl
           value={value.agent}
           fixed={fixed && !choosesAgent}
           // Another agent picked by hand lands on its own remembered model, as in a New session box; a preset brings its own.

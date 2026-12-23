@@ -11,7 +11,7 @@
 // that is still safe (`whenTitled`, runtime/late-branch.ts).
 import { providersFor, type TitleProvider } from '../agents/title-providers.ts';
 import { sleep } from '@kestrel/agent-host/agents/title-request';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import { mostUsedTags } from '@kestrel/session-tags';
 import { titleFrom, titleIsEnough } from '../title.ts';
 import { parseTitleReply, type TitleReply } from '../title-reply.ts';

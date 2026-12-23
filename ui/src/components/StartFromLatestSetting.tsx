@@ -1,6 +1,6 @@
 // The opt-out is the inverse of the existing startFromLatest preference.
 import { SettingHeading } from './SettingHelp.tsx';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { GIT_SETTINGS_PATH, saveStartFromLatest, type GitSettingsView } from '../gitSettingsApi.ts';
 import { useResource } from '../data/resources.ts';
 import { act, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

@@ -3,7 +3,7 @@
 import { describe, expect, it, test, vi } from 'vitest';
 import { keepAwakeRoute } from './keep-awake/api.ts';
 import { awakeMeans, KeepAwake } from './keep-awake/hold.ts';
-import { awakeState, awakeText, ON_MAINS, parseLinuxPower, parsePower, sanitizeKeepAwake, UNAVAILABLE_ON_LINUX, UNAVAILABLE_ON_WINDOWS, type Power } from './shared/keep-awake.ts';
+import { awakeState, awakeText, ON_MAINS, parseLinuxPower, parsePower, sanitizeKeepAwake, UNAVAILABLE_ON_LINUX, UNAVAILABLE_ON_WINDOWS, type Power } from '@kestrel/settings';
 
 const MAINS: Power = { onBattery: false, percent: 100 };
 const battery = (percent: number): Power => ({ onBattery: true, percent });

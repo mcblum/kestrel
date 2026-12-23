@@ -7,17 +7,17 @@
 // asks first in the button row's place (UncommittedChanges.tsx).
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { offersReview, startsReviewAlone } from '@kestrel/agent-contract/shared/who-does-what';
+import { offersReview, startsReviewAlone } from '@kestrel/agent-contract';
 import { useReview, reviewSkippedFor } from '../review.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
-import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { canCreate, inheritedNote, pressCreate, type NewPullRequestDocument } from '@kestrel/server/session-documents';
+import type { HostTerms } from '@kestrel/agent-contract/core';
+import { canCreate, inheritedNote, pressCreate, type NewPullRequestDocument } from '@kestrel/code-review';
 import { closeSessionDocument, confirmCreateIn, editNewPullRequestIn, leaveConfirmCreateIn } from '../sessionView.ts';
 import { createNewPullRequest, takeFocusRequest } from '../newPullRequest.ts';
 import { useCommitRequest } from '../commitRequest.ts';
 import { ConfirmCreateRow, UncommittedNotice } from './UncommittedChanges.tsx';
-import { draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, partsShown, workflowPlan, type WorkflowDraft, type WorkflowRemember } from '@kestrel/agent-contract/shared/pr-workflow-parts';
-import type { PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, partsShown, workflowPlan, type WorkflowDraft, type WorkflowRemember } from '@kestrel/agent-contract/reviews';
+import type { PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
 import { WorkflowCard, WorkflowChoices } from './PRWorkflowCard.tsx';
 import { useCompletionPrefs } from '../completionPrefs.ts';
 import '../styles/pull-request.css';

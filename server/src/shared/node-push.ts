@@ -8,10 +8,10 @@
 // another computer may change (`NODE_SETTINGS` in shared/node-settings.ts, which has their values and words), kept
 // as one setting of their own through the Persistence facade (project-clone/prefs.ts), so a value stored before the
 // list existed is still the value read.
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { MIRROR_MODES, type MirrorMode } from '@kestrel/agent-contract/shared/computer-settings';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { MIRROR_MODES, type MirrorMode } from '@kestrel/agent-contract/computers';
 
-export { MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode } from '@kestrel/agent-contract/shared/computer-settings';
+export { MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode } from '@kestrel/agent-contract/computers';
 
 export interface NodeProjectPrefs {
   projects: MirrorMode;

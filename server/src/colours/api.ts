@@ -7,7 +7,7 @@
 //   PUT /api/colours  { workstreamColours: boolean }                  200 ColourSettings | 400 { error }
 //
 // A colour is a palette name, or null to take it off.
-import { ID_MAX, isPaletteColour, PALETTE, type ColourSettings } from '../shared/colours.ts';
+import { ID_MAX, isPaletteColour, PALETTE, type ColourSettings } from '@kestrel/navigation';
 import { parseTag, tagKey } from '@kestrel/session-tags';
 import type { ColourPrefs } from './prefs.ts';
 

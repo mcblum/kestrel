@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_MESSAGE_BYTES } from '@kestrel/agent-contract/shared/attachments';
+import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_MESSAGE_BYTES } from '@kestrel/agent-contract/sessions';
 import { GONE, AttachmentStore } from './store.ts';
 import { mediaTypeOf, sanitizeName, sniffImage } from './naming.ts';
 

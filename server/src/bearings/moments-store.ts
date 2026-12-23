@@ -8,7 +8,7 @@
 // store: Bearings' service and pass, and connect/link/moments-sync.ts, which brings in what the lead wrote and sends
 // what this computer, as the lead, read.
 import type { Persistence } from '../persistence/types.ts';
-import { needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
+import { needsClassification, type MomentMark, type SessionMoments } from '@kestrel/bearings';
 
 const PREFIX = 'bearings-moments|';
 

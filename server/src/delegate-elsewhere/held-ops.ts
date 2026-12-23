@@ -4,9 +4,9 @@
 // another computer, and nothing else carries them. A report, a fold's release and the pictures of a start or report
 // are asked of a named computer (`by: AT`), which is their holder by being asked. Each handler checks the session is
 // held here and shown over Kestrel Connect, and the computer that asked where a relation is the asker's own (`from`).
-import type { Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ASIDE_FROM_SESSIONS } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ASIDE_FROM_SESSIONS } from '@kestrel/agent-contract/connect';
 import type { HeldFunnel } from '@kestrel/held';
 import type { LessonFacts } from '../agent-book/learn.ts';
 import { shownOverConnect } from '../shared/connect-visibility.ts';

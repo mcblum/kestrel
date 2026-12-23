@@ -1,11 +1,11 @@
 // Settings → Workflow: "Review rounds" (server: review-rounds.ts; the default and range in
-// @kestrel/server/review-rounds). How many rounds a review of a session's own work runs between reviewer and
+// @kestrel/factories). How many rounds a review of a session's own work runs between reviewer and
 // author. The number in force is held once in the app store through useResource; what is typed is a draft until
 // the screen's Save bar saves it, checked as it is typed with the same function the server uses. Drawn like the
 // delegation limits beside it. Not Autopilot's rounds (Settings → Git → Autopilot).
 import { useState } from 'react';
-import { REVIEW_ROUNDS_LABEL, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, type ReviewRoundsView } from '@kestrel/server/review-rounds';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { REVIEW_ROUNDS_LABEL, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, type ReviewRoundsView } from '@kestrel/factories';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { useDraft } from '../unsaved.ts';

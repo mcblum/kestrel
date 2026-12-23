@@ -11,8 +11,8 @@
 //   POST   /api/projects/:id/folders/order  { folders } folderOrder
 //   POST   /api/projects/:id/folders/default { folderId } folderDefault
 //   PUT    /api/project-scripts  { projectId, setup, archive }   scripts (scriptsChange)
-import type { ProjectChange, ProjectChangeArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { ProjectChange, ProjectChangeArgs } from '@kestrel/agent-contract/connect';
+import type { Project } from '@kestrel/agent-contract/core';
 import { NotAnswered } from '@kestrel/held';
 
 type ReadBody = () => Promise<Record<string, unknown>>;

@@ -15,7 +15,7 @@
 .kestrel .interaction-card-inline .interaction-card-header { padding: 14px 18px 0; border: 0; }
 .kestrel .interaction-card-inline .interaction-card-header[data-foldable] { cursor: pointer; }
 .kestrel .interaction-card-inline .interaction-card-header[data-folded],
-.kestrel .interaction-card-inline .interaction-card-header:has(+ .interaction-card-content:empty) { padding-bottom: 14px; }
+.kestrel .interaction-card-inline .interaction-card-header:not(:has(+ .interaction-card-content > .interaction-card-body:not(:empty))) { padding-bottom: 14px; }
 .kestrel .interaction-card-inline .card-head-line { display: flex; align-items: flex-start; gap: 12px; min-height: 18px; }
 .kestrel .interaction-card-inline .card-head-line > .card-caption { flex: 1; min-width: 0; }
 .kestrel .interaction-card-inline .interaction-card-title {

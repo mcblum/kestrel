@@ -1,6 +1,6 @@
 // How a run's page and a workflow's Runs tab word times and a run's request (design/run-trace). Pure.
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/core';
 
 /** "2:14 PM". */
 export const clockOf = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });

@@ -2,10 +2,10 @@
 // memory only and bounded: a few selections at a time, each for a few minutes and at most
 // `PART_ITEMS_MAX` of each list; a window that closed half-way leaves nothing behind for long.
 import { randomUUID } from 'node:crypto';
-import type { ClaudeProjectChoice } from '@kestrel/agent-contract/shared/claude-ai-export';
-import { PART_ITEMS_MAX } from '../shared/import-parts.ts';
-import type { SessionRef } from '../shared/import-runs.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { ClaudeProjectChoice } from '@kestrel/agent-contract/sessions';
+import { PART_ITEMS_MAX } from '@kestrel/imported-sessions';
+import type { SessionRef } from '@kestrel/imported-sessions';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** A selection's parts, joined. */
 export interface HeldParts {

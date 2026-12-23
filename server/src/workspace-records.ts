@@ -1,12 +1,12 @@
 // The session record and the checks `Workspace` writes go through: new rows, inherited tags, tree limits.
-import type { ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
+import type { ReviewMark } from '@kestrel/agent-contract/reviews';
 import { randomUUID } from 'node:crypto';
 import { limitMessage, type DelegationLimits } from './limits.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { depthOf, rootOf, subtreeIds } from '@kestrel/agent-contract/tree';
-import type { Agent, ImportedFrom, Link, Project, Session, SessionState } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/core';
+import { depthOf, rootOf, subtreeIds } from '@kestrel/agent-contract/core';
+import type { Agent, ImportedFrom, Link, Project, Session, SessionState } from '@kestrel/agent-contract/core';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
-import type { AsideOf } from '@kestrel/agent-contract/shared/asides';
+import type { AsideOf } from '@kestrel/agent-contract/sessions';
 
 export interface NewSession {
   jobRun?: Session['jobRun'];

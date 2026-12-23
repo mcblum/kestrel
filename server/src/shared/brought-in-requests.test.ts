@@ -3,11 +3,11 @@
 // closed), the order (needs you, then worst first), the words, and the menu.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Link } from '@kestrel/agent-contract/model';
-import { broughtInByLead, broughtInDescription, broughtInIds, broughtInRequests, workstreamRequestsDescription, type BroughtInState } from './brought-in-requests.ts';
-import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Link } from '@kestrel/agent-contract/core';
+import { broughtInByLead, broughtInDescription, broughtInIds, broughtInRequests, workstreamRequestsDescription, type BroughtInState } from '@kestrel/code-review';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/sessions';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 
 const pr = (number: number, fields: Partial<PullRequest> = {}): PullRequest => ({ number, title: `Request ${number}`, state: 'open', checks: 'passing', review: 'none', url: `https://github.com/o/r/pull/${number}`, ...fields });
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({ id: `${parentId}>${childId}`, parentId, childId, kind });

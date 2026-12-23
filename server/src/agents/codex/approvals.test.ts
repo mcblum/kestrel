@@ -1,6 +1,6 @@
 // What Kestrel does with each request Codex sends, per permission level.
 import { describe, expect, it } from 'vitest';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { handleRequest, inside, type ApprovalContext, type Handling } from '@kestrel/provider-codex/adapter/approvals';
 import type { FileChange } from '@kestrel/provider-codex/adapter/map';
 import { codexPolicy } from '@kestrel/provider-codex/adapter/policy';

@@ -8,10 +8,10 @@
 // - `imported-project`: a new project (no folder) for several imported sessions that belong together. A
 //   card that never blocks: Create project and file them, or Not now; no "always". Undo puts the sessions
 //   back and keeps the project.
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { FiledBefore } from '../shared/import-runs.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { FiledBefore } from '@kestrel/imported-sessions';
 import { filedText, heldText, madeText, unfiledText, unmadeText, withHeld, type HeldMove } from '@kestrel/agent-host/shared/imported-sorting';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const IMPORTED_FILE_KIND = 'imported-file';

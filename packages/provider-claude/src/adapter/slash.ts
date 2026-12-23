@@ -3,7 +3,7 @@
 // session's settings load them. The init message names the ones that only make sense in a
 // terminal, which Kestrel leaves out. Checked live on SDK 0.3.322 (2026-11-18).
 import { query, type Options, type Query } from '@anthropic-ai/claude-agent-sdk';
-import { slashCommandsFrom, type SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import { slashCommandsFrom, type SlashCommand } from '@kestrel/agent-contract';
 import type { StartOptions } from '@kestrel/agent-contract';
 import { baseOptions } from './options.ts';
 

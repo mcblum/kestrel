@@ -2,8 +2,8 @@
 // Their instructions and skills are on by default. Each MCP server is off until switched on
 // here, because a server can reach outside services.
 import { useState, type ReactNode } from 'react';
-import type { McpServerInfo, ProjectSetup } from '@kestrel/agent-contract/shared/setup';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { McpServerInfo, ProjectSetup } from '@kestrel/agent-contract/connect';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { call, putResource } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';

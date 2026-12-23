@@ -6,21 +6,21 @@
 // arrangement (nothing asked of that computer), the rest by the same desk-only operation the window sends, carrying who asked (`by`), so
 // that computer does it with the same function and leaves the line saying who did it. The rules and the words are in
 // shared/session-controls.ts.
-import type { Session, SessionView } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { Session, SessionView } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from './runtime.ts';
 import type { Workspace } from './workspace.ts';
 import type { ToolResult } from '@kestrel/agent-contract';
 import type { ElsewhereDelegation } from './delegate-elsewhere/delegate.ts';
 import { checkAgentTitle } from '@kestrel/agent-host/shared/agent-title';
 import { sessionField } from './shared/account-arrangement.ts';
-import { idsOf, notReached, unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { archiveScope, restoredLine as backInTheSidebar } from '@kestrel/agent-host/shared/session-archive';
+import { idsOf, notReached, unknownSession } from '@kestrel/agent-contract/delegation';
+import { archiveScope, restoredLine as backInTheSidebar } from '@kestrel/navigation';
 import { archiveElsewhere, archivesOnAccount } from './arrange-elsewhere.ts';
 import { NotAnswered } from '@kestrel/held';
-import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import { restoredOnAccountTold } from './shared/archive-refusal.ts';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
+import { restoredOnAccountTold } from '@kestrel/agent-contract/sidebar';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import {
   backgroundStoppedLine,
   commandName,
@@ -28,7 +28,7 @@ import {
   commandRetriedLine,
   commandRows,
   commandStoppedLine,
-  compactedLine,
+  compactedByLine,
   nothingQueued,
   NOTHING_IN_BACKGROUND,
   notItself,
@@ -40,7 +40,7 @@ import {
   takenBackLine,
   takenBackTold,
   type CommandAction,
-} from '@kestrel/agent-contract/shared/session-controls';
+} from '@kestrel/agent-contract/sessions';
 
 /** The session that asked, as the line in the other session names it. */
 export interface By {
@@ -168,7 +168,7 @@ export class SessionControls {
   /** Compact as the context popup's Compact does: refused with its reason while it cannot be. */
   async compactFor(sessionId: string, asked: By): Promise<void> {
     await this.rt.compact(sessionId);
-    await this.line(sessionId, compactedLine(asked.title));
+    await this.line(sessionId, compactedByLine(asked.title));
   }
 
   /** The Commands pane's list, Stop and Retry, and the background strip's Stop for every piece of work. */

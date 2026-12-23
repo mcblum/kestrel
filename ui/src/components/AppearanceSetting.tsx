@@ -4,7 +4,7 @@
 // this browser, so each change shows at once and nothing is saved to the server.
 import { useState } from 'react';
 import { thisComputer } from '../platform.ts';
-import { CHAT_TEXT_SCALES, CODE_FONTS, codeFontProblem, DEFAULT_APPEARANCE, DIFF_LABEL, MAX_COMPOSER_FONT, MAX_TERMINAL_FONT, MIN_COMPOSER_FONT, MIN_TERMINAL_FONT, scalePercent, THEME_LABEL, type DiffColors, type Theme } from '@kestrel/server/appearance';
+import { CHAT_TEXT_SCALES, CODE_FONTS, codeFontProblem, DEFAULT_APPEARANCE, DIFF_LABEL, MAX_COMPOSER_FONT, MAX_TERMINAL_FONT, MIN_COMPOSER_FONT, MIN_TERMINAL_FONT, scalePercent, THEME_LABEL, type DiffColors, type Theme } from '@kestrel/navigation';
 import { setAppearance, useAppearance } from '../appearance.ts';
 import { SettingSection } from './SettingHelp.tsx';
 

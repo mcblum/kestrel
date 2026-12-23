@@ -5,12 +5,12 @@
 import { dirname } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import type { InputAnswer, InputOption } from '@kestrel/agent-contract';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ALWAYS_COMMAND, ALWAYS_FOLDER, offerLabel, type SandboxAllowEntry, type SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { lexCommandLine } from '@kestrel/agent-contract/sandbox-allow/command-line';
-import { commandInBounds, outsidePaths, type Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ALWAYS_COMMAND, ALWAYS_FOLDER, offerLabel, type SandboxAllowEntry, type SandboxOffer } from '@kestrel/agent-contract';
+import { lexCommandLine } from '@kestrel/agent-contract/sandbox';
+import { commandInBounds, outsidePaths, type Bounds } from '@kestrel/agent-contract/sandbox';
 import { commandEntry, folderEntry, type FolderContext } from './validate.ts';
-import { unwrapCommand } from '@kestrel/agent-contract/sandbox-allow/wrappers';
+import { unwrapCommand } from '@kestrel/agent-contract/sandbox';
 
 /** A word that reads as a subcommand (`commit`, `sign-off`), not a file or an option. */
 const SUBCOMMAND_LIKE = /^[a-z][a-z0-9-]*$/i;

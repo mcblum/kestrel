@@ -9,7 +9,7 @@
 // words and numbers, never text from a conversation.
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 type Env = Record<string, string | undefined>;
 

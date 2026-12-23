@@ -6,8 +6,8 @@
 // more after it (`latest`), so the sidebar's counts never rest on a list older than the last push.
 // Refresh asks every host again.
 import { useCallback, useMemo, useState } from 'react';
-import { isWorkspaceRequests, openRequestTones, type PullRequestList, type ToneCount } from '@kestrel/server/pull-request-list';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { isWorkspaceRequests, openRequestTones, type PullRequestList, type ToneCount } from '@kestrel/navigation';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { RESTART_REASON, useApp } from '../store.ts';
 

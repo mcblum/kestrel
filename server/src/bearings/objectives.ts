@@ -1,7 +1,7 @@
-import { BEARINGS_WRITING } from '../shared/bearings-writing.ts';
+import { BEARINGS_WRITING } from '@kestrel/bearings';
 import { createHash } from 'node:crypto';
 import type { Persistence } from '../persistence/types.ts';
-import { ACTIVITY_GROUPING, BRIEF_INSTRUCTION, momentBrief, type MomentBrief, material, objectiveOf, type Moment } from '../shared/bearings.ts';
+import { ACTIVITY_GROUPING, BRIEF_INSTRUCTION, momentBrief, type MomentBrief, material, objectiveOf, type Moment } from '@kestrel/bearings';
 
 export function bearingId(moment: Pick<Moment, 'id' | 'objective'>): string {
   const key = moment.objective

@@ -1,41 +1,41 @@
-import { childLinkOf, isWorkflowLink } from '@kestrel/agent-contract/tree';
-import { noteText } from '@kestrel/agent-contract/shared/notes';
+import { childLinkOf, isWorkflowLink } from '@kestrel/agent-contract/core';
+import { noteText } from '@kestrel/agent-contract/sessions';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { hostPlatform, stageScript } from '@kestrel/agent-host/host';
-import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
-import { resolveSecrets } from '@kestrel/agent-contract/shared/command-secrets';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/workflows';
+import { resolveSecrets } from '@kestrel/agent-contract/workflows';
 // What the workflow runner asks of the rest of Kestrel (workflows/runner.ts `WorkflowHost`), carried out by the functions
 // the rest already uses: a stage's session is the delegation's `startStage`, a turn is the runtime's `reply`, a command is
 // a project script's run, a gate is a card raised on the top of the lead's tree as a design or verify card is.
 import { existsSync } from 'node:fs';
-import { MAIN_CHECKOUT } from '../shared/working-tree.ts';
+import { MAIN_CHECKOUT } from '@kestrel/code-review';
 import { workingTreeIn } from '../working-tree.ts';
-import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import { folderOf } from '@kestrel/agent-contract/projects';
 import { commandScratch } from './command-files.ts';
 import { runScript } from '../project-scripts/run.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
-import { requestCardHome } from '../shared/request-cards.ts';
+import { requestCardHome } from '@kestrel/code-review';
 import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
 import { attemptOf, ticketCardStand } from './step-actions.ts';
-import { STEP_CARD_GONE } from '@kestrel/agent-contract/shared/workflow-steps';
-import { kindOf } from '@kestrel/agent-contract/shared/roles';
-import { leadElsewhere, startsLikeInput, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { RUN_LEAD_TEXT_MAX, type RunLeadCardKind } from '@kestrel/agent-contract/shared/run-lead';
+import { STEP_CARD_GONE } from '@kestrel/agent-contract/workflows';
+import { kindOf } from '@kestrel/agent-contract/core';
+import { leadElsewhere, startsLikeInput, type Run } from '@kestrel/agent-contract/workflows';
+import { RUN_LEAD_TEXT_MAX, type RunLeadCardKind } from '@kestrel/agent-contract/workflows';
 import { closeRunCards } from './run-lead.ts';
-import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
+import { isSessionStage } from '@kestrel/agent-contract/workflows';
 import type { Workspace } from '../workspace.ts';
-import { asGatePayload, GATE_KIND, cardAsksNow } from '../shared/workflow-gates.ts';
-import { gatePayloadOf, optionsPayloadOf } from '../shared/workflow-gates.ts';
+import { asGatePayload, GATE_KIND, cardAsksNow } from '@kestrel/factories';
+import { gatePayloadOf, optionsPayloadOf } from '@kestrel/factories';
 import { openOwnCard } from '../runtime/events.ts';
-import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, reportPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { asCardPayload, CARD_KIND, decisionPayloadOf, factoryCardAsksNow, reportPayloadOf } from '@kestrel/agent-contract/factories';
 import { stageAsk } from '../shared/stage-asks.ts';
-import { checksDesigns } from '@kestrel/agent-contract/shared/who-does-what';
-import { type VerifyResult } from '@kestrel/agent-contract/shared/verify-report';
+import { checksDesigns } from '@kestrel/agent-contract';
+import { type VerifyResult } from '@kestrel/agent-contract/reviews';
 import { finishScheduledWorkspace, saveFindings } from './scheduled-workspace.ts';
 import type { WorkflowHost } from './runner.ts';
-import { readUsage } from '@kestrel/agent-contract/shared/details';
+import { readUsage } from '@kestrel/agent-contract/core';
 import { leadTitleOf } from './run-title.ts';
 
 export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: () => string, dataDir: string): WorkflowHost {

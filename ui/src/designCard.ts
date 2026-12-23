@@ -2,12 +2,35 @@
 // suggestion alone: the screens and the pictures to fetch for them, the live preview, why nothing can be shown, whether
 // "Looks right" is offered (the server's one rule, `designButtons`, through the card's buttons), and the answer given.
 // Pure, so the window's wiring (DesignReview.tsx) stays apart from the card's look (DesignReviewCard.tsx).
-import { DESIGN_ANSWER, DESIGN_NOTE_MAX, decisionsOfPayload, drawingKey, drawingsOfPayload, passOfPayload, sanitizeDesignResult, screenDrawing, screensOf, showingText, spendText, type DesignShot, type DesignVersion, type DrawingDecision, type DrawingState } from '@kestrel/agent-contract/shared/design-review';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { DESIGN_ANSWER, DESIGN_NOTE_MAX, decisionsOfPayload, drawingKey, drawingsOfPayload, passOfPayload, sanitizeDesignResult, screenDrawing, screensOf, showingText, spendText, type DesignShot, type DesignVersion, type DrawingDecision, type DrawingState } from '@kestrel/agent-contract/reviews';
+import { isMultiDesign, localKey, ownerOf, partsOfPayload, reviewTitle, unseenParts } from '@kestrel/agent-contract/reviews';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { PictureRef } from './components/useBlobUrl.ts';
 import type { DesignComment } from './designComments.ts';
 
+/**
+ * A screen's identity in the window: its drawing's own key and its designer (`<key>#<designerId>`), the same for the first
+ * designer as for any other and whatever the card's order, so a design taken off the review, or a design joining, never
+ * moves another's selection, history or drafts onto it.
+ */
+export const screenId = (localKey: string, designerId: string): string => `${localKey}#${designerId}`;
+
 export type DesignCardAnswer = { kind: 'approved'; detail?: string } | { kind: 'returned'; note: string };
+
+/** One design of a review of several (one review per conversation, Matt 2026-12-21): who drew it, for the credit line. */
+export interface DesignCardDesign {
+  /** The designer's session. */
+  id: string;
+  title: string;
+  designer: string;
+  model: string;
+  tokens: number;
+  spend: string;
+  /** Its own live preview (a browser address), with or without screenshots. */
+  previewUrl?: string;
+  /** The widget it drew in its conversation, when that is its live preview (opened in its designer's session). */
+  widget?: string;
+}
 
 export interface DesignCardView {
   designerId: string;
@@ -18,7 +41,12 @@ export interface DesignCardView {
   /** The spend in words: this pass, and the total once there was more than one. */
   spend: string;
   /** Each screen's variants, by their index in `pictures`. */
-  screens: { name: string; variants: { label: string; picture: number }[] }[];
+  /** `name` as shown; `key`, the drawing's key: the screen's identity (two designs may share a screen's name). */
+  /**
+   * `name` as shown; `key`, the drawing's key on the card (what an answer names); `id`, the screen's identity in the window
+   * (`screenId`: its own key and its designer, whatever the card's order), which selection, history and drafts are kept by.
+   */
+  screens: { name: string; key: string; id: string; owner: string; variants: { label: string; picture: number }[] }[];
   pictures: PictureRef[];
   previewUrl?: string;
   /** What the card says when it has no screenshot to show and there is a reason (no screen, left elsewhere, a live thing). */
@@ -30,6 +58,11 @@ export interface DesignCardView {
   passes?: number;
   /** Whether the card offers "Looks right": never on one that could show nothing. */
   canApprove: boolean;
+  /**
+   * Whether Looks right may be given now: never while a design of the review has nothing to show here (the server's one
+   * rule, `reviewAnswerRefusal`). Only Looks right waits on it: each screen's decision and Send back stay open.
+   */
+  looksRight: boolean;
   finalPass: boolean;
   answer?: DesignCardAnswer;
   /** When it was answered, for the receipt's "You · Today, 10:54 AM". */
@@ -40,6 +73,8 @@ export interface DesignCardView {
   legacy: boolean;
   /** Which pass this card is. */
   pass: number;
+  /** On a review of several designs, each design, the first first; [] on a card of one design. */
+  designs: DesignCardDesign[];
 }
 
 /** One version in a drawing's history, as the card draws it (design/design-review-rounds). */
@@ -59,6 +94,8 @@ export interface DesignCardVersion {
 
 export interface DesignCardDrawing {
   key: string;
+  /** Its identity in the window (`screenId`), never changing with the card's order. */
+  id: string;
   name: string;
   /** The line under its name: how it stands, or its appearances. */
   detail: string;
@@ -73,6 +110,8 @@ export interface DesignCardDrawing {
   approved?: number;
   /** The comments on the card for it: given with its approval (for the session that builds on it), kept through Reopen. */
   comments?: string[];
+  /** On a review of several designs, the designer whose drawing it is. */
+  design?: string;
 }
 
 /** Said of an old version whose picture the designer wrote over with a later one (the same file). */
@@ -126,33 +165,52 @@ export function designCardView(s: Suggestion): DesignCardView | null {
   const pictures: PictureRef[] = result.shots.map((shot) => ({ sessionId: shot.sessionId, kind: shot.kind, name: shot.ref, alt: shot.caption ?? shot.name }));
   const paused = s.payload.paused === true;
   const stored = drawingsOfPayload(s.payload.drawings);
+  const multi = isMultiDesign(s.payload);
+  const parts = multi ? partsOfPayload(s.payload) : [];
+  // Each design's screens read on their own (a review of several), so a picture of one never pairs with another's.
+  const groups = multi ? parts.map((part) => ({ id: part.designerId, shots: result.shots.filter((x) => ownerOf(x, s.payload) === part.designerId) })) : [{ id: result.designerId, shots: result.shots }];
   // Each screen as the drawing it is (`screenDrawing`), by that drawing's key and name: a pair stored in another order
   // than it was handed over reads with its other caption, and approving it by that name's key would be refused.
-  const screens = screensOf(result.shots).map((screen) => {
-    const d = screenDrawing(screen, stored);
-    return { name: d?.name ?? screen.name, key: d?.key ?? drawingKey(screen.name), variants: screen.variants.map((v) => ({ label: v.label, picture: result.shots.indexOf(v.shot) })) };
+  const read = groups.flatMap((group) => {
+    const own = multi ? stored.filter((d) => ownerOf(d, s.payload) === group.id) : stored;
+    const local = own.map((d) => ({ ...d, key: localKey(d) }));
+    return screensOf(group.shots).map((screen) => {
+      const at = local.indexOf(screenDrawing(screen, local)!);
+      const d = at >= 0 ? own[at] : undefined;
+      const ownKey = d ? localKey(d) : drawingKey(screen.name);
+      return { name: d?.name ?? screen.name, key: d?.key ?? drawingKey(screen.name), id: screenId(ownKey, group.id), design: group.id, variants: screen.variants.map((v) => ({ label: v.label, picture: result.shots.indexOf(v.shot) })) };
+    });
+  });
+  // Two designs may both have a screen of one name: the card tells them apart by the design's title, and by its place
+  // among designs of one title. Only what is shown: a screen is picked, kept and commented on by its key.
+  const titleOf = (id: string) => parts.find((p) => p.designerId === id)?.title ?? '';
+  const titled = read.map((screen) => (read.some((x) => x !== screen && x.name === screen.name) ? { ...screen, name: `${screen.name} (${titleOf(screen.design)})` } : screen));
+  const screens = titled.map((screen, i) => {
+    const same = titled.filter((x) => x.name === screen.name);
+    return same.length > 1 ? { ...screen, name: `${screen.name.replace(/\)$/, '')}, ${same.indexOf(titled[i]!) + 1})` } : screen;
   });
   const decisions = decisionsOfPayload(s.payload.decisions);
   const pass = passOfPayload(s.payload);
   const whole = answer?.kind === 'returned' && typeof s.payload.whole === 'string' ? s.payload.whole : undefined;
+  const passOf = (id: string) => parts.find((p) => p.designerId === id)?.pass ?? pass;
   const drawings: DesignCardDrawing[] = screens.flatMap((screen) => {
     const key = screen.key;
     const d = stored.find((x) => x.key === key);
     const state: DrawingState = d?.state ?? 'waiting';
-    const detail = state === 'approved' ? (d?.approved && d.approved >= pass ? 'Approved' : 'Approved on an earlier pass') : state === 'revised' ? 'Revised after your note' : screen.variants.map((v) => v.label).join(' and ');
+    const detail = state === 'approved' ? (d?.approved && d.approved >= passOf(screen.design) ? 'Approved' : 'Approved on an earlier pass') : state === 'revised' ? 'Revised after your note' : screen.variants.map((v) => v.label).join(' and ');
     const decision = decisions[key] ?? (answer?.kind === 'approved' ? 'approved' : undefined);
     const sentNow = answer?.kind === 'returned' && decision && decision !== 'approved' ? decision.note : undefined;
-    const versions = versionsOf(d?.versions, screen.variants, pass, pictures, sentNow, decision !== 'approved' ? whole : undefined);
-    return [{ key, name: screen.name, detail, state, ...(d?.note ? { note: d.note } : {}), pictures: screen.variants.map((v) => v.picture), ...(decision ? { decision } : {}), versions, ...(d?.approved ? { approved: d.approved } : {}), ...(d?.comments?.length ? { comments: d.comments } : {}) }];
+    const versions = versionsOf(d?.versions, screen.variants, passOf(screen.design), pictures, sentNow, decision !== 'approved' ? whole : undefined);
+    return [{ key, id: screen.id, name: screen.name, detail, state, ...(d?.note ? { note: d.note } : {}), pictures: screen.variants.map((v) => v.picture), ...(decision ? { decision } : {}), versions, ...(d?.approved ? { approved: d.approved } : {}), ...(d?.comments?.length ? { comments: d.comments } : {}), ...(multi ? { design: screen.design } : {}) }];
   });
   return {
     designerId: result.designerId,
-    title: result.title,
+    title: multi ? reviewTitle(parts.filter((p) => !p.withdrawn)) : result.title,
     designer: result.designer || 'the designer',
     model: [result.model, result.machine ? `on ${result.machine}` : ''].filter(Boolean).join(' '),
     tokens: result.spend?.total ?? 0,
     spend: spendText(result.spend),
-    screens: screens.map(({ key: _key, ...screen }) => screen),
+    screens: screens.map(({ design, ...screen }) => ({ ...screen, owner: design })),
     pictures,
     ...(result.live?.kind === 'browser' ? { previewUrl: result.live.url } : {}),
     ...(result.shots.length === 0 && (result.noScreen || result.shotsLeft || result.live) ? { unavailable: showingText(result) } : {}),
@@ -161,11 +219,13 @@ export function designCardView(s: Suggestion): DesignCardView | null {
     ...(paused && typeof s.payload.passes === 'number' ? { passes: s.payload.passes } : {}),
     finalPass,
     canApprove: s.buttons.some((b) => b.id === DESIGN_ANSWER.approve),
+    looksRight: s.buttons.some((b) => b.id === DESIGN_ANSWER.approve) && unseenParts(s.payload).length === 0,
     ...(answer ? { answer } : {}),
     ...(answer && s.answeredAt ? { answeredAt: s.answeredAt } : {}),
     drawings,
     legacy: stored.length === 0,
     pass,
+    designs: parts.filter((p) => !p.withdrawn).map((p) => ({ id: p.designerId, title: p.title, designer: p.designer || 'the designer', model: [p.model, p.machine ? `on ${p.machine}` : ''].filter(Boolean).join(' '), tokens: p.spend?.total ?? 0, spend: spendText(p.spend), ...(p.live?.kind === 'browser' ? { previewUrl: p.live.url } : p.live?.kind === 'widget' ? { widget: p.live.title } : {}) })),
   };
 }
 
@@ -182,7 +242,8 @@ export function decisionsText(view: Pick<DesignCardView, 'drawings' | 'legacy'>,
   const whole: string[] = [];
   for (const c of comments) {
     if (c.screen === null) { whole.push(c.body.trim()); continue; }
-    const key = (view.drawings.find((d) => d.name === c.screen) ?? view.drawings.find((d) => d.key === drawingKey(c.screen!)))?.key;
+    // By the drawing's key (how screens are kept), else, for a comment kept before that, by the name it was shown with.
+    const key = (view.drawings.find((d) => d.id === c.screen) ?? view.drawings.find((d) => d.key === c.screen) ?? view.drawings.find((d) => d.name === c.screen) ?? view.drawings.find((d) => d.key === drawingKey(c.screen!)))?.key;
     if (!key) return null;
     revise[key] = revise[key] ? `${revise[key]}\n\n${c.body.trim()}` : c.body.trim();
   }

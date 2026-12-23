@@ -1,7 +1,7 @@
 // The simulator pane's HTTP routes, under /api/simulator: the devices, one device's screen and
 // state and what its input can do, and the bar's buttons (hardware buttons, shake, rotation, appearance). Touches and pictures go over the WebSocket (sim-socket.ts).
 import type { SessionRuntime } from './runtime.ts';
-import { cannot, isUdid, rotate, SIM_BUTTONS, type Orientation, type SimButton } from './shared/simulator.ts';
+import { cannot, isUdid, rotate, SIM_BUTTONS, type Orientation, type SimButton } from '@kestrel/panes';
 import { Refused } from './workspace.ts';
 
 export type SimAnswer = { status: number; body?: unknown };

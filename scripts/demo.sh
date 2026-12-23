@@ -19,8 +19,10 @@
 #                             (its own data, ~/.kestrel-demo-factory-runs)
 #   pnpm demo --pr-workflow   pull request workflows at different steps: one asking, three under way, one
 #                             ready for a pull request (its own data, ~/.kestrel-demo-pr-workflow)
-#   pnpm demo --design-review the demo with one open design card of three screens, to try its full-screen
+#   pnpm demo --design-review the demo with one open design review of two designs, to try its full-screen
 #                             view (its own data, ~/.kestrel-demo-design-review)
+#   pnpm demo --artifacts     the demo with a library of artifacts in folders, previews and expiry dates to try
+#                             (its own data, ~/.kestrel-demo-artifacts): open Artifacts in the top menu
 #   pnpm demo --light|--dark  force the theme
 #
 # KESTREL_DEMO_DIR puts the data somewhere else.
@@ -48,6 +50,7 @@ tickets=0
 prworkflow=0
 designreview=0
 factoryruns=0
+artifacts=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) fresh=1 ;;
@@ -59,14 +62,18 @@ for arg in "$@"; do
     --pr-workflow) prworkflow=1 ;;
     --design-review) designreview=1 ;;
     --factory-runs) factoryruns=1 ;;
+    --artifacts) artifacts=1 ;;
     --light) export KESTREL_APP_THEME=light ;;
     --dark) export KESTREL_APP_THEME=dark ;;
-    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
 
-if [ "$factoryruns" = 1 ]; then
+if [ "$artifacts" = 1 ]; then
+  export KESTREL_DEMO_SCENE=artifacts
+  DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-artifacts}"
+elif [ "$factoryruns" = 1 ]; then
   export KESTREL_DEMO_SCENE=factory-runs
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-factory-runs}"
 elif [ "$designreview" = 1 ]; then

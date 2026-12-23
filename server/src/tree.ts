@@ -1,1 +1,1 @@
-export * from '@kestrel/agent-contract/tree';
+export * from '@kestrel/agent-contract/core';

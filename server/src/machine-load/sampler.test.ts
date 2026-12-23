@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import type { Platform } from '@kestrel/agent-contract/core';
+import { CPU_SETTLE_MS, LoadSampler, meminfoAvailable, vmStatAvailable, type CpuTimes, type SamplerSystem } from './sampler.ts';
+
+const GB = 1024 ** 3;
+
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    10000.
+Pages active:                                 300000.
+Pages inactive:                               200000.
+Pages speculative:                             5000.
+Pages throttled:                                   0.
+Pages wired down:                             100000.
+Pages purgeable:                                6685.
+`;
+
+const MEMINFO = `MemTotal:       16303428 kB
+MemFree:          812344 kB
+MemAvailable:    9876543 kB
+Buffers:          123456 kB
+`;
+
+const core = (busy: number, idle: number): { times: CpuTimes } => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } });
+
+/** A system whose CPU times are set by the test between samples. */
+function fakeSystem(platform: Platform, over: Partial<SamplerSystem> = {}) {
+  const state = { cpus: [core(100, 900), core(100, 900)] };
+  const system: SamplerSystem = {
+    platform,
+    cpus: () => state.cpus,
+    loadavg: () => [1.5, 1, 0.5],
+    totalmem: () => 16 * GB,
+    freemem: () => 1 * GB,
+    vmStat: async () => VM_STAT,
+    meminfo: async () => MEMINFO,
+    sleep: async () => undefined,
+    ...over,
+  };
+  return { system, state };
+}
+
+describe('LoadSampler', () => {
+  it('a first sample with no elapsed CPU time waits for a short interval instead of reporting 0% (review, finding 1)', async () => {
+    const { system, state } = fakeSystem('linux');
+    const waits: number[] = [];
+    // The computer is busy: during the settle wait both cores run flat out.
+    system.sleep = async (ms) => {
+      waits.push(ms);
+      state.cpus = [core(200, 900), core(200, 900)];
+    };
+    const sampler = new LoadSampler(system);
+    expect((await sampler.sample())?.cpu).toBe(1);
+    expect(waits).toEqual([CPU_SETTLE_MS]);
+    // The next beat has its own interval since then: no wait.
+    state.cpus = [core(300, 1000), core(250, 1050)];
+    expect((await sampler.sample())?.cpu).toBeCloseTo(150 / 400);
+    expect(waits).toHaveLength(1);
+  });
+
+  it('measures CPU as busy time between samples across all cores, not since boot', async () => {
+    const { system, state } = fakeSystem('linux');
+    const sampler = new LoadSampler(system);
+    // Since the first reading: core one 300 busy of 400, core two 100 of 400.
+    state.cpus = [core(400, 1000), core(200, 1200)];
+    expect((await sampler.sample())?.cpu).toBeCloseTo(400 / 800);
+    // Then idle only.
+    state.cpus = [core(400, 1400), core(200, 1600)];
+    expect((await sampler.sample())?.cpu).toBe(0);
+  });
+
+  it('macOS: available memory from vm_stat (free + inactive + speculative), not os.freemem', async () => {
+    const { system } = fakeSystem('mac');
+    const load = await new LoadSampler(system).sample();
+    expect(load).toMatchObject({ v: 1, cores: 2, load1: 1.5, memTotal: 16 * GB, memAvailable: (10000 + 200000 + 5000) * 16384 });
+  });
+
+  it('macOS: falls back to os.freemem when vm_stat cannot be read', async () => {
+    const { system } = fakeSystem('mac', { vmStat: async () => Promise.reject(new Error('no vm_stat')) });
+    expect((await new LoadSampler(system).sample())?.memAvailable).toBe(1 * GB);
+  });
+
+  it('Linux: available memory is MemAvailable from /proc/meminfo', async () => {
+    const { system } = fakeSystem('linux');
+    expect(await new LoadSampler(system).sample()).toMatchObject({ load1: 1.5, memAvailable: 9876543 * 1024 });
+  });
+
+  it('Linux: falls back to os.freemem without MemAvailable', async () => {
+    const { system } = fakeSystem('linux', { meminfo: async () => 'MemTotal: 1 kB\n' });
+    expect((await new LoadSampler(system).sample())?.memAvailable).toBe(1 * GB);
+  });
+
+  it('Windows: os.freemem (available physical memory), and no load average', async () => {
+    let read = false;
+    const { system } = fakeSystem('windows', {
+      loadavg: () => [0, 0, 0],
+      vmStat: async () => ((read = true), VM_STAT),
+      meminfo: async () => ((read = true), MEMINFO),
+    });
+    expect(await new LoadSampler(system).sample()).toMatchObject({ load1: null, memAvailable: 1 * GB, cores: 2 });
+    expect(read).toBe(false);
+  });
+
+  it('never says more is available than there is, and gives null with no CPUs', async () => {
+    const { system } = fakeSystem('windows', { freemem: () => 64 * GB });
+    expect((await new LoadSampler(system).sample())?.memAvailable).toBe(16 * GB);
+    const none = fakeSystem('linux', { cpus: () => [] });
+    expect(await new LoadSampler(none.system).sample()).toBeNull();
+  });
+});
+
+describe('memory sources', () => {
+  it('parses vm_stat and /proc/meminfo, null when they do not say', () => {
+    expect(vmStatAvailable(VM_STAT)).toBe(215000 * 16384);
+    expect(vmStatAvailable('Pages free: 1.\n')).toBeNull();
+    expect(meminfoAvailable(MEMINFO)).toBe(9876543 * 1024);
+    expect(meminfoAvailable('MemFree: 1 kB\n')).toBeNull();
+  });
+});

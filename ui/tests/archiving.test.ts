@@ -2,8 +2,8 @@
 // workspace less the sessions being archived (shared/archiving.ts, the store's `archiving` and `sidebarWorkspace`).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inCompletedSessions, stillArchiving, withArchiving, createCompletionProjection } from '@kestrel/server/archiving';
-import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/model';
+import { inCompletedSessions, stillArchiving, withArchiving, createCompletionProjection } from '@kestrel/navigation';
+import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/core';
 
 const session = (id: string) => ({ id, title: id }) as SessionView;
 const node = (sessionId: string, children: TreeNode[] = []): TreeNode => ({ sessionId, via: children.length ? null : 'delegate', movedFrom: null, children });

@@ -4,10 +4,10 @@
 // run another computer runs is controlled here alike; the page says which computer runs it.
 import { useCallback, useEffect } from 'react';
 import { Monitor, ArrowUpRight, ChevronLeft, Play } from 'lucide-react';
-import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { BUILT_IN_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/factories';
+import type { WorkflowSummary } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { openView } from '../route.ts';
 import { useRoles, useScopes } from './agentsData.ts';
 import { openChangeWorkflow, stageIcon, useWorkflowsLoaded, useWorkflow, useFactoryWork, useMachineName, useRun } from './workflowPageData.ts';

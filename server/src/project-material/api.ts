@@ -24,17 +24,17 @@
 //
 // What is in the instructions or a file is never logged; a refusal says what was wrong, not what was sent.
 import type { IncomingMessage } from 'node:http';
-import { formatSize } from '@kestrel/agent-contract/shared/attachments';
-import { PROJECT_FILE_MAX, type ProjectFile } from '@kestrel/agent-contract/shared/project-files';
+import { formatSize } from '@kestrel/agent-contract/sessions';
+import { PROJECT_FILE_MAX, type ProjectFile } from '@kestrel/agent-contract/projects';
 import type { FileOpenAnswer } from '../file-open-api.ts';
 import type { ProjectFileStore } from './files.ts';
 import type { ProjectMaterial } from './material.ts';
 import type { AccountMaterial } from './across.ts';
-import { notHereFile } from '@kestrel/agent-contract/shared/project-material-record';
-import { awayIdOfFolder, isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
-import type { ConnectOpArgs, ProjectChangeArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { notHereFile } from '@kestrel/agent-contract/projects';
+import { awayIdOfFolder, isAwayProjectId } from '@kestrel/agent-contract/connect';
+import type { ConnectOpArgs, ProjectChangeArgs } from '@kestrel/agent-contract/connect';
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export type ProjectMaterialAnswer = { status: number; body?: unknown };
 /** What the funnel answered (`performWhere`), and which computer carried it out (null: this one). */

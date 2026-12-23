@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { InputRequest } from '@kestrel/agent-contract';
-import type { LivePatch } from '@kestrel/agent-contract/model';
+import type { LivePatch } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { turnFooters } from '@kestrel/agent-contract/shared/turns';
+import { turnFooters } from '@kestrel/agent-contract';
 import { FakeAgents, type MidTurnMode } from './test-agent.ts';
 import { Workspace } from './workspace.ts';
 

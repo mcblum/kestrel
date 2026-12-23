@@ -12,7 +12,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import { tooLargeToView, viewableKind, VIEWABLE_TYPE, type FilePlace } from './shared/viewable-files.ts';
+import { tooLargeToView, viewableKind, VIEWABLE_TYPE, type FilePlace } from '@kestrel/code-review';
 import { Refused } from './workspace.ts';
 
 export const NOT_VIEWABLE = 'Kestrel shows Markdown and PDF files here. Open this one in another app.';

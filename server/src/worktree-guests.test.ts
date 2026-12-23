@@ -1,6 +1,6 @@
 // Sessions that share a worktree (shared/worktree-guests.ts, delegation.ts): a role's part done in
 // the asking session's worktree with one writer at a time, the hand-back, and a review in rounds.
-import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,23 +8,24 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { openCardsOf } from '@kestrel/agent-contract/shared/open-cards';
-import { shownReviewEnd } from '@kestrel/agent-contract/shared/round-findings';
-import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from './shared/worktree-guests.ts';
-import { designerText } from '@kestrel/agent-host/shared/design-work';
-import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from '@kestrel/agent-contract/shared/user-said';
-import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { openCardsOf } from '@kestrel/agent-contract/sessions';
+import { shownReviewEnd } from '@kestrel/agent-contract/reviews';
+import { newRun, parseWorkflow, STORED } from '@kestrel/agent-contract/workflows';
+import { findingsText, guestEditRefusal, guestIntro, handBackText, reviewEndNotice, reviewForRequest, reviewOutcome, reviewReport, reviewPhase, sanitizeGuest, sanitizeReview, verdictOf, writerRefusal } from '@kestrel/factories';
+import { designerText } from '@kestrel/factories';
+import { NOTHING_TYPED, USER_SAID_HEADING, USER_SAID_ONLY } from '@kestrel/agent-contract/sessions';
+import { cleanWhoDoesWhat, noReviewerReason, pickReviewer, reviewersOf, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { FakeAgents, type Quiescent, until, whenQuiet, type Turn } from './test-agent.ts';
 import * as mergeApi from './pull-requests/merge-api.ts';
-import { NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/shared/autopilot';
+import { NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/reviews';
 import { headCommit } from './git.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import { PullRequestStore } from './pull-requests/store.ts';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { ready } from '@kestrel/agent-contract/core';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];
@@ -120,6 +121,11 @@ describe('the rule in words', () => {
     expect(reviewEndNotice({ reviewer: 'Critic', round: 2, verdict: 'findings' })).toMatch(/still has findings. Read them in its conversation/);
     expect(reviewForRequest({ reviewerId: 'r', reviewer: 'Critic', round: 2, rounds: 2, status: 'done', verdict: 'findings', summary: '1. a bug' })).toBe('Reviewed by Critic before opening. Open findings from its last round:\n\n1. a bug');
     expect(reviewForRequest({ reviewerId: 'r', reviewer: 'Critic', round: 1, rounds: 2, status: 'reviewing' })).toBe('');
+    const advisory = { id: 'f1', brief: 'Improve the message.', detail: '', priority: 'low' as const, blocking: false, refs: [] };
+    expect(reviewReport({ reviewer: 'Critic', round: 2, status: 'done', verdict: 'clean' }, [advisory, { ...advisory, id: 'f2', brief: 'Dismissed.', dismissed: true }, { ...advisory, id: 'f3', brief: 'Asked.', fixAsked: true }]))
+      .toBe('Reviewed by Critic (2 rounds): nothing must change.\n\nNot blocking, left for later:\n- Finding 1 (low): Improve the message.');
+    expect(reviewReport({ reviewer: 'Critic', round: 1, status: 'done', verdict: 'clean' }, [])).toBe('Reviewed by Critic (1 round): nothing must change.');
+    expect(reviewReport({ reviewer: 'Critic', round: 1, status: 'reviewing' }, [advisory])).toBe('');
   });
 });
 
@@ -436,6 +442,30 @@ describe('a review of a session’s work', () => {
     await runtime.idle(session.id);
     expect(shownReviewEnd(messages())).toBeNull();
     expect(round().findings.filter((f) => !f.fixAsked && !f.dismissed).map((f) => f.id)).toEqual(['f2']);
+  });
+
+  it.each([
+    ['an unattended run ends it with no decision', true],
+    ['the pull request workflow with Merge holds it for a decision', false],
+  ] as const)('an approving review with a finding that does not block: %s', async (_name, unattended) => {
+    const { codex, runtime, project } = await world();
+    codex.script = async (turn) => {
+      await turn.options.tools.postReview({ verdict: 'approve', summary: 'Nothing must change.', findings: [{ brief: 'Improve the error message.', priority: 'low', blocking: false }] });
+      turn.emit({ type: 'message', id: `r${turn.n}`, text: 'VERDICT: NOTHING TO FIX', delta: '', done: true });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await runtime.delegation.startReview(session.id, { workflow: true, mergeAfterReview: true, ...(unattended ? { unattended: true as const } : {}) });
+    await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done' && (!unattended ? shownReviewEnd(runtime.overlay(session.id)?.messages) !== null : true), 'the review to end');
+    expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ verdict: 'clean' });
+    if (unattended) {
+      expect(runtime.delegation.reviewOf(session.id)?.pending).toBeUndefined();
+      expect(shownReviewEnd(runtime.overlay(session.id)?.messages)).toBeNull();
+      expect(runtime.reviewUnderWay(session.id)).toBe(false);
+    } else {
+      expect(shownReviewEnd(runtime.overlay(session.id)?.messages)?.end.state).toBe('open');
+      expect(runtime.reviewUnderWay(session.id)).toBe(true);
+    }
   });
 
   it('resumes an interrupted reviewer after restart without reopening a submitted card or waking the author', async () => {
@@ -1377,6 +1407,18 @@ describe('a decision left after another session reported', () => {
   });
 });
 
+/** A run of an account workflow (open → CI → merge) led by `lead`, at `at`, held by another computer so nothing here carries its stages out. */
+function runOf(lead: string, at: string, data: Record<string, unknown>) {
+  const parsed = parseWorkflow({ name: 'Ship a fix', start: 'open', stages: {
+    open: { does: { action: 'open-request' }, to: [{ stage: 'ci' }] },
+    ci: { does: { action: 'watch-ci' }, to: [{ stage: 'merge' }] },
+    merge: { does: { action: 'merge-when-green' }, to: [{ stage: 'end' }] },
+  }, limits: { stages: 20, minutes: 600 } }, STORED);
+  if (!parsed.ok) throw new Error(parsed.problem);
+  const run = newRun({ id: 'run-1', workflow: { id: 'wf-1', version: 1, name: 'Ship a fix' }, def: parsed.workflow, machine: 'elsewhere', lead, project: null, input: { kind: 'you', text: 'Fix it.', session: null } }, Date.now());
+  return { ...run, state: 'waiting' as const, at, data: data as never };
+}
+
 describe('a pull request the agent opened itself', () => {
   const link = { host: 'github' as const, number: 12, url: 'https://example.test/pr/12', branch: 'b', state: 'open' as const };
 
@@ -1403,6 +1445,37 @@ describe('a pull request the agent opened itself', () => {
     await quiet(() => runtime.delegation.reviewOf(session.id)?.status === 'done', 'the review to end');
     expect(posted).toEqual([[12, 'github', '**Review by Critic (Codex · gpt-6.2)** (1 round, run in Kestrel): nothing that must change before this is merged.']]);
     expect(notices(session.id).at(-1)).toMatch(/found nothing that must change before it is merged\. Posted to #12\.$/);
+  });
+
+  it('offers nothing for the request a run of the account\'s workflows keeps on its lead, and offers another request on it as usual', async () => {
+    const { workspace, runtime, project, cards } = await world();
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await workspace.runs.put(runOf(session.id, 'ci', { request: { number: 12, host: 'github', published: true } }));
+    await workspace.recordRequests(session.id, [link]);
+    await workspace.background.quiesce();
+    expect(cards(session.id)).toEqual([]);
+    // A request the run does not keep, on the same session: offered as usual.
+    await workspace.recordRequests(session.id, [{ ...link, number: 13, url: 'https://example.test/pr/13' }]);
+    await until(() => cards(session.id).some((c) => c.kind === 'review'), 'the offer for the other request');
+  });
+
+  it('offers a request opened by hand that a run only found for its Watch CI stage, when the link arrives later', async () => {
+    const { workspace, runtime, project, cards } = await world();
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await workspace.runs.put(runOf(session.id, 'ci', { request: { number: 12, host: 'github' } }));
+    await workspace.recordRequests(session.id, [link]);
+    await until(() => cards(session.id).some((c) => c.kind === 'review'), 'the offer for the request the run only found');
+  });
+
+  it('offers a request opened by hand while a run of the account\'s workflows waits at its open stage with nothing published', async () => {
+    const { workspace, runtime, project, cards } = await world();
+    const session = await runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add the average', permission: 'auto' });
+    await runtime.idle(session.id);
+    await workspace.runs.put(runOf(session.id, 'open', {}));
+    await workspace.recordRequests(session.id, [link]);
+    await until(() => cards(session.id).some((c) => c.kind === 'review'), 'the offer for the request opened by hand');
   });
 
   it('offers nothing for a request the form made, when nobody reviews, or after "Don’t ask again"', async () => {
@@ -1632,6 +1705,46 @@ describe('a pull request the agent opened itself', () => {
       expect((await workspace.autopilot(session.id))?.merge).toBe(true);
     });
 
+    it('lets a run\'s Autopilot merge only while its run is at the merge stage, whatever merge it was kept with', async () => {
+      const { runtime, workspace, session, store } = await withAutopilot();
+      const merge = vi.spyOn(mergeApi, 'mergeWhenGreen').mockResolvedValue(undefined);
+      try {
+        const green: PullRequest = { ...failing(), checks: 'passing', readiness: 'ready', failedChecks: [] };
+        await store.get(session.id, 'k12', async () => ready({ host: 'github', pullRequests: [green] }), true);
+        // Kept with Merge on (by the old Watch CI) while its run still waits at CI.
+        await workspace.runs.put(runOf(session.id, 'ci', { request: { number: 12, host: 'github' } }));
+        await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12, undefined, 'run-1');
+        await runtime.autopilot!.look();
+        expect(merge).not.toHaveBeenCalled();
+        await workspace.runs.put(runOf(session.id, 'merge', { request: { number: 12, host: 'github' } }));
+        await runtime.autopilot!.look();
+        expect(merge).toHaveBeenCalledTimes(1);
+        // The merge's last look before the host write is one snapshot of the pilot that is merging and its run.
+        const [, , , , , pilotRun, allowed] = merge.mock.calls[0]!;
+        const last = () => mergeApi.finalMergeCheck(workspace, session.id, pilotRun!, allowed);
+        expect(await last()).toBe(true);
+        await workspace.runs.put({ ...runOf(session.id, 'merge', { request: { number: 12, host: 'github' } }), state: 'stopped' as const });
+        expect(await last()).toBe(false);
+        await workspace.runs.put({ ...runOf(session.id, 'merge', { request: { number: 12, host: 'github' } }), state: 'paused' as const });
+        expect(await last()).toBe(false);
+        await workspace.runs.put(runOf(session.id, 'merge', { request: { number: 12, host: 'github' } }));
+        expect(await last()).toBe(true);
+        // The pilot that is merging turned off, its run still at the merge: its record keeps the run, and it is held.
+        const merging = (await workspace.autopilot(session.id))!;
+        await workspace.setAutopilot(session.id, { ...merging, merge: false });
+        expect(await last()).toBe(false);
+        await workspace.setAutopilot(session.id, merging);
+        expect(await last()).toBe(true);
+        await runtime.autopilot!.turnOff(session.id, 'Turned off by the user');
+        expect(await last()).toBe(false);
+        // Replaced by a pilot nobody's run turned on: the check answers only for the one that is merging.
+        await runtime.autopilot!.turnOn(session.id, { merge: true, watch: false }, 12);
+        expect(await last()).toBe(false);
+      } finally {
+        merge.mockRestore();
+      }
+    });
+
     it.each(['clarification', 'edit', 'unresolvable'])('lets the reviewer interpret findings-card feedback: %s', async (outcome) => {
       const { runtime, workspace, claude, codex, session, card, store } = await withAutopilot();
       const headSha = await headCommit((await workspace.state()).sessions.find((s) => s.id === session.id)!.worktreePath!);
@@ -1663,7 +1776,7 @@ describe('a pull request the agent opened itself', () => {
           expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('Upstream owns the wording');
           expect(merge).not.toHaveBeenCalled();
         } else {
-          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String));
+          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function));
         }
       } finally {
         merge.mockRestore();
@@ -1771,7 +1884,7 @@ describe('a pull request the agent opened itself', () => {
       expect(merge).not.toHaveBeenCalled();
       await checks('passing');
       await runtime.autopilot!.look();
-      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String));
+      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function));
       merge.mockRestore();
     });
 

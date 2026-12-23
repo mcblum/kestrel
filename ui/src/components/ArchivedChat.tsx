@@ -4,8 +4,8 @@
 // archive, is asked for the rest (remote-conversation.ts); a load that fails says why, with Try again.
 import { useEffect, useMemo, useRef } from 'react';
 import { ChevronLeft } from 'lucide-react';
-import { mergeMessages } from '@kestrel/server/merge-messages';
-import { notAnsweredText } from '@kestrel/agent-contract/shared/machines';
+import { mergeMessages } from '@kestrel/conversation';
+import { notAnsweredText } from '@kestrel/agent-contract/computers';
 import { actions, useApp } from '../store.ts';
 import { useBehindRetry } from '../behindRetry.ts';
 import { PageHeader } from '../pages/PageHeader.tsx';

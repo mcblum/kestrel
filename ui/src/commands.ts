@@ -2,14 +2,14 @@ import { askDialog } from './components/askDialog.ts';
 // Things the user can do from a shortcut, a menu, or the Electron app menu. One place, so the
 // page and the native menu can never disagree.
 import { tagRenameKey } from './labels.ts';
-import { bindingOf, handleArrowNavKey, commandFor, browserNavCommand } from '@kestrel/server/shortcuts';
+import { bindingOf, handleArrowNavKey, commandFor, browserNavCommand } from '@kestrel/navigation';
 import { goBack, goForward } from './navHistory.ts';
 import { isMac, shortcuts } from './shortcuts.ts';
 import { openCreateProject, openProjectFolders, openProjectPage, openProjectSettings } from './projectNav.ts';
-import type { MenuAction } from '@kestrel/agent-contract/shared/menu';
-import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestrel/agent-contract/shared/tabs';
-import type { Project } from '@kestrel/agent-contract/model';
-import { defaultComputer } from '@kestrel/agent-contract/shared/start-computer';
+import type { MenuAction } from '@kestrel/agent-contract/core';
+import { scopeOfActive, type Controls, type Preselect, type Scope } from '@kestrel/agent-contract/sidebar';
+import type { Project } from '@kestrel/agent-contract/core';
+import { defaultComputer } from '@kestrel/agent-contract/delegation';
 import { currentRoute, openSession, openView } from './route.ts';
 import { appStore, actions, act, call, openNewFollowup } from './store.ts';
 import { awayProject, notHere } from './awayProjects.ts';
@@ -18,10 +18,11 @@ import { revealSidebar, toggleSidebarOrFloat } from './sidebarRail.ts';
 import { markCopied } from './copied.ts';
 import { focusAtEnd } from './components/messageInputDom.ts';
 import { focusSessionComposer } from './focusSessionComposer.ts';
+import { openGuide } from './onboarding/guide.ts';
 import { setupOpenNow } from './onboarding/data.ts';
 import { setSessionAutopilot } from './autopilotPrefs.ts';
 import { importActions } from './importRuns.ts';
-import { isPinned } from '@kestrel/agent-contract/shared/pins';
+import { isPinned } from '@kestrel/agent-contract/sidebar';
 
 /**
  * Show the New session screen. A plain call shows it in the tab in front (or focuses the unsent one
@@ -87,7 +88,7 @@ async function forkAndOpen(sessionId: string, turn: string | undefined, newTab: 
 
 import { setWorkflowSidebar } from './components/PRWorkflowCard.tsx';
 
-export type Command = 'toggle-pr-workflow' | 'new-followup' | 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'toggle-pin' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'import' | `tab:${number}`;
+export type Command = 'toggle-pr-workflow' | 'new-followup' | 'new-session' | 'new-tab' | 'close-tab' | 'switch' | 'toggle-pin' | 'next-tab' | 'prev-tab' | 'toggle-sidebar' | 'back' | 'forward' | 'whats-new' | 'onboarding' | 'import' | `tab:${number}`;
 
 /** Opened by the shell (Electron menu) or by a key press; App provides the switcher. */
 let openSwitcher: () => void = () => undefined;
@@ -122,6 +123,7 @@ export function runCommand(command: Command | string): void {
   else if (command === 'toggle-sidebar') toggleSidebarOrFloat();
   else if (command === 'back') goBack();
   else if (command === 'forward') goForward();
+  else if (command === 'onboarding') void openGuide();
   else if (command === 'whats-new') openView({ kind: 'whats-new' });
   else if (command === 'import') openView({ kind: 'import' });
   else if (command.startsWith('tab:')) tabActions.activateNth(Number(command.slice(4)));

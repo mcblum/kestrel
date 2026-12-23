@@ -15,9 +15,9 @@
 // a preset past that waits in the book (it is not removed) and is shown once there is room. A row is one field, written
 // whole, so its own bounds (fallbacks, reviewers) hold as written. A preset or the instruction with a key shape in it
 // stays on its computer. With no account the same book is used and nothing is sent. Pure and browser-safe.
-import { BEFORE_THE_ACCOUNT, boundFields, keepFields, mergeFields, sameValue, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { textHasKey } from '@kestrel/agent-contract/shared/setup-record';
-import { cleanWhoDoesWhat, MAX_PRESETS, samePreset, modeOfRole, presetProblem, ROLE_ROWS, rowList, USAGE_BALANCES, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { BEFORE_THE_ACCOUNT, boundFields, keepFields, mergeFields, sameValue, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
+import { textHasKey } from '@kestrel/agent-contract/connect';
+import { cleanWhoDoesWhat, MAX_PRESETS, samePreset, modeOfRole, presetProblem, ROLE_ROWS, rowList, USAGE_BALANCES, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract';
 
 export const WHO_LIST = 'who-does-what';
 export const whoLabel = (machine: string): string => `who-does-what|${machine}`;

@@ -1,6 +1,6 @@
 // "Where a session is filed" from docs/designs/kestrel.md. Pure functions; no I/O.
-import type { Filing, Link, Session } from '@kestrel/agent-contract/model';
-import { startLinkOf } from '@kestrel/agent-contract/tree';
+import type { Filing, Link, Session } from '@kestrel/agent-contract/core';
+import { startLinkOf } from '@kestrel/agent-contract/core';
 
 export interface GitEvidence {
   /** Project that owns the session's worktree (or the plain folder's shadow history). */

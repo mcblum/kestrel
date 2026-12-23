@@ -1,11 +1,11 @@
 // What the live Bearings page and Settings → Bearings draw from the view the server pushes (server:
 // shared/bearings-status.ts; docs/designs/bearings.md, sections 6, 7 and 9, stage 1). Pure: the store's slice keeps
 // identity through `shareBearingsView`, and the page and Settings ask these functions what to say.
-import type { BearingsMomentRow, BearingsStatus, BearingsView, BackfillCount } from '@kestrel/server/bearings-status';
-import { ASK_KINDS, type AskKind, type SpendPeriod, type SpendSummary, type SpendTotals } from '@kestrel/server/bearings-spend';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
-import { BEARINGS_LIMIT_KEYS, BEARINGS_LIMIT_TABLE, bearingsLimitProblem, type BearingsLimitKey, type BearingsLimits } from '@kestrel/server/bearings-limits';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { BearingsMomentRow, BearingsStatus, BearingsView, BackfillCount } from '@kestrel/bearings';
+import { ASK_KINDS, type AskKind, type SpendPeriod, type SpendSummary, type SpendTotals } from '@kestrel/bearings';
+import type { ModelPreset } from '@kestrel/agent-contract';
+import { BEARINGS_LIMIT_KEYS, BEARINGS_LIMIT_TABLE, bearingsLimitProblem, type BearingsLimitKey, type BearingsLimits } from '@kestrel/bearings';
+import type { Agent } from '@kestrel/agent-contract/core';
 
 // ---- the slice ------------------------------------------------------------------------------------
 
@@ -150,7 +150,7 @@ export const momentTime = (at: number): string => new Date(at).toLocaleString(un
 
 // ---- Settings → Bearings ----------------------------------------------------------------------------
 
-/** The presets a Bearings choice may be: never Codex (shared/bearings-settings.ts `CODEX_LEFT_OUT`). */
+/** The presets a Bearings choice may be: never Codex (@kestrel/bearings `CODEX_LEFT_OUT`). */
 export const bearingsPresets = (presets: readonly ModelPreset[]): readonly ModelPreset[] => presets.filter((p) => p.agent !== 'codex');
 
 /** Design section 6: what Placing and summarising's row says when OpenCode does them. */

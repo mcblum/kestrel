@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseViewPath, PROJECT_TABS, viewPath } from '@kestrel/server/routes';
+import { parseViewPath, PROJECT_TABS, viewPath } from '@kestrel/navigation';
 
 const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
 

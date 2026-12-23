@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { followupDescription, parseFollowupItems, type sessionAvailability } from '@kestrel/agent-host/shared/followups';
-import type { Followup } from '@kestrel/agent-contract/model';
+import { followupDescription, parseFollowupItems, type sessionAvailability } from '@kestrel/factories';
+import type { Followup } from '@kestrel/agent-contract/core';
 import { BadRequest } from '../request-fields.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export function readChecklist(edit: unknown): Followup {
   if (!edit || typeof edit !== 'object' || !('title' in edit) || typeof edit.title !== 'string'

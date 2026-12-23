@@ -5,8 +5,8 @@
 // Adding a kind: write a SuggestionKind (see tag-kind.ts, or note-kind.ts for the smallest one) and
 // list it in `suggestionKinds`. The UI needs nothing more: the card draws any kind's title, reason
 // and buttons, and the line left in the conversation is the kind's `line`.
-import type { ChatMessage, WorkspaceState } from '@kestrel/agent-contract/model';
-import type { Suggestion, SuggestionButton, SuggestionPicks } from '@kestrel/agent-contract/shared/suggestions';
+import type { ChatMessage, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { Suggestion, SuggestionButton, SuggestionPicks } from '@kestrel/agent-contract/core';
 import type { SuggestionPrefs } from './prefs.ts';
 
 /**
@@ -88,15 +88,31 @@ export interface InterruptedSession {
   branch: string | null;
 }
 
+/** What a failed `PressedAfter.run` leaves: the card's line, or the card open again; with what to add to its payload. */
+export type AfterFailed = string | { line: string; payload: Record<string, unknown> } | { reopen: string; payload?: Record<string, unknown>; card?: ReopenedCard };
+
+/**
+ * A card that opens again as something other than it was (a design review some of whose designs a newer pass
+ * superseded): its whole payload and the text and answers worked out from it, replacing the card's own, never merged
+ * over them, so nothing it no longer holds comes back from before.
+ */
+export interface ReopenedCard {
+  payload: Record<string, unknown>;
+  title: string;
+  reason: string;
+  buttons: SuggestionButton[];
+}
+
 /** The part of a press that carries on after the answer (`Pressed.after`). */
 export interface PressedAfter {
   run(): Promise<string>;
   /**
    * The line when `run` failed. `{ reopen }` puts the card back as it was before the answer, open with that line, when
    * the answer did nothing at all and must be given again (a design approval that never reached the session to build on
-   * it): an answer is never recorded for work that did not happen.
+   * it): an answer is never recorded for work that did not happen. Either may add to the card's payload what part of the
+   * work did happen (`payload`: a review of several designs whose approval reached only some of their starters).
    */
-  failed(reason: string): string | { reopen: string } | Promise<string | { reopen: string }>;
+  failed(reason: string): AfterFailed | Promise<AfterFailed>;
 }
 
 export interface SuggestionKind {

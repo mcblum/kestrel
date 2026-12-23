@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { cursorOf, filedText, firstTyped, heldText, IMPORTED_FIRST_LINE_MAX, IMPORTED_PAGE, IMPORTED_READ_DEFAULT, IMPORTED_READ_MAX, IMPORTED_READ_MIN, importedPage, parseCursor, readBudget, readingOf, unfiledText, withHeld } from '@kestrel/agent-host/shared/imported-sorting';
 
 const DAY = 86_400_000;

@@ -6,14 +6,14 @@
 // asks about the same stretch again, and if that answer cannot be read either the stretch is passed over (the mark
 // moves on) and counted in the tally. How many times the stretch was tried is kept in the session's record. Asks are
 // made one at a time, and before each one the caller's gate may hold back (the day's limit, the plan).
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import type { Persistence } from '../persistence/types.ts';
 import type { SideAsk } from '@kestrel/agent-host/agents/side-ask';
 import { SideAskFailed } from '@kestrel/agent-host/agents/side-ask';
-import { firstInScope, firstPastMark, objectiveOf, mergeMoments, readingPlan, readInstruction, readMoments, triesOf, UNREADABLE_TRIES, type Moment, type SessionMoments, type SpanHeader } from '../shared/bearings.ts';
-import { ASKS_A_SESSION_A_PASS, type BearingsLimits } from '@kestrel/agent-host/shared/bearings-limits';
+import { firstInScope, firstPastMark, objectiveOf, mergeMoments, readingPlan, readInstruction, readMoments, triesOf, UNREADABLE_TRIES, type Moment, type SessionMoments, type SpanHeader } from '@kestrel/bearings';
+import { ASKS_A_SESSION_A_PASS, type BearingsLimits } from '@kestrel/bearings';
 import { objectiveCatalog } from './objectives.ts';
-import type { AskSpent } from '@kestrel/agent-host/shared/bearings-spend';
+import type { AskSpent } from '@kestrel/bearings';
 
 /** How long one reading ask may take. */
 export const READ_TIMEOUT_MS = 180_000;

@@ -5,10 +5,10 @@
 // the Mac mini itself is asked only for what only it has: live output while a turn runs, and what the account's copy
 // lacks for a moment after a turn (the upload lags its head).
 import { afterEach, describe, expect, it } from 'vitest';
-import { SELECTABLE_AGENTS, type ChatMessage } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS, type ChatMessage } from '@kestrel/agent-contract/core';
 import { until } from '../../test-agent.ts';
-import type { PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
-import { asRemotePage } from '@kestrel/agent-contract/shared/machines';
+import type { PageAsk } from '@kestrel/agent-contract/sessions';
+import { asRemotePage } from '@kestrel/agent-contract/computers';
 import type { RemoteRead } from './remote-sessions.ts';
 import { account, closeDesks, laptopWindow, remoteSession } from './two-desks.ts';
 

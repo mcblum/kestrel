@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
+import { parseViewPath, selectsRow, viewPath } from '@kestrel/navigation';
 
 test('scheduled job routes survive tab and history round trips', () => {
   for (const path of ['#/jobs', '#/jobs/new', '#/jobs/a%20b', '#/jobs/a%20b/edit', '#/jobs/a%20b/runs/29123', '#/jobs/a%20b/runs/29123/chat']) {

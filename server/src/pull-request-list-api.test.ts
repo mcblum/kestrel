@@ -10,9 +10,9 @@ import { PullRequestStore } from './pull-requests/store.ts';
 import { fetchLinked } from './pull-requests/session-requests.ts';
 import { LOOKUP_CONCURRENCY, mapLimited, pullRequestListRoute, workspaceRequests } from './pull-request-list-api.ts';
 import { seedFakeWorkspace } from './seed.ts';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { countRequests, type PullRequestList } from './shared/pull-request-list.ts';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { countRequests, type PullRequestList } from '@kestrel/navigation';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { Workspace } from './workspace.ts';
 
 const pr = (number: number, state: PullRequest['state'] = 'open'): PullRequest => ({ number, title: `PR ${number}`, state, checks: 'none', review: 'none', url: `https://github.com/o/r/pull/${number}` });

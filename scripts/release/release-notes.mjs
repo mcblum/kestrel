@@ -1,5 +1,5 @@
 // A release's notes, from the one source: whats-new/<release>.md, the same file the app shows on its
-// What's new page (server/src/shared/whats-new.ts reads it for both).
+// What's new page (packages/whats-new/src/whats-new.ts reads it for both).
 //
 //   node scripts/release/release-notes.mjs check <version>   exit 0 when the version may be released, 1 with the reason
 //   node scripts/release/release-notes.mjs body <version>    the notes as the release on the host shows them
@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hostNotes, notesCandidates, notesFileName, parseNotes, releaseOf } from '../../server/src/shared/whats-new.ts';
+import { hostNotes, notesCandidates, notesFileName, parseNotes, releaseOf } from '../../packages/whats-new/src/whats-new.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);

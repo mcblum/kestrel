@@ -5,9 +5,9 @@ import { accountStorageKey } from './account-storage.ts';
 // (`browser-serve-any`): every page lives in the window's browser layer (browserLayer.ts), so a
 // call runs whether or not the session is in front. When it is, a call that opens a page or takes
 // its picture brings the Browser pane up so the user sees it. Message shapes are in
-// @kestrel/server/browser.
+// @kestrel/panes.
 import { useSyncExternalStore } from 'react';
-import { appendConsole, isBrowserOp, NEEDS_DESKTOP, NO_PAGE, NO_WINDOW, type BrowserGuard, type ConsoleEntry } from '@kestrel/server/browser';
+import { appendConsole, isBrowserOp, NEEDS_DESKTOP, NO_PAGE, NO_WINDOW, type BrowserGuard, type ConsoleEntry } from '@kestrel/panes';
 import type { WebviewHost } from './browserHost.ts';
 import { performOp } from './browserOps.ts';
 import { browserSocket, serverPort, type SocketMessage } from './store.ts';

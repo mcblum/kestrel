@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectFileStore } from '../project-material/files.ts';
-import { PHOTO_MAX_BASE64 } from '@kestrel/agent-contract/shared/connect-ops';
+import { PHOTO_MAX_BASE64 } from '@kestrel/agent-contract/connect';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';

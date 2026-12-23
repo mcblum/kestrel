@@ -6,7 +6,7 @@
 // Nothing here is a project of this computer: these rows are never in `projects`, so nothing that runs,
 // files or counts ever sees them.
 import type { Persistence } from './persistence/types.ts';
-import type { AccountProject } from '@kestrel/agent-contract/shared/account-projects';
+import type { AccountProject } from '@kestrel/agent-contract/connect';
 
 const PROJECT = 'aproject|';
 const FEED = 'feed|projects';

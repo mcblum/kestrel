@@ -4,7 +4,7 @@
 // resumed query that sends nothing (`claudeContextUsage`). Both use `detail: 'summary'`: the last
 // response's usage and local estimates, with no token-counting calls to the API.
 import { query, type Options, type Query } from '@anthropic-ai/claude-agent-sdk';
-import type { ContextRow, ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextRow, ContextUsage } from '@kestrel/agent-contract';
 import type { StartOptions } from '@kestrel/agent-contract';
 import { baseOptions } from './options.ts';
 

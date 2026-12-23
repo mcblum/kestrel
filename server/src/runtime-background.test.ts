@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BackgroundStopFailed, type AgentAdapter, type AgentEvent, type AgentHandle } from '@kestrel/agent-contract';
 import type { ProcessSystem } from './runtime/kill-task.ts';
-import type { LivePatch } from '@kestrel/agent-contract/model';
+import type { LivePatch } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { Workspace } from './workspace.ts';

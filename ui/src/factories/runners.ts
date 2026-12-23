@@ -1,8 +1,8 @@
 // Who runs an agent's work, as its pages choose it: a model preset (Settings → Model presets), named by its id, the
 // account's, and its name for the words; or the agent, model and effort the definition already names, kept as it is.
 // A runner written before ids were the account's names a preset by name alone; it is shown as that preset.
-import type { AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
-import { presetNamed, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { AgentRunner } from '@kestrel/agent-contract/factories';
+import { presetNamed, type WhoDoesWhat } from '@kestrel/agent-contract';
 
 /** A runner choice: its value in the select, what it says, and the runner it stores. */
 export interface RunnerChoice {
@@ -33,4 +33,4 @@ export function runnerLabel(who: WhoDoesWhat, runner: AgentRunner): string {
 }
 
 /** The preset a new agent for a role starts on (shared/account-agents.ts, one definition with the server's). */
-export { startingRunner } from '@kestrel/agent-contract/shared/account-agents';
+export { startingRunner } from '@kestrel/agent-contract/factories';

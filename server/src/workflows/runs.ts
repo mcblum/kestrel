@@ -4,9 +4,9 @@
 // the others' (`saveBook`), in the shape the agents' parts use (agent-book/parts.ts). Every write goes through one
 // queue, each reading and writing in one transaction, so two writers never overwrite each other. The list is read once
 // per change and shared.
-import { keepFields, mergeFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { keepFields, mergeFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/sidebar';
 import { runOfField, runsAsFields } from '../shared/account-runs.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { Persistence } from '../persistence/types.ts';
 
 type RunsDb = Pick<Persistence, 'listRuns' | 'getRun' | 'putRun' | 'deleteRuns' | 'transaction'>;

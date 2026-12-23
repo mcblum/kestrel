@@ -7,7 +7,7 @@
 // Archiving is the user's one archive (the project's archive script, then the workspace's
 // `setArchived`), so its refusals are its own: a session still working or waiting is not archived,
 // and the card stays open with the reason. Undo on the line restores the session.
-import { ALWAYS_LINE, ARCHIVE_KIND, archiveOffer, ARCHIVE_CARD, ARCHIVED_LINE, NEVER_LINE, RESTORED_LINE, SKIPPED_LINE, type AfterApproval } from '@kestrel/agent-contract/shared/archive-approved';
+import { ALWAYS_LINE, ARCHIVE_KIND, archiveOffer, ARCHIVE_CARD, ARCHIVED_LINE, NEVER_LINE, RESTORED_LINE, SKIPPED_LINE, type AfterApproval } from '@kestrel/agent-contract/sidebar';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export { ARCHIVE_KIND };

@@ -11,13 +11,13 @@
 //   name, so a former lead's records are kept until the new lead has read further. A record holding a key shape, or
 //   over the size a record may be, is not sent.
 import type { Workspace } from '../../workspace.ts';
-import type { SessionMoments } from '../../shared/bearings.ts';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
-import { lastDays } from '@kestrel/agent-host/shared/bearings-spend';
+import type { SessionMoments } from '@kestrel/bearings';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import type { SpendRow } from '@kestrel/bearings';
+import { lastDays } from '@kestrel/bearings';
 import { BEARINGS_LIST, bearingsLabel, settingsOfBook, SPEND_DAYS_KEPT, withOwnSpend, withoutOldSpend, withoutOwnSpend } from '../../shared/account-bearings.ts';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { Runner } from '../../background/runner.ts';
 import type { BearingsBook } from '../../bearings/book.ts';
 import type { MomentsStore } from '../../bearings/moments-store.ts';

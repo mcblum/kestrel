@@ -1,11 +1,11 @@
 // What a drop in the sidebar does: a session, a group or a project dropped beside another row, or
 // a pinned row dropped back into its list. Plain functions over the store, read at drop time, so the
 // rows that call them (Sidebar.tsx) stay memoized. Moved out of Sidebar.tsx as it was (0.0.18).
-import type { PinKind, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { isPinned } from '@kestrel/agent-contract/shared/pins';
-import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
-import type { SessionOrder } from '@kestrel/agent-contract/shared/session-order';
-import { rootOf } from '@kestrel/agent-contract/tree';
+import type { PinKind, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { isPinned } from '@kestrel/agent-contract/sidebar';
+import { fitsGroup } from '@kestrel/agent-contract/projects';
+import type { SessionOrder } from '@kestrel/agent-contract/sidebar';
+import { rootOf } from '@kestrel/agent-contract/core';
 import { GROUP_MIME, SESSION_MIME } from '../labels.ts';
 import { openView } from '../route.ts';
 import { actions, appStore } from '../store.ts';

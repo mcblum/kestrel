@@ -47,7 +47,8 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     const help = menuTemplate((c) => sent.push(c), { devTools: false, checkForUpdates: () => undefined, platform }).at(-1);
     assert.equal(help.label, 'Help');
     help.submenu.find((item) => item.label === 'What’s New').click();
-    assert.deepEqual(sent, ['whats-new']);
+    help.submenu.find((item) => item.label === 'Kestrel Onboarding').click();
+    assert.deepEqual(sent, ['whats-new', 'onboarding']);
   });
 }
 

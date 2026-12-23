@@ -18,8 +18,8 @@
 // or, for a plain folder, by its id, which is this computer's own and never leaves it. A setting's properties that are a
 // computer's own (`local`) stay in its settings table and never become fields. A field whose text has the shape of a
 // key never leaves this computer.
-import type { Fields, FieldValue } from '@kestrel/agent-contract/shared/arrangement';
-import { keyShapeIn } from '@kestrel/agent-contract/shared/setup-record';
+import type { Fields, FieldValue } from '@kestrel/agent-contract/sidebar';
+import { keyShapeIn } from '@kestrel/agent-contract/connect';
 
 /** The list every computer's record is in, before tagging. */
 export const SETTINGS_LIST = 'settings';

@@ -8,16 +8,16 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { AGENT_NAME_MAX, AGENT_PROPOSAL_KIND, instructionsProblem, localAgentProject, type AccountAgent, type AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
-import { notesPathOf, notesPathProblem } from '@kestrel/agent-contract/shared/agent-notes';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { roleNamed, type RoleDef } from '@kestrel/agent-contract/shared/roles';
+import { Refused } from '@kestrel/agent-contract/core';
+import { AGENT_NAME_MAX, AGENT_PROPOSAL_KIND, instructionsProblem, localAgentProject, type AccountAgent, type AgentRunner } from '@kestrel/agent-contract/factories';
+import { notesPathOf, notesPathProblem } from '@kestrel/agent-contract/sessions';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { roleNamed, type RoleDef } from '@kestrel/agent-contract/core';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 import type { ToolResult } from '@kestrel/agent-contract';
-import type { AgentScope } from './scope.ts';
-import type { AgentsView } from './service.ts';
+import type { AgentScope } from '@kestrel/factories';
+import type { AgentsView } from '@kestrel/factories';
 
 export { AGENT_PROPOSAL_KIND };
 

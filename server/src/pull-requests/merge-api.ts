@@ -1,8 +1,11 @@
-import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
+import { isWanted } from '@kestrel/agent-contract/reviews';
+import type { AutopilotRecord } from '@kestrel/agent-contract/reviews';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { Workspace } from '../workspace.ts';
+import type { PRWorkflowRecord } from './pr-runs.ts';
 import { checkoutIn } from '../working-tree.ts';
-import { worktreeOwnerId } from '../shared/working-tree.ts';
-import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import { worktreeOwnerId } from '@kestrel/code-review';
+import { folderOf } from '@kestrel/agent-contract/projects';
 import { currentBranch, originUrl } from '../git.ts';
 import { repositoryWebUrl } from '../repository-url.ts';
 import { resolveProvider } from './choose.ts';
@@ -12,11 +15,31 @@ import { inspectMerge, performMerge, type MergeContext } from './merge.ts';
 import type { PullRequestStore } from './store.ts';
 const active = new Set<string>();
 
+/** The pilot `runId` as `pilot` is now, unless it is off, another one, or the pull request workflow that owns it was cancelled. */
+function pilotOf(pilot: AutopilotRecord | null, flows: readonly PRWorkflowRecord[], runId: string): AutopilotRecord | null {
+  if (flows.some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf))))) return null;
+  return isWanted(pilot) && pilot.runId === runId ? pilot : null;
+}
+
 /** Recheck ownership just before a host write, including cancellation of the owning workflow. */
 export async function currentAutopilot(workspace: Workspace, sessionId: string, runId: string) {
   const [pilot, workflows] = await Promise.all([workspace.autopilot(sessionId), workspace.prWorkflowLists()]);
-  if ((workflows[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === runId || flow.autopilotRun === pilot?.repairOf))))) return null;
-  return isWanted(pilot) && pilot.runId === runId ? pilot : null;
+  return pilotOf(pilot, workflows[sessionId] ?? [], runId);
+}
+
+/** Whatever else must allow a merge, judged on the same snapshot as the pilot (the run that turned Autopilot on). */
+export type MergeAllowed = (pilot: AutopilotRecord, runs: readonly Run[]) => boolean;
+
+/**
+ * A merge's last check before its host write, on one snapshot (`Workspace.mergeSnapshot`): the pilot `runId` still on,
+ * still merging and not cancelled with its workflow, and `allowed` on the same moment's runs. Nothing can change between
+ * the reads, so turning the pilot off or pausing or stopping its run at any point before the snapshot holds the merge.
+ */
+export function finalMergeCheck(workspace: Workspace, sessionId: string, runId: string, allowed?: MergeAllowed): Promise<boolean> {
+  return workspace.mergeSnapshot(({ autopilot, prLists, runs }) => {
+    const pilot = pilotOf(autopilot.get(sessionId) ?? null, prLists[sessionId] ?? [], runId);
+    return pilot?.merge === true && (!allowed || allowed(pilot, runs));
+  });
 }
 
 /** Where a session's request is merged from, and how the host is reached; null for no such session. Throws a reason. */
@@ -46,7 +69,7 @@ export async function mergeContextOf(workspace: Workspace, sessionId: string) {
  * Autopilot's Merge when green: what the Merge dialog does, with the first method the host allows, at the
  * commit the host says is ready. One merge of a request at a time, shared with the dialog's. Throws a reason.
  */
-export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number, expectedHead?: string, runId?: string): Promise<void | false> {
+export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number, expectedHead?: string, runId?: string, allowed?: MergeAllowed): Promise<void | false> {
   const found = await mergeContextOf(workspace, sessionId);
   if (!found) throw new Error('The session is gone.');
   const { session, ctx, web } = found;
@@ -58,9 +81,7 @@ export async function mergeWhenGreen(workspace: Workspace, store: PullRequestSto
     if (expectedHead && offer.pr.headSha !== expectedHead) return false;
     const method = offer.methods[0];
     if (!method || !offer.pr.headSha || !offer.pr.baseBranch) throw new Error('No merge method is available for this repository.');
-    const stillWanted = runId ? async () => {
-      return (await currentAutopilot(workspace, sessionId, runId))?.merge === true;
-    } : undefined;
+    const stillWanted = runId ? () => finalMergeCheck(workspace, sessionId, runId, allowed) : undefined;
     if (await performMerge(ctx, number, { sha: offer.pr.headSha, base: offer.pr.baseBranch, method: method.id }, undefined, stillWanted) === false) return false;
   } catch (error) {
     throw new Error(ghFailureReason(error));

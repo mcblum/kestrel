@@ -7,7 +7,7 @@ import { KESTREL_TOOLS, type AgentEvent, type StartOptions } from '@kestrel/agen
 import type { OpencodeClient } from './client.ts';
 import { KESTREL_SERVER } from './config.ts';
 import { configuredModel } from './models.ts';
-import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/shared/mcp-servers';
+import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/connect';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

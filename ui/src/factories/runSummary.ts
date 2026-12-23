@@ -1,7 +1,7 @@
 // What a workflow's Last run card and its Run history rows say a run came to (Matt, 2026-12-20: "We should show a
 // summary of what happened, but that should also be short"): the last reported stage's one line, and a few plain
 // sentences of its report, without the report's markdown. The whole report stays one click away (View report). Pure.
-import { stepHeadline, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { stepHeadline, type Run } from '@kestrel/agent-contract/workflows';
 import { stepReportText } from './runTrace.ts';
 
 /** The most a summary under the headline runs to. */

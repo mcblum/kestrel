@@ -7,9 +7,9 @@ import { account, closeDesks } from '../connect/link/two-desks.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { makeRepo, makeRepoWithOrigin } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet } from '../test-agent.ts';
-import type { Session } from '@kestrel/agent-contract/model';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import { movedOnlyByHandoff } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import type { Session } from '@kestrel/agent-contract/core';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
+import { movedOnlyByHandoff } from '@kestrel/agent-contract/delegation';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 afterEach(closeDesks);

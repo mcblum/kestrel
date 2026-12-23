@@ -59,6 +59,22 @@ test('isolated library tests skip Vitest while library implementation edits chec
   assert.equal(select(['pnpm-lock.yaml']).libraries, 'all');
 });
 
+test('a domain library is narrowed like a utility; agent-contract and an unknown package still run everything', () => {
+  const domainTest = select(['packages/navigation/src/sidebar-fold.test.ts']);
+  assert.deepEqual(domainTest.jobs, server);
+  assert.deepEqual(domainTest.vitest, []);
+  assert.equal(domainTest.libraries, 'affected');
+
+  const domainSource = select(['packages/imported-sessions/src/import-runs.ts']);
+  assert.deepEqual(domainSource.jobs, [...server, ...ui]);
+  assert.deepEqual(domainSource.vitest, ['run']);
+  assert.equal(domainSource.libraries, 'affected');
+
+  assert.equal(select(['packages/agent-contract/src/core/menu.ts']).libraries, 'all');
+  assert.equal(select(['packages/navigationx/src/a.ts']).libraries, 'all');
+  assert.equal(select(['packages/navigation/package.json']).libraries, 'all');
+});
+
 test('provider source edits run affected package tests and that provider’s server integrations', () => {
   const path = 'packages/provider-opencode/src/adapter/index.ts';
   const result = select([path]);

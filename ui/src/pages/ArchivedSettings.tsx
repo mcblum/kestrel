@@ -2,10 +2,10 @@
 // lists the archived sessions it points at under itself (`groupArchived`), folded until asked for.
 import { useMemo, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { groupArchived, matchingArchivedGroups, restoreWorkstreamLabel, workstreamArchiveDetail, type ArchivedGroup } from '@kestrel/server/archived-rows';
-import { NO_FOLDER_YET, projectPath } from '@kestrel/agent-contract/shared/project-folders';
-import { isComplete } from '@kestrel/agent-contract/shared/workstreams';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { groupArchived, matchingArchivedGroups, restoreWorkstreamLabel, workstreamArchiveDetail, type ArchivedGroup } from '@kestrel/navigation';
+import { NO_FOLDER_YET, projectPath } from '@kestrel/agent-contract/projects';
+import { isComplete } from '@kestrel/agent-contract/delegation';
 import { actions, useApp } from '../store.ts';
 import { homePath } from './viewTitle.ts';
 import { useArchivedQuery } from '../archivedQuery.ts';

@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
-import { NO_ELSEWHERE, unknownSession, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { gitTooOld, notAPart, partOfAnother, partNotOnOrigin, partNotReported, partWorking, type PartElsewhere } from '@kestrel/agent-contract/shared/own-worktree';
-import type { Session, SessionState } from '@kestrel/agent-contract/model';
+import { NO_ELSEWHERE, unknownSession, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
+import { gitTooOld, notAPart, partOfAnother, partNotOnOrigin, partNotReported, partWorking, type PartElsewhere } from '@kestrel/agent-contract/delegation';
+import type { Session, SessionState } from '@kestrel/agent-contract/core';
 import { OwnWorktreeParts, type PartsDeps } from './parts.ts';
 import { trialMerge, tryMergeInWorktree } from './merge.ts';
 

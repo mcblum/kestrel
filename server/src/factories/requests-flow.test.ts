@@ -9,14 +9,14 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import { FakeAgents, type Quiescent, whenQuiet } from '../test-agent.ts';
 import { makeRepoWithOrigin } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
-import { carriedText, sessionSentKey, stageNotRunningRefusal, sessionOriginRun, type CarriedOutcome } from '@kestrel/agent-contract/shared/factory-requests';
-import { withExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { carriedText, sessionSentKey, stageNotRunningRefusal, sessionOriginRun, type CarriedOutcome } from '@kestrel/agent-contract/factories';
+import { withExpect } from '@kestrel/agent-contract/delegation';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ADOPTED_KEY, AdoptHere, type AdoptDeps } from './account-adopt.ts';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 
 const away = (name: string, repos: string[]): Project => ({ id: `account|${repos[0] ?? name}`, name, folders: [], defaultFolderId: null, away: true, elsewhere: { machines: [{ id: 'm1', name: 'Laptop' }], repos, folders: [{ name, isGit: true, path: `~/Code/${name}` }] } }) as Project;
 

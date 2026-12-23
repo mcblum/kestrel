@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
-import { countByFilter, matchesFilter, STATUS_DOT, statusLabel, statusOf } from '@kestrel/agent-contract/shared/status';
-import { overviewSection } from './shared/overview.ts';
+import { countByFilter, matchesFilter, STATUS_DOT, statusLabel, statusOf } from '@kestrel/agent-contract/core';
+import { overviewSection } from '@kestrel/navigation';
 import { Workspace } from './workspace.ts';
 
 describe.each([

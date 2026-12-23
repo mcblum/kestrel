@@ -3,11 +3,11 @@
 // server's PR store, which keeps them current itself; the UI never asks for them on a timer. A sidebar
 // row's change counts (shared/row-slot.ts) are asked again slowly while the window is visible.
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { isChangeCounts, isGitStatus, isSessionUsage } from '@kestrel/agent-contract/shared/details';
-import { LOADING, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import { isChangeCounts, isGitStatus, isSessionUsage } from '@kestrel/agent-contract/core';
+import { LOADING, type Sourced } from '@kestrel/agent-contract/core';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
 import { applyPullRequests, call, useApp } from '../../store.ts';
-import { SIDEBAR_CHANGES_POLL_MS } from '@kestrel/server/row-slot';
+import { SIDEBAR_CHANGES_POLL_MS } from '@kestrel/code-review';
 import { useSourced } from './useSourced.ts';
 import { useRequestOwner } from '../../workingTree.ts';
 
@@ -29,7 +29,7 @@ export function useAskAgain(pollMs: number | null, setTick: Dispatch<SetStateAct
  * the host now; its answer comes back on the same push, and also straight from this call.
  */
 export function usePullRequests(sessionId: string): { value: Sourced<PullRequestLookup>; refresh: () => void } {
-  // A guest shows its host's requests, held once under the host (@kestrel/server/working-tree).
+  // A guest shows its host's requests, held once under the host (@kestrel/code-review).
   const ownerId = useRequestOwner(sessionId);
   const value = useApp((s) => s.pullRequests.get(ownerId)) ?? LOADING;
   const refresh = useCallback(() => refreshPullRequests(ownerId), [ownerId]);

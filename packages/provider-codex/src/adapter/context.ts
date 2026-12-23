@@ -4,7 +4,7 @@
 // `modelContextWindow` is the window. The handle keeps the latest report and sends it as the
 // `context` event when a turn ends. Codex gives totals only, so the rows are just used and free.
 // Pure.
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextUsage } from '@kestrel/agent-contract';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

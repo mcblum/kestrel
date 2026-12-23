@@ -1,8 +1,8 @@
 // The one reader of a value for another computer (onboarding.md 19.5): exactly the named values, from the
 // place 19.2 names, and never a word of a file in what it says when it fails.
 import { describe, expect, it } from 'vitest';
-import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
-import type { SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
+import type { SetupRecord } from '@kestrel/agent-contract/connect';
 import { ReadFailed, readValues, sourceText, type ValueSources } from './read.ts';
 
 const SECRET = 'tok-SECRET-91bd';

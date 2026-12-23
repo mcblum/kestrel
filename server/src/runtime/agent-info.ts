@@ -2,17 +2,17 @@
 // controls under the message box, what "/" offers (before a session exists, and for one opened
 // without a list), and how full a session's context window is. Each answer that is slow to get is
 // asked once and shared. Moved out of runtime.ts as it was (0.0.18).
-import type { AgentSignIn } from '@kestrel/agent-contract/agents/sign-in';
+import type { AgentSignIn } from '@kestrel/agent-contract/agent-sign-in';
 import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelOption } from '@kestrel/agent-contract';
-import { AGENT_LABEL, type Agent, type Session } from '@kestrel/agent-contract/model';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { contextNote, type ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import { DEFAULT_PERMISSION, PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
-import { defaultFolder, folderOf } from '@kestrel/agent-contract/shared/project-folders';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import { AGENT_LABEL, type Agent, type Session } from '@kestrel/agent-contract/core';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { contextNote, type ContextUsage } from '@kestrel/agent-contract';
+import { DEFAULT_PERMISSION, PERMISSION_LEVELS } from '@kestrel/agent-contract/core';
+import { defaultFolder, folderOf } from '@kestrel/agent-contract/projects';
+import type { SlashCommand } from '@kestrel/agent-contract';
 import { Refused } from '../workspace.ts';
 import { availabilityHere, AgentTroubles, failedHere, type AgentsWhere } from './agent-trouble.ts';
-import type { NodeAgentProblem } from '@kestrel/agent-contract/shared/node-agents';
+import type { NodeAgentProblem } from '@kestrel/agent-contract/computers';
 import { noteContext } from './events.ts';
 import { opencodeDatabase } from '@kestrel/provider-opencode/adapter/one-at-a-time';
 import { homedir } from 'node:os';

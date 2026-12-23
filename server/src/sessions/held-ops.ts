@@ -4,28 +4,28 @@
 // function (connect/desk-session.ts `deskSessionOp`), the rest by what those routes call. Who may ask (a phone or a
 // computer), a sidebar asked of by a phone and a project kept off Kestrel Connect are checked before the funnel, where
 // the request arrives.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { asCardPayload, CARD_KEPT_OFF, CARD_KIND } from '@kestrel/agent-contract/shared/factory-card-payload';
-import { DESIGN_KIND, sanitizeDesignResult } from '@kestrel/agent-contract/shared/design-review';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { pageRefusal, transcriptPage } from '@kestrel/agent-contract/shared/transcript-page';
+import { asCardPayload, CARD_KEPT_OFF, CARD_KIND } from '@kestrel/agent-contract/factories';
+import { DESIGN_KIND, sanitizeDesignResult } from '@kestrel/agent-contract/reviews';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { pageRefusal, transcriptPage } from '@kestrel/agent-contract/sessions';
 import { servedType } from '../attachments/api.ts';
 import { NOT_THERE, readCardFile } from '../connect/card-files.ts';
 import { scopeAction } from '../scope-of-work/routes.ts';
 import { FILE_CARRY_MAX } from '../shared/remote-carry.ts';
 import { shownOverConnect } from '../shared/connect-visibility.ts';
 import { conversationOverConnect, phoneScopes, runKeptOff } from './over-connect.ts';
-import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import { localJobCard } from '@kestrel/agent-contract/shared/suggestions';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
+import { localJobCard } from '@kestrel/agent-contract/core';
 import { draftRefs } from '../attachments/api.ts';
 import { deskSessionOp, type DeskSessionOp } from '../connect/desk-session.ts';
 import { landingRoute } from '../landing-api.ts';
 import { setAutopilot } from '../pull-requests/autopilot-api.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import type { SessionRoute } from '../session-routes.ts';
-import { isSetupRunTool, SETUP_AT_DESK } from '../shared/setup-agent.ts';
+import { isSetupRunTool, SETUP_AT_DESK } from '@kestrel/setup';
 import type { Workspace } from '../workspace.ts';
 import type { FindHolder, HeldFunnel } from '@kestrel/held';
 
@@ -98,13 +98,13 @@ async function answerCard(deps: SessionOpsDeps, { sessionId, requestId, optionId
 }
 
 /** A message, with the model, effort, fast mode and mode that ride on it (never Bypass: refused by the list), as the window's reply. */
-async function reply(deps: SessionOpsDeps, { sessionId, text, draftId, attachments, model, permission, effort, fast, agent, relay }: ConnectOpArgs['session.reply']) {
+async function reply(deps: SessionOpsDeps, { sessionId, text, draftId, attachments, model, permission, effort, fast, agent, confirmUsage, relay }: ConnectOpArgs['session.reply']) {
   await sessionHere(deps.workspace, sessionId);
   // A design card's note from the computer its card is on: the user's words, carried as a pass (design-reviews.ts).
   if (relay) return { outcome: await deps.runtime.relayDesignNote(sessionId, text) };
   const settings = { ...(model !== undefined ? { model: model.slice(0, 80) } : {}), ...(permission !== undefined ? { permission } : {}), ...(effort !== undefined ? { effort } : {}), ...(fast !== undefined ? { fast } : {}) };
-  // `agent` matters only to an imported claude.ai chat's first message, which starts a new session with it (runtime/continue-chat.ts).
-  return { outcome: await deps.runtime.reply(sessionId, text, settings, { draft: draftRefs({ draftId, attachments }), ...(agent ? { agent } : {}) }) };
+  // Only the holder can activate a guide, after the sender explicitly confirms usage.
+  return { outcome: await deps.runtime.reply(sessionId, text, settings, { draft: draftRefs({ draftId, attachments }), ...(agent ? { agent } : {}), ...(confirmUsage === true ? { confirmUsage } : {}) }) };
 }
 
 /** A worktree discarded, or what discarding it would lose, by the route's own function (landing-api.ts). */

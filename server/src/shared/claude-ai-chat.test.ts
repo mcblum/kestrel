@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chatPath, offeredProjects, parseChat, parseClaudeSelection, parseConversations, parseProject, type ClaudeChat } from '@kestrel/agent-contract/shared/claude-ai-export';
-import { claudeChatImport } from '@kestrel/agent-contract/shared/imported-conversation';
-import { carriesOnLines, chatWentOnRefusal, isClaudeChat, notCarriedLines } from '@kestrel/agent-host/shared/imported-sessions';
+import { chatPath, offeredProjects, parseChat, parseClaudeSelection, parseConversations, parseProject, type ClaudeChat } from '@kestrel/agent-contract/sessions';
+import { claudeChatImport } from '@kestrel/agent-contract/sessions';
+import { carriesOnLines, chatWentOnRefusal, isClaudeChat, notCarriedLines } from '@kestrel/agent-contract/sessions';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'claude-ai-export');
 const chats = (): ClaudeChat[] => {

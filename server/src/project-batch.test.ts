@@ -14,7 +14,7 @@ import { memoryPersistence } from './persistence/memory.ts';
 import { createProjects } from './project-batch.ts';
 import { createProject } from './project-store.ts';
 import { SessionRuntime } from './runtime.ts';
-import { PROJECT_BATCH_LIMITS } from './shared/folder-batch.ts';
+import { PROJECT_BATCH_LIMITS } from '@kestrel/navigation';
 import { Refused, Workspace } from './workspace.ts';
 
 // Builds real git repositories: room under a loaded machine (test-timeouts.ts).

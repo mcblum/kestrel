@@ -2,9 +2,9 @@
 // server data, so it is a small store of its own like the open menu's (menuState.ts). Each toast
 // leaves by itself after a while; Undo, its ✕, or the undo key take it away at once.
 import { useSyncExternalStore } from 'react';
-import { toastDuration, undoable, withoutToast, withToast, type Toast } from '@kestrel/server/toasts';
+import { toastDuration, undoable, withoutToast, withToast, type Toast } from '@kestrel/navigation';
 
-import { archiveRefusedBody, type ArchiveRefusalNotice } from '@kestrel/server/archive-refusal';
+import { archiveRefusedBody, type ArchiveRefusalNotice } from '@kestrel/agent-contract/sidebar';
 
 let list: readonly Toast[] = [];
 let nextId = 1;

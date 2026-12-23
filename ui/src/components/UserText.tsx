@@ -1,13 +1,13 @@
 // The user's own message in the conversation: what the message box showed while it was typed
 // (Matt, 2026-11-19: formatting in the box carries over to the sent message). Plain text with its
-// line breaks, `inline code` and fenced blocks like the agent's (@kestrel/server/code-spans; the box
+// line breaks, `inline code` and fenced blocks like the agent's (@kestrel/conversation; the box
 // shows a block without its fence lines and with the same language label, fence-blocks.ts), and
 // a line that starts with a bullet or a number laid out as a list item, as the box lays it out
-// (@kestrel/server/list-lines). Headings, bold and underline use the same markup as the draft.
+// (@kestrel/conversation). Headings, bold and underline use the same markup as the draft.
 import { memo, useMemo, type CSSProperties } from 'react';
-import { codeBlocks } from '@kestrel/server/code-spans';
-import { fenceStarts } from '@kestrel/server/code-ref';
-import { linkPieces } from '@kestrel/server/links';
+import { codeBlocks } from '@kestrel/conversation';
+import { fenceStarts } from '@kestrel/conversation';
+import { linkPieces } from '@kestrel/navigation';
 import { messageLine, type MessagePiece } from './messageFormatting.ts';
 import { CodeFrame, type CodeSource } from './CodeBlock.tsx';
 

@@ -1,6 +1,6 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import type { StoreCollectedSummary, StoreCollection, StoreCountQuery, StoreQuery, StoreRecord, StoreUsage } from '@kestrel/agent-contract/shared/factory-store';
-import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
+import type { StoreCollectedSummary, StoreCollection, StoreCountQuery, StoreQuery, StoreRecord, StoreUsage } from '@kestrel/agent-contract/factories';
+import type { FollowupEntry } from '@kestrel/factories';
 // The persistence facade. Everything above this file (workspace logic, HTTP, adapters) talks to
 // `Persistence` and never to a database. A cloud version swaps the provider, not the callers.
 //
@@ -9,25 +9,25 @@ import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
 //    database will not be.
 //  - Storage-shaped only. No filing rules, limits or tree logic in a provider.
 //  - Multi-step writes go through `transaction`, and use the `tx` handle they are given.
-import type { InboxNews } from '@kestrel/agent-contract/shared/delegation-report';
-import type { Guest, Review } from '../shared/worktree-guests.ts';
-import type { RoleRun } from '@kestrel/agent-contract/shared/roles';
-import type { UserSaid } from '@kestrel/agent-contract/shared/user-said';
-import type { StoredCommands } from '@kestrel/agent-contract/shared/commands';
-import type { WaitingStep } from '../shared/waiting-steps.ts';
-import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/model';
-import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import type { PinRef } from '@kestrel/agent-contract/shared/pins';
-import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/shared/machines';
-import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
-import type { MomentMark, SessionMoments } from '../shared/bearings.ts';
-import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
-import type { AgentPart } from '../shared/agent-parts.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
-import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
+import type { InboxNews } from '@kestrel/agent-contract/delegation';
+import type { Guest, Review } from '@kestrel/factories';
+import type { RoleRun } from '@kestrel/agent-contract/core';
+import type { UserSaid } from '@kestrel/agent-contract/sessions';
+import type { StoredCommands } from '@kestrel/agent-contract';
+import type { WaitingStep } from '@kestrel/settings';
+import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/core';
+import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
+import type { PinRef } from '@kestrel/agent-contract/sidebar';
+import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/computers';
+import type { ProjectInstructions } from '@kestrel/agent-contract/projects';
+import type { ProjectFileRow } from '@kestrel/agent-contract/projects';
+import type { MomentMark, SessionMoments } from '@kestrel/bearings';
+import type { SpendRow } from '@kestrel/bearings';
+import type { AgentPart } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { ArrivalRecord } from '@kestrel/agent-contract/sessions';
+import type { ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** A prepared workflow lead can take its first turn even after a server restart. */
@@ -45,13 +45,13 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   recordAskers?: readonly string[];
   /** The requests (`MessageFrom.askId`) being done in its turn under way, by who asked: named when that turn reports, or is cut off by a restart. */
   asks?: readonly { who: string; id: string }[];
-  parentCompletion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode;
+  parentCompletion?: import('@kestrel/agent-contract').CompletionMode;
   recordedReports?: readonly string[];
   /** It works in another session's worktree (shared/worktree-guests.ts): whose, for which role, and whether it writes. */
   guest?: Guest;
   /** A review of this session's work by another agent (shared/worktree-guests.ts): where it stands. */
   review?: Review;
-  reviewCards?: import('@kestrel/agent-contract/shared/open-cards').ReviewCards;
+  reviewCards?: import('@kestrel/agent-contract/sessions').ReviewCards;
   /** The role's part it was started for, and who has been tried (shared/who-does-what.ts). */
   roleRun?: RoleRun;
   /** A Design part: the last message of its last pass and its tokens then, where its next pass begins (design-reviews.ts). */
@@ -79,7 +79,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
 /** What of a workstream can change in place. Its sessions are set with `setWorkstreamSessions`. */
 export type WorkstreamPatch = Partial<Pick<Workstream, 'name' | 'objective' | 'status' | 'archivedAt'>>;
 
-export type SessionPatch = Partial<Pick<Session, 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
+export type SessionPatch = Partial<Pick<Session, 'agent' | 'title' | 'state' | 'note' | 'startedIn' | 'startedFolderId' | 'landedIn' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'groupId' | 'updatedAt' | 'lastActivityAt' | 'completedAt' | 'markedComplete' | 'stopped' | 'turnByUser' | 'review' | 'jobRun'>> & {
+  purpose?: 'onboarding-live';
   ranBy?: Session['ranBy'] | null;
   /** A part's own-worktree record (`Session.ownWorktree`), or null: it has none. */
   ownWorktree?: Session['ownWorktree'] | null;

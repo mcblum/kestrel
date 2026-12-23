@@ -7,10 +7,10 @@
 // read, so each one is looked at. Open pull request opens it; Not now leaves it; Don't ask again
 // stops proposals altogether (Settings → Workflow → Knowledge base turns them back on). An opened
 // pull request has no Undo: it is closed on the host, where its reviewers already see it.
-import { entryPath, PROPOSALS_PER_SESSION } from '@kestrel/agent-contract/shared/knowledge';
+import { entryPath, PROPOSALS_PER_SESSION } from '@kestrel/agent-contract/factories';
 import { AlreadyProposed } from '../knowledge/propose.ts';
 import type { CheckedProposal, ProposalDraft } from '../knowledge/service.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const KNOWLEDGE_KIND = 'knowledge';

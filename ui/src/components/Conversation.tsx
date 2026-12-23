@@ -5,16 +5,18 @@ import { ScopeReceiptCard } from '../scope/ScopeReceiptCard.tsx';
 import { ImportedCard } from './ImportedCard.tsx';
 import { CompactedCard } from './CompactedCard.tsx';
 import { openFrom } from './controls/anchor.ts';
-import { stepNote, stepsNote, stepsSummary } from '@kestrel/server/steps-summary';
+import { stepNote, stepsNote, stepsSummary } from '@kestrel/conversation';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, Import, Shapes, CornerDownLeft, FileDiff, Info, MessageSquareText, Plane, Split, Square, Terminal, TriangleAlert, X } from 'lucide-react';
-import { isDisengagedLine } from '@kestrel/agent-contract/shared/autopilot';
-import { noteLine } from '@kestrel/agent-contract/shared/notes';
-import { messagePreview } from '@kestrel/agent-contract/shared/message-preview';
+import { isDisengagedLine } from '@kestrel/agent-contract/reviews';
+import { noteLine } from '@kestrel/agent-contract/sessions';
+import { messagePreview } from '@kestrel/agent-contract/sessions';
 import { setExpanded, useExpanded } from '../expandedMessages.ts';
-import type { ChatActivity, ChatMessage } from '@kestrel/agent-contract/model';
-import { legacyReport } from '@kestrel/agent-contract/shared/delegation-report';
+import type { ChatActivity, ChatMessage } from '@kestrel/agent-contract/core';
+import { legacyReport } from '@kestrel/agent-contract/delegation';
 import { DelegationReportCard } from './DelegationReport.tsx';
+import { RoleProposal } from '../onboarding/RoleProposal.tsx';
+import { guideLinks } from '../onboarding/links.ts';
 import { Markdown } from './Markdown.tsx';
 import { SentFoot } from './SentFoot.tsx';
 import { UserText } from './UserText.tsx';
@@ -31,17 +33,17 @@ import { SuggestionLine } from './SuggestionCard.tsx';
 import { DesignReview } from './DesignReview.tsx';
 import { GateSuggestionReceipt } from './WorkflowAskCard.tsx';
 import { RunHistoryList } from '../factories/RunHistoryList.tsx';
-import { GATE_KIND } from '@kestrel/server/workflow-gates';
+import { GATE_KIND } from '@kestrel/factories';
 import { VerifyReport } from './VerifyReport.tsx';
-import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
-import { VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
+import { VERIFY_KIND } from '@kestrel/agent-contract/reviews';
 import { SignInOffer } from './SignIn.tsx';
 import { drafts, type AttachmentRefs, type ReplyResult } from '../store.ts';
 import { SentAttachments } from './attachments/SentAttachments.tsx';
 import { useAttachments } from './attachments/useAttachments.tsx';
 import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
 import { useSlashMenu } from './useSlashMenu.tsx';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import type { SlashCommand } from '@kestrel/agent-contract';
 
 import { focusChange } from '../changesFocus.ts';
 
@@ -172,6 +174,7 @@ export const Message = memo(function Message(props: MessageProps) {
 /** One message. Yours sit on the right in a bubble; the agent's run down the left, unlabelled. */
 function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSteps }: MessageProps) {
   const mine = message.author === 'you';
+  const scripted = message.id?.startsWith('onboarding-');
   const source = useMemo(() => (message.id ? { sessionId, messageId: message.id } : undefined), [sessionId, message.id]);
   const folded = useFolded(message, sessionId);
   // Start warnings stored by earlier builds; they now go to the agent output log instead.
@@ -218,7 +221,9 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       {message.text &&
         (mine ? (
           <>
-            <UserText text={folded.text} source={source} />
+            {scripted ? (
+              <div className="chat-text user-text prose"><Markdown text={guideLinks(folded.text)} linksBeside /></div>
+            ) : <UserText text={folded.text} source={source} />}
             {folded.toggle}
             <SentFoot text={message.text} sentAt={message.sentAt} midTurn={message.midTurn} onReuse={onReuse} />
           </>
@@ -226,7 +231,9 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
           // The streaming caret is drawn by CSS at the end of the last line of text (.streaming, app.css):
           // an element after the markdown would sit on a line of its own and move everything when it goes.
           <div className={`chat-text prose${message.streaming ? ' streaming' : ''}`}>
-            <Markdown text={message.text} sessionId={sessionId} messageId={message.id} />
+            {message.text.includes('```kestrel-roles')
+              ? <RoleProposal text={message.text} sessionId={sessionId} messageId={message.id} streaming={message.streaming} />
+              : <Markdown text={scripted ? guideLinks(message.text) : message.text} sessionId={sessionId} messageId={message.id} linksBeside={scripted} />}
           </div>
         ))}
       {!withoutSteps && message.activity && message.activity.length > 0 && <Steps activity={message.activity} sessionId={sessionId} />}
@@ -242,7 +249,7 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
       {message.question && (
         // Suggested choices are the card's commands: each puts its words in the message box to edit, the last drawn as the primary.
         <InteractionCard title={message.question.text} icon={<MessageSquareText />} label={<><MessageSquareText aria-hidden />Your call</>} foldKey="question" acknowledge={message.question.choices.length === 0} exitLabel="Cancel suggested choices"
-          status={message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}
+          status={!scripted && message.question.choices.length > 0 ? { text: 'Awaiting choice', waiting: true } : undefined}
           footer={message.question.choices.length > 0 && <div className="interaction-card-actions">
             {message.question.choices.map((choice, i, all) => (
               <button type="button" key={choice} className={i === all.length - 1 ? 'primary-button' : 'secondary-button'} onClick={() => onChoice(choice)}>
@@ -279,6 +286,7 @@ interface ComposerProps {
   draftKey: string;
   running: boolean;
   waiting: boolean;
+  disabledReason?: string;
   interrupted: boolean;
   inject?: Inject | null;
   autoFocus?: boolean;
@@ -299,7 +307,7 @@ interface ComposerProps {
   sendTo?: { options: readonly { id: string; label: string; hint: string }[]; send: (id: string, text: string) => Promise<boolean> };
 }
 
-export function Composer({ draftKey, running, waiting, interrupted, inject, autoFocus, onSend, onStop, controls, above, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
+export function Composer({ draftKey, running, waiting, disabledReason, interrupted, inject, autoFocus, onSend, onStop, controls, above, idlePlaceholder, slashCommands, sendTo }: ComposerProps) {
   const sendToButton = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(() => drafts.get(draftKey));
   // The key can change under a mounted box (a sidebar made again with another agent): what is written after an await
@@ -324,8 +332,8 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus, draftKey]);
   // While the agent works the box stays open: Enter sends the message into the running turn, and the
-  // agent reads it when it can (shared/mid-turn.ts). Only a card waiting for an answer blocks it.
-  const blocked = waiting;
+  // agent reads it when it can (shared/mid-turn.ts). A pending card or an unavailable provider can block it.
+  const blocked = waiting || Boolean(disabledReason);
   // Files attached to the message: tiles in the box, the paperclip, paste and the page's drop zone.
   const files = useAttachments(draftKey, blocked);
   const attached = useRef(files);
@@ -364,7 +372,7 @@ export function Composer({ draftKey, running, waiting, interrupted, inject, auto
           ref={inputRef}
           onPaste={files.onPaste}
           label="Message the agent"
-          placeholder={waiting ? 'Answer the question above first…' : running ? 'Message the agent. It is working, and will read this when it can…' : interrupted ? 'Reply to resume this session…' : (idlePlaceholder ?? 'Give a little direction…')}
+          placeholder={disabledReason ?? (waiting ? 'Answer the question above first…' : running ? 'Message the agent. It is working, and will read this when it can…' : interrupted ? 'Reply to resume this session…' : (idlePlaceholder ?? 'Give a little direction…'))}
           value={text}
           disabled={blocked}
           onChange={(value) => {

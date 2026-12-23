@@ -3,7 +3,7 @@
 // While tickets are off (Settings → Tickets), or shown only in the sidebar's TICKETS section, neither is drawn.
 import { Ticket } from 'lucide-react';
 import { openView, opener } from '../route.ts';
-import { hasTicketLink, ticketsOn } from '@kestrel/agent-contract/shared/tickets';
+import { hasTicketLink, ticketsOn } from '@kestrel/agent-contract/tickets';
 import { useApp } from '../store.ts';
 
 /** Whether the top menu has the Tickets row: tickets on, and shown on their page (`hasTicketLink`). */

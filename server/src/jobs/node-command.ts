@@ -1,5 +1,5 @@
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { NodeJobsArgs } from '@kestrel/agent-contract/shared/node-commands';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { NodeJobsArgs } from '@kestrel/agent-contract/computers';
 import type { JobsService } from './service.ts';
 
 export async function nodeJobs(service: JobsService | undefined, args: NodeJobsArgs): Promise<string> {

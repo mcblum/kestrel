@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compareReleases, isRelease, notesFileName, parseNotes, releaseOfFile, type WhatsNewEntry, type WhatsNewNotes } from '../shared/whats-new.ts';
+import { compareReleases, isRelease, notesFileName, parseNotes, releaseOfFile, type WhatsNewEntry, type WhatsNewNotes } from '@kestrel/whats-new';
 
 /** The hash of a notes file: what "shown" remembers, so a changed file opens again. */
 export const notesHash = (text: string): string => createHash('sha256').update(text.replace(/\r\n?/g, '\n')).digest('hex').slice(0, 32);

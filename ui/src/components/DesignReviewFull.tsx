@@ -13,7 +13,10 @@ import { clampSize, DragDivider } from './DragDivider.tsx';
 import { RoundsFooter, ScreenHistory, ScreenList, type RoundsModel } from './DesignRounds.tsx';
 import { DesignCanvas } from './DesignCanvas.tsx';
 
-export interface ReviewScreen { name: string; variants: { label: string; url: string }[] }
+/** A screen: `name` is its identity (its drawing's key, or its name on a card from before keys); `label`, its name as shown. */
+export interface ReviewScreen { name: string; label?: string; variants: { label: string; url: string }[] }
+/** A screen's name as shown. */
+export const shownName = (s: Pick<ReviewScreen, 'name' | 'label'>): string => s.label ?? s.name;
 type Shot = { label: string; url: string };
 
 export interface ReviewDecisions {
@@ -103,7 +106,7 @@ export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight'
   return createPortal(
     <dialog ref={dialog} className="kestrel dr-lightbox" style={{ gridTemplateColumns: `minmax(0,1fr) auto ${width}px` }}
       aria-label={`${p.title}, full screen`} onCancel={(event) => { event.preventDefault(); p.close(); }}>
-      <DesignCanvas shot={shot} name={screen?.name} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
+      <DesignCanvas shot={shot} name={screen && shownName(screen)} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
       <DragDivider orientation="vertical" label="Resize the screenshot and the review sidebar" value={width} nudge={NUDGE_PX}
         onDragStart={() => (moved) => resize(width - moved)} onNudge={(by) => resize(width - by)}
         onReset={() => saveCardSetting(WIDTH_KEY, '')} />
@@ -193,7 +196,7 @@ function PlainSidebar(p: DesignReviewSidebarProps) {
         <h3>{many ? 'Screens' : 'Screen'}</h3>
         {p.screens.map((s, i) => {
           const thumb = p.shotOf(s);
-          const inner = <>{thumb && <img src={thumb.url} alt="" />}<span>{s.name}</span>{many && i === p.index && <Check aria-hidden />}</>;
+          const inner = <>{thumb && <img src={thumb.url} alt="" />}<span>{shownName(s)}</span>{many && i === p.index && <Check aria-hidden />}</>;
           return many
             ? <button key={s.name} type="button" className="dr-screen" aria-pressed={i === p.index} onClick={() => p.select(i)}>{inner}</button>
             : <div key={s.name} className="dr-screen">{inner}</div>;
@@ -208,7 +211,7 @@ function PlainSidebar(p: DesignReviewSidebarProps) {
           <div className="dr-rail-head">
             <h3>Comments{p.comments.length ? ` · ${p.comments.length}` : ''}</h3>
             <button type="button" className="secondary-button small" disabled={editing || d.busy}
-              onClick={() => openEditor({ index: -1, screen: many && screen ? screen.name : null, body: '' })}>Add comment</button>
+              onClick={() => openEditor({ index: -1, screen: many && screen ? screen.name : null, ...(many && screen ? { label: shownName(screen) } : {}), body: '' })}>Add comment</button>
           </div>
           {p.comments.map((c, i) => <article key={i} className={`dr-comment${p.editor?.index === i ? ' editing' : ''}`}>
             <div className="dr-rail-head"><strong>{commentScope(c)}</strong>
@@ -292,9 +295,9 @@ export function CommentForm(p: CommentFormProps) {
     <form className="dr-comment-form" onSubmit={save}>
       <h3>{p.editor.index < 0 ? 'New comment' : 'Edit comment'}</h3>
       {many && <><label htmlFor={p.scopeId}>Comment on</label>
-        <select id={p.scopeId} value={p.editor.screen ?? ''} disabled={p.disabled} onChange={(e) => p.openEditor({ ...p.editor, screen: e.target.value || null })}>
+        <select id={p.scopeId} value={p.editor.screen ?? ''} disabled={p.disabled} onChange={(e) => p.openEditor({ ...p.editor, screen: e.target.value || null, label: p.screens.find((s) => s.name === e.target.value)?.label ?? e.target.value })}>
           <option value="">{WHOLE_DESIGN}</option>
-          {p.screens.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          {p.screens.map((s) => <option key={s.name} value={s.name}>{shownName(s)}</option>)}
         </select></>}
       <textarea aria-label="Comment" placeholder="What should change?" autoFocus={p.autoFocus ?? true} value={p.editor.body} disabled={p.disabled}
         onChange={(e) => p.setEditor({ ...p.editor, body: e.target.value })} />

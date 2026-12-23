@@ -12,7 +12,7 @@ import { SimHelper } from './sim-helper.ts';
 import { InputHelper, type InputOutcome, type InputRequest, type InputTimers } from './sim-input.ts';
 import { runCommand, spawnChild, type Runner, type Spawner } from './sim-process.ts';
 import { PictureSettle, type SettleOutcome, type SettleTimers } from './sim-settle.ts';
-import { cannot, NEEDS_MAC, noCapabilities, NO_SIMULATORS, orientationFromDevicectl, parseDevices, type Orientation, type SimCapabilities, type SimDevice, type SimScreen } from './shared/simulator.ts';
+import { cannot, NEEDS_MAC, noCapabilities, NO_SIMULATORS, orientationFromDevicectl, parseDevices, type Orientation, type SimCapabilities, type SimDevice, type SimScreen } from '@kestrel/panes';
 import { Refused } from './workspace.ts';
 
 const LIST_CACHE_MS = 2_000;

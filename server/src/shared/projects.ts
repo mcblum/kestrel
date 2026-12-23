@@ -2,8 +2,8 @@
 // its directories, then one of its directories by name or path (the default when none is named).
 // An unknown or ambiguous name returns an error that lists the valid choices, so the agent can retry.
 import { resolve } from 'node:path';
-import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
-import { defaultFolder, folderName } from '@kestrel/agent-contract/shared/project-folders';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
+import { defaultFolder, folderName } from '@kestrel/agent-contract/projects';
 
 export type Match<P extends Project> = { project: P; folder: ProjectFolder | null } | { error: string };
 

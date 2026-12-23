@@ -6,8 +6,8 @@
 // such file, one too large) is said in its words.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { FolderOpen, RotateCw } from 'lucide-react';
-import { fileNameOf, isFilePlace, placeLine, viewableKind, type FilePlace } from '@kestrel/server/viewable-files';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { fileNameOf, isFilePlace, placeLine, viewableKind, type FilePlace } from '@kestrel/code-review';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { actions, fetchFile } from '../store.ts';
 import { showInManager } from '../platform.ts';

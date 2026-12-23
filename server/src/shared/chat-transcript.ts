@@ -3,10 +3,10 @@
 // conversation, with the chat's title and dates, then who said what, in order, each with its time. It is
 // an attachment the agent reads, never text pasted into the prompt. A chat too long for one file is cut
 // from the front, and the count of what was left out is answered for the card. Pure.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 
 /** Most a carried conversation's file may be: what one attachment may be. */
-export { ATTACHMENT_MAX_FILE_BYTES as CARRIED_CHAT_MAX } from '@kestrel/agent-contract/shared/attachments';
+export { ATTACHMENT_MAX_FILE_BYTES as CARRIED_CHAT_MAX } from '@kestrel/agent-contract/sessions';
 
 /** The name of the attached file. */
 export const carriedFileName = (title: string): string => `Earlier conversation - ${title.replace(/[/\\\n\r\t]/g, ' ').trim().slice(0, 80) || 'chat'}.md`;

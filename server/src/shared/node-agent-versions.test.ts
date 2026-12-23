@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { agentPins } from '../node-control/agent-pins.ts';
-import { agentPinsOf, agentPinsText, CODEX_TESTED_VERSION, compareVersions, downgradeNote, parseAgentPins, pinMoveOf, pinNote } from '@kestrel/agent-contract/shared/node-agent-versions';
+import { agentPinsOf, agentPinsText, CODEX_TESTED_VERSION, compareVersions, downgradeNote, parseAgentPins, pinMoveOf, pinNote } from '@kestrel/agent-contract/computers';
 
 const serverPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string> };
 

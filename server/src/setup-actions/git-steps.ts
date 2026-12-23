@@ -4,10 +4,10 @@
 // does not start with `-` and goes after `--`, a path stays inside this home folder. A token the person
 // typed for `glab` goes to its standard input once and is kept nowhere. No private key is read or sent.
 import { join } from 'node:path';
-import { sshHostsOf } from '@kestrel/agent-contract/shared/setup-record';
-import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
-import { sshKeyHostEnv, type SetupAction } from '../shared/setup-list.ts';
-import { sshHostOf } from '../shared/setup-needs.ts';
+import { sshHostsOf } from '@kestrel/agent-contract/connect';
+import { repositoryKey } from '@kestrel/agent-contract/factories';
+import { sshKeyHostEnv, type SetupAction } from '@kestrel/setup';
+import { sshHostOf } from '@kestrel/setup';
 import { capture, failed, LIMIT, realHomePath, runFor, type ExecuteDeps } from './execute.ts';
 import type { StepContext, StepResult } from './steps.ts';
 

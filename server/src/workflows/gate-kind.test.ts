@@ -1,8 +1,8 @@
 // The red × on a gate card (workflows/gate-kind.ts): it always puts the card away, and a pause or stop the run's computer
 // refused is said on the card's line, never dropped (runtime.ts once swallowed it with `.catch(() => undefined)`).
 import { describe, expect, it, vi } from 'vitest';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { gateKind, type GateKindDeps } from './gate-kind.ts';
 
 const deps = (over: Partial<GateKindDeps> = {}): GateKindDeps => ({

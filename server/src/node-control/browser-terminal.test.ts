@@ -1,8 +1,8 @@
 // `kestrel node browser` and what it runs: Playwright's own installer, never with sudo, the check that asks the
 // installed browser whether it starts, and the checklist around them (docs/designs/factories.md, section 15).
 import { describe, expect, test } from 'vitest';
-import type { NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
-import { BROWSER_CANNOT_START, BROWSER_LIBRARIES_UNTIL_INSTALLED, type BrowserLibrariesHere, type NodeBrowser, type NodeBrowserStatus } from '@kestrel/agent-contract/shared/node-browser-state';
+import type { NodeJoinEvent } from '@kestrel/agent-contract/computers';
+import { BROWSER_CANNOT_START, BROWSER_LIBRARIES_UNTIL_INSTALLED, type BrowserLibrariesHere, type NodeBrowser, type NodeBrowserStatus } from '@kestrel/agent-contract/computers';
 import type { ProgramOutput, RunProgram } from './agents-programs.ts';
 import type { ChecklistIo } from './agents-checklist.ts';
 import { BROWSER_LAUNCH_ARGS, browserLibrariesHere, installBrowser, type BrowserInstallDeps } from './browser-install.ts';

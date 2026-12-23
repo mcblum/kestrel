@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { spawnTarget } from '@kestrel/agent-host/agents/find-program';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 export interface RunOptions {
   cwd: string;

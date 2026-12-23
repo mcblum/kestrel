@@ -14,10 +14,10 @@ import { nodeLauncher as opencodeLauncher, opencodeAdapter } from '@kestrel/prov
 import type { Launch as OpencodeLaunch } from '@kestrel/provider-opencode/adapter/process';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { exportZips } from './import/zip-fixture.ts';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { inImported } from '@kestrel/agent-host/shared/imported-sessions';
+import { inImported } from '@kestrel/agent-contract/sessions';
 import { until } from './test-agent.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';

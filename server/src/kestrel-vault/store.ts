@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { openJson, sealJson, writeAtomically } from '../connect/link/vault.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { vaultEntry, vaultId } from '@kestrel/agent-contract/shared/vault';
+import { Refused } from '@kestrel/agent-contract/core';
+import { vaultEntry, vaultId } from '@kestrel/agent-contract/connect';
 
 const record = vaultEntry.extend({
   account: z.string(),

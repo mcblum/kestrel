@@ -6,7 +6,7 @@
 // things in new tabs").
 import { memo, useId, useState } from 'react';
 import { GitMerge, GitPullRequest, Laptop, MessageSquareText, Server, Settings, Sparkles, type LucideIcon } from 'lucide-react';
-import type { NotesAction, NotesEntry, NotesLayout, Spotlight } from '@kestrel/server/whats-new-layout';
+import type { NotesAction, NotesEntry, NotesLayout, Spotlight } from '@kestrel/whats-new';
 import { Markdown } from '../components/Markdown.tsx';
 import { opener } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';

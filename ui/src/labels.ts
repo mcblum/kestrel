@@ -1,6 +1,6 @@
-import { AGENT_LABEL as SERVER_AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type FilingStatus, type Project, type Session, type SessionView, type TrailEntry } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL as SERVER_AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type FilingStatus, type Project, type Session, type SessionView, type TrailEntry } from '@kestrel/agent-contract/core';
 import { tagKey } from '@kestrel/session-tags';
-import { STATUS_DOT, STATUS_LABEL, statusOf, type Statused } from '@kestrel/agent-contract/shared/status';
+import { STATUS_DOT, STATUS_LABEL, statusOf, type Statused } from '@kestrel/agent-contract/core';
 
 /** The agents the pickers offer. */
 export const AGENTS: readonly Agent[] = SELECTABLE_AGENTS;
@@ -22,7 +22,7 @@ export function unavailableWords(note: string | undefined): string {
   return 'unavailable';
 }
 
-// Status words and dots come from the one vocabulary in @kestrel/server/status.
+// Status words and dots come from the one vocabulary in @kestrel/agent-contract/core.
 export const statusText = (s: Statused) => STATUS_LABEL[statusOf(s)];
 export const dotClass = (s: Statused) => STATUS_DOT[statusOf(s)];
 /** A trail entry has no note or landing; its filing says whether work landed. */

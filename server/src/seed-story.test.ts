@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { storyReviewRequests } from './review-requests/fake.ts';
 import { seedStory, STORY_QUESTION } from './seed-story.ts';
-import { sanitize } from '@kestrel/agent-contract/shared/tabs';
+import { sanitize } from '@kestrel/agent-contract/sidebar';
 import { Workspace } from './workspace.ts';
 
 async function seeded(): Promise<Workspace> {

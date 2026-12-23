@@ -6,10 +6,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { EMPTY_GIT_SETTINGS, kestrelGitEnv, nodeGitPaths, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
+import { EMPTY_GIT_SETTINGS, kestrelGitEnv, nodeGitPaths, type NodeGitSettings } from '@kestrel/agent-contract/computers';
 import { writeIdentityIncludes } from './node-git-env.ts';
 import { sessionGitEnvFor } from '../runtime/session-git.ts';
-import { nodeGitSettingsText } from '@kestrel/agent-contract/shared/node-git';
+import { nodeGitSettingsText } from '@kestrel/agent-contract/computers';
 
 let root: string;
 let paths: ReturnType<typeof nodeGitPaths>;

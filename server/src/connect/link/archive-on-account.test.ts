@@ -2,10 +2,10 @@
 // setting its field, with nothing asked of the Mac mini; the Mac mini carries it out when it next reads the account, or
 // sets it back with why, and both computers say so once. Two desks on the fake service; every pass is run by hand.
 import { afterEach, describe, expect, it } from 'vitest';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { archivedField } from '../../shared/account-archive.ts';
-import { archiveRefusalsSince, archiveRefusedBody, refusalsOf } from '../../shared/archive-refusal.ts';
-import { DEFAULT_NOTIFY, NOTHING_SEEN, notificationsOf, type NotifySeen } from '../../shared/notifications.ts';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { archivedField } from '@kestrel/agent-contract/sidebar';
+import { archiveRefusalsSince, archiveRefusedBody, refusalsOf } from '@kestrel/agent-contract/sidebar';
+import { DEFAULT_NOTIFY, NOTHING_SEEN, notificationsOf, type NotifySeen } from '@kestrel/factories';
 import { until } from '../../test-agent.ts';
 import { archivesOnAccount } from '../../arrange-elsewhere.ts';
 import { pushSource } from './push.ts';

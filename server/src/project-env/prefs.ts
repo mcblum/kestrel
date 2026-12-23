@@ -2,7 +2,7 @@
 // store, by project id and `GLOBAL_ENV`. Shaped like start-base/prefs.ts: writes run one after
 // another. Values are stored as typed, in Kestrel's own database: a secret belongs in a .env file
 // that is listed here, not in the variables.
-import { NO_ENV, sanitizeEnvByScope, withEnv, type EnvByScope, type EnvSettings } from '../shared/project-env.ts';
+import { NO_ENV, sanitizeEnvByScope, withEnv, type EnvByScope, type EnvSettings } from '@kestrel/setup';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const PROJECT_ENV_KEY = 'project-env';

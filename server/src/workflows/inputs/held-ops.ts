@@ -2,7 +2,7 @@
 // secret is kept only in the sealed store of the computer that holds the address's secrets (`HookInput.heldOn`), so a
 // Replace or Clear on another computer is carried to that one by the funnel (@kestrel/held, `hook.signing`, asked of
 // it by name) and done there by the same `configure` its own page calls. Nothing of the secret is answered back.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
 import type { FactoryHooks } from './hooks-service.ts';
 

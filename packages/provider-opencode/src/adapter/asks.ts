@@ -2,9 +2,9 @@
 // and the agent's questions (a card). Holds the cards waiting on the user and replies to OpenCode
 // when they are answered, dropped (a stop) or refused by a rule. Asks from the session's
 // sub-agents come here too: they follow the same level.
-import type { CardQuestion } from '@kestrel/agent-contract/model';
+import type { CardQuestion } from '@kestrel/agent-contract/core';
 import { sandboxBounds } from '@kestrel/agent-host/agents/sandbox-bounds';
-import type { SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import type { SandboxOffer } from '@kestrel/agent-contract';
 import type { AgentEvent, InputAnswer, InputRequest, StartOptions } from '@kestrel/agent-contract';
 import { call, type OpencodeClient } from './client.ts';
 import { opencodeToolNames } from './config.ts';

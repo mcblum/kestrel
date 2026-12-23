@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Folder, GitBranch, Import, MessageSquare, Terminal } from 'lucide-react';
-import type { OnboardingStep } from '@kestrel/server/onboarding';
-import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
+import type { OnboardingStep } from '@kestrel/setup';
+import { reasonOf } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { AGENTS_PATH, asAgentStatus } from '../components/useAgents.ts';
 import { AGENT_LABEL } from '../labels.ts';

@@ -2,10 +2,10 @@
 // as fields `xr|<id>` of its record `workflows|<its id>` in the `workflows` list (the names from before the rename, which every computer reads), and reads every other computer's, as
 // the agents' parts travel (shared/agent-parts.ts). Written only by the computer that runs it, read everywhere; never
 // one of a project kept off Kestrel Connect. Pure and browser-safe.
-import { keepFields, type Fields, type FieldValue } from '@kestrel/agent-contract/shared/arrangement';
-import { arrivalHoldsKey } from '@kestrel/agent-contract/shared/workflow-input';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { asRun, runJson, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { keepFields, type Fields, type FieldValue } from '@kestrel/agent-contract/sidebar';
+import { arrivalHoldsKey } from '@kestrel/agent-contract/workflows';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { asRun, runJson, type Run } from '@kestrel/agent-contract/workflows';
 
 export const RUNS_LIST = 'workflows';
 export const runsLabel = (machine: string): string => `workflows|${machine}`;

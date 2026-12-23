@@ -3,7 +3,7 @@
 import type { Workspace } from '../workspace.ts';
 import type { HeldFunnel } from '@kestrel/held';
 import { Runner } from '../background/runner.ts';
-import { lostWorkerNote } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { lostWorkerNote } from '@kestrel/agent-contract/delegation';
 
 const TICK_MS = 60_000;
 const PROBE_MS = 5 * 60_000;

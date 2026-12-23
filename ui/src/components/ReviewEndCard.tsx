@@ -6,10 +6,10 @@ import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimi
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Eye, Terminal as TerminalIcon } from 'lucide-react';
 import { commandRunning } from '../reviewCommand.ts';
-import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/model';
-import { latestReviewCards, openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
-import { openCardsOf } from '@kestrel/agent-contract/shared/open-cards';
-import { subtreeIds } from '@kestrel/agent-contract/tree';
+import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/core';
+import { latestReviewCards, openFindings, reviewEndLine, reviewEndMark, shownReviewEnd, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/reviews';
+import { openCardsOf } from '@kestrel/agent-contract/sessions';
+import { subtreeIds } from '@kestrel/agent-contract/core';
 import { openSession, wantsNewTab } from '../route.ts';
 import { useSessionMessages } from './MirroredCards.tsx';
 import { closeOptionalFindings, optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';

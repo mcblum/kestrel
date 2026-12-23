@@ -1,7 +1,7 @@
 // Empty states, chosen by `emptyState()` in the shared status module. Each says what is true and
 // offers the next move; none of them is "No sessions in this view".
 import { CheckCheck, Plus } from 'lucide-react';
-import type { EmptyKind } from '@kestrel/agent-contract/shared/status';
+import type { EmptyKind } from '@kestrel/agent-contract/core';
 import { opener } from '../route.ts';
 
 interface Props {

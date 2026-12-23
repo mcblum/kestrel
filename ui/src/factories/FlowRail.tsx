@@ -3,7 +3,7 @@
 // the rows from `start` to `end` are drawn; an edge running past them is cut at the rail's edge, as the pages of a large
 // workflow are drawn.
 import { memo, useId } from 'react';
-import type { WorkflowPicture } from '@kestrel/server/workflow-flow';
+import type { WorkflowPicture } from '@kestrel/factories';
 
 /** The rail's width, and where its stops sit across it (as drawn: 14 px in, 38 px kept for the arrows). */
 export const RAIL_WIDTH = 94;

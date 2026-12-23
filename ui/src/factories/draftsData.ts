@@ -3,8 +3,8 @@
 // drafting session's transcript is the store's live copy of that session, watched as the conversation view watches one.
 // Nothing here keeps a copy of its own.
 import { useEffect } from 'react';
-import type { DraftRecord } from '@kestrel/agent-contract/shared/factory-draft';
-import { draftIsOpen } from '@kestrel/agent-contract/shared/factory-draft';
+import type { DraftRecord } from '@kestrel/agent-contract/factories';
+import { draftIsOpen } from '@kestrel/agent-contract/factories';
 import type { LiveState } from '../store.ts';
 import { act, actions, call, useApp } from '../store.ts';
 

@@ -2,7 +2,7 @@
 // switch does; nothing here is typed.
 import { useMemo } from 'react';
 import { FolderGit2, Tag, Waypoints } from 'lucide-react';
-import { projectColour, tagColour, workstreamColour } from '@kestrel/server/colours';
+import { projectColour, tagColour, workstreamColour } from '@kestrel/navigation';
 import { tagCounts } from '@kestrel/session-tags';
 import { setProjectColour, setTagColour, setWorkstreamColour, setWorkstreamColours, useColours } from '../colours.ts';
 import { useApp } from '../store.ts';

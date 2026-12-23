@@ -4,13 +4,13 @@
 // Overview's section, the words and the messages; and the notification, once per occurrence, with its
 // switch.
 import { describe, expect, it } from 'vitest';
-import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
 import { changesRequestedOf, mapGhItem, githubProvider, reviewCommentsArgs, reviewsArgs } from '../pull-requests/github.ts';
 import { failedJobsOf, failedStatusesOf, gitlabProvider } from '../pull-requests/gitlab.ts';
 import { PullRequestStore } from '../pull-requests/store.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { DEFAULT_NOTIFY, NOTHING_SEEN, notificationsOf, type NotifyNow } from './notifications.ts';
-import { overviewSection } from './overview.ts';
+import { DEFAULT_NOTIFY, NOTHING_SEEN, notificationsOf, type NotifyNow } from '@kestrel/factories';
+import { overviewSection } from '@kestrel/navigation';
 import {
   attentionBySession,
   attentionLabel,
@@ -27,9 +27,9 @@ import {
   type AttentionReason,
   type AttentionSession,
   type RequestAttention,
-} from '@kestrel/agent-contract/shared/request-attention';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { requestIcon } from './row-slot.ts';
+} from '@kestrel/agent-contract/sessions';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
+import { requestIcon } from '@kestrel/code-review';
 
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const SHA2 = 'b'.repeat(40);

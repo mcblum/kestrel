@@ -3,8 +3,8 @@
 // branch name part, and the reason is shown while it is not. Existing branches are never renamed.
 import { SettingHeading } from './SettingHelp.tsx';
 import { useRef, useState } from 'react';
-import { branchName, customPrefixProblem, resolvePrefix, type BranchPrefixChoice, type BranchPrefixSetting } from '@kestrel/server/branch-prefix';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { branchName, customPrefixProblem, resolvePrefix, type BranchPrefixChoice, type BranchPrefixSetting } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { GIT_SETTINGS_PATH, saveBranchPrefix, type AccountLogin, type GitSettingsView } from '../gitSettingsApi.ts';
 import { useResource } from '../data/resources.ts';
 import { messageFor, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

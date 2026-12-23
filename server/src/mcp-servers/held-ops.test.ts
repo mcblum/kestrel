@@ -4,9 +4,9 @@
 // test can say what travelled. The node's Vault is the real VaultSync over records as sharing leaves them.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HeldFunnel, registerComputers, type HeldAnswer } from '@kestrel/held';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import type { McpComputerList, McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ConnectOp } from '@kestrel/agent-contract/connect';
+import type { McpComputerList, McpServerView } from '@kestrel/agent-contract/connect';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Workspace } from '../workspace.ts';
 import { VaultSync } from '../kestrel-vault/sync.ts';

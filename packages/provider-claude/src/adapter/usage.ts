@@ -12,7 +12,7 @@
 // - the result message's `modelUsage`: a run's tokens per model (cumulative over the run, as its cost is).
 // Pure, apart from the ask.
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { PlanUsage, LimitWindow, TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
+import type { PlanUsage, LimitWindow, TurnTokens } from '@kestrel/agent-contract';
 import { idle, sideQueryOptions } from './side-query.ts';
 
 type Obj = Record<string, unknown>;

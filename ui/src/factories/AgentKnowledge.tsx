@@ -2,7 +2,7 @@
 // and its lessons (AgentLessons.tsx).
 import type { ReactNode } from 'react';
 import { BookOpen, Pencil } from 'lucide-react';
-import { AGENT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/account-agents';
+import { AGENT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/factories';
 
 interface Props {
   name: string;

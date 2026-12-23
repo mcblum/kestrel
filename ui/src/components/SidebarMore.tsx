@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, SlidersHorizontal } from 'lucide-react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/sidebar';
+import type { MenuItem } from '@kestrel/agent-contract/sidebar';
 import { act, useApp } from '../store.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { useCliUpdates, updateCount } from '../cliUpdates.ts';

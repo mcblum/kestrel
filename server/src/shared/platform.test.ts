@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { bannerProblem } from './notifications.ts';
-import { FILE_MANAGER_NAME, PLATFORM_NAME, showInFileManager, thisComputer } from '@kestrel/agent-contract/shared/platform';
+import { bannerProblem } from '@kestrel/factories';
+import { FILE_MANAGER_NAME, PLATFORM_NAME, showInFileManager, thisComputer } from '@kestrel/agent-contract/core';
 
 describe('the words for each platform', () => {
   test('the file manager is named for the computer it is on', () => {

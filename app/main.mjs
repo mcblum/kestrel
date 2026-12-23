@@ -116,7 +116,7 @@ async function endApp(purpose) {
 //     so a page (or an agent driving it) cannot reach the loopback API or load the UI with its token;
 //   - it cannot open windows: a popup or target=_blank link loads in the same pane instead.
 const BROWSER_PARTITION = 'persist:kestrel-browser';
-const browserPartition = () => launch?.accountStore ? `${BROWSER_PARTITION}-${launch.accountStore}` : BROWSER_PARTITION; // same name as server/src/shared/browser.ts
+const browserPartition = () => launch?.accountStore ? `${BROWSER_PARTITION}-${launch.accountStore}` : BROWSER_PARTITION; // same name as packages/panes/src/browser.ts
 const SCREENSHOT_MAX_WIDTH = 1600;
 /** Webviews attached to the app window, by their webContents id: the only ones the UI may capture. */
 const browserGuests = new Set();

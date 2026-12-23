@@ -2,12 +2,12 @@
 // through the funnel): one rule for the dispatcher's live pushes and for the funnel's reads and card operations. A
 // project kept off Kestrel Connect, a private job run and a local job's card never leave; a Factory Card about a run kept
 // off goes with nothing of its content; a Scope of Work card names only sessions that are shared.
-import type { ChatMessage, WorkspaceState } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { withheldCardMessages } from '@kestrel/agent-contract/shared/factory-card-payload';
-import { phoneScopesOf, scopeReceiptsTravelling, type PhoneScope, type ScopesView } from '@kestrel/agent-contract/shared/scope-of-work';
+import type { ChatMessage, WorkspaceState } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import { withheldCardMessages } from '@kestrel/agent-contract/factories';
+import { phoneScopesOf, scopeReceiptsTravelling, type PhoneScope, type ScopesView } from '@kestrel/agent-contract/delegation';
 import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
-import { localJobCard } from '@kestrel/agent-contract/shared/suggestions';
+import { localJobCard } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import { parentsIn, shownOverConnect } from '../shared/connect-visibility.ts';
 import type { Workspace } from '../workspace.ts';

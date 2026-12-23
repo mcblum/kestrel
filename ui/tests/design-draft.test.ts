@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { draftAction, hasOwnDraft, openDesignKey, type DraftCard } from '../src/designDraft.ts';
 import { strayComments, strayCommentsText } from '../src/designComments.ts';
-import { designDraftId, nextDraftId, RENEWED_LINE } from '@kestrel/agent-contract/shared/design-review';
+import { designDraftId, nextDraftId, RENEWED_LINE } from '@kestrel/agent-contract/reviews';
 
 const open = (id: string): DraftCard => ({ id, state: 'open' });
 const renewedCard = (id: string): DraftCard => ({ id, state: 'expired', line: RENEWED_LINE });

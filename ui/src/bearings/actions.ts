@@ -2,10 +2,10 @@
 // view, written into the store's one `bearings` slice (`applyBearings`); a refusal's reason shows in the toast stack
 // (`act`). A switch or a select shows at once and is put back from the server's view when the server refuses it.
 import { useEffect } from 'react';
-import type { BackfillCount, BearingsView } from '@kestrel/server/bearings-status';
-import type { BackfillChoice, BearingsModel } from '@kestrel/server/bearings-settings';
-import type { BearingsLimits } from '@kestrel/server/bearings-limits';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { BackfillCount, BearingsView } from '@kestrel/bearings';
+import type { BackfillChoice, BearingsModel } from '@kestrel/bearings';
+import type { BearingsLimits } from '@kestrel/bearings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, appStore, applyBearings, call, useApp } from '../store.ts';
 import { withOn } from './liveView.ts';

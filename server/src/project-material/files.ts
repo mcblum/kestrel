@@ -14,10 +14,10 @@ import { constants, existsSync, mkdirSync, readdirSync, renameSync, rmSync, stat
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mediaTypeOf } from '../attachments/naming.ts';
-import { fileNameProblem, fileSizeProblem, filesTotal, PROJECT_FILES_MAX, uniqueFileName, type ProjectFile, type ProjectFileRow, type ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
-import { UNDO_TOAST_MS } from '../shared/toasts.ts';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { fileNameProblem, fileSizeProblem, filesTotal, PROJECT_FILES_MAX, uniqueFileName, type ProjectFile, type ProjectFileRow, type ProjectFilesView } from '@kestrel/agent-contract/projects';
+import { UNDO_TOAST_MS } from '@kestrel/navigation';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { Refused } from '@kestrel/agent-contract/core';
 import { shownFile, type ProjectMaterial } from './material.ts';
 
 /** How long a removed file is held for Undo: well past the toast that offers it. */

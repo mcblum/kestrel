@@ -2,7 +2,7 @@
 // picking it: the same call Settings → Workflow → Knowledge base makes (`Knowledge.setSettings`), which
 // refuses a project whose default branch holds no kestrel-knowledge.json. A different knowledge base in
 // use here is never replaced without asking: the line waits on Replace or Keep yours.
-import type { SetupAction } from '../shared/setup-list.ts';
+import type { SetupAction } from '@kestrel/setup';
 import { failed, type ExecuteDeps } from './execute.ts';
 import type { StepContext, StepResult } from './steps.ts';
 

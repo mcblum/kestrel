@@ -3,8 +3,8 @@
 // sync keeps the others' (`saveBook`), as the runs' store does (workflows/runs.ts). Every write goes through one queue,
 // each reading and writing in one transaction; after each write of its own the factory's bound is kept (the oldest
 // finished ones dropped). The list is read once per change and shared.
-import { keepFields, mergeFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { arrivalOfField, arrivalsAsFields, arrivalsOverBound, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import { keepFields, mergeFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/sidebar';
+import { arrivalOfField, arrivalsAsFields, arrivalsOverBound, type ArrivalRecord } from '@kestrel/agent-contract/sessions';
 import type { Persistence } from '../persistence/types.ts';
 
 type ArrivalsDb = Pick<Persistence, 'listArrivals' | 'getArrival' | 'putArrival' | 'deleteArrivals' | 'transaction'>;

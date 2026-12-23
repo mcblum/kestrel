@@ -2,10 +2,10 @@
 // account's clean-up book (cleanup/book.ts, shared/account-cleanup.ts; worker-nodes.md 17.1). Callers see the policies
 // by `GLOBAL_POLICY` and this computer's project ids, as before; the book names a project by its repository
 // (`account|<key>`), so every computer of the account reads the same switches.
-import { autoOfBook, bookScopeOf, fieldsOfPolicy, localPolicies, AUTO_FIELD, IDLE_DAYS_FIELD, type AutoRemoval } from '../shared/account-cleanup.ts';
-import type { FieldValue } from '@kestrel/agent-contract/shared/arrangement';
-import { GLOBAL_POLICY, type CleanupPolicy, type PolicyByScope } from '../shared/cleanup-policy.ts';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { autoOfBook, bookScopeOf, fieldsOfPolicy, localPolicies, AUTO_FIELD, IDLE_DAYS_FIELD, type AutoRemoval } from '@kestrel/settings';
+import type { FieldValue } from '@kestrel/agent-contract/sidebar';
+import { GLOBAL_POLICY, type CleanupPolicy, type PolicyByScope } from '@kestrel/settings';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
 import type { FieldBookDb } from '../field-book.ts';
 import { CleanupBook, CLEANUP_KEY } from './book.ts';

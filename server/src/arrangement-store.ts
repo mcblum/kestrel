@@ -15,16 +15,16 @@
 //   (`attachArchives`) and the sync asks it (`takeArchives`) inside its pass. Without one nothing is carried out and this
 //   computer's archives are neither stamped nor taken. An archive refused is set back on the account by the sync and
 //   told to whoever listens (`onArchiveRefused`).
-import type { Group } from '@kestrel/agent-contract/model';
+import type { Group } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import { ORDER_FIELDS, type ArrangementPlan, type LocalArrangement, type SidebarOrders } from './shared/account-arrangement.ts';
-import { asFields, keepFields, mergeFields, NO_FIELDS, sameStamped, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { archivedWithOf, type ArchiveAction, type ArchiveRefusal } from './shared/account-archive.ts';
+import { asFields, keepFields, mergeFields, NO_FIELDS, sameStamped, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
+import { archivedWithOf, type ArchiveAction, type ArchiveRefusal } from '@kestrel/agent-contract/sidebar';
 import { archivedInOwnRight, setArchived } from './shared/archive.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { SCRIPT_TIMEOUT_MS } from './shared/project-scripts.ts';
-import type { ColourSettings } from './shared/colours.ts';
-import { sanitizeSidebar, type SidebarPrefs } from '@kestrel/agent-contract/shared/sidebar';
+import { Refused } from '@kestrel/agent-contract/core';
+import { SCRIPT_TIMEOUT_MS } from '@kestrel/setup';
+import type { ColourSettings } from '@kestrel/navigation';
+import { sanitizeSidebar, type SidebarPrefs } from '@kestrel/agent-contract/sidebar';
 import { readArchived, saveArchived } from './workspace-settings.ts';
 import { nameTakenBy } from './project-record.ts';
 

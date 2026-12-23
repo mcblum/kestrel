@@ -12,7 +12,7 @@ import { projectScriptsRoute } from './project-scripts/api.ts';
 import { ProjectScriptsPrefs } from './project-scripts/prefs.ts';
 import { runScript, scriptVars } from './project-scripts/run.ts';
 import { SessionRuntime } from './runtime.ts';
-import { MAX_SCRIPT_CHARS, sanitizeScriptsByProject, scriptFailure, scriptProblem, setupFailureText, tailOf, withScripts } from './shared/project-scripts.ts';
+import { MAX_SCRIPT_CHARS, sanitizeScriptsByProject, scriptFailure, scriptProblem, setupFailureText, tailOf, withScripts } from '@kestrel/setup';
 import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

@@ -6,7 +6,7 @@
 // alike on a session any computer of the account runs (Matt, 2026-12-20): the server carries it to that computer.
 import { useState } from 'react';
 import { MessagesSquare } from 'lucide-react';
-import { OPEN_ASIDE, START_ASIDE_HERE, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
+import { OPEN_ASIDE, START_ASIDE_HERE, type AsideSubject } from '@kestrel/agent-contract/sessions';
 import { newestAside, openAside, pointKey, useAsideHost } from '../asides.ts';
 import { useApp } from '../store.ts';
 import { presetAside } from '../paneState.ts';

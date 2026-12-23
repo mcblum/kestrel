@@ -3,7 +3,7 @@
 // Its tokens come from the result's `modelUsage`, summed over every model listed there (an ask on one model may list
 // another beside it), in the four numbers kept apart.
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { AskTokens } from '@kestrel/agent-host/shared/bearings-spend';
+import type { AskTokens } from '@kestrel/bearings';
 import { sleep } from '@kestrel/agent-host/agents/title-request';
 import { SideAskFailed, type SideAsk } from '@kestrel/agent-host/agents/side-ask';
 import { speedOptions } from './options.ts';

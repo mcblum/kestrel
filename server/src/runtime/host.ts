@@ -18,12 +18,12 @@ import type { CommitSigning } from '../commit-signing/prefs.ts';
 import type { ChildOrigin, Delegation } from '../delegation.ts';
 import type { Display } from '../display.ts';
 import type { GitPrefs } from '../git-settings/prefs.ts';
-import type { Agent, LivePatch, Project, ProjectFolder, Session, SessionSettings } from '@kestrel/agent-contract/model';
+import type { Agent, LivePatch, Project, ProjectFolder, Session, SessionSettings } from '@kestrel/agent-contract/core';
 import type { ProjectEdits } from '../project-edits/prefs.ts';
 import type { Knowledge } from '../knowledge/service.ts';
 import type { StartBase } from '../start-base/prefs.ts';
 import type { SandboxAllowList } from '../sandbox-allow/store.ts';
-import type { SessionQueue } from '@kestrel/agent-contract/shared/queue';
+import type { SessionQueue } from '@kestrel/agent-contract/sessions';
 import type { TranscriptAction } from '../transcript.ts';
 import type { Workspace } from '../workspace.ts';
 import type { BackgroundWork } from './background.ts';
@@ -39,6 +39,7 @@ import type { NodeProjectsTools } from '../project-clone/mirror.ts';
 export const ACTIVITY = { activity: true } as const;
 
 export interface RuntimeHost {
+  onboardingModels(): Promise<Record<string, string[]>>;
   /**
    * Admits a turn or a new session that is about to begin: throws `RESTART_HOLD_REFUSAL` while an automatic restart for an
    * update holds the computer (`holdForRestart`), and otherwise counts it as starting until the returned `done` is

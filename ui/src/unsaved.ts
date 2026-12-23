@@ -3,7 +3,7 @@
 // them together (components/SaveBar.tsx). Leaving a screen with a changed draft asks first
 // (`guardLeave`, used by every way a tab's page changes, tabsStore.ts). Not server data: only what
 // the user has typed and not saved yet, held by the editor that owns it.
-import type { WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
+import type { WorkspaceSide } from '@kestrel/agent-contract/sidebar';
 import { WorkspaceSideContext } from './workspaceSide.ts';
 import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
 

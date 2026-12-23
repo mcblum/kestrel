@@ -2,7 +2,7 @@
 // reconnects with backoff, renews its token a minute before the socket's sign-in expires (the
 // service closes it then with 4401; a new socket replaces the old with 4000), and says what state
 // it is in. Close codes and refusals are the service's (kestrel/connect, ARCHITECTURE.md).
-import type { ConnectLink } from '@kestrel/agent-contract/shared/connect';
+import type { ConnectLink } from '@kestrel/agent-contract/connect';
 import { SignInEnded } from './identity.ts';
 import { ServiceRefusal, type ConnectService, type RelaySocket } from './service.ts';
 
@@ -20,6 +20,13 @@ const REPLACED_WAIT_MS = 5 * 60_000;
 
 export const CLOSE = { replaced: 4000, removed: 4001, notReading: 4008, connections: 4029, signIn: 4401, full: 4503, restart: 1001 } as const;
 
+/** The service's refusals of a status beat. After `bad` or `too-big` no more are sent on that socket. */
+export const STATUS_REFUSALS = new Set(['status-bad', 'status-too-big', 'status-too-often']);
+const STATUS_STOPS = new Set(['status-bad', 'status-too-big']);
+/** The shortest and longest beat taken from `welcome`; anything else is not a beat this computer keeps. */
+const STATUS_MS_MIN = 1_000;
+const STATUS_MS_MAX = 3_600_000;
+
 export const REMOVED_REASON = 'This computer was removed from your Kestrel Connect account. Turn Connect off and on again to add it back.';
 
 export interface LinkDeps {
@@ -35,8 +42,13 @@ export interface LinkDeps {
   deviceGone(): void;
   /** A frame from another device (part B decrypts it). */
   frame?(text: string): void;
-  /** One of the service's own messages (`welcome`, `held-messages`), as parsed. Never a frame. */
+  /** One of the service's own messages (`welcome`, `held-messages`, `status`, `statuses`), as parsed. Never a frame. */
   notice?(kind: string, message: Record<string, unknown>): void;
+  /**
+   * This computer's status beat, sealed (machine-status.ts), or null to send none this beat (no ready key). Asked every
+   * `statusMs` the service's `welcome` names, and never when it names none.
+   */
+  status?(): Promise<string | null>;
   now?(): number;
   random?(): number;
 }
@@ -63,6 +75,10 @@ export class RelayLink {
   /** A renewal sent on the open socket, waiting for `renewed` (or a refusal, or its time limit). */
   private renewing: { socket: RelaySocket; timer: NodeJS.Timeout } | null = null;
   private current: ConnectLink = { state: 'off' };
+  /** The status beat on the current socket: its cadence from `welcome`, and its timer. Null: none on this socket. */
+  private beating: { socket: RelaySocket; ms: number; timer: NodeJS.Timeout | null; logged: Set<string> } | null = null;
+  /** The beat the current socket's `welcome` named; null when it named none. */
+  private beatMs: number | null = null;
 
   constructor(private readonly deps: LinkDeps) {}
 
@@ -72,6 +88,11 @@ export class RelayLink {
 
   get link(): ConnectLink {
     return this.current;
+  }
+
+  /** The status beat the service named in the current socket's `welcome`; null when it named none (an older service). */
+  get statusMs(): number | null {
+    return this.beatMs;
   }
 
   private set(link: ConnectLink): void {
@@ -108,6 +129,47 @@ export class RelayLink {
     for (const t of [this.retryTimer, this.renewTimer, this.heartbeat]) if (t) clearTimeout(t);
     this.retryTimer = this.renewTimer = this.heartbeat = null;
     this.endRenewing();
+    this.endBeating();
+  }
+
+  private endBeating(): void {
+    if (this.beating?.timer) clearTimeout(this.beating.timer);
+    this.beating = null;
+  }
+
+  /** Starts the status beat on `socket` when its `welcome` named one; ends any beat of an earlier socket. */
+  private startBeating(socket: RelaySocket, statusMs: unknown): void {
+    this.endBeating();
+    const ms = typeof statusMs === 'number' && Number.isFinite(statusMs) && statusMs >= STATUS_MS_MIN && statusMs <= STATUS_MS_MAX ? statusMs : null;
+    this.beatMs = ms;
+    if (ms === null || !this.deps.status) return;
+    const beating = { socket, ms, timer: null as NodeJS.Timeout | null, logged: new Set<string>() };
+    this.beating = beating;
+    const tick = async () => {
+      if (this.beating !== beating) return;
+      let body: string | null = null;
+      try {
+        body = await this.deps.status?.() ?? null;
+      } catch (error) {
+        console.error(`[kestrel] could not measure this computer's status: ${message(error)}`);
+      }
+      if (this.beating !== beating) return;
+      if (body !== null && this.running && socket === this.socket && this.current.state === 'connected') socket.send(JSON.stringify({ type: 'status', body }));
+      beating.timer = setTimeout(() => void tick(), ms);
+    };
+    // The first beat waits one interval too: the sampler measures CPU from the last beat, and a renewal's new socket
+    // does not beat sooner than the old one would have.
+    beating.timer = setTimeout(() => void tick(), ms);
+  }
+
+  /** A status refusal: one line (never the body), and no more beats on this socket after `bad` or `too-big`. The link carries on. */
+  private statusRefused(socket: RelaySocket, code: string, reason: unknown): void {
+    const beating = this.beating?.socket === socket ? this.beating : null;
+    if (beating && !beating.logged.has(code)) {
+      beating.logged.add(code);
+      console.error(`[kestrel] Kestrel Connect refused this computer's status (${code}): ${typeof reason === 'string' ? reason.slice(0, 200) : 'no reason given'}`);
+    }
+    if (beating && STATUS_STOPS.has(code)) this.endBeating();
   }
 
   private endRenewing(): void {
@@ -157,6 +219,8 @@ export class RelayLink {
       this.socket = socket;
       this.incoming = null;
       this.previous = old;
+      // The old socket's beat ends with it; the new socket's `welcome` starts its own.
+      this.endBeating();
       old?.close(1000, 'renewed');
     } else if (socket !== this.socket) {
       return socket.close(1000);
@@ -198,9 +262,17 @@ export class RelayLink {
     } catch {
       return;
     }
+    if (typeof parsed !== 'object' || parsed === null) return;
     const service = (parsed as { service?: unknown }).service;
     const fields = parsed as Record<string, unknown>;
-    if (service === 'welcome' && socket === this.socket) this.renewsInPlace = fields.renew === true;
+    // A status beat refused: never the renewal's, never the link's.
+    if (service === 'refused' && typeof fields.code === 'string' && STATUS_REFUSALS.has(fields.code)) {
+      return this.statusRefused(socket, fields.code, fields.reason);
+    }
+    if (service === 'welcome' && socket === this.socket) {
+      this.renewsInPlace = fields.renew === true;
+      this.startBeating(socket, fields.statusMs);
+    }
     if (service === 'welcome') this.welcomed(fields.signInExpiresAt);
     // The answers to a renewal on this socket are the link's own: the sign-in continues, or a new socket replaces it.
     if (this.renewing?.socket === socket && service === 'renewed') {
@@ -212,7 +284,8 @@ export class RelayLink {
     if (this.renewing?.socket === socket && service === 'refused' && fields.id === null) {
       return this.renewBySocket();
     }
-    // `refused` for a frame: part B's sender hears of it there; `welcome` and `held-messages` are for the held conversations.
+    // `refused` for a frame: part B's sender hears of it there; `welcome` and `held-messages` are for the held conversations;
+    // `status` and `statuses` are other computers' status beats (machine-status.ts).
     if (typeof service === 'string') return void this.deps.notice?.(service, parsed as Record<string, unknown>);
     this.deps.frame?.(text);
   }
@@ -284,6 +357,7 @@ export class RelayLink {
     if (socket !== this.socket) return; // an old socket, replaced on purpose
     this.socket = null;
     this.endRenewing();
+    this.endBeating();
     if (this.heartbeat) clearTimeout(this.heartbeat);
     if (!this.running) return;
     if (code === CLOSE.removed) return this.removed();

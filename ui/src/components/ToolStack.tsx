@@ -4,11 +4,11 @@
 // A pane that was on once stays mounted while it is off (out of sight, still laid out), so a
 // terminal keeps its shells and the browser its page.
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import { dragDivider, PANE_WIDTH, STACK_ORDER, stackShares, type StackPane, type StackWeights } from '@kestrel/agent-contract/shared/pane-layout';
-import type { ScopeKind } from '@kestrel/agent-contract/shared/scope';
+import { dragDivider, PANE_WIDTH, STACK_ORDER, stackShares, type StackPane, type StackWeights } from '@kestrel/agent-contract/sidebar';
+import type { ScopeKind } from '@kestrel/agent-contract/core';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { ResizeEdge } from './ResizeEdge.tsx';
-import { ASIDE_NAME } from '@kestrel/agent-contract/shared/asides';
+import { ASIDE_NAME } from '@kestrel/agent-contract/sessions';
 
 const NO_WEIGHTS: StackWeights = {};
 const LABEL: Record<StackPane, string> = { aside: ASIDE_NAME, agent: 'Sub-agent output', files: 'Files', browser: 'Browser', commands: 'Commands', terminal: 'Terminal' };

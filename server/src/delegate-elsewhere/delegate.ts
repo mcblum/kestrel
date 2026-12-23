@@ -2,40 +2,40 @@
 // section 11, "As built"). `Delegation` (delegation.ts) calls into this for a task that names a `machine` and for a
 // session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
 // are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
-import type { ReportBody } from '@kestrel/agent-contract/shared/delegation-report';
-import { DESIGN_SHOTS_MAX, sanitizeDesignResult, type DesignResult } from '@kestrel/agent-contract/shared/design-review';
+import type { ReportBody } from '@kestrel/agent-contract/delegation';
+import { DESIGN_SHOTS_MAX, sanitizeDesignResult, type DesignResult } from '@kestrel/agent-contract/reviews';
 import { randomUUID } from 'node:crypto';
 import type { ApprovedDesign } from '../design-reviews.ts';
-import { isSelectableAgent, type Agent, type Project, type Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { isSelectableAgent, type Agent, type Project, type Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import { matchProject } from '../shared/projects.ts';
-import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
-import { childPermission } from '@kestrel/agent-contract/shared/permissions';
-import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '@kestrel/agent-contract/shared/start-computer';
-import { modeOfRole, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '@kestrel/agent-contract/shared/roles';
-import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '@kestrel/agent-contract/shared/delegate-computers';
-import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withAsk, withExpect, withListener, withoutAsks, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
-import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
+import { defaultFolder } from '@kestrel/agent-contract/projects';
+import { childPermission } from '@kestrel/agent-contract/core';
+import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '@kestrel/agent-contract/delegation';
+import { modeOfRole, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '@kestrel/agent-contract/core';
+import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '@kestrel/agent-contract/delegation';
+import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withAsk, withExpect, withListener, withoutAsks, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '@kestrel/agent-contract/delegation';
+import { unknownThere } from '@kestrel/agent-contract/connect';
+import { DEFAULT_REVIEW_ROUNDS } from '@kestrel/factories';
 // Starting a review launches its reviewer there, as a start does: it gets a start's wait, not a call's.
 import { START_TIMEOUT_MS } from '../remote-starts/start-elsewhere.ts';
-import type { NoteOutcome } from '@kestrel/agent-contract/shared/notes';
-import type { Link, SessionState } from '@kestrel/agent-contract/model';
+import type { NoteOutcome } from '@kestrel/agent-contract/sessions';
+import type { Link, SessionState } from '@kestrel/agent-contract/core';
 import type { ReportTo } from './reports.ts';
 import { nodePushStep, pushFailedText } from '../shared/node-push.ts';
 import { realPushGit } from '../runtime/node-push.ts';
-import { refusedThere, type Machine } from '@kestrel/agent-contract/shared/machines';
-import { depthOf, rootOf } from '@kestrel/agent-contract/tree';
+import { refusedThere, type Machine } from '@kestrel/agent-contract/computers';
+import { depthOf, rootOf } from '@kestrel/agent-contract/core';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
 import { carryOut, childBranch, planFor } from './carry.ts';
-import { isBranchName, ownWorktreeRefusal, type PartElsewhere } from '@kestrel/agent-contract/shared/own-worktree';
-import { kindWrites, partKind } from '@kestrel/agent-contract/shared/roles';
+import { isBranchName, ownWorktreeRefusal, type PartElsewhere } from '@kestrel/agent-contract/delegation';
+import { kindWrites, partKind } from '@kestrel/agent-contract/core';
 import { startThere, type StartThere } from './start.ts';
-import { REPORT_MAX } from '@kestrel/agent-contract/shared/delegation-report';
-import type { UserSaid } from '@kestrel/agent-contract/shared/user-said';
+import { REPORT_MAX } from '@kestrel/agent-contract/delegation';
+import type { UserSaid } from '@kestrel/agent-contract/sessions';
 
 /** The operations the agent tools carry to a session on another computer through the funnel (delegate-elsewhere/held-ops.ts). */
 type HeldSessionOp = 'session.ask' | 'session.note' | 'session.wait' | 'session.reviewBy' | 'session.stop' | 'design.approved';
@@ -51,7 +51,7 @@ export interface ElsewhereBrief {
   machine?: string;
   /** `own` or `guest`: a part on another computer always works in a worktree of its own there (shared/own-worktree.ts). */
   worktree?: string;
-  completion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode;
+  completion?: import('@kestrel/agent-contract').CompletionMode;
 }
 
 /** A task for another computer, resolved: where it goes, what runs it there, and what the caller's worktree needs. */
@@ -301,10 +301,13 @@ export class ElsewhereDelegation {
     if (others.length === 0) return { computers: new Map(), elsewhere: [] };
     const [view, offers] = await Promise.all([this.ws.view(), this.ws.accountOffers.view()]);
     const own = new Set(projects.map((p) => p.id));
+    // Each computer's last status beat, held in memory: whether it is live and how loaded, with no fetch.
+    const statuses = port?.loads() ?? new Map();
+    const now = Date.now();
     const computers = new Map<string, ComputerRow[]>();
     const elsewhere: { name: string; here: false; computers: ComputerRow[] }[] = [];
     for (const p of view.projects) {
-      const rows = projectComputers(p, others, offers);
+      const rows = projectComputers(p, others, offers, statuses, now);
       if (own.has(p.id)) {
         if (rows.length > 0) computers.set(p.id, rows);
       } else if (rows.length > 0 && elsewhere.length < ELSEWHERE_PROJECTS_MAX) elsewhere.push({ name: p.name, here: false, computers: rows });
@@ -577,7 +580,7 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('@kestrel/agent-contract/shared/own-worktree').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
+  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('@kestrel/agent-contract/delegation').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
     let refusal: string | null = null;
     let already = false;
     // What must be kept before the report counts as delivered (a design's cards): done first, behind a check that would

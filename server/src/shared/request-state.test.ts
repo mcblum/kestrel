@@ -1,9 +1,9 @@
 // The newest linked request's state (request-state.ts): highest number on the host linked to most
 // recently, unknown when not stored, and grouped per session.
 import { describe, expect, it } from 'vitest';
-import type { RequestLink } from '@kestrel/agent-contract/model';
-import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { RequestLink } from '@kestrel/agent-contract/core';
+import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
 import { isPullRequestState, newestRequestState, requestStatesBySession } from './request-state.ts';
 
 const link = (number: number, state: PullRequestState | undefined, linkedAt = 1, host: HostKind = 'github'): RequestLink => ({ host, number, url: `u${number}`, branch: 'b', linkedAt, ...(state ? { state } : {}) });

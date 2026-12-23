@@ -12,13 +12,13 @@ import { findCodex, realLookup as codexLookup } from '@kestrel/provider-codex/ad
 import { agentsFolder, kestrelAgentDirs, nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { binaryStamp } from '@kestrel/agent-host/agents/find-program';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { findOpencode, realLookup as opencodeLookup } from '@kestrel/provider-opencode/adapter/binary';
 import { opencodeDatabase, opencodeLocks, startGate } from '@kestrel/provider-opencode/adapter/one-at-a-time';
 import { opencodeTemp } from '@kestrel/provider-opencode/adapter/temp';
-import type { Agent } from '@kestrel/agent-contract/model';
-import type { PinnedAgent } from '@kestrel/agent-contract/shared/node-agent-versions';
-import { codexSignedInFrom, isDataVersionFailure, lastLineOf, lastLinesOf, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_CHECK_ARGS, NODE_SIGN_IN_ARGS, NODE_SIGN_IN_STATUS_ARGS, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/shared/node-agents';
+import type { Agent } from '@kestrel/agent-contract/core';
+import type { PinnedAgent } from '@kestrel/agent-contract/computers';
+import { codexSignedInFrom, isDataVersionFailure, lastLineOf, lastLinesOf, NODE_AGENT_LABEL, NODE_AGENT_PACKAGE, NODE_CHECK_ARGS, NODE_SIGN_IN_ARGS, NODE_SIGN_IN_STATUS_ARGS, opencodeSignedInFrom, versionFrom } from '@kestrel/agent-contract/computers';
 
 type Env = Record<string, string | undefined>;
 

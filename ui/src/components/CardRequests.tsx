@@ -4,12 +4,12 @@
 //     user, so the line reads without colour too; its words stay beside it.
 //   - `BroughtInCardLines`: the requests of the sessions this one brought in, drawn as its children,
 //     indented on the sidebar's elbow under its own request (or under the card's heading when it has
-//     none), needs-you first, as the derived fact orders them (@kestrel/server/brought-in-requests). Each
+//     none), needs-you first, as the derived fact orders them (@kestrel/code-review). Each
 //     opens in its own session. Read from the store's one copy (useBroughtIn); nothing is asked for here.
 import { GitPullRequest, X } from 'lucide-react';
-import type { BroughtInRequest } from '@kestrel/server/brought-in-requests';
-import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
-import type { RequestTone } from '@kestrel/server/row-slot';
+import type { BroughtInRequest } from '@kestrel/code-review';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
+import type { RequestTone } from '@kestrel/code-review';
 import { useBroughtIn } from '../broughtIn.ts';
 import { hoverCard } from '../hoverCardState.ts';
 import { opener, openSession } from '../route.ts';

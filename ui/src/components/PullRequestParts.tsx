@@ -1,13 +1,13 @@
 // The separate targets of one pull or merge request, shared by the single pill (PullRequestView.tsx)
 // and each row of the group popover (PullRequestGroup.tsx): the number opens its tab in Kestrel, the
 // external icon opens it on the host, and the status part merges it (Merge now opens the
-// confirmation), opens its checks, or opens its tab (@kestrel/server/request-group `requestActions`).
+// confirmation), opens its checks, or opens its tab (@kestrel/code-review `requestActions`).
 // Failed checks open their own pages: one directly, several from a small menu naming each.
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ExternalLink, GitMerge, GitPullRequest } from 'lucide-react';
-import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
-import { requestNumber, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { failedChecksMenu, requestActions } from '@kestrel/server/request-group';
+import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
+import { requestNumber, type HostTerms } from '@kestrel/agent-contract/core';
+import { failedChecksMenu, requestActions } from '@kestrel/code-review';
 import { opener } from '../route.ts';
 import { contextMenu } from '../menuState.ts';
 import { MergeConfirmation } from './MergeConfirmation.tsx';

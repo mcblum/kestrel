@@ -1,6 +1,6 @@
 import { workflowMinimizedKey } from './workflowFindings.ts';
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import type { DockWorkflow } from '@kestrel/agent-contract/shared/pr-workflow';
+import type { DockWorkflow } from '@kestrel/agent-contract/reviews';
 import { saveCardMinimized, saveCardSetting, useCardSetting } from './cardMinimized.ts';
 
 /**

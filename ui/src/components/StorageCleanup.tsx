@@ -1,9 +1,9 @@
 // Settings → Storage's clean-up (design/storage): this computer's reminder threshold, a draft under the one Save bar,
 // and the account's automatic removal stated as it stands, read from the resource Settings → Git edits it through
 // (AutoRemovalSetting.tsx), with the way there.
-import type { StorageReminderPrefs } from '@kestrel/agent-contract/shared/stale-worktrees';
+import type { StorageReminderPrefs } from '@kestrel/agent-contract/delegation';
 import { StorageReminderThere } from './StorageReminder.tsx';
-import type { AutoRemoval } from '@kestrel/server/account-cleanup';
+import type { AutoRemoval } from '@kestrel/settings';
 import { useResource } from '../data/resources.ts';
 import { opener, openView } from '../route.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';

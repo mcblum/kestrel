@@ -13,7 +13,7 @@
 //          (issue 74: sessions started by another session may leave their sandbox unasked when their starter could)
 //   PATCH  /api/sandbox-allow  { sandboxOff: boolean }                     200 { entries, inactive?, inherit, sandboxOff } | 400 { error }
 //          (Kestrel's sandbox off for every session started by another session; Matt, 2026-12-18)
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SandboxAllowList } from './store.ts';
 
 export type SandboxAllowAnswer = { status: number; body: unknown };

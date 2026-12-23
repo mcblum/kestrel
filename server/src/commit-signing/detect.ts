@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { signingAccess, type GpgDirs, type SigningAccess, type SigningConfig } from '@kestrel/agent-contract/shared/commit-signing';
+import { signingAccess, type GpgDirs, type SigningAccess, type SigningConfig } from '@kestrel/agent-contract/connect';
 
 /** Runs a program and answers its standard output, or null when it failed. */
 export type Run = (file: string, args: readonly string[], cwd?: string) => Promise<string | null>;

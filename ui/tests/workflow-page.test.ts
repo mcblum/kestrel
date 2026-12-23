@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { parseViewPath, selectsRow, viewPath } from '@kestrel/navigation';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { workflowStep, newRun, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { historyOf, waitedText } from '../src/factories/runHistory.ts';
 import { endedInFailure, stageSessions, traceOf } from '../src/factories/runTrace.ts';
 import { runMatches, runReference, runSpan, updatedText } from '../src/factories/runWords.ts';
@@ -274,7 +274,7 @@ test('a run report reads a command by its own report file, else by whether it pa
 });
 
 test('a stopped run is never counted as active on the stage flow', async () => {
-  const { openRunsLabel } = await import('@kestrel/server/run-live');
+  const { openRunsLabel } = await import('@kestrel/factories');
   assert.equal(openRunsLabel({ open: 3, stopped: 3 }), '3 stopped');
   assert.equal(openRunsLabel({ open: 3, stopped: 1 }), '2 active · 1 stopped');
   assert.equal(openRunsLabel({ open: 2, stopped: 0 }), '2 active');

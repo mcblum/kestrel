@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandRunner } from '../../pull-requests/types.ts';
 import { milestoneSprint, gitlabCommentArgs, gitlabCreateArgs, gitlabMoveArgs, gitlabAssignedArgs, gitlabTicketSource, issueOfKey, iterationSprint, labelPriority, labelStatus, mapGitlabIssues, mapGitlabNotes } from './gitlab.ts';
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
 const HOST = 'gitlab.example.com';

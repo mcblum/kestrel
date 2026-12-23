@@ -3,9 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { notificationsRoute } from './notifications/api.ts';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
-import { archiveRefusedBody, archiveRefusedTitle } from './shared/archive-refusal.ts';
-import { cannotStartText, scopeProblemNotices } from '@kestrel/agent-contract/shared/scope-of-work';
-import { deskOnlyEvent, NOTHING_SEEN, notificationsOf, silentReason, tellsSomehow, bannerProblem, DEFAULT_NOTIFY, NOTIFY_KIND_LABEL, notifies, notifyEvents, notifyProblem, parseTarget, reviewNotifyEvents, sanitizeNotify, targetOf, ticketNotifyEvents, ticketsBefore, type Looking } from './shared/notifications.ts';
+import { archiveRefusedBody, archiveRefusedTitle } from '@kestrel/agent-contract/sidebar';
+import { cannotStartText, scopeProblemNotices } from '@kestrel/agent-contract/delegation';
+import { deskOnlyEvent, NOTHING_SEEN, notificationsOf, silentReason, tellsSomehow, bannerProblem, DEFAULT_NOTIFY, NOTIFY_KIND_LABEL, notifies, notifyEvents, notifyProblem, parseTarget, reviewNotifyEvents, sanitizeNotify, targetOf, ticketNotifyEvents, ticketsBefore, type Looking } from '@kestrel/factories';
 
 type S = Parameters<typeof notifyEvents>[1][number];
 const session = (id: string, state: S['state'], note = '', extra: Partial<S> = {}): S => ({ id, title: `Session ${id}`, state, note, ...extra });

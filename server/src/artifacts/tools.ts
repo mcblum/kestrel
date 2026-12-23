@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   ARTIFACT_DESCRIPTION_MAX,
   ARTIFACT_LIST_PAGE,
@@ -13,7 +13,9 @@ import {
   ARTIFACT_WORDS,
   ARTIFACT_WORDS_MAX,
   artifactDescription,
+  artifactExpiryFrom,
   artifactKind,
+  expiresAt,
   artifactName,
   artifactNameKey,
   artifactNameProblem,
@@ -30,13 +32,14 @@ import {
   scopeKey,
   versionNumber,
   type ArtifactCard,
+  type ArtifactExpiryInput,
   type ArtifactMaker,
   type ArtifactReceipt,
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '@kestrel/agent-contract/shared/artifacts';
-import { isShared } from '@kestrel/agent-contract/shared/artifact-links';
+} from '@kestrel/agent-contract/artifacts';
+import { isShared } from '@kestrel/agent-contract/artifacts';
 import type { ArtifactStore } from './store.ts';
 
 /** What the tools need to know about the session that calls them. */
@@ -157,7 +160,7 @@ export class ArtifactTools {
 
   // ---- the tools ------------------------------------------------------------------------------------------------------
 
-  private async save(s: ArtifactSession, args: { path?: string; name?: string; scope?: string; description?: string }): Promise<ToolResult> {
+  private async save(s: ArtifactSession, args: { path?: string; name?: string; scope?: string; description?: string } & ArtifactExpiryInput): Promise<ToolResult> {
     if (s.readsOnly) throw new Refused(ARTIFACT_WORDS.readOnly);
     const given = typeof args.path === 'string' ? args.path.trim() : '';
     if (!given) throw new Refused(ARTIFACT_WORDS.emptyPath);
@@ -167,6 +170,9 @@ export class ArtifactTools {
     if (problem) throw new Refused(problem);
     const description = typeof args.description === 'string' ? args.description.trim() : undefined;
     if (description && (description.length > ARTIFACT_DESCRIPTION_MAX || /[\r\n]/.test(description))) throw new Refused(ARTIFACT_WORDS.descriptionLong);
+    // An expiry, when asked for: checked before anything is kept. Left out, a new version keeps the one there is.
+    const expiry = artifactExpiryFrom(args, Date.now());
+    if ('problem' in expiry) throw new Refused(expiry.problem);
     const scope = this.scopeOf(s, args.scope);
     const existing = await this.deps.store.named(scope, name);
     // Held (section 8): a run never changes what it may run, nor makes a script a workflow names; anyone else's save
@@ -174,6 +180,8 @@ export class ArtifactTools {
     const named = (await this.deps.namedNow?.(scope, existing ? artifactName(existing) : name)) ?? false;
     const held = existing ? isHeld(existing, named) : named;
     if (held && s.stage) throw new Refused(ARTIFACT_WORDS.heldByRun(existing ? artifactName(existing) : name));
+    // What may be run is changed only by the user's word, and an expiry would take it away.
+    if (held && 'at' in expiry) throw new Refused(ARTIFACT_WORDS.heldExpiry(existing ? artifactName(existing) : name));
     if (file.size > ARTIFACT_VERSION_MAX_BYTES) throw new Refused(ARTIFACT_WORDS.tooLarge(file.size));
     const by: ArtifactMaker = s.stage
       ? { kind: 'run', run: s.stage.run, stage: s.stage.stage, session: s.sessionId, title: s.title }
@@ -185,6 +193,7 @@ export class ArtifactTools {
       ...(description ? { description } : {}),
       by,
       keepCurrent: !!existing && held,
+      ...('at' in expiry ? { expires: expiry.at } : {}),
     });
     const number = versionNumber(saved.record, saved.version.id);
     const scopeWords = await this.deps.scopeName(scope);
@@ -209,7 +218,9 @@ export class ArtifactTools {
       const inUse = currentVersion(saved.record);
       return { text: ARTIFACT_WORDS.heldKept(card.name, number, inUse ? versionNumber(saved.record, inUse.id) : number) };
     }
-    return { text: `Kept ${card.name} as ${saved.created ? 'a new artifact' : `version ${number}`} in ${scopeWords}, and showed it to the user.` };
+    const expires = expiresAt(saved.record);
+    const until = expires === null ? '' : ` It moves to the user's Removed at ${new Date(expires).toISOString()}.`;
+    return { text: `Kept ${card.name} as ${saved.created ? 'a new artifact' : `version ${number}`} in ${scopeWords}, and showed it to the user.${until}` };
   }
 
   private async list(s: ArtifactSession, args: { scope?: string; words?: string; page?: number }): Promise<ToolResult> {
@@ -233,6 +244,7 @@ export class ArtifactTools {
         kind: current ? kindLabel(artifactKind(artifactName(r), current.mediaType)) : null,
         ...(artifactDescription(r) ? { description: artifactDescription(r) } : {}),
         ...(isRunnable(r) ? { mayBeRun: true } : {}),
+        ...(expiresAt(r) !== null ? { expires: new Date(expiresAt(r)!).toISOString() } : {}),
         // Public (section 15): what is saved here is seen by anyone with its link.
         ...(isShared(r, Date.now()) ? { shared: true } : {}),
         current: current ? versionNumber(r, current.id) : null,

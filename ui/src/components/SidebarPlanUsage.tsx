@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { readout, tightestPlanWindow } from '@kestrel/agent-contract/shared/plan-usage';
+import { readout, tightestPlanWindow } from '@kestrel/agent-contract';
 import { useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Popup } from './Popup.tsx';

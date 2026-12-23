@@ -5,16 +5,16 @@
 // held once through useResource. Every control is a route of the runner; a refusal shows in the app's toast stack.
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { AccountWorkflow } from '@kestrel/server/account-workflows';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { actionLabel } from '@kestrel/server/request-actions';
-import { stageKind, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import { workflowPicture, type WorkflowPicture } from '@kestrel/server/workflow-flow';
-import { factoryWork, type FactoryWork } from '@kestrel/server/run-live';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
-import type { AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { AccountWorkflow } from '@kestrel/factories';
+import type { WorkflowSummary } from '@kestrel/factories';
+import { actionLabel } from '@kestrel/code-review';
+import { stageKind, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { workflowPicture, type WorkflowPicture } from '@kestrel/factories';
+import { factoryWork, type FactoryWork } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { RoleDef } from '@kestrel/agent-contract/core';
+import type { AccountAgent } from '@kestrel/agent-contract/factories';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, useApp } from '../store.ts';
 import { tabActions } from '../tabsStore.ts';

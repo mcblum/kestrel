@@ -1,8 +1,8 @@
 // The Edit input page's form (InputPage.tsx) as pure rules, so they are tested without a page: what the input sends to
 // its route, and why it cannot be saved yet.
-import type { FactoryInputSummary } from '@kestrel/server/factories';
-import type { JobSchedule } from '@kestrel/agent-contract/shared/job-schedule';
-import type { SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
+import type { FactoryInputSummary } from '@kestrel/factories';
+import type { JobSchedule } from '@kestrel/agent-contract/workflows';
+import type { SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 
 export type InputRoute = 'foreman' | 'collect' | 'workflow';
 

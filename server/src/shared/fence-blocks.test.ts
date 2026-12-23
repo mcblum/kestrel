@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxLines, fenceBlocks, fenceLanguage, visibleOffset, wholeSelection } from './fence-blocks.ts';
+import { boxLines, fenceBlocks, fenceLanguage, visibleOffset, wholeSelection } from '@kestrel/conversation';
 import { arrow, backspace, paste, type } from './draft-test-marks.ts';
 
 const kinds = (text: string) => boxLines(text).map((l) => l.kind);

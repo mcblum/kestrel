@@ -1,18 +1,18 @@
-import { parseViewPath, viewPath } from '@kestrel/server/routes';
+import { parseViewPath, viewPath } from '@kestrel/navigation';
 import { askDialog } from './components/askDialog.ts';
 // Open tabs and the composer's last choices. The server keeps them (not localStorage), so the
-// Electron window and a browser tab agree. Everything pure lives in @kestrel/server/tabs.
+// Electron window and a browser tab agree. Everything pure lives in @kestrel/agent-contract/sidebar.
 import { WorkspaceViews } from './workspaceViews.ts';
 import { guardLeave as guardDrafts } from './unsaved.ts';
-import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/agent-contract/shared/tabs';
-import { rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/agent-contract/shared/sticky-controls';
-import { clampChangesListHeight } from '@kestrel/agent-contract/shared/changes-split';
+import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type WorkspaceSide, DEFAULT_CONTROLS, withScope, activate, backToNew, openBeside, placement, activateNth, becomeSession, closeTab, isLastOverview, moveTab, openTarget, prune, replaceSession, retargetActive, sanitize, setControls, type Controls, type OpenTarget, type Preselect, type Tab, type TabsState } from '@kestrel/agent-contract/sidebar';
+import { presetToOpenFor, rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, rememberStartedPreset, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/agent-contract';
+import { clampChangesListHeight } from '@kestrel/agent-contract/sessions';
 import { tagKey } from '@kestrel/session-tags';
-import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/agent-contract/shared/sidebar';
-import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/agent-contract/shared/session-order';
-import type { StackWeights } from '@kestrel/agent-contract/shared/pane-layout';
-import type { ScopeKind } from '@kestrel/agent-contract/shared/scope';
-import { markSeen } from '@kestrel/agent-contract/shared/unread';
+import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/agent-contract/sidebar';
+import { activityAt, parseSessionOrder, type SessionOrder } from '@kestrel/agent-contract/sidebar';
+import type { StackWeights } from '@kestrel/agent-contract/sidebar';
+import type { ScopeKind } from '@kestrel/agent-contract/core';
+import { markSeen } from '@kestrel/agent-contract/core';
 import { actions, appStore, call, drafts, setApp, sidebarOrdersSocket, takeSessionReplacements, useApp } from './store.ts';
 
 export interface TabsView {
@@ -260,7 +260,9 @@ function openNewNow(prefill: Partial<Controls>, choice: Preselect, newTab: boole
   const scoped = restore?.controls ?? withScope(startingControls(tabsView()), prefill);
   const { purpose: _purpose, teaches: _teaches, ...plain } = scoped;
   const pinned = prefill.pinned ?? scoped.pinned ?? startingControls(tabsView()).pinned;
-  const controls: Controls = { ...plain, ...(prefill.pinned !== undefined ? { pinEdited: false } : {}), ...(pinned !== undefined ? { pinned } : {}) };
+  // A fresh draft looks for the session preset the last session was started with; a parked one keeps its own choices.
+  const toOpen = restore ? undefined : presetToOpenFor(tabsView().remembered, prefill);
+  const controls: Controls = { ...plain, ...(prefill.pinned !== undefined ? { pinEdited: false } : {}), ...(pinned !== undefined ? { pinned } : {}), ...(toOpen ? { presetToOpen: toOpen } : {}) };
   const id = newId();
   // The parked text moves to the screen made for it before it renders (it reads its draft once).
   // An unsent screen that is focused instead leaves the parked draft where it is.
@@ -379,15 +381,22 @@ export const tabActions = {
    * The first message was sent: this tab is now that session, in place. Remember the choices, unless they were
    * another computer's (`controls` null: a session started there, issue 52), which are not this computer's to keep.
    */
-  becomeSession(id: string, sessionId: string, controls: Controls | null) {
+  becomeSession(id: string, sessionId: string, controls: Controls | null, sessionPreset?: string) {
     drafts.set(`tab:${id}`, '');
     awaited.add(sessionId);
     const state = becomeSession(tabsView().state, id, sessionId);
-    update(controls ? { state, remembered: controls.pinEdited ? rememberStartedPin(remembered(controls), Boolean(controls.pinned)) : remembered(controls) } : { state });
+    if (!controls) return update({ state });
+    const kept = controls.pinEdited ? rememberStartedPin(remembered(controls), Boolean(controls.pinned)) : remembered(controls);
+    update({ state, remembered: rememberStartedPreset(kept, sessionPreset) });
   },
   /** A remote start succeeded. Only the window's pin choice carries over. */
   rememberStartedPin(pinned: boolean) {
     update({ remembered: rememberStartedPin(tabsView().remembered, pinned) });
+  },
+  /** A session was started (here or on another computer) with this session preset, or none: the next fresh draft opens with it. */
+  rememberStartedPreset(presetId: string | undefined) {
+    const next = rememberStartedPreset(tabsView().remembered, presetId);
+    if (next !== tabsView().remembered) update({ remembered: next });
   },
   /** A start on another computer was sent under this id: its tab is kept until `startAnswered`, `backToNew` or `followStart`. */
   startSent(sessionId: string) {

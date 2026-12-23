@@ -4,7 +4,7 @@
 // (`factoryProjectChoice`, worded once). A project may be in several factories, which its line says. A project the
 // factory already has that this computer does not is listed too, so saving never drops it unseen.
 import { useMemo } from 'react';
-import { factoryProjectChoice } from '@kestrel/agent-contract/shared/account-factories';
+import { factoryProjectChoice } from '@kestrel/agent-contract/factories';
 import { useScopes } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
 

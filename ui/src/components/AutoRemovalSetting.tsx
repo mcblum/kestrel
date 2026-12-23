@@ -3,8 +3,8 @@
 // a switch for worker nodes, one for desktops, and the idle days. The switches save as they change; the days are a
 // draft under the page's Save bar. Held once in the app store through the same resource as the merge policy.
 import { useEffect, useId, useState } from 'react';
-import { IDLE_DAYS_DEFAULT, IDLE_DAYS_MAX, IDLE_DAYS_MIN, idleDaysProblem, type AutoRemoval } from '@kestrel/server/account-cleanup';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import { IDLE_DAYS_DEFAULT, IDLE_DAYS_MAX, IDLE_DAYS_MIN, idleDaysProblem, type AutoRemoval } from '@kestrel/settings';
+import { ready } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { useDraft } from '../unsaved.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

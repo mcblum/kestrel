@@ -9,9 +9,9 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { findIn, installDirs } from '@kestrel/agent-host/agents/find-program';
-import { cliSignIn, type AgentSignIn } from '@kestrel/agent-contract/agents/sign-in';
+import { cliSignIn, type AgentSignIn } from '@kestrel/agent-contract/agent-sign-in';
 import { claudeEnv } from './env.ts';
 import { CLAUDE_EXECUTABLE_ENV } from './executable.ts';
 

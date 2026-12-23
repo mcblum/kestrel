@@ -11,14 +11,14 @@ import { collectedFields, collectedId, collectionRevision } from './collect.ts';
 // factory: the arrivals held (this computer's and the account's) are looked at first, a take under way is not begun
 // again, and the service's verdict ("done") covers the rest. Nothing in what arrived chooses where it runs: the input's
 // pin, the workflow's `on` and each computer's own "takes factory work" do.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { JOB_STAGGER_MS, type ClaimAnswer } from '../../shared/job-step.ts';
-import { factoryInputOff, pinnedRoute, type FactoryInput } from '@kestrel/agent-contract/shared/factory-inputs';
-import type { Answers } from '@kestrel/agent-contract/shared/workflow-fields';
-import { arrivalId, arrivalIsMine, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/shared/arrivals';
-import { boundedArrival, type Arrival, type InputSwitches } from '@kestrel/agent-contract/shared/workflow-input';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/shared/workflow';
+import { factoryInputOff, pinnedRoute, type FactoryInput } from '@kestrel/agent-contract/factories';
+import type { Answers } from '@kestrel/agent-contract/workflows';
+import { arrivalId, arrivalIsMine, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/sessions';
+import { boundedArrival, type Arrival, type InputSwitches } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows';
 import type { Arrivals } from '../arrivals.ts';
 
 /** How long the computer that claimed an arrival has to take it and say so, before the next may. */

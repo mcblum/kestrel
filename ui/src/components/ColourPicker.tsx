@@ -3,7 +3,7 @@
 // colour, and a click anywhere else or Escape closes it unchanged. The row floats over the page like a
 // menu: nothing moves under it.
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
-import { PALETTE, PALETTE_LABEL, type PaletteColour } from '@kestrel/server/colours';
+import { PALETTE, PALETTE_LABEL, type PaletteColour } from '@kestrel/navigation';
 import { paletteVar } from '../colours.ts';
 
 /** One swatch's width plus the gap between swatches, in px (colours.css). */

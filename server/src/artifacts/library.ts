@@ -3,20 +3,23 @@
 // remove, restore and "may be run". Every change is the store's own (artifacts/store.ts), stamped and marked owed, so it
 // travels to every computer of the account through the per-artifact record. Nothing of a name or content is logged.
 import type { IncomingMessage } from 'node:http';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   ARTIFACT_VERSION_MAX_BYTES,
   ARTIFACT_WORDS,
+  artifactKind,
   artifactName,
+  artifactPreview,
+  currentVersion,
+  expiresAt,
   isRemoved,
   keptVersions,
   scopeKey,
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactView,
-} from '@kestrel/agent-contract/shared/artifacts';
-import { artifactRowOf, twinIds, type ArtifactLibrary, type ArtifactRow, type ArtifactScopeChoice } from '../shared/artifact-library.ts';
-import { artifactPlaceLine } from '../shared/artifact-manifest.ts';
+} from '@kestrel/agent-contract/artifacts';
+import { artifactPlaceLine, artifactPreviewKind, artifactRowOf, twinIds, type ArtifactLibrary, type ArtifactRow, type ArtifactScopeChoice } from '@kestrel/artifacts';
 import type { ArtifactStore } from './store.ts';
 
 type Answer = { status: number; body?: unknown; type?: string; bytes?: Buffer };
@@ -45,6 +48,12 @@ async function choiceOf(scope: ArtifactScope, known: ReadonlyMap<string, Artifac
   return { key, kind: scope.kind, name: await deps.nameOf(scope), ...(scope.kind === 'factory' ? { factoryId: scope.factory } : {}) };
 }
 
+/** Whether the current version's bytes are here: a thumbnail is drawn only from them. */
+function hasCurrentHere(record: ArtifactRecord, store: ArtifactStore): boolean {
+  const current = currentVersion(record);
+  return !!current && store.hasBytes(current);
+}
+
 /** Every row this computer lists, removed ones included (the page splits All and Removed), and where a file may go. */
 export async function artifactLibrary(deps: ArtifactLibraryDeps): Promise<ArtifactLibrary> {
   const records = (await deps.store.list()).filter((r) => reachable(r, deps));
@@ -62,6 +71,7 @@ export async function artifactLibrary(deps: ArtifactLibraryDeps): Promise<Artifa
       placeLine: removed ? null : artifactPlaceLine(await deps.store.place(record)),
       awaiting: held?.awaiting ? { version: held.awaiting.version, id: held.awaiting.id } : null,
       twin: twins.has(record.id),
+      here: !removed && hasCurrentHere(record, deps.store),
     });
     if (row) rows.push(row);
   }
@@ -101,6 +111,7 @@ const ids = (body: Record<string, unknown>): string[] => (Array.isArray(body.ids
  * Answers an Artifacts page route, or null when the path is not one:
  * - `GET /api/artifacts` the library; `POST /api/artifacts?scope&name&runnable` adds the body's bytes as the user's file.
  * - `POST /api/artifacts/remove|restore { ids }`: each one, answering those changed (Undo calls the other with them).
+ * - `POST /api/artifacts/expire { ids, expires }`: when each moves to Removed, or null for never.
  * - `GET /api/artifacts/:id/view`, `GET /api/artifacts/:id/versions/:version`: the tab of the top strip.
  * - `POST /api/artifacts/:id/rename { name }`, `POST /api/artifacts/:id/runnable { runnable }`.
  */
@@ -146,12 +157,46 @@ export async function artifactLibraryRoute(
       if (!changed.length && refused.length) return { status: 409, body: { error: refused[0] } };
       return { status: 200, body: { changed, ...(refused.length ? { refused } : {}) } };
     }
+    // POST /api/artifacts/expire { ids, expires }: when each moves to Removed (ms since the epoch), or null for never. The
+    // row's menu, the document and the selection bar for several at once; the answer says which changed and why not.
+    if (parts.length === 3 && method === 'POST' && parts[2] === 'expire') {
+      const body = await read();
+      const expires = body.expires === null ? null : typeof body.expires === 'number' && Number.isFinite(body.expires) ? body.expires : undefined;
+      if (expires === undefined) return { status: 400, body: { error: 'Say when it expires, as a time, or null for never.' } };
+      const changed: string[] = [];
+      const refused: string[] = [];
+      for (const id of ids(body)) {
+        const record = await deps.store.get(id);
+        if (!record || !reachable(record, deps)) continue;
+        try {
+          if (expiresAt(await deps.store.setExpiry(id, expires)) === expires && expiresAt(record) !== expires) changed.push(id);
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          refused.push(error.message);
+        }
+      }
+      if (!changed.length && refused.length) return { status: 409, body: { error: refused[0] } };
+      return { status: 200, body: { changed, ...(refused.length ? { refused } : {}) } };
+    }
     if (parts.length < 4) return null;
     const record = await deps.store.get(decodeURIComponent(parts[2]!));
-    const known = parts[3] === 'view' || parts[3] === 'versions' || parts[3] === 'rename' || parts[3] === 'runnable' || parts[3] === 'link';
+    const known = parts[3] === 'preview' || parts[3] === 'view' || parts[3] === 'versions' || parts[3] === 'rename' || parts[3] === 'runnable' || parts[3] === 'link';
     if (!known) return null;
     if (!record || !reachable(record, deps)) return { status: 404, body: { error: NOT_HERE } };
     if (method === 'GET' && parts.length === 4 && parts[3] === 'view') return { status: 200, body: await view(record) };
+    // GET /api/artifacts/:id/preview/:version — a thumbnail's source, from the copy here only and bounded by kind: the
+    // first lines of text as data, or a picture's or a PDF's bytes for the window to draw inertly. Never downloads.
+    if (method === 'GET' && parts.length === 5 && parts[3] === 'preview') {
+      const version = keptVersions(record).find((v) => v.id === decodeURIComponent(parts[4]!));
+      if (!version) return { status: 404, body: { error: 'That version is no longer kept.' } };
+      const name = artifactName(record);
+      const kind = artifactKind(name, version.mediaType);
+      const preview = artifactPreviewKind(kind, version.size, deps.store.hasBytes(version));
+      if (!preview) return { status: 200, body: { preview: null } };
+      const bytes = await deps.store.read(record, version);
+      if (preview === 'text') return { status: 200, body: { preview: 'text', markdown: kind === 'markdown', text: artifactPreview(kind === 'html' ? 'code' : kind, bytes) ?? '' } };
+      return { status: 200, type: version.mediaType, bytes };
+    }
     if (method === 'GET' && parts.length === 5 && parts[3] === 'versions') {
       const version = keptVersions(record).find((v) => v.id === decodeURIComponent(parts[4]!));
       if (!version) return { status: 404, body: { error: 'That version is no longer kept.' } };

@@ -12,8 +12,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Persistence } from './persistence/types.ts';
 import { storedBearingsSettings } from './bearings/settings-store.ts';
-import { DEFAULT_BEARINGS_SETTINGS } from '@kestrel/agent-host/shared/bearings-settings';
-import { parseFollowupItems } from '@kestrel/agent-host/shared/followups';
+import { DEFAULT_BEARINGS_SETTINGS } from '@kestrel/bearings';
+import { parseFollowupItems } from '@kestrel/factories';
 import type { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import type { Workspace } from './workspace.ts';
 

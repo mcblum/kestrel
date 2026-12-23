@@ -5,7 +5,7 @@ import { threadConfig } from '@kestrel/provider-codex/adapter/config';
 import { codexServerStates } from '@kestrel/provider-codex/adapter/servers';
 import { processConfig } from '@kestrel/provider-opencode/adapter/config';
 import { opencodeServerStates } from '@kestrel/provider-opencode/adapter/started';
-import { mergeServers, parseServerInput } from '@kestrel/agent-contract/shared/mcp-servers';
+import { mergeServers, parseServerInput } from '@kestrel/agent-contract/connect';
 
 const TOKEN = 'n8n_live_9f8e7d6c5b4a';
 const def = (raw: object) => parseServerInput(raw, []).def;

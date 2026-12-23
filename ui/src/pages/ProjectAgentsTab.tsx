@@ -1,12 +1,12 @@
 import { Listing } from '../components/Listing.tsx';
 import { ArrowUpRight, Bot, ChevronLeft, ChevronRight, Layers, MessageSquareText, Plus, ScanEye, SquarePen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Project } from '@kestrel/agent-contract/model';
-import type { ProjectView } from '@kestrel/server/routes';
-import { localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
-import { defaultFactoryOf, projectRoleAssignments } from '@kestrel/agent-contract/shared/account-factories';
-import { projectOwnsAgent } from '@kestrel/server/agent-book-routes';
-import { defaultNotesPath } from '@kestrel/agent-contract/shared/agent-notes';
+import type { Project } from '@kestrel/agent-contract/core';
+import type { ProjectView } from '@kestrel/navigation';
+import { localAgentProject } from '@kestrel/agent-contract/factories';
+import { defaultFactoryOf, projectRoleAssignments } from '@kestrel/agent-contract/factories';
+import { projectOwnsAgent } from '@kestrel/factories';
+import { defaultNotesPath } from '@kestrel/agent-contract/sessions';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { useChosenFolder } from '../components/FolderPicker.tsx';

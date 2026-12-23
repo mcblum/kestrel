@@ -1,9 +1,9 @@
 // `kestrel node join` end to end, with no network: a worker node (the real Connect module as kind `node`, its
 // control socket, the join flow) and a desktop of the account (two-desks.ts), on the fake service, relay and
 // identity provider. The node is driven through its socket as a terminal would drive it (join-client.ts).
-import { gitStatusOf } from '@kestrel/agent-contract/shared/node-git-status';
+import { gitStatusOf } from '@kestrel/agent-contract/computers';
 import { NO_BROWSER } from '../shared/node-status-fixture.ts';
-import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/shared/node-git';
+import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/computers';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,11 +15,11 @@ import { KestrelConnect } from '../connect/link/connect.ts';
 import { DEVICE_CODE_EXPIRED, DEVICE_SIGN_IN_DENIED } from '../connect/link/identity.ts';
 import { closeDesks, newDesk, type Desk } from '../connect/link/two-desks.ts';
 import { memoryVault } from '../connect/link/vault.ts';
-import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { JOIN_NEXT } from '@kestrel/agent-contract/shared/node-commands';
-import { nodeStatusOf, REMOVED_NODE, statusLines } from '@kestrel/agent-contract/shared/node-status';
+import { JOIN_NEXT } from '@kestrel/agent-contract/computers';
+import { nodeStatusOf, REMOVED_NODE, statusLines } from '@kestrel/agent-contract/computers';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { FakeAgents, type Quiescent, until, whenQuiet } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';

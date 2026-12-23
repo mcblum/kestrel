@@ -1,7 +1,7 @@
 // The pull request workflow's parts (shared/pr-workflow-parts.ts): which are asked, which are saved, where the choices
 // begin, and what a Start remembers.
 import { describe, expect, it } from 'vitest';
-import { ASK_EVERY_TIME, draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, partsShown, readWorkflowRemember, savedFromStart, workflowPlan, type SavedPRWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-parts';
+import { ASK_EVERY_TIME, draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, partsShown, readWorkflowRemember, savedFromStart, workflowPlan, type SavedPRWorkflow } from '@kestrel/agent-contract/reviews';
 
 const last = { order: 'draft', askBeforeFixing: true, ci: true, merge: false, pipeline: true, complete: false } as const;
 const after = { ci: false, merge: false, pipeline: false, complete: true };

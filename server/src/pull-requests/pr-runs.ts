@@ -4,13 +4,13 @@
 // `prRecordOf`. Writes the user makes to a workflow that has not started (its choices, starting it, skipping or bringing
 // back the offer), the seeds of tests and the first reading of the old `pr-workflows` setting go the other way, by
 // `prRunOf`; once a workflow runs, only `workflowStep` moves it (workflows/runner.ts, pull-requests/pr-actions.ts).
-import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
-import { endReason, newRun, type ActionWait, type StageRecord, type Run, type RunData } from '@kestrel/agent-contract/shared/workflow-run';
-import { PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION, PR_STEPS, type PRStep } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { workflowSteps, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
+import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/factories';
+import { endReason, newRun, type ActionWait, type StageRecord, type Run, type RunData } from '@kestrel/agent-contract/workflows';
+import { PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION, PR_STEPS, type PRStep } from '@kestrel/agent-contract/reviews';
+import { workflowSteps, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import { LOCAL_RUN_MACHINE } from '../shared/account-runs.ts';
 import type { PRForm } from './create.ts';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { HostKind } from '@kestrel/agent-contract/core';
 
 export interface PRWorkflowRecord extends PRWorkflowProgress {
   form?: PRForm;

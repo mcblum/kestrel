@@ -1,8 +1,8 @@
 // A draft's file sent from another device of the account (a phone's photo, a desktop's file for a reply or a start on
 // this computer): kept in this computer's drafts, as the message box's own upload keeps it. Asked of this computer by
 // name (`by: AT`): the computer the message will go to keeps its files.
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import type { HeldFunnel } from '@kestrel/held';
 import type { AttachmentStore } from './store.ts';
 

@@ -4,8 +4,8 @@
 import { spawn } from 'node:child_process';
 import { endTree, scriptShell } from '@kestrel/agent-host/host';
 import { StringDecoder } from 'node:string_decoder';
-import { streamBlanker, withheldOutput, type StreamBlanker } from '@kestrel/agent-contract/shared/command-secrets';
-import { SCRIPT_TIMEOUT_MS, tailOf, type ScriptKind, type ScriptOutcome } from '../shared/project-scripts.ts';
+import { streamBlanker, withheldOutput, type StreamBlanker } from '@kestrel/agent-contract/workflows';
+import { SCRIPT_TIMEOUT_MS, tailOf, type ScriptKind, type ScriptOutcome } from '@kestrel/setup';
 import { terminalEnv } from '../terminals/terminals.ts';
 
 /** Output kept while it runs, to say why it failed: the tail only. */

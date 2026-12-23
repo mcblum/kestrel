@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { Session } from '@kestrel/agent-contract/model';
+import type { Session } from '@kestrel/agent-contract/core';
 import { leaveAccount, worktreeWork, type GitCounts } from './uninstall-node.ts';
 
 type Row = Pick<Session, 'id' | 'title' | 'worktreePath' | 'branch' | 'worktreeDiscarded' | 'hostId'>;

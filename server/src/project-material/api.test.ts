@@ -9,8 +9,8 @@ import { createKestrelServer, type KestrelServer } from '../http.ts';
 import { projectMaterialRoute, type ProjectMaterialDeps } from './api.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '@kestrel/agent-contract/shared/project-files';
-import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/shared/project-instructions';
+import { PROJECT_FILE_MAX, PROJECT_FILES_MAX } from '@kestrel/agent-contract/projects';
+import { PROJECT_INSTRUCTIONS_MAX } from '@kestrel/agent-contract/projects';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 

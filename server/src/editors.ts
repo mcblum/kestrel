@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_EDITOR_ID, type Editor, type FolderApp } from '@kestrel/agent-contract/shared/file-menu';
+import { DEFAULT_EDITOR_ID, type Editor, type FolderApp } from '@kestrel/agent-contract/core';
 
 /** An editor and the name `open -a` knows its app by; the default app has none. */
 export interface EditorApp extends Editor {

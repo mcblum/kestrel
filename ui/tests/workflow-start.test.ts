@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { nextStageOf } from '@kestrel/server/workflow-gates';
-import { actionLabel } from '@kestrel/server/request-actions';
+import type { Workflow } from '@kestrel/agent-contract/workflows';
+import { nextStageOf } from '@kestrel/factories';
+import { actionLabel } from '@kestrel/code-review';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 const g = globalThis as Record<string, unknown>;

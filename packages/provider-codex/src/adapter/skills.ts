@@ -3,7 +3,7 @@
 // 2026-11-18), and a turn takes one as an input item of its own (`UserInput`'s `skill`). So the
 // menu lists the enabled skills, and a message that starts with "/name" of a listed skill goes to
 // Codex as that skill plus the rest of the message. Pure, except `listSkills`, which asks.
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import type { SlashCommand } from '@kestrel/agent-contract';
 import type { RpcConnection } from './rpc.ts';
 
 export interface CodexSkill {

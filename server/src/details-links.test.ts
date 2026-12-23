@@ -10,9 +10,9 @@ import { PullRequestStore } from './pull-requests/store.ts';
 import { SAMPLE_LINKED_SESSION } from './pull-requests/fake.ts';
 import { fetchLinked } from './pull-requests/session-requests.ts';
 import { seedFakeWorkspace } from './seed.ts';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { statusOf } from '@kestrel/agent-contract/shared/status';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { statusOf } from '@kestrel/agent-contract/core';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { Workspace } from './workspace.ts';
 
 const pr = (number: number, state: PullRequest['state'] = 'open'): PullRequest => ({ number, title: `#${number}`, state, checks: 'none', review: 'none', url: `https://github.com/o/r/pull/${number}` });

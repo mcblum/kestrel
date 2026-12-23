@@ -1,12 +1,12 @@
 import { FactoryStoreSync } from './factory-store-sync.ts';
-import { linkPageOrigin } from '@kestrel/agent-contract/shared/artifact-links';
+import { linkPageOrigin } from '@kestrel/agent-contract/artifacts';
 import { ArtifactsSync, membershipName } from './artifacts-sync.ts';
 import { HeldObjects, type BytesCall } from './held-objects.ts';
 import { HeldLinks } from './held-links.ts';
-import { keptOffWords } from '../../shared/artifact-manifest.ts';
-import type { ArtifactScope } from '@kestrel/agent-contract/shared/artifacts';
-import type { AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
-import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/shared/account-factories';
+import { keptOffWords } from '@kestrel/artifacts';
+import type { ArtifactScope } from '@kestrel/agent-contract/artifacts';
+import type { AccountFactory } from '@kestrel/agent-contract/factories';
+import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/factories';
 import { JobExpectations } from './job-expectations.ts';
 import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
@@ -15,19 +15,23 @@ import { SettingsSync, type SettingsSource } from './settings-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
 // dials nothing while the switch is off or nobody is signed in (design doc kestrel-connect.md, 8-9).
-import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, type DeviceKind, NO_PUSH } from '@kestrel/agent-contract/shared/connect';
-import type { Envelope } from '@kestrel/agent-contract/shared/connect-ops';
+import { CONNECT_OFF, CONNECT_SIGN_IN, deviceKindFor, deviceNameOf, isComputerKind, recoveryWordsRefusal, type ConnectAccount, type ConnectDevice, type ConnectHeld, type ConnectLink, type ConnectView, type DeviceKind, NO_PUSH } from '@kestrel/agent-contract/connect';
+import type { Envelope } from '@kestrel/agent-contract/connect';
 import { newIdentity, publicIdentity } from '../keys.ts';
 import { DeskChannel } from './channel.ts';
 import { CALL_TIMEOUT_MS, routeFrame, type DeskCaller } from './caller.ts';
 import { remoteCalls, type RemoteSessions } from './remote-sessions.ts';
 import { AccountJoin } from './join.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { MachineStatuses, sealStatus, StatusPushThrottle } from './machine-status.ts';
+import { LoadSampler } from '../../machine-load/sampler.ts';
+import { DEFAULT_STATUS_MS, isLive, LIVE_BEATS, type MachineLoad, type MachineStatus } from '@kestrel/agent-contract/connect';
+import { takesWorkOf } from '@kestrel/agent-contract/delegation';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SettingStore } from '../../suggestions/prefs.ts';
 import { SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
 import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sign-in.ts';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { listenForCallback, type LoopbackCallback } from './loopback.ts';
 import { DIAL_FRESH_FOR_MS, RelayLink } from './relay-link.ts';
 import { HookLink } from './hooks.ts';
@@ -44,15 +48,15 @@ import type { QueueStore } from './held-queue.ts';
 import { accountId } from './desktop-accounts.ts';
 import type { AccountSharing, StoredDevice, StoredTokens, Vault, VaultData } from './vault.ts';
 import { RemoteStarts } from '../../remote-starts/prefs.ts';
-import type { SetupPermissions } from '@kestrel/agent-contract/shared/connect';
+import type { SetupPermissions } from '@kestrel/agent-contract/connect';
 import { SetupRecords } from './setup-records.ts';
-import type { PublishedGit } from '@kestrel/agent-contract/shared/node-commands';
+import type { PublishedGit } from '@kestrel/agent-contract/computers';
 import type { DeskOps } from '../dispatcher.ts';
 import { copyValues, type CopyDeps, type CopyReport } from '../../setup-values/copy.ts';
 import { readValues, sourceText, type ValueSources } from '../../setup-values/read.ts';
 import { ValueRequests } from '../../setup-values/requests.ts';
 import { VaultSync } from '../../kestrel-vault/sync.ts';
-import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
+import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
 import { ReplicaSync } from './replica-sync.ts';
 import type { AccountReplica } from '../../account-replica.ts';
 import type { AccountProjects } from '../../account-projects.ts';
@@ -67,8 +71,8 @@ import { ArrangementSync, type ArrangementSource } from './arrangement-sync.ts';
 import { OffersSync, type OffersSyncDeps } from './offers-sync.ts';
 import type { AccountOffers } from '../../account-offers.ts';
 import type { OffersSource } from '../../remote-starts/offers.ts';
-import type { SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
-import { setupListOf, type SetupChecks, type SetupList } from '../../shared/setup-list.ts';
+import type { SetupRecord } from '@kestrel/agent-contract/connect';
+import { setupListOf, type SetupChecks, type SetupList } from '@kestrel/setup';
 import { SetupSteps, type Execute } from '../../setup-actions/steps.ts';
 import type { SetupFileRecord } from '../../shared/setup-files.ts';
 import { Runner } from '../../background/runner.ts';
@@ -169,7 +173,7 @@ export interface ConnectDeps {
     projects(): Promise<readonly { id: string; localId?: string }[]>;
     factories(): Promise<readonly AccountFactory[]>;
     /** What to fetch ahead whatever its size (artifacts-sync.ts `wanted`). */
-    wanted?(): Promise<readonly { record: import('@kestrel/agent-contract/shared/artifacts').ArtifactRecord; version: import('@kestrel/agent-contract/shared/artifacts').ArtifactVersion }[]>;
+    wanted?(): Promise<readonly { record: import('@kestrel/agent-contract/artifacts').ArtifactRecord; version: import('@kestrel/agent-contract/artifacts').ArtifactVersion }[]>;
   };
   /** What Kestrel cleans up by itself (cleanup/book.ts); with it, the clean-up settings are the account's (cleanup-sync.ts). */
   cleanup?: CleanupSource;
@@ -204,6 +208,8 @@ export interface ConnectDeps {
   confirmKindMs?: number;
   now?(): number;
   random?(): number;
+  /** Measures this computer's load for its status beat; the real system's when absent. */
+  loadSampler?: { sample(): Promise<MachineLoad | null> };
   /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
   background?: Background;
   projectIds?(): Promise<readonly string[]>;
@@ -360,6 +366,13 @@ export class KestrelConnect {
   private accountDevices: ServiceDevice[] = [];
   /** Devices removed here: refused at once, before the keyring is rotated without them. */
   private readonly removedHere = new Set<string>();
+  /** The account's computers' latest status beats, held live from the service's pushes (machine-status.ts). */
+  readonly statuses: MachineStatuses;
+  /** Status changes reach the windows at most once per beat. */
+  private readonly statusPush: StatusPushThrottle;
+  private sampler: { sample(): Promise<MachineLoad | null> } | null = null;
+  /** This computer's own last measured load and when, as it sent it: its row in the view, which the service does not push back. */
+  private ownStatus: { load: MachineLoad; at: number } | null = null;
   readonly link: RelayLink;
   readonly channel: DeskChannel;
   /** This computer calling another of the account (caller.ts), and the conversations it reads and watches there. */
@@ -714,6 +727,8 @@ export class KestrelConnect {
           desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
           machines,
           keptOff: () => this.currentKeptOff(),
+          // This computer's "Takes work" in the view follows what it published.
+          published: () => this.changed(),
           now: deps.now,
         })
       : null;
@@ -752,8 +767,22 @@ export class KestrelConnect {
             dataDir: deps.dataDir,
           })
         : null;
+    this.statuses = new MachineStatuses({
+      keyFor: (generation) => this.keys.keyFor(generation),
+      computers: () => this.otherComputers(),
+      statusMs: () => this.link.statusMs,
+      changed: () => this.statusPush.changed(),
+      now: deps.now,
+    });
+    this.statusPush = new StatusPushThrottle({
+      push: () => this.changed(),
+      beat: () => this.link.statusMs ?? DEFAULT_STATUS_MS,
+      nextAgeing: (now) => this.nextAgeing(now),
+      now: deps.now,
+    });
     this.link = new RelayLink({
       service: deps.service,
+      status: () => this.statusBody(),
       token: (fresh) => this.accessToken(fresh, DIAL_FRESH_FOR_MS),
       deviceId: () => this.deviceId(),
       state: (link) => {
@@ -764,6 +793,8 @@ export class KestrelConnect {
           this.channel.dropAll();
           this.caller.dropAll();
         } else {
+          // The CPU baseline is taken when the link comes up, so the first beat (one beat later) measures a whole beat.
+          this.loadSampler();
           this.channel.linkBack();
           this.inflight.track(this.linkUp(), 'could not take up the link');
         }
@@ -798,6 +829,9 @@ export class KestrelConnect {
           this.inflight.track(this.refreshDevices(), "could not read the account's devices");
         }
         if (kind === 'join-ended' && typeof notice.id === 'string') this.join.ended(notice.id);
+        // Another computer's status beat, and the snapshot of all of them after `welcome` (machine-status.ts).
+        if (kind === 'status') this.statuses.pushed(notice);
+        if (kind === 'statuses') this.statuses.snapshot(notice);
         // The relay could not carry a frame of this computer's (its device is not connected).
         if (kind === 'refused' && typeof notice.id === 'string') this.caller.refused(notice.id, typeof notice.reason === 'string' ? notice.reason : 'That computer cannot be reached.');
       },
@@ -1132,6 +1166,7 @@ export class KestrelConnect {
     if (!this.isSetupFinished() || this.link.link.state !== 'connected') return;
     try {
       this.accountDevices = await new JoinApi(this.call()).devices();
+      this.statuses.took(this.accountDevices);
       await this.adoptName();
       // A computer joined or left: its sessions arrive, or go.
       if (this.keys.ready()) {
@@ -1303,7 +1338,8 @@ export class KestrelConnect {
     const connected = link.state === 'connected';
     const members = new Set(this.keys.memberIds());
     const here = this.data.device?.id ?? null;
-    const devices: ConnectDevice[] = connected ? this.accountDevices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, inAccount: members.has(d.id), connected: this.channel.connected(d.id), here: d.id === here })) : [];
+    const now = this.deps.now?.() ?? Date.now();
+    const devices: ConnectDevice[] = connected ? this.accountDevices.map((d) => d.id === here ? this.hereDevice(d, members.has(d.id), now) : ({ id: d.id, name: d.name, kind: d.kind, inAccount: members.has(d.id), connected: this.channel.connected(d.id), here: false, beat: this.statuses.of(d.id, now) })) : [];
     return {
       enabled: this.enabled,
       account: this.account,
@@ -1330,6 +1366,7 @@ export class KestrelConnect {
       nameProblem: this.nameProblem,
       unavailable: this.deps.unavailable ?? null,
       devices,
+      ...(connected && this.link.statusMs ? { statusMs: this.link.statusMs } : {}),
       joining: connected ? this.join.joining() : null,
       requests: connected && this.keys.ready() ? this.join.requests() : [],
       keys: this.keys.view(),
@@ -1917,6 +1954,8 @@ export class KestrelConnect {
     await this.push?.forget();
     for (const device of this.accountDevices) this.values?.dropDevice(device.id);
     this.accountDevices = [];
+    this.statuses.forget();
+    this.ownStatus = null;
     this.removedHere.clear();
     this.removedFromAccount = false;
     this.nameProblem = null;
@@ -2109,6 +2148,59 @@ export class KestrelConnect {
 
   /** This computer's registered device on the signed-in account, or null. */
   /** This computer's id in the account, or null while it is in none (Bearings' lead, bearings/start.ts). */
+  /**
+   * This computer's status beat, sealed under the current key and bound to its device id; null (nothing sent) with no
+   * ready key or nothing measured. The body is never logged.
+   */
+  private async statusBody(): Promise<string | null> {
+    const id = this.deviceIdHere();
+    const key = this.isSetupFinished() ? this.keys.ready() : null;
+    if (!id || !key) return null;
+    const load = await this.loadSampler().sample();
+    // The key may have rotated while measuring: seal under the one current now.
+    const now = this.keys.ready();
+    const body = load && now ? sealStatus(now, id, load) : null;
+    if (load && body) {
+      this.ownStatus = { load, at: this.deps.now?.() ?? Date.now() };
+      this.statusPush.changed();
+    }
+    return body;
+  }
+
+  private loadSampler(): { sample(): Promise<MachineLoad | null> } {
+    this.sampler ??= this.deps.loadSampler ?? new LoadSampler();
+    return this.sampler;
+  }
+
+  /**
+   * When the next live status shown stops counting as live: another computer's, or this computer's own, which the
+   * service never sends back, so a silent beat here turns this computer not live in the windows too (review, finding 2).
+   */
+  private nextAgeing(now = this.deps.now?.() ?? Date.now()): number | null {
+    const others = this.statuses.nextAgeing(now);
+    const own = this.ownStatus ? this.ownStatus.at + LIVE_BEATS * (this.link.statusMs ?? DEFAULT_STATUS_MS) : null;
+    const ownNext = own !== null && own >= now ? own : null;
+    if (others === null) return ownNext;
+    return ownNext === null ? others : Math.min(others, ownNext);
+  }
+
+  /**
+   * This computer in the view: its own last status (what it measured and sent, or the service's copy when that is newer)
+   * and whether it takes work by what it last published, read by the one rule other computers' rows use.
+   */
+  private hereDevice(d: ServiceDevice, inAccount: boolean, now: number): ConnectDevice {
+    const listed = this.statuses.of(d.id, now);
+    const own = this.ownStatus;
+    const beat = own && (!listed || own.at >= listed.at) ? { ...own, live: isLive(own.at, now, this.link.statusMs ?? DEFAULT_STATUS_MS) } : listed;
+    const published = this.offers?.published();
+    return { id: d.id, name: d.name, kind: d.kind, inAccount, connected: this.channel.connected(d.id), here: true, beat, ...(published ? { takesWork: takesWorkOf(d.name, published).takesWork === true } : {}) };
+  }
+
+  /** The account's other computers' latest status by id (`{ load, at, live }`, or null), from what is held: no fetch. */
+  loads(): Map<string, MachineStatus | null> {
+    return this.statuses.loads();
+  }
+
   deviceIdHere(): string | null {
     return this.myDevice()?.id ?? null;
   }
@@ -2225,6 +2317,7 @@ export class KestrelConnect {
     await this.expiry;
     await this.permissionWrites;
     this.link.stop();
+    this.statusPush.stop();
     this.caller.close();
     await this.secretSync?.close();
     this.dispatcher?.dispatch.close();

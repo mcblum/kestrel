@@ -4,7 +4,7 @@
 // dropped without touching the title. The candidates go through the same grounding and policy as
 // the `suggest` tool (suggestions/service.ts `fromTitle`).
 import { cleanTitle } from './title.ts';
-import { cleanSource, isTagCategory } from './shared/tag-rules.ts';
+import { cleanSource, isTagCategory } from '@kestrel/navigation';
 import { parseTag } from '@kestrel/session-tags';
 
 /** Tag candidates read from one reply, at most. */

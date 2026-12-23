@@ -1,8 +1,8 @@
 // Settings → General → Keep awake (server: shared/keep-awake.ts, keep-awake/api.ts): one switch,
 // off unless turned on, and a line saying what Kestrel is doing about it now. Held once in the app
 // store through useResource; a change writes back what the server stored.
-import { awakeText, type KeepAwakeView } from '@kestrel/server/keep-awake';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { awakeText, type KeepAwakeView } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { thisComputer } from '../platform.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

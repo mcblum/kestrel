@@ -6,8 +6,8 @@
 // stopped task leaves it when the agent lists it no more. Helpers are not here: they have their own card.
 import { memo, useEffect, useId, useState } from 'react';
 import { ChevronDown, ChevronUp, CircleAlert, SquareTerminal } from 'lucide-react';
-import { elapsedText, KIND_LABEL, taskCommand, type LiveBackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
-import { taskRowName } from '@kestrel/server/task-row-name';
+import { elapsedText, KIND_LABEL, taskCommand, type LiveBackgroundTask } from '@kestrel/agent-contract';
+import { taskRowName } from '@kestrel/navigation';
 import { actions, useApp } from '../store.ts';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { MinimizedStatusRow } from './InteractionCard.tsx';

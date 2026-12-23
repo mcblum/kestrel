@@ -1,12 +1,12 @@
-// The open requests of the sessions each session brought in (@kestrel/server/brought-in-requests),
+// The open requests of the sessions each session brought in (@kestrel/code-review),
 // derived once from what the store holds: the workspace, the pushed pull-request lookups and the
 // choices of Settings → Git. Built again only when one of those changes, and an entry that says the
 // same thing keeps its identity, so a header or row that shows it does not re-render for nothing.
-import { broughtInByLead, type BroughtInRequests } from '@kestrel/server/brought-in-requests';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
+import { broughtInByLead, type BroughtInRequests } from '@kestrel/code-review';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { useAttentionPrefs } from './attentionPrefs.ts';
 import { useApp } from './store.ts';
 

@@ -3,9 +3,9 @@
 // where its sessions come from. Grey, as every other quiet line; the words are shared/account-projects.ts's.
 import { useState } from 'react';
 import { FolderPlus, FolderX } from 'lucide-react';
-import { alreadyHereText } from '@kestrel/agent-contract/shared/account-projects';
-import type { Project } from '@kestrel/agent-contract/model';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { alreadyHereText } from '@kestrel/agent-contract/connect';
+import type { Project } from '@kestrel/agent-contract/core';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { notHere } from '../awayProjects.ts';
 import { useResource } from '../data/resources.ts';
 import { thisComputer } from '../platform.ts';

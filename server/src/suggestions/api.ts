@@ -9,12 +9,12 @@
 //   PATCH /api/suggestion-prefs/tags  { enabled?: boolean, rule?: { key, value } }   200 { enabled, rules }
 //   GET   /api/suggestion-prefs/tickets                                        200 { answers }
 //   PATCH /api/suggestion-prefs/tickets  { change, source, answer: ask | always | never }  200 { answers }
-import { isDecisionButton } from '@kestrel/agent-contract/shared/factory-card-run';
-import { FORM_FIELDS_MAX, isAnswersShape } from '@kestrel/agent-contract/shared/workflow-fields';
-import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/shared/design-review';
-import { isPicks, isSuggestionId, isToggles } from '@kestrel/agent-contract/shared/suggestions';
-import { isRuleValue, parseRuleKey, ruleRows, type TagSuggestionPrefs } from '../shared/tag-rules.ts';
-import { ANSWER_SOURCES, isTicketChange, type AnswerSource } from '../shared/ticket-changes.ts';
+import { isDecisionButton } from '@kestrel/agent-contract/factories';
+import { FORM_FIELDS_MAX, isAnswersShape } from '@kestrel/agent-contract/workflows';
+import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/reviews';
+import { isPicks, isSuggestionId, isToggles } from '@kestrel/agent-contract/core';
+import { isRuleValue, parseRuleKey, ruleRows, type TagSuggestionPrefs } from '@kestrel/navigation';
+import { ANSWER_SOURCES, isTicketChange, type AnswerSource } from '@kestrel/factories';
 import type { Suggestions } from './service.ts';
 
 export type SuggestionAnswer = { status: number; body?: unknown };

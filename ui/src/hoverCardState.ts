@@ -3,7 +3,7 @@
 // (menuState.ts). It opens after the pointer rests on a row, stays while the pointer is on the row
 // or the card, and goes shortly after it leaves both. Never during a drag or with a button pressed.
 import { useSyncExternalStore, type PointerEvent } from 'react';
-import type { Rect } from '@kestrel/server/popup-place';
+import type { Rect } from '@kestrel/navigation';
 
 /** How long the pointer rests on a row before its card shows. */
 export const CARD_OPEN_DELAY_MS = 500;

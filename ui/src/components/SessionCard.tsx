@@ -1,7 +1,7 @@
 // What the hover card beside a session row says (HoverCard.tsx draws the card; hoverCardState.ts
 // says when): its title and status dot, where it is filed, its agent and status, what it is doing,
 // where it came from, its branch, changed files and pull request, and when it last did something.
-// It is what the sidebar already knows (@kestrel/server/session-card), and it says what the row's
+// It is what the sidebar already knows (@kestrel/navigation), and it says what the row's
 // tooltip and its dot and icons said, which the row's hover hides. Lines do what the same thing does
 // in the Details pane or the session bar: the branch copies, changed files open the Changes pane,
 // the pull request opens its tab, the session it came from opens, and the time shows in full. Under its
@@ -9,14 +9,14 @@
 import { useMemo } from 'react';
 import { Bot, Clock, CornerDownRight, Folder, GitBranch, Monitor, Split, Users } from 'lucide-react';
 import { useMachineName } from '../machines.ts';
-import { guestWhere } from '@kestrel/server/working-tree';
+import { guestWhere } from '@kestrel/code-review';
 import { useWorkingTree } from '../workingTree.ts';
-import { primaryPullRequest } from '@kestrel/agent-contract/shared/details';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { changesIcon, requestIcon } from '@kestrel/server/row-slot';
-import { activityAt } from '@kestrel/agent-contract/shared/session-order';
-import { sessionCardLines } from '@kestrel/server/session-card';
-import { importedMark } from '@kestrel/server/imported-sessions';
+import { primaryPullRequest } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { changesIcon, requestIcon } from '@kestrel/code-review';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
+import { sessionCardLines } from '@kestrel/navigation';
+import { importedMark } from '@kestrel/imported-sessions';
 import { showChanges } from '../changesFocus.ts';
 import { hoverCard, type CardTarget } from '../hoverCardState.ts';
 import { AGENT_LABEL, filingMark, projectName, statusText, UNSCOPED } from '../labels.ts';

@@ -8,8 +8,8 @@
 // The automatic removal of safe worktrees (worker-nodes.md 17.2): one switch per kind of computer, and the idle days,
 // all the account's (shared/account-cleanup.ts).
 // `scope` is "*" for every project, or a project's id; `policy: null` returns a project to the app-wide one.
-import { idleDaysProblem } from '../shared/account-cleanup.ts';
-import { GLOBAL_POLICY, policyProblem, sanitizePolicy } from '../shared/cleanup-policy.ts';
+import { idleDaysProblem } from '@kestrel/settings';
+import { GLOBAL_POLICY, policyProblem, sanitizePolicy } from '@kestrel/settings';
 import type { Workspace } from '../workspace.ts';
 import type { CleanupPrefs } from './prefs.ts';
 

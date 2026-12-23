@@ -25,17 +25,17 @@
 // repository no dismissal. A group of a project kept off is cleared on the account (its id alone travels, as cleared),
 // and never changed here by what the account says. Text with a key shape in it (a title, a group's name, a tag) is not
 // sent; it stays as this computer has it.
-import type { Group } from '@kestrel/agent-contract/model';
-import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from './account-archive.ts';
-import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
-import { BEFORE_THE_ACCOUNT, later, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
-import { sanitizeColours, type ColourSettings } from './colours.ts';
-import type { PinRef } from '@kestrel/agent-contract/shared/pins';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import type { SessionOrder } from '@kestrel/agent-contract/shared/session-order';
-import { MENU_ITEMS, type MenuHidden, type MenuItem } from '@kestrel/agent-contract/shared/sidebar';
+import type { Group } from '@kestrel/agent-contract/core';
+import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from '@kestrel/agent-contract/sidebar';
+import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/connect';
+import { BEFORE_THE_ACCOUNT, later, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/sidebar';
+import { sanitizeColours, type ColourSettings } from '@kestrel/navigation';
+import type { PinRef } from '@kestrel/agent-contract/sidebar';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import type { SessionOrder } from '@kestrel/agent-contract/sidebar';
+import { MENU_ITEMS, type MenuHidden, type MenuItem } from '@kestrel/agent-contract/sidebar';
 import { parseTag, tagKey } from '@kestrel/session-tags';
-import { workstreamName, workstreamObjective } from '@kestrel/agent-contract/shared/workstreams';
+import { workstreamName, workstreamObjective } from '@kestrel/agent-contract/delegation';
 
 /** The project id a session with none is kept off under (connect/link/held.ts's `NO_PROJECT`). */
 const NO_PROJECT = 'none';

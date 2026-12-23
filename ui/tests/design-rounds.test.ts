@@ -2,8 +2,8 @@
 // (src/designCard.ts), and the review's rules both hosts read (src/designRounds.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { designButtons, designShows, type DesignResult, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { designButtons, designShows, type DesignResult, type DesignShot } from '@kestrel/agent-contract/reviews';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 const g = globalThis as Record<string, unknown>;
 g.window ??= { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEventListener() {}, removeEventListener() {} };
 g.WebSocket ??= class { close() {} send() {} };

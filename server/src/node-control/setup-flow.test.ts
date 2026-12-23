@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import type { NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import type { NodeJoinEvent } from '@kestrel/agent-contract/computers';
 import type { AdminRunner, SandboxHere } from '../shared/node-configure.ts';
 import { NO_BROWSER, READY_BROWSER, statusFor } from '../shared/node-status-fixture.ts';
-import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
+import type { NodeStatus } from '@kestrel/agent-contract/computers';
 import { drawJoin } from './join-draw.ts';
 import { PLAIN_JOIN_STYLE, STOPPED_EXIT } from './join-client.ts';
 import { answerOf, runSetup, type AdminRun, type SetupDeps } from './setup-flow.ts';

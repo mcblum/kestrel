@@ -1,14 +1,14 @@
 // Pure derivation of the workspace state from the stored collections. Used by `Workspace.state()`.
-import type { AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
+import type { AutopilotRecord } from '@kestrel/agent-contract/reviews';
 import type { Archived } from './shared/archive.ts';
 import { sessionHidden } from './shared/archive.ts';
 import { fileSession, listedNowhere } from './filing.ts';
-import { buildTree } from '@kestrel/agent-contract/tree';
-import { isElsewhereLink } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { resolveStartedFolder } from '@kestrel/agent-contract/shared/project-folders';
+import { buildTree } from '@kestrel/agent-contract/core';
+import { isElsewhereLink } from '@kestrel/agent-contract/delegation';
+import { resolveStartedFolder } from '@kestrel/agent-contract/projects';
 import { requestStatesBySession } from './shared/request-state.ts';
-import { partView } from '@kestrel/agent-contract/shared/own-worktree';
-import type { Group, Link, LinkKind, Project, Session, SessionRequestLink, SessionView, TagRow, TrailEntry, TreeNode, WorkspaceState } from '@kestrel/agent-contract/model';
+import { partView } from '@kestrel/agent-contract/delegation';
+import type { Group, Link, LinkKind, Project, Session, SessionRequestLink, SessionView, TagRow, TrailEntry, TreeNode, WorkspaceState } from '@kestrel/agent-contract/core';
 
 const NO_TAGS: readonly string[] = [];
 

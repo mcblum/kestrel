@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { asFields } from '@kestrel/agent-contract/shared/arrangement';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { workflowStep, newRun, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { asFields } from '@kestrel/agent-contract/sidebar';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/workflows';
+import { workflowStep, newRun, type Run } from '@kestrel/agent-contract/workflows';
 import { arrivingRuns, keptRuns, travellingRuns, runKey, runsAsFields, runsOfFields } from './account-runs.ts';
 
 const parsed = parseWorkflow({ name: 'Fix', start: 'build', stages: { build: { does: { role: 'build' }, prompt: 'Build it.', to: [{ stage: 'end' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });

@@ -4,17 +4,17 @@
 // git and the workspace and carries them out. delegation.ts calls it.
 import { existsSync } from 'node:fs';
 import { headCommit, oneAtATime } from '../git.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { archiveScope } from '@kestrel/agent-host/shared/session-archive';
+import { Refused } from '@kestrel/agent-contract/core';
+import { archiveScope } from '@kestrel/navigation';
 import { branchFrom, ownPlan, worktreeFacts } from '../delegate-elsewhere/carry.ts';
-import { unknownSession, type ChildElsewhere, type ElsewhereFrom, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { unknownSession, type ChildElsewhere, type ElsewhereFrom, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
 import {
   conflictTold, partOfAnother, intoDirtyOverlap, intoGuestWriting, intoNoBranch, intoNoWorktree, intoUnderWay, mergedTold, notAPart, notYourPart,
   notYourWorktree, ownCommitMessage, ownReportLine, partDirty, partNoBranch, partNotReported, partWorking, unchangedSinceConflict, writerBusy,
   type OwnWorktree, type PartElsewhere, type PartMerge,
-} from '@kestrel/agent-contract/shared/own-worktree';
+} from '@kestrel/agent-contract/delegation';
 import { alreadyIn, dirtyPaths, fetchPart, filesTheMergeChanges, ignoredPaths, mergeInto, pathsInTheWay, trialMergeHere, type TrialMerge } from './merge.ts';
-import type { Link, Session, SessionState, Workstream } from '@kestrel/agent-contract/model';
+import type { Link, Session, SessionState, Workstream } from '@kestrel/agent-contract/core';
 
 /** The tool's name as agents read it in the report line. */
 export const MERGE_TOOL = 'merge_part';

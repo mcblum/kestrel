@@ -3,7 +3,7 @@
 //
 //   GET /api/who-does-what                                    200 WhoDoesWhat { presets, roles, instruction }
 //   PUT /api/who-does-what  { presets, roles, instruction }   200 WhoDoesWhat | 400 { error }
-import { whoDoesWhatProblem } from '@kestrel/agent-contract/shared/who-does-what';
+import { whoDoesWhatProblem } from '@kestrel/agent-contract';
 import type { WhoDoesWhatPrefs } from './prefs.ts';
 
 export type WhoDoesWhatAnswer = { status: number; body: unknown };

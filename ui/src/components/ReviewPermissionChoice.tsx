@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
-import { reviewStartPermission } from '@kestrel/agent-contract/shared/review-requests';
+import { PERMISSION_LEVELS } from '@kestrel/agent-contract/core';
+import { reviewStartPermission } from '@kestrel/agent-contract/reviews';
 import { useResource } from '../data/resources.ts';
 import { asReviewSettings, REVIEW_SETTINGS_PATH } from '../reviewSettings.ts';
 import { openView } from '../route.ts';

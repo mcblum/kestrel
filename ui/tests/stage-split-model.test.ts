@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { asRun, HISTORY_MAX, newRun, runJson, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { asRun, HISTORY_MAX, newRun, runJson, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { isCurrentVisit, isFailedEndVisit, visitActions } from '../src/factories/stageSplitModel.ts';
 import { listingControl } from '../src/factories/floorModel.ts';
 import { traceOf } from '../src/factories/runTrace.ts';

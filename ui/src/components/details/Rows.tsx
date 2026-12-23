@@ -15,7 +15,7 @@
 // A value from a source shows "Loading…" or "Unavailable · reason" until it is ready, never zero
 // or blank.
 import type { ReactNode } from 'react';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import { needsRestart } from './useSourced.ts';
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

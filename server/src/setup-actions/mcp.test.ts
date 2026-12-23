@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { memorySecrets } from '../mcp-servers/secrets.ts';
 import { McpServerStore } from '../mcp-servers/store.ts';
-import type { SetupMcpServer } from '@kestrel/agent-contract/shared/setup-record';
+import type { SetupMcpServer } from '@kestrel/agent-contract/connect';
 import { mcpInputOf, mcpStateOf, mcpTarget } from './mcp.ts';
 
 const HOME = '/home/someone';

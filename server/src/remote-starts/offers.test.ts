@@ -1,7 +1,7 @@
 // What a computer offers carries a worker node's settings and facts for its page, and only a node's, cleaned as the rest.
 import { describe, expect, test } from 'vitest';
-import { asOffersRecord, offersRecordOf } from '@kestrel/agent-contract/shared/machine-offers';
-import type { NodePublished } from '@kestrel/agent-contract/shared/node-facts';
+import { asOffersRecord, offersRecordOf } from '@kestrel/agent-contract/computers';
+import type { NodePublished } from '@kestrel/agent-contract/computers';
 import { offersOf, type OffersSettings } from './offers.ts';
 
 const node: NodePublished = {

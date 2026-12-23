@@ -8,7 +8,7 @@ import { tokensFor } from './connect-fakes.ts';
 import { sqlitePersistence } from '../../persistence/sqlite.ts';
 import { sealedCredentials, NO_CREDENTIALS } from '../../tickets/credentials.ts';
 import { sealedSecrets } from '../../mcp-servers/secrets.ts';
-import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/core';
 import { Workspace } from '../../workspace.ts';
 
 test.each([null, randomBytes(32)])('splits saved credentials and leaves existing account data in place', async (key) => {

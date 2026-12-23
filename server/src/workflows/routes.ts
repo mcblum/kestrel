@@ -24,8 +24,8 @@
 // through `run.stop` or `run.control` (runtime.controlRun; Matt, 2026-12-20).
 import type { WebSocketServer } from 'ws';
 import { attachView } from '../agent-book/routes.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { RunEvent } from '@kestrel/agent-contract/workflows';
 import type { WorkflowRunner } from './runner.ts';
 import { controlOf } from './run-controls.ts';
 import type { WorkflowsService } from './service.ts';

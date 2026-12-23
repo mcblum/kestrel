@@ -2,8 +2,8 @@
 // login command, which opens the sign-in page in the browser; this module owns the `signIn` slice
 // of the store, so every place that offers Sign in (a failed turn, Settings, first-launch setup)
 // shows the same one. When a sign-in succeeds, which agents can start is asked again.
-import type { Agent } from '@kestrel/agent-contract/model';
-import { asSignInProgress, NO_SIGN_IN, type SignInProgress } from '@kestrel/agent-contract/shared/sign-in';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { asSignInProgress, NO_SIGN_IN, type SignInProgress } from '@kestrel/agent-contract/connect';
 import { AGENTS_PATH, asAgentStatus } from './components/useAgents.ts';
 import { fetchResource } from './data/resources.ts';
 import { AGENT_LABEL } from './labels.ts';

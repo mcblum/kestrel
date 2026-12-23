@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { mergeFields } from '@kestrel/agent-contract/shared/arrangement';
-import { DEFAULT_BEARINGS_SETTINGS } from '@kestrel/agent-host/shared/bearings-settings';
-import { spendRowOf, type SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
+import { mergeFields } from '@kestrel/agent-contract/sidebar';
+import { DEFAULT_BEARINGS_SETTINGS } from '@kestrel/bearings';
+import { spendRowOf, type SpendRow } from '@kestrel/bearings';
 import {
   bookWithSettings, dismissedOf, dismissField, hiddenOf, hideField, othersSpend, settingField, settingsOfBook,
   withOwnSpend, withoutOldSpend, withoutOwnSpend,

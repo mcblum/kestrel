@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { createKestrelServer, type KestrelServerOptions } from '../../http.ts';
-import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { SessionRuntime } from '../../runtime.ts';
@@ -46,6 +46,8 @@ export async function closeDesks(): Promise<void> {
 
 /** What a desk is built with beyond the defaults. */
 export interface DeskOptions {
+  withGuide?: boolean;
+  beforeConnect?: (name: string, workspace: Workspace, runtime: SessionRuntime) => Promise<void>;
   /** Writes and reads the account's projects (project-sync.ts), so another computer's clone of a repository is this one's project too. */
   projects?: boolean;
   jobs?: boolean;
@@ -66,10 +68,11 @@ export interface DeskOptions {
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
 export async function newDesk(service: FakeService, relay: FakeRelay, name: string, setup?: ConnectDeps['setup'], opts: DeskOptions = {}) {
   const persistence = memoryPersistence();
-  const workspace = new Workspace(persistence);
+  const workspace = new Workspace(persistence, Date.now, opts.withGuide);
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'));
+  await opts.beforeConnect?.(name, workspace, runtime);
   const sharePath = opts.accountVault ? join(testTempDir('kestrel-vault-'), 'vault-shares.sealed') : null;
   const settings = memorySettings();
   // The session page's routes, as index.ts builds them; sample pull requests, so no host is asked.

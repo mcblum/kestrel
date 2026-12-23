@@ -4,7 +4,7 @@
 // The regions arrive as elements, so dragging the bar or the pane changing size re-renders only this
 // frame, never the diff.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import { CHANGES_LIST_HEIGHT, CHANGES_SPLIT_STEP, changesListHeight, changesListMax, dragChangesSplit } from '@kestrel/agent-contract/shared/changes-split';
+import { CHANGES_LIST_HEIGHT, CHANGES_SPLIT_STEP, changesListHeight, changesListMax, dragChangesSplit } from '@kestrel/agent-contract/sessions';
 import { tabActions, useTabs } from '../tabsStore.ts';
 
 /** Follows an element's height while it is on the page. */

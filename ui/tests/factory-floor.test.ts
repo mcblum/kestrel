@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
-import { parseViewPath, viewPath } from '@kestrel/server/routes';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/agent-contract/sessions';
+import { parseViewPath, viewPath } from '@kestrel/navigation';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
 import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, routeWorkflows, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
 import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';

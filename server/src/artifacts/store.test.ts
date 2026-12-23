@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
-import { PROTECTED_FILES } from '@kestrel/agent-contract/shared/protected-files';
-import { ARTIFACT_CHUNK_BYTES, ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_VERSIONS_KEPT, artifactName, currentVersion, isRemoved, keptVersions, versionNumber, withField, type ArtifactMaker } from '@kestrel/agent-contract/shared/artifacts';
+import { PROTECTED_FILES } from '@kestrel/agent-contract/core';
+import { ARTIFACT_CHUNK_BYTES, ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_VERSIONS_KEPT, artifactName, currentVersion, isRemoved, keptVersions, versionNumber, withField, type ArtifactMaker } from '@kestrel/agent-contract/artifacts';
 import { artifactsKey } from './key.ts';
 import { ArtifactStore } from './store.ts';
 

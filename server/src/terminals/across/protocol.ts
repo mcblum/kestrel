@@ -5,8 +5,8 @@
 // shells, in the session's worktree. What the shells print comes back as frames on Connect's push path, batched and
 // held to a window of unacknowledged characters (outbox.ts), so a burst cannot flood the link or either side's memory.
 // Output is never stored: not in a sync record, not in a log, only in the holder's scrollback as at the desk.
-export { asTerminalFrame, checkTerminalAcross, TERMINAL_MESSAGES_MAX as MAX_MESSAGES } from '@kestrel/agent-contract/shared/terminal-across';
-export type { TerminalAcrossFrame, TerminalAcrossRequest, TerminalWindowMessage } from '@kestrel/agent-contract/shared/terminal-across';
+export { asTerminalFrame, checkTerminalAcross, TERMINAL_MESSAGES_MAX as MAX_MESSAGES } from '@kestrel/agent-contract/computers';
+export type { TerminalAcrossFrame, TerminalAcrossRequest, TerminalWindowMessage } from '@kestrel/agent-contract/computers';
 
 /** At most this many characters of output in one frame. */
 export const FRAME_CHARS = 32_000;

@@ -1,7 +1,7 @@
 // The tickets Kestrel made (a workflow's create-ticket step), kept with the app's settings through the persistence
 // facade, so a run's later step (a comment on its ticket, a move) still finds the ticket after Kestrel restarts, before its
 // tracker lists it (Factories design, section 15, "Pre-made steps").
-import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { Persistence } from '../persistence/types.ts';
 import type { TicketStoreOptions } from './store.ts';
 

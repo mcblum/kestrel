@@ -9,13 +9,13 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Agent, ChatMessage } from '@kestrel/agent-contract/model';
+import type { Agent, ChatMessage } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { detailsSources } from './details-api.ts';
 import { sessionRoutes } from './session-routes.ts';
-import { turnFooters } from '@kestrel/agent-contract/shared/turns';
-import { quitCheck } from './shared/quit-check.ts';
+import { turnFooters } from '@kestrel/agent-contract';
+import { quitCheck } from '@kestrel/settings';
 import type { AgentAdapter, AgentEvent } from '@kestrel/agent-contract';
 import { Workspace } from './workspace.ts';
 

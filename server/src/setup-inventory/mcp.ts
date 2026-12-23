@@ -3,7 +3,7 @@
 // When Kestrel keeps its own list of MCP servers (docs/designs/mcp-servers.md, stage 1, being built
 // apart), this reads that list through the one function it exports instead; nothing else here changes.
 import { userMcpServers } from '../claude-config.ts';
-import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
+import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
 
 export function knownMcpServers(projectPaths: readonly string[], home: string, discover: typeof userMcpServers = userMcpServers): DiscoveredServer[] {
   const found = new Map<string, DiscoveredServer>();

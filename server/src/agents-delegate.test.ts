@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import { FakeAgents, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

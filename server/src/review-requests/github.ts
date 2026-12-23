@@ -6,8 +6,8 @@
 import { homedir } from 'node:os';
 import { execRunner, ghFailureReason, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import type { FoundReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { FoundReviewRequest } from '@kestrel/agent-contract/reviews';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { githubFindOthers, withOthers } from './others.ts';
 import { githubFindRequester, withRequesters } from './requester.ts';
 

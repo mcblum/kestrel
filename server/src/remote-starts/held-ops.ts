@@ -1,10 +1,10 @@
 // What a computer's New session box offers another device (`session.startChoices`, and what "/" offers there,
 // `agent.slashCommands`; one account, one view): asked of the computer picked (`by: AT`), carried by the funnel
 // (@kestrel/held), answered by its Connect dispatcher's offers and its agents' own commands.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
-import type { Agent } from '@kestrel/agent-contract/model';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import type { Agent } from '@kestrel/agent-contract/core';
+import type { SlashCommand } from '@kestrel/agent-contract';
 import { LocalWorkRequired, stashLocalWork } from '../start-base/local-work.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { Workspace } from '../workspace.ts';

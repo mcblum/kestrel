@@ -7,22 +7,22 @@
 // with the time it is taken in, and only the fields that differ from the default: a computer with the defaults writes
 // nothing, so it cannot overwrite a setting changed on another. The old keys are kept, for a downgrade, and read no more
 // (except a setting's `local` properties, which stay this computer's own).
-import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
+import { stampSet } from '@kestrel/agent-contract/sidebar';
 import { changesOfSetting, migrationOfSetting, settingOfFields, type AccountSetting, type ProjectNames } from '../shared/account-settings.ts';
-import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
-import { DEFAULT_AUTOPILOT_PREFS } from '@kestrel/agent-contract/shared/autopilot';
-import { DEFAULT_BRANCH_PREFIX } from '../shared/branch-prefix.ts';
-import { DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract/shared/commands';
-import { DEFAULT_COMPLETION_PREFS } from '../shared/completion-prefs.ts';
-import { DEFAULT_LIMITS } from '../shared/delegation-limits.ts';
-import { asKnowledgeSettings } from '@kestrel/agent-contract/shared/knowledge';
-import { DEFAULT_PROJECT_EDIT_PREFS } from '../shared/project-edits.ts';
-import { DEFAULT_REVIEW_SETTINGS } from '@kestrel/agent-contract/shared/review-settings';
-import { DEFAULT_REVIEW_ROUNDS } from '../shared/review-rounds.ts';
-import { DEFAULT_TIMEOUT_MINUTES } from '@kestrel/agent-contract/shared/session-timeout';
-import { DEFAULT_TAG_PREFS } from '../shared/tag-rules.ts';
-import { SESSION_PRESETS_KEY } from '@kestrel/agent-contract/shared/session-presets';
-import { NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/sessions';
+import { DEFAULT_AUTOPILOT_PREFS } from '@kestrel/agent-contract/reviews';
+import { DEFAULT_BRANCH_PREFIX } from '@kestrel/settings';
+import { DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract';
+import { DEFAULT_COMPLETION_PREFS } from '@kestrel/settings';
+import { DEFAULT_LIMITS } from '@kestrel/settings';
+import { asKnowledgeSettings } from '@kestrel/agent-contract/factories';
+import { DEFAULT_PROJECT_EDIT_PREFS } from '@kestrel/setup';
+import { DEFAULT_REVIEW_SETTINGS } from '@kestrel/agent-contract/reviews';
+import { DEFAULT_REVIEW_ROUNDS } from '@kestrel/factories';
+import { DEFAULT_TIMEOUT_MINUTES } from '@kestrel/agent-contract/core';
+import { DEFAULT_TAG_PREFS } from '@kestrel/navigation';
+import { SESSION_PRESETS_KEY } from '@kestrel/agent-contract';
+import { NOBODY } from '@kestrel/agent-contract';
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 

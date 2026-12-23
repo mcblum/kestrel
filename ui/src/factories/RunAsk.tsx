@@ -2,10 +2,10 @@
 // card Design drew, or a plain gate's own answers), the options a run waits for, and a stage's own request: its session's
 // approval card, the same ApprovalDecision a Needs you row answers, or a question answered as a message to that session.
 import { useEffect } from 'react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
-import { asGatePayload, CONTINUE, gateButtons, gatePayloadOf, optionsPayloadOf } from '@kestrel/server/workflow-gates';
-import { decisionPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { stageKind } from '@kestrel/agent-contract/workflows';
+import { asGatePayload, CONTINUE, gateButtons, gatePayloadOf, optionsPayloadOf } from '@kestrel/factories';
+import { decisionPayloadOf } from '@kestrel/agent-contract/factories';
 import { AskCard, GateReceipt, PausedAskCard } from '../components/WorkflowAskCard.tsx';
 import { DecisionCardView } from '../components/FactoryCardView.tsx';
 import { InteractionCard } from '../components/InteractionCard.tsx';

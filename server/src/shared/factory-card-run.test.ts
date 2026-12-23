@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, workflowText, STORED, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { asRun, newRun, runJson, stageOpening, workflowStep, type Run, type RunEvent, type StageReport } from '@kestrel/agent-contract/shared/workflow-run';
-import { decisionsNow } from '@kestrel/agent-contract/shared/factory-card-run';
-import { CARD_TOO_LARGE, decisionPayloadOf, decisionPayloadFits } from '@kestrel/agent-contract/shared/factory-card-payload';
-import { CARD_PAYLOAD_MAX } from '@kestrel/agent-contract/shared/factory-cards';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, workflowText, STORED, type Workflow } from '@kestrel/agent-contract/workflows';
+import { asRun, newRun, runJson, stageOpening, workflowStep, type Run, type RunEvent, type StageReport } from '@kestrel/agent-contract/workflows';
+import { decisionsNow } from '@kestrel/agent-contract/factories';
+import { CARD_TOO_LARGE, decisionPayloadOf, decisionPayloadFits } from '@kestrel/agent-contract/factories';
+import { CARD_PAYLOAD_MAX } from '@kestrel/agent-contract/factories';
 
 const MIN = 60_000;
 const known = { roles: BUILT_IN_ROLES, agents: [] };

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { currentBranch, git, headCommit, oneAtATime, prepareCheckoutEdits, repoRoot, type WorktreeStart } from '../git.ts';
 import type { FreshStart } from '../base-refresh.ts';
-import { STASH_ARGS, type LocalWorkAnswer, type LocalWorkQuestion } from '../shared/start-base.ts';
+import { STASH_ARGS, type LocalWorkAnswer, type LocalWorkQuestion } from '@kestrel/settings';
 import { Refused } from '../workspace.ts';
 
 /** Return the question before claiming the draft, storing a session or starting its agent. */
@@ -48,7 +48,10 @@ export async function resolveLocalWork(repo: string, fresh: FreshStart, answer: 
   const useLocal = answer.local && ahead > 0;
   const head = useLocal ? local : tip;
   const start: WorktreeStart = { head, base: head, baseRef: branch };
-  if (answer.local && edits) start.copyEdits = await prepareCheckoutEdits(repo, head, { branch, local, status });
+  if (answer.local && edits) {
+    const copy = await prepareCheckoutEdits(repo, head, { branch, local, status });
+    if (copy.length) start.copyEdits = copy;
+  }
   return { start, notice: useLocal ? { level: 'info', text: `Started from the local ${branch}.` } : fresh.notice };
 }
 

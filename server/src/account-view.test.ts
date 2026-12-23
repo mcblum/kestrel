@@ -8,12 +8,12 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
 import { awayProjectId, withRemote } from './account-view.ts';
-import { parseScope, scopeKey } from '@kestrel/agent-contract/shared/scope';
+import { parseScope, scopeKey } from '@kestrel/agent-contract/core';
 import { createKestrelServer, type KestrelServer } from './http.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
-import type { AccountProject } from '@kestrel/agent-contract/shared/account-projects';
-import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { AccountProject } from '@kestrel/agent-contract/connect';
+import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { Workspace } from './workspace.ts';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withDesktopDOM } from './desktop-dom.ts';
 import { act, createElement as h, Fragment, useState } from 'react';
-import { paneTabs, type Tab, type WorkspaceSide } from '@kestrel/agent-contract/shared/tabs';
+import { paneTabs, type Tab, type WorkspaceSide } from '@kestrel/agent-contract/sidebar';
 
 test('workspace tabs keep only unsaved editors, isolate Save and close, and retain the focused pane on join', async () => {
   await withDesktopDOM(async (vite, root) => {

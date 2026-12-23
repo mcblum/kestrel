@@ -3,7 +3,7 @@
 // applies at once to the page's own key handling (commands.ts) and is handed to the desktop app,
 // whose menu owns the keys there (app/menu.mjs).
 import { useSyncExternalStore } from 'react';
-import { menuAccelerators, sanitizeOverrides, withBinding, type ShortcutOverrides } from '@kestrel/server/shortcuts';
+import { menuAccelerators, sanitizeOverrides, withBinding, type ShortcutOverrides } from '@kestrel/navigation';
 
 const KEY = 'kestrel.shortcuts';
 const listeners = new Set<() => void>();

@@ -1,11 +1,11 @@
-import { notesPathOf } from '@kestrel/agent-contract/shared/agent-notes';
+import { notesPathOf } from '@kestrel/agent-contract/sessions';
 // What a session run by an agent of the account's book is told (Factories, design section 3): one bounded block in its
 // standing instruction, after the project's own instructions, built from the agent's record alone and the same for
 // Claude, Codex and OpenCode. Its name, its instructions, what done means and the names of its files (never contents).
 // Its kept lessons (design section 4) close the block; a proposed one never reaches it. Pure and browser-safe.
-import { AGENT_DONE_MAX, AGENT_FILES_MAX, AGENT_INSTRUCTIONS_MAX, isOwnLesson, LESSON_MAX, LESSONS_MAX, type AccountAgent, type AgentRun } from '@kestrel/agent-contract/shared/account-agents';
-import { notesLine, notesPathProblem } from '@kestrel/agent-contract/shared/agent-notes';
-import type { RoleKind } from '@kestrel/agent-contract/shared/roles';
+import { AGENT_DONE_MAX, AGENT_FILES_MAX, AGENT_INSTRUCTIONS_MAX, isOwnLesson, LESSON_MAX, LESSONS_MAX, type AccountAgent, type AgentRun } from '@kestrel/agent-contract/factories';
+import { notesLine, notesPathProblem } from '@kestrel/agent-contract/sessions';
+import type { RoleKind } from '@kestrel/agent-contract/core';
 
 /** An agent as a session is told of it. */
 export interface AgentBrief {

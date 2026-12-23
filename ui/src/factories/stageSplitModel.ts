@@ -1,7 +1,7 @@
 // The rules behind a run page's stage split (design/stage-split): its height between the flow and the page's foot, which
 // visit is the one the run is at now (the only one with Retry and Skip), and how long a visit took when that is known. Pure.
-import { failedEndStage, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
+import { failedEndStage, type Run } from '@kestrel/agent-contract/workflows';
+import { stageKind } from '@kestrel/agent-contract/workflows';
 import type { TraceEvent } from './runTrace.ts';
 
 /** The split's element, which an open card names in `aria-controls`. */

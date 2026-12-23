@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { stripJsonc } from '@kestrel/provider-opencode/adapter/user-config';
-import { configurationsIn, discoverMcpServers, type DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
+import { configurationsIn, discoverMcpServers, type DiscoveredServer } from '@kestrel/agent-contract/connect';
 
 function read<T>(path: string, parse: (text: string) => T): T | null {
   try {

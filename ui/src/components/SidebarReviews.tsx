@@ -19,10 +19,10 @@
 import { FitLabel } from './FitLabel.tsx';
 import { memo, useMemo, type DragEvent, type ReactNode } from 'react';
 import { Eye } from 'lucide-react';
-import type { TreeNode } from '@kestrel/agent-contract/model';
-import type { ReviewRow as SessionRow } from '@kestrel/server/pinned-homes';
-import { isPinned } from '@kestrel/agent-contract/shared/pins';
-import { inSidebarOrder, openedText, placeReview, requestNumberLabel, requestStatus, reviewRowDetail, reviewLooks, withinLimit, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import type { TreeNode } from '@kestrel/agent-contract/core';
+import type { ReviewRow as SessionRow } from '@kestrel/navigation';
+import { isPinned } from '@kestrel/agent-contract/sidebar';
+import { inSidebarOrder, openedText, placeReview, requestNumberLabel, requestStatus, reviewRowDetail, reviewLooks, withinLimit, type ReviewRequest } from '@kestrel/agent-contract/reviews';
 import { REVIEW_MIME, SESSION_MIME } from '../labels.ts';
 import { ApprovedMark, OthersSaidNote } from './OthersSaid.tsx';
 import { openView, opener, type Route } from '../route.ts';

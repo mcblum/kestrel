@@ -2,8 +2,8 @@
 import { ProjectMcpServers } from '../components/McpServers.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { SettingHeading } from '../components/SettingHelp.tsx';
-import type { Project } from '@kestrel/agent-contract/model';
-import type { ProjectSection } from '@kestrel/server/routes';
+import type { Project } from '@kestrel/agent-contract/core';
+import type { ProjectSection } from '@kestrel/navigation';
 import { ProjectFolders } from '../components/ProjectFolders.tsx';
 import { ProjectNameField } from '../components/ProjectNameField.tsx';
 import { EnvSetting } from '../components/EnvSetting.tsx';
@@ -16,7 +16,7 @@ import { ProjectSetup } from '../components/ProjectSetup.tsx';
 import { StartBaseSetting } from '../components/StartBaseSetting.tsx';
 import { ConnectKeepOffSwitch } from '../components/ConnectHeldSetting.tsx';
 import { openView } from '../route.ts';
-import { projectSettings } from '@kestrel/server/routes';
+import { projectSettings } from '@kestrel/navigation';
 import { SettingsLayout, type SettingsItem } from '../components/SettingsLayout.tsx';
 
 const sectionId = (projectId: string, section: ProjectSection) => `project-${projectId}-${section}`;

@@ -1,12 +1,12 @@
-// A session's family (@kestrel/server/request-family), derived from what the store holds: the
+// A session's family (@kestrel/code-review), derived from what the store holds: the
 // workspace, the pushed pull-request lookups and the choices of Settings → Git. Worked out once per
 // session per change of those, and an answer that says the same thing keeps its identity, so the
 // header's chip does not re-render for nothing.
-import { familyOf, type Family } from '@kestrel/server/request-family';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import { familyOf, type Family } from '@kestrel/code-review';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { useAttentionPrefs } from './attentionPrefs.ts';
 import { useApp } from './store.ts';
 

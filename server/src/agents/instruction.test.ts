@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { instructionForSession, standingInstruction, standingInstructionSections, type InstructionContext } from '@kestrel/agent-host/agents/instruction';
 
 const base: InstructionContext = {

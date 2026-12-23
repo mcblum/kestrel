@@ -4,9 +4,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { asRun } from '@kestrel/agent-contract/shared/workflow-run';
-import { spendSince, spendWords, modelWords, stageRunningOf, type SessionSpend, type StageRan } from '@kestrel/agent-contract/shared/stage-ran';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { asRun } from '@kestrel/agent-contract/workflows';
+import { spendSince, spendWords, modelWords, stageRunningOf, type SessionSpend, type StageRan } from '@kestrel/agent-contract/workflows';
 import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
 import { FakeHost } from './test-host.ts';

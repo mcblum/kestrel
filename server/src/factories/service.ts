@@ -3,32 +3,31 @@
 // and kept until the next, so a read never recomputes it. Every refusal is `Refused` with the reason the book's problem
 // functions word. Deleting a factory takes its agents and workflows with it, in one transaction across the three books.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   adoptionOf, bookWithDefault, bookWithFactoryChange, bookWithNewFactory, bookWithoutFactory, cleanChange, defaultFactoryOf, defaultProblem, defaultsOf,
   factoriesOf, factoryIdProblem, factoryOf, factoryProblem, isFactoryId, LOCAL_FACTORY_MACHINE, MAX_FACTORIES, MY_FACTORY_ID, NEST, NEST_ID, NEST_REFUSAL,
-  runFactoryOf, whoDoes, withNest, type AccountFactory, type FactoryChange, type FactorySettings, type Foreman, type FactoryVersion,
-} from '@kestrel/agent-contract/shared/account-factories';
-import { agentOf, agentsOf, bookWithDefinition, bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithRole, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
-import { bookWithoutLegacyInputs, bookWithoutWorkflow, bookWithWorkflow, legacyInputsOf, workflowOf, workflowsOf } from '../shared/account-workflows.ts';
+  runFactoryOf, whoDoes, withNest, type AccountFactory, type FactoryChange,
+} from '@kestrel/agent-contract/factories';
+import { agentOf, agentsOf, bookWithDefinition, bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithRole, type AccountAgent } from '@kestrel/agent-contract/factories';
+import { bookWithoutLegacyInputs, bookWithoutWorkflow, bookWithWorkflow, legacyInputsOf, workflowOf, workflowsOf } from '@kestrel/factories';
 import type { DraftPlan, DraftWorld } from '../shared/factory-draft-check.ts';
-import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { allFactoryInputs, bookWithInput, bookWithoutInput, cleanInput, factoryInputProblem, factoryInputsOf, inputWords, isInputId, movedInputs, type FactoryInput, type InputContext } from '@kestrel/agent-contract/shared/factory-inputs';
-import { arrivalsPage, arrivalSummaryOf, newestPerFactory, type ArrivalRecord, type ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
+import type { WhoDoesWhat } from '@kestrel/agent-contract';
+import { allFactoryInputs, bookWithInput, bookWithoutInput, cleanInput, factoryInputProblem, factoryInputsOf, inputWords, isInputId, movedInputs, type FactoryInput, type InputContext } from '@kestrel/agent-contract/factories';
+import { arrivalsPage, arrivalSummaryOf, newestPerFactory, type ArrivalRecord, type ArrivalSummary } from '@kestrel/agent-contract/sessions';
 import type { Arrivals } from '../workflows/arrivals.ts';
 import type { InputRef } from '../workflows/inputs/sources.ts';
-import type { HookState } from '@kestrel/agent-contract/shared/workflow-input';
-import { isRunningNow, runGroup, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { AgentFile } from '@kestrel/agent-contract/shared/account-agents';
-import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
-import type { AgentScope } from '../agent-book/scope.ts';
+import { isRunningNow, runGroup, type Run } from '@kestrel/agent-contract/workflows';
+import type { RoleDef } from '@kestrel/agent-contract/core';
+import type { AgentScope } from '@kestrel/factories';
 import type { AgentsService } from '../agent-book/service.ts';
-import type { WorkflowsService, WorkflowSummary } from '../workflows/service.ts';
+import type { WorkflowsService } from '../workflows/service.ts';
+import type { FactoriesView, FactoryInputSummary, FactoryProject, FactorySummary, FactoryWhole, RoleCover, WorkflowSummary } from '@kestrel/factories';
 import type { FactoriesBook, FactoryDraftsBook } from './book.ts';
-import { draftsOf, type DraftRecord } from '@kestrel/agent-contract/shared/factory-draft';
-import { bookWithCardTemplate, cardListing, cardTemplateRefusal, factoryCardsOf, type CardTemplateListing } from '@kestrel/agent-contract/shared/factory-card-library';
-import { cardAtDesk, checkCardData, parseTemplate, resolveCard, type CardBlock, type CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
-import { digestOf } from '@kestrel/agent-contract/shared/sha256';
+import { draftsOf } from '@kestrel/agent-contract/factories';
+import { bookWithCardTemplate, cardListing, cardTemplateRefusal, factoryCardsOf, type CardTemplateListing } from '@kestrel/agent-contract/factories';
+import { cardAtDesk, checkCardData, parseTemplate, resolveCard, type CardBlock, type CardTemplate } from '@kestrel/agent-contract/factories';
+import { digestOf } from '@kestrel/agent-contract/core';
 
 /** What a template preview answers: the blocks as a card draws them, and why it is not complete. */
 export interface CardPreview {
@@ -41,60 +40,6 @@ export interface CardPreview {
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
 
-/** A factory as every window holds it (the store's `factories` slice) and `factory_list` reads it. */
-export interface FactorySummary {
-  id: string;
-  name: string;
-  purpose: string;
-  /** Its projects, by repository key. */
-  projects: string[];
-  /** The projects it is the default factory of (marked, or the only factory of the user's covering them). */
-  defaultFor: string[];
-  context: string;
-  files: AgentFile[];
-  foreman: Foreman;
-  settings: FactorySettings;
-  version: number;
-  at: number;
-  by: string;
-  agents: number;
-  workflows: number;
-  /** Its runs under way (running or waiting), and of those, the ones waiting on the user. */
-  /** Runs under way (not ended or stopped), those of them waiting on the user, and those paused. */
-  /** Its runs not finished or stopped, and of those the ones running now (`isRunningNow`), waiting on the user and paused. */
-  runs: { underWay: number; running: number; waiting: number; paused: number };
-  /** Its inputs, as a page lists them: never a hook's address, id or secret. */
-  inputs: FactoryInputSummary[];
-  /** Its card templates (shared/factory-card-library.ts): how many, and a key that changes whenever one does. */
-  cards: { count: number; key: string };
-  /** The Nest: built into Kestrel, not changed or deleted. */
-  builtIn?: true;
-}
-
-/** What `GET /api/factories/:id/inputs` answers (factories/routes.ts): never an address or a secret. */
-export interface FactoryInputsState {
-  inputs: (FactoryInputSummary & { dropped: Partial<Record<string, number>>; collected?: { count: number; lastAt: number | null } | null })[];
-  hooks: (HookState & { input: string; name: string; on: boolean; pin: FactoryInput['pin']; collect?: string })[];
-  refused: { input: string; at: number; words: string }[];
-}
-
-/** One input of a factory as every window holds it (shared/factory-inputs.ts), without a hook's id. */
-export interface FactoryInputSummary {
-  id: string;
-  name: string;
-  kind: FactoryInput['spec']['kind'];
-  on: boolean;
-  pin: FactoryInput['pin'];
-  collect?: string;
-  /** What it is and where it goes, in words (`inputWords`). */
-  words: string;
-  /** A hook's options, shown as set or not: its signature header's name and de-duplication field. */
-  signature?: string | null;
-  dedupe?: string | null;
-  /** A schedule's, tickets' or pull requests' own spec, for the by-hand editor; never a hook's (its address's id). */
-  spec?: Exclude<FactoryInput['spec'], { kind: 'hook' }>;
-}
-
 /** How many arrivals waiting on the user the view carries beyond each factory's newest: a question is never pushed out of sight. */
 const OPEN_QUESTIONS_PUSHED = 50;
 
@@ -105,50 +50,8 @@ function withOpenQuestions(newest: ArrivalSummary[], all: readonly ArrivalRecord
   return [...newest, ...open];
 }
 
-export interface FactoriesView {
-  /** The account's factories, newest first, then The Nest. */
-  factories: FactorySummary[];
-  /** Each project's default mark, by repository key (only the marks the user set). */
-  defaults: Record<string, string>;
-  /** What arrived at each factory, the newest ARRIVALS_PUSHED of each, newest first (shared/arrivals.ts). */
-  arrivals: ArrivalSummary[];
-  /** The factory drafts, this computer's and the others', the newest first, at most DRAFTS_PUSHED (shared/factory-draft.ts). */
-  drafts: DraftRecord[];
-}
-
 /** Drafts in the pushed view, the newest. */
 const DRAFTS_PUSHED = 30;
-
-/** Who does a role in one project of a factory, and where it falls back: an agent of the project, the factory's, or the role's preset. */
-export interface RoleCover {
-  role: string;
-  name: string;
-  agent: { id: string; name: string } | null;
-  from: 'project' | 'factory' | 'preset';
-}
-
-/** One project of a factory, as its page and `factory_read` show it. */
-export interface FactoryProject {
-  key: string;
-  /** The project on this computer with that repository, or null when this computer has none. */
-  projectId: string | null;
-  name: string | null;
-  isDefault: boolean;
-  roles: RoleCover[];
-}
-
-/** A factory whole: its summary, its versions, its projects with who does each role there, its agents, workflows and runs under way. */
-export interface FactoryWhole extends FactorySummary {
-  versions: FactoryVersion[];
-  projectRows: FactoryProject[];
-  agentList: { id: string; name: string; role: string; scope: string }[];
-  workflowList: { id: string; name: string; version: number; project: string; builtIn?: true }[];
-  runList: { id: string; workflow: string; state: Run['state']; at: string | null; waiting: boolean }[];
-  /** What came in lately, the newest first, at most ARRIVALS_READ: what `factory_read` tells an agent. */
-  arrivalList: ArrivalSummary[];
-  /** Its card templates, each with what fills it and the workflows that name it: what `factory_read` tells an agent. */
-  cardList: CardTemplateListing[];
-}
 
 /** How many of a factory's newest arrivals `factory_read` gives. */
 export const ARRIVALS_READ = 10;
@@ -163,7 +66,7 @@ export interface FactoryDeletion {
   runs: string[];
 }
 
-export { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
+export { runFactoryOf } from '@kestrel/agent-contract/factories';
 
 const underWay = (run: Run): boolean => run.state !== 'ended' && run.state !== 'stopped';
 

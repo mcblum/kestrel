@@ -5,7 +5,7 @@
 // Discarding removes the worktree folder, with anything in it that was never committed. The branch
 // is kept unless the caller asks for it to be deleted, so committed work can still be found.
 import { currentBranch, git, oneAtATime, removeWorktree, splitPaths } from './git.ts';
-import { LISTED_COMMITS, type CommitLine, type DiscardPreview } from './shared/landing.ts';
+import { LISTED_COMMITS, type CommitLine, type DiscardPreview } from '@kestrel/navigation';
 
 export type { CommitLine, DiscardPreview };
 

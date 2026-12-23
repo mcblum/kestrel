@@ -3,16 +3,16 @@
 // not working, has been quiet for the quiet minutes, and may have messages past its mark (its activity is later than
 // what its reading covered). After a restart, a sleep or nothing stored at all, the same comparison finds the same
 // work. Pure.
-import type { Link, Session } from '@kestrel/agent-contract/model';
-import { isChildLink } from '@kestrel/agent-contract/tree';
-import { activityAt } from '@kestrel/agent-contract/shared/session-order';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
-import type { MomentMark } from '../shared/bearings.ts';
+import type { Link, Session } from '@kestrel/agent-contract/core';
+import { isChildLink } from '@kestrel/agent-contract/core';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
+import type { MomentMark } from '@kestrel/bearings';
 
 /** Stands for "no project" in the kept-off list (as connect/link/held.ts names it). */
 const NO_PROJECT = 'none';
 
-export type Candidate = Pick<Session, 'id' | 'state' | 'startedIn' | 'landedIn' | 'updatedAt' | 'lastActivityAt' | 'review' | 'aside' | 'importedFrom'>;
+export type Candidate = Pick<Session, 'id' | 'state' | 'startedIn' | 'landedIn' | 'updatedAt' | 'lastActivityAt' | 'review' | 'aside' | 'importedFrom' | 'purpose'>;
 
 export interface OwedInput {
   /** This computer's sessions, archived ones included. */
@@ -39,6 +39,7 @@ const importedOnly = (s: Candidate): boolean => s.importedFrom !== undefined && 
 
 /** Why a session is never read, by its kind alone; null when it is one Bearings reads. */
 function neverRead(s: Candidate, off: ReadonlySet<string>, includeImported: boolean): string | null {
+  if (s.purpose === 'onboarding') return 'a scripted onboarding conversation';
   if (s.aside) return 'a sidebar';
   if (off.has(projectOfSession(s) ?? NO_PROJECT)) return 'kept off Kestrel Connect';
   if (!includeImported && importedOnly(s)) return 'imported';

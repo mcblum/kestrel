@@ -5,13 +5,13 @@ import { memo } from 'react';
 import { showInManager } from '../platform.ts';
 import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-react';
 import { CardRow, SummaryCard, useInlineCards } from './InlineCard.tsx';
-import type { FileCard, NextStep, TodoItem } from '@kestrel/agent-contract/model';
+import type { FileCard, NextStep, TodoItem } from '@kestrel/agent-contract/core';
 import { Markdown } from './Markdown.tsx';
 import { Thumb } from './Pictures.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { actions, submitCard, useApp, useCardSubmission, type ReplyResult } from '../store.ts';
 import { opener, openSession } from '../route.ts';
-import { viewableKind } from '@kestrel/server/viewable-files';
+import { viewableKind } from '@kestrel/code-review';
 import { fileOpener } from '../sessionView.ts';
 
 // ---- task list --------------------------------------------------------------------------

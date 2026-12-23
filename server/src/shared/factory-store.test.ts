@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   STORE_BYTES_MAX, STORE_COLLECTION_RECORDS_MAX, STORE_COLLECTIONS_MAX, STORE_RECORDS_MAX,
   storeBudgetProblem, storeRecordBytes, storeRecordProblem, type StoreRecord, type StoreUsage,
-} from '@kestrel/agent-contract/shared/factory-store';
+} from '@kestrel/agent-contract/factories';
 
 const record: StoreRecord = { id: 'ABC-123', fields: { seen: false, tags: ['pending'], score: 3 }, madeAt: 1, changedAt: 2, writer: 'User' };
 const empty: StoreUsage = { collections: 0, collectionRecords: 0, records: 0, bytes: 0 };

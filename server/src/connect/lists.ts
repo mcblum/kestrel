@@ -7,10 +7,10 @@ import type { PullRequestStore } from '../pull-requests/store.ts';
 import type { ReviewRequestStore } from '../review-requests/store.ts';
 import type { ReviewPrefs } from '../review-settings/prefs.ts';
 import { pullRequestsAnswer, reviewsAnswer, ticketsAnswer, type PullRequestsAnswer, type ReviewsAnswer, type TicketsAnswer } from '../shared/connect-lists.ts';
-import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import { NO_REVIEW_REQUESTS } from '@kestrel/agent-contract/shared/review-requests';
-import type { ReviewMode } from '@kestrel/agent-contract/shared/review-settings';
-import { NO_TICKETS } from '@kestrel/agent-contract/shared/tickets';
+import { DEFAULT_ATTENTION_PREFS, type AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import { NO_REVIEW_REQUESTS } from '@kestrel/agent-contract/reviews';
+import type { ReviewMode } from '@kestrel/agent-contract/reviews';
+import { NO_TICKETS } from '@kestrel/agent-contract/tickets';
 import type { TicketStore } from '../tickets/store.ts';
 import type { Workspace } from '../workspace.ts';
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { broughtInRequests } from '@kestrel/server/brought-in-requests';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { Link } from '@kestrel/agent-contract/model';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import { broughtInRequests } from '@kestrel/code-review';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { Link } from '@kestrel/agent-contract/core';
+import { ready } from '@kestrel/agent-contract/core';
 import { sessionRequestTree } from '../src/sessionRequests.ts';
 
 const session = (id: string) => ({ id, title: id });

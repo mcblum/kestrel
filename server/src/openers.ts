@@ -16,8 +16,8 @@ import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { detectEditors, detectFolderApps, installedApp, KNOWN_EDITORS, openArgs, openFolderArgs, type EditorApp, type FolderAppEntry } from './editors.ts';
-import { DEFAULT_EDITOR_ID } from '@kestrel/agent-contract/shared/file-menu';
-import { FILE_MANAGER_NAME, type Platform } from '@kestrel/agent-contract/shared/platform';
+import { DEFAULT_EDITOR_ID } from '@kestrel/agent-contract/core';
+import { FILE_MANAGER_NAME, type Platform } from '@kestrel/agent-contract/core';
 
 /** A program, its arguments, and whether its exit code means anything. */
 export interface OpenLaunch {

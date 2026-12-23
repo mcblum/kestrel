@@ -1,8 +1,8 @@
 // What Kestrel cleans up by itself, across the account's computers (worker-nodes.md 17.1): the clean-up book's part of
 // book-sync.ts. shared/account-cleanup.ts has the fields and what travels; cleanup/book.ts is where this computer keeps
 // them. A plain folder's own policy, and the policy of a project kept off Kestrel Connect, never leave this computer.
-import { awayIdOfRepo } from '@kestrel/agent-contract/shared/account-projects';
-import { arriving, CLEANUP_LIST, cleanupLabel, travelling } from '../../shared/account-cleanup.ts';
+import { awayIdOfRepo } from '@kestrel/agent-contract/connect';
+import { arriving, CLEANUP_LIST, cleanupLabel, travelling } from '@kestrel/settings';
 import type { CleanupBook } from '../../cleanup/book.ts';
 import type { CleanupPrefs } from '../../cleanup/prefs.ts';
 import type { Workspace } from '../../workspace.ts';

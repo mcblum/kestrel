@@ -1,10 +1,10 @@
 // What the New PR form shows while the session has uncommitted changes: a notice at its top with
 // "Commit them", and, when Create is pressed, the question that takes the button row's place (never a
 // dialog): "Commit them first", "Create without them", "Cancel". Committing asks the session's
-// agent (commitRequest.ts); the words follow the host (@kestrel/server/commit-request).
+// agent (commitRequest.ts); the words follow the host (@kestrel/code-review).
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { uncommittedNotice } from '@kestrel/server/commit-request';
+import type { HostTerms } from '@kestrel/agent-contract/core';
+import { uncommittedNotice } from '@kestrel/code-review';
 import type { CommitRequest } from '../commitRequest.ts';
 
 /** The notice at the top of the form, with the button that asks the agent to commit. */

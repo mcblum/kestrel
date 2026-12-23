@@ -4,7 +4,7 @@
 // menu, picker, card and tooltip goes through here. The popup is `position: fixed`, so a
 // scrolling list or pane around its anchor cannot clip it.
 import { useLayoutEffect, useRef, type DependencyList, type RefObject } from 'react';
-import { placePopup, type Align, type Placement, type Rect, type Side } from '@kestrel/server/popup-place';
+import { placePopup, type Align, type Placement, type Rect, type Side } from '@kestrel/navigation';
 
 export interface PopupWhere {
   /** What the popup hangs from, in window coordinates, read when it is placed. */

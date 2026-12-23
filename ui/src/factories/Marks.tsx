@@ -2,7 +2,7 @@
 // by its repository key in its own colour (Settings → Colours).
 import { memo } from 'react';
 import { FolderGit2 } from 'lucide-react';
-import type { AgentScope } from '@kestrel/server/agent-book-routes';
+import type { AgentScope } from '@kestrel/factories';
 import { useProjectTint } from '../colours.ts';
 import { needsYou, type Status } from './floorModel.ts';
 import { projectIdOf, projectNameOf } from './factoryData.ts';

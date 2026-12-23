@@ -6,7 +6,7 @@
 // It sees failures and nothing else: only the uncaught-error handlers are installed, with no
 // breadcrumbs (no clicks, console lines or requests on the way to a failure), and every report
 // goes through `scrubReport`, which also drops the page address.
-import { scrubReport, type CrashReportStatus } from '@kestrel/server/crash-reports';
+import { scrubReport, type CrashReportStatus } from '@kestrel/settings';
 
 type Capture = (error: unknown) => void;
 

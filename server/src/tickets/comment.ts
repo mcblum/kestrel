@@ -2,9 +2,9 @@
 // the user types on a ticket's page and the one a session proposed and the user allowed (the
 // `ticket` suggestion). The tracker's own reason comes back as a `Refused`; on success the ticket is
 // read again, so its page shows the comment.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { reasonOf } from '@kestrel/agent-contract/shared/sourced';
-import { TICKETS_OFF_REASON, ticketsOn, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { Refused } from '@kestrel/agent-contract/core';
+import { reasonOf } from '@kestrel/agent-contract/core';
+import { TICKETS_OFF_REASON, ticketsOn, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { TicketSource } from './source.ts';
 import type { TicketStore } from './store.ts';
 

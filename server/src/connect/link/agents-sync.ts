@@ -7,13 +7,13 @@
 // and grow with the work, where the agents' book is edited from anywhere and stays small. Each computer's record holds
 // only its own parts, the newest PARTS_PER_AGENT of each agent, never one of a project kept off Kestrel Connect.
 import { arrivingWho, keptWho, travellingWho, WHO_LIST, whoLabel } from '../../shared/account-who.ts';
-import { AGENTS_LIST, agentsLabel, agentsOf, arriving, isLocalAgentProject, kept, travelling, type AgentPrivacy } from '@kestrel/agent-contract/shared/account-agents';
-import { AGENT_PARTS_LIST, agentPartsLabel, arrivingParts, keptParts, travellingParts, type PartsPrivacy } from '../../shared/agent-parts.ts';
-import { WORKFLOWS_LIST, workflowsLabel, arrivingWorkflows, keptWorkflows, travellingWorkflows, type WorkflowPrivacy } from '../../shared/account-workflows.ts';
-import { ARRIVALS_LIST, arrivalsLabel, arrivingArrivals, keptArrivals, travellingArrivals, type ArrivalPrivacy } from '@kestrel/agent-contract/shared/arrivals';
+import { AGENTS_LIST, agentsLabel, agentsOf, arriving, isLocalAgentProject, kept, travelling, type AgentPrivacy } from '@kestrel/agent-contract/factories';
+import { AGENT_PARTS_LIST, agentPartsLabel, arrivingParts, keptParts, travellingParts, type PartsPrivacy } from '@kestrel/factories';
+import { WORKFLOWS_LIST, workflowsLabel, arrivingWorkflows, keptWorkflows, travellingWorkflows, type WorkflowPrivacy } from '@kestrel/factories';
+import { ARRIVALS_LIST, arrivalsLabel, arrivingArrivals, keptArrivals, travellingArrivals, type ArrivalPrivacy } from '@kestrel/agent-contract/sessions';
 import { RUNS_LIST, runsLabel, arrivingRuns, keptRuns, travellingRuns, type RunPrivacy } from '../../shared/account-runs.ts';
-import { FACTORIES_LIST, factoriesLabel, arrivingFactories, keptFactories, travellingFactories, type FactoryPrivacy } from '@kestrel/agent-contract/shared/account-factories';
-import { DRAFTS_LIST, draftsLabel, arrivingDrafts, keptDrafts, travellingDrafts, type DraftPrivacy } from '@kestrel/agent-contract/shared/factory-draft';
+import { FACTORIES_LIST, factoriesLabel, arrivingFactories, keptFactories, travellingFactories, type FactoryPrivacy } from '@kestrel/agent-contract/factories';
+import { DRAFTS_LIST, draftsLabel, arrivingDrafts, keptDrafts, travellingDrafts, type DraftPrivacy } from '@kestrel/agent-contract/factories';
 import type { Workspace } from '../../workspace.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';
 import { keptJobProjects } from './jobs-sync.ts';

@@ -1,4 +1,4 @@
-import { arriving, JOBS_LIST, jobsLabel, kept, travelling, type JobPrivacy } from '../../shared/account-jobs.ts';
+import { arriving, JOBS_LIST, jobsLabel, kept, travelling, type JobPrivacy } from '@kestrel/factories';
 import type { Workspace } from '../../workspace.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';
 

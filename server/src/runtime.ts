@@ -7,23 +7,23 @@ import { WorkflowArtifacts } from './artifacts/workflow-artifacts.ts';
 import { ArtifactCommands } from './artifacts/command.ts';
 import type { ArtifactRoutesDeps } from './artifacts/routes.ts';
 import { artifactViewOf, type ArtifactLibraryDeps } from './artifacts/library.ts';
-import type { ArtifactScopeChoice } from './shared/artifact-library.ts';
+import type { ArtifactScopeChoice } from '@kestrel/artifacts';
 import { artifactProposalKind, proposalPayload } from './artifacts/proposal-kind.ts';
-import { ARTIFACT_PROPOSAL_KIND, asProposalPayload, proposalAnsweredLine } from './shared/artifact-proposal.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { namedArtifacts } from '@kestrel/agent-contract/shared/command-artifacts';
-import { artifactName, artifactNameKey, artifactView, currentVersion, isRemoved, keptVersions, scopeKey, type ArtifactRecord, type ArtifactVersion, type ArtifactView } from '@kestrel/agent-contract/shared/artifacts';
+import { ARTIFACT_PROPOSAL_KIND, asProposalPayload, proposalAnsweredLine } from '@kestrel/artifacts';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import { namedArtifacts } from '@kestrel/agent-contract/workflows';
+import { artifactName, artifactNameKey, artifactView, currentVersion, isRemoved, keptVersions, scopeKey, type ArtifactRecord, type ArtifactVersion, type ArtifactView } from '@kestrel/agent-contract/artifacts';
 import type { PhoneArtifactFacts } from './shared/phone-artifacts.ts';
-import type { ArtifactScope } from '@kestrel/agent-contract/shared/artifacts';
+import type { ArtifactScope } from '@kestrel/agent-contract/artifacts';
 import { vaultProjects } from './kestrel-vault/projects.ts';
-import { noteRefusal, type RunNoteRequest } from '@kestrel/agent-contract/shared/notes';
+import { noteRefusal, type RunNoteRequest } from '@kestrel/agent-contract/sessions';
 import { withScopeReceipt } from './scope-of-work/receipts.ts';
-import { textHasKey } from '@kestrel/agent-contract/shared/setup-record';
-import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from '@kestrel/agent-contract/shared/account-factories';
-import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
+import { textHasKey } from '@kestrel/agent-contract/connect';
+import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from '@kestrel/agent-contract/factories';
+import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
 import { Runner } from './background/runner.ts';
 import { ScopeQueue } from './scope-of-work/queue.ts';
-import { JOB_CARD } from '@kestrel/agent-contract/shared/suggestions';
+import { JOB_CARD } from '@kestrel/agent-contract/core';
 import { jobCard } from './jobs/tool-cards.ts';
 import type { JobsScheduler } from './jobs/scheduler.ts';
 // Runs real agent sessions: creates the worktree, starts the adapter, keeps the live transcript,
@@ -48,7 +48,7 @@ import type { JobsScheduler } from './jobs/scheduler.ts';
 // conversation), `suggestions/` (optional actions the agent drops in), `browser-tools.ts` (the browser
 // pane, driven through the window that shows it) and `sim-tools.ts` (the iOS Simulator, driven by the server itself).
 import { startersOf } from './runtime/outside-inherit.ts';
-import { leavesSandboxUnasked } from '@kestrel/agent-host/shared/sandbox-inherit';
+import { leavesSandboxUnasked } from '@kestrel/settings';
 import { Imports } from './import/imports.ts';
 import { kestrelDataDirs } from '@kestrel/agent-host/data-dir';
 import type { NodeUpdateOps } from './node-update/updater.ts';
@@ -59,23 +59,24 @@ import type { VaultSync } from './kestrel-vault/sync.ts';
 import { finishedProposal, pullRequestProposals } from './tickets/moments.ts';
 import { sameTag } from '@kestrel/session-tags';
 import { commentOnPR } from './pull-requests/create.ts';
-import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { reviewRequestKey } from '@kestrel/agent-contract/shared/review-requests';
-import { channelSecretOf } from '@kestrel/agent-contract/shared/notify-channels';
+import { hostTerms } from '@kestrel/agent-contract/core';
+import { reviewRequestKey } from '@kestrel/agent-contract/reviews';
+import { channelSecretOf } from '@kestrel/agent-contract/factories';
 import { ChannelsService } from './notify-channels/service.ts';
-import { workflowsOf } from './shared/account-workflows.ts';
+import { workflowsOf } from '@kestrel/factories';
 import { fetchTransport } from './workflows/notify-send.ts';
 import type { RequestHome } from './review-requests/convert.ts';
 import { githubCommands } from './pull-requests/github.ts';
 import { gitlabCommands } from './pull-requests/gitlab.ts';
+import { runMayMerge, runOwnsRequestsOf, RunPublications } from './pull-requests/request-actions.ts';
 import { REVIEW_KIND, reviewKind } from './suggestions/review-kind.ts';
-import type { RequestLink } from '@kestrel/agent-contract/model';
-import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from './shared/worktree-guests.ts';
-import { offersReview, presetSummary, startsReviewAlone } from '@kestrel/agent-contract/shared/who-does-what';
-import type { RoleRun } from '@kestrel/agent-contract/shared/roles';
+import type { RequestLink } from '@kestrel/agent-contract/core';
+import { REVIEW_ASKED, REVIEW_STARTS, type Guest, type Review } from '@kestrel/factories';
+import { offersReview, presetSummary, startsReviewAlone } from '@kestrel/agent-contract';
+import type { RoleRun } from '@kestrel/agent-contract/core';
 import { AgentsService } from './agent-book/service.ts';
 import { agentListText, agentReadText, learnText, partMayWrite, withLearnText, type LessonPlaces } from '@kestrel/agent-host/shared/agent-brief';
-import { notesPathOf } from '@kestrel/agent-contract/shared/agent-notes';
+import { notesPathOf } from '@kestrel/agent-contract/sessions';
 import { AgentNotes, onDefaultBranch } from './agent-book/notes.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statfsSync } from 'node:fs';
@@ -88,21 +89,21 @@ import { noteTurnEnd } from './bearings/turn-ends.ts';
 import type { HeldProjectFiles } from './connect/link/project-files-held.ts';
 import type { ElsewherePort } from './delegate-elsewhere/port.ts';
 import { ElsewhereReports } from './delegate-elsewhere/reports.ts';
-import { withExpect, withoutExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { withExpect, withoutExpect } from '@kestrel/agent-contract/delegation';
 import { BaseRefresh } from './base-refresh.ts';
 import { BrowserBridge } from './browser-bridge.ts';
 import { BrowserTools } from './browser-tools.ts';
 import { shotsDirOf } from './browser-shots.ts';
 import { HeadlessBrowser } from './headless-browser/headless.ts';
 import { browserPin, locateNodeBrowser, NodeBrowserSetting } from './headless-browser/locate.ts';
-import { noBrowserRefusal, type NodeBrowser } from '@kestrel/agent-contract/shared/node-browser-state';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { noBrowserRefusal, type NodeBrowser } from '@kestrel/agent-contract/computers';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { needsWindow, type WindowRefusals } from './shared/no-window.ts';
 import { CommitSigning } from './commit-signing/prefs.ts';
 import { CrashReports } from './crash-reports/prefs.ts';
 import { Delegation, reportOf, type ChildOrigin } from './delegation.ts';
 import { VerifyReports } from './verify-reports.ts';
-import { verifyCounts } from '@kestrel/agent-contract/shared/verify-report';
+import { verifyCounts } from '@kestrel/agent-contract/reviews';
 import { verifyKind } from './suggestions/verify-kind.ts';
 import { gateKind } from './workflows/gate-kind.ts';
 import { cardKind } from './workflows/card-kind.ts';
@@ -117,10 +118,10 @@ import { registerRemoteStartOps, registerStartOps } from './remote-starts/held-o
 import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/held-ops.ts';
 import { registerHookOps } from './workflows/inputs/held-ops.ts';
 import { registerProjectOps } from './projects/held-ops.ts';
-import { projectPath } from '@kestrel/agent-contract/shared/project-folders';
+import { projectPath } from '@kestrel/agent-contract/projects';
 import { userMcpServers } from './claude-config.ts';
-import { publicInfo } from '@kestrel/agent-contract/shared/setup';
-import { switchableServers } from '@kestrel/agent-contract/shared/mcp-servers';
+import { publicInfo } from '@kestrel/agent-contract/connect';
+import { switchableServers } from '@kestrel/agent-contract/connect';
 import { RunLeads } from './workflows/run-lead.ts';
 import { registerFactoryOps } from './factories/held-ops.ts';
 import { registerJobOps } from './jobs/held-ops.ts';
@@ -139,7 +140,7 @@ import { StepActions, ticketCardStand } from './workflows/step-actions.ts';
 import { stepDeps } from './workflows/step-host.ts';
 import { Foreman } from './factories/foreman.ts';
 import { FactoryRequests, type RequestingSession } from './factories/requests.ts';
-import { otherFactoryNudge, factoryRequestReply } from '@kestrel/agent-contract/shared/factory-requests';
+import { otherFactoryNudge, factoryRequestReply } from '@kestrel/agent-contract/factories';
 import { FactoryDrafts } from './factories/drafts.ts';
 import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
 import type { FactoryHooks } from './workflows/inputs/hooks-service.ts';
@@ -153,16 +154,16 @@ import { ReviewEndActions } from './review-end.ts';
 import { Asides } from './asides.ts';
 import { ReviewAutopilot } from './review-requests/autopilot.ts';
 import { reviewAnchors } from './review-requests/anchors.ts';
-import { ASIDE_TOOL_REFUSAL, ASIDE_TOOLS } from '@kestrel/agent-contract/shared/asides';
+import { ASIDE_TOOL_REFUSAL, ASIDE_TOOLS } from '@kestrel/agent-contract/sessions';
 import { Display } from './display.ts';
 import { followupKind } from './suggestions/followup-kind.ts';
-import { replyIdOf, turnSpans } from '@kestrel/agent-contract/shared/turns';
+import { replyIdOf, turnSpans } from '@kestrel/agent-contract';
 import { Forks } from './fork.ts';
 import { GitPrefs } from './git-settings/prefs.ts';
 import { READ_ONLY_OMITTED, type McpSessions } from './kestrel-mcp.ts';
-import { runsKeepingItOn, switchOffRefusal, toolsOffWhen } from '@kestrel/agent-host/shared/factories-switch';
-import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from '@kestrel/agent-contract/model';
+import { runsKeepingItOn, switchOffRefusal, toolsOffWhen } from '@kestrel/factories';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
+import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from '@kestrel/agent-contract/core';
 import { OpenIn } from './open-in/prefs.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
@@ -178,14 +179,14 @@ import { RemoteStarts } from './remote-starts/prefs.ts';
 import { StartBase } from './start-base/prefs.ts';
 import { CommandsKept } from './commands-kept/prefs.ts';
 import { CliProbeDeferred, AgentInfo, type AgentAvailability, type ContextShown, type ModelList } from './runtime/agent-info.ts';
-import type { AgentSignIn } from '@kestrel/agent-contract/agents/sign-in';
+import type { AgentSignIn } from '@kestrel/agent-contract/agent-sign-in';
 import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
 import { BackgroundWork } from './runtime/background.ts';
 import { unmergedCommits } from './own-worktree/merge.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
 import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles } from './git.ts';
-import { COMMIT_REQUEST } from './shared/commit-request.ts';
+import { COMMIT_REQUEST } from '@kestrel/code-review';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
 import type { ReviewingComments } from './review-requests/reviewing.ts';
 import { ReviewReplies } from './review-requests/reply.ts';
@@ -196,17 +197,17 @@ import type { TitleProvider } from './agents/title-providers.ts';
 import { CommitRequired, preparePR, publishPR, validatePRForm, type PRForm } from './pull-requests/create.ts';
 import { resolveProvider } from './pull-requests/choose.ts';
 import { sharedGlabSignIn } from './pull-requests/glab.ts';
-import { pullRequestNumberOf } from './shared/session-documents.ts';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import { pullRequestNumberOf } from '@kestrel/code-review';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { connectCompletionRefusal } from './shared/connect-visibility.ts';
-import { COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/shared/connect-ops';
+import { COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/connect';
 import { endedByUserAt, findWorkflow, workflowLive, writtenSince } from './pull-requests/workflow-records.ts';
-import { reviewEndId } from '@kestrel/agent-contract/shared/round-findings';
-import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
+import { reviewEndId } from '@kestrel/agent-contract/reviews';
+import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
 import { startAskedIn } from './shared/typed-start.ts';
-import { draftedWorkflow, NO_WORKFLOW_DRAFT, readWorkflowRemember, savedFromStart, workflowPlan, type WorkflowRemember } from '@kestrel/agent-contract/shared/pr-workflow-parts';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { draftedWorkflow, NO_WORKFLOW_DRAFT, readWorkflowRemember, savedFromStart, workflowPlan, type WorkflowRemember } from '@kestrel/agent-contract/reviews';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
 import { moveKind } from './suggestions/move-kind.ts';
 import { moveFailed } from './shared/session-move.ts';
 import { ARCHIVE_KIND, archiveKind } from './suggestions/archive-kind.ts';
@@ -221,18 +222,18 @@ import { TICKET_WORK_KIND, ticketWorkKind } from './suggestions/ticket-work-kind
 import { REQUEST_KIND, requestKind } from './suggestions/request-kind.ts';
 import { AttentionWatch } from './pull-requests/attention-watch.ts';
 import { Autopilot } from './pull-requests/autopilot.ts';
-import { currentAutopilot, mergeContextOf, mergeWhenGreen } from './pull-requests/merge-api.ts';
+import { currentAutopilot, mergeContextOf, mergeWhenGreen, type MergeAllowed } from './pull-requests/merge-api.ts';
 import { cancelConflictCI } from './pull-requests/cancel-conflict-ci.ts';
 import type { AutopilotChoice } from './pull-requests/create-api.ts';
 import { AUTOPILOT_KIND, autopilotKind } from './suggestions/autopilot-kind.ts';
-import { isWanted, type AutopilotPrefs } from '@kestrel/agent-contract/shared/autopilot';
+import { isWanted, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
 import { pipelineKey, type PullRequestStore } from './pull-requests/store.ts';
-import { unavailable } from '@kestrel/agent-contract/shared/sourced';
-import { requestAttention } from '@kestrel/agent-contract/shared/request-attention';
-import { cardSession, requestCardGone, requestCardHome } from './shared/request-cards.ts';
+import { unavailable } from '@kestrel/agent-contract/core';
+import { requestAttention } from '@kestrel/agent-contract/sessions';
+import { cardSession, requestCardGone, requestCardHome } from '@kestrel/code-review';
 import { ticketMention } from './shared/ticket-mention.ts';
 import { NO_SESSION_TICKETS, type SessionTickets } from './tickets/session.ts';
-import { ticketLead, ticketOf, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { ticketLead, ticketOf, type Ticket } from '@kestrel/agent-contract/tickets';
 import { moveRefusal, moveToProject } from './runtime/move-project.ts';
 import { Commands } from './runtime/commands.ts';
 import { onAgentEvent, showImage } from './runtime/events.ts';
@@ -247,40 +248,40 @@ import { WhoDoesWhatPrefs } from './who-does-what/prefs.ts';
 import { CleanupPrefs } from './cleanup/prefs.ts';
 import { MergeCleanup, unpushedCommits } from './cleanup/on-merge.ts';
 import { AutoCleanup, type CleanupOutcome } from './cleanup/auto.ts';
-import { DISK_WARN_BYTES } from '@kestrel/agent-contract/shared/disk-space';
+import { DISK_WARN_BYTES } from '@kestrel/agent-contract/computers';
 import { DiskWatch } from './cleanup/disk-watch.ts';
-import { AUTO_REMOVED_NOTICE, RECENTLY_USED_MS, staleReason, type AutoFacts } from '@kestrel/agent-contract/shared/stale-worktrees';
-import { defersMergeRemoval, policyFor } from './shared/cleanup-policy.ts';
-import { sizeText } from '@kestrel/agent-contract/shared/node-host';
-import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { AUTO_REMOVED_NOTICE, RECENTLY_USED_MS, staleReason, type AutoFacts } from '@kestrel/agent-contract/delegation';
+import { defersMergeRemoval, policyFor } from '@kestrel/settings';
+import { sizeText } from '@kestrel/agent-contract/computers';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
 import { GitDefaultsPrefs } from './git-defaults/prefs.ts';
 import { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import { ProjectScriptsPrefs } from './project-scripts/prefs.ts';
 import { runArchive, type ScriptsHost } from './runtime/project-scripts.ts';
-import { scriptFailure, type ScriptOutcome } from './shared/project-scripts.ts';
-import type { ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import { scriptFailure, type ScriptOutcome } from '@kestrel/setup';
+import type { ReportCard } from '@kestrel/agent-contract/delegation';
 import { clock, isWorking, lastAgentTextOf, noteFromText, type Live } from './runtime/record.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
 import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart, seedOpenCards } from './runtime/start-options.ts';
-import { openCardsOf, reviewCardsOf } from '@kestrel/agent-contract/shared/open-cards';
+import { openCardsOf, reviewCardsOf } from '@kestrel/agent-contract/sessions';
 import { WorkStopper } from './runtime/stop-work.ts';
 import { Titler } from './runtime/titling.ts';
 import { answerCard, compactTurn, dropQueued, flushQueue, isUserReply, moveSettings, note, reply, sendQueued, stopTurn, type ReplyOptions } from './runtime/turns.ts';
-import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/shared/notes';
+import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { Upkeep } from './runtime/upkeep.ts';
 import type { RuntimeOptions } from './runtime/workdir.ts';
 import { folderContext } from './sandbox-allow/context.ts';
 import { SandboxAllowList } from './sandbox-allow/store.ts';
 import { projectDirectory, scopeFolder, sessionDirectory, sessionFolderOf } from './scope-folder.ts';
-import { parseScope } from '@kestrel/agent-contract/shared/scope';
-import { canRetry, retryMessage, type CommandOutput } from '@kestrel/agent-contract/shared/commands';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import { isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import { removeQueued, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
-import type { BulkRemoval } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { parseScope } from '@kestrel/agent-contract/core';
+import { canRetry, retryMessage, type CommandOutput } from '@kestrel/agent-contract';
+import type { ContextUsage } from '@kestrel/agent-contract';
+import { isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/core';
+import { removeQueued, type SessionQueue } from '@kestrel/agent-contract/sessions';
+import type { SlashCommand } from '@kestrel/agent-contract';
+import type { BulkRemoval } from '@kestrel/agent-contract/delegation';
 import { SimTools } from './sim-tools.ts';
 import { Simulator } from './simulator.ts';
 import { createSuggestions, type Suggestions } from './suggestions/index.ts';
@@ -289,10 +290,10 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
-import { leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from './shared/quit-check.ts';
-import { MORE_UNDER_IT } from '@kestrel/agent-host/shared/session-archive';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
+import { leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from '@kestrel/settings';
+import { MORE_UNDER_IT } from '@kestrel/navigation';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { sessionGitEnvFor } from './runtime/session-git.ts';
 import type { NodeProjectsTools } from './project-clone/mirror.ts';
 import type { NodePusher } from './runtime/node-push.ts';
@@ -302,13 +303,13 @@ import { lessonKind } from './agent-book/lesson-kind.ts';
 import { agentProposeTool, proposalKind } from './agent-book/propose.ts';
 import { workflowProposalKind, workflowTools } from './workflows/tools.ts';
 import { factoryProposalKind, factoryTools } from './factories/tools.ts';
-import { NEST_REFUSAL } from '@kestrel/agent-contract/shared/factory-ids';
-import { lastModel, remembered } from '@kestrel/agent-contract/shared/sticky-controls';
-import { destinationRole, sessionAgents, sessionRoleRun, projectOwnsAgent, type AgentScope } from './agent-book/scope.ts';
-import { presetRoleOf, roleNamed } from '@kestrel/agent-contract/shared/roles';
-import { orchestratorsOf, presetForRole as rolePreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { NEST_REFUSAL } from '@kestrel/agent-contract/factories';
+import { lastModel, remembered } from '@kestrel/agent-contract';
+import { destinationRole, sessionAgents, sessionRoleRun, projectOwnsAgent, type AgentScope } from '@kestrel/factories';
+import { presetRoleOf, roleNamed } from '@kestrel/agent-contract/core';
+import { orchestratorsOf, presetForRole as rolePreset } from '@kestrel/agent-contract';
 import { agentLearnTool, lastTypedOf, lessonFactsOf, type LessonFacts } from './agent-book/learn.ts';
-import { REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
+import { REDRAW_TEXT } from '@kestrel/factories';
 
 /** Why a safe removal keeps a worktree a workflow run works in (`holdForWorkflow`, `leadsOfUnfinishedRuns`). */
 const WORKFLOW_USING_IT = 'a workflow run is using it.';
@@ -903,6 +904,7 @@ export class SessionRuntime implements McpSessions {
         designKind({
           approve: (card) => this.designs.approve(card),
           answered: (card, answer, note) => this.designs.answered(card, answer, note),
+          sendBackReview: (card, text) => this.designs.sendBackReview(card, text),
         }),
         // A verify part's report, looked at before work is called working (verify-reports.ts).
         verifyKind({ answered: (card, answer) => this.verifies.answered(card, answer) }),
@@ -1283,6 +1285,14 @@ export class SessionRuntime implements McpSessions {
       sandboxAllow: this.sandboxAllow,
       commitSigning: this.commitSigning,
       midTurn: this.midTurnHost,
+      onboardingModels: async () => {
+        const { available } = await this.agentAvailability();
+        return Object.fromEntries(await Promise.all(available.map(async agent => {
+          const caps = await this.capabilities(agent).catch(() => null);
+          const ids = caps?.fromSdk ? caps.models.map(m => m.id).filter(Boolean) : [];
+          return [agent, ids.length ? ids : ['']];
+        })));
+      },
       now: () => this.now(),
       mcpAccess: () => this.mcpAccess,
       emitLive: (id, patch) => this.emitLive(id, patch),
@@ -1477,7 +1487,9 @@ export class SessionRuntime implements McpSessions {
     const backgroundTasks = this.background.list(sessionId);
     // A session with no agent behind it can still show sample background work. The live state the
     // window builds from this stands in for the stored conversation, so that goes along too.
-    if (!(await this.recordFor(session))) return backgroundTasks.length > 0 ? { ...(await this.storedSnapshot(sessionId, backgroundTasks)), commands: this.commands.list(sessionId) } : null;
+    // The first live patch is incremental. Keep the scripted turns in the watcher's base
+    // so the original conversation remains visible when its first reply arrives.
+    if (!(await this.recordFor(session))) return session.purpose === 'onboarding' || backgroundTasks.length > 0 ? { ...(await this.storedSnapshot(sessionId, backgroundTasks)), commands: this.commands.list(sessionId) } : null;
     const { messages, files, agentOutput, kestrelTools, kestrelMissing, projectMissing, mcpServers, settings, queue } = this.overlay(sessionId)!;
     const rec = this.records.get(sessionId)!;
     // A session with no command list yet (it last ran before Kestrel kept one, or the list was empty)
@@ -2494,6 +2506,8 @@ export class SessionRuntime implements McpSessions {
           const prepared = await preparePR(cwd, branch, true, { commands, writers, agent: session.agent, model, base: (await this.gitDefaults.of(session.startedIn)).baseBranch });
           return { form: { title: prepared.title, body: prepared.body, base: prepared.base }, branch };
         },
+        reviewReport: (session, reviewerId) => this.delegation.reviewReportOf(session.id, reviewerId),
+        publications: this.runPublications,
         openRequest: async (session) => {
           const cwd = await this.directoryOf(session.id);
           if (!cwd) return null;
@@ -2511,7 +2525,7 @@ export class SessionRuntime implements McpSessions {
           store.due(session.id);
           void store.current(session.id).catch(() => undefined);
         },
-        review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge }),
+        review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge, ...(flow.choices.unattended ? { unattended: true as const } : {}) }),
         reviewState: async (session, savedReviewer) => {
           const record = await this.recordFor(session);
           const review = this.delegation.reviewOf(session.id);
@@ -2642,7 +2656,9 @@ export class SessionRuntime implements McpSessions {
       },
       // Sample requests are made up: a merge of one could reach a real repository's request of the same number.
       mayMerge: (id, number, head) => this.delegation.mayMerge(id, number, head),
-      merge: (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId)),
+      // A run's Autopilot merges only while its run is at the merge stage: false leaves it to look again later.
+      // Asked first, and again right before the host write (a stop or pause during the merge's reads holds it too).
+      merge: async (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : !(await this.runLetsMerge(id, pr.number, runId)) ? false : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId, SessionRuntime.runAllowsMerge(pr.number))),
       notice: (id, text, level) => this.notice(id, text, level),
       madeHere: (session, sha) => commitIsHere(session.worktreePath, sha),
       // It holds while a review of the session's own work is under way: read from the review's own record each time.
@@ -2760,7 +2776,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** A verify round's claims, counted on the author's part and the verifier's own (agent-book/parts.ts). */
-  private async countClaims(verifierId: string, authorId: string, round: import('@kestrel/agent-contract/shared/verify-report').VerifyRound): Promise<void> {
+  private async countClaims(verifierId: string, authorId: string, round: import('@kestrel/agent-contract/reviews').VerifyRound): Promise<void> {
     const n = verifyCounts(round.claims);
     await this.workspace.agentParts.claims(verifierId, n.works + n.fails, n.fails);
     if (authorId !== verifierId) await this.workspace.agentParts.claims(authorId, n.works + n.fails, n.fails);
@@ -3622,7 +3638,26 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** Requests opened outside Kestrel can join the workflow from their current host state. */
+  /** The requests runs of the account's workflows are publishing now (pull-requests/request-actions.ts). */
+  private readonly runPublications = new RunPublications();
+
+  /** Whether the run that turned the session's Autopilot on lets it merge now (`runMayMerge`): checked right before the host is asked. */
+  private async runLetsMerge(sessionId: string, number: number, pilotRun?: string): Promise<boolean> {
+    const pilot = await this.workspace.autopilot(sessionId);
+    // Only for the pilot that is merging (`pilotRun`), still on and still merging: never for one that replaced it.
+    if (pilotRun !== undefined && (!isWanted(pilot) || pilot.runId !== pilotRun || pilot.merge !== true)) return false;
+    const runId = pilot?.workflowId;
+    return !runId || runMayMerge(await this.workflows.runs.get(runId), pilot, number);
+  }
+
+  /** The same, judged on the merge's last snapshot (merge-api.ts `finalMergeCheck`), where the pilot was read with the runs. */
+  private static runAllowsMerge(number: number): MergeAllowed {
+    return (pilot, runs) => !pilot.workflowId || runMayMerge(runs.find((run) => run.id === pilot.workflowId) ?? null, pilot, number);
+  }
+
   private async handleLinkedRequest(id: string, link: RequestLink): Promise<void> {
+    // A request a run of the account's workflows opened on its lead's branch is the run's: no card asks the user again.
+    if (await this.runPublications.owns(id, link) || runOwnsRequestsOf(await this.workflows.runs.list(), id, link)) return;
     const fromForm = this.formRequests.has(id);
     // A session may run a workflow per request: this request joins only when none of its workflows is about it
     // already, and none is still opening a request of its own (whose request this may be).
@@ -4238,7 +4273,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract/shared/turn-reports').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
     return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion, start);
   }
 }

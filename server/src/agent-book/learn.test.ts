@@ -1,14 +1,14 @@
 // `agent_learn` and the lesson card (agent-book/learn.ts, lesson-kind.ts): who may learn for whom, what is kept as having
 // taught it, the two modes, and every refusal with its reason.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, Session } from '@kestrel/agent-contract/model';
+import type { ChatMessage, Session } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { AgentsBook } from './book.ts';
 import { agentLearnTool, lastTypedOf, type AgentLearnDeps } from './learn.ts';
 import { lessonKind } from './lesson-kind.ts';
-import { unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { unknownSession } from '@kestrel/agent-contract/delegation';
 import { AgentsService } from './service.ts';
 
 const DEF = { name: 'Kestrel Design', role: 'design', scope: 'all', runner: { agent: 'claude', model: 'opus', effort: 'high' }, fallbacks: [], servers: [], done: '', run: null };

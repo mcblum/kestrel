@@ -6,14 +6,14 @@
 // those shown are moved on the user's click, each only while it is still where it was shown.
 import { existsSync, realpathSync } from 'node:fs';
 import { Runner } from './background/runner.ts';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import { sep } from 'node:path';
 import { git } from './git.ts';
 import { existingFolder, FieldRefused, gitChecked, liveWorktreesIn, refuseHeld } from './project-store.ts';
 import { realDirectory } from './runtime/projects.ts';
-import { type FolderMove, type FolderMoveOffer, moveOf, movedPath, type Relocated, type RelocatedMany } from './shared/folder-moves.ts';
-import { folderName } from '@kestrel/agent-contract/shared/project-folders';
+import { type FolderMove, type FolderMoveOffer, moveOf, movedPath, type Relocated, type RelocatedMany } from '@kestrel/navigation';
+import { folderName } from '@kestrel/agent-contract/projects';
 import { Refused, type Workspace } from './workspace.ts';
 import { worktreeRepoNamed } from '@kestrel/agent-host/worktree-repo';
 

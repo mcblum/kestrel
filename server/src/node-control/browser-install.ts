@@ -5,9 +5,9 @@
 // the rule is `browserLibrariesOf`. Playwright's `install-deps` is only the administrator's command shown when they are
 // missing (`kestrel node configure` offers to run it, as it does bubblewrap and socat). Kestrel writes no installer.
 import type { RunProgram } from './agents-programs.ts';
-import { browserInstallArgs, browserInstallEnv, browserLibrariesCommand } from '@kestrel/agent-contract/shared/node-browser';
-import { browserLibrariesOf, unresolvedLibraries, type BrowserLibrariesHere, type BrowserProbe, type NodeBrowser } from '@kestrel/agent-contract/shared/node-browser-state';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { browserInstallArgs, browserInstallEnv, browserLibrariesCommand } from '@kestrel/agent-contract/computers';
+import { browserLibrariesOf, unresolvedLibraries, type BrowserLibrariesHere, type BrowserProbe, type NodeBrowser } from '@kestrel/agent-contract/computers';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 /** `ldd` reads one binary; the launch loads one blank page. Both are short: a hang counts as "cannot tell". */
 const LDD_TIMEOUT_MS = 15_000;

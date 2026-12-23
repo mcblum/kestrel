@@ -5,8 +5,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { JoinStep, NodeGitFacts, NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
-import { toolPinsOf } from '@kestrel/agent-contract/shared/node-git-tools';
+import type { JoinStep, NodeGitFacts, NodeJoinEvent } from '@kestrel/agent-contract/computers';
+import { toolPinsOf } from '@kestrel/agent-contract/computers';
 import { hermeticPath, realProgramsOn } from './test-path.ts';
 import { runProgram, type ProgramOutput, type RunProgram } from './agents-programs.ts';
 import { runGitChecklist } from './git-checklist.ts';

@@ -6,8 +6,8 @@
 import type { Simulator } from './simulator.ts';
 import type { SimTools } from './sim-tools.ts';
 import type { InputRequest } from './sim-input.ts';
-import { FRAME_MARK, isKeySteps, isUdid, UDID_LENGTH, type Edge } from './shared/simulator.ts';
-import { normalizeScopeKey } from '@kestrel/agent-contract/shared/scope';
+import { FRAME_MARK, isKeySteps, isUdid, UDID_LENGTH, type Edge } from '@kestrel/panes';
+import { normalizeScopeKey } from '@kestrel/agent-contract/core';
 
 type InputRequestOf<Op extends InputRequest['op']> = Extract<InputRequest, { op: Op }>;
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

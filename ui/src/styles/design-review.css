@@ -61,6 +61,7 @@
 .dr-rail-details{flex:none;padding:16px 18px 10px}
 .dr-rail-details a{display:inline-flex;align-items:center;gap:4px;color:var(--s-ink);text-underline-offset:3px}.dr-rail-details a svg{width:12px;height:12px}
 .dr-rail-screens{flex:0 1 auto;max-height:40%;min-height:56px;overflow:auto;padding:6px 18px 14px}
+.dr-rail-screens:has(.dr-screen-list){display:flex;flex-direction:column;overflow:hidden;min-height:110px;max-height:42%;padding:6px 10px 10px}
 .dr-rail-screens.alone{flex:1 1 auto;max-height:none}
 .dr-screen{display:flex;align-items:center;gap:10px;width:100%;margin-top:3px;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:start}
 button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
@@ -93,7 +94,7 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .dr-too-long{margin:0 0 8px;font-size:12px;line-height:1.4;color:var(--s-red)}
 
 /* A review across rounds (design/design-review-rounds): the grouped picker, each screen's history and the unsent drafts. */
-.dr-rounds figcaption select{font:inherit;color:var(--s-ink);background:var(--s-paper);border:1px solid var(--s-line);border-radius:6px;padding:6px 9px;max-width:100%}
+.dr-rounds figcaption strong{color:var(--s-ink);font-weight:600;overflow-wrap:anywhere}
 .dr-rounds figcaption .dr-segments{margin-left:auto}
 .dr-rounds figcaption .dr-segments+a{margin-left:0}
 .dr-rounds .dr-missing{min-height:120px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--s-muted)}
@@ -129,6 +130,7 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 @media(max-height:730px),(max-width:650px){
   .dr-rail{overflow:auto}
   .dr-rail-history,.dr-rail-foot,.dr-rail-screens{flex:none;max-height:none}
+  .dr-rail-screens:has(.dr-screen-list){max-height:365px}
   .dr-rail-history .dr-timeline{overflow:visible}
 }
 /* Docked above the message box the card is held to the room the dock has for it (dockedCardRoom.ts): its stoplights and
@@ -151,3 +153,36 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .dr-comment-box .icon-button:disabled{opacity:.4}
 .kestrel .design-review .interaction-card-footer>.dr-comment-box{width:100%;margin-bottom:10px}
 .kestrel .dr-footer .dr-unposted{justify-self:start;padding:0;font-size:12px;text-decoration:underline}
+/* The list of every screen (design/review-screens, Matt's "Looks right", 2026-12-21): docked beside the screenshot (above
+   it on a narrow card), and in the full-screen sidebar, one component. Its header (and the jumps to each design, when the
+   designs run beyond it) stay put while its rows scroll on their own; each design's title stays at the top of its rows. */
+.dr-rounds .interaction-card-body{container-type:inline-size}
+.dr-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(258px,38%);border-block:1px solid var(--s-line)}
+.dr-pair.alone{grid-template-columns:minmax(0,1fr)}
+.design-review .dr-pair figure{border:0;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.dr-pair-list{display:flex;min-width:0;padding:12px 0 12px 14px;border-left:1px solid var(--s-line);max-height:clamp(310px,38vh,390px)}
+.dr-pair-list:has(.dr-screen-jumps){height:clamp(325px,43vh,390px)}
+@container (max-width:580px){
+  .dr-pair{grid-template-columns:minmax(0,1fr)}
+  .dr-pair-list{grid-row:1;border-left:0;border-bottom:1px solid var(--s-line);padding:10px 0;max-height:310px}
+  .dr-pair-list:has(.dr-screen-jumps){height:auto;max-height:390px}
+}
+.dr-screen-list{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;font-size:13px}
+.dr-screen-total,.dr-screen-list h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dr-screen-total{flex:none;flex-wrap:wrap;padding:0 8px 9px;border-bottom:1px solid var(--s-line)}
+.dr-screen-total strong{font-weight:600}
+.dr-screen-total span,.dr-screen-list h3 span{font-size:12px;font-weight:400;color:var(--s-muted)}
+.dr-screen-jumps{flex:none;padding:4px 0;border-bottom:1px solid var(--s-line)}
+.dr-screen-jumps .dr-fold{width:100%;margin:0;padding:4px 8px;line-height:16px;text-align:start}
+.dr-screen-jumps .dr-fold span:first-of-type{flex:1;min-width:0;color:var(--s-ink);overflow-wrap:anywhere}
+.dr-screen-jumps .dr-fold span:last-child{white-space:nowrap}
+.dr-screen-rows{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.kestrel .dr-screen-list h3{position:sticky;top:0;z-index:1;margin:0;padding:10px 8px 5px;background:var(--s-paper);font-size:13px;font-weight:600;line-height:18px;overflow-wrap:anywhere}
+.dr-screen-list .dr-screen{margin:1px 0;gap:8px;padding:6px 8px;line-height:18px}
+.dr-screen-list .dr-screen[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--s-line)}
+.dr-screen-list .dr-screen img,.dr-screen-list .dr-screen .dr-version-blank{flex:none;width:32px;height:22px}
+.dr-screen-list .dr-screen small{flex:none;display:flex;align-items:center;gap:5px;max-width:96px;line-height:16px;white-space:normal}
+.kestrel .dr-rail .dr-screen-list .dr-screen small{white-space:normal}
+.dr-screen-list .dr-screen small svg{width:12px;height:12px}
+.dr-screen-list .dr-screen small[data-status=Waiting] svg{width:7px;height:7px;fill:var(--s-amber);stroke:none}
+@media(max-height:730px),(max-width:650px){.dr-rail .dr-screen-rows{max-height:300px}}

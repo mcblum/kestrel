@@ -14,7 +14,7 @@
 // shape in it stays on this computer (shared/account-runs.ts).
 import { openHookFrame, pointerValue, signatureMatches, type OpenedFrame } from '../../connect/hook-frames.ts';
 import type { HookLink } from '../../connect/link/hooks.ts';
-import { boundedArrival, type Arrival, type HookInput } from '@kestrel/agent-contract/shared/workflow-input';
+import { boundedArrival, type Arrival, type HookInput } from '@kestrel/agent-contract/workflows';
 import type { HookSecretStore } from './hook-secrets.ts';
 import type { TakeAnswer } from './intake.ts';
 import type { InputRef, InputSource } from './sources.ts';

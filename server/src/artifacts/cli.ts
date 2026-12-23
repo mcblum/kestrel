@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path';
 import { askNode } from '../node-control/client.ts';
 import { nodeSocketPath } from '../node-control/socket-path.ts';
 import { STORE_LAUNCH_FILE } from '../factories/store-cli.ts';
-import { ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS } from '@kestrel/agent-contract/shared/artifacts';
+import { ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS } from '@kestrel/agent-contract/artifacts';
 import { ARTIFACTS_USAGE, type ArtifactCommand, type ArtifactCommandAnswer, type ArtifactCommandRequest } from '../shared/artifact-command.ts';
-import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/workflows';
 
 class Usage extends Error {}
 
@@ -39,6 +39,7 @@ export function parseArtifactArgs(args: readonly string[]): Parsed {
       case '--factory': input.factory = value; break;
       case '--version': input.version = value; break;
       case '--description': input.description = value; break;
+      case '--expires': input.expires = value; break;
       case '-o': case '--output': out = value; break;
       default: throw new Usage(`Unknown option ${word}.\n${ARTIFACTS_USAGE}`);
     }
@@ -119,7 +120,7 @@ export async function artifactsCli(args: readonly string[], context: ArtifactCli
     if ('artifacts' in answer) {
       if (parsed.json) out(JSON.stringify(answer));
       else if (!answer.artifacts.length) out('No artifacts.');
-      else for (const a of answer.artifacts) out([a.name, a.scope, a.kind ?? '', a.current ? `version ${a.current}` : '', a.mayBeRun ? 'may be run' : '', a.notHere ? 'not on this computer' : ''].filter(Boolean).join('\t'));
+      else for (const a of answer.artifacts) out([a.name, a.scope, a.kind ?? '', a.current ? `version ${a.current}` : '', a.mayBeRun ? 'may be run' : '', a.notHere ? 'not on this computer' : '', a.expires ? `expires ${a.expires}` : ''].filter(Boolean).join('\t'));
       return 0;
     }
     if ('bytes' in answer) {

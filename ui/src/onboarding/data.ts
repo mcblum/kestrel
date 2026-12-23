@@ -1,5 +1,7 @@
-import { isOnboardingStep, type OnboardingState, type OnboardingStep } from '@kestrel/server/onboarding';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { isOnboardingStep, type OnboardingState, type OnboardingStep } from '@kestrel/setup';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
+import { pathStep } from '@kestrel/agent-contract/sidebar';
+import { tabActions } from '../tabsStore.ts';
 import { appStore, call, putResource } from '../store.ts';
 
 export const SETUP_PATH = '/api/onboarding';
@@ -22,5 +24,6 @@ export const setupOpenNow = (): boolean => isSetupOpen(appStore.get().resources.
 
 export async function saveSetup(step: OnboardingStep) {
   const state = await call<OnboardingState>(SETUP_PATH, { method: 'PUT', body: JSON.stringify({ step }) });
+  if (state.newGuideId) tabActions.unfoldPath([pathStep('section', 'projects'), pathStep('project', state.newGuideId)]);
   putResource(SETUP_PATH, asSetup(state));
 }

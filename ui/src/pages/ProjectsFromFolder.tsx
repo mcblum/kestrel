@@ -7,8 +7,8 @@
 // can still be added) with their reasons. The listing is the answer to "look in this folder", held by this page (CLAUDE.md, "One
 // copy of everything": an action's answer may stay with what asked); it is asked again after a batch.
 import { useState } from 'react';
-import { addLabel, allSelectable, canAdd, batchSummary, defaultSelection, failedPaths, PROJECT_BATCH_LIMITS, toggled, type BatchOutcome, type FolderListing } from '@kestrel/server/folder-batch';
-import { tildePath } from '@kestrel/server/project-search';
+import { addLabel, allSelectable, canAdd, batchSummary, defaultSelection, failedPaths, PROJECT_BATCH_LIMITS, toggled, type BatchOutcome, type FolderListing } from '@kestrel/navigation';
+import { tildePath } from '@kestrel/navigation';
 import { AddFolderInput } from '../components/AddFolderInput.tsx';
 import { FolderPickList } from '../components/FolderPickList.tsx';
 import { createProjects, listFolder } from '../projectActions.ts';

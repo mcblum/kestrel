@@ -9,11 +9,11 @@ import { relative, sep } from 'node:path';
 import { sniffImage } from '../attachments/naming.ts';
 import { resolveInside } from '../files.ts';
 import { ownNodeEnv } from '../own-node.ts';
-import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
-import { VIEWABLE_TYPE } from '../shared/viewable-files.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/sessions';
+import { VIEWABLE_TYPE } from '@kestrel/code-review';
+import { Refused } from '@kestrel/agent-contract/core';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 /** What a phone is answered, as `attachment.read` answers: the content type, the name, the bytes in base64. */
 export interface CardFileAnswer {

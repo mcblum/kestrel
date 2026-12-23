@@ -1,11 +1,11 @@
 // What an agent offers the controls (agents/types.ts, AgentCapabilities), held once in the app store
 // and asked of the server once per agent, again until the agent itself answered (`fromSdk`). Until
 // it answers, or when it cannot: the default model and every mode; context support is unconfirmed.
-import type { AgentCapabilities } from '@kestrel/server/agent-types';
-import type { Agent } from '@kestrel/agent-contract/model';
-import { PERMISSION_LEVELS } from '@kestrel/agent-contract/shared/permissions';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { isOwnModelList } from '@kestrel/agent-contract/shared/who-does-what';
+import type { AgentCapabilities } from '@kestrel/agent-contract';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { PERMISSION_LEVELS } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { isOwnModelList } from '@kestrel/agent-contract';
 import { fetchResource, useResource } from '../../data/resources.ts';
 import { appStore } from '../../store.ts';
 

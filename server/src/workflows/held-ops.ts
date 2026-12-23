@@ -1,8 +1,8 @@
 // Runs in the one funnel (@kestrel/held; Matt, 2026-12-20): where a run is held, and what Stop, every other control
 // and a note do on the computer that runs it. Each domain registers its held operations in its own held-ops.ts.
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { RunNoteRequest } from '@kestrel/agent-contract/shared/notes';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { RunNoteRequest } from '@kestrel/agent-contract/sessions';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { HeldFunnel } from '@kestrel/held';
 import { runIsMine } from '../shared/account-runs.ts';
 import { controlOf } from './run-controls.ts';

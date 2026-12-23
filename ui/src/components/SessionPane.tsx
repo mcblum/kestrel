@@ -3,8 +3,8 @@
 // itself is PaneArea.tsx.
 import { useEffect, useRef } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, X } from 'lucide-react';
-import type { TrailEntry } from '@kestrel/agent-contract/model';
-import type { SubAgent } from '@kestrel/agent-contract/shared/subagents';
+import type { TrailEntry } from '@kestrel/agent-contract/core';
+import type { SubAgent } from '@kestrel/agent-contract';
 import { AGENT_LABEL, dotClass, filingMark, statusText, trailStatused, UNSCOPED } from '../labels.ts';
 import { FilingTag } from './FilingTag.tsx';
 import { opener, openSession } from '../route.ts';

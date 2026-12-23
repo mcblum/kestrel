@@ -3,8 +3,8 @@
 // `src` would reload the page). It is the pane's driver for the agent's calls too (browserOps.ts).
 // The page is locked down by the Electron shell (app/main.mjs, will-attach-webview), whatever
 // this file asks for.
-import { BROWSER_PARTITION, consoleLevel, NAVIGATE_WAIT_MS, type NavigateResult, type PageInfo } from '@kestrel/server/browser';
-import { refStoreKey } from '@kestrel/server/browser-scripts';
+import { BROWSER_PARTITION, consoleLevel, NAVIGATE_WAIT_MS, type NavigateResult, type PageInfo } from '@kestrel/panes';
+import { refStoreKey } from '@kestrel/panes';
 import type { PaneDriver, WebviewElement } from './browserOps.ts';
 import { browserPane } from './browserStore.ts';
 
@@ -31,14 +31,24 @@ export class WebviewHost implements PaneDriver {
   private ready = false;
   private readonly cleanup: (() => void)[] = [];
 
+  readonly key: string;
+  private readonly container: HTMLElement;
+  /** Whether the pane is on screen now (or shown behind the app for a picture). */
+  private readonly onScreen: () => Promise<boolean> | boolean;
+  /** Told when the <webview> is made, so the window can keep its count of live pages. */
+  private readonly onCreate: () => void;
+
   constructor(
-    readonly key: string,
-    private readonly container: HTMLElement,
-    /** Whether the pane is on screen now (or shown behind the app for a picture). */
-    private readonly onScreen: () => Promise<boolean> | boolean,
-    /** Told when the <webview> is made, so the window can keep its count of live pages. */
-    private readonly onCreate: () => void = () => undefined,
-  ) {}
+    key: string,
+    container: HTMLElement,
+    onScreen: () => Promise<boolean> | boolean,
+    onCreate: () => void = () => undefined,
+  ) {
+    this.key = key;
+    this.container = container;
+    this.onScreen = onScreen;
+    this.onCreate = onCreate;
+  }
 
   /** A <webview> exists: a page is alive in it. */
   get live(): boolean {

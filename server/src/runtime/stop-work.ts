@@ -5,7 +5,7 @@
 // file the command writes to (kill-task.ts). When it had already ended, the row says so at once and
 // the user is told. Every other failure is refused with the agent's reason.
 import { BackgroundStopFailed, type AgentHandle } from '@kestrel/agent-contract';
-import { ENDED_TEXT } from '@kestrel/agent-contract/shared/commands';
+import { ENDED_TEXT } from '@kestrel/agent-contract';
 import { Refused } from '../workspace.ts';
 import type { BackgroundWork } from './background.ts';
 import type { Commands } from './commands.ts';

@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { git } from '../git.ts';
-import { parseVars, scopesFor, usableVars, type EnvByScope } from '../shared/project-env.ts';
+import { parseVars, scopesFor, usableVars, type EnvByScope } from '@kestrel/setup';
 
 /** At most this many files are copied into one worktree: a pattern that matches more was a mistake. */
 export const MAX_COPIED_FILES = 500;

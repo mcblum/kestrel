@@ -3,10 +3,10 @@
 // App, API and Docs: three sessions, one of them with a question for the user; everything unrelated is folded
 // away. Where seed-demo.ts shows every part of the app, this shows one thing clearly. SAMPLE data,
 // made through the same Workspace operations real sessions use.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { diff, SAMPLE_SLASH_COMMANDS } from './seed.ts';
-import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
-import type { Tab } from '@kestrel/agent-contract/shared/tabs';
+import { sanitizeSidebar } from '@kestrel/agent-contract/sidebar';
+import type { Tab } from '@kestrel/agent-contract/sidebar';
 import type { Workspace } from './workspace.ts';
 
 /** The task, in the user's words: the lead session's first message and the workstream's objective. */

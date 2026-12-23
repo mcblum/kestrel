@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { commandRunning } from '../src/reviewCommand.ts';
 
 const agent = (fields: Partial<ChatMessage>): ChatMessage => ({ author: 'agent', time: '10:00', text: '', ...fields });

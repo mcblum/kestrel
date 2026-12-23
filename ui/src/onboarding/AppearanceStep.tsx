@@ -1,5 +1,5 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { SETUP_THEME_NOTE, SETUP_THEMES, THEME_LABEL, type Theme } from '@kestrel/server/appearance';
+import { SETUP_THEME_NOTE, SETUP_THEMES, THEME_LABEL, type Theme } from '@kestrel/navigation';
 import { setAppearance, useAppearance } from '../appearance.ts';
 
 const ICON: Record<Theme, typeof Moon> = { dark: Moon, light: Sun, system: Monitor };

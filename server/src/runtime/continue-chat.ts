@@ -9,10 +9,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { DraftRefs } from '../attachments/store.ts';
-import { AGENT_LABEL, type Agent, type ChatMessage, type ImportedCard, type Session, type SessionSettings } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL, type Agent, type ChatMessage, type ImportedCard, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
 import { carriedFileName, carriedForAgent, chatMarkdown, CARRIED_CHAT_MAX } from '../shared/chat-transcript.ts';
-import { chatWentOnRefusal } from '@kestrel/agent-host/shared/imported-sessions';
-import { remoteStartPermission } from '@kestrel/agent-contract/shared/permissions';
+import { chatWentOnRefusal } from '@kestrel/agent-contract/sessions';
+import { remoteStartPermission } from '@kestrel/agent-contract/core';
 import { Refused } from '../workspace.ts';
 import { startSession, type BringUpHost } from './bring-up.ts';
 import { newSessionSettings } from './continue-import.ts';

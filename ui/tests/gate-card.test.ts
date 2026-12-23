@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { unanswered, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { unanswered, type Field } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
 // The card reads the store, which wants a page: a quiet one is enough to draw markup.
 const g = globalThis as Record<string, unknown>;
 g.window ??= { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEventListener() {}, removeEventListener() {} };

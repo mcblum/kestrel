@@ -5,10 +5,10 @@ import { bundledClaudeVersion, inspectCli } from './agents/cli-install.ts';
 import { opencodeTemp } from '@kestrel/provider-opencode/adapter/temp';
 import { Runner } from './background/runner.ts';
 import { quitCheckNow } from './quit-check-now.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from './runtime.ts';
-import type { CompatibilityFeed, CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from './shared/cli-updates.ts';
-import { runsHere } from './shared/quit-check.ts';
+import type { CompatibilityFeed, CliModelChange, CliReceipt, CliRow, CliUpdatesView, UpdatableCli, UpdatedProvider } from '@kestrel/setup';
+import { runsHere } from '@kestrel/settings';
 import type { Workspace } from './workspace.ts';
 
 import { readCompatibility, parseCompatibility } from './provider-compatibility.ts';

@@ -3,12 +3,12 @@
 // on its own page, which opens once it is made. Drawn as Add a role's form (design/workflows). Or it is described to an
 // agent: a New session screen filled with a first message that ends in agent_propose for a new agent, nothing sent.
 import { useState } from 'react';
-import type { AgentDraft } from '@kestrel/agent-contract/shared/account-agents';
+import type { AgentDraft } from '@kestrel/agent-contract/factories';
 import { openView } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
-import { DESCRIBE_AGENT_PROMPT } from '@kestrel/server/agent-teach';
+import { DESCRIBE_AGENT_PROMPT } from '@kestrel/factories';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
-import { scopeName } from '@kestrel/server/agent-book-routes';
+import { scopeName } from '@kestrel/factories';
 import { createAgent, useRoles, useScopes } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
 import { Floor } from './Floor.tsx';

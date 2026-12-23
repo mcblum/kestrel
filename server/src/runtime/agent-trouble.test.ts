@@ -3,10 +3,10 @@ import { NOT_INSTALLED as CODEX_NOT_INSTALLED, NOT_SIGNED_IN as CODEX_NOT_SIGNED
 import { CLAUDE_NOT_FOUND } from '@kestrel/provider-claude/adapter/failure';
 import { NOT_INSTALLED as OPENCODE_NOT_INSTALLED, NOT_SIGNED_IN as OPENCODE_NOT_SIGNED_IN } from '@kestrel/provider-opencode/adapter/process';
 import type { AvailabilityAnswer } from '@kestrel/agent-contract';
-import type { Agent } from '@kestrel/agent-contract/model';
-import { agentStatesOf } from '@kestrel/agent-contract/shared/node-status';
-import { whyHere } from '@kestrel/agent-contract/shared/node-commands';
-import { remoteStartChoices } from '@kestrel/agent-contract/remote-starts/session-start';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { agentStatesOf } from '@kestrel/agent-contract/computers';
+import { whyHere } from '@kestrel/agent-contract/computers';
+import { remoteStartChoices } from '@kestrel/agent-contract/delegation';
 import { AgentTroubles, availabilityHere, failedHere, lastingTrouble } from './agent-trouble.ts';
 
 const NODE = { kind: 'node' as const, name: 'Worker node 1' };

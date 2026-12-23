@@ -1,7 +1,7 @@
 // SAMPLE review requests for the fake store (KESTREL_FAKE=1): two in registered projects and the
 // rest in repositories that are no project, so the CODE REVIEWS section and its page can be seen without
 // a host. Some carry what other reviewers said: one approval, approved, and changes asked for. Nothing here asks gh or glab.
-import { reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '@kestrel/agent-contract/reviews';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

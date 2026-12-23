@@ -2,7 +2,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { FolderOpen, Check } from 'lucide-react';
 import { wantsNewTab } from '../route.ts';
-import { filterProjects } from '@kestrel/server/project-search';
+import { filterProjects } from '@kestrel/navigation';
 
 export interface ProjectChoice {
   value: string;

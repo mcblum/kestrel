@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { itemDraft } from '@kestrel/server/followups';
+import { itemDraft } from '@kestrel/factories';
 
 const source = (path: string): string => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 

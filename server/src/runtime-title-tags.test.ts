@@ -8,7 +8,7 @@ import type { TitleProvider } from './agents/title-providers.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { Titler } from './runtime/titling.ts';
-import { openSuggestions } from '@kestrel/agent-contract/shared/suggestions';
+import { openSuggestions } from '@kestrel/agent-contract/core';
 import { FakeAgents } from './test-agent.ts';
 import { Workspace } from './workspace.ts';
 

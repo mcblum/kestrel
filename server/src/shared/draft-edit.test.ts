@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyChange, diffEdit, listKeyChange, mapOffset } from './draft-edit.ts';
+import { applyChange, diffEdit, listKeyChange, mapOffset } from '@kestrel/conversation';
 import { backspace, parse, paste, show, tab, type } from './draft-test-marks.ts';
 
 describe('numbered lists renumber themselves as they are edited', () => {

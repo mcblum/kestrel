@@ -1,6 +1,6 @@
-import type { RunNote } from '@kestrel/agent-contract/shared/notes';
-import { endedFailed, failedEndStage, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/shared/workflow-run';
-import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/shared/factory-card-view';
+import type { RunNote } from '@kestrel/agent-contract/sessions';
+import { endedFailed, failedEndStage, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/workflows';
+import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/factories';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
 // for a run never interleave and a test waits it out with `quiesce()`. Only this computer's own runs are
@@ -31,30 +31,30 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearCommandScratch, writeCommandFiles } from './command-files.ts';
-import { commandInputOf } from '@kestrel/agent-contract/shared/workflow-command-input';
-import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '@kestrel/agent-contract/shared/command-artifacts';
-import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/shared/workflow-command-input';
-import { redactSecrets } from '@kestrel/agent-contract/shared/command-secrets';
-import { spendOf, withTrySpend, type SessionSpend, type StageRan, type StageSpend } from '@kestrel/agent-contract/shared/stage-ran';
-import { unsupportedAction } from '../shared/request-actions.ts';
-import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { notHeldHere } from '@kestrel/agent-contract/shared/held';
+import { commandInputOf } from '@kestrel/agent-contract/workflows';
+import { ARTIFACTS_FOLDER, artifactsUnavailable, type PinnedArtifact } from '@kestrel/agent-contract/workflows';
+import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/workflows';
+import { redactSecrets } from '@kestrel/agent-contract/workflows';
+import { spendOf, withTrySpend, type SessionSpend, type StageRan, type StageSpend } from '@kestrel/agent-contract/workflows';
+import { unsupportedAction } from '@kestrel/code-review';
+import { FACTORIES_OFF } from '@kestrel/factories';
+import { Refused } from '@kestrel/agent-contract/core';
+import { notHeldHere } from '@kestrel/agent-contract/core';
 import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
-import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, checkHeadline, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
-import { stageNotRunningRefusal } from '@kestrel/agent-contract/shared/factory-requests';
+import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, checkHeadline, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/workflows';
+import { stageNotRunningRefusal } from '@kestrel/agent-contract/factories';
 import type { FactoryRequests } from '../factories/requests.ts';
-import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/shared/workflow-chain';
+import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/workflows';
 import { ChainActions } from './chain.ts';
-import { isSuperseded, openWays } from '@kestrel/agent-contract/shared/workflow-run';
-import { checkAnswers, type Answers } from '@kestrel/agent-contract/shared/workflow-fields';
+import { isSuperseded, openWays } from '@kestrel/agent-contract/workflows';
+import { checkAnswers, type Answers } from '@kestrel/agent-contract/workflows';
 import { runIsMine } from '../shared/account-runs.ts';
-import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
+import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import type { WorkflowsService } from './service.ts';
-import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import type { DesignShot } from '@kestrel/agent-contract/shared/design-review';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import type { DesignShot } from '@kestrel/agent-contract/reviews';
 import { hasStepCards } from './step-actions.ts';
 import { leadTitleOf, runNameOf, runTitleOf, titledRun, wantsTitle } from './run-title.ts';
 

@@ -3,8 +3,8 @@
 // Loading shows only the first time. Asked again when the runs or the agents' parts change. The period chosen is the
 // user's, remembered per account and per page.
 import { useMemo } from 'react';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { DEFAULT_PERIOD, isResultPeriod, type AgentResults, type ResultPeriod, type WorkflowResults } from '@kestrel/server/factory-results';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { DEFAULT_PERIOD, isResultPeriod, type AgentResults, type ResultPeriod, type WorkflowResults } from '@kestrel/factories';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { useRemembered } from './remembered.ts';

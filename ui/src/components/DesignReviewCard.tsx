@@ -2,12 +2,12 @@ import { InteractionCard } from './InteractionCard.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDockedCardRoom } from '../dockedCardRoom.ts';
 import { ChevronDown, ChevronRight, ExternalLink, Image as ImageIcon, Pencil, Plus } from 'lucide-react';
-import { previewWithTheme, variantShown } from '@kestrel/agent-contract/shared/design-review';
+import { previewWithTheme, variantShown } from '@kestrel/agent-contract/reviews';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { commentCount, commentScope, commentSummary, composeReturnNote, postedOn, readComments, readEditor, readMarks, readTyped, settledDrafts, type CommentEditor, type DesignComment, type PostedComment } from '../designComments.ts';
-import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, type ReviewDecisions, type ReviewScreen } from './DesignReviewFull.tsx';
-import { cardShown, footerPlan, liveMarks, nextOpen, progressText, receiptText, screenCommentsTooLong, screenGroups, stampKept, versionKept } from '../designRounds.ts';
-import { CommentBox, RoundsFooter, ScreenHistory, ScreenPicker, type RoundsDrawing, type RoundsModel } from './DesignRounds.tsx';
+import { CommentForm, commentOpener, DecisionButtons, DesignLightbox, shownName, type ReviewDecisions, type ReviewScreen } from './DesignReviewFull.tsx';
+import { cardShown, footerPlan, liveMarks, nextOpen, receiptText, screenCommentsTooLong, screenGroups, soloProgress, stampKept, versionKept } from '../designRounds.ts';
+import { CommentBox, RoundsFooter, ScreenHistory, ScreenList, type RoundsDrawing, type RoundsModel } from './DesignRounds.tsx';
 import { useStageRatio } from '../designStage.ts';
 import '../styles/design-review.css';
 
@@ -27,7 +27,13 @@ interface Props {
   answer?: DesignAnswer;
   submissionStatus?: string;
   onAnswer: (answer: DesignAnswer) => void;
-  openDesigner: () => void;
+  /** Opens the designer's session: on a review of several designs, `designId`, the designer of the screen on show. */
+  openDesigner: (designId?: string) => void;
+  /**
+   * On a review of several designs (one review per conversation, Matt 2026-12-21), each design: the credit line follows
+   * the screen on show (`CardDrawing.design`), and the screens are grouped by design.
+   */
+  designs?: readonly CardDesign[];
   /** The comments and open editor a card starts with when it has no `stateKey` (the preview page). */
   initialComments?: readonly DesignComment[];
   initialEditor?: CommentEditor | null;
@@ -38,6 +44,11 @@ interface Props {
   passes?: number;
   /** False on a card that could show nothing: no Looks right (shared/design-review.ts, `designButtons`). */
   canApprove?: boolean;
+  /**
+   * False while Looks right must wait (a design of the review has nothing to show here): each screen's decision, the
+   * comments and Send back stay available.
+   */
+  canLooksRight?: boolean;
   finalPass?: boolean;
   /** The x at the top right of an open card: puts it away unanswered and does nothing else (Matt, 2026-12-06). */
   onClose?: () => void;
@@ -66,6 +77,20 @@ interface Props {
   onScreen?: (key: string, decision: 'approve' | 'reopen', comments?: readonly string[]) => Promise<boolean> | void;
 }
 
+/** One design of a review of several: who drew it. */
+export interface CardDesign {
+  id: string;
+  title: string;
+  designer: string;
+  model: string;
+  tokens: number;
+  spend?: string;
+  /** Its own live preview, when it has one: the card links the one of the design on show. */
+  previewUrl?: string;
+  /** The widget it drew in its conversation, when that is its live preview: the card opens its designer's session for it. */
+  widget?: string;
+}
+
 /** A drawing as the card is given it: its versions' pictures by appearance. */
 export interface CardDrawing {
   key: string;
@@ -77,6 +102,10 @@ export interface CardDrawing {
   comments?: readonly string[];
   /** Asked to be revised in the send-back that answered the card. */
   sentBack?: boolean;
+  /** Its name as shown; `name` is its identity (the drawing's key). */
+  label?: string;
+  /** On a review of several designs, the designer whose drawing it is (`CardDesign.id`). */
+  design?: string;
 }
 
 /** A choice made on the card: kept for the account when the card is named, the card's own otherwise (the preview page). */
@@ -130,22 +159,24 @@ export function DesignReviewCard(p: Props) {
   const screen = p.screens[index];
   const image = screen && variantShown(screen.variants, chosen || null, p.first ?? 'light');
   const ratio = useStageRatio(p.screens.flatMap((s) => s.variants.map((v) => v.url)));
-  const preview = p.previewUrl && <a href={previewWithTheme(p.previewUrl, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>;
+  const previewUrl = previewOf(p, screen?.name);
+  const preview = previewUrl && <a href={previewWithTheme(previewUrl, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>;
   const controls = screen && image && <>
     {p.screens.length > 1 ? <div className="dr-segments" role="group" aria-label="Screenshot">
-      {p.screens.map((s,i)=><button key={s.name} type="button" aria-pressed={index===i} onClick={()=>select(String(i))}>{s.name}</button>)}
-    </div> : screen.name}
+      {p.screens.map((s,i)=><button key={s.name} type="button" aria-pressed={index===i} onClick={()=>select(String(i))}>{shownName(s)}</button>)}
+    </div> : shownName(screen)}
     <div className="dr-segments" role="group" aria-label="Screenshot appearance">
       {screen.variants.map(v=><button key={v.label} type="button" aria-pressed={v===image} onClick={()=>choose(v.label)}>{v.label}</button>)}
     </div>
   </>;
   const approvalLabel = p.finalPass ? 'Looks good' : 'Looks right';
   const keepVersion = (v: number | null) => keepVersionRaw(versionKept(p.reviewId, names[index] ?? '', v));
-  const [approvedOpen, openApproved] = useKept(p.stateKey && `${p.stateKey}.approvedOpen`, '');
   const roundsOn = !!p.drawings?.length && !p.finalPass && !p.paused;
   // Drawn screen by screen, the card is RoundsCard's, which keeps its own room.
   useDockedCardRoom(docked, roundsOn);
-  const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(); };
+  // On a review of several designs, the screen on show says whose design it is: the credit and Talk follow it.
+  const design = designOf(p, screen?.name);
+  const talk = () => { if (!p.answer && !p.finalPass) p.onAnswer({kind:'discuss'}); p.openDesigner(design?.id); };
   const cancel = !p.answer && p.onCancel ? p.onCancel : undefined;
   const outcome = p.answer && <Outcome answer={p.answer} approvalLabel={approvalLabel} />;
   const decisions: ReviewDecisions = {
@@ -154,7 +185,7 @@ export function DesignReviewCard(p: Props) {
     ...(outcome ? { outcome } : {}),
     status: { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus },
     ...(p.paused ? { paused: pausedText(p.passes) } : {}),
-    canApprove: p.canApprove !== false,
+    canApprove: p.canApprove !== false && p.canLooksRight !== false,
     screenNames: p.screens.map((s) => s.name),
     seen: !!image,
     finalPass: !!p.finalPass,
@@ -178,7 +209,7 @@ export function DesignReviewCard(p: Props) {
       if (now === was) keepTyped(Object.keys(rest).length ? JSON.stringify(rest) : '');
     },
     marks: readMarks(savedMarks), setMarks: (k) => keepMarks(k.length ? JSON.stringify(k) : ''),
-    shownPass: shown.pass, keepVersion, approvedOpen: approvedOpen === '1', openApproved: (open) => openApproved(open ? '1' : ''),
+    shownPass: shown.pass, keepVersion,
     selectName: (name) => { keepScreen(name); keepVersion(null); },
   }) : null;
   if (m && screen) return <RoundsCard p={p} m={m} index={index} select={(i) => { keepScreen(p.screens[i]?.name ?? ''); keepVersion(null); }} chosen={chosen} choose={choose}
@@ -198,20 +229,58 @@ export function DesignReviewCard(p: Props) {
             : <DecisionButtons decisions={dockedDecisions} comments={commenting ? comments : []} className="dr-actions interaction-card-actions" />}
         </>}{p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
       </div>}>
-    <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`}</span></div>
-    {screen && image && <figure><button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={()=>enlarge(true)}><img src={image.url} alt={screen.name + ' in ' + image.label}/></button>
+    <Credit {...credit(p, design)} />
+    {screen && image && <figure><button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={()=>enlarge(true)}><img src={image.url} alt={shownName(screen) + ' in ' + image.label}/></button>
       <figcaption>{controls}{preview}</figcaption></figure>}
     {screen && image && large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={(i)=>select(String(i))}
       shotOf={(s)=>variantShown(s.variants, image.label, p.first ?? 'light')} choose={choose}
-      previewHref={p.previewUrl && previewWithTheme(p.previewUrl, image.label)}
+      previewHref={previewUrl && previewWithTheme(previewUrl, image.label)}
       {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
       comments={comments} setComments={setComments} editor={editor} setEditor={setEditor}
       decisions={decisions} close={()=>enlarge(false)}/>}
     {commenting && <CommentsRow screens={p.screens} screen={screen} comments={comments} editor={editor} busy={busy}
       open={listOpen === '1'} setOpen={(open) => openList(open ? '1' : '')} openEditor={openEditor} />}
-    {!image && <div className="dr-missing"><strong className="interaction-outcome">No screenshot available</strong><p>{p.unavailable}</p>{p.previewUrl && <a href={previewWithTheme(p.previewUrl, p.first)}>Open live preview</a>}</div>}
+    {!image && <div className="dr-missing"><strong className="interaction-outcome">No screenshot available</strong><p>{p.unavailable}</p>
+      {/* A review of several designs links each design's own preview, never only the first's. */}
+      {(p.designs?.length ?? 0) > 1
+        ? <PreviewsWithoutScreens p={p} label={p.first} />
+        : p.previewUrl && <a href={previewWithTheme(p.previewUrl, p.first)}>Open live preview</a>}</div>}
+    {image && <PreviewsWithoutScreens p={p} label={image.label} />}
 
   </InteractionCard>;
+}
+
+/** The design of a screen on a review of several designs; undefined on a card of one design. */
+export function designOf(p: Pick<Props, 'designs' | 'drawings'>, screenName: string | undefined): CardDesign | undefined {
+  if (!p.designs || p.designs.length < 2) return undefined;
+  const id = p.drawings?.find((d) => d.name === screenName)?.design;
+  return p.designs.find((d) => d.id === id);
+}
+
+/**
+ * The live preview to link for the screen on show: on a review of several designs, its design's own (never another
+ * design's), else the card's.
+ */
+export function previewOf(p: Pick<Props, 'designs' | 'drawings' | 'previewUrl'>, screenName: string | undefined): string | undefined {
+  return p.designs && p.designs.length > 1 ? designOf(p, screenName)?.previewUrl : p.previewUrl;
+}
+
+/** On a review of several designs, those with a live preview and no screen on the card: each linked on its own. */
+function PreviewsWithoutScreens({ p, label }: { p: Pick<Props, 'designs' | 'drawings' | 'openDesigner'>; label: string | undefined }) {
+  // The one visibility rule (`shows`): a design is seen by a screenshot or a live preview, a browser address or a widget
+  // drawn in its conversation. One with no screen on the card gets its own way to it: the address, or Open, which opens
+  // its designer's session where the widget is drawn (as Talk to the designer does for that design).
+  const only = (p.designs ?? []).filter((d) => (d.previewUrl || d.widget) && !p.drawings?.some((x) => x.design === d.id));
+  if ((p.designs?.length ?? 0) < 2 || only.length === 0) return null;
+  return <p className="dr-rail-muted">{only.map((d, i) => <span key={d.id}>{i > 0 ? ' · ' : ''}{d.previewUrl
+    ? <a href={previewWithTheme(d.previewUrl, label)} target="_blank" rel="noreferrer">Live preview of {d.title} <ExternalLink/></a>
+    : <button type="button" className="link-button" title={`Open the designer’s conversation, where it drew “${d.widget}”`} onClick={() => p.openDesigner(d.id)}>Open {d.title}</button>}</span>)}</p>;
+}
+
+/** The credit line: who drew the screen on show, its model and spend. */
+function credit(p: Pick<Props, 'designer' | 'model' | 'spend' | 'tokens'>, design: CardDesign | undefined) {
+  const who = design ?? p;
+  return { designer: who.designer, model: who.model, spend: who.spend ?? `${who.tokens.toLocaleString()} tokens` };
 }
 
 /** Under the screenshot: how many comments and the screens they are on, the list when unfolded, and Add a comment. */
@@ -227,7 +296,7 @@ function CommentsRow(p: { screens: readonly ReviewScreen[]; screen: ReviewScreen
           </button>
         : <span className="dr-notes-empty">No comments yet</span>}
       <button type="button" className="secondary-button" disabled={locked}
-        onClick={() => p.openEditor({ index: -1, screen: p.screens.length > 1 && p.screen ? p.screen.name : null, body: '' })}><Plus />Add a comment</button>
+        onClick={() => p.openEditor({ index: -1, screen: p.screens.length > 1 && p.screen ? p.screen.name : null, ...(p.screens.length > 1 && p.screen ? { label: shownName(p.screen) } : {}), body: '' })}><Plus />Add a comment</button>
     </div>
     {shown && <div className="dr-notes-list">{p.comments.map((c, i) => <article key={i} className={`dr-comment${p.editor?.index === i ? ' editing' : ''}`}>
       <div><strong>{commentScope(c)}</strong><p>{c.body}</p></div>
@@ -235,6 +304,10 @@ function CommentsRow(p: { screens: readonly ReviewScreen[]; screen: ReviewScreen
         onClick={() => { p.openEditor({ index: i, screen: c.screen, body: c.body }); p.setOpen(false); }}><Pencil aria-hidden /></button>
     </article>)}</div>}
   </section>;
+}
+
+function Credit({ designer, model, spend, progress }: { designer: string; model: string; spend: string; progress?: string }) {
+  return <div className="dr-credit interaction-context">Drawn by {designer} <span>· {model}</span><span className="dr-cost">{spend}{progress ? ` · ${progress}` : ''}</span></div>;
 }
 
 function pausedText(passes: number | undefined): string {
@@ -255,7 +328,7 @@ function RoundsOutcome({ answer, approvalLabel, drawings }: { answer: DesignAnsw
     </div>;
   }
   if (answer.kind === 'returned') {
-    const names = drawings.filter((d) => d.sentBack).map((d) => d.name);
+    const names = drawings.filter((d) => d.sentBack).map((d) => d.label ?? d.name);
     return <div className="dr-outcome" role="status"><b>Sent back for revision</b>{names.length > 0 && <p>{names.join(', ')}</p>}</div>;
   }
   return <div className="dr-outcome"><b>Opened the designer’s conversation</b></div>;
@@ -301,8 +374,6 @@ export interface RoundsInput {
   /** The version on show (`cardShown`). */
   shownPass: number | undefined;
   keepVersion: (v: number | null) => void;
-  approvedOpen: boolean;
-  openApproved: (open: boolean) => void;
   selectName: (name: string) => void;
 }
 
@@ -311,12 +382,13 @@ export function roundsModel(r: RoundsInput): RoundsModel {
   const { p } = r;
   const first = p.first ?? 'light';
   const drawings: RoundsDrawing[] = (p.drawings ?? []).map((d) => ({
-    key: d.key, name: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}), ...(d.comments?.length ? { comments: [...d.comments] } : {}),
+    key: d.key, name: d.name, ...(d.label ? { label: d.label } : {}), state: d.state, ...(d.approved ? { approved: d.approved } : {}), ...(d.comments?.length ? { comments: [...d.comments] } : {}),
     versions: d.versions.map((v, i) => ({
       pass: v.pass, label: `Version ${i + 1}`, url: variantShown(v.variants, r.chosen || null, first)?.url ?? '',
       ...(v.unavailable ? { unavailable: v.unavailable } : {}), ...(v.sent ? { sent: v.sent } : {}), ...(v.whole ? { whole: v.whole } : {}), ...(v.reply ? { reply: v.reply } : {}),
     })),
     thumb: variantShown(d.versions.at(-1)?.variants ?? [], r.chosen || null, first)?.url ?? '',
+    ...((p.designs?.length ?? 0) > 1 && d.design ? { design: p.designs!.find((x) => x.id === d.design)?.title ?? '', designId: d.design } : {}),
   }));
   const current = drawings.find((d) => d.name === r.screen?.name) ?? drawings[0];
   const version = current?.versions.find((v) => v.pass === r.shownPass) ?? current?.versions.at(-1);
@@ -345,7 +417,6 @@ export function roundsModel(r: RoundsInput): RoundsModel {
     drawings, current, version, latest, open, approved,
     select: r.selectName,
     showVersion: (v) => r.keepVersion(v),
-    approvedShown: r.approvedOpen, showApproved: r.openApproved,
     posted,
     removePosted: (c: PostedComment) => {
       if (c.on === 'draft') { r.setComments(r.comments.filter((_, i) => i !== c.index)); return; }
@@ -366,13 +437,13 @@ export function roundsModel(r: RoundsInput): RoundsModel {
         void Promise.resolve(p.onScreen?.(current.key, 'approve', [...bodies, body])).then((saved) => { if (saved) r.clearTyped(name, was); });
         return;
       }
-      r.setComments([...r.comments, { screen: current.name, body, ...(current.versions.at(-1) ? { version: current.versions.at(-1)!.pass } : {}) }]);
+      r.setComments([...r.comments, { screen: current.name, ...(current.label ? { label: current.label } : {}), body, ...(current.versions.at(-1) ? { version: current.versions.at(-1)!.pass } : {}) }]);
       setTyped('');
     },
     typedElsewhere,
     marked,
     plan,
-    tooLong: current ? screenCommentsTooLong(current.name, bodies) : null,
+    tooLong: current ? screenCommentsTooLong(current.label ?? current.name, bodies) : null,
     deciding, busy: r.busy,
     approveScreen: () => {
       if (!current) return;
@@ -387,7 +458,7 @@ export function roundsModel(r: RoundsInput): RoundsModel {
       // The screens asked to be revised, each with its comments as its note; the rest are approved (decisionsText).
       const list: DesignComment[] = [
         ...r.comments.filter((c) => c.screen === null),
-        ...drawings.filter((d) => marked.includes(d.key)).flatMap((d) => postedOn(d.name, d.comments, r.comments).map((c) => ({ screen: d.name, body: c.body }))),
+        ...drawings.filter((d) => marked.includes(d.key)).flatMap((d) => postedOn(d.name, d.comments, r.comments).map((c) => ({ screen: d.name, ...(d.label ? { label: d.label } : {}), body: c.body }))),
       ];
       p.onAnswer({ kind: 'returned', note: composeReturnNote(list), comments: list });
     },
@@ -396,13 +467,17 @@ export function roundsModel(r: RoundsInput): RoundsModel {
     talkLabel: 'Talk to the designer',
     ...(r.cancel ? { cancel: r.cancel } : {}),
     approvalLabel: r.approvalLabel,
-    canApprove: p.canApprove !== false,
+    canApprove: p.canApprove !== false && p.canLooksRight !== false,
     screens: p.screens,
     ...(r.outcome ? { outcome: r.outcome } : {}),
   };
 }
 
-/** The docked card reviewed screen by screen: progress beside the credit, the version on show, its history, the decisions. */
+/**
+ * The docked card reviewed screen by screen: the screenshot with the list of every screen beside it (above it on a narrow
+ * card; none on a card of one screen, whose credit line says where it stands), its name, version and appearance under
+ * it, then its history and the decisions (design/review-screens, Matt's "Looks right", 2026-12-21).
+ */
 function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio, decisions }: { p: Props; m: RoundsModel; index: number; select: (i: number) => void; chosen: string; choose: (label: string) => void;
   large: boolean; enlarge: (open: boolean) => void; ratio: number | null; decisions: ReviewDecisions }) {
   const docked = useRef<HTMLDivElement>(null);
@@ -417,6 +492,7 @@ function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio
   const busy = !!p.submissionStatus;
   const approvalLabel = decisions.approvalLabel;
   const { cancel, ...dockedRounds } = m;
+  const single = m.drawings.length <= 1;
   return <InteractionCard cardRef={docked} compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review dr-rounds" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
     acknowledge={!!p.answer} {...cancelShell(p.answer ? undefined : cancel, p.answer ? undefined : p.onClose)}
@@ -426,20 +502,24 @@ function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio
       <RoundsFooter m={dockedRounds} actionsClass="dr-actions interaction-card-actions" />
       {p.submissionStatus && <span role="status">{p.submissionStatus}</span>}
     </div>}>
-    <div className="dr-credit interaction-context">Drawn by {p.designer} <span>· {p.model}</span><span className="dr-cost">{p.spend ?? `${p.tokens.toLocaleString()} tokens`} · {progressText(m.drawings)}</span></div>
+    <Credit {...credit(p, designOf(p, screen.name))} progress={single ? soloProgress(m.current, m.marked) : undefined} />
+    <div className={single ? 'dr-pair alone' : 'dr-pair'}>
     <figure>
       {image?.url
-        ? <button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={() => enlarge(true)}><img src={image.url} alt={`${screen.name} in ${image.label}`} /></button>
+        ? <button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={() => enlarge(true)}><img src={image.url} alt={`${shownName(screen)} in ${image.label}`} /></button>
         : <div className="dr-missing">{m.version?.unavailable ?? ''}</div>}
-      <figcaption><ScreenPicker m={m} />{m.version?.label}{appearance}
-        {p.previewUrl && <a href={previewWithTheme(p.previewUrl, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>}</figcaption>
+      <figcaption>{m.current && <strong>{m.current.label ?? m.current.name}</strong>}{m.version?.label && <span>{m.version.label}</span>}{appearance}
+        {previewOf(p, screen.name) && <a href={previewWithTheme(previewOf(p, screen.name)!, image?.label)} target="_blank" rel="noreferrer">Live preview <ExternalLink/></a>}</figcaption>
     </figure>
+    <PreviewsWithoutScreens p={p} label={image?.label} />
+    {!single && <section className="dr-pair-list" aria-label="Screens"><ScreenList m={m} /></section>}
+    </div>
     <ScreenHistory m={m} />
     {large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={select}
       shotOf={(s) => (s.name === screen.name ? image : variantShown(s.variants, image?.label ?? null, first))} choose={choose}
-      previewHref={p.previewUrl && previewWithTheme(p.previewUrl, image?.label)}
+      previewHref={previewOf(p, screen.name) && previewWithTheme(previewOf(p, screen.name)!, image?.label)}
       {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
-      caption={`${screen.name} · ${m.version?.label ?? ''}`} rounds={m}
+      caption={`${shownName(screen)} · ${m.version?.label ?? ''}`} rounds={m}
       // Screen by screen, the sidebar reads the comments from `rounds`; the plain sidebar's list and editor are not drawn.
       comments={[]} setComments={() => {}} editor={null} setEditor={() => {}}
       decisions={decisions} close={() => enlarge(false)} />}

@@ -1,4 +1,4 @@
-import type { JobPreflightLine } from '@kestrel/server/job-preflight';
+import type { JobPreflightLine } from '@kestrel/factories';
 import { act, call } from '../store.ts';
 import { toasts } from '../toasts.ts';
 

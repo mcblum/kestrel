@@ -3,7 +3,7 @@ import { account, closeDesks, laptopWindow } from './connect/link/two-desks.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
 import { until } from './test-agent.ts';
-import { startLinkOf } from '@kestrel/agent-contract/tree';
+import { startLinkOf } from '@kestrel/agent-contract/core';
 import { Workspace } from './workspace.ts';
 
 afterEach(closeDesks);

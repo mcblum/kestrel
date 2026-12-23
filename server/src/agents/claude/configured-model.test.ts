@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultName, modelLabel, splitModels } from '@kestrel/agent-contract/shared/model-choice';
+import { defaultName, modelLabel, splitModels } from '@kestrel/agent-contract';
 import { modelIn } from '@kestrel/provider-claude/adapter/configured-model';
 import { toOptions } from '@kestrel/provider-claude/adapter/models';
 

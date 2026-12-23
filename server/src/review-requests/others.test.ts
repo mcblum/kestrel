@@ -2,7 +2,7 @@
 // runner is a stand-in: nothing here calls a host.
 import { describe, expect, it } from 'vitest';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import type { FoundReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import type { FoundReviewRequest } from '@kestrel/agent-contract/reviews';
 import { githubFindOthers, githubOthers, githubOthersArgs, gitlabFindOthers, gitlabOthers, OTHERS_FRESH_MS, withOthers } from './others.ts';
 
 const github = (reviewDecision: string | null, reviews: { state: string; login: string }[], viewer = 'matt') =>

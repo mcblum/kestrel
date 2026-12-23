@@ -16,10 +16,10 @@ import { nodeLauncher as opencodeLauncher, opencodeAdapter } from '@kestrel/prov
 import type { Launch as OpencodeLaunch } from '@kestrel/provider-opencode/adapter/process';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { Imports } from './import/imports.ts';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { awaitsContinuing } from '@kestrel/agent-host/shared/imported-sessions';
+import { awaitsContinuing } from '@kestrel/agent-contract/sessions';
 import { until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

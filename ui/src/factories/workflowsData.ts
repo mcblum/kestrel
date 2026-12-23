@@ -1,7 +1,7 @@
 // The workflows and the runs as the Factories pages read them (server workflows/). Both are held once, in the
 // store's `workflows` slice, pushed whole by the server; the pages read them through these selectors.
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { firstLine, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { WorkflowSummary } from '@kestrel/factories';
+import { firstLine, type Run } from '@kestrel/agent-contract/workflows';
 import { useApp } from '../store.ts';
 import { tabActions } from '../tabsStore.ts';
 

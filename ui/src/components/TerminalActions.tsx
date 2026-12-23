@@ -4,10 +4,10 @@
 // other menus: Escape or a press outside closes it, arrows move.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Play, Settings2 } from 'lucide-react';
-import { projectSettings } from '@kestrel/server/routes';
-import type { ActionsByProject, SavedAction } from '@kestrel/server/saved-actions';
-import { parseScope } from '@kestrel/agent-contract/shared/scope';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { projectSettings } from '@kestrel/navigation';
+import type { ActionsByProject, SavedAction } from '@kestrel/factories';
+import { parseScope } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { openView } from '../route.ts';
 import { actions as appActions, useApp } from '../store.ts';

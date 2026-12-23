@@ -1,6 +1,6 @@
 // Both sidebar modes count failures until the user acknowledges them on Factory overview.
 import { Factory } from 'lucide-react';
-import { unseenFailures } from '@kestrel/server/run-failures';
+import { unseenFailures } from '@kestrel/factories';
 import { openView, opener } from '../route.ts';
 import { useApp } from '../store.ts';
 

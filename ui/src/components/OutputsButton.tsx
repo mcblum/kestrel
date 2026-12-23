@@ -3,8 +3,8 @@
 // any. Each opens the artifact in a tab of this session's strip. Asked again whenever an artifact card arrives here.
 import { memo, useRef } from 'react';
 import { Files } from 'lucide-react';
-import type { SessionOutput } from '@kestrel/server/artifact-views';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { SessionOutput } from '@kestrel/artifacts';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { contextMenu } from '../menuState.ts';
 import { openSessionArtifact } from '../sessionView.ts';

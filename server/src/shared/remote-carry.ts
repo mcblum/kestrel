@@ -2,7 +2,7 @@
 // sessions.md, "A session on another computer drawn as one here, as built"). A frame between two devices is sealed and
 // sent whole, so what one answer carries is bounded here, once, for the computer that sends and the one that shows.
 // What is left behind is said in the pane, naming where it is. Pure.
-import type { ChangedFile } from '@kestrel/agent-contract/model';
+import type { ChangedFile } from '@kestrel/agent-contract/core';
 
 /** One file's diff carried at most this long (characters); a longer one stays where the session runs. */
 export const DIFF_CARRY_MAX = 512 * 1024;

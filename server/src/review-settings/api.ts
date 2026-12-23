@@ -8,10 +8,10 @@
 // warning was shown and agreed to.
 //
 // `projects` is "all" or a list of project ids; ids of projects that are not registered are dropped.
-import { asReviewProjects, asSidebarLimit, isReviewPlace, REVIEW_MODES, REVIEW_PLACES, SIDEBAR_LIMIT, type ReviewMode, type ReviewSettings } from '@kestrel/agent-contract/shared/review-settings';
-import { commentProblem, DEFAULT_ANNOUNCE_TEXT, DEFAULT_REVIEW_INSTRUCTIONS, DEFAULT_SIGN_OFF_TEXT, instructionsProblem } from '@kestrel/agent-contract/shared/review-settings';
-import { isReviewPermission, REVIEW_PERMISSIONS } from '@kestrel/agent-contract/shared/review-requests';
-import { AFTER_APPROVAL, isAfterApproval } from '@kestrel/agent-contract/shared/archive-approved';
+import { asReviewProjects, asSidebarLimit, isReviewPlace, REVIEW_MODES, REVIEW_PLACES, SIDEBAR_LIMIT, type ReviewMode, type ReviewSettings } from '@kestrel/agent-contract/reviews';
+import { commentProblem, DEFAULT_ANNOUNCE_TEXT, DEFAULT_REVIEW_INSTRUCTIONS, DEFAULT_SIGN_OFF_TEXT, instructionsProblem } from '@kestrel/agent-contract/reviews';
+import { isReviewPermission, REVIEW_PERMISSIONS } from '@kestrel/agent-contract/reviews';
+import { AFTER_APPROVAL, isAfterApproval } from '@kestrel/agent-contract/sidebar';
 import type { ReviewPrefs } from './prefs.ts';
 
 export type ReviewSettingsAnswer = { status: number; body: unknown };

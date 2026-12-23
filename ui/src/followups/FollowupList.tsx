@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Followup } from '@kestrel/agent-contract/model';
+import type { Followup } from '@kestrel/agent-contract/core';
 
 /** Render outline order as nested lists, passing the original index to each item's controls. */
 export function FollowupList({ items, renderItem, className, visible }: {

@@ -4,8 +4,8 @@
 // channel. Stopping one task is runtime/stop-work.ts. Sample data (KESTREL_FAKE=1) can put a list on a session
 // that has no agent behind it, so the strip can be seen; stopping a sample task just drops it.
 import type { AgentHandle } from '@kestrel/agent-contract';
-import type { LivePatch } from '@kestrel/agent-contract/model';
-import { withFirstSeen, type BackgroundTask, type LiveBackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
+import type { LivePatch } from '@kestrel/agent-contract/core';
+import { withFirstSeen, type BackgroundTask, type LiveBackgroundTask } from '@kestrel/agent-contract';
 
 const NONE: readonly LiveBackgroundTask[] = [];
 

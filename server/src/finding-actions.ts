@@ -12,15 +12,15 @@
 // Asking for several of a rounds card's findings to be fixed is one message naming them all (Matt, 2026-11-29),
 // worded as the review-end card's (`fixAllMessage`): `fix`, from the round card at the desk and a phone's
 // `findings.act` with `findingIds` alike. One finding asked for alone is the same message for one.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { ANSWER_MAX, numberedFindings, type Finding } from '@kestrel/agent-contract/shared/findings';
-import { answerMessage, fixAllMessage, reviewEndsOf, type RoundFindings, type EarlierFinding } from '@kestrel/agent-contract/shared/round-findings';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { ANSWER_MAX, numberedFindings, type Finding } from '@kestrel/agent-contract/reviews';
+import { answerMessage, fixAllMessage, reviewEndsOf, type RoundFindings, type EarlierFinding } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
 
-import { FINDING_ACTIONS, type FindingAction } from '@kestrel/agent-contract/shared/findings';
+import { FINDING_ACTIONS, type FindingAction } from '@kestrel/agent-contract/reviews';
 
 export { FINDING_ACTIONS, type FindingAction };
 export const isFindingAction = (v: unknown): v is FindingAction => FINDING_ACTIONS.includes(v as FindingAction);
@@ -30,7 +30,7 @@ export interface FindingActionsHost {
   messages(sessionId: string): readonly ChatMessage[];
   showCard(sessionId: string, card: Card): void;
   persist?(sessionId: string): Promise<void>;
-  roundCard?(sessionId: string, cardId: string): import('@kestrel/agent-contract/shared/open-cards').ReviewCards[string] | undefined;
+  roundCard?(sessionId: string, cardId: string): import('@kestrel/agent-contract/sessions').ReviewCards[string] | undefined;
   /**
    * Send a message to the session as the user's own. `fix`: it asks for findings of a review to be fixed, a step
    * of that review and not the user taking the session back, so Autopilot stays on, as for the review-end card's

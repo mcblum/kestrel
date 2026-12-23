@@ -3,11 +3,11 @@
 // The Scope of Work's button sits left of Followups (scope/ScopeButton.tsx).
 // Each opens or closes its column, and shows pressed while it is open.
 import { GitPullRequestArrow, ListChecks } from 'lucide-react';
-import type { FollowupRow } from '@kestrel/server/followups';
+import type { FollowupRow } from '@kestrel/factories';
 import { pinFollowup } from '../followups/actions.ts';
 import { useApp, appStore, openNewFollowup, sessionFollowup, setEditingFollowup } from '../store.ts';
 import { setWorkflowSidebar } from './PRWorkflowCard.tsx';
-import { sessionWorkflows } from '@kestrel/agent-contract/shared/pr-workflow';
+import { sessionWorkflows } from '@kestrel/agent-contract/reviews';
 
 /** The followup a closed column opens on: the first still open, else the first saved. */
 export function followupToShow(rows: readonly FollowupRow[]): FollowupRow | null {

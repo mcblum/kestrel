@@ -13,8 +13,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CONNECT_OPS, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import { HELD_KINDS } from '@kestrel/agent-contract/shared/held';
+import { CONNECT_OPS, type ConnectOp } from '@kestrel/agent-contract/connect';
+import { HELD_KINDS } from '@kestrel/agent-contract/core';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const ITEM_FIELDS = ['sessionId', 'toId', 'childId', 'parentId', 'run', 'workstreamId', 'jobId', 'projectId'];

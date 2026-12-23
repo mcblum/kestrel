@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ListChecks, MessageCircleQuestion } from 'lucide-react';
-import { itemDraft, type FollowupRow } from '@kestrel/server/followups';
-import { switchAgent } from '@kestrel/server/model-picker';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { itemDraft, type FollowupRow } from '@kestrel/factories';
+import { switchAgent } from '@kestrel/settings';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { startingControls, tabActions, tabsView } from '../tabsStore.ts';
 import { useAgentStatus } from '../components/useAgents.ts';
 import { DialogShell } from '../components/DialogShell.tsx';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BearingsView } from '@kestrel/server/bearings-status';
+import type { BearingsView } from '@kestrel/bearings';
 import { toasts } from '../toasts.ts';
 import { bearingsActions } from './actions.ts';
 import { matchingMoments, momentsByBearing, momentsShown, plural, type MomentStatus, type WorkPeriod } from './liveView.ts';

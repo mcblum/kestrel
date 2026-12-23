@@ -1,7 +1,7 @@
 // What the workflow runner asks of the rest of Kestrel, for a runner that carries only action stages (a test of the pull
 // request run, which has no sessions to start): every session, command and gate is refused with the reason, and
 // nothing is told, since such runs are quiet.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { LOCAL_RUN_MACHINE } from '../shared/account-runs.ts';
 import type { WorkflowHost } from './runner.ts';
 

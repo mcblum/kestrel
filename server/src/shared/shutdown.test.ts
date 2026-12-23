@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timedSteps } from '@kestrel/agent-contract/shared/shutdown';
+import { timedSteps } from '@kestrel/agent-contract/core';
 
 describe('timedSteps', () => {
   it('runs the steps in order and says how long each took', async () => {

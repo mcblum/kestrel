@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { execRunner } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason, sharedGlabSignIn, type GlabSignInCheck } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { customPrefixProblem } from '../shared/branch-prefix.ts';
+import { customPrefixProblem } from '@kestrel/settings';
 import type { AccountLogin } from './github-login.ts';
 
 /** glab's own default host. */

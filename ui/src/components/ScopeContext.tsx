@@ -1,12 +1,12 @@
 // Context for a project page or a group page, in the same compact lines as a session's.
 import { Folder, FolderGit2, GitBranch, Layers, MessagesSquare } from 'lucide-react';
-import type { Group, Project, SessionView } from '@kestrel/agent-contract/model';
+import type { Group, Project, SessionView } from '@kestrel/agent-contract/core';
 import { projectName } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { baseOf, Line, parentOf } from './ContextLines.tsx';
 import { useProjectChanges } from './ProjectChanges.tsx';
 import { AddFolderLink } from './AddFolderLink.tsx';
-import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
+import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 
 const sessionsLine = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
 

@@ -1,6 +1,6 @@
 // A path under a name in a picker, cut in the middle when it is too long: the start gives way, the
 // last part and the note after it ("· default", "· plain folder") always show.
-import { tildePath } from '@kestrel/server/project-search';
+import { tildePath } from '@kestrel/navigation';
 
 export function PathDetail({ path, note = '' }: { path: string; note?: string }) {
   const shown = tildePath(path);

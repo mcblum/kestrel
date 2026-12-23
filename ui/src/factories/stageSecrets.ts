@@ -5,10 +5,10 @@
 // the draft keeps the rows themselves in `secrets`, so nothing the author typed is lost, closing the editor and reloading
 // keep them, and the parser refuses the draft at `secrets` until they are fixed. Names are checked by the parser's own
 // rule (`envNameProblem`); a key is never a value and no value is ever read here.
-import { COMMAND_SECRETS_MAX, envNameProblem, vaultKeyProblem } from '@kestrel/agent-contract/shared/command-secrets';
-import type { WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import type { VaultItem } from '@kestrel/agent-contract/shared/vault';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { COMMAND_SECRETS_MAX, envNameProblem, vaultKeyProblem } from '@kestrel/agent-contract/workflows';
+import type { WorkflowStage } from '@kestrel/agent-contract/workflows';
+import type { VaultItem } from '@kestrel/agent-contract/connect';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import type { Choice } from './WorkflowFields.tsx';
 
 export { COMMAND_SECRETS_MAX };

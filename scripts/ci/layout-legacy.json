@@ -41,7 +41,6 @@
     "server/src/cleanup.test.ts",
     "server/src/cli-updates.test.ts",
     "server/src/cli-updates.ts",
-    "server/src/code-run.ts",
     "server/src/commands-kept.test.ts",
     "server/src/completion-prefs.test.ts",
     "server/src/composed-messages.test.ts",

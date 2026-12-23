@@ -3,10 +3,10 @@
 // ahead of it, its answer laid over the copy and sent on the live channel; "did not answer" only when the copy is
 // behind and it really did not.
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
+import type { ChatMessage, SessionView } from '@kestrel/agent-contract/core';
 import { newerPart, overKept, RemoteConversations, type Kept, type ReadRemote } from './remote-conversation.ts';
 import type { RemoteRead } from './connect/link/remote-sessions.ts';
-import { transcriptPage, type PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
+import { transcriptPage, type PageAsk } from '@kestrel/agent-contract/sessions';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };
 const done = { id: 's1', runsOn: MINI.id, state: 'done' } as SessionView;

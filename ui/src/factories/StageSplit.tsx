@@ -6,8 +6,8 @@
 // compact, above the report. A run held on another computer is controlled here alike: each control is carried to it.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
 import { DragDivider } from '../components/DragDivider.tsx';
 import { SessionAccess, useSessionReach } from '../components/RunReport.tsx';
 import { openView } from '../route.ts';
@@ -18,9 +18,9 @@ import { useRemembered } from './remembered.ts';
 import { controlRun, useMachineName } from './workflowPageData.ts';
 import { badgeOf, flowEvents, kindOf, kindWords, type StageSelection } from './StageFlow.tsx';
 import { useStageAgent } from './stageAgent.ts';
-import { AGENT_LABEL } from '@kestrel/agent-contract/model';
-import { modelLabel } from '@kestrel/agent-contract/shared/model-choice';
-import { modelWords, spendWords, type StageRan, type StageSpend } from '@kestrel/agent-contract/shared/stage-ran';
+import { AGENT_LABEL } from '@kestrel/agent-contract/core';
+import { modelLabel } from '@kestrel/agent-contract';
+import { modelWords, spendWords, type StageRan, type StageSpend } from '@kestrel/agent-contract/workflows';
 import { useCapabilities } from '../components/controls/useCapabilities.ts';
 import { AskHere, GateAnswers, StageRequest } from './RunAsk.tsx';
 import { simpleGateOf } from './RunStatusCard.tsx';

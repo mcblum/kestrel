@@ -1,10 +1,10 @@
 // Workspace data kept as settings: what is archived, each project's agent setup, and each session's Autopilot.
 import { NOTHING_ARCHIVED, sanitizeArchived, setArchived, type ArchiveKind, type Archived } from './shared/archive.ts';
-import { sanitizeSetup, type ProjectSetup } from '@kestrel/agent-contract/shared/setup';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { sanitizeSetup, type ProjectSetup } from '@kestrel/agent-contract/connect';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
-import { asRecord, type AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
-import { asElsewhereRecord, NO_ELSEWHERE, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { asRecord, type AutopilotRecord } from '@kestrel/agent-contract/reviews';
+import { asElsewhereRecord, NO_ELSEWHERE, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
 
 export const AUTOPILOT_KEY = 'autopilot';
 /** Delegation across computers (shared/delegate-elsewhere.ts): children this computer started elsewhere, and parents elsewhere of its own sessions. */

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAttachment } from '@kestrel/agent-contract';
-import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '@kestrel/agent-contract/shared/attachments';
+import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '@kestrel/agent-contract/sessions';
 import { Refused } from '../workspace.ts';
 import { isSafeId, mediaTypeOf, originalPath, sanitizeName, sniffImage } from './naming.ts';
 

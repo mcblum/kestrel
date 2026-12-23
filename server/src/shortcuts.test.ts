@@ -2,7 +2,7 @@
 // defaults, conflicts, how a key is shown and handed to the desktop app's menu, and Cmd with an
 // arrow on a Mac.
 import { describe, expect, it } from 'vitest';
-import { acceleratorOf, arrowNavCommand, assignProblem, bindingFor, bindingOf, bindingProblem, browserNavCommand, commandFor, formatBinding, handleArrowNavKey, macArrowNavCommand, menuAccelerators, sanitizeOverrides, searchShortcuts, SHORTCUT_COMMANDS, takenBy, withBinding, type KeyPress, type KeyTarget, type ShortcutOverrides } from './shared/shortcuts.ts';
+import { acceleratorOf, arrowNavCommand, assignProblem, bindingFor, bindingOf, bindingProblem, browserNavCommand, commandFor, formatBinding, handleArrowNavKey, macArrowNavCommand, menuAccelerators, sanitizeOverrides, searchShortcuts, SHORTCUT_COMMANDS, takenBy, withBinding, type KeyPress, type KeyTarget, type ShortcutOverrides } from '@kestrel/navigation';
 
 const press = (code: string, key: string, mods: Partial<Pick<KeyPress, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>> = {}): KeyPress => ({ code, key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 

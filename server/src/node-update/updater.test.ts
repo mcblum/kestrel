@@ -1,7 +1,7 @@
 // The updater carries out `nodeUpdateStep` (shared/node-update.ts): when it looks, what it waits for, what a start is
 // refused with meanwhile, and what it remembers of a failure. Every outside fact is a stand-in; nothing is installed.
 import { describe, expect, test } from 'vitest';
-import { NOT_BUSY, type NodeBusy } from '@kestrel/agent-contract/shared/node-update';
+import { NOT_BUSY, type NodeBusy } from '@kestrel/agent-contract/computers';
 import type { UpdateOutcome } from './runner.ts';
 import { NodeUpdateStore } from './store.ts';
 import { NodeUpdater } from './updater.ts';

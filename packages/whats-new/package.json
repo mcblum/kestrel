@@ -1,0 +1,26 @@
+{
+  "name": "@kestrel/whats-new",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kestrel/agent-contract": "workspace:*",
+    "mdast-util-from-markdown": "2.1.0"
+  },
+  "devDependencies": {
+    "@types/mdast": "4.0.4",
+    "@types/node": "^24.0.0",
+    "vitest": "^3.0.0"
+  },
+  "scripts": {
+    "test-unit": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "nx": {
+    "tags": [
+      "type:domain"
+    ]
+  }
+}

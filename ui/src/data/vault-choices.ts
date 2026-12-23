@@ -1,5 +1,5 @@
 // The Vault inventory's shape as the page holds it, and pure rules over it. No React or store here, so tests import it.
-import type { VaultItem } from '@kestrel/agent-contract/shared/vault';
+import type { VaultItem } from '@kestrel/agent-contract/connect';
 
 export interface VaultInventory {
   local: string | null;

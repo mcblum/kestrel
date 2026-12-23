@@ -3,11 +3,11 @@ import { CardRow, useInlineCards } from './InlineCard.tsx';
 // Approvals you have already answered, as one quiet line ("12 commands allowed", "9 commands
 // allowed · 1 denied") that opens to list each: what was asked, and the outcome as plain text. A
 // denial or an approval nobody answered keeps its meaning colour in the closed line. The rule for
-// which cards join one line is in @kestrel/server/conversation-folds.
+// which cards join one line is in @kestrel/conversation.
 import { memo } from 'react';
 import { Ban, Check, ShieldCheck, X } from 'lucide-react';
-import type { InputCard } from '@kestrel/agent-contract/model';
-import { askedLine, outcomeOf, outcomeText, summarizeApprovals } from '@kestrel/server/conversation-folds';
+import type { InputCard } from '@kestrel/agent-contract/core';
+import { askedLine, outcomeOf, outcomeText, summarizeApprovals } from '@kestrel/conversation';
 
 function ApprovalItem({ card }: { card: InputCard }) {
   const line = askedLine(card);

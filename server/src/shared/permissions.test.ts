@@ -1,7 +1,7 @@
 import { NO_TOOLS } from '../agents/test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { baseOptions } from '@kestrel/provider-claude/adapter/options';
-import { PERMISSION_LEVELS, asksOutsideFolder, childPermission, claudePermission, isPermissionLevel, permissionHint, remoteStartPermission, stickyPermission } from '@kestrel/agent-contract/shared/permissions';
+import { PERMISSION_LEVELS, asksOutsideFolder, childPermission, claudePermission, isPermissionLevel, permissionHint, remoteStartPermission, stickyPermission } from '@kestrel/agent-contract/core';
 
 const opts = { directory: '/w', instruction: 'x', tools: NO_TOOLS };
 

@@ -10,15 +10,15 @@ import { draftRefs } from '../attachments/api.ts';
 import type { AttachmentStore } from '../attachments/store.ts';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { decodedSegment } from '../request-fields.ts';
-import { checkRequest, heldOf, SESSION_SECTIONS, type ConnectOp, type SessionSection } from '@kestrel/agent-contract/shared/connect-ops';
-import { AT } from '@kestrel/agent-contract/shared/held';
-import { notCarriedRefusal, refusedThere, unreachableRefusal, type Machine } from '@kestrel/agent-contract/shared/machines';
+import { checkRequest, heldOf, SESSION_SECTIONS, type ConnectOp, type SessionSection } from '@kestrel/agent-contract/connect';
+import { AT } from '@kestrel/agent-contract/core';
+import { notCarriedRefusal, refusedThere, unreachableRefusal, type Machine } from '@kestrel/agent-contract/computers';
 import { tooLargeToBring } from '../shared/remote-carry.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { ElsewherePlacement } from '../arrange-elsewhere.ts';
-import { asideTitle, sanitizeAside } from '@kestrel/agent-contract/shared/asides';
-import { isSelectableAgent } from '@kestrel/agent-contract/model';
-import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import { asideTitle, sanitizeAside } from '@kestrel/agent-contract/sessions';
+import { isSelectableAgent } from '@kestrel/agent-contract/core';
+import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { FOLLOWUP_TIMEOUT_MS } from '../session-routes.ts';
 
 /** One operation asked of the computer that holds what it names, answered as the other computer answered it. */
@@ -281,8 +281,8 @@ export const sendPictures = (machine: Machine, body: Body, drafts: RemoteActionD
  * once the message went, so a refused or unreached reply keeps its files in the box.
  */
 async function reply(machine: Machine, sessionId: string, body: Body, deps: RemoteActionDeps): Promise<ActionAnswer> {
-  // `agent`: the box of an imported claude.ai chat there picks the agent of the session its first message starts.
-  const change = given(body, ['model', 'permission', 'effort', 'fast', 'agent']);
+  // The first reply to an imported chat or onboarding guide can choose its agent.
+  const change = given(body, ['model', 'permission', 'effort', 'fast', 'agent', 'confirmUsage']);
   const checked = checkRequest({ op: 'session.reply', args: { sessionId, text: typeof body.text === 'string' && body.text.trim() ? body.text : 'x', ...change } });
   if (!checked.ok) return { status: 400, body: { error: checked.reason } };
   const ask = funnelAsk(deps.perform, machine);
@@ -379,7 +379,7 @@ export function asideHeadFrom(parent: AccountHead, made: Body, now: number): Acc
   const aside = sanitizeAside(made.aside);
   const id = typeof made.id === 'string' && made.id ? made.id : null;
   if (!id || !aside || aside.sessionId !== parent.id || !isSelectableAgent(made.agent)) return null;
-  const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, ...place } = parent;
+  const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, guide: _guide, ...place } = parent;
   const createdAt = typeof made.createdAt === 'number' ? made.createdAt : now;
   return {
     ...place,

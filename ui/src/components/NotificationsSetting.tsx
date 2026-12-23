@@ -4,7 +4,7 @@
 // store through useResource (the notifier reads the same entry); a change writes back what the
 // server stored.
 import { useState } from 'react';
-import { NOTIFY_KIND_LABEL, NOTIFY_KINDS, silentReason, SOUND_LABEL, SOUNDS, type NotifyPrefs, type SoundId } from '@kestrel/server/notifications';
+import { NOTIFY_KIND_LABEL, NOTIFY_KINDS, silentReason, SOUND_LABEL, SOUNDS, type NotifyPrefs, type SoundId } from '@kestrel/factories';
 import { useResource } from '../data/resources.ts';
 import { askForBanners, asNotifyPrefs, bannerPermission, NOTIFICATIONS_PATH, sendTestBanner, shellShowsBanners, useBannerProblem, type NotifyAnswer } from '../notifier.ts';
 import { playSound } from '../sounds.ts';

@@ -11,11 +11,11 @@
 //   Accept edits ask about every command by design, and still do, as a Claude session's commands
 //   inside its sandbox still follow the mode.
 import type { InputRequest, SandboxAllowAccess, StartOptions } from '@kestrel/agent-contract';
-import { unwrapShell } from '@kestrel/agent-contract/sandbox-allow/command-line';
-import { boundsFolders, commandInBounds, type Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import { unwrapShell } from '@kestrel/agent-contract/sandbox';
+import { boundsFolders, commandInBounds, type Bounds } from '@kestrel/agent-contract/sandbox';
 import { offerOptions } from '@kestrel/agent-host/sandbox-allow/offer';
-import type { SandboxAllowEntry, SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
+import type { SandboxAllowEntry, SandboxOffer } from '@kestrel/agent-contract';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/settings';
 import { sandboxBounds } from '@kestrel/agent-host/agents/sandbox-bounds';
 import type { CodexPolicy } from './policy.ts';
 

@@ -1,7 +1,7 @@
 // Waiting for a proposal's request to be ready and merging it, against a stand-in host and clock.
 import { describe, expect, it } from 'vitest';
 import type { MergeOffer } from '../pull-requests/merge.ts';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import type { PullRequest } from '@kestrel/agent-contract/core';
 import { mergeWhenReady, requestNumber, type MergeSteps } from './merge.ts';
 
 const pr = (over: Partial<PullRequest>): PullRequest => ({ number: 7, title: 'knowledge: x', state: 'open', checks: 'none', review: 'none', url: 'https://example.test/pull/7', headSha: 'a'.repeat(40), baseBranch: 'main', ...over }) as PullRequest;

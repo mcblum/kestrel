@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONNECT_OPS, type RunControlArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import type { RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { CONNECT_OPS, type RunControlArgs } from '@kestrel/agent-contract/connect';
+import type { RunEvent } from '@kestrel/agent-contract/workflows';
 import { SessionRuntime } from '../runtime.ts';
 import { HeldFunnel } from '@kestrel/held';
 import { controlArgsOf, controlOf } from './run-controls.ts';

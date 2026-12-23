@@ -14,7 +14,7 @@ import { execRunner, githubCommands } from '../pull-requests/github.ts';
 import { gitlabCommands } from '../pull-requests/gitlab.ts';
 import { sharedGlabSignIn } from '../pull-requests/glab.ts';
 import type { CommandRunner, HostCommands } from '../pull-requests/types.ts';
-import { entryPath, proposalBranch } from '@kestrel/agent-contract/shared/knowledge';
+import { entryPath, proposalBranch } from '@kestrel/agent-contract/factories';
 import { Refused } from '../workspace.ts';
 import type { CheckedProposal } from './service.ts';
 

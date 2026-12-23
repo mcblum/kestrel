@@ -4,7 +4,7 @@
 // follows, the code font, the message box's text size and the conversation's text scale, and what the high-contrast and diff-colour rules key on
 // (styles/appearance.css). The terminal and drawn widgets, which hold colours of their own, listen.
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_APPEARANCE, isDark, rootLook, sanitizeAppearance, type Appearance } from '@kestrel/server/appearance';
+import { DEFAULT_APPEARANCE, isDark, rootLook, sanitizeAppearance, type Appearance } from '@kestrel/navigation';
 
 const KEY = 'kestrel.appearance';
 const listeners = new Set<() => void>();

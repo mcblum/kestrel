@@ -4,8 +4,8 @@
 // target. Drawn only for a row that asks (asksForRequest, asksForChanges), so a row with a dot, a
 // session with no branch or worktree, or a row in a folded list never asks.
 import { GitPullRequest, X } from 'lucide-react';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { asksForChanges, asksForRequest, rowSlot, type RowIcon } from '@kestrel/server/row-slot';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { asksForChanges, asksForRequest, rowSlot, type RowIcon } from '@kestrel/code-review';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { useChangeCounts, usePullRequests } from './details/sources.ts';
 import { CHANGES_ICON } from './PaneToolbar.tsx';

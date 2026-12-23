@@ -2,9 +2,9 @@
 // reading of a computer's old setting taken in without replacing what the account has, the same preset folded into one,
 // and the limits held on the merged result.
 import { describe, expect, it } from 'vitest';
-import { mergeFields, NO_FIELDS, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { mergeFields, NO_FIELDS, type Fields } from '@kestrel/agent-contract/sidebar';
 import { bookWithOldWho, bookWithWho, keptWho, movedOf, travellingWho, waitingPresets, whoOf } from './account-who.ts';
-import { cleanWhoDoesWhat, MAX_PRESETS, NOBODY, rowList, whoDoesWhatProblem, withRowList, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { cleanWhoDoesWhat, MAX_PRESETS, NOBODY, rowList, whoDoesWhatProblem, withRowList, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
 
 const preset = (id: string, name: string, extra: Partial<ModelPreset> = {}): ModelPreset => ({ id, name, agent: 'claude', model: 'opus', effort: '', fast: false, ...extra });
 const who = (value: Partial<WhoDoesWhat>): WhoDoesWhat => cleanWhoDoesWhat({ ...NOBODY, ...value }, () => 'x');

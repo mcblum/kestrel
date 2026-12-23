@@ -4,8 +4,8 @@
 // in `currentColor` and the page's colours and follows light and dark: the server sends it as sanitized
 // markup (never as an SVG document), and `sanitizeSvg` runs again here, just before it is drawn. The
 // picture's alt text is its caption.
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { NOTES_DRAWING, sanitizeSvg } from '@kestrel/server/whats-new-svg';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { NOTES_DRAWING, sanitizeSvg } from '@kestrel/whats-new';
 import { memo } from 'react';
 import type { PictureOf } from '../components/Markdown.tsx';
 import { useBlobUrl } from '../components/useBlobUrl.ts';

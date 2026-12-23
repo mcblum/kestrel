@@ -4,17 +4,17 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { locateNodeBrowser } from '../headless-browser/locate.ts';
-import { nodeBrowserStatus } from '@kestrel/agent-contract/shared/node-browser-state';
+import { nodeBrowserStatus } from '@kestrel/agent-contract/computers';
 import { hostSandboxSupport, type SandboxSupport } from '@kestrel/provider-claude/adapter/sandbox-support';
 import { computerName } from '../connect/link/start.ts';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import type { SessionRuntime } from '../runtime.ts';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { gitStatusOf } from '@kestrel/agent-contract/shared/node-git-status';
-import { nodeGitPaths } from '@kestrel/agent-contract/shared/node-git';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { gitStatusOf } from '@kestrel/agent-contract/computers';
+import { nodeGitPaths } from '@kestrel/agent-contract/computers';
 import { NODE_SANDBOX_MISSING } from '../shared/node-sandbox.ts';
-import type { NodeStatusInputs } from '@kestrel/agent-contract/shared/node-status';
+import type { NodeStatusInputs } from '@kestrel/agent-contract/computers';
 import { hostFacts, type HostProbe } from './host-facts.ts';
 import { readNodeGitSettings } from './node-git-env.ts';
 

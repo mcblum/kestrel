@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseViewPath, SETTINGS_SECTIONS, viewPath } from '@kestrel/server/routes';
-import { FACTORIES_OFF, FACTORIES_SETTING } from '@kestrel/server/factories-switch';
+import { parseViewPath, SETTINGS_SECTIONS, viewPath } from '@kestrel/navigation';
+import { FACTORIES_OFF, FACTORIES_SETTING } from '@kestrel/factories';
 
 const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 

@@ -2,18 +2,18 @@
 // then its git state in short lines (its changes, which open the Changes pane; how it stands
 // against its base, the base itself on its own quiet line), separate from the PR tab. A session with
 // no project, no folder yet, or a plain folder says so in one line.
-import { baseParts, syncState, syncText, type GitStatus } from '@kestrel/agent-contract/shared/details';
-import type { ChangedFile, Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/model';
-import { repositoryLabel } from '@kestrel/agent-contract/shared/project-folders';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { baseParts, syncState, syncText, type GitStatus } from '@kestrel/agent-contract/core';
+import type { ChangedFile, Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/core';
+import { repositoryLabel } from '@kestrel/agent-contract/projects';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import { AddFolderLink } from '../AddFolderLink.tsx';
 import { CopyButton } from '../CopyButton.tsx';
 import { useRepository } from './sources.ts';
 import { ExternalLink } from 'lucide-react';
-import { diffCounts } from '@kestrel/server/diff-counts';
+import { diffCounts } from '@kestrel/conversation';
 import { BRANCH_TAIL, MiddleText } from './MiddleText.tsx';
 import { Line, notReadyText, Section } from './Rows.tsx';
-import { guestWhere, MAIN_CHECKOUT, type WorkingTreeAnswer } from '@kestrel/server/working-tree';
+import { guestWhere, MAIN_CHECKOUT, type WorkingTreeAnswer } from '@kestrel/code-review';
 import { useRequestSide, useWorkingTree } from '../../workingTree.ts';
 
 const filesText = (n: number) => `${n} ${n === 1 ? 'file' : 'files'} changed`;

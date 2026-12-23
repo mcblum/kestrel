@@ -18,7 +18,7 @@ import { TicketsPage } from './TicketsPage.tsx';
 import { TicketPage } from './TicketPage.tsx';
 import { NeedsYouPage } from './NeedsYouPage.tsx';
 import { PullRequestsPage } from './PullRequestsPage.tsx';
-import { DEFAULT_REQUEST_FILTER } from '@kestrel/server/pull-request-list';
+import { DEFAULT_REQUEST_FILTER } from '@kestrel/navigation';
 import { OverviewPage } from './OverviewPage.tsx';
 import { OnboardingGate } from '../onboarding/OnboardingGate.tsx';
 import { MovePage } from './MovePage.tsx';

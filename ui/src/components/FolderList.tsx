@@ -4,7 +4,7 @@
 // Shared by project creation and project settings; only saved folders have a path action, or Change location when the folder is not on disk (never both).
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { folderName } from '@kestrel/agent-contract/shared/project-folders';
+import { folderName } from '@kestrel/agent-contract/projects';
 import { DIR_MIME } from '../labels.ts';
 import { PathDetail } from './PathDetail.tsx';
 import { startDrag, useReorderTarget } from './sidebarDrag.ts';

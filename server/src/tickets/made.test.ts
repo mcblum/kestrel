@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
 import type { Persistence } from '../persistence/types.ts';
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
 import { madeTicketsKept } from './made.ts';
 import { sessionTickets } from './session.ts';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { vi } from 'vitest';
 import { MADE_TICKETS_MAX, TicketStore } from './store.ts';
 

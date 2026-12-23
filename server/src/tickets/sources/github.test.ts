@@ -1,7 +1,7 @@
 // GitHub issues as tickets: what `gh api` answers, mapped; never a real GitHub.
 import { describe, expect, it } from 'vitest';
 import type { CommandRunner } from '../../pull-requests/types.ts';
-import { marksDone, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { marksDone, type Ticket } from '@kestrel/agent-contract/tickets';
 import { GITHUB_DONE, GITHUB_NOT_PLANNED, githubCommentArgs, githubCreateArgs, githubMoveArgs, githubAssignedArgs, githubIssueOfKey, githubTicketSource, mapGithubComments, mapGithubIssues } from './github.ts';
 
 const ITEM = {

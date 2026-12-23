@@ -1,6 +1,6 @@
 // Where Settings → Colours is kept (shared/colours.ts): one small named setting in the store, so
 // both persistence backends keep it. Shaped like review-settings/prefs.ts: writes run one after another.
-import { DEFAULT_COLOURS, nextWorkstreamColour, sanitizeColours, type ColourSettings } from '../shared/colours.ts';
+import { DEFAULT_COLOURS, nextWorkstreamColour, sanitizeColours, type ColourSettings } from '@kestrel/navigation';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const COLOURS_KEY = 'colours';

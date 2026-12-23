@@ -3,15 +3,15 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseViewPath, selectsRow, viewPath } from '@kestrel/server/routes';
-import { parseWorkflow, STORED, workflowText } from '@kestrel/agent-contract/shared/workflow';
+import { parseViewPath, selectsRow, viewPath } from '@kestrel/navigation';
+import { parseWorkflow, STORED, workflowText } from '@kestrel/agent-contract/workflows';
 import { askedByRun, decisionLabel, isSessionOrigin, listingControl, runDecisionOwner, runStatus } from '../src/factories/floorModel.ts';
-import { newRun, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { workflowCardKey, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
-import type { Group, Project, SessionView } from '@kestrel/agent-contract/model';
+import { newRun, type Run } from '@kestrel/agent-contract/workflows';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import { workflowCardKey, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
+import type { Group, Project, SessionView } from '@kestrel/agent-contract/core';
 import { inboundWays, insertStage, removeStage } from '../src/factories/workflowEdits.ts';
-import { MENU_ITEMS } from '@kestrel/agent-contract/shared/sidebar';
+import { MENU_ITEMS } from '@kestrel/agent-contract/sidebar';
 import { definitionOf, formChanged, formOf, serversOf } from '../src/factories/agentForm.ts';
 import { runnerChoices, runnerLabel, startingRunner } from '../src/factories/runners.ts';
 

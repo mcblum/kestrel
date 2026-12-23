@@ -1,28 +1,28 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/shared/factory-store';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
 import { indexedFollowups } from '../followups/indexed.ts';
-import { sanitizePartAgent } from '@kestrel/agent-contract/shared/roles';
-import { sanitizeOwnWorktree } from '@kestrel/agent-contract/shared/own-worktree';
-import type { FollowupEntry } from '@kestrel/agent-host/shared/followups';
+import { sanitizePartAgent } from '@kestrel/agent-contract/core';
+import { sanitizeOwnWorktree } from '@kestrel/agent-contract/delegation';
+import type { FollowupEntry } from '@kestrel/factories';
 // SQLite provider, on Node's built-in driver (no native module to build).
 // Statements are prepared once and reused; WAL keeps readers from blocking the writer.
-import { asReviewMark, type ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
-import { sanitizeAside, type AsideOf } from '@kestrel/agent-contract/shared/asides';
+import { asReviewMark, type ReviewMark } from '@kestrel/agent-contract/reviews';
+import { sanitizeAside, type AsideOf } from '@kestrel/agent-contract/sessions';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/model';
-import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/core';
+import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
 import { isPullRequestState } from '../shared/request-state.ts';
-import type { PinRef } from '@kestrel/agent-contract/shared/pins';
-import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/shared/machines';
-import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
-import { HISTORY_CLASSIFICATION_ATTEMPTS, needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
-import type { AgentPart } from '../shared/agent-parts.ts';
-import { asRun, runJson, type Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { asArrival, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
-import { asArtifactRecord, type ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
+import type { PinRef } from '@kestrel/agent-contract/sidebar';
+import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/computers';
+import type { ProjectInstructions } from '@kestrel/agent-contract/projects';
+import type { ProjectFileRow } from '@kestrel/agent-contract/projects';
+import { HISTORY_CLASSIFICATION_ATTEMPTS, needsClassification, type MomentMark, type SessionMoments } from '@kestrel/bearings';
+import type { SpendRow } from '@kestrel/bearings';
+import type { AgentPart } from '@kestrel/factories';
+import { asRun, runJson, type Run } from '@kestrel/agent-contract/workflows';
+import { asArrival, type ArrivalRecord } from '@kestrel/agent-contract/sessions';
+import { asArtifactRecord, type ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
@@ -389,6 +389,8 @@ function requestLinkOf(r: any): RequestLink {
 }
 
 const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
+  agent: 'agent',
+  purpose: 'purpose',
   title: 'title',
   state: 'state',
   note: 'note',
@@ -1013,6 +1015,7 @@ class SqliteDriver implements LocalDriver {
 
 /** A session's purpose as its column holds it: `setup`, `teach:<agent id>` for a session teaching an agent, `foreman:<factory id>` for a factory's foreman. */
 function purposeOf(raw: unknown): Pick<Session, 'purpose' | 'teaches' | 'foremanOf'> {
+  if (raw === 'onboarding' || raw === 'onboarding-live') return { purpose: raw };
   if (raw === 'setup') return { purpose: 'setup' };
   if (raw === 'scheduled-workspace') return { purpose: raw };
   if (raw === 'drafting') return { purpose: 'drafting' };

@@ -2,7 +2,7 @@
 // worker-nodes.md, section 3). A Unix domain socket's path is short by the system's limit, so a data folder
 // with a long path is refused with that reason instead of failing somewhere inside `listen`.
 import { join } from 'node:path';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export const NODE_SOCKET_FILE = 'node.sock';
 

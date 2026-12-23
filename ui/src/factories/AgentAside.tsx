@@ -4,8 +4,8 @@ import { Listing } from '../components/Listing.tsx';
 // version with the count behind it, and the table for the version before and the one in use. Only the version in use
 // is bold, as drawn; nothing else is emphasised as better or worse.
 import { ArrowUpRight, FileText } from 'lucide-react';
-import type { AgentFile } from '@kestrel/agent-contract/shared/account-agents';
-import { currentScore, headlineOf, SCORE_ROWS, scoreBars, scoreColumns, type Scorecard } from '@kestrel/server/agent-parts';
+import type { AgentFile } from '@kestrel/agent-contract/factories';
+import { currentScore, headlineOf, SCORE_ROWS, scoreBars, scoreColumns, type Scorecard } from '@kestrel/factories';
 import { useScorecard } from './agentsData.ts';
 
 const sizeText = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);

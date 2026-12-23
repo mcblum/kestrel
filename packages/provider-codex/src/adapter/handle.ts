@@ -3,14 +3,14 @@
 // A child that dies is reported as a failed turn with its stderr; the next message starts a new
 // child and resumes the thread, as a restart of Kestrel does.
 import { addRequestTokens, limitsFromNotification, limitsFromRead } from './usage.ts';
-import { realTokens, type PlanUsage, type TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
+import { realTokens, type PlanUsage, type TurnTokens } from '@kestrel/agent-contract';
 import { codexServerStates } from './servers.ts';
 import { FILE_CHANGE_APPROVAL } from './approvals.ts';
 import type { ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { KESTREL_TOOLS, type AgentAttachment, type AgentEvent, type AgentHandle, type InputAnswer, type InputOption, type InputRequest, type MidTurnMessage, type StartOptions } from '@kestrel/agent-contract';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { handleRequest, type CardReply } from './approvals.ts';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextUsage } from '@kestrel/agent-contract';
 import { codexInstruction, KESTREL_SERVER, MCP_TOKEN_ENV, threadConfig } from './config.ts';
 import { initialize, requireSignIn } from './connect.ts';
 import { toContextUsage } from './context.ts';
@@ -21,7 +21,7 @@ import { CodexMapper, fileChanges, turnEnd, type FileChange } from './map.ts';
 import { codexPolicy, policyParams, sandboxPolicy } from './policy.ts';
 import { listAnswer, withChildrenChoice, withListChoices, writableRoots } from './allow-list.ts';
 import { gitFolders } from '@kestrel/agent-host/worktree-repo';
-import { commandNamesProtected } from '@kestrel/agent-contract/shared/protected-files';
+import { commandNamesProtected } from '@kestrel/agent-contract/core';
 import { CodexUnavailable, type AppServer, type ExitInfo, type Launch } from './process.ts';
 import { RpcClosed, type IncomingRequest, type RpcConnection } from './rpc.ts';
 

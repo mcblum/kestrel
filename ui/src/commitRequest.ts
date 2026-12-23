@@ -1,4 +1,4 @@
-// Asking a session's agent to commit its work (@kestrel/server/commit-request), from the Create PR
+// Asking a session's agent to commit its work (@kestrel/code-review), from the Create PR
 // menu, the New PR form and the Commit changes button. The request goes through the composer's own
 // path (actions.reply), so it is an ordinary message and turn in the conversation. Which sessions
 // are waiting for that turn to end is kept here, per session, outside any component (like
@@ -6,7 +6,7 @@
 // the turn is read from the app store's session state and messages, then the waiting purpose runs.
 import { documentKey } from './sessionView.ts';
 import { useSyncExternalStore } from 'react';
-import { AGENT_BUSY_REASON, COMMIT_REQUEST, commitRequestEnded, hasOpenCard, isAgentBusy, nextCommitStage, type CommitStage } from '@kestrel/server/commit-request';
+import { AGENT_BUSY_REASON, COMMIT_REQUEST, commitRequestEnded, hasOpenCard, isAgentBusy, nextCommitStage, type CommitStage } from '@kestrel/code-review';
 import { actions, appStore, useApp, type AppState } from './store.ts';
 import { openGeneratedAfterCommit, regenerateAfterCommit } from './newPullRequest.ts';
 

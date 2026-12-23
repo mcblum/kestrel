@@ -4,8 +4,8 @@
 // 10.1); every remote counts, so a clone made from a mirror is the same project as one made from the other.
 // Read from git and kept a while: a remote rarely changes, and this is asked on every change.
 import { originRemote, remoteUrls } from './git.ts';
-import type { Project } from '@kestrel/agent-contract/model';
-import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
+import type { Project } from '@kestrel/agent-contract/core';
+import { repositoryKey } from '@kestrel/agent-contract/factories';
 
 const KEPT_MS = 10 * 60 * 1000;
 

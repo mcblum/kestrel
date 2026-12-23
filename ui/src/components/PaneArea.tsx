@@ -1,5 +1,5 @@
 // The main content of a page (a session's conversation, a project or group page) and the side
-// panes beside it, laid out by `paneLayout` (@kestrel/server/pane-layout): Context nearest the
+// panes beside it, laid out by `paneLayout` (@kestrel/agent-contract/sidebar): Context nearest the
 // main content (or floating over it when it does not fit), Changes, the tools column (Files,
 // Browser, Terminal stacked), the Simulator. Every pane belongs to the
 // page's scope. The main content keeps its minimum width, and gives way to its squeezed minimum
@@ -7,8 +7,8 @@
 // area, with a scroll bar that shows. A column or stacked pane that was on stays mounted,
 // out of sight, after it is turned off, so nothing in it is lost.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CONTEXT_WIDTH_LIMITS, contextCardWidth, PANE_WIDTH, paneLayout, SIM_WIDTH, type LayoutColumn, type PaneId, type StackPane } from '@kestrel/agent-contract/shared/pane-layout';
-import { parseScope, type Scope } from '@kestrel/agent-contract/shared/scope';
+import { CONTEXT_WIDTH_LIMITS, contextCardWidth, PANE_WIDTH, paneLayout, SIM_WIDTH, type LayoutColumn, type PaneId, type StackPane } from '@kestrel/agent-contract/sidebar';
+import { parseScope, type Scope } from '@kestrel/agent-contract/core';
 import type { PaneState } from '../paneState.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { reportPanes } from '../sidebarRail.ts';

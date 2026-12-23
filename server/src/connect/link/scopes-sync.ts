@@ -7,7 +7,7 @@
 // sessions have been read in this run (`scopesKept`). Only the computer an orchestrator runs on starts its queued parts
 // (scope-of-work/queue.ts); every computer may reorder, remove or restore them, and the merge carries that there.
 import { accountNames, type ArrangementPlaces } from '../../shared/account-arrangement.ts';
-import { scopesKept, scopesTravelling, type ScopeNames } from '@kestrel/agent-contract/shared/scope-of-work';
+import { scopesKept, scopesTravelling, type ScopeNames } from '@kestrel/agent-contract/delegation';
 import type { ScopeBook } from '../../scope-of-work/book.ts';
 import type { Workspace } from '../../workspace.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';

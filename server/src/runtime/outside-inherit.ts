@@ -3,9 +3,9 @@
 // its agent starts (a handoff or delegate link, or the spawner its record keeps); each mode in it, and the switch,
 // are read as they are at the command, so changing a mode or the switch counts from the next command.
 import type { OutsideInherit } from '@kestrel/agent-contract';
-import { childLeavesUnasked, childOffered } from '@kestrel/agent-host/shared/sandbox-inherit';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import { startLinkOf } from '@kestrel/agent-contract/tree';
+import { childLeavesUnasked, childOffered } from '@kestrel/settings';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
+import { startLinkOf } from '@kestrel/agent-contract/core';
 import type { RuntimeHost } from './host.ts';
 
 /** How far up a chain of starters is followed; delegation limits keep real chains far shorter. */

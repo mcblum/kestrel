@@ -1,10 +1,10 @@
 // One code block of a conversation, whole, in a tab of its own (Matt, 2026-11-19): every line, in its
 // colours, with nothing around it. The tab holds no code: it points at the block (the message and
-// where its fence starts, @kestrel/server/code-ref) and reads it from the session's messages in the
+// where its fence starts, @kestrel/conversation) and reads it from the session's messages in the
 // store, so a block the agent is still writing grows here too, and the tab survives a reload.
 import { useEffect, useMemo } from 'react';
-import { codeAt } from '@kestrel/server/code-ref';
-import { blockLanguage } from '@kestrel/server/code-guess';
+import { codeAt } from '@kestrel/conversation';
+import { blockLanguage } from '@kestrel/conversation';
 import type { View } from '../route.ts';
 import { openSession, opener } from '../route.ts';
 import { actions, useApp } from '../store.ts';

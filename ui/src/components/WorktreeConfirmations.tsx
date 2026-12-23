@@ -4,9 +4,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { LoaderCircle, Trash2 } from 'lucide-react';
 import { DialogShell } from './DialogShell.tsx';
-import { discardLoss, REMOVE_WORKTREE_ID, worktreeMenuItems, type CommitLine, type DiscardPreview } from '@kestrel/server/landing';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import { discardLoss, REMOVE_WORKTREE_ID, worktreeMenuItems, type CommitLine, type DiscardPreview } from '@kestrel/navigation';
+import type { MenuItem } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { call } from '../store.ts';
 
 const path = (sessionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/${action}`;

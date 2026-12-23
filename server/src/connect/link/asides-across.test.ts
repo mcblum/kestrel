@@ -3,11 +3,11 @@
 // calls for a session of its own, and the funnel carries them to the Mac mini, which makes the sidebar, runs it and
 // publishes its head under a kind of its own. The laptop draws it in its pane and lists it nowhere, as it does its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/model';
-import { asHeadRecord, ASIDE_HEAD_KIND } from '@kestrel/agent-contract/shared/machines';
-import { findingAsideKey } from '@kestrel/agent-contract/shared/findings';
-import { asideRefusal } from '@kestrel/agent-contract/shared/asides';
-import { turnFooters } from '@kestrel/agent-contract/shared/turns';
+import type { ChatMessage, Session, WorkspaceState } from '@kestrel/agent-contract/core';
+import { asHeadRecord, ASIDE_HEAD_KIND } from '@kestrel/agent-contract/computers';
+import { findingAsideKey } from '@kestrel/agent-contract/reviews';
+import { asideRefusal } from '@kestrel/agent-contract/sessions';
+import { turnFooters } from '@kestrel/agent-contract';
 import { scriptedFollowupAsk } from '../../followup.ts';
 import { makeRepo } from '../../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../../test-timeouts.ts';

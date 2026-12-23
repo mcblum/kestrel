@@ -4,9 +4,9 @@
 // its split. Every control is a shipped one: secondary-button, a disclosure.
 import type { ReactNode } from 'react';
 import { Bot, ChevronDown, FileText } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
-import { asGatePayload, gatePayloadOf } from '@kestrel/server/workflow-gates';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { stageKind } from '@kestrel/agent-contract/workflows';
+import { asGatePayload, gatePayloadOf } from '@kestrel/factories';
 import { needsYou, runStage, runStatus } from './floorModel.ts';
 import { RunMark } from './RunMarks.tsx';
 import { endedInFailure, type TraceEvent } from './runTrace.ts';

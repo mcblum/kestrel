@@ -4,7 +4,7 @@
 // would (see ui/src/commands.ts), so the menu and the page cannot disagree. No Electron import here,
 // so the template is tested; menu.mjs builds the menu from it.
 
-/** Each command's key until the user changes it; the same defaults as server/src/shared/shortcuts.ts. */
+/** Each command's key until the user changes it; the same defaults as packages/navigation/src/shortcuts.ts. */
 const DEFAULT_ACCELERATORS = { 'new-session': 'CmdOrCtrl+N', 'new-followup': 'CmdOrCtrl+Shift+N', 'new-tab': 'CmdOrCtrl+T', 'close-tab': 'CmdOrCtrl+W', switch: 'CmdOrCtrl+K', 'toggle-pin': 'CmdOrCtrl+Shift+P', 'toggle-pr-workflow': 'CmdOrCtrl+Shift+J', 'next-tab': 'CmdOrCtrl+Shift+]', 'prev-tab': 'CmdOrCtrl+Shift+[', 'toggle-sidebar': 'CmdOrCtrl+B', back: 'CmdOrCtrl+[', forward: 'CmdOrCtrl+]' };
 
 /** What the page may send as accelerators: known commands only, each a short string of key names. */
@@ -37,9 +37,10 @@ export function menuTemplate(send, { devTools, checkForUpdates, about, accelerat
     submenu: [{ click: about, label: `About ${appName}` }, update, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide', label: `Hide ${appName}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label: `Quit ${appName}` }],
   };
   // What's New opens the release notes page (ui WhatsNewPage) as the page's own command would.
+  const guide = { label: 'Kestrel Onboarding', click: cmd('onboarding') };
   const whatsNew = { label: 'What’s New', click: cmd('whats-new') };
   // A Mac keeps About and Check for Updates in the app menu; its Help menu has What's New alone.
-  const helpMenu = { role: 'help', label: 'Help', submenu: mac ? [whatsNew] : [whatsNew, { type: 'separator' }, update, { type: 'separator' }, { click: about, label: `About ${appName}` }] };
+  const helpMenu = { role: 'help', label: 'Help', submenu: mac ? [guide, whatsNew] : [guide, whatsNew, { type: 'separator' }, update, { type: 'separator' }, { click: about, label: `About ${appName}` }] };
   return [
     ...(mac ? [appMenu] : []),
     {

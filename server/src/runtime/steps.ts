@@ -6,8 +6,8 @@
 // up after a restart makes the same call again inside a replay context, where the approval is answered
 // by the stored choice once the card it would raise now is the same as the stored one.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ALREADY_TAKING, changedRefusal, sameCard, withStatus, type StepCall, type StepCard, type WaitingStep } from '../shared/waiting-steps.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ALREADY_TAKING, changedRefusal, sameCard, withStatus, type StepCall, type StepCard, type WaitingStep } from '@kestrel/settings';
 import type { Workspace } from '../workspace.ts';
 
 /** A replay: the stored answer, given to the call's approval once, when it asks the same thing. */

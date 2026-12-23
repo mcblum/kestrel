@@ -13,9 +13,9 @@ import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
 import { createKestrelServer } from './http.ts';
 import { asideCut } from './asides.ts';
-import { ASIDE_TOOL_REFUSAL } from '@kestrel/agent-contract/shared/asides';
-import { findingAsideKey, findingSubject, type Finding } from '@kestrel/agent-contract/shared/findings';
-import type { RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import { ASIDE_TOOL_REFUSAL } from '@kestrel/agent-contract/sessions';
+import { findingAsideKey, findingSubject, type Finding } from '@kestrel/agent-contract/reviews';
+import type { RoundFindings } from '@kestrel/agent-contract/reviews';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 

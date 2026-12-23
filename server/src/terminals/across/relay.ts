@@ -6,9 +6,9 @@
 // window's socket is not backed up, so a slow window slows the shell's sender, not this computer's memory), says it is
 // still there every KEEPALIVE_MS, and releases the channel when the window's socket closes. A refusal, or a link that
 // stays silent through every resend, ends the channel and the window is told why in plain words.
-import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/shared/scope';
+import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/core';
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { NotAnswered } from '@kestrel/held';
 import type { TerminalMessage } from '../terminal-socket.ts';
 import { ACK_CHARS, ACK_IDLE_MS, KEEPALIVE_MS, MAX_IN_FLIGHT, MAX_MESSAGES, RESENDS, SEND_GATHER_MS, asTerminalFrame, type TerminalAcrossFrame, type TerminalAcrossRequest, type TerminalWindowMessage } from './protocol.ts';

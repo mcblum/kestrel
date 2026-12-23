@@ -9,7 +9,7 @@
 // An uncaught error still ends the server as it always did; the reporter only waits (two seconds
 // at most) for the report to leave first.
 import { homedir } from 'node:os';
-import { scrubReport, type CrashReportSetup } from '../shared/crash-reports.ts';
+import { scrubReport, type CrashReportSetup } from '@kestrel/settings';
 
 export interface CrashReporter {
   /** Report a failure Kestrel caught itself. */

@@ -3,8 +3,8 @@
 // package.json the same way the build does. Never the network.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentPinsOf, AGENT_PINS_FILE, parseAgentPins, type AgentPins } from '@kestrel/agent-contract/shared/node-agent-versions';
-import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
+import { agentPinsOf, AGENT_PINS_FILE, parseAgentPins, type AgentPins } from '@kestrel/agent-contract/computers';
+import { nodeInstallPaths } from '@kestrel/agent-contract/computers';
 
 const readText = (path: string): string | null => {
   try {

@@ -5,10 +5,10 @@
 // codex/side-ask.ts). Codex answers none (Matt, 2026-11-30): `codex exec` keeps a shell that reads files, and an ask
 // reads text that may carry hostile instructions; its SideAsk refuses with that reason, so it can be added the day
 // Codex offers a tool-free ask with no other change.
-import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
-import { CODEX_LEFT_OUT } from '../shared/bearings-settings.ts';
-import type { AskTokens } from '../shared/bearings-spend.ts';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
+import { CODEX_LEFT_OUT } from '@kestrel/bearings';
+import type { AskTokens } from '@kestrel/bearings';
+import type { ModelPreset } from '@kestrel/agent-contract';
 import { TITLE_MODEL } from './claude-default-model.ts';
 
 export interface SideAskRequest {
@@ -44,7 +44,7 @@ export interface SideAsk {
   ask(request: SideAskRequest): Promise<SideAskAnswer>;
 }
 
-/** Why Codex answers no side ask: the same words on the page, in Settings and in its refusal (one copy, in shared/bearings-settings.ts). */
+/** Why Codex answers no side ask: the same words on the page, in Settings and in its refusal (one copy, in @kestrel/bearings). */
 export { CODEX_LEFT_OUT };
 
 /** The agents that may answer a side ask, in Automatic's order. Never Codex. */

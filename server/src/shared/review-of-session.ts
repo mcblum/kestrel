@@ -4,7 +4,7 @@
 // worktree, in rounds with it as the author, exactly as one the user started there (delegation.ts `startReview`).
 // A session naming itself, or its own host, is asking for a review of its own work: that is still the user's card.
 // Pure and browser-safe: who is named, and the words.
-import { partLabel, type RolePart } from '@kestrel/agent-contract/shared/roles';
+import { partLabel, type RolePart } from '@kestrel/agent-contract/core';
 
 /** What a `delegate` task names, as far as this rule reads it. */
 export interface NamedReviewTask {

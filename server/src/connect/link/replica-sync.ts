@@ -12,10 +12,10 @@
 //   only under the record id its session makes. Opening it at all proves its writer held the key.
 // - The service keeps a delete in the feed for 30 days. Having not read it for `WHOLE_AFTER_MS`, or
 //   under another key or device, this computer reads every head again and drops what is not there.
-import { keyOf, newestFirst } from '@kestrel/agent-contract/shared/session-order';
+import { keyOf, newestFirst } from '@kestrel/agent-contract/sidebar';
 import type { AccountReplica } from '../../account-replica.ts';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '@kestrel/agent-contract/shared/machines';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '@kestrel/agent-contract/computers';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
@@ -219,7 +219,7 @@ export class ReplicaSync {
     }
     const deleted = new Set([...last.values()].filter((c) => c.deleted).map((c) => c.id));
     const gone = deleted.size > 0 ? (await this.deps.replica.heads()).filter((h) => deleted.has(tag(headLabel(h.id)))).map((h) => h.id) : [];
-    await this.deps.replica.apply({ heads, gone, members: [...machines.keys()], whole: since === 0, mark: { seq: feed.next, at: now, scope, members: [...machines.keys()] } });
+    await this.deps.replica.apply({ here: desk.id, heads, gone, members: [...machines.keys()], whole: since === 0, mark: { seq: feed.next, at: now, scope, members: [...machines.keys()] } });
     this.current = true;
   }
 

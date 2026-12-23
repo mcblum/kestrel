@@ -4,9 +4,9 @@
 // The server says when a project's material changed (`project-material`, here or on another computer of the
 // account; issue 92), and every entry of it this window holds is asked again: `putResource` replaces one only when
 // the answer really changed. The text is never pushed itself.
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ElsewhereFile, ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import type { InstructionsView } from '@kestrel/agent-contract/projects';
+import type { ElsewhereFile, ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/projects';
 import { act, appStore, call, projectMaterialSocket, putResource, sendBytes } from '../store.ts';
 import { fetchResource } from './resources.ts';
 import { materialPathsOf } from '../projectMaterialPaths.ts';

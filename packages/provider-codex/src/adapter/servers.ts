@@ -1,7 +1,7 @@
 // Kestrel's own MCP servers in a Codex session, from Codex's own report (`mcpServerStatus/list`), for
 // the session header. A server Codex cannot reach (SSE: Codex speaks only streamable HTTP, checked on
 // codex-cli 0.167.2) was never handed to it, and says so (shared/mcp-servers.ts `codexCannot`). Pure.
-import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/shared/mcp-servers';
+import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/connect';
 
 type Obj = Record<string, unknown>;
 

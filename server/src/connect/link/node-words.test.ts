@@ -1,7 +1,7 @@
 // A worker node and the recovery words (worker-nodes.md, W5): never shown on it, never typed into it, and so never
 // made there: a node does not make the account's first key, and it signs in by a device grant, not the browser.
 import { describe, expect, test } from 'vitest';
-import { recoveryWordsRefusal } from '@kestrel/agent-contract/shared/connect';
+import { recoveryWordsRefusal } from '@kestrel/agent-contract/connect';
 import { memorySettings } from '../../suggestions/prefs.ts';
 import { until } from '../../test-agent.ts';
 import { NO_KEY_YET_HERE } from './account-keys.ts';

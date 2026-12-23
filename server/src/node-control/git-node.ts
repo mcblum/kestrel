@@ -3,8 +3,8 @@
 // its git and its sessions' agents run in (node-git-env.ts), and says the repositories of the account's projects and
 // what the account's other computers publish about their git. No key or token is in what it says.
 import type { KestrelHandle } from '../start-server.ts';
-import { linkText, type ConnectAccount, type ConnectLink } from '@kestrel/agent-contract/shared/connect';
-import type { NodeGitFacts, PublishedGit } from '@kestrel/agent-contract/shared/node-commands';
+import { linkText, type ConnectAccount, type ConnectLink } from '@kestrel/agent-contract/connect';
+import type { NodeGitFacts, PublishedGit } from '@kestrel/agent-contract/computers';
 
 /** The parts of a running server the node's answer is read from. */
 export type GitFactsSource = {

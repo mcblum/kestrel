@@ -7,10 +7,10 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { baseOf, currentBranch, git, headCommit, isAncestor, uncommittedFiles, type WorktreeStart } from '../git.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { realPushGit, type PushGit } from '../runtime/node-push.ts';
 import { pushSaid } from '../shared/node-push.ts';
-import { callerPlan, ownBranchPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom, type OwnPlan } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { callerPlan, ownBranchPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom, type OwnPlan } from '@kestrel/agent-contract/delegation';
 
 /** What of a worktree's state the plan needs, read from git. */
 export async function worktreeFacts(worktree: string, g: PushGit = realPushGit): Promise<Pick<CallerFacts, 'branch' | 'bases' | 'origin' | 'underWay' | 'dirty'>> {

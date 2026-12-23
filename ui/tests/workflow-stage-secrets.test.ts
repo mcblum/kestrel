@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { envNameProblem } from '@kestrel/agent-contract/shared/command-secrets';
-import { parseWorkflow, STORED, workflowText, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
+import { envNameProblem } from '@kestrel/agent-contract/workflows';
+import { parseWorkflow, STORED, workflowText, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import type { WorkflowSummary } from '@kestrel/factories';
 // The editor reads the store, which wants a page: a quiet one is enough to draw markup.
 const g = globalThis as Record<string, unknown>;
 g.window ??= { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEventListener() {}, removeEventListener() {} };

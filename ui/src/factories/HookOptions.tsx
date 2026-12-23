@@ -4,7 +4,7 @@
 // that holds the address (this one, or the one it names, through the funnel) and is shown afterwards only as set or not
 // set there, with Clear and Replace from any computer. No sender is named.
 import { useState } from 'react';
-import type { HookState } from '@kestrel/agent-contract/shared/workflow-input';
+import type { HookState } from '@kestrel/agent-contract/workflows';
 import { useDraft } from '../unsaved.ts';
 import { setHookOptions } from './inputsData.ts';
 import { useMachineName } from '../machines.ts';

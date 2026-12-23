@@ -7,10 +7,10 @@
 import { SettingHeading } from './SettingHelp.tsx';
 import { showInManager } from '../platform.ts';
 import { useState } from 'react';
-import type { Project } from '@kestrel/agent-contract/model';
-import { defaultFolder, placeFolder } from '@kestrel/agent-contract/shared/project-folders';
+import type { Project } from '@kestrel/agent-contract/core';
+import { defaultFolder, placeFolder } from '@kestrel/agent-contract/projects';
 import { runMenuAction } from '../commands.ts';
-import type { FolderMove, FolderMoveOffer } from '@kestrel/server/folder-moves';
+import type { FolderMove, FolderMoveOffer } from '@kestrel/navigation';
 import { projectCalls, relocateFolder, relocateMoved } from '../projectActions.ts';
 import { AddFolderInput } from './AddFolderInput.tsx';
 import { MoveOthersDialog } from './MoveOthersDialog.tsx';

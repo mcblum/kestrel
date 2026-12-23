@@ -35,7 +35,7 @@
 // codex-cli 0.167.2, 2026-11-23). The checkout's git folders are therefore writable roots of every
 // turn (`gitFolders` in worktree-repo.ts; handle.ts), as a Claude child's sandbox already has them.
 // Network is on in workspace-write (`sandbox_workspace_write.network_access`), as for Claude.
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 
 /** Every level `codexPolicy` maps: the mode menu offers these for Codex. */
 export const CODEX_LEVELS: readonly PermissionLevel[] = ['auto', 'ask', 'edits', 'plan', 'bypass', 'readonly'];

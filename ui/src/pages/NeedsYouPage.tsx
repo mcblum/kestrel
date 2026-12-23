@@ -1,6 +1,6 @@
 // Needs you: resolve decisions and blockers. Each row shows the real reason it is waiting.
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { FILTER_LABEL, inView, matchesFilter } from '@kestrel/agent-contract/shared/status';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { FILTER_LABEL, inView, matchesFilter } from '@kestrel/agent-contract/core';
 import { AttentionRow } from './AttentionRow.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { PageHeader } from './PageHeader.tsx';

@@ -5,14 +5,14 @@
 // chosen stay on the round's card, and Show the card again (or Undo) brings it back. Dismissing one finding, answering its question and starting a sidebar about
 // it are a finding's own actions on its round's card (finding-actions.ts, asides.ts): the card reads
 // its findings from there, so there is one copy. Nothing here blocks: findings warn, never block.
-import type { ChatMessage, SessionState } from '@kestrel/agent-contract/model';
-import { fixAllMessage, openFindings, REVIEW_END_NOTE, reviewEndDecided, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/shared/round-findings';
+import type { ChatMessage, SessionState } from '@kestrel/agent-contract/core';
+import { fixAllMessage, openFindings, REVIEW_END_NOTE, reviewEndDecided, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
 
-import { REVIEW_END_ACTIONS, type ReviewEndAction } from '@kestrel/agent-contract/shared/round-findings';
+import { REVIEW_END_ACTIONS, type ReviewEndAction } from '@kestrel/agent-contract/reviews';
 
 export { REVIEW_END_ACTIONS, type ReviewEndAction };
 export const isReviewEndAction = (v: unknown): v is ReviewEndAction => REVIEW_END_ACTIONS.includes(v as ReviewEndAction);

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { MenuItem } from '@kestrel/agent-contract/core';
 import { openFrom } from './controls/anchor.ts';
 
 interface Props {

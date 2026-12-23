@@ -1,7 +1,7 @@
 // "Commit changes": asks the session's agent to commit its work (commitRequest.ts), the same
 // message the Create PR menu and the New PR form send. Shown only while the session has uncommitted
 // files; disabled, saying why, while the agent is mid-turn; "Committing…" until that turn ends.
-// Count with `uncommittedCount(git)` from @kestrel/server/commit-request.
+// Count with `uncommittedCount(git)` from @kestrel/code-review.
 import { useCommitRequest } from '../commitRequest.ts';
 
 interface Props {

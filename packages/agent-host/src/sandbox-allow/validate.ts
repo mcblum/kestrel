@@ -7,10 +7,10 @@
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { resolveReal } from '../agents/confine.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { FolderAccess, SandboxAllowEntry } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { PROGRAM_WORD } from '@kestrel/agent-contract/sandbox-allow/match';
-import { isWrapper } from '@kestrel/agent-contract/sandbox-allow/wrappers';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { FolderAccess, SandboxAllowEntry } from '@kestrel/agent-contract';
+import { PROGRAM_WORD } from '@kestrel/agent-contract/sandbox';
+import { isWrapper } from '@kestrel/agent-contract/sandbox';
 
 /** A program and at most this many words after it. */
 const MAX_SUBCOMMAND_WORDS = 2;

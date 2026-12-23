@@ -1,5 +1,5 @@
-// The conversation's messages in order, as rows (@kestrel/server/conversation-rows). A stretch where
-// the agent worked on its own is drawn folded where it began (@kestrel/server/conversation-folds).
+// The conversation's messages in order, as rows (@kestrel/conversation). A stretch where
+// the agent worked on its own is drawn folded where it began (@kestrel/conversation).
 //
 // Only the rows near the screen are on the page (Issue 8, "Long conversations stay fast"): the list
 // is virtualized by @tanstack/react-virtual over the conversation's own scroll area, every row is
@@ -8,9 +8,9 @@
 // when it is opened again, so its scroll position comes back exactly.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ForwardedRef, type ReactNode, type RefObject } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/server/conversation-rows';
-import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/conversation';
+import { isOpenDesignReview, nextStepAtEnd } from '@kestrel/agent-contract/sessions';
 import { Message, type ConversationReply } from './Conversation.tsx';
 import { RowView } from './ConversationRowView.tsx';
 import { TranscriptCards } from './InlineCard.tsx';
@@ -130,6 +130,44 @@ function useRowVirtualizer({ rows, sessionId, scrollRef, scrollMargin, isFollowi
 
 type RowVirtualizer = ReturnType<typeof useRowVirtualizer>;
 
+/**
+ * Measures the drawn rows again before the page is painted, whenever what they draw changes. The list's height is the
+ * sum of its rows' measured heights, and a row's own observer only reports a change a frame after it is drawn. When a
+ * turn stops running the status line under the list goes and the turn's footer comes into its last row in the same
+ * change: measured late, the conversation was short by the status line for a frame or more, so the view dropped and
+ * came back (the flicker at the end of a conversation).
+ */
+function useMeasureOnChange({ list, scrollRef, virtualizer, isFollowing, rows, working }: MeasureOptions) {
+  // Where the list first opens is not this hook's: the list starts at `initialTop` and the conversation decides then
+  // whether it follows the end (conversationFollow.ts), after this first pass. Until then, it never moves the view.
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const el = list.current;
+    const scroller = scrollRef.current;
+    if (!el || !scroller) return;
+    // `resizeItem`, not `measureElement`: the latter skips a list it counts as scrolling, and following the end
+    // scrolls it on every change.
+    for (const row of el.querySelectorAll<HTMLElement>(':scope > .message-row')) {
+      virtualizer.resizeItem(virtualizer.indexFromElement(row), Math.round(row.getBoundingClientRect().height));
+    }
+    // Measuring laid the page out while the list still had its old height, and the browser may have pulled the view
+    // up to that shorter end. The height React is about to draw is written now, and a view that follows the end is
+    // put back there, before anything is painted.
+    el.style.height = `${virtualizer.getTotalSize()}px`;
+    if (placed.current && isFollowing()) scroller.scrollTop = scroller.scrollHeight;
+    placed.current = true;
+  }, [list, scrollRef, virtualizer, isFollowing, rows, working]);
+}
+
+interface MeasureOptions {
+  list: RefObject<HTMLDivElement | null>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  virtualizer: RowVirtualizer;
+  isFollowing: () => boolean;
+  rows: readonly ConversationRow[];
+  working: boolean;
+}
+
 /** What the conversation asks of the list: a jump to the card waiting for an answer. */
 function useListHandle(ref: ForwardedRef<MessageListHandle>, rows: readonly ConversationRow[], virtualizer: RowVirtualizer, scrollRef: RefObject<HTMLDivElement | null>) {
   const near = (index: number) => virtualizer.scrollToIndex(index, { align: 'center' });
@@ -161,6 +199,7 @@ export const MessageList = forwardRef<MessageListHandle, Props>(function Message
   const scrollMargin = useListOffset(scrollRef, list);
   const virtualizer = useRowVirtualizer({ rows, sessionId, scrollRef, scrollMargin, isFollowing, initialTop });
   useListHandle(ref, rows, virtualizer, scrollRef);
+  useMeasureOnChange({ list, scrollRef, virtualizer, isFollowing, rows, working });
   // An open next step is drawn at the end of the turn, not where the agent sent it (it may have
   // written more afterwards), and not at all until the turn ends (shared/conversation-ends.ts).
   const displayed = useRef<string | undefined>(undefined);

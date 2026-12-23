@@ -2,7 +2,7 @@
 // div with the popup's own class and role, kept inside the window by usePopupPlacement. What opens
 // and closes it, focus and keys stay with the component that renders it.
 import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from 'react';
-import type { Align, Side } from '@kestrel/server/popup-place';
+import type { Align, Side } from '@kestrel/navigation';
 import { opensUpward, rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 
 interface Props extends HTMLAttributes<HTMLDivElement> {

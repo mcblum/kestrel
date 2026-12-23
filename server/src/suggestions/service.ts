@@ -7,12 +7,12 @@
 // child's on the top of its tree, naming the child (`about`), and its kind acts on the child as it would
 // there. Such a card goes by itself once its request is merged or closed (`withdrawGone`), and one found
 // gone when a button is pressed leaves its line instead of acting.
-import { RENEWED_LINE, RENEWED_REFUSAL } from '@kestrel/agent-contract/shared/design-review';
+import { RENEWED_LINE, RENEWED_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { cardSession, isPlacedCard, isRequestCard } from '../shared/request-cards.ts';
-import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { cardSession, isPlacedCard, isRequestCard } from '@kestrel/code-review';
+import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
@@ -344,6 +344,7 @@ export class Suggestions {
   private carryOn(kind: SuggestionKind, settled: Suggestion, after: PressedAfter, before: Suggestion): void {
     const work = (async () => {
       let line: string;
+      let added: Record<string, unknown> | undefined;
       try {
         line = await after.run();
       } catch (error) {
@@ -356,19 +357,24 @@ export class Suggestions {
             this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not say why its work failed: ${message(again)}`);
             return reason;
           });
-          if (typeof said === 'string') return said;
+          if (typeof said === 'string') return { line: said };
+          if ('line' in said) return said;
           // The answer did nothing: the card is open again as it was, saying why, to be answered again.
           this.pressed.delete(settled.id);
-          this.host.show(settled.sessionId, { ...before, state: 'open', line: said.reopen });
+          // A card that opens again as something else replaces its payload, text and answers whole: nothing it no longer
+          // holds is merged back from before.
+          const reopened = said.card ? { ...before, ...said.card } : { ...before, ...(said.payload ? { payload: { ...before.payload, ...said.payload } } : {}) };
+          this.host.show(settled.sessionId, { ...reopened, state: 'open', line: said.reopen });
           return null;
         });
         if (reopened === null) return;
-        line = reopened;
+        line = reopened.line;
+        added = 'payload' in reopened ? reopened.payload : undefined;
       }
       // As the card is now (a later step may have changed it), without its in-progress mark.
       const now = suggestionsIn((await this.host.messages(settled.sessionId).catch(() => null)) ?? []).find((s) => s.id === settled.id) ?? settled;
       const { working: _working, ...done } = now;
-      this.host.show(settled.sessionId, { ...done, line, answeredAt: this.now() });
+      this.host.show(settled.sessionId, { ...done, ...(added ? { payload: { ...done.payload, ...added } } : {}), line, answeredAt: this.now() });
     })().catch((error: unknown) => this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not be settled: ${message(error)}`));
     this.working.add(work);
     this.carrying.add(settled.id);

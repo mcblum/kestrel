@@ -12,9 +12,9 @@ import remarkGfm from 'remark-gfm';
 import '../styles/markdown.css';
 import { codeBlockFor } from './CodeBlock.tsx';
 import { Thumb } from './Pictures.tsx';
-import { viewablePathIn } from '@kestrel/server/viewable-files';
+import { viewablePathIn } from '@kestrel/code-review';
 import { fileOpener } from '../sessionView.ts';
-import { isAppPage } from '@kestrel/server/routes';
+import { isAppPage } from '@kestrel/navigation';
 import { opener } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
 
@@ -72,13 +72,12 @@ export type PictureOf = (src: string, alt: string) => ReactNode;
 
 function componentsFor(sessionId: string | undefined, messageId: string | undefined, picture: PictureOf | undefined, linksBeside: boolean): Components {
   const pre = codeBlockFor(sessionId, messageId) as Components['pre'];
-  const link = linksBeside ? BesideLink : OutLink;
+  const Link = linksBeside ? BesideLink : OutLink;
   if (!sessionId && picture) {
     const img: Components['img'] = ({ src, alt }) => (typeof src !== 'string' || !src ? null : REMOTE.test(src) ? <img src={src} alt={alt ?? ''} /> : picture(src, alt ?? ''));
-    return { a: link, pre, table, img };
+    return { a: Link, pre, table, img };
   }
-  if (!sessionId && linksBeside) return { a: link, pre, table };
-  if (!sessionId) return { a: OutLink, pre, table };
+  if (!sessionId) return { a: Link, pre, table };
   const img: Components['img'] = ({ src, alt }) => {
     if (typeof src !== 'string' || !src) return null;
     if (REMOTE.test(src)) return <img src={src} alt={alt ?? ''} />;
@@ -87,7 +86,7 @@ function componentsFor(sessionId: string | undefined, messageId: string | undefi
   // A link to a local Markdown or PDF file opens it here; any other link goes out as usual.
   const a = (props: LinkProps) => {
     const path = viewablePathIn(props.href ?? '');
-    if (!path) return <OutLink {...props} />;
+    if (!path) return <Link {...props} />;
     const { children, node: _node, ...rest } = props;
     return (
       <a {...rest} href={props.href} title={`Open ${path} in a tab`} {...fileOpener(sessionId, path)} onClickCapture={event => event.preventDefault()}>

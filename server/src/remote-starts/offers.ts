@@ -3,19 +3,19 @@
 // Connect (connect/link/offers-sync.ts), so the two never disagree (kestrel-connect.md, "What a computer
 // offers, as built"). Every string is cleaned (shared/machine-offers.ts) before either leaves the computer.
 import { homedir, userInfo } from 'node:os';
-import type { Agent, Project } from '@kestrel/agent-contract/model';
+import type { Agent, Project } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
-import { cleanOffers } from '@kestrel/agent-contract/shared/machine-offers';
-import type { NodeUpdateNote } from '@kestrel/agent-contract/shared/node-update';
-import type { NodePublished } from '@kestrel/agent-contract/shared/node-facts';
-import type { ComputerPublished } from '@kestrel/agent-contract/shared/computer-settings';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { offeredClones } from '@kestrel/agent-contract/shared/project-clone';
-import { defaultFolder, folderName } from '@kestrel/agent-contract/shared/project-folders';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { cleanOffers } from '@kestrel/agent-contract/computers';
+import type { NodeUpdateNote } from '@kestrel/agent-contract/computers';
+import type { NodePublished } from '@kestrel/agent-contract/computers';
+import type { ComputerPublished } from '@kestrel/agent-contract/computers';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { offeredClones } from '@kestrel/agent-contract/projects';
+import { defaultFolder, folderName } from '@kestrel/agent-contract/projects';
+import type { ModelPreset } from '@kestrel/agent-contract';
 import type { Workspace } from '../workspace.ts';
 import { remoteStartsOff } from './prefs.ts';
-import { rememberedSignature, remoteStartChoices, type AgentModels, type RemoteStartChoices, type RemoteStartProject } from '@kestrel/agent-contract/remote-starts/session-start';
+import { rememberedSignature, remoteStartChoices, type AgentModels, type RemoteStartChoices, type RemoteStartProject } from '@kestrel/agent-contract/delegation';
 import type { Background } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 

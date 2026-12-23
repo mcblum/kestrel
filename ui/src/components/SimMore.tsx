@@ -2,7 +2,7 @@
 // menu anchored under the button so the bar stays one line.
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, Mic, Vibrate, Volume1, Volume2 } from 'lucide-react';
-import { cannot, type SimButton, type SimCapabilities } from '@kestrel/server/simulator';
+import { cannot, type SimButton, type SimCapabilities } from '@kestrel/panes';
 import { simulator } from '../simulatorStore.ts';
 import { Popup } from './Popup.tsx';
 

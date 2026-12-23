@@ -2,7 +2,7 @@
 // command a key runs, found by what it does or by its keys, each changed by pressing the new key.
 // A key another command has, or one that is reserved, is refused with the reason.
 import { useEffect, useState } from 'react';
-import { assignProblem, bindingFor, bindingOf, formatBinding, searchShortcuts, SHORTCUT_COMMANDS, type ShortcutCommand } from '@kestrel/server/shortcuts';
+import { assignProblem, bindingFor, bindingOf, formatBinding, searchShortcuts, SHORTCUT_COMMANDS, type ShortcutCommand } from '@kestrel/navigation';
 import { isMac, resetShortcuts, setShortcut, useShortcuts } from '../shortcuts.ts';
 import { SettingHeading } from './SettingHelp.tsx';
 

@@ -4,9 +4,9 @@
 // itself; the session is told what was done and what was kept, and why. A worktree the policy removes
 // without archiving the session is left for the automatic removal, a day after it was last used.
 import { git, uncommittedFiles } from '../git.ts';
-import type { Session } from '@kestrel/agent-contract/model';
-import { cleanupPlan, cleansUp, mergedNotice, policyFor, type CleanupPlan, type PolicyByScope } from '../shared/cleanup-policy.ts';
-import { scriptFailure, type ScriptOutcome } from '../shared/project-scripts.ts';
+import type { Session } from '@kestrel/agent-contract/core';
+import { cleanupPlan, cleansUp, mergedNotice, policyFor, type CleanupPlan, type PolicyByScope } from '@kestrel/settings';
+import { scriptFailure, type ScriptOutcome } from '@kestrel/setup';
 
 export interface MergeCleanupDeps {
   policies(): Promise<PolicyByScope>;

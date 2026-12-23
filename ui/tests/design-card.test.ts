@@ -1,8 +1,8 @@
 // What a design card draws, read from the suggestion alone (designCard.ts; issue 145).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { designButtons, designShows, type DesignResult } from '@kestrel/agent-contract/shared/design-review';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { designButtons, designShows, type DesignResult } from '@kestrel/agent-contract/reviews';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { designCardView } from '../src/designCard.ts';
 
 const result = (over: Partial<DesignResult> = {}): DesignResult => ({
@@ -35,7 +35,7 @@ const card = (r: DesignResult, over: Partial<Suggestion> = {}, payload: Record<s
 
 test('an open card: its screens paired light first, each picture fetched by reference, the spend and who drew it', () => {
   const view = designCardView(card(result()))!;
-  assert.deepEqual(view.screens, [{ name: 'checkout', variants: [{ label: 'Light', picture: 1 }, { label: 'Dark', picture: 0 }] }]);
+  assert.deepEqual(view.screens, [{ name: 'checkout', key: 'checkout', id: 'checkout#d1', owner: 'd1', variants: [{ label: 'Light', picture: 1 }, { label: 'Dark', picture: 0 }] }]);
   assert.deepEqual(view.pictures.map((p) => [p.sessionId, p.kind, p.name]), [['d1', 'raw', '/w/checkout-dark.png'], ['d1', 'raw', '/w/checkout-light.png']]);
   assert.equal(view.spend, '6,100 tokens this pass, 18,420 in all');
   assert.equal(view.designer, 'Astra');

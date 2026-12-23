@@ -1,8 +1,8 @@
 import { memo } from 'react';
-import type { ForeignOrigin } from '@kestrel/agent-contract/shared/foreign-sessions';
-import { carriesOnLines, notCarriedLines } from '@kestrel/server/imported-sessions';
-import type { NotCarried } from '@kestrel/agent-contract/model';
-import { tildePath } from '@kestrel/server/project-search';
+import type { ForeignOrigin } from '@kestrel/agent-contract/sessions';
+import { carriesOnLines, notCarriedLines } from '@kestrel/imported-sessions';
+import type { NotCarried } from '@kestrel/agent-contract/core';
+import { tildePath } from '@kestrel/navigation';
 
 const fullDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });

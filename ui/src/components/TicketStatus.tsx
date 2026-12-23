@@ -3,9 +3,9 @@
 // with a toast and Undo). The moves are an answer asked for on each click, not held data: a tracker's
 // workflow can change between clicks. Grey like every control: a status is words, never a colour.
 import { ChevronDown } from 'lucide-react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { Ticket, TicketMove } from '@kestrel/agent-contract/shared/tickets';
+import type { MenuItem } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { Ticket, TicketMove } from '@kestrel/agent-contract/tickets';
 import { contextMenu } from '../menuState.ts';
 import { actions, call } from '../store.ts';
 

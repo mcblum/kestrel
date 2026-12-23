@@ -24,7 +24,7 @@ const TAG_BYTES = 16;
 const NONCE = Buffer.alloc(12);
 
 /** What is sealed under the ADK; part of every seal's associated data. */
-export type SealKind = 'record' | 'message' | 'keyring' | 'previous' | 'push' | 'push-prefs';
+export type SealKind = 'record' | 'message' | 'keyring' | 'previous' | 'push' | 'push-prefs' | 'status';
 
 export const newAccountKey = (): Buffer => randomBytes(KEY_BYTES);
 

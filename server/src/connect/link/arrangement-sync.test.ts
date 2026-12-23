@@ -8,16 +8,16 @@ import { projectField, SET_ELSEWHERE } from '../../shared/account-arrangement.ts
 // read, stamped or written.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { DEFAULT_COLOURS, type ColourSettings } from '../../shared/colours.ts';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, type Fields } from '@kestrel/agent-contract/sidebar';
+import { DEFAULT_COLOURS, type ColourSettings } from '@kestrel/navigation';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import { until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { ARCHIVE_FAILED, ARCHIVE_TAKE_LIMIT_MS, ARCHIVE_TOO_SLOW, type ArchiveCarrier, type ArrangementPart } from '../../arrangement-store.ts';
 import { archiveElsewhere } from '../../arrange-elsewhere.ts';
-import { agreedOf, ARCHIVE_AGREED_MAX, ARCHIVES_COMPARED, tooManyAgreed, type ArchiveRefusal } from '../../shared/account-archive.ts';
-import { MORE_UNDER_IT } from '@kestrel/agent-host/shared/session-archive';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { agreedOf, ARCHIVE_AGREED_MAX, ARCHIVES_COMPARED, tooManyAgreed, type ArchiveRefusal } from '@kestrel/agent-contract/sidebar';
+import { MORE_UNDER_IT } from '@kestrel/navigation';
+import { Refused } from '@kestrel/agent-contract/core';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
 import { AccountKeys, type KeysTrust } from './account-keys.ts';

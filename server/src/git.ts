@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/model';
-import { branchName, branchSlug, shortId } from './shared/branch-prefix.ts';
-import { NO_FOLDER_YET } from '@kestrel/agent-contract/shared/project-folders';
+import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/core';
+import { branchName, branchSlug, shortId } from '@kestrel/settings';
+import { NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 import { Refused } from './workspace.ts';
 
 const run = promisify(execFile);
@@ -305,7 +305,7 @@ async function withScratchIndex<T>(worktreePath: string, read: (env: Record<stri
   }
 }
 
-/** Validate and freeze exactly what will be applied before the draft is claimed. */
+/** Validate and freeze exactly what will be applied before the draft is claimed. Empty when the working files match `local`. */
 export async function prepareCheckoutEdits(repo: string, head: string, expected: { branch: string; local: string; status: string }): Promise<Buffer> {
   return withScratchIndex(repo, async (env, scratch) => {
     const patch = join(scratch, 'edits.patch');
@@ -314,7 +314,10 @@ export async function prepareCheckoutEdits(repo: string, head: string, expected:
     await git(repo, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all', '--src-prefix=a/', '--dst-prefix=b/', `--output=${patch}`, expected.local, '--'], { env });
     const status = await git(repo, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all']);
     if (status !== expected.status || await currentBranch(repo) !== expected.branch || await headCommit(repo) !== expected.local) throw new Refused('The checkout changed before edits could be copied. Start again to review the changes.');
-    if (statSync(patch).size > 64 * 1024 * 1024) throw new Refused('The changes exceed 64 MB. Start clean or commit the changes first.');
+    const size = statSync(patch).size;
+    // Status can list a path whose working file matches the commit (a staged edit undone in the file): nothing to copy.
+    if (size === 0) return Buffer.alloc(0);
+    if (size > 64 * 1024 * 1024) throw new Refused('The changes exceed 64 MB. Start clean or commit the changes first.');
     const target = { GIT_INDEX_FILE: join(scratch, 'target') };
     await git(repo, ['read-tree', head], { env: target });
     try {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Pin, PinKind } from '@kestrel/agent-contract/model';
+import type { Pin, PinKind } from '@kestrel/agent-contract/core';
 import { asPinsState, fieldsOfPins, MAX_TOMBSTONES, mergePins, NO_PINS, pinsOfFields, renamePins, samePins, withShared, type PinsState } from './account-pins.ts';
 
 const pin = (kind: PinKind, id: string, pinnedAt: number): Pin => ({ kind, id, pinnedAt });

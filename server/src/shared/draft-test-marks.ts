@@ -1,6 +1,6 @@
 // For the message box's tests: a draft written with its caret as `|` (or its selection as
 // `[`..`]`), and the keys the box handles, made through the same functions the box calls.
-import { applyChange, arrowChange, deleteChange, lineBreakChange, tabChange, type Change, type DraftState } from './draft-edit.ts';
+import { applyChange, arrowChange, deleteChange, lineBreakChange, tabChange, type Change, type DraftState } from '@kestrel/conversation';
 
 export function parse(marked: string): DraftState {
   if (marked.includes('|')) {

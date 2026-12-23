@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '@kestrel/agent-host/shared/followups';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '@kestrel/factories';
 import { FollowupsService, type FollowupSaved } from './service.ts';
 import { FollowupBook } from './book.ts';
 import { followupsRoute } from './routes.ts';

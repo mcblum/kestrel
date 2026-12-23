@@ -7,7 +7,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PaneClose, PaneHead } from './PaneHead.tsx';
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, X } from 'lucide-react';
-import { addressFromInput, checkBrowserUrl, NEEDS_DESKTOP } from '@kestrel/server/browser';
+import { addressFromInput, checkBrowserUrl, NEEDS_DESKTOP } from '@kestrel/panes';
 import type { WebviewHost } from '../browserHost.ts';
 import { browserLayer } from '../browserLayer.ts';
 import { browserGuard, browserPane, hasBrowserPane, useBrowserView } from '../browserStore.ts';

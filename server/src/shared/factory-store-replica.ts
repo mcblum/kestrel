@@ -1,6 +1,6 @@
-import { textHasKey } from '@kestrel/agent-contract/shared/setup-record';
-import { asFields, mergeFields, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { storeName, storeRecordProblem, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/shared/factory-store';
+import { textHasKey } from '@kestrel/agent-contract/connect';
+import { asFields, mergeFields, type Fields } from '@kestrel/agent-contract/sidebar';
+import { storeName, storeRecordProblem, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/factories';
 
 export interface StoreAddress {
   factory: string;

@@ -1,7 +1,7 @@
 import { opener, openSession, openView, wantsNewTab } from '../route.ts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { CalendarClock, Folder, FolderGit2, Import, MessageSquare, Search as SearchIcon, Tag, Waypoints } from 'lucide-react';
-import { search, type SearchHit } from '@kestrel/server/search';
+import { search, type SearchHit } from '@kestrel/navigation';
 import { homePath } from '../pages/viewTitle.ts';
 import { AGENT_LABEL, projectName, statusText } from '../labels.ts';
 import { useApp } from '../store.ts';

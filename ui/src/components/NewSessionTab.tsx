@@ -2,10 +2,10 @@
 // tab becomes that session in place. The message box sits at the bottom, where it stays once
 // the session is running, with the same row of controls.
 import { useChosenFolder } from './FolderPicker.tsx';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CornerDownLeft } from 'lucide-react';
-import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
-import type { Controls, Tab } from '@kestrel/agent-contract/shared/tabs';
+import { fitsGroup } from '@kestrel/agent-contract/projects';
+import type { Controls, Tab } from '@kestrel/agent-contract/sidebar';
 import { actions, drafts, messageFor, reportRefusal, setSentThere, useApp } from '../store.ts';
 import { SentThereMessage } from './SentThere.tsx';
 import { startThere } from '../startThere.ts';
@@ -19,12 +19,12 @@ import { useAttachments } from './attachments/useAttachments.tsx';
 import { MessageInput, type MessageInputHandle } from './MessageInput.tsx';
 import { useSlashMenu } from './useSlashMenu.tsx';
 import { useResource } from '../data/resources.ts';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { remoteMode } from '@kestrel/agent-contract/shared/start-computer';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { remoteMode } from '@kestrel/agent-contract/delegation';
 import { useOtherComputers } from '../startComputers.ts';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
-import { applySessionPreset, clearSessionPreset, presetStartProblem, reconcilePreset, type SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
-import { SessionPresetShelf, SessionPresetSummary, SessionPresetsCaret, presetsInOrder, usePresetRunner, usePresetsHidden, useSessionPresets } from './SessionPresets.tsx';
+import type { SlashCommand } from '@kestrel/agent-contract';
+import { applySessionPreset, clearSessionPreset, openedDraft, presetStartProblem, reconcilePreset, type SessionPreset } from '@kestrel/agent-contract';
+import { SessionPresetShelf, SessionPresetSummary, SessionPresetsCaret, presetsInOrder, usePresetRunner, usePresetsHidden, useSessionPresets, useSessionPresetsSettled } from './SessionPresets.tsx';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 
 /** What "/" offers for the agent and project chosen in the box: asked of the agent without starting anything. */
@@ -55,9 +55,10 @@ export function NewSessionTab({ tab }: { tab: Extract<Tab, { kind: 'new' }> }) {
       </div> : question(false)}
     </div>
   } onCreated={(id) => {
-    // A session preset's choices were this draft's alone: what is remembered for the next draft is what it held before.
+    // The draft's own choices are remembered as they were before its session preset, and the preset beside them: the
+    // next fresh draft opens with it applied, so Clear preset there puts back those choices (Matt, 2026-12-22).
     const { modelChosen: _chosen, purpose: _purpose, teaches: _teaches, ...sent } = clearSessionPreset(controls);
-    tabActions.becomeSession(tab.id, id, sent);
+    tabActions.becomeSession(tab.id, id, sent, controls.sessionPreset);
   }} />;
 }
 
@@ -81,11 +82,30 @@ interface ComposerProps {
 }
 
 export function NewSessionComposer({
-  controls: draft, onChange: setDraft, draftKey: sentKey, tabId, heading, offerPresets = false, initialText, placeholder = 'Describe your task…', label = 'Describe your task',
+  controls: given, onChange: setDraft, draftKey: sentKey, tabId, heading, offerPresets = false, initialText, placeholder = 'Describe your task…', label = 'Describe your task',
   submitLabel = 'Start the session (Enter). Shift Enter adds a new line', beforeCreate, onCreated, onBusy, onError,
 }: ComposerProps) {
-  // A change made by hand reconciles the draft's session preset (shared/session-presets.ts).
-  const onChange = (next: Controls) => setDraft(reconcilePreset(draft, next));
+  // Session presets: every project's, for a regular local draft; applying one chooses its project.
+  const allPresets = useSessionPresets();
+  const settledPresets = useSessionPresetsSettled();
+  // A fresh draft opens with the session preset the last session was started with, applied as soon as the presets are
+  // read and before the draft is painted with them (shared/session-presets.ts, openedDraft).
+  // Each mark is settled once: a later change of the presets before the tab holds the answer does not settle it again.
+  const settled = useRef<object | undefined>(undefined);
+  const draft = tabId && given.presetToOpen !== settled.current ? openedDraft(given, settledPresets) : given;
+  useLayoutEffect(() => {
+    if (draft === given) return;
+    settled.current = given.presetToOpen;
+    setDraft(draft);
+  }, [draft, given, setDraft]);
+  // Until then its controls are held back, so they do not show the plain choices and then the preset's.
+  const presetPending = Boolean(tabId && draft.presetToOpen);
+  // A change made by hand reconciles the draft's session preset (shared/session-presets.ts), and is the user's own
+  // choice: a remembered preset is never applied on top of it.
+  const onChange = (next: Controls) => {
+    const { presetToOpen: _open, ...chosen } = next;
+    setDraft(reconcilePreset(draft, chosen));
+  };
   const { controls, readOnly, sessionRole, projectAgents: agentChoices, onChange: editControls } = useSessionAgent(draft, onChange);
   const chosen = useChosenFolder(controls);
   const allGroups = useApp((s) => s.workspace?.groups) ?? [];
@@ -122,8 +142,6 @@ export function NewSessionComposer({
     update(next);
     input.current?.focus();
   });
-  // Session presets: every project's, for a regular local draft; applying one chooses its project.
-  const allPresets = useSessionPresets();
   const presetsHidden = usePresetsHidden();
   const modelPresets = useWhoDoesWhat().presets;
   const presetsHere = offerPresets && Boolean(tabId) && !draft.teaches && !draft.purpose;
@@ -156,7 +174,7 @@ export function NewSessionComposer({
   const start = async () => {
     const prompt = text.trim() ? text : '';
     const refs = files.refs();
-    if ((!prompt && !refs) || busy || files.blocked) return;
+    if ((!prompt && !refs) || busy || files.blocked || presetPending) return;
     if (presetProblem) {
       (onError ?? reportRefusal)(presetProblem);
       return;
@@ -236,7 +254,7 @@ export function NewSessionComposer({
             </button>
           </div>
         </div>
-        <div className="composer-under" inert={!tabId && busy}>
+        <div className={`composer-under${presetPending ? ' is-pending' : ''}`} inert={(!tabId && busy) || presetPending}>
           <ComposerControls value={controls} mode="new" projectAgents={projectAgents} readOnly={readOnly} onChange={editControls} computers={Boolean(tabId)} showContext />
           {groups.length > 0 && (
             <span className="ctl ctl-group" title={`Group: ${groups.find((g) => g.id === groupId)?.name ?? 'none'}. Add the session to a group`}>

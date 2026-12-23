@@ -4,8 +4,8 @@ import { localOpener, showLocal } from '../route.ts';
 // in front and never opens another one; arrow keys, Home and End move between them. Each tab is left
 // at its own scroll position and found there again.
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { rememberScroll, scrollFor, tabForKey, type ScrollMemory } from '@kestrel/server/local-tabs';
-import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/server/routes';
+import { rememberScroll, scrollFor, tabForKey, type ScrollMemory } from '@kestrel/navigation';
+import { PROJECT_TABS, projectTab, type ProjectTab } from '@kestrel/navigation';
 
 const TABS: readonly ProjectTab[] = PROJECT_TABS;
 const LABEL: Record<ProjectTab, string> = { sessions: 'Sessions', instructions: 'Instructions', files: 'Files', artifacts: 'Artifacts', agents: 'Agents', settings: 'Settings' };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { applyToTranscript, liveStatus, UNANSWERED_LABEL, type TranscriptAction } from './transcript.ts';
 
 describe('the live status line', () => {

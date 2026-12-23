@@ -2,12 +2,12 @@
 // funnel: each reaches its delegation function with the device that asked, and a session not held here, kept off
 // Kestrel Connect, or a sidebar is refused with the reason before anything is done.
 import { describe, expect, it, vi } from 'vitest';
-import type { Session } from '@kestrel/agent-contract/model';
-import { ASIDE_FROM_SESSIONS } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Session } from '@kestrel/agent-contract/core';
+import { ASIDE_FROM_SESSIONS } from '@kestrel/agent-contract/connect';
 import { HeldFunnel } from '@kestrel/held';
 import { registerDelegateOps, type DelegateOpsDeps } from './held-ops.ts';
 import { registerSessionHolders } from '../sessions/held-ops.ts';
-import { notHeldHere } from '@kestrel/agent-contract/shared/held';
+import { notHeldHere } from '@kestrel/agent-contract/core';
 import { lessonFactsOf } from '../agent-book/learn.ts';
 
 const session = (id: string, extra: Partial<Session> = {}) => ({ id, title: id, startedIn: null, landedIn: null, ...extra }) as Session;

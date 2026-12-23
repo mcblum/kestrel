@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Project, SessionView } from '@kestrel/agent-contract/model';
-import { CLONE_OFFERS_MAX, CLONED_ON_START, cloningNote, keptOffRefusal, notClonedRows, plainFolderRefusal } from '@kestrel/agent-contract/shared/project-clone';
+import type { Project, SessionView } from '@kestrel/agent-contract/core';
+import { CLONE_OFFERS_MAX, CLONED_ON_START, cloningNote, keptOffRefusal, notClonedRows, plainFolderRefusal } from '@kestrel/agent-contract/projects';
 import { fetchDue, keptReason, leavingClone, MIRROR_FETCH_MIN_MS, mirrorOrder, sessionProjectOf } from './project-mirror.ts';
 
 type Elsewhere = NonNullable<Project['elsewhere']>;

@@ -1,8 +1,8 @@
 // "Show in thread" on a finding of the review-end card: here, in the reviewer's conversation, or why neither (finding-thread.ts).
 import { describe, expect, it } from 'vitest';
-import type { Finding } from '@kestrel/agent-contract/shared/findings';
+import type { Finding } from '@kestrel/agent-contract/reviews';
 import { findingThread, unavailableReason } from './finding-thread.ts';
-import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/reviews';
 
 const finding = (id: string): Finding => ({ id, brief: 'It drops the draft.', priority: 'medium', blocking: false, refs: [] });
 const round = (over: Partial<RoundFindings> = {}): RoundFindings => ({ reviewer: 'Critic', reviewerId: 'rev', round: 2, rounds: 2, verdict: 'findings', summary: '', findings: [finding('f1'), finding('f3')], final: true, ...over });

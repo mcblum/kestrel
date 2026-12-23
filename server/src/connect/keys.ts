@@ -17,7 +17,7 @@
 //   rises (a replayed or reordered frame is refused), and the envelope's header bound as associated
 //   data, so a changed `from`, `to`, `kind`, `id` or `replyTo` is refused like a changed byte.
 import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
-import type { Envelope } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Envelope } from '@kestrel/agent-contract/connect';
 
 const SESSION_INFO = 'kestrel-connect session v1';
 const NONCE_BYTES = 12;

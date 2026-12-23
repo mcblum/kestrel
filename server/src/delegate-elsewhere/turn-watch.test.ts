@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { Workspace } from '../workspace.ts';
 import type { ElsewherePort } from './port.ts';
 import { watchDelegates } from './turn-watch.ts';

@@ -9,7 +9,7 @@
 import type { PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
 import type { CommandRunner, HostCommands, RepoCommand } from './types.ts';

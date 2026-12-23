@@ -5,7 +5,7 @@
 //
 // A repository is added this way once. If the person then removes the project, it stays removed: the
 // repositories already added are remembered in a setting.
-import type { Project, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { Project, WorkspaceState } from '@kestrel/agent-contract/core';
 import type { FolderHere } from './account-project-here.ts';
 import type { Background } from './background/registry.ts';
 import { Runner } from './background/runner.ts';

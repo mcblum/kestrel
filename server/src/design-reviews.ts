@@ -6,22 +6,29 @@
 // message, to be redrawn. The final pass offers approval and a conversation with the designer. The
 // gate and the stop read the cards themselves (shared/design-gate.ts). Storage is the cards, in their conversations,
 // through the facade like every message; nothing here is pushed in the workspace state.
-import type { Session, WorkspaceState } from '@kestrel/agent-contract/model';
-import { AGENT_LABEL } from '@kestrel/agent-contract/model';
+//
+// One review per conversation (Matt, 2026-12-21: "It should just be one design review. If new things are added, they
+// just go into the existing review as pending reviewable items."): a pass whose card would be raised where a design card
+// is still unanswered joins that card, every other designer's work carried as it stood (shared/design-review-parts.ts),
+// and the answers fan out to each designer and its starter.
+import type { Session, WorkspaceState } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { allApproved, approvalCommentsText, RENEWED_LINE, nextDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, decisionsOfPayload, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, passOfPayload, sanitizeDesignResult, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type PreviousPass } from '@kestrel/agent-contract/shared/design-review';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import { allApproved, approvalCommentsText, RENEWED_LINE, nextDraftId, designDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, readDecisions, sanitizeDesignResult, sendBackText, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type DrawingDecision, type PreviousPass } from '@kestrel/agent-contract/reviews';
+import { designerIdsOf, hasDesigner, supersededPayload, idsOfPayload, shows, isMultiDesign, localKey, mergedPayload, notesOfPayload, ownerOf, partsOfPayload, sliceOf, withoutDesigner, withParts, type DesignPart, type DesignSlice } from '@kestrel/agent-contract/reviews';
+import { designCardText } from './suggestions/design-kind.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
-import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from '@kestrel/agent-host/shared/design-work';
-import { requestCardHome } from './shared/request-cards.ts';
-import { typedByUser } from '@kestrel/agent-contract/shared/user-said';
-import { childLinkOf, rootOf } from '@kestrel/agent-contract/tree';
-import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { partKind, type RoleKind } from '@kestrel/agent-contract/shared/roles';
-import type { DelegationLimits } from './shared/delegation-limits.ts';
+import { buildWaitsRefusal, designAnsweredText, designApprovedForStageText, passesStoppedRefusal, unsignedLine } from '@kestrel/factories';
+import { requestCardHome } from '@kestrel/code-review';
+import { typedByUser } from '@kestrel/agent-contract/sessions';
+import { childLinkOf, rootOf } from '@kestrel/agent-contract/core';
+import { checksDesigns, presetForRole, presetSummary, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { partKind, type RoleKind } from '@kestrel/agent-contract/core';
+import type { DelegationLimits } from '@kestrel/settings';
 import type { Live } from './runtime/record.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { AttachmentStore } from './attachments/store.ts';
@@ -168,11 +175,12 @@ export class DesignReviews {
     if (kept >= 0) return { index: kept + 1, tokens: rec.designPass!.tokens };
     const state = await this.host.state();
     const cards = (await this.cardsAt([...new Set([this.homeOf(designerId, starterId, state), ...this.homesFor(starterId, state)])]))
-      .filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId)
+      .filter((c) => c.kind === DESIGN_KIND && hasDesigner(c.payload, designerId))
       .sort((a, b) => a.createdAt - b.createdAt);
     for (const card of cards.reverse()) {
-      const through = typeof card.payload.through === 'string' ? rec.messages.findIndex((m) => m.id === card.payload.through) : -1;
-      if (through >= 0) return { index: through + 1, tokens: sanitizeDesignResult(card.payload)?.spend?.total ?? 0 };
+      const part = partsOfPayload(card.payload).find((p) => p.designerId === designerId);
+      const through = part?.through ? rec.messages.findIndex((m) => m.id === part.through) : -1;
+      if (through >= 0) return { index: through + 1, tokens: part?.spend?.total ?? 0 };
     }
     const sent = rec.messages.findLastIndex((m) => m.author === 'you');
     return { index: Math.max(0, sent), tokens: 0 };
@@ -226,8 +234,13 @@ export class DesignReviews {
         const homeId = this.homeOf(result.designerId, toId, state);
         // Signed off here, where its cards are, and this pass handed over nothing new: no card, nobody told (isNewPass).
         if (!isNewPass(result, await this.signedOffIn(this.designerHomes(result.designerId, result.starterId, homeId, state), result.designerId))) continue;
-        const kept = result.through ? (await this.cardsAt(this.designerHomes(result.designerId, result.starterId, homeId, state))).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.payload.through === result.through) : false;
-        out.push({ result, home: kept ? { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' } : (await this.raiseCounted(result, state, toId)).home });
+        // On a review of several designs too: its part there says which pass of it the review shows.
+        const kept = result.through ? (await this.cardsAt(this.designerHomes(result.designerId, result.starterId, homeId, state))).some((c) => c.kind === DESIGN_KIND && partsOfPayload(c.payload).some((p) => p.designerId === result.designerId && p.through === result.through)) : false;
+        if (kept) {
+          out.push({ result, home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' } });
+          continue;
+        }
+        out.push({ result, home: (await this.raiseCounted(result, state, toId)).home });
       }
       else {
         this.passingUp.set(toId, [...(this.passingUp.get(toId) ?? []), result]);
@@ -245,9 +258,10 @@ export class DesignReviews {
   }
 
   /**
-   * The card raised on the top of the tree, the designer's earlier open card there withdrawn first. Its drawings follow
-   * the designer's card before it (`passDrawings`): approved ones carried as they were, redrawn ones marked revised.
-   * The home, and the drawings counted.
+   * The card raised on the top of the tree. Its drawings follow the designer's card before it (`passDrawings`): approved
+   * ones carried as they were, redrawn ones marked revised. It joins the review still unanswered there (`reviewIn`):
+   * every other designer's work on it is carried as it stood, so the conversation keeps one review. What it replaces is
+   * withdrawn once it is shown. The home, and this designer's drawings counted.
    */
   private async raiseCounted(result: DesignResult, state: WorkspaceState, startedBy: string = result.starterId): Promise<{ home: { id: string; title: string }; drawings?: DrawingCount; raised: boolean }> {
     const homeId = this.homeOf(result.designerId, startedBy, state);
@@ -259,19 +273,55 @@ export class DesignReviews {
     const last = await this.lastHome(startedBy, result.designerId, state);
     const homes = [...new Set([...this.designerHomes(result.designerId, result.starterId, homeId, state), ...(last ? [last] : [])])];
     result = { ...result, shots: this.keptCopies(result.shots, homeId) };
-    const card = await this.host.suggestions.raise(homeId, result.designerId, async () => {
+    // The card is about the review's first designer, read here for `raise`; what it carries is read again in line.
+    const about = (await this.reviewIn(homeId)).order[0] ?? result.designerId;
+    const card = await this.host.suggestions.raise(homeId, about, async () => {
       const finalPass = !result.own && await this.atLimit(result.starterId, state);
       const previous = await this.previousPass(homes, result.designerId);
-      // The draft the window keeps the person's work under: the designer's newest card's, wherever that was (a tree that
-      // moved), when the person's work on it goes on (open, put away, renewed); a new one after an answer.
-      const earlier = (await this.cardsAt(homes)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId);
-      const draft = nextDraftId(earlier, homeId, result.designerId, randomUUID().slice(0, 8));
+      const review = await this.reviewIn(homeId);
+      // The draft the window keeps the person's work under: the review's, when one is unanswered here; else the designer's
+      // newest card's, wherever that was (a tree that moved), when the person's work on it goes on; a new one after an answer.
+      const earlier = (await this.cardsAt(homes)).filter((c) => c.kind === DESIGN_KIND && hasDesigner(c.payload, result.designerId));
+      const draft = review.draft ?? nextDraftId(earlier, homeId, result.designerId, randomUUID().slice(0, 8));
       const { drawings, shots, pass } = passDrawings(result.shots, previous);
       drawn = drawings;
-      return { kind: DESIGN_KIND, ...result, shots, pass, ...(drawings.length ? { drawings } : {}), ...(finalPass ? { finalPass: true } : {}), draft };
-    }, (shown) => this.withdrawOpen(homes, result.designerId, shown.id));
+      const { shots: _shots, ...facts } = result;
+      const mine: DesignSlice = { part: { ...facts, pass, raisedAt: Date.now(), ...(finalPass ? { finalPass: true as const } : {}) }, drawings, shots, decisions: {} };
+      const order = review.order.includes(result.designerId) ? review.order : [...review.order, result.designerId];
+      // Every pass joins, however many designs the review shows: work still to decide is never left off (Matt, 2026-12-21).
+      const slices = order.flatMap((id) => (id === result.designerId ? [mine] : review.slices.get(id) ?? []));
+      return { kind: DESIGN_KIND, ...mergedPayload(slices), draft };
+    }, (shown) => this.retireReplaced(homes, homeId, result.designerId, shown));
     if (card) await this.rememberHome(startedBy, result.designerId, homeId, state);
-    return { home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' }, ...(drawn.length ? { drawings: drawingCount(drawn) } : {}), raised: card !== null };
+    return { home: { id: homeId, title: state.sessions.find((s) => s.id === homeId)?.title ?? 'the session the work started in' }, ...(drawn.length && card ? { drawings: drawingCount(drawn) } : {}), raised: card !== null };
+  }
+
+  /**
+   * The review still unanswered in `homeId`: for each designer with a card there, its newest card there when that is open
+   * or put away (not answered, cancelled or withdrawn), and its work on it. `order`: the designers, those of the newest such
+   * card first (whose draft the review keeps), then the others as their cards came.
+   */
+  private async reviewIn(homeId: string): Promise<{ order: string[]; slices: Map<string, DesignSlice>; draft: string | null }> {
+    const cards = (await this.host.suggestions.cardsIn(homeId)).filter((c) => c.kind === DESIGN_KIND).sort((a, b) => a.createdAt - b.createdAt);
+    const newest = new Map<string, Suggestion>();
+    for (const card of cards) for (const id of designerIdsOf(card.payload)) newest.set(id, card);
+    const slices = new Map<string, DesignSlice>();
+    const joined = new Set<Suggestion>();
+    for (const [id, card] of newest) {
+      // A design a send-back neither sent back nor approved (`pending`) is still to decide: it stays on the review.
+      const pending = card.state === 'answered' && card.answer === DESIGN_ANSWER.sendBack && idsOfPayload(card.payload.pending).includes(id);
+      const unanswered = card.payload.withdrawn !== true && (pending || card.state === 'open' || (card.state === 'dismissed' && card.payload.cancelled !== true));
+      const slice = unanswered ? sliceOf(card.payload, id) : null;
+      if (!slice || slice.part.withdrawn) continue;
+      // Each design keeps when its own pass was raised, whatever card it is carried onto (the gate weighs it).
+      slices.set(id, { ...slice, part: { ...slice.part, raisedAt: slice.part.raisedAt ?? (typeof card.payload.raisedAt === 'number' ? card.payload.raisedAt : card.createdAt) } });
+      joined.add(card);
+    }
+    const byAge = [...joined].sort((a, b) => b.createdAt - a.createdAt);
+    const first = byAge[0];
+    const order = [...new Set([first, ...byAge.slice(1).reverse()].flatMap((c) => (c ? designerIdsOf(c.payload) : [])))].filter((id) => slices.has(id));
+    // An answered card's draft was sent with its answer: what is carried from it starts a new one.
+    return { order, slices, draft: first && first.state !== 'answered' ? designDraftId(first) : null };
   }
 
   /** The conversation `startedBy` last saw this designer's card raised in (`designHomes` on its stored record). */
@@ -321,38 +371,85 @@ export class DesignReviews {
     }
   }
 
-  /** The designer's newest card in `homes` that showed drawings, with what was decided on it; null when there is none. */
+  /**
+   * The designer's newest card in `homes` that showed its drawings, with what was decided on them; null when there is none.
+   * On a review of several designs, its own part: sent back only when notes went to it, approved when every screen of it
+   * was approved in a send-back that reached its starter.
+   */
   private async previousPass(homes: readonly string[], designerId: string): Promise<PreviousPass | null> {
-    const cards = (await this.cardsAt(homes)).filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.payload.withdrawn !== true && drawingsOfPayload(c.payload.drawings).length > 0);
-    const last = cards.sort((a, b) => a.createdAt - b.createdAt).at(-1);
-    if (!last) return null;
-    const drawings = drawingsOfPayload(last.payload.drawings);
-    const sentBack = last.state === 'answered' && last.answer === DESIGN_ANSWER.sendBack;
+    const found = (await this.cardsAt(homes)).flatMap((card) => {
+      const slice = card.kind === DESIGN_KIND && card.payload.withdrawn !== true ? sliceOf(card.payload, designerId) : null;
+      return slice && !slice.part.withdrawn && slice.drawings.length > 0 ? [{ card, slice }] : [];
+    });
+    const newest = found.sort((a, b) => a.card.createdAt - b.card.createdAt).at(-1);
+    if (!newest) return null;
+    const { card: last, slice } = newest;
+    const multi = isMultiDesign(last.payload);
+    const notes = notesOfPayload(last.payload.notes);
+    const returned = last.state === 'answered' && last.answer === DESIGN_ANSWER.sendBack;
+    const sentBack = returned && (!multi || notes[designerId] !== undefined);
+    const heard = !idsOfPayload(last.payload.unheard).includes(designerId) && !idsOfPayload(last.payload.pending).includes(designerId);
     // An approval still being delivered (`working`) settled nothing yet: if it fails, nothing was approved.
-    const approved = last.state === 'answered' && last.answer === DESIGN_ANSWER.approve && last.working !== true;
-    const decisions = sentBack ? decisionsOfPayload(last.payload.decisions) : approved ? allApproved(drawings) : {};
-    const wholeNote = sentBack && Object.keys(decisions).length === 0 && typeof last.payload.note === 'string' ? last.payload.note.trim() : '';
+    const approved = (last.state === 'answered' && last.answer === DESIGN_ANSWER.approve && last.working !== true) || (multi && returned && !sentBack && heard);
+    const decisions = sentBack ? slice.decisions : approved ? allApproved(slice.drawings) : {};
+    const noteText = multi ? notes[designerId] : typeof last.payload.note === 'string' ? last.payload.note : undefined;
+    const wholeNote = sentBack && Object.keys(decisions).length === 0 && noteText ? noteText.trim() : '';
     const whole = sentBack && typeof last.payload.whole === 'string' ? last.payload.whole.trim() : '';
-    return { drawings, decisions, shots: sanitizeDesignResult(last.payload)?.shots ?? [], pass: passOfPayload(last.payload), ...(wholeNote ? { wholeNote } : {}), ...(whole ? { whole } : {}), ...(!sentBack && !approved ? { unanswered: true } : {}) };
+    return { drawings: slice.drawings, decisions, shots: slice.shots, pass: slice.part.pass, ...(wholeNote ? { wholeNote } : {}), ...(whole ? { whole } : {}), ...(!sentBack && !approved ? { unanswered: true } : {}) };
   }
 
-  /** Open cards of this designer shown in `homes`. */
-  private async openCards(homes: readonly string[], designerId: string): Promise<Suggestion[]> {
-    return (await this.cardsAt(homes)).filter((card) => card.kind === DESIGN_KIND && card.state === 'open' && card.payload.designerId === designerId);
-  }
-
-  /** Open cards of this designer shown in `homes`, but the one that replaces them (`keep`), withdrawn. */
-  private async withdrawOpen(homes: readonly string[], designerId: string, keep: string): Promise<void> {
-    for (const card of await this.openCards(homes, designerId)) {
-      if (card.id !== keep) this.host.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line: RENEWED_LINE, opens: designerId });
+  /**
+   * Once the new card is shown (`keep`): every other open design card in its home is withdrawn, its work carried onto the
+   * new card; elsewhere, this designer's open cards are withdrawn, and on a review there of other designs too only its
+   * own work is taken off. What it supersedes is kept as a stub (`supersededPayload`): the newer card carries its
+   * drawings and screenshots, so a review renewed many times never grows its conversation by a whole review each time.
+   * A card put away in the home whose every design the new card carries is superseded too, and kept the same way.
+   */
+  private async retireReplaced(homes: readonly string[], homeId: string, designerId: string, keep: Suggestion): Promise<void> {
+    const cards = await this.cardsAt([...new Set([homeId, ...homes])]);
+    const carried = new Set(designerIdsOf(keep.payload));
+    for (const card of cards) {
+      if (card.kind !== DESIGN_KIND || card.id === keep.id) continue;
+      if (card.state === 'dismissed' && card.sessionId === homeId && card.payload.cancelled !== true && card.payload.withdrawn !== true && Array.isArray(card.payload.shots) && card.payload.shots.length > 0 && designerIdsOf(card.payload).every((id) => carried.has(id))) {
+        this.host.suggestions.replace({ ...card, payload: supersededPayload(card.payload) });
+        continue;
+      }
+      if (card.state !== 'open') continue;
+      if (card.sessionId !== homeId && !hasDesigner(card.payload, designerId)) continue;
+      if (card.sessionId !== homeId && isMultiDesign(card.payload)) {
+        this.takeOff(card, designerId, RENEWED_LINE);
+        continue;
+      }
+      this.host.suggestions.replace({ ...card, payload: supersededPayload(card.payload), state: 'expired', answeredAt: Date.now(), line: RENEWED_LINE, opens: designerId });
     }
+  }
+
+  /** One designer's work taken off an open review, the rest left to answer; the card withdrawn with `line` when none is left. */
+  private takeOff(card: Suggestion, designerId: string, line: string): void {
+    const payload = withoutDesigner(card.payload, designerId);
+    const text = payload ? designCardText(payload) : null;
+    if (!payload || !text) {
+      this.host.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line });
+      return;
+    }
+    // Every design left was already approved and its starter told (`signed`): the review is settled as approved, with
+    // nobody woken again, rather than left open to be answered twice.
+    const left = partsOfPayload(payload).filter((p) => !p.withdrawn);
+    if (left.length > 0 && left.every((p) => p.signed)) {
+      this.host.suggestions.replace({ ...card, ...text, payload, state: 'answered', answer: DESIGN_ANSWER.approve, answeredAt: Date.now(), line: `Looks right: ${left.map((p) => `“${p.title}”`).join(', ')} already approved` });
+      return;
+    }
+    this.host.suggestions.replace({ ...card, ...text, payload });
   }
 
   // ---- the answers ---------------------------------------------------------------------------------------------------
 
   approve(card: Suggestion): Pressed {
+    if (isMultiDesign(card.payload)) return this.approveReview(card);
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
+    // Its approval was already delivered on the review it came from (`signed`): recorded, nobody woken twice.
+    if (card.payload.signed === true) return { state: 'answered', line: card.payload.finalPass === true ? 'Looks good' : 'Looks right' };
     const finalPass = card.payload.finalPass === true;
     const line = finalPass ? 'Looks good' : 'Looks right';
     // Read from the card as answered (every screen's approval and its comments, a phone's Approve all included).
@@ -377,29 +474,171 @@ export class DesignReviews {
         },
         // Nothing reached the session that would build on it: the card is open again, so the approval is given again
         // once it can be, never recorded as given while nobody heard it.
-        // A newer pass replaced the card meanwhile: that one stays the one to answer, and this one only says what happened.
-        failed: async (reason) => (await this.newerPass(card, result)
-          ? `Your “${line}” did not reach the session that started the design: ${reason} A newer pass of this design is below: answer there.`
-          : { reopen: `Your “${line}” did not reach the session that started the design, so nothing was approved: ${reason} Answer again when it can be reached.` }),
+        // Any other review open here (a newer pass, or one raised while this approval was on its way, however close in
+        // time) is the conversation's one open review: the design goes onto it, never this card opening again beside it.
+        failed: async (reason) => {
+          // A newer pass of this design was raised (and maybe answered) while this approval was on its way: that pass is
+          // the one that counts, so this superseded work goes nowhere, onto an open review or open again.
+          if ((await this.newerPassesOf(card, [result.designerId])).length) return `Your “${line}” did not reach the session that started the design, so nothing was approved: ${reason} A newer pass of this design has come since: that is the one to answer.`;
+          // Any other review open here (raised while this approval was on its way, however close in time) is the
+          // conversation's one open review: the design goes onto it, never this card opening again beside it.
+          if (await this.joinOpenReview(card, () => true)) return `Your “${line}” did not reach the session that started the design, so nothing was approved: ${reason} It is on the review below: answer there.`;
+          // None open and none newer: this card opens again, the conversation's only open review.
+          return { reopen: `Your “${line}” did not reach the session that started the design, so nothing was approved: ${reason} Answer again when it can be reached.` };
+        },
       },
     };
   }
 
-  /** Whether a newer card of this designer than `card` is shown anywhere its cards can be. */
-  private async newerPass(card: Suggestion, result: DesignResult): Promise<boolean> {
-    const state = await this.host.state();
-    const homes = this.designerHomes(result.designerId, result.starterId, card.sessionId, state);
-    return (await this.cardsAt(homes)).some((c) => c.kind === DESIGN_KIND && c.payload.designerId === result.designerId && c.id !== card.id && c.createdAt > card.createdAt);
+  /**
+   * "Looks right" on a review of several designs: each design is approved at its own starter (or its run, for a stage),
+   * with the comments on its own screens. A design whose starter already heard it is not told again. When it reaches
+   * only some, the card is open again with those marked heard (`signed`), so the next answer tells only the rest: an
+   * approval is never recorded where nobody heard it.
+   */
+  private approveReview(card: Suggestion): Pressed {
+    const finalPass = card.payload.finalPass === true;
+    const line = finalPass ? 'Looks good' : 'Looks right';
+    const parts = partsOfPayload(card.payload).filter((p) => !p.withdrawn && !p.signed);
+    const heard: string[] = [];
+    return {
+      state: 'answered', line,
+      after: {
+        run: async () => {
+          const deferred = new Set<string>();
+          const failures: string[] = [];
+          for (const part of parts) {
+            try {
+              const said = await this.deliverApproval(card.payload, part);
+              heard.push(part.designerId);
+              if (said) deferred.add(said);
+            } catch (error) {
+              failures.push(`“${part.title}”: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          if (failures.length) throw new Refused(failures.join(' '));
+          return deferred.size ? `${line}. ${[...deferred].join(' ')}` : line;
+        },
+        failed: async (reason) => {
+          const signed = heard.length ? { designers: partsOfPayload(card.payload).map((p) => (heard.includes(p.designerId) ? { ...p, signed: true as const } : p)) } : null;
+          const reached = parts.filter((p) => heard.includes(p.designerId)).map((p) => `“${p.title}”`).join(', ');
+          const said = reached ? `Your “${line}” reached ${reached}, but not every session that started a design: ${reason}` : `Your “${line}” did not reach the sessions that started the designs: ${reason}`;
+          // Designs a newer pass superseded while this approval was on its way go nowhere, first of all: that pass counts.
+          const unheard = parts.filter((p) => !heard.includes(p.designerId)).map((p) => p.designerId);
+          const newer = await this.newerPassesOf(card, unheard);
+          if (newer.length === unheard.length) return { line: `${said} ${reached ? 'The rest has' : 'Each design has'} a newer pass since: answer that one.`, payload: signed ?? {} };
+          // Any other review open here is the conversation's one open review, however close in time it was raised: what
+          // was not approved and not superseded goes onto it (what was delivered marked there too), never a second open card.
+          if (await this.joinOpenReview(card, (p) => !heard.includes(p.designerId) && !newer.includes(p.designerId), heard)) return { line: `${said} ${reached ? 'The rest is' : 'It is'} on the review below: answer there.`, payload: signed ?? {} };
+          const reopen = `${said} ${reached ? 'The rest is not approved.' : 'Nothing was approved.'} Answer again when it can be reached.`;
+          if (!newer.length) return { reopen, ...(signed ? { payload: signed } : {}) };
+          // Some designs were superseded: the card opens again as the review of the rest, its payload, title and answers
+          // worked out from what is left and replacing the card's own whole, so none of the superseded design's screens
+          // (or its place in the list of designs) comes back from before.
+          const base = { ...card.payload, ...(signed ?? {}) };
+          const left = newer.reduce<Record<string, unknown> | null>((payload, id) => (payload ? withoutDesigner(payload, id) : null), base);
+          const text = left ? designCardText(left) : null;
+          return left && text ? { reopen, card: { payload: left, ...text } } : { reopen, ...(signed ? { payload: signed } : {}) };
+        },
+      },
+    };
+  }
+
+  /**
+   * Which of `ids` on `card` already have a newer pass on another design card of its conversation (open, answered or kept
+   * as a stub): a failed approval of the older pass reopens none of those. A newer pass is the same designer's work
+   * through another message (`through`, distinct on every pass, whatever it handed over: a preview-only pass keeps pass
+   * number 1, so the number cannot order them), raised after this one. Time only orders passes already known to differ,
+   * of one designer, which a whole turn separates.
+   */
+  private async newerPassesOf(card: Suggestion, ids: readonly string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const mine = new Map(this.slicesWithTime(card).map((s) => [s.part.designerId, s.part]));
+    const others = (await this.host.suggestions.cardsIn(card.sessionId)).filter((c) => c.kind === DESIGN_KIND && c.id !== card.id);
+    const later = (id: string, part: DesignPart): boolean => {
+      const old = mine.get(id);
+      if (!old) return false;
+      if (part.pass > old.pass) return true;
+      const differs = !!part.through && !!old.through && part.through !== old.through;
+      return differs && (part.raisedAt ?? 0) > (old.raisedAt ?? 0);
+    };
+    return ids.filter((id) => others.some((c) => this.slicesWithTime(c).some((s) => s.part.designerId === id && later(id, s.part))));
+  }
+
+  /** Every design's work on a card, each keeping when its own pass was raised (the card's time for a card of one design). */
+  private slicesWithTime(card: Suggestion): DesignSlice[] {
+    const own = typeof card.payload.raisedAt === 'number' ? card.payload.raisedAt : card.createdAt;
+    return partsOfPayload(card.payload).flatMap((p) => {
+      const slice = sliceOf(card.payload, p.designerId);
+      return slice ? [{ ...slice, part: { ...slice.part, raisedAt: slice.part.raisedAt ?? own } }] : [];
+    });
+  }
+
+  /**
+   * After an approval of `card` failed (in the conversation's one line with raising, `PressedAfter.failed`): when any
+   * other design card is open there, whenever it was raised, the recovery is its. The designs of `card` that `carry`
+   * picks and it does not show yet go onto it as they stood; one it shows already at the same pass (the same `through`)
+   * takes only what was delivered, `signed` for each in `heard`. True whenever one is open, so the card is never opened
+   * again beside it; false when none is (the card opens again, the only open review).
+   */
+  private async joinOpenReview(card: Suggestion, carry: (part: DesignPart) => boolean, heard: readonly string[] = []): Promise<boolean> {
+    const open = (await this.host.suggestions.cardsIn(card.sessionId)).filter((c) => c.kind === DESIGN_KIND && c.state === 'open' && c.id !== card.id).sort((a, b) => a.createdAt - b.createdAt).at(-1);
+    if (!open) return false;
+    const old = this.slicesWithTime(card);
+    const throughOf = new Map(old.map((s) => [s.part.designerId, s.part.through]));
+    const onIt = this.slicesWithTime(open).map((s) => (heard.includes(s.part.designerId) && s.part.through && s.part.through === throughOf.get(s.part.designerId) ? { ...s, part: { ...s.part, signed: true as const } } : s));
+    const shown = new Set(onIt.map((s) => s.part.designerId));
+    const moving = old.filter((s) => !s.part.withdrawn && carry(s.part) && !shown.has(s.part.designerId));
+    const merged = mergedPayload([...onIt, ...moving]);
+    if (!merged) return true;
+    const { designers: _designers, drawings: _drawings, finalPass: _finalPass, signed: _signed, ...kept } = open.payload;
+    const payload = { ...kept, ...merged };
+    const text = designCardText(payload);
+    if (text) this.host.suggestions.replace({ ...open, ...text, payload });
+    return true;
+  }
+
+
+  /**
+   * The designs a send-back left still to decide (`pending`), shown again on the conversation's one open review: with any
+   * review open there, in one new card, the cards it replaces withdrawn once it is shown.
+   */
+  private async carryPending(homeId: string): Promise<void> {
+    const about = (await this.reviewIn(homeId)).order[0];
+    if (!about) return;
+    await this.host.suggestions.raise(homeId, about, async () => {
+      const review = await this.reviewIn(homeId);
+      const slices = review.order.flatMap((id) => review.slices.get(id) ?? []);
+      const merged = mergedPayload(slices);
+      if (!merged) throw new Refused('Nothing is left to decide on this design review.');
+      return { kind: DESIGN_KIND, ...merged, draft: review.draft ?? `${homeId}.${review.order[0]}.${randomUUID().slice(0, 8)}` };
+    }, (shown) => this.retireReplaced([homeId], homeId, about, shown));
+  }
+
+  /** One design of a review approved: its run moves (a stage), or its starter is woken to build on it. */
+  private async deliverApproval(payload: Record<string, unknown>, part: DesignPart): Promise<string | undefined> {
+    const drawings = sliceOf(payload, part.designerId)?.drawings ?? [];
+    if (!part.machine && this.host.stage?.is(part.designerId)) {
+      const named = approvalCommentsText(drawings, true);
+      if (named) await this.host.stage.approved(part.designerId, named);
+      await this.host.stage.turn(part.designerId, designApprovedForStageText);
+      return undefined;
+    }
+    const comments = approvalCommentsText(drawings, !!part.machine);
+    return this.host.wakeForApproval(part.starterId, { title: part.title, id: part.designerId, finalPass: part.finalPass === true, ...(comments ? { comments } : {}) });
   }
 
   /** Carry out a send-back, a dismissal or a cancelled review, and return the card's line. */
   async answered(card: Suggestion, answer: 'return' | 'later' | 'cancel', note: string | null): Promise<string> {
+    if (isMultiDesign(card.payload) && answer !== 'return') return this.answeredReview(card, answer);
     const result = sanitizeDesignResult(card.payload);
     if (!result) throw new Refused('That design card no longer names its designer.');
     const state = await this.host.state();
     const finalPass = card.payload.finalPass === true;
     // A workflow's design stage: the designer is told and its run moves, its lead hears how the run ends.
     const stage = !result.machine && this.host.stage?.is(result.designerId) ? this.host.stage : null;
+    // Its approval was already delivered on the review it came from (`signed`): nothing is paused or told again.
+    if (card.payload.signed === true && answer !== 'return') return `${answer === 'cancel' ? 'Design review cancelled' : 'Put away'}: “${result.title}” was already approved`;
     if (answer === 'later') {
       if (stage) {
         await stage.declined(result.designerId, finalPass ? 'The design used up its redraws and you put it away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.' : 'You put the design away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
@@ -425,6 +664,123 @@ export class DesignReviews {
     // A stage's lead hears how the run ends, not of each pass.
     if (!stage) await this.host.deliver(result.starterId, designAnsweredText('returned', { title: result.title, id: result.designerId }), result.designerId);
     return 'Sent back with your note: the designer is redrawing it';
+  }
+
+  /** A review of several designs put away (each design's run paused, for a stage) or cancelled (every starter told). */
+  private async answeredReview(card: Suggestion, answer: 'later' | 'cancel'): Promise<string> {
+    const state = await this.host.state();
+    // A design whose approval already reached its starter (`signed`) is settled: putting the rest away or cancelling it
+    // neither pauses its run nor tells its starter anything.
+    const parts = partsOfPayload(card.payload).filter((p) => !p.withdrawn && !p.signed);
+    const stage = this.host.stage;
+    const isStage = (p: DesignPart) => !p.machine && !!stage?.is(p.designerId);
+    for (const part of parts) {
+      if (isStage(part)) await stage!.declined(part.designerId, answer === 'cancel' ? 'You cancelled the design review: the run is paused at this stage. Resume it, or write to the designer, to carry on.' : 'You put the design away unanswered: the run is paused at this stage. Resume it, or write to the designer, to carry on.');
+      else if (answer === 'cancel') await this.host.deliver(part.starterId, designAnsweredText('cancelled', { title: part.title, id: part.designerId }), part.designerId);
+    }
+    if (answer === 'cancel') return parts.some(isStage) ? 'Design review cancelled: nothing waits on it, and a run waiting on it is paused' : 'Design review cancelled: nothing waits on it';
+    if (parts.length > 0 && parts.every(isStage)) return 'Put away unanswered: the run is paused at this stage';
+    const starter = parts.find((p) => !isStage(p))?.starterId;
+    return `Put away unanswered: nothing is built on it until you answer, or write in “${state.sessions.find((s) => s.id === starter)?.title ?? 'the session that asked for it'}”`;
+  }
+
+  /**
+   * A review of several designs sent back (`text`: decisions per screen, as the window sends them, or one note). Each
+   * design with notes gets its own, as the user's words, and its starter is told it is being redrawn; a design every
+   * screen of which was approved is approved, as "Looks right" would (behind the answer). Notes that cannot reach a
+   * designer on another computer leave nothing sent when none was yet, else that design is marked `unheard` (it holds,
+   * as put away) and the line says so. An approval that does not reach its starter is marked the same, never recorded.
+   */
+  async sendBackReview(card: Suggestion, text: string | undefined): Promise<Pressed> {
+    const all = drawingsOfPayload(card.payload.drawings);
+    const read = readDecisions(text, all);
+    if (read && 'problem' in read) throw new Refused(read.problem);
+    const state = await this.host.state();
+    const plain = read ? null : (text ?? '').trim();
+    const per = new Map<string, Record<string, DrawingDecision>>();
+    for (const d of all) {
+      const decision = read?.decisions[d.key];
+      if (!decision) continue;
+      const owner = ownerOf(d, card.payload);
+      per.set(owner, { ...per.get(owner), [localKey(d)]: decision });
+    }
+    const revising = (id: string) => Object.values(per.get(id) ?? {}).some((d) => d !== 'approved');
+    const anyRevise = [...per.keys()].some(revising);
+    const slices = partsOfPayload(card.payload).filter((p) => !p.withdrawn).flatMap((p) => sliceOf(card.payload, p.designerId) ?? []);
+    const sends = slices.flatMap((slice) => {
+      const id = slice.part.designerId;
+      if (plain !== null) return slice.part.signed ? [] : [{ slice, note: plain }];
+      return revising(id) || (read?.whole && !anyRevise) ? [{ slice, note: sendBackText(slice.drawings, per.get(id) ?? {}, read?.whole) }] : [];
+    });
+    if (sends.length === 0) throw new Refused('Mark at least one drawing to revise, or answer Looks right.');
+    for (const { slice } of sends) {
+      if (await this.atLimit(slice.part.starterId, state)) throw new Refused(`“${slice.part.title}” has reached its redraw limit. Open its designer’s conversation to discuss changes.`);
+    }
+    // A designer on another computer first: if its note cannot go, nothing has been sent yet.
+    const ordered = [...sends.filter((x) => x.slice.part.machine), ...sends.filter((x) => !x.slice.part.machine)];
+    const delivered: typeof sends = [];
+    const undelivered: { title: string; id: string; why: string }[] = [];
+    for (const send of ordered) {
+      const { designerId, machine, title } = send.slice.part;
+      const failed = machine ? await this.host.relayElsewhere(designerId, send.note) : await this.host.relayNote(designerId, send.note).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error)));
+      if (!failed) delivered.push(send);
+      else if (delivered.length === 0) throw new Refused(`The note could not reach the designer of “${title}”: ${failed}`);
+      else undelivered.push({ title, id: designerId, why: failed });
+    }
+    const stage = this.host.stage;
+    for (const { slice: { part } } of delivered) {
+      // A stage's lead hears how the run ends, not of each pass.
+      if (part.machine || !stage?.is(part.designerId)) await this.host.deliver(part.starterId, designAnsweredText('returned', { title: part.title, id: part.designerId }), part.designerId);
+    }
+    const names = (list: readonly { title: string }[]) => list.map((x) => `“${x.title}”`).join(', ');
+    // A design with no notes is approved only when it could be seen here and every screen of it was approved: one with
+    // nothing to show, or a screen left undecided, was not looked at, and stays on the review to decide (`pending`).
+    const decided = (s: DesignSlice) => shows(s) && s.drawings.length > 0 && s.drawings.every((d) => per.get(s.part.designerId)?.[d.key] === 'approved');
+    const rest = slices.filter((s) => !sends.some((x) => x.slice === s) && !s.part.signed);
+    const approved = rest.filter(decided).map((s) => s.part);
+    const pending = rest.filter((s) => !decided(s)).map((s) => s.part);
+    const redrawing = delivered.map((x) => x.slice.part);
+    const line = [
+      `Sent back with your notes: ${names(redrawing)} ${redrawing.length === 1 ? 'is' : 'are'} being redrawn`,
+      approved.length ? `; ${names(approved)} approved` : '',
+      pending.length ? `; ${names(pending)} still to decide, on the review below` : '',
+      undelivered.length ? `. Your notes did not reach ${undelivered.map((u) => `“${u.title}” (${u.why})`).join(', ')}: open its session to send them again` : '',
+    ].join('');
+    const notes = Object.fromEntries(delivered.map((x) => [x.slice.part.designerId, x.note]));
+    const note = delivered.length === 1 ? delivered[0]!.note : delivered.map((x) => `On “${x.slice.part.title}”:\n${x.note}`).join('\n\n');
+    const unheard = undelivered.map((u) => u.id);
+    const heard: string[] = [];
+    return {
+      state: 'answered',
+      line: `${line}.`,
+      payload: { note, notes, ...(read ? { decisions: read.decisions, ...(read.whole ? { whole: read.whole } : {}) } : {}), ...(unheard.length ? { unheard } : {}), ...(pending.length ? { pending: pending.map((p) => p.designerId) } : {}) },
+      ...(approved.length || pending.length ? {
+        after: {
+          run: async () => {
+            // What is still to decide is shown again at once, on the conversation's one open review.
+            const failures: string[] = [];
+            if (pending.length) await this.carryPending(card.sessionId).catch((error: unknown) => failures.push(`${names(pending)} could not be shown again: ${error instanceof Error ? error.message : String(error)}`));
+            for (const part of approved) {
+              try {
+                await this.deliverApproval(card.payload, part);
+                heard.push(part.designerId);
+              } catch (error) {
+                failures.push(`“${part.title}”: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            }
+            if (failures.length) throw new Refused(failures.join(' '));
+            return `${line}.`;
+          },
+          failed: (reason: string) => {
+            const lost = approved.filter((p) => !heard.includes(p.designerId));
+            return {
+              line: lost.length ? `${line}. The approval of ${names(lost)} did not reach the session that started it, so it is not approved: ${reason}` : `${line}. ${reason}`,
+              payload: { unheard: [...unheard, ...lost.map((p) => p.designerId)] },
+            };
+          },
+        },
+      } : {}),
+    };
   }
 
   /**
@@ -527,9 +883,19 @@ export class DesignReviews {
       if (!session || !starter) continue;
       const homes = new Set([this.homeOf(id, starter, state), ...this.homesFor(starter, state)]);
       for (const card of await this.cardsAt([...homes])) {
-        if (card.kind !== DESIGN_KIND || card.payload.designerId !== id || card.payload.withdrawn === true) continue;
+        if (card.kind !== DESIGN_KIND || !hasDesigner(card.payload, id)) continue;
+        // A cancelled card is marked withdrawn too, yet a design on it whose approval was delivered still counts
+        // (shared/design-gate.ts): its designer going is recorded on it all the same (`designerGone`, or its part).
+        if (card.payload.withdrawn === true && (card.payload.cancelled !== true || card.payload.designerGone === true)) continue;
+        // On a review of several designs only this design goes: off the card while it is open, marked withdrawn after.
+        if (isMultiDesign(card.payload)) {
+          if (partsOfPayload(card.payload).find((p) => p.designerId === id)?.withdrawn) continue;
+          if (card.state === 'open') this.takeOff(card, id, 'Withdrawn: the designers’ sessions are no longer here');
+          else this.host.suggestions.replace({ ...card, payload: withParts(card.payload, (p) => (p.designerId === id ? { ...p, withdrawn: true as const } : p)) });
+          continue;
+        }
         if (card.state === 'open') this.host.suggestions.replace({ ...card, state: 'expired', answeredAt: Date.now(), line: 'Withdrawn: the designer’s session is no longer here' });
-        else this.host.suggestions.replace({ ...card, payload: { ...card.payload, withdrawn: true } });
+        else this.host.suggestions.replace({ ...card, payload: { ...card.payload, withdrawn: true, ...(card.payload.cancelled === true ? { designerGone: true } : {}) } });
       }
     }
   }
@@ -554,8 +920,11 @@ export class DesignReviews {
     const starterId = session && rec ? this.starterOf(session, rec, state) : null;
     if (!starterId) return null;
     const cards = await this.cardsAt([...new Set([this.homeOf(designerId, starterId, state), ...this.homesFor(starterId, state)])]);
-    const sent = cards.filter((c) => c.kind === DESIGN_KIND && c.payload.designerId === designerId && c.answer === DESIGN_ANSWER.sendBack && typeof c.payload.note === 'string' && c.payload.note.trim());
-    return sent.sort((a, b) => (a.answeredAt ?? a.createdAt) - (b.answeredAt ?? b.createdAt)).at(-1)?.payload.note as string | undefined ?? null;
+    // On a review of several designs, the notes that went to this design.
+    const noteOf = (c: Suggestion): string | undefined => (isMultiDesign(c.payload) ? notesOfPayload(c.payload.notes)[designerId] : typeof c.payload.note === 'string' ? c.payload.note : undefined);
+    const sent = cards.filter((c) => c.kind === DESIGN_KIND && hasDesigner(c.payload, designerId) && c.answer === DESIGN_ANSWER.sendBack && noteOf(c)?.trim());
+    const last = sent.sort((a, b) => (a.answeredAt ?? a.createdAt) - (b.answeredAt ?? b.createdAt)).at(-1);
+    return last ? noteOf(last) ?? null : null;
   }
 
   private async factsFor(starterId: string, state: WorkspaceState): Promise<DesignCardFact[]> {

@@ -3,7 +3,7 @@
 // the user's switched off (so it starts fast) and no Kestrel tools, asks, and always ends the
 // process. No turn runs and nothing is written but what Fork itself copies.
 import type { ModelOption } from '@kestrel/agent-contract';
-import type { SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import type { SlashCommand } from '@kestrel/agent-contract';
 import { call, clientFor, type OpencodeClient } from './client.ts';
 import { configuredModel, connectedProviders, toOptions } from './models.ts';
 import { slashCommands } from './input.ts';

@@ -7,7 +7,7 @@
 //
 // `reporting` is how this copy reports ({ dsn, release, environment }) or null when it never does
 // (a checkout, or no address): the page reports the same way, and says so in Settings.
-import type { CrashReportSetup, CrashReportStatus } from '../shared/crash-reports.ts';
+import type { CrashReportSetup, CrashReportStatus } from '@kestrel/settings';
 import type { CrashReports } from './prefs.ts';
 
 export type CrashReportsAnswer = { status: number; body: unknown };

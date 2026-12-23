@@ -12,8 +12,19 @@
   },
   "dependencies": {
     "@kestrel/agent-contract": "workspace:*",
+    "@kestrel/artifacts": "workspace:*",
+    "@kestrel/bearings": "workspace:*",
+    "@kestrel/code-review": "workspace:*",
+    "@kestrel/conversation": "workspace:*",
+    "@kestrel/factories": "workspace:*",
     "@kestrel/git-defaults": "workspace:*",
+    "@kestrel/imported-sessions": "workspace:*",
+    "@kestrel/navigation": "workspace:*",
+    "@kestrel/panes": "workspace:*",
     "@kestrel/session-tags": "workspace:*",
+    "@kestrel/settings": "workspace:*",
+    "@kestrel/setup": "workspace:*",
+    "@kestrel/whats-new": "workspace:*",
     "@sentry/browser": "11.16.0",
     "@tanstack/react-virtual": "3.14.26",
     "@xterm/addon-fit": "^0.10.0",
@@ -31,7 +42,7 @@
     "zustand": "5.0.16"
   },
   "devDependencies": {
-    "@kestrel/server": "workspace:*",
+    "@kestrel/agent-host": "workspace:*",
     "@types/qrcode": "1.5.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

@@ -6,12 +6,12 @@
 // is read. Which cards there are comes from each session's row (shared/open-cards.ts).
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { ListChecks } from 'lucide-react';
-import type { ChatMessage, SessionView } from '@kestrel/agent-contract/model';
-import { nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
-import { mergeMessages } from '@kestrel/server/merge-messages';
-import { mirroredCards, mirroredCardKey, shownMirroredCards, withAcknowledged, type MirroredCard } from '@kestrel/agent-contract/shared/open-cards';
-import { subtreeIds } from '@kestrel/agent-contract/tree';
-import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
+import type { ChatMessage, SessionView } from '@kestrel/agent-contract/core';
+import { nextStepAtEnd } from '@kestrel/agent-contract/sessions';
+import { mergeMessages } from '@kestrel/conversation';
+import { mirroredCards, mirroredCardKey, shownMirroredCards, withAcknowledged, type MirroredCard } from '@kestrel/agent-contract/sessions';
+import { subtreeIds } from '@kestrel/agent-contract/core';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import { accountStorageKey } from '../account-storage.ts';
 import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { openSession, wantsNewTab } from '../route.ts';

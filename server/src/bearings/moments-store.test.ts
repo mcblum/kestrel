@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import type { Session } from '@kestrel/agent-contract/model';
-import type { SessionMoments } from '../shared/bearings.ts';
+import type { Session } from '@kestrel/agent-contract/core';
+import type { SessionMoments } from '@kestrel/bearings';
 import { MomentsStore, readFurther } from './moments-store.ts';
 
 const record = (through: number, at = through): SessionMoments => ({ mark: `m${through}`, through, moments: [{ id: `x:${at}`, session: 'x', project: null, kind: 'decision', text: 't', quote: 'q', at, ref: { from: 'q', at: 'k', place: 1 } }] });

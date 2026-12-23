@@ -1,5 +1,5 @@
 /* The code palette: syntax colours for code blocks in the conversation, the code block in the
-   message box, and diffs (highlight/, @kestrel/server/code-highlight roles). Defined once here.
+   message box, and diffs (highlight/, @kestrel/conversation code-highlight roles). Defined once here.
    Restrained on purpose: colour in Kestrel means something (status dots, diffs, errors), so the
    roles keep to blue-violet-teal-rose hues that are not the status green or yellow, nor the error
    or diff red, and none is loud. Comments are the quietest. Every role keeps at least 4.5:1 against

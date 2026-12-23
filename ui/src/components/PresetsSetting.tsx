@@ -4,9 +4,9 @@
 import { useDraft } from '../unsaved.ts';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
-import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, hasStarterModel, starterModel, staysSuggested, waitsForModels, whoDoesWhatProblem, withoutPreset, withRowList, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { modelNotListed } from '@kestrel/agent-contract/shared/model-choice';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
+import { MAX_PRESETS, missingStarters, ROW_LABEL, rowList, STARTER_PRESETS, hasStarterModel, starterModel, staysSuggested, waitsForModels, whoDoesWhatProblem, withoutPreset, withRowList, type ModelPreset, type RoleRow, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { modelNotListed } from '@kestrel/agent-contract';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { startingControls, useTabs } from '../tabsStore.ts';
 import { saveWhoDoesWhat, useWhoDoesWhatResource } from '../whoDoesWhat.ts';

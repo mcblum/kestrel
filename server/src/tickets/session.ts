@@ -2,12 +2,12 @@
 // (docs/designs/tickets.md, section 7). Which ticket a session has is the one rule `ticketOf` (its own
 // link, else its workstream's); a change is made through `moveTicket` or the ticket's source, never
 // another way. Built by index.ts once the store and the sync exist, and handed to the runtime.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { reasonOf, unavailable } from '@kestrel/agent-contract/shared/sourced';
-import type { TicketMoveTo } from '../shared/ticket-changes.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { reasonOf, unavailable } from '@kestrel/agent-contract/core';
+import type { TicketMoveTo } from '@kestrel/factories';
 import type { NewTicket } from './source.ts';
-import { sourceIdOf, ticketOf, ticketsOn, ticketSourceOn, TICKET_LIST_PAGE_MAX, TICKETS_OFF_REASON, type Ticket, type TicketListQuery } from '@kestrel/agent-contract/shared/tickets';
-import type { Workstream } from '@kestrel/agent-contract/model';
+import { sourceIdOf, ticketOf, ticketsOn, ticketSourceOn, TICKET_LIST_PAGE_MAX, TICKETS_OFF_REASON, type Ticket, type TicketListQuery } from '@kestrel/agent-contract/tickets';
+import type { Workstream } from '@kestrel/agent-contract/core';
 import { ticketBrief, ticketText } from './brief.ts';
 import type { MentionSituation } from '../shared/ticket-mention.ts';
 import { commentOnTicket } from './comment.ts';

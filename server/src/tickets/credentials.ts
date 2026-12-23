@@ -4,7 +4,7 @@
 // agent's environment, never a log. Today: Jira Cloud's site, account email and API token, and a
 // Linear personal API key.
 import { existsSync, readFileSync } from 'node:fs';
-import type { ConnectStorage } from '@kestrel/agent-contract/shared/connect';
+import type { ConnectStorage } from '@kestrel/agent-contract/connect';
 import { openJson, sealJson, writeAtomically } from '../connect/link/vault.ts';
 import { siteHost } from './sources/jira.ts';
 

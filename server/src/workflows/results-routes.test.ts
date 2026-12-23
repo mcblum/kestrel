@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { DAY_MS } from '../shared/factory-results.ts';
+import { FACTORIES_OFF } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { Workflow } from '@kestrel/agent-contract/workflows';
+import { DAY_MS } from '@kestrel/factories';
 import { BUILT_IN_RESULTS_REFUSAL, resultsRoute, type ResultsDeps } from './results-routes.ts';
 
 const NOW = Date.UTC(2026, 11, 17, 12);

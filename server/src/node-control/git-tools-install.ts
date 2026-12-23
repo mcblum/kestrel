@@ -9,8 +9,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toolsBin, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
-import { lastLineOf } from '@kestrel/agent-contract/shared/node-agents';
-import { toolArchOf, toolVersionFrom, type GitTool, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
+import { lastLineOf } from '@kestrel/agent-contract/computers';
+import { toolArchOf, toolVersionFrom, type GitTool, type ToolPins } from '@kestrel/agent-contract/computers';
 import type { RunProgram } from './agents-programs.ts';
 
 type Env = Record<string, string | undefined>;

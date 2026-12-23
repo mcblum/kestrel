@@ -13,6 +13,8 @@
 
 /* ---- the row: left-justified, one line; labels shorten before anything wraps ---------------- */
 .kestrel .composer-under { justify-content: flex-start; flex-wrap: nowrap; min-width: 0; container-type: inline-size; }
+/* A fresh draft waiting for its remembered session preset: the row keeps its room, its plain choices are not shown. */
+.kestrel .composer-under.is-pending { visibility: hidden; }
 /* Two groups on one line: who runs it and where (computer, provider, project, folder, group) on the left; the
    preset, model with its effort, mode and context ring on the right. The row's own note, when there is one (a running
    session's), sits between them. The groups are not boxes of their own: every control is a flex item of the row, so

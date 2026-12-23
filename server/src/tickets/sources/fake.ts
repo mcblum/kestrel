@@ -2,8 +2,8 @@
 // tracker, in the demo's Bellbird and Platform projects, and a few outside it. Scripted, so tests
 // and the demo never reach a tracker. `fakeTicketSource` serves them through the same interface a
 // real tracker does.
-import { criteriaOf, type Ticket, type TicketComment, type TicketDetail, type TicketLink, type TicketMove } from '@kestrel/agent-contract/shared/tickets';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { criteriaOf, type Ticket, type TicketComment, type TicketDetail, type TicketLink, type TicketMove } from '@kestrel/agent-contract/tickets';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { TicketSource } from '../source.ts';
 
 const HOUR_MS = 3_600_000;

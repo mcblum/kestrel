@@ -2,11 +2,11 @@
 // name in the tooltip), lines added and removed when there are changes, and commits ahead and
 // behind when known and not zero. Pressing it opens the Details pane.
 import { GitBranch } from 'lucide-react';
-import { middleTruncate, type GitStatus } from '@kestrel/agent-contract/shared/details';
-import type { ChangedFile } from '@kestrel/agent-contract/model';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { diffCounts } from '@kestrel/server/diff-counts';
-import { guestWhere, type HostRef } from '@kestrel/server/working-tree';
+import { middleTruncate, type GitStatus } from '@kestrel/agent-contract/core';
+import type { ChangedFile } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { diffCounts } from '@kestrel/conversation';
+import { guestWhere, type HostRef } from '@kestrel/code-review';
 
 /** The branch name is cut to this many characters in the top line. */
 export const BRANCH_SUMMARY_CHARS = 22;

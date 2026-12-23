@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { DEFAULT_TAG_PREFS, ruleKey, withRule } from '../shared/tag-rules.ts';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import { DEFAULT_TAG_PREFS, ruleKey, withRule } from '@kestrel/navigation';
 import { groundTag, MAX_TAG_SUGGESTIONS, parseTagProposal, tagVerdict, type TagProposal, type TagSituation } from './tag-policy.ts';
 
 const proposal: TagProposal = { tag: 'PROJ-482', category: 'ticket', source: 'Jira', reason: 'named' };

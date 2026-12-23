@@ -6,8 +6,8 @@ import { useContext } from 'react';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { opener, openSession } from '../route.ts';
 import { X } from 'lucide-react';
-import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { documentTitle } from '@kestrel/server/session-documents';
+import type { HostTerms } from '@kestrel/agent-contract/core';
+import { documentTitle } from '@kestrel/code-review';
 import { chooseNewPullRequest } from '../newPullRequest.ts';
 import { openPullRequest, openSessionArtifact, openSessionFile, closeSessionDocument, selectSessionDocument, type SessionDocuments } from '../sessionView.ts';
 

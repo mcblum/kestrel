@@ -1,9 +1,9 @@
 // What another device of the account is shown of this computer's sessions, and what it may change: one rule, used by
 // the dispatcher (what `state.read` lists, what a phone may act on) and by a pull request workflow a phone started or
 // resumed, whose Mark session complete runs later on the desk (runtime.ts). Pure.
-import type { Session, SessionView } from '@kestrel/agent-contract/model';
-import { ASIDE_REFUSAL, COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/shared/connect-ops';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import type { Session, SessionView } from '@kestrel/agent-contract/core';
+import { ASIDE_REFUSAL, COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/connect';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
 
 /** A session's parent, by id, wherever the workspace keeps it (archived too): how a sidebar is judged (`shownOverConnect`). */
 export type ParentOf = (sessionId: string) => Session | undefined;

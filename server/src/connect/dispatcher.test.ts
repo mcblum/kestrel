@@ -9,28 +9,28 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, InputAnswer, ModelOption, InputRequest, KestrelToolHost } from '@kestrel/agent-contract';
-import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Pin, type Project, type Session } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Pin, type Project, type Session } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { createProject } from '../project-store.ts';
 import { ReviewReplies } from '../review-requests/reply.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { ALWAYS_COMMAND, ALWAYS_FOLDER } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { ALWAYS_COMMAND, ALWAYS_FOLDER } from '@kestrel/agent-contract';
 import { MOVE_DECLINED } from '../shared/session-move.ts';
-import { ASIDE_REFUSAL, BYPASS_FROM_ELSEWHERE, COMPLETE_KEPT_OFF, CONNECT_OP_NAMES, CONNECT_PROTOCOL_VERSION, deskOnly, NEVER_REMOTE, phoneRefusal, type ConnectResponse, type Envelope } from '@kestrel/agent-contract/shared/connect-ops';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import { ASIDE_REFUSAL, BYPASS_FROM_ELSEWHERE, COMPLETE_KEPT_OFF, CONNECT_OP_NAMES, CONNECT_PROTOCOL_VERSION, deskOnly, NEVER_REMOTE, phoneRefusal, type ConnectResponse, type Envelope } from '@kestrel/agent-contract/connect';
+import type { PullRequest } from '@kestrel/agent-contract/core';
 import { sessionRoutes } from '../session-routes.ts';
-import { noSuchItem } from '@kestrel/agent-contract/shared/held';
+import { noSuchItem } from '@kestrel/agent-contract/core';
 import { detailsSources } from '../details-api.ts';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
-import { openSuggestions } from '@kestrel/agent-contract/shared/suggestions';
-import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
-import { REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
+import { ready } from '@kestrel/agent-contract/core';
+import { openSuggestions } from '@kestrel/agent-contract/core';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
+import { REDRAW_TEXT } from '@kestrel/factories';
 import { COMPACTION, FakeAgents, type Quiescent, until, whenQuiet } from '../test-agent.ts';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextUsage } from '@kestrel/agent-contract';
 import { makeRepo } from '../test-repo.ts';
 import { Workspace } from '../workspace.ts';
-import { archivedField } from '../shared/account-archive.ts';
-import { setBack } from '../shared/arrangement-setback.ts';
+import { archivedField } from '@kestrel/agent-contract/sidebar';
+import { setBack } from '@kestrel/agent-contract/sidebar';
 import { ConnectDispatcher, type ConnectDeps, type ConnectPush } from './dispatcher.ts';
 import { ReviewRequestStore } from '../review-requests/store.ts';
 import type { StartReviewOptions } from '../review-requests/start.ts';
@@ -38,24 +38,24 @@ import { TicketStore } from '../tickets/store.ts';
 import { syncTickets } from '../tickets/sync.ts';
 import type { TicketSource } from '../tickets/source.ts';
 import { remoteStartsOff } from '../remote-starts/prefs.ts';
-import { MODEL_WITHOUT_AGENT, noSuchPreset, notAModel } from '@kestrel/agent-contract/remote-starts/session-start';
+import { MODEL_WITHOUT_AGENT, noSuchPreset, notAModel } from '@kestrel/agent-contract/delegation';
 import { connectLists, PULL_REQUESTS_LOOK_MS } from './lists.ts';
 import { PullRequestStore } from '../pull-requests/store.ts';
-import { workflowSteps } from '@kestrel/agent-contract/shared/pr-workflow';
-import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/shared/request-attention';
+import { workflowSteps } from '@kestrel/agent-contract/reviews';
+import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/sessions';
 import { REQUEST_KIND } from '../suggestions/request-kind.ts';
-import { ARCHIVE_KIND } from '@kestrel/agent-contract/shared/archive-approved';
-import { reviewRequestKey } from '@kestrel/agent-contract/shared/review-requests';
+import { ARCHIVE_KIND } from '@kestrel/agent-contract/sidebar';
+import { reviewRequestKey } from '@kestrel/agent-contract/reviews';
 import { FINDING_ACTIONS } from '../finding-actions.ts';
 import { REVIEW_END_ACTIONS } from '../review-end.ts';
-import { shownReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
-import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from '@kestrel/agent-contract/shared/review-requests';
-import { REVIEWS_OFF_REASON } from '@kestrel/agent-contract/shared/review-settings';
-import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '@kestrel/agent-contract/shared/tickets';
+import { shownReviewEnd, type RoundFindings } from '@kestrel/agent-contract/reviews';
+import { NO_REVIEW_REQUESTS, type ReviewRequest, type ReviewRequestsView } from '@kestrel/agent-contract/reviews';
+import { REVIEWS_OFF_REASON } from '@kestrel/agent-contract/reviews';
+import { NO_TICKETS, TICKETS_OFF_REASON, type Ticket, type TicketsView } from '@kestrel/agent-contract/tickets';
 import { turnFactoriesOn } from '../test-factories.ts';
-import { CARD_KEPT_OFF } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { CARD_KEPT_OFF } from '@kestrel/agent-contract/factories';
 import { scopeAction } from '../scope-of-work/routes.ts';
-import { addedChange, OUT_OF_SCOPE_CHANGED, OUT_OF_SCOPE_STALE } from '@kestrel/agent-contract/shared/scope-of-work';
+import { addedChange, OUT_OF_SCOPE_CHANGED, OUT_OF_SCOPE_STALE } from '@kestrel/agent-contract/delegation';
 import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
 import { recordScopeChanges } from '../scope-of-work/recorded.ts';
 
@@ -98,9 +98,10 @@ afterEach(() => {
 });
 
 /** A desktop with one fake agent per provider, one registered project, and a phone talking to it. */
-async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Partial<ConnectDeps> = () => ({})) {
+async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Partial<ConnectDeps> = () => ({}), withGuide = false) {
   const db = memoryPersistence();
-  const workspace = new Workspace(db);
+  const workspace = new Workspace(db, Date.now, withGuide);
+  if (withGuide) await workspace.onboarding.read();
   const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-connect-')));
   const fakes = Object.fromEntries(SELECTABLE_AGENTS.map((a) => [a, new FakeAgents()])) as Record<Agent, FakeAgents>;
   /** What each agent was answered, as the runtime passed it on. */
@@ -157,6 +158,19 @@ async function desk(extra: (workspace: Workspace, runtime: SessionRuntime) => Pa
   return { db, workspace, runtime, fakes, answered, project, dispatcher, sent, ask, ok, settle, pushes, listPushes, start, waiting, reviewStore, ticketStore };
 }
 type Desk = Awaited<ReturnType<typeof desk>>;
+
+it('a phone can confirm usage on the holder without changing model or permission', async () => {
+  const d = await desk(undefined, true);
+  await d.workspace.onboarding.save('complete');
+  const guide = (await d.workspace.state()).sessions.find(s => s.purpose === 'onboarding')!;
+  const reply = { sessionId: guide.id, text: 'Tell me more', agent: 'codex' };
+  expect(await d.ask('session.reply', { ...reply, confirmUsage: false })).toMatchObject({ ok: false, reason: expect.stringMatching(/Confirm provider usage/) });
+  expect(d.fakes.codex.starts).toHaveLength(0);
+  expect(await d.ok('session.reply', { ...reply, confirmUsage: true })).toEqual({ outcome: 'sent' });
+  await d.settle();
+  expect(d.fakes.codex.starts).toHaveLength(1);
+  expect(d.fakes.codex.starts[0]!.prompt).toContain('Example assistant');
+});
 
 describe.each(SELECTABLE_AGENTS)('every operation, for a %s session', (agent) => {
   it('reads, pages, watches, replies with a photo, answers, stops and marks seen', async () => {

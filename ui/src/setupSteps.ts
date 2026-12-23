@@ -3,8 +3,8 @@
 // the list itself is the route's resource (setupList.ts), replaced with the answer to a dismissal and
 // asked again after a run. Every action says what it did in a toast, with Undo where the server can put it
 // back; Undo calls the same route the other way.
-import type { SetupGroup, SetupList } from '@kestrel/server/setup-list';
-import type { SetupRuns } from '@kestrel/server/setup-sections';
+import type { SetupGroup, SetupList } from '@kestrel/setup';
+import type { SetupRuns } from '@kestrel/setup';
 import { fetchResource } from './data/resources.ts';
 import { asSetupList, SETUP_PATH } from './setupList.ts';
 import { act, call, putResource, setApp, setupSocket, useApp } from './store.ts';

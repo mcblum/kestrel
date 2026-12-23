@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { StartOptions } from '@kestrel/agent-contract';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
 import { FakeAgents, until, type Turn } from '../test-agent.ts';

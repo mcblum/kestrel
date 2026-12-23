@@ -1,24 +1,13 @@
-import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import type { JobPreflightLine } from '../shared/job-preflight.ts';
-import type { JobVerdict } from '../connect/link/job-expectations.ts';
+import { stampSet } from '@kestrel/agent-contract/sidebar';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import type { JobPreflightLine } from '@kestrel/factories';
+import type { JobRunRow, JobsView, JobVerdict } from '@kestrel/factories';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '../shared/account-jobs.ts';
-import { occurrencesOf, nextOccurrence, scheduleWords, upcoming, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
+import { Refused } from '@kestrel/agent-contract/core';
+import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '@kestrel/factories';
+import { occurrencesOf, nextOccurrence, scheduleWords, upcoming } from '@kestrel/agent-contract/workflows';
 import type { JobsBook } from './book.ts';
-
-export interface JobComputer { id: string; name: string }
-export interface JobRunRow {
-  occurrence: string;
-  at: number;
-  outcome: JobRunStatus;
-  computer: string | null;
-  sessionId: string | null;
-  test: boolean;
-}
-export type JobsView = (Job & { projectName: string; scheduleText: string; zone: string; effectiveComputers: string[]; staysHere: boolean; runRows: JobRunRow[]; failure: string | null; nextRun: JobOccurrence | null; localFailures: string[]; verdicts?: Record<string, JobVerdict>; jobEvents?: { key: string; sessionId: string; body: string }[] })[];
 
 export class JobsService {
   privateJob?: (job: Job) => Promise<boolean>;

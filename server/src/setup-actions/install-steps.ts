@@ -2,9 +2,9 @@
 // table's (setup-install.ts), worked out again here from this computer, never taken from the page. A
 // route that needs a password typed (`paste`) is never run; `os-prompt` starts the command and the
 // operating system asks for the administrator itself. Nothing here is undone: an uninstall is not exact.
-import { agentRecipeOf, installRecipeOf, type InstallRecipe } from '../shared/setup-install.ts';
-import type { SetupAction } from '../shared/setup-list.ts';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { agentRecipeOf, installRecipeOf, type InstallRecipe } from '@kestrel/setup';
+import type { SetupAction } from '@kestrel/setup';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { failed, LIMIT, runFor, type ExecuteDeps } from './execute.ts';
 import type { StepContext, StepResult } from './steps.ts';
 

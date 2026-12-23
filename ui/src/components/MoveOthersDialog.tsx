@@ -2,7 +2,7 @@
 // confirmation dialog (DialogShell), each with its project and where it is now (GitHub issue 1). Move
 // them asks the server, which finds them again itself (server/src/project-relocate.ts); Not now closes.
 import { FolderSync } from 'lucide-react';
-import { offerText, type FolderMove, type FolderMoveOffer } from '@kestrel/server/folder-moves';
+import { offerText, type FolderMove, type FolderMoveOffer } from '@kestrel/navigation';
 import { DialogShell } from './DialogShell.tsx';
 import { PathDetail } from './PathDetail.tsx';
 

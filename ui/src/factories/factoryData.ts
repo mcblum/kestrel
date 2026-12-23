@@ -3,12 +3,12 @@
 // routes held once through useResource. Every change goes through the book's routes, after which the push brings the
 // new view; nothing here keeps a copy of its own.
 import { useCallback, useMemo, useState } from 'react';
-import type { FactorySummary, FactoryWhole } from '@kestrel/server/factories';
-import type { ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
+import type { FactorySummary, FactoryWhole } from '@kestrel/factories';
+import type { ArrivalSummary } from '@kestrel/agent-contract/sessions';
 import { mayHaveOlder } from './floorModel.ts';
-import type { AgentScope } from '@kestrel/server/agent-book-routes';
-import { scopeName } from '@kestrel/server/agent-book-routes';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { AgentScope } from '@kestrel/factories';
+import { scopeName } from '@kestrel/factories';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource, useResource } from '../data/resources.ts';
 import { act, call, useApp } from '../store.ts';
 

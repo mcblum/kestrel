@@ -2,7 +2,7 @@
 // own pictures (Pictures.tsx, opening the viewer), other files as tiles. `small` for a queued message,
 // where pictures are small tiles too.
 import { useMemo } from 'react';
-import type { Attachment } from '@kestrel/agent-contract/model';
+import type { Attachment } from '@kestrel/agent-contract/core';
 import { act, actions, fetchFile } from '../../store.ts';
 import { useViewer } from '../PictureViewer.tsx';
 import { Pictures } from '../Pictures.tsx';

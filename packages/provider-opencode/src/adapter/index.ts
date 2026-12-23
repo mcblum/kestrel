@@ -4,7 +4,7 @@
 // the child's own configuration; the user's files are never written. Every ask OpenCode raises is
 // decided by Kestrel (asks.ts, decide.ts) and becomes the same cards as Claude's and Codex's.
 import { homedir } from 'node:os';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextUsage } from '@kestrel/agent-contract';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { forkSession, probeCommands, probeOpencode, type ProbeResult } from './connect.ts';
 import { OpencodeHandle, type HandleDeps } from './handle.ts';

@@ -1,8 +1,8 @@
 // The small "Invoice export · 2 sessions" chip a session in a workstream carries in Details (the header
 // has the family chip, FamilyChip.tsx). A click opens the workstream's page; shift, Cmd or a middle click opens it in a new tab.
 import { Waypoints } from 'lucide-react';
-import { workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
-import { workstreamColour } from '@kestrel/server/colours';
+import { workstreamOf } from '@kestrel/agent-contract/delegation';
+import { workstreamColour } from '@kestrel/navigation';
 import { tintFor, useColours } from '../colours.ts';
 import { opener, openView } from '../route.ts';
 import { useApp } from '../store.ts';

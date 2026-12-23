@@ -4,7 +4,7 @@
 // centred above the element, or below it when there is no room above, kept inside the window
 // (usePopupPlacement).
 import { useEffect, useRef, useState } from 'react';
-import type { Rect } from '@kestrel/server/popup-place';
+import type { Rect } from '@kestrel/navigation';
 import { rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 
 interface Tip {

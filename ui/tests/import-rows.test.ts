@@ -2,8 +2,8 @@
 // the filters both tabs share.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FoundSession } from '@kestrel/server/import-runs';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import type { FoundSession } from '@kestrel/imported-sessions';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { canPick, chatRow, CLAUDE_PROJECTS_GROUP, claudeProjectRow, filterImportRows, foundListing, foundRow, groupFound, importedListRows, importedRow, importGroupPresentation, importSelectionOf, NO_FILTERS, updateImportSelection, WITHOUT_PROJECT } from '../src/pages/importRows.ts';
 
 const DAY = 86_400_000;

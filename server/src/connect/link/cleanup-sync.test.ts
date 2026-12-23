@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { GLOBAL_POLICY, type CleanupPolicy } from '../../shared/cleanup-policy.ts';
+import { GLOBAL_POLICY, type CleanupPolicy } from '@kestrel/settings';
 import { account, closeDesks } from './two-desks.ts';
 
 afterEach(closeDesks);

@@ -7,13 +7,13 @@
 // definition's prompts, an input as written (an address's id), what came in beyond its first line, an address or a
 // secret, or a frame, and nothing that arrived for a project kept off Kestrel Connect. A phone answers a run's gate as it answers every card (the gate is a card on the lead); it
 // has no operation that creates, changes, starts, retries, skips, pauses or stops a workflow or a run. Pure.
-import type { Workflow, WorkflowAction, WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import { stageKind, WORKFLOW_ACTIONS, type StageKind } from '@kestrel/agent-contract/shared/workflow';
-import { endedFailed, type Run, type RunState } from '@kestrel/agent-contract/shared/workflow-run';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import type { ArrivalDecision, ArrivalSummary } from '@kestrel/agent-contract/shared/arrivals';
-import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { atDeskOf, waitingForm } from './workflow-gates.ts';
+import type { Workflow, WorkflowAction, WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { stageKind, WORKFLOW_ACTIONS, type StageKind } from '@kestrel/agent-contract/workflows';
+import { endedFailed, type Run, type RunState } from '@kestrel/agent-contract/workflows';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import type { ArrivalDecision, ArrivalSummary } from '@kestrel/agent-contract/sessions';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import { atDeskOf, waitingForm } from '@kestrel/factories';
 
 /** At most this many workflows and runs go to a phone; the runs most recently changed first. */
 export const PHONE_WORKFLOWS_MAX = 50;

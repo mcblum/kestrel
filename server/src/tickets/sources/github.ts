@@ -1,4 +1,4 @@
-import { ticketLabels } from '@kestrel/agent-contract/shared/tickets';
+import { ticketLabels } from '@kestrel/agent-contract/tickets';
 // GitHub issues as tickets, through `gh api` with the sign-in Kestrel already uses for pull requests
 // ("borrow, do not build"): one search for open issues assigned to the user across every repository,
 // and an issue's description and comments. GitHub issues have no sprint, so every one is in the rest
@@ -8,8 +8,8 @@ import { homedir } from 'node:os';
 import { execRunner, ghFailureReason, GH_TIMEOUT_MS } from '../../pull-requests/github.ts';
 import type { CommandRunner } from '../../pull-requests/types.ts';
 import { GITHUB_HOST, repositoryOfUrl } from '../../review-requests/github.ts';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { criteriaOf, type Ticket, type TicketComment, type TicketDetail, type TicketMove } from '@kestrel/agent-contract/shared/tickets';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
+import { criteriaOf, type Ticket, type TicketComment, type TicketDetail, type TicketMove } from '@kestrel/agent-contract/tickets';
 import type { TicketSource } from '../source.ts';
 import { labelPriority, labelStatus, milestoneSprint, OPEN_ISSUE } from './gitlab.ts';
 

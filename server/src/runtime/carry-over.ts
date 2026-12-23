@@ -6,9 +6,9 @@
 // again when any of it fails, so a failure leaves the session as it was, and the error goes on.
 import { join } from 'node:path';
 import { createWorktree, git, oneAtATime, removeWorktree, type Worktree, type WorktreeStart } from '../git.ts';
-import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/model';
+import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/core';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
-import { scriptFailure } from '../shared/project-scripts.ts';
+import { scriptFailure } from '@kestrel/setup';
 import { Refused } from '../workspace.ts';
 import type { BringUpHost } from './bring-up.ts';
 import { runSetup } from './project-scripts.ts';

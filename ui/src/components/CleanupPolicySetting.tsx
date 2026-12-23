@@ -2,9 +2,9 @@
 // cleanup/api.ts): for every project (Settings → Git) or for one (its Settings tab → Git), which
 // may follow the app-wide switches or have its own. Held once in the app store through useResource;
 // a change writes back what the server stored.
-import { GLOBAL_POLICY, NO_CLEANUP, POLICY_LABEL, policyFor, type CleanupPolicy, type PolicyByScope } from '@kestrel/server/cleanup-policy';
-import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '@kestrel/server/account-cleanup';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { GLOBAL_POLICY, NO_CLEANUP, POLICY_LABEL, policyFor, type CleanupPolicy, type PolicyByScope } from '@kestrel/settings';
+import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

@@ -8,9 +8,9 @@
 // A chip's colour is its tag's (Settings → Colours); everything else is grey.
 import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
-import { tagColour } from '@kestrel/server/colours';
-import type { SuggestionPicks as Picks } from '@kestrel/agent-contract/shared/suggestions';
-import { MAX_PICKED_TAGS, withClicked, withTyped } from '@kestrel/server/tag-match';
+import { tagColour } from '@kestrel/navigation';
+import type { SuggestionPicks as Picks } from '@kestrel/agent-contract/core';
+import { MAX_PICKED_TAGS, withClicked, withTyped } from '@kestrel/navigation';
 import { TAG_MAX, hasTag, removeTag } from '@kestrel/session-tags';
 import { tintFor, useColours } from '../colours.ts';
 

@@ -1,12 +1,12 @@
 // Settings → Permissions: "Always allowed outside the sandbox" (server: sandbox-allow/, the shapes in
-// @kestrel/server/sandbox-allow). The list is held once in the app store through useResource; an
+// @kestrel/agent-contract). The list is held once in the app store through useResource; an
 // add or a removal writes back what the server stored. The server checks every entry and says why
 // it refuses one; nothing is checked only here.
 import { SettingSection } from './SettingHelp.tsx';
 import { useState } from 'react';
-import { describeEntry, entryId, type FolderAccess, type InactiveEntry, type SandboxAllowView } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { INHERIT_LABEL, SANDBOX_OFF_HINT, SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { describeEntry, entryId, type FolderAccess, type InactiveEntry, type SandboxAllowView } from '@kestrel/agent-contract';
+import { INHERIT_LABEL, SANDBOX_OFF_HINT, SANDBOX_OFF_LABEL } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

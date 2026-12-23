@@ -3,17 +3,17 @@
 // opens one from a base branch, never acts on a request it does not have, never merges without a merge stage.
 import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { baseBranchRefusal, noRequestRefusal, requestChoicesOf, requestStepOf, unsupportedAction } from '../shared/request-actions.ts';
-import { parseWorkflow, STORED, WORKFLOW_ACTIONS } from '@kestrel/agent-contract/shared/workflow';
-import { STEP_ACTIONS } from '@kestrel/agent-contract/shared/workflow-steps';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { baseBranchRefusal, noRequestRefusal, requestChoicesOf, requestStepOf, unsupportedAction } from '@kestrel/code-review';
+import { parseWorkflow, STORED, WORKFLOW_ACTIONS } from '@kestrel/agent-contract/workflows';
+import { STEP_ACTIONS } from '@kestrel/agent-contract/workflows';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { FakeHost } from '../workflows/test-host.ts';
 import { Workspace } from '../workspace.ts';
 import { CommitRequired } from './create.ts';
-import { RequestActions } from './request-actions.ts';
+import { RequestActions, runMayMerge, runOwnsRequestsOf, RunPublications } from './request-actions.ts';
 import { PRActions } from './pr-actions.ts';
 
 const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [] });
@@ -77,14 +77,22 @@ describe('which actions are carried out, and as which step', () => {
     expect(requestStepOf('watch-base-pipeline')).toBe('pipeline');
   });
 
-  it('gives Autopilot the merge and the pipeline only where those stages can still come', () => {
+  it('gives Autopilot the merge only at the merge stage, and the pipeline only where that stage can still come', () => {
     const parsed = parseWorkflow(def(SHIP), STORED);
     if (!parsed.ok) throw new Error(parsed.problem);
-    expect(requestChoicesOf(parsed.workflow, 'ci')).toMatchObject({ ci: true, merge: true, pipeline: false, complete: false });
+    // Watching CI, with a merge stage still to come: Autopilot watches without merging until the run is at the merge.
+    expect(requestChoicesOf(parsed.workflow, 'ci')).toMatchObject({ ci: true, merge: false, pipeline: false, complete: false });
+    expect(requestChoicesOf(parsed.workflow, 'merge')).toMatchObject({ ci: true, merge: true });
     const { merge: _merge, ...withoutMerge } = SHIP;
     const noMerge = parseWorkflow(def({ ...withoutMerge, ci: { does: { action: 'watch-ci' }, to: [{ stage: 'end' }] } }), STORED);
     if (!noMerge.ok) throw new Error(noMerge.problem);
     expect(requestChoicesOf(noMerge.workflow, 'ci').merge).toBe(false);
+  });
+
+  it('marks a run\'s review unattended, so an approving review\'s findings that do not block never hold it', () => {
+    const parsed = parseWorkflow(def(SHIP), STORED);
+    if (!parsed.ok) throw new Error(parsed.problem);
+    expect(requestChoicesOf(parsed.workflow, 'ci').unattended).toBe(true);
   });
 });
 
@@ -121,18 +129,209 @@ describe('a drafted workflow\'s run', () => {
     expect(w.publish).toHaveBeenCalledOnce();
     expect(w.publish.mock.calls[0]![1]).toEqual({ title: 'Fix the button', body: 'It works now.', base: 'main', draft: false });
     expect((await w.run()).data.request).toMatchObject({ number: 7, host: 'github', branch: 'fix' });
-    // Autopilot watches it, merging: a merge stage comes after.
-    expect(w.autopilot).toHaveBeenCalledWith('lead', true, false, 7, 'r1');
+    // Autopilot watches it without merging: the merge stage has not come yet.
+    expect(w.autopilot).toHaveBeenCalledWith('lead', false, false, 7, 'r1');
     expect((await w.run())).toMatchObject({ at: 'ci', state: 'waiting' });
-    // Green: on to the merge, which waits for Autopilot's merge.
+    // Green: on to the merge, where Autopilot is told it may merge, and the stage waits for its merge.
     const ap = (await w.workspace.autopilot('lead'))!;
     await w.workspace.setAutopilot('lead', { ...ap, green: true } as never);
     await w.settle();
     expect(await w.run()).toMatchObject({ at: 'merge' });
+    expect(w.autopilot).toHaveBeenLastCalledWith('lead', true, false, 7, 'r1');
+    expect((await w.workspace.autopilot('lead'))?.merge).toBe(true);
     w.requests.set(7, { ...w.requests.get(7)!, state: 'merged' });
     w.runner.nudgeActions();
     await w.settle();
     expect(await w.run()).toMatchObject({ state: 'ended' });
+  });
+
+  /** The run's reviews, faked: each start is a new reviewer, `finish` ends the current one approving. */
+  function reviews(w: Awaited<ReturnType<typeof world>>) {
+    let current: { reviewerId: string; reviewer: string; round: number; rounds: number; status: 'reviewing' | 'done'; verdict?: 'clean' } | null = null;
+    const started: string[] = [];
+    w.deps.review.mockImplementation(async () => {
+      current = { reviewerId: `rv${started.length + 1}`, reviewer: 'Critic', round: 1, rounds: 2, status: 'reviewing' };
+      started.push(current.reviewerId);
+      return current;
+    });
+    (w.deps as { reviewState: unknown }).reviewState = async () => ({ review: current, held: false });
+    // Only the session's review by the reviewer asked about reports; this one left a finding that does not block.
+    (w.deps as { reviewReport?: unknown }).reviewReport = (_s: unknown, reviewerId: string) =>
+      current?.reviewerId === reviewerId && current.status === 'done' ? `Reviewed by Critic (${reviewerId}): nothing must change.\n\nNot blocking, left for later:\n- Finding 1 (low): Improve the message.` : '';
+    const finish = async () => {
+      current = { ...current!, status: 'done', verdict: 'clean' };
+      w.runner.nudgeActions();
+      await w.settle();
+    };
+    /** Another review of the session, finished, that is not the run's (a manual one by the user). */
+    const unrelated = () => { current = { reviewerId: 'manual', reviewer: 'Critic', round: 1, rounds: 2, status: 'done', verdict: 'clean' }; };
+    /** Another review of the session, under way, that is not the run's. */
+    const unrelatedActive = () => { current = { reviewerId: 'manual', reviewer: 'Critic', round: 1, rounds: 2, status: 'reviewing' }; };
+    return { started, finish, unrelated, unrelatedActive };
+  }
+
+  it('reports a review stage\'s findings that do not block, puts them in the request, and starts a new reviewer for a later review stage', async () => {
+    const w = await world();
+    const r = reviews(w);
+    await w.start({
+      review: { does: { action: 'review' }, to: [{ stage: 'open' }] },
+      open: { does: { action: 'open-request' }, to: [{ stage: 'finalreview' }] },
+      finalreview: { does: { action: 'review' }, to: [{ stage: 'end' }] },
+    }, 'review');
+    expect(r.started).toEqual(['rv1']);
+    await r.finish();
+    expect((await w.run()).history.find((h) => h.stage === 'review')?.summary).toContain('Not blocking, left for later');
+    expect(w.publish.mock.calls[0]![1]).toMatchObject({ body: expect.stringContaining('## Review\n\nReviewed by Critic (rv1)') });
+    expect(await w.run()).toMatchObject({ at: 'finalreview', state: 'waiting' });
+    // The final review is a review of its own: never the first stage's finished one taken for its sign-off.
+    expect(r.started).toEqual(['rv1', 'rv2']);
+    expect((await w.run()).data.request).toMatchObject({ reviewerId: 'rv2' });
+    await r.finish();
+    expect(await w.run()).toMatchObject({ state: 'ended' });
+  });
+
+  it('starts a new reviewer when a loop through a build comes back to the same review stage', async () => {
+    const w = await world();
+    const r = reviews(w);
+    await w.start({
+      review: { does: { action: 'review' }, to: [{ stage: 'build' }] },
+      build: { does: { role: 'build' }, prompt: 'Fix it and commit.', to: [{ stage: 'review', when: 'Again' }, { stage: 'end', when: 'Done' }] },
+    }, 'review');
+    await r.finish();
+    expect(await w.run()).toMatchObject({ at: 'build' });
+    await w.runner.report('s1', { outcome: 'done', to: 'review', headline: 'Changed', summary: 'Changed the code.' });
+    w.runner.turnEnded('s1', null);
+    await w.settle();
+    // Back at the review: the changed code gets a reviewer of its own, never the first visit's finished sign-off.
+    expect(await w.run()).toMatchObject({ at: 'review', state: 'waiting' });
+    expect(r.started).toEqual(['rv1', 'rv2']);
+  });
+
+  it('never puts another review of the session in the request it opens', async () => {
+    const w = await world();
+    const r = reviews(w);
+    r.unrelated();
+    await w.start({ open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } }, 'open');
+    expect(w.publish.mock.calls[0]![1]).toMatchObject({ body: 'It works now.' });
+  });
+
+  it('holds the merge through a final review after green checks, and lets Autopilot merge only at the merge stage', async () => {
+    const w = await world();
+    const r = reviews(w);
+    w.requests.set(7, { number: 7, title: 'Fix', url: 'https://example.com/pull/7', state: 'open', checks: 'passing', review: 'none' });
+    await w.start({
+      open: { does: { action: 'open-request' }, to: [{ stage: 'ci' }] },
+      ci: { does: { action: 'watch-ci' }, to: [{ stage: 'finalreview' }] },
+      finalreview: { does: { action: 'review' }, to: [{ stage: 'merge' }] },
+      merge: { does: { action: 'merge-when-green' }, to: [{ stage: 'end' }] },
+    }, 'open');
+    w.requests.set(7, { ...w.requests.get(7)!, checks: 'passing' });
+    const ap = (await w.workspace.autopilot('lead'))!;
+    await w.workspace.setAutopilot('lead', { ...ap, green: true } as never);
+    await w.settle();
+    // Green, at the final review: Autopilot was told to watch only, so it cannot merge before the review signs off.
+    expect(await w.run()).toMatchObject({ at: 'finalreview' });
+    expect((await w.workspace.autopilot('lead'))?.merge).toBe(false);
+    expect(w.autopilot).toHaveBeenCalledTimes(1);
+    await r.finish();
+    expect(await w.run()).toMatchObject({ at: 'merge' });
+    expect(w.autopilot).toHaveBeenLastCalledWith('lead', true, false, 7, 'r1');
+  });
+
+  it('starts a new reviewer on a later visit kept in the old form, never adopting another review as a retry', async () => {
+    const w = await world();
+    const r = reviews(w);
+    await w.start({
+      review: { does: { action: 'review' }, to: [{ stage: 'build' }] },
+      build: { does: { role: 'build' }, prompt: 'Fix it and commit.', to: [{ stage: 'review', when: 'Again' }, { stage: 'end', when: 'Done' }] },
+    }, 'review');
+    await r.finish();
+    // Kept before visits were recorded, its first visit done on try 2; meanwhile a review not the run's is under way.
+    const at = await w.run();
+    await w.workspace.runs.put({ ...at, data: { ...at.data, request: { attempt: 'review:2', reviewerId: 'rv1' } } });
+    r.unrelatedActive();
+    await w.runner.report('s1', { outcome: 'done', to: 'review', headline: 'Changed', summary: 'Changed the code.' });
+    w.runner.turnEnded('s1', null);
+    await w.settle();
+    expect(await w.run()).toMatchObject({ at: 'review' });
+    expect((await w.run()).data.request).toMatchObject({ reviewerId: 'rv2' });
+    expect(r.started).toEqual(['rv1', 'rv2']);
+  });
+
+  it('lets a run\'s Autopilot merge only while the run is at its merge stage', async () => {
+    const w = await world();
+    await w.start(SHIP);
+    const run = await w.run();
+    expect(run.at).toBe('ci');
+    expect(runMayMerge(run)).toBe(false);
+    expect(runMayMerge({ ...run, at: 'merge' })).toBe(true);
+    expect(runMayMerge({ ...run, at: 'merge', state: 'stopped' })).toBe(false);
+    // Autopilot nobody's run turned on is not held here.
+    expect(runMayMerge(null)).toBe(true);
+  });
+
+  it('holds a link seen while a run publishes until the host answers, and claims only the request the host named', async () => {
+    const w = await world();
+    const publications = new RunPublications();
+    const held: Promise<boolean>[] = [];
+    const elsewhere: Promise<boolean>[] = [];
+    w.publish.mockImplementation(async () => {
+      // Seen during the push, on the branch being pushed: the run's own #7, and #8 opened by hand or already there.
+      held.push(publications.owns('lead', { number: 7, host: 'github', branch: 'fix' }), publications.owns('lead', { number: 8, host: 'github', branch: 'fix' }));
+      elsewhere.push(publications.owns('lead', { number: 9, host: 'github', branch: 'other' }));
+      w.requests.set(7, { number: 7, title: 'Fix', url: 'https://example.com/pull/7', state: 'open', checks: 'none', review: 'none' });
+      return { number: 7, host: 'github' as const };
+    });
+    (w.deps as { publications?: unknown }).publications = publications;
+    await w.start({ open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } }, 'open');
+    expect(await Promise.all(held)).toEqual([true, false]);
+    expect(await Promise.all(elsewhere)).toEqual([false]);
+    // Kept now: the publication is over, and the run's own record answers from here on.
+    expect(await publications.owns('lead', { number: 7, host: 'github', branch: 'fix' })).toBe(false);
+  });
+
+  it('offers a link held during a publication that failed', async () => {
+    const publications = new RunPublications();
+    publications.begin('lead', 'fix');
+    const held = publications.owns('lead', { number: 8, host: 'github', branch: 'fix' });
+    publications.end('lead');
+    expect(await held).toBe(false);
+  });
+
+  it('lets a run waiting for its target-branch pipeline merge only the repair request Autopilot opened for it', async () => {
+    const w = await world();
+    await w.start(SHIP);
+    const run = await w.run();
+    const watching = { ...run, at: 'merge', data: { request: { number: 7, host: 'github', autopilotRun: 'ap-7' } } };
+    const pipeline = parseWorkflow(def({ ...SHIP, merge: { does: { action: 'merge-when-green' }, to: [{ stage: 'pipeline' }] }, pipeline: { does: { action: 'watch-base-pipeline' }, to: [{ stage: 'end' }] } }), STORED);
+    if (!pipeline.ok) throw new Error(pipeline.problem);
+    const atPipeline = { ...watching, def: pipeline.workflow, at: 'pipeline' };
+    const repair = { repairOf: 'ap-7', number: 11 };
+    expect(runMayMerge(atPipeline, repair, 11)).toBe(true);
+    // Not the repair's request, not a repair of this run, or the run's own request again: held.
+    expect(runMayMerge(atPipeline, repair, 12)).toBe(false);
+    expect(runMayMerge(atPipeline, { repairOf: 'someone-else', number: 11 }, 11)).toBe(false);
+    expect(runMayMerge(atPipeline, { repairOf: 'ap-7', number: 7 }, 7)).toBe(false);
+    expect(runMayMerge({ ...atPipeline, state: 'stopped' }, repair, 11)).toBe(false);
+    expect(runMayMerge({ ...atPipeline, at: 'ci' }, repair, 11)).toBe(false);
+  });
+
+  it('says a request is the run\'s only when it is the one the run keeps', async () => {
+    const w = await world();
+    await w.start(SHIP);
+    const run = await w.run();
+    const runs = [run];
+    expect(run.data.request).toMatchObject({ number: 7, published: true });
+    expect(runOwnsRequestsOf(runs, 'lead', { number: 7, host: 'github' })).toBe(true);
+    // The same number kept without the run having opened it (looked up for a stage): not the run's.
+    expect(runOwnsRequestsOf([{ ...run, data: { request: { number: 7, host: 'github' } } }], 'lead', { number: 7, host: 'github' })).toBe(false);
+    // Another request on the same session, opened by hand: offered as usual.
+    expect(runOwnsRequestsOf(runs, 'lead', { number: 8, host: 'github' })).toBe(false);
+    expect(runOwnsRequestsOf(runs, 'someone else', { number: 7, host: 'github' })).toBe(false);
+    expect(runOwnsRequestsOf([{ ...run, state: 'ended' }], 'lead', { number: 7, host: 'github' })).toBe(false);
+    // At its open stage with nothing published yet (paused, or waiting for a commit): a request seen is not the run's.
+    expect(runOwnsRequestsOf([{ ...run, at: 'open', data: {} }], 'lead', { number: 9, host: 'github' })).toBe(false);
+    expect(runOwnsRequestsOf([{ ...run, at: 'build', data: {} }], 'lead', { number: 9, host: 'github' })).toBe(false);
   });
 
   it('watches checks without merging when no merge stage follows', async () => {
@@ -154,6 +353,12 @@ describe('a drafted workflow\'s run', () => {
     const adopted = await world({ open: 12 });
     await adopted.start({ ci: { does: { action: 'watch-ci' }, to: [{ stage: 'end' }] } }, 'ci');
     expect(adopted.autopilot).toHaveBeenCalledWith('lead', false, false, 12, 'r1');
+    // Found for the stage, not opened by the run: acted on, but a link seen later is still offered to the session.
+    const found = await adopted.run();
+    expect(found.state).toBe('waiting');
+    expect(found.data.request).toMatchObject({ number: 12, host: 'github' });
+    expect(found.data.request).not.toHaveProperty('published');
+    expect(runOwnsRequestsOf([found], 'lead', { number: 12, host: 'github' })).toBe(false);
     const none = await world();
     await none.start({ ci: { does: { action: 'watch-ci' }, to: [{ stage: 'end' }] } }, 'ci');
     expect(none.autopilot).not.toHaveBeenCalled();

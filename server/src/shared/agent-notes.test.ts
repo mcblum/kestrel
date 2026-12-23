@@ -1,9 +1,9 @@
 // The repository's own notes for an agent (shared/agent-notes.ts; Factories design section 16).
 import { describe, expect, it } from 'vitest';
-import { defaultNotesPath, notesPathOf, notesPathProblem, notesRowsOf, notesRowText, travellingNotes, withOwnNotes, notesKey } from '@kestrel/agent-contract/shared/agent-notes';
-import { agentDefinitionProblem, cleanDefinition } from '@kestrel/agent-contract/shared/account-agents';
-import { rolesWith } from '@kestrel/agent-contract/shared/roles';
-import { arrivingParts, keptParts, travellingParts } from './agent-parts.ts';
+import { defaultNotesPath, notesPathOf, notesPathProblem, notesRowsOf, notesRowText, travellingNotes, withOwnNotes, notesKey } from '@kestrel/agent-contract/sessions';
+import { agentDefinitionProblem, cleanDefinition } from '@kestrel/agent-contract/factories';
+import { rolesWith } from '@kestrel/agent-contract/core';
+import { arrivingParts, keptParts, travellingParts } from '@kestrel/factories';
 
 describe('the notes path', () => {
   it('is agents/<role>.md by default, the role lowercased with spaces as dashes', () => {

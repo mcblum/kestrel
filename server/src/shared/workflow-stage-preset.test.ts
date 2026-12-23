@@ -2,10 +2,10 @@
 // decision, 2026-12-20): one of Who does what's presets, by id (or by name where the parser knows them), only on a
 // session stage, kept through the canonical text, and taken as written when the presets are not known.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, STORED, workflowText, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
-import { draftOfArgs } from '@kestrel/agent-contract/shared/factory-draft';
-import { NOBODY } from '@kestrel/agent-contract/shared/who-does-what';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, STORED, workflowText, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/workflows';
+import { draftOfArgs } from '@kestrel/agent-contract/factories';
+import { NOBODY } from '@kestrel/agent-contract';
 import { draftPlan, standInIds, type DraftWorld } from './factory-draft-check.ts';
 
 const presets = [{ id: 'p-fast', name: 'Fast Sonnet' }, { id: 'p-codex', name: 'Codex high' }];

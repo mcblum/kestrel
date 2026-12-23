@@ -2,8 +2,8 @@
 // `tools.json`, beside its `VERSION`; in a checkout, which has no bundle, the same function the build writes it from.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseToolPins, TOOL_PINS_FILE, toolPinsOf, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
-import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
+import { parseToolPins, TOOL_PINS_FILE, toolPinsOf, type ToolPins } from '@kestrel/agent-contract/computers';
+import { nodeInstallPaths } from '@kestrel/agent-contract/computers';
 
 const readText = (path: string): string | null => {
   try {

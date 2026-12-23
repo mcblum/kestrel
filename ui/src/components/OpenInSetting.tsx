@@ -1,10 +1,10 @@
 // Settings → General: the app "Open in" uses by default on the Changes and Files panes. Kestrel's
 // own choice is VS Code when it is installed, else the first editor it finds, else Finder
-// (@kestrel/server/file-menu, `defaultFolderApp`). Held once in the app store with the app list
+// (@kestrel/agent-contract/core, `defaultFolderApp`). Held once in the app store with the app list
 // (folderApps.ts), so the button changes the moment this does.
 import { SettingSection } from './SettingHelp.tsx';
 import { thisComputer } from '../platform.ts';
-import { defaultFolderApp, PREFERRED_FOLDER_APP } from '@kestrel/agent-contract/shared/file-menu';
+import { defaultFolderApp, PREFERRED_FOLDER_APP } from '@kestrel/agent-contract/core';
 import { chooseDefaultFolderApp, useFolderApps } from './folderApps.ts';
 
 const OWN_CHOICE = '';

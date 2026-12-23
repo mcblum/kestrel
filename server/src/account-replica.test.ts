@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
-import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { AccountReplica } from './account-replica.ts';
 
 const MINI = { id: 'mini-1', name: 'Mac mini' };

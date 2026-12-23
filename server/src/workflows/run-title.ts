@@ -1,10 +1,10 @@
 // A run's generated title (Matt, 2026-12-20: "When a run is created, it should get an easy-to-read title just like a
 // Kestrel session does"): what the run was asked to do, put in a few words by the title providers, kept as the run's
 // `input.title`, which names it in every list and on its page (ui floorModel.ts `runTitle`). Pure.
-import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { cleanRequestTitle } from '@kestrel/agent-contract/shared/request-title';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import { cleanRequestTitle } from '@kestrel/agent-contract/sessions';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import type { Run } from '@kestrel/agent-contract/workflows';
 
 /**
  * Whether a run is to be given a generated title: not when it has one (a request's), nor for the pull request workflow

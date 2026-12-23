@@ -3,8 +3,8 @@
 // and when not: never while the setting is off, never for a part that is not of kind build, never for a part that changed
 // no file, never twice for the same state of its worktree, and never with no verify agent for the project. A verify
 // part that cannot run does not hold the report back: the rule says why it was not tried, and the report says so.
-import type { AgentRun } from '@kestrel/agent-contract/shared/account-agents';
-import type { RoleKind } from '@kestrel/agent-contract/shared/roles';
+import type { AgentRun } from '@kestrel/agent-contract/factories';
+import type { RoleKind } from '@kestrel/agent-contract/core';
 
 /** A verify agent of the account's book that applies to the part's project. */
 export interface TryFirstAgent {

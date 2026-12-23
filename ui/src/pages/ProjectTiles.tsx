@@ -1,8 +1,8 @@
 import { FolderPlus, Folders, Plus } from 'lucide-react';
-import { item } from '@kestrel/agent-contract/shared/menu';
-import type { Project } from '@kestrel/agent-contract/model';
-import { tildePath } from '@kestrel/server/project-search';
-import { NO_FOLDER_YET, projectPath } from '@kestrel/agent-contract/shared/project-folders';
+import { item } from '@kestrel/agent-contract/core';
+import type { Project } from '@kestrel/agent-contract/core';
+import { tildePath } from '@kestrel/navigation';
+import { NO_FOLDER_YET, projectPath } from '@kestrel/agent-contract/projects';
 import { runMenuAction } from '../commands.ts';
 import { opener } from '../route.ts';
 

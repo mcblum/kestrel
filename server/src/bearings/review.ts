@@ -1,7 +1,7 @@
-import { requestNumberLabel, type ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
-import type { ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
-import { messageKey } from '@kestrel/agent-contract/shared/transcript-page';
-import { exchangeOpening, material, mergeMoments, messageTime, MOMENT_QUOTE_MAX, MOMENT_TEXT_MAX, momentId, type Moment } from '../shared/bearings.ts';
+import { requestNumberLabel, type ReviewMark } from '@kestrel/agent-contract/reviews';
+import type { ReviewVerdict } from '@kestrel/agent-contract/reviews';
+import { messageKey } from '@kestrel/agent-contract/sessions';
+import { exchangeOpening, material, mergeMoments, messageTime, MOMENT_QUOTE_MAX, MOMENT_TEXT_MAX, momentId, type Moment } from '@kestrel/bearings';
 import type { PassDeps } from './pass.ts';
 import type { SessionToRead } from './reader.ts';
 

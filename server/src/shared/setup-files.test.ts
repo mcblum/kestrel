@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { asSetupFileRecord, fileRecordsOf, fillBlanks, settingsFileOf } from './setup-files.ts';
-import type { MachineInventory } from '@kestrel/agent-contract/shared/setup-record';
+import type { MachineInventory } from '@kestrel/agent-contract/connect';
 
 const HOME = '/home/someone';
 const FAKE_KEY = 'sk-ant-' + 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1yZ';

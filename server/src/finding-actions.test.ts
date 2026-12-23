@@ -1,10 +1,10 @@
 // The order of a finding's answer and fix: saved on the card first, then relayed, once per finding of one card.
 import { describe, expect, it } from 'vitest';
 import { FindingActions, type FindingActionsHost } from './finding-actions.ts';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/shared/open-cards';
-import type { Finding } from '@kestrel/agent-contract/shared/findings';
-import type { RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
+import type { Finding } from '@kestrel/agent-contract/reviews';
+import type { RoundFindings } from '@kestrel/agent-contract/reviews';
 
 const finding = (id: string, extra: Partial<Finding> = {}): Finding => ({ id, brief: `Finding ${id}.`, priority: 'high', blocking: true, refs: [], ...extra });
 

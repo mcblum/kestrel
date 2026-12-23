@@ -6,10 +6,10 @@
 import { delimiter, join } from 'node:path';
 import { findIn, installDirs } from '@kestrel/agent-host/agents/find-program';
 import type { AgentAvailability } from '../runtime/agent-info.ts';
-import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import type { DiscoveredServer } from '@kestrel/agent-contract/shared/setup';
-import { setupRecordOf, type MachineInventory, type SetupAgent, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/core';
+import type { Platform } from '@kestrel/agent-contract/core';
+import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
+import { setupRecordOf, type MachineInventory, type SetupAgent, type SetupRecord } from '@kestrel/agent-contract/connect';
 import { readAgentFiles } from './files.ts';
 import { fileRecordsOf, type SetupFileRecord } from '../shared/setup-files.ts';
 import { readGit, readSsh } from './git.ts';

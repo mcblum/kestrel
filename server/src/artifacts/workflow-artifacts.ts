@@ -4,7 +4,7 @@
 // made. The record's rules are shared/artifacts.ts and shared/command-artifacts.ts; the bytes are artifacts/store.ts.
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   artifactKind,
   artifactName,
@@ -20,12 +20,12 @@ import {
   type ArtifactKind,
   type ArtifactRecord,
   type ArtifactVersion,
-} from '@kestrel/agent-contract/shared/artifacts';
-import { artifactsUnavailable, namedArtifacts, type PinnedArtifact } from '@kestrel/agent-contract/shared/command-artifacts';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+} from '@kestrel/agent-contract/artifacts';
+import { artifactsUnavailable, namedArtifacts, type PinnedArtifact } from '@kestrel/agent-contract/workflows';
+import type { Workflow } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { ArtifactStore } from './store.ts';
-import type { RunArtifacts, SessionOutput, WorkflowScript } from '../shared/artifact-views.ts';
+import type { RunArtifacts, SessionOutput, WorkflowScript } from '@kestrel/artifacts';
 
 export type { RunArtifacts, SessionOutput, WorkflowScript };
 

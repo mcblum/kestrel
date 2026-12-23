@@ -4,7 +4,7 @@
 import { homedir } from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { stopOnSignals } from '../process-exit.ts';
-import type { ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import type { ServiceState } from '@kestrel/agent-contract/computers';
 import { hostProbe, serviceState } from './host-facts.ts';
 import { nodeLogFile, openNodeLog, teeOutputTo } from './log-file.ts';
 import { startNode, type NodeOptions } from './start-node.ts';

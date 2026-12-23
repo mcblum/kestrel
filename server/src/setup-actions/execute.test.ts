@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setupListOf, type SetupAction, type SetupLine, type SetupList } from '../shared/setup-list.ts';
-import { NO_HOST } from '../shared/setup-install.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { setupListOf, type SetupAction, type SetupLine, type SetupList } from '@kestrel/setup';
+import { NO_HOST } from '@kestrel/setup';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/connect';
 import { executor, homePathHere, realHomePath, type ExecuteDeps } from './execute.ts';
 import { cloneableOrigin, sshBlock, sshHostWritable } from './git-steps.ts';
 import { nodeSetupFs, type RunOptions, type RunOutcome } from './io.ts';

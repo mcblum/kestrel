@@ -11,8 +11,8 @@
 // no git. Never used with a real store. Between them the sample requests give every filter of the
 // Pull requests page a row: needing attention (#406), ready (#419, #421), draft (#398), merged (#377,
 // #388), and #406 is linked to two sessions (`SAMPLE_SHARED_LINKS`).
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import { ready } from '@kestrel/agent-contract/core';
 import type { ByNumberProvider } from './by-number.ts';
 import type { PRForm } from './create.ts';
 import type { NewRequestLink } from './session-requests.ts';

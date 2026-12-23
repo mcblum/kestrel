@@ -4,14 +4,14 @@
 // folder, and says what is left on purpose. Every effect is passed in, so the whole flow is tested in a folder.
 import { lstatSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { NodeCommand, NodeReply } from '@kestrel/agent-contract/shared/node-commands';
-import { NODE_UNIT_NAME, type NodeInstallPaths, type ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import type { NodeCommand, NodeReply } from '@kestrel/agent-contract/computers';
+import { NODE_UNIT_NAME, type NodeInstallPaths, type ServiceState } from '@kestrel/agent-contract/computers';
 import { agreed, confirmDataPrompt, confirmUninstallPrompt, farewellLines, type AgentSignIn, type FarewellGitKey } from '../shared/node-uninstall.ts';
-import { nodeGitPaths } from '@kestrel/agent-contract/shared/node-git';
-import { hostsWithKey, toolSignIns as toolSignInsOf } from '@kestrel/agent-contract/shared/node-git-status';
+import { nodeGitPaths } from '@kestrel/agent-contract/computers';
+import { hostsWithKey, toolSignIns as toolSignInsOf } from '@kestrel/agent-contract/computers';
 import { readNodeGitSettings } from './node-git-env.ts';
 import { agentsFolder, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
-import { browserFolder } from '@kestrel/agent-contract/shared/node-browser';
+import { browserFolder } from '@kestrel/agent-contract/computers';
 import type { Systemctl } from './service.ts';
 
 export interface UninstallIo {

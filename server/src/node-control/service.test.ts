@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import type { ServiceState } from '@kestrel/agent-contract/computers';
 import { startPlan, stopPlan, unitAction } from './service.ts';
 
 const running: ServiceState = { manager: 'systemd', installed: true, active: true, mainPid: 10 };

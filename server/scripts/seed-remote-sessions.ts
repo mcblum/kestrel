@@ -17,7 +17,7 @@ import { CHUNK_MESSAGES } from '../src/connect/link/held.ts';
 import { INSTALLED_DIR } from '../src/data-dir.ts';
 import type { ChatMessage } from '../src/model.ts';
 import { sqlitePersistence } from '../src/persistence/sqlite.ts';
-import { conversationStamp, type AccountHead, type Machine } from '../src/shared/machines.ts';
+import { conversationStamp, type AccountHead, type Machine } from '@kestrel/agent-contract/computers';
 import { Workspace } from '../src/workspace.ts';
 
 const dir = process.env.KESTREL_DATA_DIR;

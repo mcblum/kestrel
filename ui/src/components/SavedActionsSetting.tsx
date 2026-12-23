@@ -4,9 +4,9 @@
 import { useDraft } from '../unsaved.ts';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Project } from '@kestrel/agent-contract/model';
-import { actionsProblem, MAX_ACTIONS, type SavedAction } from '@kestrel/server/saved-actions';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { Project } from '@kestrel/agent-contract/core';
+import { actionsProblem, MAX_ACTIONS, type SavedAction } from '@kestrel/factories';
+import { ready } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { asSavedActions, SAVED_ACTIONS_PATH, type SavedActionsAnswer } from './TerminalActions.tsx';

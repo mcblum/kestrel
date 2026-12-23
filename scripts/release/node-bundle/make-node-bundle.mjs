@@ -6,11 +6,11 @@
 //
 //   VERSION                     the release, app/package.json's
 //   agents.json                 the versions `kestrel node agents` installs Codex and OpenCode at
-//                               (server/src/shared/node-agent-versions.ts: OpenCode's is the server's SDK's)
+//                               (packages/agent-contract/src/computers/node-agent-versions.ts: OpenCode's is the server's SDK's)
 //   tools.json                  the versions and checksums `kestrel node git` installs gh and glab at
-//                               (server/src/shared/node-git-tools.ts)
+//                               (packages/agent-contract/src/computers/node-git-tools.ts)
 //   browser.json                the playwright-core version and headless Chromium revision `kestrel node browser`
-//                               installs (server/src/shared/node-browser.ts)
+//                               installs (packages/agent-contract/src/computers/node-browser.ts)
 //   bin/kestrel-node            the launcher (launcher.sh): the bundle's Node first on PATH, then the server. The install
 //                               links it into ~/.local/bin as `kestrel` and `kestrel-node`
 //   bin/kestrel                 a link to it, by the name the unit runs it by (`kestrel node run`)
@@ -45,10 +45,10 @@ import { buildServer } from '../../../app/scripts/package/build-server.mjs';
 import { claudePackageDir, copyNodePty, copyPlaywright, findPackageDir } from '../../../app/scripts/package/server-parts.mjs';
 import { isVersion } from '../../../app/release-channel.mjs';
 import { bundleFileName, checksumFileName, checksumLine, checksumProblem, elfArchOf, isNodeBundleArch } from '../../../server/src/shared/node-bundle.ts';
-import { serviceUnitText } from '../../../server/src/shared/node-service.ts';
-import { AGENT_PINS_FILE, agentPinsOf, agentPinsText } from '../../../server/src/shared/node-agent-versions.ts';
-import { TOOL_PINS_FILE, toolPinsOf, toolPinsText } from '../../../server/src/shared/node-git-tools.ts';
-import { BROWSER_PIN_FILE, browserPinOf, browserPinText, PLAYWRIGHT_PACKAGE } from '../../../server/src/shared/node-browser.ts';
+import { serviceUnitText } from '../../../packages/agent-contract/src/computers/node-service.ts';
+import { AGENT_PINS_FILE, agentPinsOf, agentPinsText } from '../../../packages/agent-contract/src/computers/node-agent-versions.ts';
+import { TOOL_PINS_FILE, toolPinsOf, toolPinsText } from '../../../packages/agent-contract/src/computers/node-git-tools.ts';
+import { BROWSER_PIN_FILE, browserPinOf, browserPinText, PLAYWRIGHT_PACKAGE } from '../../../packages/agent-contract/src/computers/node-browser.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..', '..');

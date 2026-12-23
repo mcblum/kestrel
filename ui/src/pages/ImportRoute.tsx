@@ -2,8 +2,8 @@
 // `importRuns` slice, and the page's Import, Stop and Move to project carried out by importRuns.ts.
 // ImportPage.tsx draws; this only connects it.
 import { useCallback } from 'react';
-import { fileImportedItems } from '@kestrel/agent-contract/shared/menu';
-import type { Project } from '@kestrel/agent-contract/model';
+import { fileImportedItems } from '@kestrel/agent-contract/core';
+import type { Project } from '@kestrel/agent-contract/core';
 import { importActions, useImportRuns, useImportStarting } from '../importRuns.ts';
 import { runningRun, type ImportDestination, type ImportSelection } from '../importPlan.ts';
 import { contextMenu } from '../menuState.ts';

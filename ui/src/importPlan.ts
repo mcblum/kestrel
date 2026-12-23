@@ -2,14 +2,14 @@
 // are kept in the store, what each toast says, and the order an import is carried out in, so a project
 // kept off Kestrel Connect is saved as kept off before the first of its sessions is imported. The
 // store module (importRuns.ts) carries these out; nothing here reaches the server itself.
-import type { ClaudeChatListed, ClaudeProjectListed, ClaudeSelection } from '@kestrel/agent-contract/shared/claude-ai-export';
-import { keptOffWith } from '@kestrel/agent-contract/shared/connect';
-import { inParts, type SelectionPart } from '@kestrel/server/import-parts';
-import type { FoundSession, ImportRun, SessionRef } from '@kestrel/server/import-runs';
-import { counted } from '@kestrel/server/toasts';
-import type { Project, SessionView } from '@kestrel/agent-contract/model';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
-import { tildePath } from '@kestrel/server/project-search';
+import type { ClaudeChatListed, ClaudeProjectListed, ClaudeSelection } from '@kestrel/agent-contract/sessions';
+import { keptOffWith } from '@kestrel/agent-contract/connect';
+import { inParts, type SelectionPart } from '@kestrel/imported-sessions';
+import type { FoundSession, ImportRun, SessionRef } from '@kestrel/imported-sessions';
+import { counted } from '@kestrel/navigation';
+import type { Project, SessionView } from '@kestrel/agent-contract/core';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
+import { tildePath } from '@kestrel/navigation';
 
 /** Sessions with no project, in the kept-off list (shared/connect.ts, `ConnectHeld.keptOff`). */
 export const NO_PROJECT_KEY = 'none';

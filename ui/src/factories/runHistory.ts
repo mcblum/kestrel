@@ -1,8 +1,8 @@
 // A run's history as its page lists it (design/factory-flow, "workflow"): each stage it went through, what that
 // stage reported, which time the run was at it, and its session; then where it is now. Pure.
-import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
-import { FLOW_STATUS_WORDS, flowStatus } from '@kestrel/server/run-live';
-import { firstLine, sessionOfStage, type Run, type RunStep } from '@kestrel/agent-contract/shared/workflow-run';
+import { isSessionStage } from '@kestrel/agent-contract/workflows';
+import { FLOW_STATUS_WORDS, flowStatus } from '@kestrel/factories';
+import { firstLine, sessionOfStage, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
 
 const OUTCOME_WORDS: Record<RunStep['outcome'], string> = { done: 'Done.', failed: 'Failed.', blocked: 'Blocked.', answered: 'Answered.', skipped: 'Skipped.', 'timed out': 'Passed its time limit.', 'no report': 'Ended its turn without a report.', passed: 'Passed.', exited: 'The command failed.', asked: 'Asked you.', replied: 'You answered.', declined: 'Put away unanswered.', 'left out': 'Left out for this run.' };
 

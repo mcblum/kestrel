@@ -3,10 +3,10 @@
 // arrow beside it opens the menu of every app on this Mac that can open the code where it is now
 // (the session's worktree, or the project's folder): editors, Finder and terminals, each with its
 // own icon. The default is the user's choice in Settings → Workflow, else VS Code when it is
-// installed (@kestrel/server/file-menu, `defaultFolderApp`). The menu's items come from the one
+// installed (@kestrel/agent-contract/core, `defaultFolderApp`). The menu's items come from the one
 // place menus are defined (`openInMenu`).
 import { ChevronDown, FolderOpen } from 'lucide-react';
-import { openInMenu } from '@kestrel/agent-contract/shared/file-menu';
+import { openInMenu } from '@kestrel/agent-contract/core';
 import { contextMenu } from '../menuState.ts';
 import { actions } from '../store.ts';
 import { useFolderApps } from './folderApps.ts';

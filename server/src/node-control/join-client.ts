@@ -2,7 +2,7 @@
 // person for each answer the node asks for and sends it back, until the node says how it ended. Closing it (Ctrl-C, a
 // closed window) closes the connection, and the node withdraws what was under way (join-socket.ts).
 import { connect, type Socket } from 'node:net';
-import { parseJoinEvent, type JoinStep, type NodeJoinAnswer, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import { parseJoinEvent, type JoinStep, type NodeJoinAnswer, type NodeJoinEvent } from '@kestrel/agent-contract/computers';
 import { noNodeRunning } from './client.ts';
 import { drawJoinEvent, JOIN_DRAW_START, nestedEvent, type JoinStyle } from './join-draw.ts';
 

@@ -4,8 +4,21 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/agents/types.ts",
-    "./*": "./src/*.ts"
+    ".": "./src/agents/index.ts",
+    "./core": "./src/core/index.ts",
+    "./sessions": "./src/sessions/index.ts",
+    "./sidebar": "./src/sidebar/index.ts",
+    "./delegation": "./src/delegation/index.ts",
+    "./reviews": "./src/reviews/index.ts",
+    "./workflows": "./src/workflows/index.ts",
+    "./factories": "./src/factories/index.ts",
+    "./computers": "./src/computers/index.ts",
+    "./connect": "./src/connect/index.ts",
+    "./projects": "./src/projects/index.ts",
+    "./artifacts": "./src/artifacts/index.ts",
+    "./tickets": "./src/tickets/index.ts",
+    "./sandbox": "./src/sandbox/index.ts",
+    "./agent-sign-in": "./src/agent-sign-in/index.ts"
   },
   "dependencies": {
     "@kestrel/git-defaults": "workspace:*",
@@ -14,7 +27,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "vitest": "^3.0.0"
+  },
+  "scripts": {
+    "test-unit": "vitest run --maxWorkers=2"
   },
   "nx": {
     "tags": [

@@ -2,8 +2,8 @@
 // user's, how a script is handed to it, and how a command and everything it started is ended.
 // Callers take the platform as an argument so tests can ask about all three from any of them.
 import { execFile } from 'node:child_process';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { platformOf, type Platform } from '@kestrel/agent-contract/shared/platform';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { platformOf, type Platform } from '@kestrel/agent-contract/core';
 
 type Env = Record<string, string | undefined>;
 

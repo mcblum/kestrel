@@ -1,8 +1,8 @@
 // A choice among a project's folders, in the project picker's look: the composer's folder control
 // and the folder switcher on a project page's Changes and Files panes. The default is marked.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
-import { defaultFolder, folderName, folderParent } from '@kestrel/agent-contract/shared/project-folders';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
+import { defaultFolder, folderName, folderParent } from '@kestrel/agent-contract/projects';
 import { PathDetail } from './PathDetail.tsx';
 import { Popup } from './Popup.tsx';
 

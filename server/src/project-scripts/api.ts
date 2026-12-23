@@ -4,7 +4,7 @@
 //
 //   GET /api/project-scripts                                   200 { scripts: ScriptsByProject }
 //   PUT /api/project-scripts  { projectId, setup, archive }    200 { scripts } | 400 { error }
-import { scriptProblem } from '../shared/project-scripts.ts';
+import { scriptProblem } from '@kestrel/setup';
 import type { Workspace } from '../workspace.ts';
 import type { ProjectScriptsPrefs } from './prefs.ts';
 

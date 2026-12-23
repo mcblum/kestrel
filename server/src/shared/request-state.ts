@@ -1,8 +1,8 @@
 // What a session's linked pull or merge requests say about it: the last-seen state of its newest
 // one (model.ts `RequestLink.state`). Status (status.ts) reads it to tell "Ready to review" from
 // "Done". Pure, shared with the UI.
-import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
-import type { RequestLink, SessionRequestLink } from '@kestrel/agent-contract/model';
+import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { RequestLink, SessionRequestLink } from '@kestrel/agent-contract/core';
 
 const STATES: readonly string[] = ['open', 'draft', 'merged', 'closed'] satisfies PullRequestState[];
 

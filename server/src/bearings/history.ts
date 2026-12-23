@@ -1,7 +1,7 @@
 import { SideAskFailed } from '@kestrel/agent-host/agents/side-ask';
-import { material, needsClassification, objectiveOf, type SessionMoments } from '../shared/bearings.ts';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
-import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import { material, needsClassification, objectiveOf, type SessionMoments } from '@kestrel/bearings';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { bearingId, classifications, CLASSIFY_HISTORY, objectiveCatalog, type Classification } from './objectives.ts';
 import { isWorking, readableSessions } from './owed.ts';
 import type { ObjectiveHints, PassDeps, PassReport } from './pass.ts';

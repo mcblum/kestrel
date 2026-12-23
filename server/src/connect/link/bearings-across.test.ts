@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scriptedSideAsk, type SideAskRequest } from '@kestrel/agent-host/agents/side-ask';
-import { dailyPeriod } from '../../shared/bearings-status.ts';
+import { dailyPeriod } from '@kestrel/bearings';
 import { startBearings } from '../../bearings/start.ts';
 import { createProject } from '../../project-store.ts';
 import { account, closeDesks, type Desk } from './two-desks.ts';

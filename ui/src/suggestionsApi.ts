@@ -1,8 +1,8 @@
 // Answers to optional actions (server: suggestions/api.ts). The card itself arrives on the session's
 // live channel like any message, so these only send the answer; a refusal shows in the error line.
-import type { RuleRow, RuleValue } from '@kestrel/server/tag-rules';
-import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/server/ticket-changes';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { RuleRow, RuleValue } from '@kestrel/navigation';
+import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/factories';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { act, bringBackCard, call, putAwayCard, submitCard } from './store.ts';
 
 const path = (sessionId: string, suggestionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/${action}`;

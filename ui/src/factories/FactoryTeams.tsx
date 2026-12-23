@@ -3,7 +3,7 @@ import { Listing } from '../components/Listing.tsx';
 // the team that takes its work, role by role, with where each falls back (an agent of the project, the factory's, or the
 // role's preset), as the server's `whoDoes` says it.
 import { ArrowUpRight, Bot, ChevronRight } from 'lucide-react';
-import type { FactorySummary } from '@kestrel/server/factories';
+import type { FactorySummary } from '@kestrel/factories';
 import { useRoles, useScopes } from './agentsData.ts';
 import { useFactories, useFactoryWhole } from './factoryData.ts';
 import { Section, To } from './Floor.tsx';

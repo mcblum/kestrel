@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { unpushedCommits } from '../cleanup/on-merge.ts';
 import { uncommittedFiles } from '../git.ts';
-import type { Session } from '@kestrel/agent-contract/model';
+import type { Session } from '@kestrel/agent-contract/core';
 import { leftText, unsavedWorkRefusal, type WorktreeWork } from '../shared/node-uninstall.ts';
 import type { KestrelHandle } from '../start-server.ts';
 

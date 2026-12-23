@@ -5,20 +5,20 @@
 // session draft (`remembered.presetsHidden`).
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, GitBranch, Pencil, Pin, Plus, X } from 'lucide-react';
-import { tagColour } from '@kestrel/server/colours';
+import { tagColour } from '@kestrel/navigation';
 import { TAG_MAX, addTag, hasTag, parseTag, removeTag } from '@kestrel/session-tags';
-import { PRESET_NAME_MAX, PRESET_TAGS_MAX, SESSION_PRESETS_MAX, type SessionPreset } from '@kestrel/agent-contract/shared/session-presets';
+import { PRESET_NAME_MAX, PRESET_TAGS_MAX, SESSION_PRESETS_MAX, type SessionPreset } from '@kestrel/agent-contract';
 import type { GitChoices } from '@kestrel/git-defaults';
-import type { ShownAgent } from '@kestrel/server/agent-book-routes';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { ShownAgent } from '@kestrel/factories';
+import type { ModelPreset } from '@kestrel/agent-contract';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, putResource } from '../store.ts';
 import { tabActions, useTabs } from '../tabsStore.ts';
 import { useHereProjects } from '../awayProjects.ts';
-import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
-import type { Project } from '@kestrel/agent-contract/model';
+import { defaultFolder } from '@kestrel/agent-contract/projects';
+import type { Project } from '@kestrel/agent-contract/core';
 import { useSessionChoices } from './useSessionAgent.ts';
 import { tintFor, useColours } from '../colours.ts';
 import { useKnownTags } from './SessionTags.tsx';
@@ -38,6 +38,12 @@ const asPresets = (raw: unknown): Sourced<readonly SessionPreset[]> => {
 export function useSessionPresets(): readonly SessionPreset[] | null {
   const held = useResource(SESSION_PRESETS_PATH, asPresets).value;
   return held.state === 'ready' ? held.value : null;
+}
+
+/** The presets once asked for: none when they could not be read, null only while they are being read. */
+export function useSessionPresetsSettled(): readonly SessionPreset[] | null {
+  const held = useResource(SESSION_PRESETS_PATH, asPresets).value;
+  return held.state === 'ready' ? held.value : held.state === 'unavailable' ? NONE : null;
 }
 
 /** Save one; the list the server stored comes back, or null after a refusal shown as the app's error. */

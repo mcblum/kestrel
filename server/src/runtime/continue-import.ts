@@ -9,14 +9,14 @@
 // undone: a later step that fails is said in the conversation.
 import { existsSync } from 'node:fs';
 import { git, uncommittedFiles, type WorktreeStart } from '../git.ts';
-import { AGENT_LABEL, type Project, type ProjectFolder, type Session, type SessionSettings } from '@kestrel/agent-contract/model';
-import { tildePath } from '../shared/project-search.ts';
+import { AGENT_LABEL, type Project, type ProjectFolder, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
+import { tildePath } from '@kestrel/navigation';
 import type { StoredDetail } from '../persistence/types.ts';
 import { DEFAULT_REMOTE, type GitDefaults } from '@kestrel/git-defaults';
-import { continuedForAgent, continuedLines, sourceGoneRefusal, type ContinuedAt } from '@kestrel/agent-host/shared/imported-sessions';
-import { remoteStartPermission } from '@kestrel/agent-contract/shared/permissions';
-import { effectiveBase } from '../shared/start-base.ts';
-import { choicesFor, storedRemembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import { continuedForAgent, continuedLines, sourceGoneRefusal, type ContinuedAt } from '@kestrel/agent-contract/sessions';
+import { remoteStartPermission } from '@kestrel/agent-contract/core';
+import { effectiveBase } from '@kestrel/settings';
+import { choicesFor, storedRemembered } from '@kestrel/agent-contract';
 import { defaultBranchOf } from '../start-base/check.ts';
 import { Refused } from '../workspace.ts';
 import type { BringUpHost } from './bring-up.ts';

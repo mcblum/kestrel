@@ -4,7 +4,7 @@
 // no key file is ever opened.
 import { join } from 'node:path';
 import { signingConfig } from '../commit-signing/detect.ts';
-import type { MachineInventory } from '@kestrel/agent-contract/shared/setup-record';
+import type { MachineInventory } from '@kestrel/agent-contract/connect';
 import type { FsRead, Run } from './io.ts';
 
 /** Files in `~/.ssh` that are not keys and not worth naming. */

@@ -1,13 +1,13 @@
-// The computers a New session may run on (issue 52; server/src/shared/start-computer.ts): the account's other
+// The computers a New session may run on (issue 52; packages/agent-contract/src/delegation/start-computer.ts): the account's other
 // computers, asked of the server (`GET /api/start-computers`), and what each offers a session started from here
 // (`GET /api/start-computers/:id`, that computer's `session.startChoices`). Both are held once in the store's
 // resources, by route; this module only asks and reads them.
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { statusOf, type ComputerStatus, type StartComputerAnswer } from '@kestrel/agent-contract/shared/start-computer';
-import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { statusOf, type ComputerStatus, type StartComputerAnswer } from '@kestrel/agent-contract/delegation';
+import { isComputerKind } from '@kestrel/agent-contract/connect';
 import { fetchResource, useResource } from './data/resources.ts';
 import { useApp, type AppState } from './store.ts';
 import './connectStore.ts';

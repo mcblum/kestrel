@@ -2,11 +2,11 @@
 // it is drawn, but a draft left open while a plan resets, or figures that arrive while the start-base dialog is up,
 // would be sent on the agent an earlier draw chose. So the start asks the rule again, from what the store holds now.
 import type { AgentStatus } from './labels.ts';
-import { switchAgent } from '@kestrel/server/model-picker';
-import { draftRoute } from '@kestrel/server/smart-routing';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
-import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { switchAgent } from '@kestrel/settings';
+import { draftRoute } from '@kestrel/settings';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
+import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { AGENTS_PATH } from './components/useAgents.ts';
 import { appStore } from './store.ts';
 import { tabsView } from './tabsStore.ts';

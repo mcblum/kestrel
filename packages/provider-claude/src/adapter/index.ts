@@ -14,7 +14,7 @@ import { join, resolve, sep } from 'node:path';
 import type { AgentAdapter, AgentAttachment, AgentEvent, AgentForeign, AgentHandle, AvailabilityAnswer, InputAnswer, InputRequest, MidTurnMessage, StartOptions } from '@kestrel/agent-contract';
 import { MidTurnInput, type MessageUuid } from './mid-turn.ts';
 import { userContent } from './content.ts';
-import { PERMISSION_LEVELS, asksOutsideFolder, claudePermission, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { PERMISSION_LEVELS, asksOutsideFolder, claudePermission, type PermissionLevel } from '@kestrel/agent-contract/core';
 import { askContextUsage, claudeContextUsage } from './context.ts';
 import { confinementDenial, writeOutside } from '@kestrel/agent-host/agents/confine';
 import { claudeModels } from './models.ts';
@@ -28,12 +28,12 @@ import { kestrelMcpServer } from './tools.ts';
 import { claudeAvailability, claudeThrown } from './failure.ts';
 import { claudeSignIn } from './sign-in.ts';
 import { claudeForeign } from './foreign.ts';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/settings';
 import { cardOffer, isUnconfinedCommand, isUnsandboxed, offersAllowList, ON_LIST_NOTE, onAllowList, rewrittenDetail, shellSandbox, unconfinedNote, unconfinedReason, UNSANDBOXED_NOTE } from './sandbox.ts';
 import { offerOptions } from '@kestrel/agent-host/sandbox-allow/offer';
-import type { SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import type { SandboxOffer } from '@kestrel/agent-contract';
 import { askSlashCommands, claudeSlashCommands, leftOut, terminalOnlyOf } from './slash.ts';
-import { slashCommandsFrom } from '@kestrel/agent-contract/shared/slash-commands';
+import { slashCommandsFrom } from '@kestrel/agent-contract';
 
 interface Pending {
   request: InputRequest;

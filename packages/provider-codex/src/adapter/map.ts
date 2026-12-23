@@ -4,7 +4,7 @@
 // Codex's items are named in Kestrel's (Claude's) tool vocabulary, so the conversation shows them
 // the same way: a command is `Bash`, a file change `Write` or `Edit`, an MCP call
 // `mcp__<server>__<tool>` (Kestrel's own tools then read "Open … in the browser" and so on).
-import type { TodoItem } from '@kestrel/agent-contract/model';
+import type { TodoItem } from '@kestrel/agent-contract/core';
 import { clip, shortPath, summarizeTool, type ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { vaultReadDetail, type AgentEvent } from '@kestrel/agent-contract';
 import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';

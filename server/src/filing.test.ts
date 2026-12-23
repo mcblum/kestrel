@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fileSession, nextLandedIn, sessionsInProject } from './filing.ts';
-import type { Link } from '@kestrel/agent-contract/model';
+import type { Link } from '@kestrel/agent-contract/core';
 
 const s = (id: string, startedIn: string | null, landedIn: string | null, worktreeDiscarded = false) => ({ id, startedIn, landedIn, worktreeDiscarded });
 const link = (parentId: string, childId: string, kind: Link['kind']): Link => ({ id: `${parentId}>${childId}`, parentId, childId, kind });

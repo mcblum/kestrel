@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blankText, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
+import { blankText, type SetupRecord } from '@kestrel/agent-contract/connect';
 import { readSetupRecord, type InventoryDeps } from './index.ts';
 import { nodeFs, type FsRead, type Run } from './io.ts';
 import { knownMcpServers } from './mcp.ts';

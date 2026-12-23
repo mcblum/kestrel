@@ -8,12 +8,12 @@
 // conversation, so only its file changes are noticed.
 import { limitsFromEvent, tokensFromResult } from './usage.ts';
 import { KESTREL_TOOLS, vaultReadDetail, type AgentEvent, type KestrelToolsStatus } from '@kestrel/agent-contract';
-import type { TodoItem } from '@kestrel/agent-contract/model';
+import type { TodoItem } from '@kestrel/agent-contract/core';
 import { clip, editedFile, mayChangeFiles, summarizeTool, type ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';
 import { claudeFailure } from './failure.ts';
-import { backgroundKind, type BackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
-import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/shared/mcp-servers';
+import { backgroundKind, type BackgroundTask } from '@kestrel/agent-contract';
+import { serverStates, type AgentServerReport, type HandedServer, type McpServerState } from '@kestrel/agent-contract/connect';
 
 /** The server name and tool Kestrel gives every session. */
 export const KESTREL_SERVER = 'kestrel';

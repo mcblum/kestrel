@@ -1,6 +1,6 @@
 // What a Factories page or setting shows while Factories is switched off (shared/factories-switch.ts): a plain page that
 // says so and where to turn it on, never an error. A deep link, an open tab or a bookmark lands here.
-import { FACTORIES_OFF } from '@kestrel/server/factories-switch';
+import { FACTORIES_OFF } from '@kestrel/factories';
 import { openView } from '../route.ts';
 import { useFactoriesKnown } from '../factoriesSwitch.ts';
 

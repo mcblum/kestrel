@@ -1,7 +1,7 @@
 // A chevron in the path that keeps the session in front in sight (a folded section, project or group still shows
 // it) opens that row and every container above it, then scrolls the row into view (Matt, 2026-11-29). Folding an
 // open row folds only that row, as before. The folds stay this window's (`collapsed`), not the account's.
-import { pathStep, type PathKind } from '@kestrel/agent-contract/shared/sidebar';
+import { pathStep, type PathKind } from '@kestrel/agent-contract/sidebar';
 import { tabActions } from '../tabsStore.ts';
 
 export { pathStep };

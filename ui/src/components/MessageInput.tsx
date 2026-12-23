@@ -1,17 +1,17 @@
 // The message box's text: an editable element that shows `inline code` and fenced blocks in code
-// style as the user types (@kestrel/server/code-spans). It is `contenteditable="plaintext-only"`,
+// style as the user types (@kestrel/conversation). It is `contenteditable="plaintext-only"`,
 // not a <textarea>: a textarea draws all its text in one font, so code drawn in monospace on a layer
 // under it could never line up with its caret and wrapping. Here the styled text is the text being
 // edited, so caret, selection, wrapping and scrolling are the browser's own. The text is exactly
 // what was typed (messageInputDom.ts); the browser edits it natively and each change is drawn
 // again, one line at a time. Because drawing replaces what the browser's undo remembers, undo and
-// redo are kept here (@kestrel/server/edit-history), and line breaks and pasted text are put in by
+// redo are kept here (@kestrel/conversation), and line breaks and pasted text are put in by
 // hand so they stay plain characters. Code blocks are coloured by language after each draw, around
 // the same characters (highlight/boxColours.ts).
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react';
-import { groupOf, newHistory, record, redo, undo, type EditGroup, type EditHistory, type Snapshot } from '@kestrel/server/edit-history';
-import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, listKeyChange, tabChange, type Change } from '@kestrel/server/draft-edit';
-import { visibleOffset, wholeSelection } from '@kestrel/server/fence-blocks';
+import { groupOf, newHistory, record, redo, undo, type EditGroup, type EditHistory, type Snapshot } from '@kestrel/conversation';
+import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, listKeyChange, tabChange, type Change } from '@kestrel/conversation';
+import { visibleOffset, wholeSelection } from '@kestrel/conversation';
 import { focusAtEnd, offsetOf, paint, pastMarker, readText, revealCaret, selectRange, selectionIn } from './messageInputDom.ts';
 import { useBoxColours } from '../highlight/useBoxColours.ts';
 
@@ -82,7 +82,7 @@ export const MessageInput = forwardRef<MessageInputHandle, Props>(function Messa
     draw(value, endOf(value));
   }, [value]);
 
-  /** Make `change` with its automatic parts (@kestrel/server/draft-edit): one step of history. */
+  /** Make `change` with its automatic parts (@kestrel/conversation): one step of history. */
   const apply = (change: Change, group: EditGroup) => {
     const next = applyChange(text.current, change);
     commit(next.text, next, group);
@@ -173,7 +173,7 @@ export const MessageInput = forwardRef<MessageInputHandle, Props>(function Messa
       step(type === 'historyUndo' ? undo(history.current) : redo(history.current));
     } else if (type === 'insertParagraph' || type === 'insertLineBreak') {
       native.preventDefault();
-      // A line break makes or leaves a code block, continues or ends a list (@kestrel/server/draft-edit).
+      // A line break makes or leaves a code block, continues or ends a list (@kestrel/conversation).
       const sel = selection();
       apply(lineBreakChange(text.current, sel.start, sel.end), null);
     } else if (type.startsWith('delete') && type !== 'deleteByDrag') deleteHere(native);
@@ -183,7 +183,7 @@ export const MessageInput = forwardRef<MessageInputHandle, Props>(function Messa
   /**
    * The browser's own deleting merges and splits the line blocks and can drop a line break with
    * them; the same change made to the text is exact. Next to a code block's hidden fence line a
-   * delete has rules of its own (@kestrel/server/fence-edits). (Moving text by dragging is left to
+   * delete has rules of its own (@kestrel/conversation). (Moving text by dragging is left to
    * the browser: the drop goes where it already worked out, and the result is read back.)
    */
   const deleteHere = (native: InputEvent) => {

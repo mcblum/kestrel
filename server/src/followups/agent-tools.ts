@@ -2,8 +2,8 @@
 // an item when its work is done. Its own are the followups it offered (the row's source session) and the item it was
 // started from (the item's `launchedSessionId`). Its started-from item is checked as the agent's completion (the
 // Followups tab names the session and offers Undo), through the one write every check goes through (service.patch).
-import type { FollowupRow } from '@kestrel/agent-host/shared/followups';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { FollowupRow } from '@kestrel/factories';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { ToolResult } from '@kestrel/agent-contract';
 
 export interface FollowupToolDeps {

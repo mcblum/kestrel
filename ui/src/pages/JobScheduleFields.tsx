@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { localMinute, scheduleProblem, scheduleWords, upcoming, type JobOccurrence, type JobSchedule } from '@kestrel/agent-contract/shared/job-schedule';
+import { localMinute, scheduleProblem, scheduleWords, upcoming, type JobOccurrence, type JobSchedule } from '@kestrel/agent-contract/workflows';
 import { useMinuteNow } from '../useNow.ts';
 import { act, call, drafts } from '../store.ts';
 import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';

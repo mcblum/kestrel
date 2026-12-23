@@ -1,9 +1,9 @@
 // The sync fills the PR store for every session in sight, asks the host again only for sessions that
 // changed (or whose time has come), and forgets sessions that left. Sample data: never gh or glab.
-import { worktreeOwnerId } from './shared/working-tree.ts';
+import { worktreeOwnerId } from '@kestrel/code-review';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PullRequestStore } from './pull-requests/store.ts';
-import { DEFAULT_AUTOPILOT_PREFS, newRecord } from '@kestrel/agent-contract/shared/autopilot';
+import { DEFAULT_AUTOPILOT_PREFS, newRecord } from '@kestrel/agent-contract/reviews';
 import { CHANGING_POLL_MS } from './shared/pull-request-poll.ts';
 import { detailsSources } from './details-api.ts';
 import { memoryPersistence } from './persistence/memory.ts';

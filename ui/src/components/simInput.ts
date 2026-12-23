@@ -1,9 +1,9 @@
 // The user's input on the simulator picture: pointer (click = tap, hold = long-press, drag = swipe,
 // Option-drag = two fingers around the centre), trackpad scrolling (a drag at the pointer) and keys
 // (with the picture focused, everything but Kestrel's own shortcuts goes to the device). The rules
-// for keys and gestures are shared with the server (@kestrel/server/simulator) and tested there.
+// for keys and gestures are shared with the server (@kestrel/panes) and tested there.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { cannot, edgeOf, keyForDevice, mirrored, pointerToDevice, shownSize, toDevicePoint, type Edge, type Orientation, type SimScreen } from '@kestrel/server/simulator';
+import { cannot, edgeOf, keyForDevice, mirrored, pointerToDevice, shownSize, toDevicePoint, type Edge, type Orientation, type SimScreen } from '@kestrel/panes';
 import { simulator, type DeviceInfo } from '../simulatorStore.ts';
 
 /** Finger reports at most this often, as a finger on glass (and SimulatorKit drops drags closer than 16 ms). */

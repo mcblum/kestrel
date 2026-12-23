@@ -5,7 +5,7 @@
 // no other session has that branch, and git says nobody else can know the name (branch-rename.ts).
 // Anything else keeps the old name, with one log line saying why.
 import { branchRenameRefusal, renameBranch } from '../branch-rename.ts';
-import { branchName } from '../shared/branch-prefix.ts';
+import { branchName } from '@kestrel/settings';
 import type { Workspace } from '../workspace.ts';
 
 export interface LateBranchDeps {

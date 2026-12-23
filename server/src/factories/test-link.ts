@@ -15,6 +15,7 @@ export function linkComputers(...computers: LinkedComputer[]): { offline: Set<st
       here: () => ({ id: me.id, name: me.name }),
       computers: () => computers.filter((c) => c.id !== me.id).map((c) => ({ id: c.id, name: c.name })),
       keptOff: () => [],
+      loads: () => new Map(),
       ask: async (machine, op, args) => {
         asked.push({ from: me.id, to: machine, op, args });
         const peer = computers.find((c) => c.id === machine);

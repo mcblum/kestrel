@@ -1,35 +1,35 @@
-import { storeListArgs, storeGetArgs, storePutToolArgs, storeDeleteArgs, storePutOperation, type StoreOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
+import { storeListArgs, storeGetArgs, storePutToolArgs, storeDeleteArgs, storePutOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
 // Kestrel's tools as an in-process MCP server for the Claude SDK. The handlers only translate:
 // all the rules (limits, approval, filing) live behind the KestrelToolHost the runtime builds.
 // A failed call returns a plain reason to the agent instead of throwing.
-import { FACTORY_CONTEXT_MAX, FACTORY_NAME_MAX, FACTORY_PURPOSE_MAX, FOREMAN_INSTRUCTIONS_MAX, NEST_NAME } from '@kestrel/agent-contract/shared/account-factories';
-import { ROLE_NAME_MAX } from '@kestrel/agent-contract/shared/roles';
-import { AGENT_INSTRUCTIONS_MAX, LESSON_MAX, LESSONS_MAX } from '@kestrel/agent-contract/shared/account-agents';
+import { FACTORY_CONTEXT_MAX, FACTORY_NAME_MAX, FACTORY_PURPOSE_MAX, FOREMAN_INSTRUCTIONS_MAX, NEST_NAME } from '@kestrel/agent-contract/factories';
+import { ROLE_NAME_MAX } from '@kestrel/agent-contract/core';
+import { AGENT_INSTRUCTIONS_MAX, LESSON_MAX, LESSONS_MAX } from '@kestrel/agent-contract/factories';
 import { createSdkMcpServer, tool as sdkTool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/model';
-import { REVIEW_IS_LAST } from '@kestrel/agent-contract/shared/review-reply';
-import { VERIFY_CLAIM_MAX, VERIFY_CLAIMS_MAX, VERIFY_NOTE_MAX, VERIFY_RESULTS, VERIFY_SHOTS_PER_CLAIM, VERIFY_SUMMARY_MAX } from '@kestrel/agent-contract/shared/verify-report';
-import { FOLLOWUP_DESCRIPTION_MAX } from '@kestrel/agent-host/shared/followups';
-import { NOTE_MAX } from '@kestrel/agent-contract/shared/notes';
-import { designBriefingText } from '@kestrel/agent-host/shared/design-work';
-import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/shared/design-review';
-import { WORKFLOW_FORMAT_WORDS } from '@kestrel/agent-contract/shared/workflow';
-import { DRAFT_TITLE_MAX } from '@kestrel/agent-contract/shared/factory-draft';
-import { HEADLINE_MAX as STAGE_HEADLINE_MAX, SUMMARY_MAX as STAGE_SUMMARY_MAX } from '@kestrel/agent-contract/shared/workflow-run';
+import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/core';
+import { REVIEW_IS_LAST } from '@kestrel/agent-contract/reviews';
+import { VERIFY_CLAIM_MAX, VERIFY_CLAIMS_MAX, VERIFY_NOTE_MAX, VERIFY_RESULTS, VERIFY_SHOTS_PER_CLAIM, VERIFY_SUMMARY_MAX } from '@kestrel/agent-contract/reviews';
+import { FOLLOWUP_DESCRIPTION_MAX } from '@kestrel/factories';
+import { NOTE_MAX } from '@kestrel/agent-contract/sessions';
+import { designBriefingText } from '@kestrel/factories';
+import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/reviews';
+import { WORKFLOW_FORMAT_WORDS } from '@kestrel/agent-contract/workflows';
+import { DRAFT_TITLE_MAX } from '@kestrel/agent-contract/factories';
+import { HEADLINE_MAX as STAGE_HEADLINE_MAX, SUMMARY_MAX as STAGE_SUMMARY_MAX } from '@kestrel/agent-contract/workflows';
 import { AGENT_TITLE_MAX } from '@kestrel/agent-host/shared/agent-title';
-import { WAIT_REASON_MAX } from '@kestrel/agent-contract/shared/waits';
-import { ARCHIVE_REASON_MAX } from '@kestrel/agent-host/shared/session-archive';
-import { STOP_REASON_MAX } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { OWN_WORKTREE_USE, WORKTREE_CHOICES } from '@kestrel/agent-contract/shared/own-worktree';
+import { WAIT_REASON_MAX } from '@kestrel/agent-contract/sessions';
+import { ARCHIVE_REASON_MAX } from '@kestrel/navigation';
+import { STOP_REASON_MAX } from '@kestrel/agent-contract/delegation';
+import { OWN_WORKTREE_USE, WORKTREE_CHOICES } from '@kestrel/agent-contract/delegation';
 import { SCOPE_ACTIONS, SCOPE_TOOL_DESCRIPTION } from '@kestrel/agent-host/shared/scope-tool';
-import { OUT_OF_SCOPE_LINE_MAX, OUT_OF_SCOPE_MAX, SCOPE_REMOVE_MAX } from '@kestrel/agent-contract/shared/scope-of-work';
-import { COMMAND_ACTIONS, COMMANDS_LISTED_MAX, CONTROL_REASON_MAX } from '@kestrel/agent-contract/shared/session-controls';
+import { OUT_OF_SCOPE_LINE_MAX, OUT_OF_SCOPE_MAX, SCOPE_REMOVE_MAX } from '@kestrel/agent-contract/delegation';
+import { COMMAND_ACTIONS, COMMANDS_LISTED_MAX, CONTROL_REASON_MAX } from '@kestrel/agent-contract/sessions';
 import { IMPORTED_FILE_MAX, IMPORTED_PAGE, IMPORTED_READ_DEFAULT, IMPORTED_READ_MAX, IMPORTED_REASON_MAX, IMPORTED_WORDS_MAX } from '@kestrel/agent-host/shared/imported-sorting';
 import { loadsWithSession, type KestrelToolHost, type KestrelToolName, type ToolResult } from '@kestrel/agent-contract';
 import { KESTREL_SERVER } from './map.ts';
-import { ARTIFACT_DESCRIPTION_MAX, ARTIFACT_FOLDERS_MAX, ARTIFACT_LIST_PAGE, ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS_MAX, artifactSize } from '@kestrel/agent-contract/shared/artifacts';
-import { FACTORIES_OFF, isFactoryTool } from '@kestrel/agent-host/shared/factories-switch';
+import { ARTIFACT_DESCRIPTION_MAX, ARTIFACT_FOLDERS_MAX, ARTIFACT_LIST_PAGE, ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS_MAX, artifactSize } from '@kestrel/agent-contract/artifacts';
+import { FACTORIES_OFF, isFactoryTool } from '@kestrel/factories';
 
 const roleField = z.string().max(ROLE_NAME_MAX).optional().describe(`Choose a listed role (design only for visual decisions). Omit \`agent\` when using a role. ${designBriefingText()}`);
 const agentField = z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional().describe("Which agent runs it. Defaults to the agent you are.");
@@ -37,6 +37,10 @@ const titleField = z
   .string()
   .optional()
   .describe(`Always give one: what this part is, in a few words, as the user reads it in the sidebar, e.g. "Terraform: Cognito OAuth client". Name the part; do not repeat the ticket key or paste an address. At most ${AGENT_TITLE_MAX} characters. Tasks of one call need different titles.`);
+/** `list_projects`' description: one text, served to Claude in process and to Codex and OpenCode over HTTP. */
+export const LIST_PROJECTS_DESCRIPTION =
+  'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first. With other computers in the account, each project says which of them have it (or would clone it) and which take work now (`computers`), and the projects only other computers have are listed after (`here: false`): name one of those computers as `machine` in delegate or spawn to run work there. A computer row may also say `live` (it sent its status recently), `load` (cpu and memUsed in percent, cores, load1) and `seenSecondsAgo`; when choosing where work runs you may prefer a live, less loaded computer. A computer with `live: false` may be offline.';
+
 const project = z.string().describe('A registered project: its name or the path of one of its directories. See list_projects; add a folder that is not there with add_project first.');
 const folder = z.string().optional().describe("For a project with several directories: which one, by name or path. Defaults to the project's default directory (or the one whose path you gave as project).");
 const machineField = z
@@ -106,7 +110,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool('vault_read', 'Read a named Vault secret for the current task when the user has authorized it. This may ask for one-time approval. Never repeat the value in messages, displayed tool arguments, files, or logs.', {
         name: z.string().trim().min(1).max(100).describe('Exact name of the secret.'),
       }, ({ name }) => guarded(() => host.vaultRead?.(name) ?? Promise.resolve({ isError: true, text: 'Vault is unavailable here.' }))),
-      tool('list_projects', 'List the projects registered in Kestrel: name, its directories (path, and whether each is a git repository), and the default directory\'s path. Use it to see where work may happen. On a worker node it then lists the account\'s projects not cloned there yet (cloned: false, with a note saying when or why not); naming one to handoff, delegate, spawn or move_to_project clones it first. With other computers in the account, each project says which of them have it (or would clone it) and which take work now (`computers`), and the projects only other computers have are listed after (`here: false`): name one of those computers as `machine` in delegate or spawn to run work there.', {}, () =>
+      tool('list_projects', LIST_PROJECTS_DESCRIPTION, {}, () =>
         guarded(async () => ({ text: JSON.stringify(await host.listProjects()) })),
       ),
       tool(
@@ -317,18 +321,21 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'artifact_save',
-        `Keep a file you made as an artifact: kept for good, versioned and encrypted, and shown to the user as a card (use it instead of send_file when the file is worth keeping: a report, an export, a script). Saving under a name that exists adds its next version. The scope is where it belongs and who can reach it: the project (the default), a factory this project is in (a stage's default is its run's factory), or the account (the default with no project). At most ${artifactSize(ARTIFACT_VERSION_MAX_BYTES)} a version; a file holding a key is refused (secrets go in Kestrel Vault).`,
+        `Keep a file you made as an artifact: kept until removed or until an expiry you give (for a scheduled job's report, say), versioned and encrypted, and shown to the user as a card (use it instead of send_file when the file is worth keeping: a report, an export, a script). Saving under a name that exists adds its next version. The scope is where it belongs and who can reach it: the project (the default), a factory this project is in (a stage's default is its run's factory), or the account (the default with no project). At most ${artifactSize(ARTIFACT_VERSION_MAX_BYTES)} a version; a file holding a key is refused (secrets go in Kestrel Vault).`,
         {
           path: z.string().describe('The file, relative to your working folder or absolute, inside the folders send_file takes.'),
           name: z.string().optional().describe(`The artifact's name, a file name optionally under up to ${ARTIFACT_FOLDERS_MAX} short folders (reports/week-51.md). Defaults to the file's name.`),
           scope: z.string().optional().describe('project, account, factory, or the name of a factory this project is in. Defaults as described.'),
           description: z.string().max(ARTIFACT_DESCRIPTION_MAX).optional().describe('One line saying what it is.'),
+          expires_at: z.string().max(40).optional().describe('When it moves to the user\'s Removed (kept 30 days, restorable): an ISO 8601 date-time with a zone or offset (2027-01-15T17:00:00Z), or a date (2027-01-15) meaning the end of that day. Leave out to keep the existing expiry, or none for a new artifact.'),
+          expires_in_days: z.number().positive().optional().describe('Instead of expires_at: expire this many days from now (may be combined with expires_in_hours).'),
+          expires_in_hours: z.number().positive().optional().describe('Instead of expires_at: expire this many hours from now.'),
         },
         (args) => guarded(() => host.artifactSave?.(args) ?? Promise.resolve({ isError: true, text: 'Artifacts are unavailable here.' })),
       ),
       tool(
         'artifact_list',
-        `The artifacts this session can reach: names, kinds, sizes, versions and who made each, never their content. Without scope: the project's, its factories' and the account's. ${ARTIFACT_LIST_PAGE} at a time.`,
+        `The artifacts this session can reach: names, kinds, sizes, versions, who made each and when each expires, never their content. Without scope: the project's, its factories' and the account's. ${ARTIFACT_LIST_PAGE} at a time.`,
         {
           scope: z.string().optional().describe('project, account, factory, or the name of a factory this project is in.'),
           words: z.string().max(ARTIFACT_WORDS_MAX).optional().describe('Only those whose name or description has every one of these words.'),

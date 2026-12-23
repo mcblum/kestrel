@@ -1,11 +1,11 @@
 import { PageHeaderTab } from './PageHeader.tsx';
 import { askDialog } from '../components/askDialog.ts';
-import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
+import { bindingFor, formatBinding } from '@kestrel/navigation';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { opener } from '../route.ts';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { tabForKey } from '@kestrel/server/local-tabs';
+import { tabForKey } from '@kestrel/navigation';
 import { FollowupsWall } from '../followups/FollowupsWall.tsx';
 import { Compass, Ellipsis, Plus } from 'lucide-react';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';

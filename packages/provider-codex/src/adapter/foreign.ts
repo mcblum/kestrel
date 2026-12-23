@@ -2,10 +2,10 @@
 // `thread/list` and `thread/read` on a short-lived `codex app-server`, which is always ended. No
 // thread is started, resumed or forked, and no sign-in is needed to read what is on this computer.
 // Each item goes through the live mapper and the one import rule (shared/imported-conversation.ts).
-import { Refused } from '@kestrel/agent-contract/refused';
-import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
-import { codexUserText, END_OF_IMPORT, importedEvents, userAction } from '@kestrel/agent-contract/shared/imported-conversation';
-import type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
+import { Refused } from '@kestrel/agent-contract/core';
+import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/sessions';
+import { codexUserText, END_OF_IMPORT, importedEvents, userAction } from '@kestrel/agent-contract/sessions';
+import type { TranscriptAction } from '@kestrel/agent-contract/core';
 import { FOREIGN_READ_MS, readEachWithin, type AgentForeign } from '@kestrel/agent-contract';
 import { initialize } from './connect.ts';
 import { CodexMapper } from './map.ts';

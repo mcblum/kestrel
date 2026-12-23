@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { InputRequest } from '@kestrel/agent-contract';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { questionReplies } from './shared/question-replies.ts';
+import { questionReplies } from '@kestrel/conversation';
 import { FakeAgents } from './test-agent.ts';
 import { Workspace } from './workspace.ts';
 

@@ -5,7 +5,7 @@
 // renames the branch too, while that is safe (runtime/late-branch.ts). Anywhere else there is no branch,
 // so nothing waits and the title comes in the background.
 import type { McpServerStore } from '../mcp-servers/store.ts';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { HostKind } from '@kestrel/agent-contract/core';
 import type { ReviewingComments } from '../review-requests/reviewing.ts';
 import type { ProcessSystem } from './kill-task.ts';
 import type { CommitSigningOptions } from '../commit-signing/prefs.ts';
@@ -20,11 +20,11 @@ import { copyCheckoutEdits, createWorktree, removeWorktree, type WorktreeStart }
 import type { GitSettingsOptions } from '../git-settings/prefs.ts';
 import type { KeepAwakeOptions } from '../keep-awake/hold.ts';
 import type { RunScript } from '../project-scripts/run.ts';
-import { DEFAULT_PREFIX } from '../shared/branch-prefix.ts';
-import type { Agent, Attachment, Project, ProjectFolder, SessionSettings } from '@kestrel/agent-contract/model';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import type { BaseChoice } from '../shared/start-base.ts';
+import { DEFAULT_PREFIX } from '@kestrel/settings';
+import type { Agent, Attachment, Project, ProjectFolder, SessionSettings } from '@kestrel/agent-contract/core';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import type { Platform } from '@kestrel/agent-contract/core';
+import type { BaseChoice } from '@kestrel/settings';
 import type { Simulator } from '../simulator.ts';
 import type { SuggestionOptions } from '../suggestions/index.ts';
 import type { Workspace } from '../workspace.ts';

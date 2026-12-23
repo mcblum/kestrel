@@ -7,8 +7,8 @@
 import { createPrivateKey, randomBytes } from 'node:crypto';
 import { keyringSigned, newAccountKey, openRecord, openSealed, recoveryKey, recoverySecretFromWords, recoveryWords, sealRecord, sealWith, signKeyring, unwrapKey, wrapKey } from '../account-key.ts';
 import { publicIdentity, type Identity, type PublicIdentity } from '../keys.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { DeviceKind, ConnectKeys } from '@kestrel/agent-contract/shared/connect';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { DeviceKind, ConnectKeys } from '@kestrel/agent-contract/connect';
 import type { HeldApi, HeldRecord, KeysAnswer } from './held-api.ts';
 import { ServiceRefusal } from './service.ts';
 

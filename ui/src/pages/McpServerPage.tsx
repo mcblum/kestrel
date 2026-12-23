@@ -11,7 +11,7 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 // is bound to a Vault secret shared with it, which it resolves itself, or typed on that computer.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, Plus, Trash2, X } from 'lucide-react';
-import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
+import { KIND_LABEL, MCP_KINDS, type McpKind, type McpServerView } from '@kestrel/agent-contract/connect';
 import { fetchResource } from '../data/resources.ts';
 import { useVaultInventory } from '../data/vault.ts';
 import { mcpVaultChoices } from '../data/vault-choices.ts';

@@ -2,7 +2,7 @@
 // shared/platform.ts holds the words; this says which apply here). The desktop shell says the
 // platform outright; a plain browser is on the same computer as the server (loopback only), so its
 // own platform is the answer there.
-import { FILE_MANAGER_NAME, PLATFORM_NAME, platformOf, showInFileManager, thisComputer as computerWords, type Platform } from '@kestrel/agent-contract/shared/platform';
+import { FILE_MANAGER_NAME, PLATFORM_NAME, platformOf, showInFileManager, thisComputer as computerWords, type Platform } from '@kestrel/agent-contract/core';
 
 export function platform(): Platform {
   const fromShell = window.kestrelShell?.platform;

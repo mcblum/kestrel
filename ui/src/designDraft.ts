@@ -5,7 +5,63 @@
 // cleared only when the card that owns it is answered, read from the card itself as every window and phone sees it,
 // never from whichever request happened to come back: an answer given on a phone clears it, and an answer that comes
 // back late never clears what was written on the card after it. Pure, so the rule is tested apart from the card.
-import { designDraftId, draftGoesOn, RENEWED_LINE } from '@kestrel/agent-contract/shared/design-review';
+import { designDraftId, draftGoesOn, RENEWED_LINE } from '@kestrel/agent-contract/reviews';
+
+/**
+ * A draft written under an older name for a screen moved to its identity (`key`, the window's `screenId`): the name as
+ * shown, or the card's bare drawing key it had. The comments and the one being written, the screen and version on
+ * show, each screen's unposted text and the screens asked to be revised. A value that is an identity already, or that
+ * names no screen or more than one, is left as it is. Only the parts that change are returned.
+ */
+export function draftToKeys(read: (part: DraftPart) => string, screens: readonly { key: string; label: string; owner: string }[], draftOwner: string | null): Partial<Record<DraftPart, string>> {
+  // An entry kept before screens were kept by owner (a bare key, or a name as shown) belongs to the designer the draft was
+  // made for (`draftDesignerOf`), never to whoever is first on the card now: it moves only onto that designer's screen,
+  // and stays unattached when that designer is not on the card or the draft names none.
+  const mine = draftOwner ? screens.filter((s) => s.owner === draftOwner) : [];
+  const keyOf = (value: string): string | null => {
+    if (screens.some((s) => s.key === value)) return null;
+    const bare = mine.find((s) => s.key === `${value}#${draftOwner}`);
+    if (bare) return bare.key;
+    const named = mine.filter((s) => s.label === value);
+    return named.length === 1 ? named[0]!.key : null;
+  };
+  const out: Partial<Record<DraftPart, string>> = {};
+  const json = (raw: string): unknown => { try { return JSON.parse(raw); } catch { return null; } };
+  const comments = json(read('comments'));
+  if (Array.isArray(comments)) {
+    let moved = false;
+    const next = comments.map((c: unknown) => {
+      const r = c as { screen?: unknown };
+      const key = typeof r?.screen === 'string' ? keyOf(r.screen) : null;
+      if (!key) return c;
+      moved = true;
+      return { ...(c as object), screen: key, label: r.screen };
+    });
+    if (moved) out.comments = JSON.stringify(next);
+  }
+  const editor = json(read('commentEditor')) as { screen?: unknown } | null;
+  const editorKey = editor && typeof editor.screen === 'string' ? keyOf(editor.screen) : null;
+  if (editorKey) out.commentEditor = JSON.stringify({ ...editor, screen: editorKey, label: editor!.screen });
+  const typed = json(read('typed'));
+  if (typed && typeof typed === 'object' && !Array.isArray(typed)) {
+    const entries = Object.entries(typed as Record<string, unknown>);
+    if (entries.some(([name]) => keyOf(name))) out.typed = JSON.stringify(Object.fromEntries(entries.map(([name, text]) => [keyOf(name) ?? name, text])));
+  }
+  const marks = json(read('revise'));
+  if (Array.isArray(marks) && marks.some((k) => typeof k === 'string' && keyOf(k))) out.revise = JSON.stringify(marks.map((k) => (typeof k === 'string' ? keyOf(k) ?? k : k)));
+  // The screen and version are stamped with the review they were picked in (`card|value`, the version `card|name@pass`).
+  const restamp = (raw: string, split: (value: string) => [string, string]): string | null => {
+    const at = raw.indexOf('|');
+    const [name, rest] = split(at > 0 ? raw.slice(at + 1) : raw);
+    const key = name ? keyOf(name) : null;
+    return key ? `${at > 0 ? raw.slice(0, at + 1) : ''}${key}${rest}` : null;
+  };
+  const screen = restamp(read('screen'), (v) => [v, '']);
+  if (screen) out.screen = screen;
+  const version = restamp(read('version'), (v) => { const at = v.lastIndexOf('@'); return at > 0 ? [v.slice(0, at), v.slice(at)] : ['', '']; });
+  if (version) out.version = version;
+  return out;
+}
 
 /** What the rule reads of a design card. */
 export interface DraftCard {

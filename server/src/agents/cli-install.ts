@@ -7,8 +7,8 @@ import { codexBinary, childEnv } from '@kestrel/provider-codex/adapter/process';
 import { claudeExecutable } from '@kestrel/provider-claude/adapter/executable';
 import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
 import type { TempFolders } from '@kestrel/provider-opencode/adapter/temp';
-import { agentPinsOf, compareVersions } from '@kestrel/agent-contract/shared/node-agent-versions';
-import type { UpdatableCli } from '../shared/cli-updates.ts';
+import { agentPinsOf, compareVersions } from '@kestrel/agent-contract/computers';
+import type { UpdatableCli } from '@kestrel/setup';
 import manifest from '../../package.json' with { type: 'json' };
 
 const packages = { codex: '@openai/codex', opencode: 'opencode-ai' };

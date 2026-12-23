@@ -26,7 +26,7 @@
 // Kestrel's edit rule (shared/project-edits.ts) runs on every edit OpenCode asks about, before any
 // of this. For a child (`confineShell`), external edits still ask when the edit rule allows them.
 // Commands seen reaching outside the folder use the inheritance setting.
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { READ_ONLY_OMITTED } from '@kestrel/agent-host/agents/tool-permissions';
 import { KESTREL_SERVER, opencodeToolName } from './config.ts';
 

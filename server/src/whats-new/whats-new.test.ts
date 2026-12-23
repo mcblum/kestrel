@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isAppPage, parseViewPath, SETTINGS_PAGES, SETTINGS_SECTIONS, viewPath } from '../shared/routes.ts';
-import { openBeside, type TabsState } from '@kestrel/agent-contract/shared/tabs';
-import { appLinksIn, hostNotes, isDue, parseNotes, releaseOf, whatsNewPath, withoutAppLinks } from '../shared/whats-new.ts';
-import { notesTakeFront } from '../shared/whats-new-focus.ts';
-import { NOTES_ENTRY_MAX, notesFormatProblems, notesLayout } from '../shared/whats-new-layout.ts';
-import { sanitizeSvg } from '../shared/whats-new-svg.ts';
+import { isAppPage, parseViewPath, SETTINGS_PAGES, SETTINGS_SECTIONS, viewPath } from '@kestrel/navigation';
+import { openBeside, type TabsState } from '@kestrel/agent-contract/sidebar';
+import { appLinksIn, hostNotes, isDue, parseNotes, releaseOf, whatsNewPath, withoutAppLinks } from '@kestrel/whats-new';
+import { notesTakeFront } from '@kestrel/whats-new';
+import { NOTES_ENTRY_MAX, notesFormatProblems, notesLayout } from '@kestrel/whats-new';
+import { sanitizeSvg } from '@kestrel/whats-new';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { whatsNewRoute } from './api.ts';
 import { notesSource } from './notes.ts';

@@ -1,8 +1,8 @@
 // The model presets and the "Who does what" table (server: shared/who-does-what.ts,
 // who-does-what/api.ts), held once in the app store through useResource. Every view that shows or
 // edits them reads this entry, and a save writes back what the server stored.
-import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource, useResource } from './data/resources.ts';
 import { act, call, putResource } from './store.ts';
 

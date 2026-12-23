@@ -6,7 +6,7 @@
 // Space opens, arrows move, Enter chooses, Escape closes.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react';
-import { terminalMenuLabel } from '@kestrel/server/terminals';
+import { terminalMenuLabel } from '@kestrel/settings';
 import type { TerminalInfo } from '../terminalStore.ts';
 import { Popup } from './Popup.tsx';
 import { useEdgeTarget } from './sidebarDrag.ts';

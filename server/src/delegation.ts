@@ -3,75 +3,76 @@
 // rules are here. Everything an agent is told is plain text; a refusal never throws at it.
 import { withLearnText } from '@kestrel/agent-host/shared/agent-brief';
 import type { ApprovedDesign } from './design-reviews.ts';
-import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from '@kestrel/agent-contract/shared/own-worktree';
+import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from '@kestrel/agent-contract/delegation';
 import { MERGE_TOOL, OwnWorktreeParts } from './own-worktree/parts.ts';
 import { ownStart } from './delegate-elsewhere/carry.ts';
-import { noWorktreeTail } from './shared/working-tree.ts';
-import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, sanitizeReview, type Guest, type Review, type ReviewPhase } from './shared/worktree-guests.ts';
-import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening, designApprovedForStageText } from '@kestrel/agent-host/shared/design-work';
-import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from '@kestrel/agent-contract/shared/verify-report';
+import { noWorktreeTail } from '@kestrel/code-review';
+import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, reviewReport, sanitizeReview, type Guest, type Review, type ReviewPhase } from '@kestrel/factories';
+import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, verifyBrief, withRoleOpening, designApprovedForStageText } from '@kestrel/factories';
+import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from '@kestrel/agent-contract/reviews';
 import { NO_TRY_FIRST, notTriedLine, tryFirstStep, type TryFirstRecord } from './shared/try-first.ts';
 import type { VerifyEnd } from './verify-reports.ts';
-import type { DesignResult } from '@kestrel/agent-contract/shared/design-review';
-import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from '@kestrel/agent-contract/shared/user-said';
+import type { DesignResult } from '@kestrel/agent-contract/reviews';
+import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from '@kestrel/agent-contract/sessions';
 import type { CarriedSaid } from './runtime/bring-up.ts';
-import { isWanted, NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/shared/autopilot';
-import { workflowSteps } from '@kestrel/agent-contract/shared/pr-workflow';
+import { isWanted, NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/reviews';
+import { workflowSteps } from '@kestrel/agent-contract/reviews';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl, worktreeState } from './git.ts';
-import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
+import { hostTerms } from '@kestrel/agent-contract/core';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome, awayProjectOf, type RequestRef } from './review-requests/convert.ts';
-import { routedNotice, routedRunners, stagePresetFor, type RoutedRunners } from './shared/smart-routing.ts';
-import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { agentRunners, localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
-import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contract/shared/account-factories';
-import { NO_AGENTS, type AgentsView } from './agent-book/service.ts';
-import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from '@kestrel/agent-contract/shared/roles';
+import { routedNotice, routedRunners, stagePresetFor, type RoutedRunners } from '@kestrel/settings';
+import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, presetSummary, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { agentRunners, localAgentProject } from '@kestrel/agent-contract/factories';
+import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contract/factories';
+import { NO_AGENTS } from './agent-book/service.ts';
+import type { AgentsView } from '@kestrel/factories';
+import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from '@kestrel/agent-contract/core';
 import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
-import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, statusScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/agent-host/shared/session-archive';
+import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, statusScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/navigation';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
-import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from '@kestrel/agent-contract/shared/delegation-report';
+import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from '@kestrel/agent-contract/delegation';
 import { randomUUID } from 'node:crypto';
-import { addedChange, behindText, queuedAnswer, queuedNextLine, queuedRouteGone, queuedStartLine, scopeText, scopeView, startedLine, type QueuedPart } from '@kestrel/agent-contract/shared/scope-of-work';
+import { addedChange, behindText, queuedAnswer, queuedNextLine, queuedRouteGone, queuedStartLine, scopeText, scopeView, startedLine, type QueuedPart } from '@kestrel/agent-contract/delegation';
 import { SCOPE_ACTIONS } from '@kestrel/agent-host/shared/scope-tool';
 
-import type { StageDoes } from '@kestrel/agent-contract/shared/workflow';
+import type { StageDoes } from '@kestrel/agent-contract/workflows';
 import { basename, isAbsolute, join } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { limitMessage } from './limits.ts';
-import { effortLabel } from '@kestrel/agent-contract/shared/model-choice';
-import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/model';
+import { effortLabel } from '@kestrel/agent-contract';
+import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
-import type { MessageFrom } from '@kestrel/agent-contract/shared/notes';
+import type { MessageFrom } from '@kestrel/agent-contract/sessions';
 import { expandHome, inspectFolder, projectWithFolder, realDirectory, registerProject, uniqueProjectName } from './runtime/projects.ts';
-import { defaultFolder, folderName, projectPath } from '@kestrel/agent-contract/shared/project-folders';
+import { defaultFolder, folderName, projectPath } from '@kestrel/agent-contract/projects';
 import { isWorking, lastAgentTextOf } from './runtime/record.ts';
-import { freshFindings, idNumber } from '@kestrel/agent-contract/shared/findings';
-import { summaryProblem, verdictProblem, type ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
-import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/shared/queue';
-import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { freshFindings, idNumber } from '@kestrel/agent-contract/reviews';
+import { summaryProblem, verdictProblem, type ReviewVerdict } from '@kestrel/agent-contract/reviews';
+import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/sessions';
+import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type RoundFindings } from '@kestrel/agent-contract/reviews';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
-import { defaultComputer } from '@kestrel/agent-contract/shared/start-computer';
-import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
-import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/shared/waits';
-import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/shared/notes';
-import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/shared/factory-requests';
-import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, unknownSession, notYourStatus, movedOnlyByHandoff, type ReportAs } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
-import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/tree';
+import { defaultComputer } from '@kestrel/agent-contract/delegation';
+import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
+import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/sessions';
+import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/sessions';
+import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/factories';
+import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, unknownSession, notYourStatus, movedOnlyByHandoff, type ReportAs } from '@kestrel/agent-contract/delegation';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract';
+import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/core';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
-import { archivedOnAccountTold, notOnAccount } from './shared/archive-refusal.ts';
+import { archivedOnAccountTold, notOnAccount } from '@kestrel/agent-contract/sidebar';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
 import { ElsewhereDelegation, type RemoteResult, type StatusRow } from './delegate-elsewhere/delegate.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
-import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from './shared/waiting-steps.ts';
+import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from '@kestrel/settings';
 
 /** How each step's tool is called again, with the arguments the agent gave it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -895,7 +896,7 @@ export class Delegation {
     return result.ok ? { text: `Started “${title}” (${id}). Its reports will reach you automatically.` } : { isError: true, text: result.reason };
   }
 
-  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('@kestrel/agent-contract/shared/machines').Machine; projectId: string; validate: () => Promise<void> }, fromQueue?: QueuedPart): Promise<ToolResult> {
+  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('@kestrel/agent-contract/computers').Machine; projectId: string; validate: () => Promise<void> }, fromQueue?: QueuedPart): Promise<ToolResult> {
     const caller = await this.session(callerId);
     if (given.length === 0) throw new Refused(limitMessage.noTasks());
     // A review task naming a session reads that session's work (issue 140): started at once, or the card for its own.
@@ -2290,6 +2291,14 @@ export class Delegation {
     return waiting.length > 0 && shouldFlush(queue, 'complete');
   }
 
+  /** How the finished review of `sessionId`'s work by `reviewerId` stands, with the findings it left (`reviewReport`); '' when the session's review is another one or none is over. */
+  reviewReportOf(sessionId: string, reviewerId: string): string {
+    const review = this.reviewOf(sessionId);
+    const round = this.lastRound(sessionId);
+    if (review?.reviewerId !== reviewerId || (round && round.reviewerId !== reviewerId)) return '';
+    return reviewReport(review, round?.findings ?? []);
+  }
+
   /** How the review of `authorId`'s work ended, in the words of its one report (`reviewOutcome`). */
   private reviewOutcomeOf(authorId: string): string {
     const review = this.rt.recordOf(authorId)?.review;
@@ -2800,7 +2809,7 @@ export class Delegation {
    * Start a review of a session's work by the Review role's agent, in that session's worktree,
    * reading only. Asked for by the user (the Create pull request form), so it needs no card.
    */
-  async startReview(authorId: string, opts: { workflow?: true; comment?: boolean; askBeforeFixing?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
+  async startReview(authorId: string, opts: { workflow?: true; unattended?: true; comment?: boolean; askBeforeFixing?: boolean; mergeAfterReview?: boolean; askedBy?: string; askedFrom?: { title: string; machine: Machine } } = {}): Promise<Review> {
     const state = await this.ws.state();
     const author = state.sessions.find((s) => s.id === authorId);
     if (!author) throw new Refused('No such session.');
@@ -2834,7 +2843,7 @@ export class Delegation {
     const brief = reviewBrief(rec.base, context.map((m) => reportOf(m.text)).join('\n\n'));
     const launched = await this.rt.launchChild(child, project, folder, `${guestIntro({ role: 'review' }, author.title)}\n\n${brief}`, 'delegate', preset.model, 'auto', { effort: preset.effort, fast: preset.fast }, { guest, host: withTree });
     if (!launched.ok) throw new Refused(`The review could not start: ${launched.reason}`);
-    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
+    rec.review = { reviewerId: child.id, reviewer, round: 1, rounds, status: 'reviewing', ...(opts.askBeforeFixing ? { askBeforeFixing: true as const } : {}), ...(opts.mergeAfterReview || (isWanted(author.autopilot) && author.autopilot.merge) ? { mergeAfterReview: true as const } : {}), ...(opts.comment ? { comment: true } : {}), ...(opts.unattended ? { unattended: true as const } : {}), reportOwed: true, ...(opts.askedBy ? { askedBy: opts.askedBy, ...(opts.askedFrom ? { askedFrom: opts.askedFrom } : {}) } : {}) };
     this.rt.saveRecord(authorId);
     this.rt.notice(authorId, `${reviewer} is reviewing this work, in this worktree, without changing it (round 1 of ${rounds}).${preset.agent === author.agent ? ` ${sameAgentNote(reviewer, AGENT_LABEL[preset.agent])}` : ''}`, 'info');
     return rec.review;
@@ -3246,7 +3255,8 @@ export class Delegation {
       // A partial submission can leave a repeat undecided. Keep the workflow pending.
       verdict = 'findings';
     }
-    const askAboutAdvisories = rec.review.askBeforeFixing || rec.review.mergeAfterReview || rec.review.verification;
+    // A run of the account's workflows asks nobody about findings that do not block (`Review.unattended`).
+    const askAboutAdvisories = rec.review.verification || (!rec.review.unattended && (rec.review.askBeforeFixing || rec.review.mergeAfterReview));
     const needsDecision = verdict === 'findings' || (askAboutAdvisories && this.lastRound(authorId)?.findings.some((f) => !f.dismissed && !f.fixAsked));
     rec.review = { ...rec.review, status: 'done', verdict, pending: needsDecision && !cancelled ? true : undefined };
     this.answerQueued.delete(authorId);

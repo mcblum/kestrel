@@ -1,4 +1,4 @@
-import type { CompatibilityFeed, CompatibilityResult } from './shared/cli-updates.ts';
+import type { CompatibilityFeed, CompatibilityResult } from '@kestrel/setup';
 
 const releaseVersion = /^\d+\.\d+\.\d+(?:-beta\.\d+)?$/;
 const providerVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;

@@ -10,11 +10,11 @@
 // lookups run at once. A session whose lookup is unavailable contributes its stored links as
 // minimal entries, and its project is listed in `unasked` with the reason, so one host that cannot
 // be asked never empties the page. `refresh=1` skips the cache. Shaped like details-api.ts.
-import type { RequestLink, SessionRequestLink, SessionView } from '@kestrel/agent-contract/model';
+import type { RequestLink, SessionRequestLink, SessionView } from '@kestrel/agent-contract/core';
 import { sessionLookup, type DetailsAnswer, type DetailsSources } from './details-api.ts';
-import { keptAfterArchive, mergeSessionRequests, minimalRequests, sessionsByLinkTime, unaskedProjects, type PullRequestList, type SessionRequests, type UnaskedProject } from './shared/pull-request-list.ts';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { keptAfterArchive, mergeSessionRequests, minimalRequests, sessionsByLinkTime, unaskedProjects, type PullRequestList, type SessionRequests, type UnaskedProject } from '@kestrel/navigation';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import { reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { Workspace } from './workspace.ts';
 
 /** How many sessions are looked up at once: each may run gh or glab, so not all of them together. */

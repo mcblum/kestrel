@@ -1,31 +1,33 @@
-import { nextStepAtEnd } from '@kestrel/agent-contract/shared/conversation-ends';
-import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
+import { nextStepAtEnd } from '@kestrel/agent-contract/sessions';
+import { isWanted } from '@kestrel/agent-contract/reviews';
+import { ROLE_REQUEST } from '@kestrel/setup';
+import { guideHistory, roleInstructions } from '../onboarding/sessions.ts';
 // The turn loop, the user's side: a message for the agent (`reply`), what is queued and sent as the
 // next turn, a settings change between turns, an answered card, and Stop. A turn's end, the agent's
 // side, is in `events.ts`. The order of side effects when a turn starts is what delegation and the
 // queue tests rely on. Moved out of runtime.ts as it was (0.0.18).
 import { agentListener, stopWithGrace, watchTurn } from './turn-watch.ts';
-import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '@kestrel/agent-host/shared/imported-sessions';
+import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from '@kestrel/agent-contract/sessions';
 import { randomUUID } from 'node:crypto';
 import type { InputAnswer } from '@kestrel/agent-contract';
 import type { DraftRefs } from '../attachments/store.ts';
-import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '@kestrel/agent-contract/model';
-import { inboxText } from '@kestrel/agent-contract/shared/delegation-report';
-import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/shared/permissions';
-import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '@kestrel/agent-contract/shared/queue';
-import { anyRunning } from '@kestrel/agent-contract/shared/subagents';
-import { RESTORED_NOTICE } from '@kestrel/agent-contract/shared/workstreams';
+import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
+import { inboxText } from '@kestrel/agent-contract/delegation';
+import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/core';
+import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '@kestrel/agent-contract/sessions';
+import { anyRunning } from '@kestrel/agent-contract';
+import { RESTORED_NOTICE } from '@kestrel/agent-contract/delegation';
 import { Refused } from '../workspace.ts';
-import { ALREADY_TAKING, type WaitingStep } from '../shared/waiting-steps.ts';
+import { ALREADY_TAKING, type WaitingStep } from '@kestrel/settings';
 import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
 import { continueChat, wentOnIn } from './continue-chat.ts';
 import { continueImported, continuing } from './continue-import.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { deliverHeld, deliverNote, sendDuringTurn } from './mid-turn.ts';
-import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/shared/notes';
+import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { answersLabel, definedChange, isWorking, sameSettings, type Live } from './record.ts';
 
-export type TurnHost = BringUpHost & Pick<RuntimeHost, 'background' | 'sandboxAllow' | 'midTurn' | 'emitLive' | 'setQueue' | 'sessionOrThrow' | 'recordFor' | 'steps'>;
+export type TurnHost = BringUpHost & Pick<RuntimeHost, 'onboardingModels' | 'background' | 'sandboxAllow' | 'midTurn' | 'emitLive' | 'setQueue' | 'sessionOrThrow' | 'recordFor' | 'steps'>;
 
 /** What `reply` takes besides the text. */
 export interface ReplyOptions {
@@ -60,6 +62,8 @@ export interface ReplyOptions {
   held?: boolean;
   /** The agent chosen in the box of an imported claude.ai chat, which its first message starts a new session with (runtime/continue-chat.ts). Ignored otherwise. */
   agent?: Agent;
+  /** Explicit first-send consent from the onboarding usage dialog. */
+  confirmUsage?: boolean;
 }
 
 /** A reply written by the user, including a note sent back from a design card. */
@@ -141,10 +145,23 @@ async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: L
 export async function reply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
   const typedByUser = !opts.notice && !opts.fromAgent;
   // Asked again where the turn begins (`sendTurn`); here first, so nothing is claimed or resumed for a refused message.
-  if (!opts.notice) host.admitTurn(undefined, (await host.sessionOrThrow(sessionId)).agent)();
+  const initial = await host.sessionOrThrow(sessionId);
+  const firstGuide = initial.purpose === 'onboarding';
+  const agent = firstGuide && opts.agent ? opts.agent : initial.agent;
+  if (!opts.notice) host.admitTurn(undefined, agent)();
   if (typedByUser) host.delegation.onUserMessage(sessionId);
   const message = typedByUser && text.trim() ? text : text.trim();
   if (!message && !opts.draft?.ids.length) throw new Refused('Write a message first.');
+  if (firstGuide) {
+    if (!opts.confirmUsage || !typedByUser || opts.autopilot || opts.composed || opts.held)
+      throw new Refused('Confirm provider usage in the onboarding session before sending a message.');
+    const adapter = host.adapters[agent];
+    if (!adapter) throw new Refused(`${AGENT_LABEL[agent]} is unavailable. Check Settings → Connections.`);
+    const status = await adapter.availability?.();
+    if (status && !status.available) throw new Refused(status.reason ?? 'Connect an agent in Settings → Connections.');
+    host.scratch();
+    await host.workspace.activateGuide(sessionId, agent);
+  }
   if (!host.records.has(sessionId) && (await chatReply(host, sessionId, message, asked, opts, typedByUser))) return 'sent';
   const { session, rec, carried } = await liveSession(host, sessionId, typedByUser);
   const change = carried ? carriedChange(asked, session) : asked;
@@ -291,11 +308,14 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   // Settings Kestrel changed while the last turn ran (`moveSettings`) take effect now.
   if (reviewTarget || rec.rebuild) rebuild(host, session, rec);
   const restarting = !notice && !rec.handle && rec.unstarted;
-  const freshSidebar = session.aside && !rec.handle && !rec.agentSessionId;
+  const freshThread = (session.aside || session.purpose === 'onboarding-live') && !rec.handle && !rec.agentSessionId;
+  const roleSetup = session.purpose === 'onboarding-live' && rec.turnByUser && outgoing === ROLE_REQUEST
+    ? roleInstructions(await host.onboardingModels()) : '';
+  const freshGuide = freshThread && session.purpose === 'onboarding-live';
   const adapter = host.adapters[session.agent];
-  if (freshSidebar && !adapter) throw new Refused(`${AGENT_LABEL[session.agent]} is unavailable.`);
-  const sidebarOptions = freshSidebar ? await host.optionsFor(session, rec) : null;
-  if (!freshSidebar && !restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
+  if (freshThread && !adapter) throw new Refused(`${AGENT_LABEL[session.agent]} is unavailable.`);
+  const startOptions = freshThread ? await host.optionsFor(session, rec) : null;
+  if (!freshThread && !restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
   // Register only work that starts in this turn. Queued work is reported when its own turn ends.
   let asked = false;
   for (const { from } of parts) {
@@ -319,7 +339,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   // Recorded completions ride along with a turn that would happen anyway.
   const recorded = rec.recordedReports.splice(0).join('\n');
   const wakingForInbox = notice === 'inbox';
-  const pendingNews = freshSidebar ? [...rec.inbox] : rec.inbox.splice(0);
+  const pendingNews = freshThread ? [...rec.inbox] : rec.inbox.splice(0);
   const inbox = pendingNews.map(inboxText).join('\n');
   const news = notice ? '' : inbox;
   const text = wakingForInbox ? inbox.trim() : outgoing;
@@ -333,14 +353,14 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   host.delegation.onSessionRunning(sessionId);
   if (notice) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: visibleNotice, level: 'info', startsTurn: true });
   else showUserParts(host, sessionId, rec, parts);
-  const prompt = [recorded, news, text].filter(Boolean).join('\n\n');
+  const prompt = [freshGuide ? guideHistory(rec.messages) : '', recorded, news, roleSetup, text].filter(Boolean).join('\n\n');
   const attachments = host.attachments.forAgent(sessionId, parts.flatMap((p) => p.attachments ?? []));
   rec.autopilotTurn = !recorded && !news ? autopilotRun : undefined;
   watchTurn(host, sessionId, rec);
-  if (sidebarOptions && adapter) {
+  if (startOptions && adapter) {
     const emit = agentListener(host, sessionId, rec);
     host.agents.set(sessionId, session.agent);
-    rec.handle = adapter.start(sidebarOptions, prompt, (event) => {
+    rec.handle = adapter.start(startOptions, prompt, (event) => {
       // Keep the context available for retry until the adapter has a conversation to resume.
       if (event.type === 'started' && !rec.agentSessionId) rec.inbox.splice(0, pendingNews.length);
       emit(event);

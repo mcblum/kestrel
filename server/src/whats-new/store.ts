@@ -6,7 +6,7 @@
 // `isDue`). The window opens them as a tab once and answers `markShown`; until it does, they stay due,
 // so a quit before the window loaded loses nothing. With the switch off nothing opens, and the notes
 // count as shown, so turning it on later does not bring back old notes.
-import { firstRecord, isDue, notesCandidates, releaseOf, sanitizeRecord, type CurrentNotes, type WhatsNewRecord, type WhatsNewView } from '../shared/whats-new.ts';
+import { firstRecord, isDue, notesCandidates, releaseOf, sanitizeRecord, type CurrentNotes, type WhatsNewRecord, type WhatsNewView } from '@kestrel/whats-new';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { NotesSource } from './notes.ts';
 

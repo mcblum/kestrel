@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SEEN_ACCOUNT_KEY, SEEN_KEY, SEEN_MARKS_KEY, SeenStore } from './seen.ts';
 import { Workspace } from './workspace.ts';
-import { runClearedKey, workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { runClearedKey, workflowClosedKey, workflowSeenKey } from '@kestrel/agent-contract/sidebar';
 
 type Active = { id: string; updatedAt: number; lastActivityAt?: number };
 

@@ -11,7 +11,7 @@ import { ProjectEnvPrefs } from './project-env/prefs.ts';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from './project-env/resolve.ts';
 import { runScript } from './project-scripts/run.ts';
 import { SessionRuntime } from './runtime.ts';
-import { copyPatternProblem, envProblem, GLOBAL_ENV, parseVars, sanitizeEnvByScope, textList, usableVars, withEnv, type EnvByScope } from './shared/project-env.ts';
+import { copyPatternProblem, envProblem, GLOBAL_ENV, parseVars, sanitizeEnvByScope, textList, usableVars, withEnv, type EnvByScope } from '@kestrel/setup';
 import { FakeAgents } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

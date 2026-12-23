@@ -11,7 +11,7 @@
 // go that way. The keys are the commands `back` and `forward` (shared/shortcuts.ts).
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { bindingFor, formatBinding } from '@kestrel/server/shortcuts';
+import { bindingFor, formatBinding } from '@kestrel/navigation';
 import { goBack, goForward, useCanGoBack, useCanGoForward } from '../navHistory.ts';
 import { isMac, useShortcuts } from '../shortcuts.ts';
 import { toggleSidebarOrFloat, useSidebarFloating, useSidebarMode } from '../sidebarRail.ts';

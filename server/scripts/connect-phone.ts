@@ -33,10 +33,10 @@ import { PhoneChannel, type KnownDesk } from '../src/connect/link/phone.ts';
 import { HttpConnectService, type ServiceMethod } from '../src/connect/link/service.ts';
 import { serviceUrl } from '../src/connect/link/start.ts';
 import { plainFileVault, type StoredTokens } from '../src/connect/link/vault.ts';
-import { CONNECT_DESKTOP_CLIENT } from '../src/shared/connect.ts';
+import { CONNECT_DESKTOP_CLIENT } from '@kestrel/agent-contract/connect';
 import type { ChatMessage, SessionView, WorkspaceState } from '../src/model.ts';
 import type { StateAnswer } from '../src/shared/connect-lists.ts';
-import { statusOf } from '../src/shared/status.ts';
+import { statusOf } from '@kestrel/agent-contract/core';
 
 interface PhoneFile {
   tokens: StoredTokens | null;

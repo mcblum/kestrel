@@ -1,5 +1,5 @@
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
-import type { JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
+import type { JobOccurrence } from '@kestrel/agent-contract/workflows';
 
 export interface JobAnnouncement {
   occ: JobOccurrence;

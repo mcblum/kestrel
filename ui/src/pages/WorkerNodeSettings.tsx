@@ -1,15 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { deviceNameOf, type ConnectView } from '@kestrel/agent-contract/shared/connect';
-import type { Agent } from '@kestrel/agent-contract/model';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import { deviceNameOf, type ConnectView } from '@kestrel/agent-contract/connect';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
-import { asNodePublished, type NodeFacts } from '@kestrel/agent-contract/shared/node-facts';
-import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/agent-contract/shared/computer-settings';
-import { canUpdateNow, nodeUpdateLine } from '@kestrel/agent-contract/shared/node-update';
-import type { ComputerStatus } from '@kestrel/agent-contract/shared/start-computer';
-import { agoText } from '@kestrel/agent-contract/shared/when';
+import { asNodePublished, type NodeFacts } from '@kestrel/agent-contract/computers';
+import { asDesktopUpdateSettings, computerSettingsPath, FOLLOW_LABEL, UPDATE_SETTING, MIRROR_MODE_LABEL, MIRROR_MODES, PUSH_LABEL, type MirrorMode, type NodeSettingKey, type NodeSettingsValues } from '@kestrel/agent-contract/computers';
+import { canUpdateNow, nodeUpdateLine } from '@kestrel/agent-contract/computers';
+import type { ComputerStatus } from '@kestrel/agent-contract/delegation';
+import { agoText } from '@kestrel/agent-contract/core';
 import { AGENT_LABEL, AGENTS, projectName, statusText } from '../labels.ts';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { connectActions, useConnect } from '../connectStore.ts';
@@ -23,7 +23,7 @@ import { useMinuteNow } from '../useNow.ts';
 /** A node's settings, as its offers record carries them (`NODE_SETTINGS`, server/src/shared/node-settings.ts). */
 export type WorkerNodeSettingsValues = NodeSettingsValues;
 
-/** The status facts the node publishes (server/src/shared/node-facts.ts). */
+/** The status facts the node publishes (packages/agent-contract/src/computers/node-facts.ts). */
 type WorkerNodeStatus = NodeFacts;
 
 interface WorkerNodeSession {

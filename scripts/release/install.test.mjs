@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { archOfMachine } from '../../server/src/shared/node-bundle.ts';
-import { serviceUnitText } from '../../server/src/shared/node-service.ts';
+import { serviceUnitText } from '../../packages/agent-contract/src/computers/node-service.ts';
 import { SANDBOX_INSTALL_COMMANDS } from '../../server/src/shared/node-sandbox.ts';
-import { INSTALL_NO_BUNDLE_EXIT as NO_BUNDLE_EXIT } from '../../server/src/shared/node-update.ts';
+import { INSTALL_NO_BUNDLE_EXIT as NO_BUNDLE_EXIT } from '../../packages/agent-contract/src/computers/node-update.ts';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.sh');
 const FILE = 'kestrel-node-linux-x64.tar.gz';

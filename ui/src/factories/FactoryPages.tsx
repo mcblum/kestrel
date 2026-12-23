@@ -2,11 +2,11 @@
 // request box, Runs, Workflows, and the dispatcher to the rest. The Nest is drawn by the same pages, as built in: no
 // foreman, inputs or changes of the user's.
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { ArtifactsLibrary } from '../artifacts/ArtifactsLibrary.tsx';
+import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
 import { addFileOpener } from '../artifacts/ArtifactsPage.tsx';
 import { ArrowRight, ArrowUp, ArrowUpRight, Bot, ChevronRight, Folders, GitBranch, Hand, Play, Plus, Rows3, Workflow as WorkflowIcon } from 'lucide-react';
-import type { FactorySummary } from '@kestrel/server/factories';
-import { NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
+import type { FactorySummary } from '@kestrel/factories';
+import { NEST_NAME } from '@kestrel/agent-contract/factories';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { PageHeaderTab } from '../pages/PageHeader.tsx';
 import { localOpener, opener, openSession, type View } from '../route.ts';
@@ -28,7 +28,7 @@ import { ChangeFactory, DraftLink } from './ChangeFactory.tsx';
 import { InputPage } from './InputPage.tsx';
 import { KIND_NAME } from './inputWords.ts';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
-import { isRunningNow } from '@kestrel/agent-contract/shared/workflow-run';
+import { isRunningNow } from '@kestrel/agent-contract/workflows';
 import { RunningRow } from './FactoryHome.tsx';
 import { useRunTitle } from './runTitles.ts';
 
@@ -173,7 +173,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
     : section === 'context' && !f.builtIn ? <To className="primary-button small" view={{ kind: 'factories', factory: f.id, section: 'address' }}><Plus aria-hidden />Add input</To>
     : section === 'address' ? <To className="secondary-button small" view={{ kind: 'factories', factory: f.id, section: 'context' }}>Back to inputs</To>
     : section === 'runs' || section === 'workflows' ? <StartWorkflow f={f} workflows={workflows.length} />
-    : section === 'artifacts' && !f.builtIn ? <button type="button" className="primary-button small" {...addFileOpener({ kind: 'factory', id: f.id })}><Plus aria-hidden />Add file</button> : undefined;
+    : section === 'artifacts' && !f.builtIn ? <><ArtifactViewSwitch /><button type="button" className="primary-button small" {...addFileOpener({ kind: 'factory', id: f.id })}><Plus aria-hidden />Add file</button></> : undefined;
   const views = section === 'change' && !f.builtIn && view.item !== 'describe' && <nav className="local-tabs" aria-label="Factory configuration">
     {(Object.keys(CHANGE_SECTIONS) as ChangeSection[]).map(item =>
       <PageHeaderTab key={item} label={CHANGE_SECTIONS[item]} selected={changing === item} aria-pressed={changing === item}

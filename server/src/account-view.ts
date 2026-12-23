@@ -18,16 +18,16 @@
 // - Whether a remote session is archived is the account's (shared/account-archive.ts, `accountArchive`): its archive
 //   field where the account says one, else what its computer says, and a session under an archived one goes with it.
 // - Objects this computer already had keep their identity, so a row that did not change is not redrawn.
-import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from '@kestrel/agent-contract/shared/account-projects';
-import { remoteLinks, remoteWorkstreams } from '@kestrel/agent-contract/shared/account-workstreams';
+import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from '@kestrel/agent-contract/connect';
+import { remoteLinks, remoteWorkstreams } from '@kestrel/agent-contract/delegation';
 import { arrangedElsewhere, arrangedProject, arrangedWorkstream } from './shared/account-arrangement.ts';
-import { accountArchive, type ArchiveFact } from './shared/account-archive.ts';
-import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from './shared/archive-refusal.ts';
-import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
-import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
+import { accountArchive, type ArchiveFact } from '@kestrel/agent-contract/sidebar';
+import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from '@kestrel/agent-contract/sidebar';
+import type { Fields } from '@kestrel/agent-contract/sidebar';
+import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
 import { listedNowhere } from './filing.ts';
-import { buildTree } from '@kestrel/agent-contract/tree';
+import { buildTree } from '@kestrel/agent-contract/core';
 
 const NO_TAGS: readonly string[] = [];
 
@@ -88,6 +88,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     ...(head.completedAt !== undefined ? { completedAt: head.completedAt } : {}),
     ...(head.stopped ? { stopped: true } : {}),
     ...(head.review ? { review: head.review } : {}),
+    ...(head.guide ? { purpose: head.guide } : {}),
     ...(head.scheduledWorkspace ? { purpose: 'scheduled-workspace' as const } : {}),
     ...(head.jobRun ? { jobRun: head.jobRun } : {}),
     ...(head.ranBy ? { ranBy: head.ranBy } : {}),

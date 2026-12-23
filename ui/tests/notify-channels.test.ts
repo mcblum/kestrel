@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement as h, Fragment } from 'react';
-import { parseViewPath, viewPath } from '@kestrel/server/routes';
+import { parseViewPath, viewPath } from '@kestrel/navigation';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 /** The harness, saying a failure at once (its teardown can take a while after one). */

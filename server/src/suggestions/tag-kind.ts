@@ -3,10 +3,10 @@
 // shared/tag-rules.ts. Buttons: Tag · Always tag sessions with {Source} tickets · Not right now ·
 // Don't ask again. The card also offers a few existing tags and takes typed ones (`picks`): Tag and
 // Always add whatever the user chose, and with no choice sent (a phone) the suggested tag.
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { suggestionsIn, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import { alwaysLabel, cleanSource, isRuleValue, isTagCategory, kindLabel, ruleFor, ruleKey, type RuleValue, type TagCategory } from '../shared/tag-rules.ts';
-import { offeredTags, pickedTags, sessionTexts } from '../shared/tag-match.ts';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
+import { alwaysLabel, cleanSource, isRuleValue, isTagCategory, kindLabel, ruleFor, ruleKey, type RuleValue, type TagCategory } from '@kestrel/navigation';
+import { offeredTags, pickedTags, sessionTexts } from '@kestrel/navigation';
 import { hasTag, mostUsedTags } from '@kestrel/session-tags';
 import { Refused } from '../workspace.ts';
 import type { KindContext, Pressed, Proposal, SuggestionKind } from './registry.ts';

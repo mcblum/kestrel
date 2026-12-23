@@ -1,7 +1,7 @@
 // What the user does to a Scope of Work from its column or the workstream page: each the one route
 // (server/src/scope-of-work/routes.ts), the new view taken from the answer or the push, a refusal said in the toast
 // stack. Removing says what it did in a toast whose Undo restores the same parts by the same route the other way.
-import { OUT_OF_SCOPE_CHANGED, type ScopesView } from '@kestrel/agent-contract/shared/scope-of-work';
+import { OUT_OF_SCOPE_CHANGED, type ScopesView } from '@kestrel/agent-contract/delegation';
 import { applyScopes, call, messageFor, reportRefusal } from '../store.ts';
 import { toasts } from '../toasts.ts';
 

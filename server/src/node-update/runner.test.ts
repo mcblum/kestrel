@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { INSTALL_NO_BUNDLE_EXIT } from '@kestrel/agent-contract/shared/node-update';
+import { INSTALL_NO_BUNDLE_EXIT } from '@kestrel/agent-contract/computers';
 import { readOutcome, takeOutcome, updateFiles, updateRunnerScript } from './runner.ts';
 
 const roots: string[] = [];

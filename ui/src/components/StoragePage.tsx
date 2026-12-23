@@ -2,11 +2,11 @@
 // worktrees with Remove for those chosen that lose nothing, this computer's reminder threshold and the account's
 // automatic removal. This computer's rows come from GET /api/worktrees and its disk from GET /api/computer; another
 // computer's from its offers record, read-only when it cannot be reached.
-import type { StorageReminderPrefs } from '@kestrel/agent-contract/shared/stale-worktrees';
+import type { StorageReminderPrefs } from '@kestrel/agent-contract/delegation';
 import { AlertTriangle } from 'lucide-react';
-import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/agent-contract/shared/computer-settings';
-import { sizeText } from '@kestrel/agent-contract/shared/stale-worktrees';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { asComputerPublished, COMPUTER_PATH, type PublishedDisk } from '@kestrel/agent-contract/computers';
+import { sizeText } from '@kestrel/agent-contract/delegation';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { SettingHeading } from './SettingHelp.tsx';
@@ -15,7 +15,7 @@ import { useShownCount, WorktreeListing, type StorageRow } from './StorageWorktr
 import { removeWorktrees, useWorktrees } from './worktrees.ts';
 import { ScopeHeading } from './ScopeMark.tsx';
 import type { SettingsComputer } from '../settingsComputer.ts';
-import { ARTIFACTS_STORAGE_PATH, artifactsStorageRows, asArtifactsStorage } from '@kestrel/server/artifact-manifest';
+import { ARTIFACTS_STORAGE_PATH, artifactsStorageRows, asArtifactsStorage } from '@kestrel/artifacts';
 import '../styles/computer-settings.css';
 import '../styles/inbox-list.css';
 import '../styles/storage.css';

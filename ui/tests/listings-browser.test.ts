@@ -130,6 +130,28 @@ async function checkHovered(tab: any, rowSelector: string) {
   assert.ok(gaps.right >= INSET - 1, `hovered, the last control is ${gaps.right}px from the hover background's right edge`);
 }
 
+/** A read-only row (no checkbox, no bar): its first and last text or icon keep the listing inset from the row's edges. */
+async function checkTextEnds(tab: any, rowSelector: string) {
+  const ends = await tab.locator(rowSelector).first().evaluate((el: Element) => {
+    const r = el.getBoundingClientRect();
+    let first = Infinity, last = -Infinity;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const b of range.getClientRects()) if (b.width) { first = Math.min(first, b.left); last = Math.max(last, b.right); }
+    }
+    for (const child of el.querySelectorAll('svg')) {
+      const b = child.getBoundingClientRect();
+      if (b.width && b.height) { first = Math.min(first, b.left); last = Math.max(last, b.right); }
+    }
+    return { left: first - r.left, right: r.right - last };
+  });
+  assert.ok(ends.left >= INSET - 1, `the row's first content is ${ends.left}px from its start`);
+  assert.ok(ends.right >= INSET - 1, `the row's last content is ${ends.right}px from its end`);
+}
+
 for (const theme of ['light', 'dark']) {
   test(`Factories keeps 11 failures until acknowledged individually or together (${theme})`, { skip }, async () => {
     const tab = await browser!.newPage({ viewport: { width: 1440, height: 900 } });
@@ -212,7 +234,33 @@ for (const theme of ['light', 'dark']) {
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
       ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['mcp-other', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
+      ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
     ];
+    test(`artifacts tiles keep their checkbox, name and menu inside the tile, hovered or not (${theme}, ${size})`, { skip }, async () => {
+      const { tab, errors, close } = await open('artifacts&view=grid', theme, width);
+      try {
+        const tile = tab.locator('.art-grid .art-row:not(.art-folder-row)').first();
+        for (const hovered of [false, true]) {
+          if (hovered) await tile.hover({ position: { x: 4, y: 4 } });
+          const gaps = await tile.evaluate((el: Element) => {
+            const box = el.getBoundingClientRect();
+            const check = el.querySelector('.listing-check')!.getBoundingClientRect();
+            const menu = el.querySelector('.inbox-row-menu')!.getBoundingClientRect();
+            const thumb = el.querySelector('.art-thumb')!.getBoundingClientRect();
+            return { left: check.left - box.left, right: box.right - menu.right, thumbLeft: thumb.left - box.left, thumbRight: box.right - thumb.right, below: check.top - thumb.bottom };
+          });
+          assert.ok(gaps.left >= INSET - 1, `the tile's checkbox is ${gaps.left}px inside it`);
+          assert.ok(gaps.right >= INSET - 1, `the tile's menu is ${gaps.right}px from its end`);
+          assert.ok(gaps.thumbLeft >= INSET - 1 && gaps.thumbRight >= INSET - 1, 'the thumbnail keeps the inset');
+          assert.ok(gaps.below >= 0, 'the checkbox sits under the thumbnail');
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+
     for (const [page, row, searchInBar] of listings) {
       test(`${page} rows, header and bar share the listing inset (${theme}, ${size})`, { skip }, async () => {
         const { tab, errors, close } = await open(page, theme, width);
@@ -230,5 +278,26 @@ for (const theme of ['light', 'dark']) {
         }
       });
     }
+
+    // Overview → Cluster: a read-only Listing, with no selection bar or row commands.
+    test(`cluster rows and header share the listing inset (${theme}, ${size})`, { skip }, async () => {
+      const tab = await browser!.newPage({ viewport: { width, height: 900 } });
+      tab.setDefaultTimeout(8_000);
+      const errors: Error[] = [];
+      tab.on('pageerror', (error: Error) => errors.push(error));
+      try {
+        await tab.goto(`${url}?page=cluster&theme=${theme}`);
+        const row = '.cluster-table tbody tr';
+        await tab.locator(row).first().waitFor();
+        assert.equal(await tab.locator('.cluster-table .listing-check, .review-queue-selection').count(), 0, 'no selection');
+        assert.equal(await tab.locator(`${row} button`).count(), 0, 'no row commands');
+        await checkTextEnds(tab, row);
+        if (width === WIDE) await checkTextEnds(tab, '.cluster-table thead tr');
+        await checkHovered(tab, row);
+        assert.deepEqual(errors, []);
+      } finally {
+        await tab.close();
+      }
+    });
   }
 }

@@ -5,7 +5,7 @@
 //
 //   GET /api/saved-actions                              200 { actions: ActionsByProject }
 //   PUT /api/saved-actions  { projectId, actions: [] }  200 { actions } | 400 { error }
-import { actionsProblem } from '../shared/saved-actions.ts';
+import { actionsProblem } from '@kestrel/factories';
 import type { Workspace } from '../workspace.ts';
 import type { SavedActionsPrefs } from './prefs.ts';
 

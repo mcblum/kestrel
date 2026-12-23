@@ -3,9 +3,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { runIsMine, runOfField, runsAsFields } from '../shared/account-runs.ts';
 import { WorkflowsBook } from './book.ts';
 import { leadTitleOf, runNameOf, runTitleOf, titledRun, wantsTitle } from './run-title.ts';

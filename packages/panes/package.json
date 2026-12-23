@@ -1,0 +1,24 @@
+{
+  "name": "@kestrel/panes",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kestrel/agent-contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vitest": "^3.0.0"
+  },
+  "scripts": {
+    "test-unit": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "nx": {
+    "tags": [
+      "type:domain"
+    ]
+  }
+}

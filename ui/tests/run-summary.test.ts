@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { Run, RunStep } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run, RunStep } from '@kestrel/agent-contract/workflows';
 import { clipSentences, plainOfMarkdown, RUN_SUMMARY_MAX, runSummaryOf } from '../src/factories/runSummary.ts';
 
 const source = (file: string) => readFileSync(new URL(`../src/factories/${file}`, import.meta.url), 'utf8');

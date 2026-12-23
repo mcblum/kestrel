@@ -11,13 +11,13 @@
 // inputs moved (`def.workflow`) is removed by it.
 import type { Background } from '../../background/registry.ts';
 import { Runner } from '../../background/runner.ts';
-import { workflowsOf, inputSwitchesOf } from '../../shared/account-workflows.ts';
-import { factoriesOf } from '@kestrel/agent-contract/shared/account-factories';
-import { factoryInputsOf, type FactoryInput } from '@kestrel/agent-contract/shared/factory-inputs';
-import { bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobsOf, LOCAL_JOB_MACHINE, type Job, type JobFields } from '../../shared/account-jobs.ts';
-import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
-import type { Arrival, InputSwitches } from '@kestrel/agent-contract/shared/workflow-input';
-import { scheduleWords, type JobOccurrence } from '@kestrel/agent-contract/shared/job-schedule';
+import { workflowsOf, inputSwitchesOf } from '@kestrel/factories';
+import { factoriesOf } from '@kestrel/agent-contract/factories';
+import { factoryInputsOf, type FactoryInput } from '@kestrel/agent-contract/factories';
+import { bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobsOf, LOCAL_JOB_MACHINE, type Job, type JobFields } from '@kestrel/factories';
+import type { Fields } from '@kestrel/agent-contract/sidebar';
+import type { Arrival, InputSwitches } from '@kestrel/agent-contract/workflows';
+import { scheduleWords, type JobOccurrence } from '@kestrel/agent-contract/workflows';
 import type { FieldBook } from '../../field-book.ts';
 
 /** How long a schedule's run has to start its run. */

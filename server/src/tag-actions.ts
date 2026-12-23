@@ -11,11 +11,11 @@
 //   DELETE /api/tags/:tag                                    takes it off every session; 200 TagRemoval
 //   POST   /api/tags/:tag   { sessionIds, colour?, place? }  puts it back on those sessions (Undo); 200 { sessionIds }
 import type { ColourPrefs } from './colours/prefs.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { decodedSegment } from './request-fields.ts';
 import { sessionField } from './shared/account-arrangement.ts';
-import type { FieldValue } from '@kestrel/agent-contract/shared/arrangement';
-import { isPaletteColour } from './shared/colours.ts';
+import type { FieldValue } from '@kestrel/agent-contract/sidebar';
+import { isPaletteColour } from '@kestrel/navigation';
 import { addTag, hasTag, orderWithTag, parseTag, removeTag, renamedOrder, renameTag, tagKey, type TagRemoval } from '@kestrel/session-tags';
 import type { Workspace } from './workspace.ts';
 

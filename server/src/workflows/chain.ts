@@ -3,10 +3,10 @@
 // depth and the runs under way), kept under `data.chained`, and then either the stage passes at once (it hands over)
 // or the run waits on the other one, its time not counted, and passes when that one ends or fails when it stops. Like
 // every action, what came of it goes back to the engine as an event; nothing here chooses a stage.
-import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind, type FactoryCall, type WorkflowCall } from '@kestrel/agent-contract/shared/workflow';
-import { chainText, chainWaitLine } from '@kestrel/agent-contract/shared/workflow-chain';
-import { requestHandedLine, requestWaitLine } from '@kestrel/agent-contract/shared/factory-requests';
+import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { stageKind, type FactoryCall, type WorkflowCall } from '@kestrel/agent-contract/workflows';
+import { chainText, chainWaitLine } from '@kestrel/agent-contract/workflows';
+import { requestHandedLine, requestWaitLine } from '@kestrel/agent-contract/factories';
 import type { WorkflowActions } from './runner.ts';
 
 interface ChainHost {

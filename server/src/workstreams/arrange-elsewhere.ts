@@ -7,10 +7,10 @@
 // computer that holds it.
 //
 //   PATCH /api/workstreams/:id   { name?, objective?, archived?, sessions?, receipt? }   204, or 200 { changed } with receipt
-import type { WorkspaceState, Workstream } from '@kestrel/agent-contract/model';
-import { archiveRefusal, workstreamName, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX, workstreamObjective } from '@kestrel/agent-contract/shared/workstreams';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { FieldValue } from '@kestrel/agent-contract/shared/arrangement';
+import type { WorkspaceState, Workstream } from '@kestrel/agent-contract/core';
+import { archiveRefusal, workstreamName, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX, workstreamObjective } from '@kestrel/agent-contract/delegation';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { FieldValue } from '@kestrel/agent-contract/sidebar';
 import { workstreamField } from '../shared/account-arrangement.ts';
 import { archiveElsewhere, archivesOnAccount } from '../arrange-elsewhere.ts';
 import type { Workspace } from '../workspace.ts';

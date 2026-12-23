@@ -1,7 +1,7 @@
 // What Remove on a project's Files tab does, apart from the store so it can be tested: the file leaves the
 // list at once, the server removes it, and a toast says so with Undo, which is the restore route, the same
 // file put back. A refusal puts the list back as it was. Not announced: the Undo itself.
-import type { ElsewhereFile, ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
+import type { ElsewhereFile, ProjectFile, ProjectFilesView } from '@kestrel/agent-contract/projects';
 
 export interface RemoveSteps {
   /** The list held now, or null when none is held yet. */

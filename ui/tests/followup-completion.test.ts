@@ -1,7 +1,7 @@
 // Which followup items marking sessions complete offers to check off (ui/src/followups/completion.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FollowupRow } from '@kestrel/server/followups';
+import type { FollowupRow } from '@kestrel/factories';
 import { indexNow, itemsStartedFrom } from '../src/followups/started-from.ts';
 
 const row = (id: string, items: FollowupRow['items'], archived = false) => ({ id, title: id, turn: id, sessionId: null, sessionTitle: '', projectId: null, archived: false, replyId: null, at: 0, items, ...(archived ? { followupArchived: true } : {}) }) as FollowupRow;

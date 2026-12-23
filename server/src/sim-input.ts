@@ -3,7 +3,7 @@
 // a timeout, or the helper going away.
 import type { Child, Spawner } from './sim-process.ts';
 import { lineReader } from './sim-process.ts';
-import { gestureMs, parseCapabilities, type Edge, type KeyStep, type Phase, type SimButton, type SimCapabilities, type SimScreen, type TouchStep } from './shared/simulator.ts';
+import { gestureMs, parseCapabilities, type Edge, type KeyStep, type Phase, type SimButton, type SimCapabilities, type SimScreen, type TouchStep } from '@kestrel/panes';
 
 export interface InputTimers {
   set(fn: () => void, ms: number): unknown;

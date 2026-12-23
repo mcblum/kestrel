@@ -6,8 +6,8 @@
 // `kestrel status`, `kestrel setup`) are still taken as the node's (`OLD_NODE_WORDS`): a node installed before has a unit
 // that runs `kestrel-node run` and an install script that runs `kestrel setup`. Anything else is refused with the reason.
 // Only `logs`, `agents`, `git` (--yes, --manual), `browser` (--yes), `status` (--json) and `upgrade` (a version) take more words.
-import type { Agent } from '@kestrel/agent-contract/model';
-import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, OLD_NODE_WORDS, TOP_COMMAND_NAMES, type NodeCommand, type TerminalCommand } from '@kestrel/agent-contract/shared/node-commands';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { NODE_CLEANUP_USAGE, parseNodeCleanup, type NodeCleanupArgs, NODE_JOBS_USAGE, parseNodeJobs, type NodeJobsArgs, NODE_CLI, NODE_GROUP, NODE_GROUP_COMMAND_NAMES, OLD_NODE_WORDS, TOP_COMMAND_NAMES, type NodeCommand, type TerminalCommand } from '@kestrel/agent-contract/computers';
 
 export interface LogOptions {
   /** Keep printing what is written (`-f`). */

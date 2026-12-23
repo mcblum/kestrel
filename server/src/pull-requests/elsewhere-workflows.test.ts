@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { Workspace, withElsewhereWorkflows } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { arrivingRuns, runsAsFields, runsOfFields, travellingRuns } from '../shared/account-runs.ts';
-import type { PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 
 const choices: PRWorkflowChoices = { order: 'draft', ci: false, merge: false, pipeline: false, complete: true };
 

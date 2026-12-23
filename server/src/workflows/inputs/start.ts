@@ -7,7 +7,7 @@ import type { SessionRuntime } from '../../runtime.ts';
 import { LOCAL_RUN_MACHINE } from '../../shared/account-runs.ts';
 import type { Workspace } from '../../workspace.ts';
 import { Runner } from '../../background/runner.ts';
-import { factoryWorkOf, type ArrivalVerdict, type FactoryComputer } from '../../shared/factory-computers.ts';
+import { factoryWorkOf, type ArrivalVerdict, type FactoryComputer } from '@kestrel/factories';
 import { Intake } from './intake.ts';
 import { missedArrivals } from './missed.ts';
 import { FactorySchedules } from './schedule.ts';

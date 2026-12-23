@@ -1,10 +1,10 @@
-// One row of the conversation (@kestrel/server/conversation-rows): a message or the fold that
+// One row of the conversation (@kestrel/conversation): a message or the fold that
 // starts at it, the footer of a turn that ends there, and the sub-agent card when it sits under it.
 // Memoized on the row object, which keeps its identity while it draws the same thing, so text
 // streaming into one message draws that row again and no other.
 import { memo, useMemo, type ReactNode } from 'react';
-import type { ChatActivity, InputCard } from '@kestrel/agent-contract/model';
-import type { ConversationRow, FoldRow } from '@kestrel/server/conversation-rows';
+import type { ChatActivity, InputCard } from '@kestrel/agent-contract/core';
+import type { ConversationRow, FoldRow } from '@kestrel/conversation';
 import { Message, Steps, type ConversationReply } from './Conversation.tsx';
 import { PictureGroup } from './PictureGroup.tsx';
 import { Pictures } from './Pictures.tsx';

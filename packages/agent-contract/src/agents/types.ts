@@ -1,25 +1,25 @@
-import type { ComputerRow } from '../shared/delegate-computers.ts';
+import type { ComputerRow } from '../delegation/delegate-computers.ts';
 // The one interface every agent implements (Claude, Codex and OpenCode).
 // Designed against the capability table in docs/spike-results.md:
 //   - Claude: one in-process query() per run with its input kept open (streaming input), resumed by session id.
 //   - Codex: one long-lived `codex app-server` process, JSON-RPC; approvals arrive as requests.
 //   - OpenCode: `opencode serve` over HTTP + SSE; permissions arrive as events.
 // Everything below is what Kestrel needs from any of them and nothing agent-specific.
-import type { AgentSignIn } from './sign-in.ts';
-import type { SlashCommand } from '../shared/slash-commands.ts';
-import type { Agent, CardQuestion, InputCard, TodoItem, WidgetCard } from '../model.ts';
-import type { PermissionLevel } from '../shared/permissions.ts';
-import type { ContextUsage } from '../shared/context-usage.ts';
-import type { PlanUsage, TurnTokens } from '../shared/plan-usage.ts';
-import type { BackgroundTask } from '../shared/background-tasks.ts';
-import type { SandboxAllowEntry, SandboxOffer } from '../shared/sandbox-allow.ts';
-import type { SigningAccess } from '../shared/commit-signing.ts';
-import type { Bounds } from '../sandbox-allow/match.ts';
-import type { NodeAgentProblem } from '../shared/node-agents.ts';
-import type { HandedServer, McpServerState } from '../shared/mcp-servers.ts';
-import type { NotClonedRow } from '../shared/project-clone.ts';
-import type { ForeignSession, KestrelOwn } from '../shared/foreign-sessions.ts';
-import type { TranscriptAction } from '../transcript-action.ts';
+import type { AgentSignIn } from '../agent-sign-in/sign-in.ts';
+import type { SlashCommand } from './slash-commands.ts';
+import type { Agent, CardQuestion, InputCard, TodoItem, WidgetCard } from '../core/model.ts';
+import type { PermissionLevel } from '../core/permissions.ts';
+import type { ContextUsage } from './context-usage.ts';
+import type { PlanUsage, TurnTokens } from './plan-usage.ts';
+import type { BackgroundTask } from './background-tasks.ts';
+import type { SandboxAllowEntry, SandboxOffer } from './sandbox-allow.ts';
+import type { SigningAccess } from '../connect/commit-signing.ts';
+import type { Bounds } from '../sandbox/match.ts';
+import type { NodeAgentProblem } from '../computers/node-agents.ts';
+import type { HandedServer, McpServerState } from '../connect/mcp-servers.ts';
+import type { NotClonedRow } from '../projects/project-clone.ts';
+import type { ForeignSession, KestrelOwn } from '../sessions/foreign-sessions.ts';
+import type { TranscriptAction } from '../core/transcript-action.ts';
 
 /** Whether the host can enforce agent sandboxing. */
 export type SandboxSupport = { available: true } | { available: false; reason: string };
@@ -400,11 +400,11 @@ export interface KestrelToolHost {
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */
-  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string; worktree?: string; completion?: import('../shared/turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; session?: string; worktree?: string; completion?: import('./turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
   spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */
-  askSession(args: { session: string; message: string; completion?: import('../shared/turn-reports.ts').CompletionMode }): Promise<ToolResult>;
+  askSession(args: { session: string; message: string; completion?: import('./turn-reports.ts').CompletionMode }): Promise<ToolResult>;
   /** A note for a session of the same workstream, or one linked to this one: information for the turn it is on (shared/notes.ts). */
   sendNote(args: { session: string; note: string }): Promise<ToolResult>;
   /** State of the caller's own sessions (or one of them). */
@@ -439,7 +439,7 @@ export interface KestrelToolHost {
   /** Put a file the agent made in front of the user. */
   sendFile(args: { path: string; caption?: string; reply?: string }): Promise<ToolResult>;
   /** Kestrel Artifacts (artifacts/tools.ts): keep a file as an artifact or its next version, list, fetch, remove what this session made. */
-  artifactSave?(args: { path: string; name?: string; scope?: string; description?: string }): Promise<ToolResult>;
+  artifactSave?(args: { path: string; name?: string; scope?: string; description?: string; expires_at?: string; expires_in_days?: number; expires_in_hours?: number }): Promise<ToolResult>;
   artifactList?(args: { scope?: string; words?: string; page?: number }): Promise<ToolResult>;
   artifactRead?(args: { name: string; scope?: string; version?: string | number }): Promise<ToolResult>;
   artifactRemove?(args: { name: string; scope?: string }): Promise<ToolResult>;
@@ -450,7 +450,7 @@ export interface KestrelToolHost {
   /** Drop an optional action into the conversation (suggestions/service.ts). Never waits for the user. */
   suggest(args: { kind: string } & Record<string, unknown>): Promise<ToolResult>;
   /** A ticket as the tracker has it now (status, description, criteria, comments): the session's own, or a listed one named by `key`. Read only. */
-  ticketList?(args: import('../shared/tickets.ts').TicketListQuery): Promise<ToolResult>;
+  ticketList?(args: import('../tickets/tickets.ts').TicketListQuery): Promise<ToolResult>;
   ticketRead(args?: { key?: string }): Promise<ToolResult>;
   /** Propose a change to the session's ticket (In progress, In review, a comment), as a `ticket` suggestion: never waits for the user. */
   ticketUpdate(args: { change: string; key?: string; body?: string; reason?: string }): Promise<ToolResult>;
@@ -485,13 +485,13 @@ export interface KestrelToolHost {
   /** `factory_propose` (factories/tools.ts): a new factory, or a change to one, on a card that never blocks. */
   factoryPropose(args: FactoryProposeArgs): Promise<ToolResult>;
   /** `factory_draft` (factories/drafts.ts): a drafting session hands over its whole draft, checked before it is accepted. */
-  factoryDraft(args: import('../shared/factory-draft.ts').FactoryDraftArgs): Promise<ToolResult>;
+  factoryDraft(args: import('../factories/factory-draft.ts').FactoryDraftArgs): Promise<ToolResult>;
   /** `foreman_route` (factories/foreman.ts): a factory's foreman says where what arrived goes, once per arrival. */
   foremanRoute(args: ForemanRouteArgs): Promise<ToolResult>;
   /** `factory_request` (factories/requests.ts): a session asks another factory for something: a stage for its run, any other session for itself. */
   factoryRequest(args: FactoryRequestToolArgs): Promise<ToolResult>;
   runNote?(args: { run: string; note: string }): Promise<ToolResult>;
-  factoryStore?(args: import('../shared/factory-store-operations.ts').StoreOperation): Promise<ToolResult>;
+  factoryStore?(args: import('../factories/factory-store-operations.ts').StoreOperation): Promise<ToolResult>;
   /** One entry of the knowledge base, whole. Read only. */
   knowledgeRead(args: { id: string }): Promise<ToolResult>;
   /** Propose an entry, or a correction to one, as a `knowledge` suggestion: never waits for the user, and nothing leaves this computer before they agree. */
@@ -828,12 +828,15 @@ export async function readEachWithin(ids: readonly string[], each: (id: string, 
 export type StopFailure = 'ended' | 'unknown' | 'no-answer' | 'refused';
 
 export class BackgroundStopFailed extends Error {
-  constructor(
-    message: string,
-    readonly why: StopFailure,
-    readonly endedAs: 'completed' | 'failed' | 'stopped' = 'stopped',
-  ) {
+  // Fields written out rather than as constructor parameter properties: the UI's tests run this file under Node's
+  // type stripping, which supports only erasable TypeScript (ui/tsconfig.json sets erasableSyntaxOnly).
+  readonly why: StopFailure;
+  readonly endedAs: 'completed' | 'failed' | 'stopped';
+
+  constructor(message: string, why: StopFailure, endedAs: 'completed' | 'failed' | 'stopped' = 'stopped') {
     super(message);
     this.name = 'BackgroundStopFailed';
+    this.why = why;
+    this.endedAs = endedAs;
   }
 }

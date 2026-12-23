@@ -1,45 +1,25 @@
 // Reading and changing the agents' book (shared/account-agents.ts): what the routes, the push, the delegation and the
 // agent tools call. The view is worked out once per change of the book and kept until the next, so a read never
 // recomputes it. Every refusal is `Refused` with the reason the book's problem functions word.
-import { bookWithChannel, channelProblem, channelsOf, CHANNELS_MAX, type NotifyChannel } from '@kestrel/agent-contract/shared/notify-channels';
+import { bookWithChannel, channelProblem, channelsOf, CHANNELS_MAX, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   addedRolesOf, agentDefinitionProblem, agentOf, agentsOf, bookWithDefinition, bookWithInstructions, bookWithNewAgent, bookWithoutAgent, bookWithoutRole,
   bookWithRestored, bookWithRole, cleanDefinition, cleanRole, instructionsProblem, isAgentId, LOCAL_AGENT_MACHINE, MAX_AGENTS, restoreProblem, roleProblem,
   roleRemovalProblem, rolesOf, type AccountAgent,
   agentLearning, bookWithAgentLearning, bookWithLearning, bookWithLesson, bookWithLessonChanged, bookWithoutLessons, bookWithQuiet, isLearningMode, isLessonKey,
   learningOf, tryFirstOf, bookWithTryFirst, factoriesOn, bookWithFactories, lessonChangeProblem, lessonProblem, lessonsFullProblem, LESSONS_MAX, newLesson, isOwnLesson, type AgentLesson, type LearningMode, type LessonChange, type LessonSource, type LessonWhere,
-} from '@kestrel/agent-contract/shared/account-agents';
-import { BUILT_IN_ROLES, kindOf, type RoleDef } from '@kestrel/agent-contract/shared/roles';
-import { scorecardsOf, type Scorecard } from '../shared/agent-parts.ts';
+} from '@kestrel/agent-contract/factories';
+import { BUILT_IN_ROLES, kindOf, type RoleDef } from '@kestrel/agent-contract/core';
+import { scorecardsOf } from '@kestrel/factories';
 import type { AgentsBook } from './book.ts';
-import { agentHomeProblem, soleFactory, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { agentHomeProblem, soleFactory, type AccountFactory } from '@kestrel/agent-contract/factories';
 import type { AgentParts } from './parts.ts';
-import { agentRepos, notesPathOf, notesRowsOf, type AgentNotesRow } from '@kestrel/agent-contract/shared/agent-notes';
-import { roleNamed } from '@kestrel/agent-contract/shared/roles';
+import { agentRepos, notesPathOf, notesRowsOf } from '@kestrel/agent-contract/sessions';
+import { roleNamed } from '@kestrel/agent-contract/core';
 import { FactoriesSwitch } from '../factories-switch.ts';
-
-/** What every window holds of the book (the store's `agents` slice) and what `agent_list` reads: the agents, newest first, and every role. */
-export interface AgentsView {
-  agents: AccountAgent[];
-  roles: RoleDef[];
-  /** The account's learning mode (Settings → Factories). */
-  learning: LearningMode;
-  /** "Try it before it is called done" (Settings → Factories): a Build part's work is tried by a verify part first. */
-  tryFirst: boolean;
-  /** The notify channels set up for the account (shared/notify-channels.ts): names only, never a secret. */
-  channels: NotifyChannel[];
-  /** "Enable factories" (Settings → Experimental; shared/factories-switch.ts): off unless switched on. */
-  factories: boolean;
-  /** Each agent's scorecard, by its id (shared/agent-parts.ts `scorecardOf`), from the parts held. */
-  scorecards: Record<string, Scorecard>;
-  /**
-   * For each agent, by its id, the projects it serves and whether each has its notes file (shared/agent-notes.ts), as
-   * this computer or another that has the project answered; `unknown` where no computer that answered has it.
-   */
-  notes: Record<string, AgentNotesRow[]>;
-}
+import type { AgentsView } from '@kestrel/factories';
 
 /** A lesson as `agent_learn` gives it, before it is checked. */
 export interface LearnRequest {

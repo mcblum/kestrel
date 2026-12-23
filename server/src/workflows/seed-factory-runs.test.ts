@@ -1,8 +1,8 @@
 // The factory runs scene (`pnpm demo --factory-runs`, seed-factory-runs.ts): each case the run page's stage split draws.
 import { expect, it } from 'vitest';
-import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { seedFactoryRuns, type FactoryRunsSeedTarget } from './seed-factory-runs.ts';
 import { Workspace } from '../workspace.ts';

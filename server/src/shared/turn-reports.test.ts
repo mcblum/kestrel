@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parentHears, reviewOverReports, turnReports, waitsEnd } from '@kestrel/agent-contract/shared/turn-reports';
+import { parentHears, reviewOverReports, turnReports, waitsEnd } from '@kestrel/agent-contract';
 
 describe('who is told that a turn ended', () => {
   it('tells each role when they are different sessions', () => {

@@ -1,11 +1,11 @@
 // The Scope of Work (design/scope-of-work/pane.md, approved by Matt 2026-12-17): what one orchestrator delegated and
 // queued, and what was decided to be out of scope, as one list. One block for the session's right-hand column and the
-// workstream page; its rows come from the one rule (`scopeView` in server/src/shared/scope-of-work.ts), so a phone
+// workstream page; its rows come from the one rule (`scopeView` in packages/agent-contract/src/delegation/scope-of-work.ts), so a phone
 // draws the same. Started parts first (finished ones at the top), then a divider and the queue in run order, each
 // queued part moved by dragging its grip or, with the grip focused, by the Up and Down arrows.
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, GitBranch, GitCompareArrows, GitMerge, GripVertical, Hammer, PenTool, SearchCheck } from 'lucide-react';
-import { rowDetail, scopeView, type QueuedRow, type ScopeRow, type ScopeView } from '@kestrel/agent-contract/shared/scope-of-work';
+import { rowDetail, scopeView, type QueuedRow, type ScopeRow, type ScopeView } from '@kestrel/agent-contract/delegation';
 import { setApp, useApp } from '../store.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { withScopeRow } from './column.ts';

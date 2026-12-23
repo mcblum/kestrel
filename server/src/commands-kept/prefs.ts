@@ -2,8 +2,8 @@
 // named setting in the store, so both persistence backends keep it. The number is also held in
 // memory, because the command store trims a list on every agent event and must not wait for the
 // database (runtime/commands.ts). Writes run one after another.
-import { commandsKeptProblem, DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract/shared/commands';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { commandsKeptProblem, DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract';
+import { Refused } from '@kestrel/agent-contract/core';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const COMMANDS_KEPT_KEY = 'commands-kept';

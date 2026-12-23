@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, retargetWay, workflowText, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { flowStatus } from './run-live.ts';
-import { requestStand } from '@kestrel/agent-contract/shared/factory-requests';
-import { unseenFailures } from './run-failures.ts';
-import { endingOf } from './factory-results.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, retargetWay, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
+import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { flowStatus } from '@kestrel/factories';
+import { requestStand } from '@kestrel/agent-contract/factories';
+import { unseenFailures } from '@kestrel/factories';
+import { endingOf } from '@kestrel/factories';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
 const define = (raw: Record<string, unknown>): Workflow => {

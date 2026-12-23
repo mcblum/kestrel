@@ -118,6 +118,9 @@ importers:
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
 
   app:
     dependencies:
@@ -153,8 +156,27 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
 
   packages/agent-host:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+      '@kestrel/bearings':
+        specifier: workspace:*
+        version: link:../bearings
+      '@kestrel/factories':
+        specifier: workspace:*
+        version: link:../factories
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+
+  packages/artifacts:
     dependencies:
       '@kestrel/agent-contract':
         specifier: workspace:*
@@ -163,6 +185,64 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/bearings:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/code-review:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/conversation:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/factories:
+    dependencies:
+      '@dagrejs/dagre':
+        specifier: 1.1.5
+        version: 1.1.5
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
 
   packages/git-defaults: {}
 
@@ -171,6 +251,48 @@ importers:
       '@kestrel/agent-contract':
         specifier: workspace:*
         version: link:../agent-contract
+
+  packages/imported-sessions:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/navigation:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+      '@kestrel/session-tags':
+        specifier: workspace:*
+        version: link:../session-tags
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/panes:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
 
   packages/provider-claude:
     dependencies:
@@ -186,6 +308,18 @@ importers:
       '@kestrel/agent-host':
         specifier: workspace:*
         version: link:../agent-host
+      '@kestrel/bearings':
+        specifier: workspace:*
+        version: link:../bearings
+      '@kestrel/factories':
+        specifier: workspace:*
+        version: link:../factories
+      '@kestrel/navigation':
+        specifier: workspace:*
+        version: link:../navigation
+      '@kestrel/settings':
+        specifier: workspace:*
+        version: link:../settings
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -205,6 +339,9 @@ importers:
       '@kestrel/agent-host':
         specifier: workspace:*
         version: link:../agent-host
+      '@kestrel/settings':
+        specifier: workspace:*
+        version: link:../settings
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -221,6 +358,12 @@ importers:
       '@kestrel/agent-host':
         specifier: workspace:*
         version: link:../agent-host
+      '@kestrel/bearings':
+        specifier: workspace:*
+        version: link:../bearings
+      '@kestrel/settings':
+        specifier: workspace:*
+        version: link:../settings
       '@opencode-ai/sdk':
         specifier: 1.14.25
         version: 1.14.25
@@ -233,6 +376,51 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.0)
 
   packages/session-tags: {}
+
+  packages/settings:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/setup:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
+
+  packages/whats-new:
+    dependencies:
+      '@kestrel/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+      mdast-util-from-markdown:
+        specifier: 2.1.0
+        version: 2.1.0(supports-color@7.2.0)
+    devDependencies:
+      '@types/mdast':
+        specifier: 4.0.4
+        version: 4.0.4
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
 
   server:
     dependencies:
@@ -251,12 +439,36 @@ importers:
       '@kestrel/agent-host':
         specifier: workspace:*
         version: link:../packages/agent-host
+      '@kestrel/artifacts':
+        specifier: workspace:*
+        version: link:../packages/artifacts
+      '@kestrel/bearings':
+        specifier: workspace:*
+        version: link:../packages/bearings
+      '@kestrel/code-review':
+        specifier: workspace:*
+        version: link:../packages/code-review
+      '@kestrel/conversation':
+        specifier: workspace:*
+        version: link:../packages/conversation
+      '@kestrel/factories':
+        specifier: workspace:*
+        version: link:../packages/factories
       '@kestrel/git-defaults':
         specifier: workspace:*
         version: link:../packages/git-defaults
       '@kestrel/held':
         specifier: workspace:*
         version: link:../packages/held
+      '@kestrel/imported-sessions':
+        specifier: workspace:*
+        version: link:../packages/imported-sessions
+      '@kestrel/navigation':
+        specifier: workspace:*
+        version: link:../packages/navigation
+      '@kestrel/panes':
+        specifier: workspace:*
+        version: link:../packages/panes
       '@kestrel/provider-claude':
         specifier: workspace:*
         version: link:../packages/provider-claude
@@ -269,6 +481,15 @@ importers:
       '@kestrel/session-tags':
         specifier: workspace:*
         version: link:../packages/session-tags
+      '@kestrel/settings':
+        specifier: workspace:*
+        version: link:../packages/settings
+      '@kestrel/setup':
+        specifier: workspace:*
+        version: link:../packages/setup
+      '@kestrel/whats-new':
+        specifier: workspace:*
+        version: link:../packages/whats-new
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
@@ -400,12 +621,45 @@ importers:
       '@kestrel/agent-contract':
         specifier: workspace:*
         version: link:../packages/agent-contract
+      '@kestrel/artifacts':
+        specifier: workspace:*
+        version: link:../packages/artifacts
+      '@kestrel/bearings':
+        specifier: workspace:*
+        version: link:../packages/bearings
+      '@kestrel/code-review':
+        specifier: workspace:*
+        version: link:../packages/code-review
+      '@kestrel/conversation':
+        specifier: workspace:*
+        version: link:../packages/conversation
+      '@kestrel/factories':
+        specifier: workspace:*
+        version: link:../packages/factories
       '@kestrel/git-defaults':
         specifier: workspace:*
         version: link:../packages/git-defaults
+      '@kestrel/imported-sessions':
+        specifier: workspace:*
+        version: link:../packages/imported-sessions
+      '@kestrel/navigation':
+        specifier: workspace:*
+        version: link:../packages/navigation
+      '@kestrel/panes':
+        specifier: workspace:*
+        version: link:../packages/panes
       '@kestrel/session-tags':
         specifier: workspace:*
         version: link:../packages/session-tags
+      '@kestrel/settings':
+        specifier: workspace:*
+        version: link:../packages/settings
+      '@kestrel/setup':
+        specifier: workspace:*
+        version: link:../packages/setup
+      '@kestrel/whats-new':
+        specifier: workspace:*
+        version: link:../packages/whats-new
       '@sentry/browser':
         specifier: 11.16.0
         version: 11.16.0
@@ -452,9 +706,9 @@ importers:
         specifier: 5.0.16
         version: 5.0.16(@types/react@19.3.0)(react@19.3.1)
     devDependencies:
-      '@kestrel/server':
+      '@kestrel/agent-host':
         specifier: workspace:*
-        version: link:../server
+        version: link:../packages/agent-host
       '@types/qrcode':
         specifier: 1.5.5
         version: 1.5.5

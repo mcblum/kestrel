@@ -2,8 +2,8 @@
 // (useResource), read by the setting itself and every row that carries a colour. A colour is put on
 // the element that shows it, as `--tint` (styles/colours.css).
 import type { CSSProperties } from 'react';
-import { DEFAULT_COLOURS, sanitizeColours, projectColour, sessionColour, tagColour, workstreamColour, type ColouredSession, type ColourSettings, type PaletteColour } from '@kestrel/server/colours';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { DEFAULT_COLOURS, sanitizeColours, projectColour, sessionColour, tagColour, workstreamColour, type ColouredSession, type ColourSettings, type PaletteColour } from '@kestrel/navigation';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from './data/resources.ts';
 import { act, call, coloursSocket, putResource } from './store.ts';
 

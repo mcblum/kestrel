@@ -6,9 +6,9 @@
 // The arrow is there only when the Changes pane has that file: a review whose base could not be
 // worked out has no changes to show, and an arrow to an empty pane is worse than none.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { excerptAround, extensionOf } from '@kestrel/server/code-excerpt';
-import type { FileContent } from '@kestrel/server/files';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { excerptAround, extensionOf } from '@kestrel/conversation';
+import type { FileContent } from '@kestrel/panes';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { focusChange } from '../changesFocus.ts';

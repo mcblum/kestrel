@@ -2,8 +2,8 @@
 // service): an agent and a role made on the laptop are on the Mac mini, edits made on both at once both stand, a new
 // version of the instructions travels with the one before it, and a deletion reaches the other.
 import { afterEach, describe, expect, it } from 'vitest';
-import { bookWithNew as bookWithNewJob, jobOf } from '../../shared/account-jobs.ts';
-import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { bookWithNew as bookWithNewJob, jobOf } from '@kestrel/factories';
+import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { OLD_WHO_DOES_WHAT_KEY } from '../../who-does-what/book.ts';
 import { AgentsService } from '../../agent-book/service.ts';
 import { account, closeDesks } from './two-desks.ts';

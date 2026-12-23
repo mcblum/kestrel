@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +25,25 @@ describe('test temp folders', () => {
 
   it('keeps the system temp folder on Windows, which has no /tmp', () => {
     expect(runBase('win32', 'C:\\Temp')).toBe('C:\\Temp');
+  });
+
+  it('falls back to the system temp folder when /tmp cannot take a folder', () => {
+    const root = testTempDir();
+    const system = join(root, 'system');
+    const short = join(root, 'short');
+    mkdirSync(system);
+    mkdirSync(short);
+    expect(runBase('linux', system, short)).toBe(short);
+    expect(runBase('linux', system, join(root, 'missing'))).toBe(system);
+    // chmod cannot stop a folder taking children on Windows, and root ignores it: only a non-root POSIX host can test this.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      chmodSync(short, 0o500);
+      try {
+        expect(runBase('darwin', system, short)).toBe(system);
+      } finally {
+        chmodSync(short, 0o700);
+      }
+    }
   });
 
   it('reads back when a run began from its folder name', () => {

@@ -3,8 +3,8 @@
 // own prompt, and which Linux package manager there is. Read from what is on disk; nothing is run.
 import { accessSync, constants } from 'node:fs';
 import { dirname } from 'node:path';
-import type { InstallHost } from '../shared/setup-install.ts';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { InstallHost } from '@kestrel/setup';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 const writable = (path: string): boolean => {
   try {

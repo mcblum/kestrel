@@ -1,12 +1,12 @@
 // Settings → Workflow: "Delegation limits" (server: limits.ts, limits-api.ts; the ranges and their
-// reasons in @kestrel/server/delegation-limits). The limits in force are held once in the app store
+// reasons in @kestrel/settings). The limits in force are held once in the app store
 // through useResource; what is typed here is only a draft until Save, checked as it is typed with
 // the same function the server uses, and a save writes back what the server stored.
 import { useDraft } from '../unsaved.ts';
 import { SettingSection } from './SettingHelp.tsx';
 import { useState } from 'react';
-import { LIMIT_KEYS, LIMIT_LABELS, LIMIT_RANGES, limitProblem, type DelegationLimits, type DelegationLimitsView, type LimitKey } from '@kestrel/server/delegation-limits';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { LIMIT_KEYS, LIMIT_LABELS, LIMIT_RANGES, limitProblem, type DelegationLimits, type DelegationLimitsView, type LimitKey } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 

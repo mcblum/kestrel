@@ -4,11 +4,11 @@
 // project's), asked by a client bound to no folder, since a client's folder filters it. Each message
 // goes through the live mapper and the one import rule (shared/imported-conversation.ts). Read only.
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
-import { END_OF_IMPORT, importedEvents, opencodeUserText, userAction } from '@kestrel/agent-contract/shared/imported-conversation';
-import type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Platform } from '@kestrel/agent-contract/core';
+import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/sessions';
+import { END_OF_IMPORT, importedEvents, opencodeUserText, userAction } from '@kestrel/agent-contract/sessions';
+import type { TranscriptAction } from '@kestrel/agent-contract/core';
 import { FOREIGN_READ_MS, readEachWithin, type AgentForeign } from '@kestrel/agent-contract';
 import { call, clientFor, type OpencodeClient } from './client.ts';
 import { withServer } from './connect.ts';

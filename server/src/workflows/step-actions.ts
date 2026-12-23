@@ -6,13 +6,13 @@
 // the parts of Kestrel that already do it (`StepDeps`): Kestrel's own notification is the one news rule's, a channel's
 // secret is read from Vault, a ticket change is the ticket card, a request note goes through the pull request host,
 // the store through `FactoryStore`. Tests give fakes for all of them; nothing here opens a socket.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
-import { filledText, filledTextProblem, NOTIFY_TEXT_MAX, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '@kestrel/agent-contract/shared/workflow-steps';
-import { localMinute, zonedMinute } from '@kestrel/agent-contract/shared/job-schedule';
-import type { StoreValue } from '@kestrel/agent-contract/shared/factory-store';
-import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { Refused } from '@kestrel/agent-contract/core';
+import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { stageKind } from '@kestrel/agent-contract/workflows';
+import { filledText, filledTextProblem, NOTIFY_TEXT_MAX, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo } from '@kestrel/agent-contract/workflows';
+import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
+import type { StoreValue } from '@kestrel/agent-contract/factories';
+import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { WorkflowActions } from './runner.ts';
 
 /** A ticket change a step asks for on the ticket card. */

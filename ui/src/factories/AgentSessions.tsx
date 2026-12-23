@@ -2,8 +2,8 @@
 // where it stands, the version of the instructions it was given, and when it last did something. A row opens the session.
 import { memo } from 'react';
 import { ChevronRight, MessageSquare } from 'lucide-react';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { activityAt } from '@kestrel/agent-contract/shared/session-order';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { statusText } from '../labels.ts';
 import { openSession, opener } from '../route.ts';
 import { isRunningForAgent, useAgentSessions } from './agentSessions.ts';

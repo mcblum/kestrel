@@ -1,19 +1,19 @@
-import { artifactsLine } from '@kestrel/agent-contract/shared/artifacts';
-import { notesPathOf } from '@kestrel/agent-contract/shared/agent-notes';
-import { ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
+import { artifactsLine } from '@kestrel/agent-contract/artifacts';
+import { notesPathOf } from '@kestrel/agent-contract/sessions';
+import { ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract';
 // The standing instruction every session starts with (design doc: "Agents must reliably know
 // what Kestrel lets them do"). Adapters change only tool spelling and discovery.
-import { presetForRole, presetSummary, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { BUILT_IN_ROLES, isBuiltInRole, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/shared/roles';
-import { agentRunners, ROLES_LISTED, type AccountAgent } from '@kestrel/agent-contract/shared/account-agents';
-import { whoDoes } from '@kestrel/agent-contract/shared/account-factories';
+import { presetForRole, presetSummary, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { BUILT_IN_ROLES, isBuiltInRole, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/core';
+import { agentRunners, ROLES_LISTED, type AccountAgent } from '@kestrel/agent-contract/factories';
+import { whoDoes } from '@kestrel/agent-contract/factories';
 import { agentText, type AgentBrief } from '../shared/agent-brief.ts';
 import type { KestrelToolName } from '@kestrel/agent-contract';
-import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
+import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { AGENT_TITLE_MAX } from '../shared/agent-title.ts';
-import { DESIGN_ROUTING, SHOW_BEFORE_SIGN_OFF } from '../shared/design-work.ts';
-import { instructionsText } from '@kestrel/agent-contract/shared/project-instructions';
-import { filesText, filesThereText, materialMissingText } from '@kestrel/agent-contract/shared/project-files';
+import { DESIGN_ROUTING, SHOW_BEFORE_SIGN_OFF } from '@kestrel/factories';
+import { instructionsText } from '@kestrel/agent-contract/projects';
+import { filesText, filesThereText, materialMissingText } from '@kestrel/agent-contract/projects';
 
 export interface InstructionContext {
   /** How this agent spells a Kestrel tool, e.g. `mcp__kestrel__handoff` for Claude. */

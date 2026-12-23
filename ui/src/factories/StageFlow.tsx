@@ -6,8 +6,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { STAGE_SPLIT_ID } from './stageSplitModel.ts';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { stageKind } from '@kestrel/agent-contract/shared/workflow';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { stageKind } from '@kestrel/agent-contract/workflows';
 import { PageSection } from '../components/PageSection.tsx';
 import { receiptOf } from '../components/WorkflowAskCard.tsx';
 import { StageKindIcon } from './FlowAtoms.tsx';

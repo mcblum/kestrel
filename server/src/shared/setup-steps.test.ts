@@ -1,12 +1,12 @@
 // The steps of Set up this computer (onboarding.md, section 18): how each installs per platform, what
 // each line needs first, the section cards' summaries and commands, and dismissing.
 import { describe, expect, it } from 'vitest';
-import { agentRecipeOf, commandText, installRecipeOf, NO_HOST, versionOf } from './setup-install.ts';
-import { copySourceText, missingText, setupActLabel, setupListOf, sshKeyHostEnv, type SetupChecks, type SetupLine } from './setup-list.ts';
-import { mcpRunnerTool, unmetNeeds } from './setup-needs.ts';
-import { applyDismissals, freshRuns, itemId, nextDismissals, sectionActLabel, sectionCommandOf, setupSectionOf } from './setup-sections.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { agentRecipeOf, commandText, installRecipeOf, NO_HOST, versionOf } from '@kestrel/setup';
+import { copySourceText, missingText, setupActLabel, setupListOf, sshKeyHostEnv, type SetupChecks, type SetupLine } from '@kestrel/setup';
+import { mcpRunnerTool, unmetNeeds } from '@kestrel/setup';
+import { applyDismissals, freshRuns, itemId, nextDismissals, sectionActLabel, sectionCommandOf, setupSectionOf } from '@kestrel/setup';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/connect';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 function rec(id: string, name: string, platform: Platform, extra: Partial<SetupRecord> = {}): SetupRecord {
   return { v: SETUP_RECORD_VERSION, kind: 'setup', machine: { id, name, platform }, readAt: 1, agents: [], hosts: [], git: { name: null, email: null, signs: false, format: null, signingKey: null }, ssh: { hosts: [], keyFiles: [] }, mcp: [], files: [], tools: [], projects: [], problems: [], ...extra };

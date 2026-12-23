@@ -7,14 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdapter, ModelOption } from '@kestrel/agent-contract';
-import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/model';
+import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { createProject } from '../../project-store.ts';
 import { offersSource, offersWatch } from '../../remote-starts/offers.ts';
 import { SessionRuntime } from '../../runtime.ts';
-import { CONNECT_PROTOCOL_VERSION } from '@kestrel/agent-contract/shared/connect-ops';
-import { asOffersRecord, HIDDEN, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type RemoteStartChoices } from '@kestrel/agent-contract/shared/machine-offers';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { CONNECT_PROTOCOL_VERSION } from '@kestrel/agent-contract/connect';
+import { asOffersRecord, HIDDEN, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type RemoteStartChoices } from '@kestrel/agent-contract/computers';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import { FakeAgents, until } from '../../test-agent.ts';
 import { Workspace } from '../../workspace.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
@@ -81,7 +81,9 @@ async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine
   let failReads = 0;
   const keptOffListeners = new Set<() => void>();
   const watch = offersWatch(runtime, workspace);
+  let publishedCalls = 0;
   const sync = new OffersSync({
+    published: () => void publishedCalls++,
     source: offersSource(runtime, workspace, 'your Mac', opts.home, opts.user),
     store: workspace.accountOffers,
     watch: (changed) => {
@@ -137,7 +139,7 @@ async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine
     keptOff = ids;
     for (const l of keptOffListeners) l();
   };
-  return { workspace, runtime, agents, sync, live, record, settle, setKeptOff, calls, failNextRead: () => void (failReads = 1) };
+  return { workspace, runtime, agents, sync, live, record, settle, setKeptOff, calls, failNextRead: () => void (failReads = 1), publishedCalls: () => publishedCalls };
 }
 
 describe('what a computer offers, held on Kestrel Connect', () => {
@@ -155,6 +157,26 @@ describe('what a computer offers, held on Kestrel Connect', () => {
     expect(record.offers).toEqual(await mini.live());
     expect((record.offers as { projects: { name: string }[] }).projects.map((p) => p.name)).toEqual(['Shop']);
     expect(asOffersRecord(record)).not.toBeNull();
+  });
+
+  it('keeps what it last published for its own row (Takes work), says when it changes, and drops it when signed out', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI);
+    expect(mini.sync.published()).toBeNull();
+    mini.sync.connected();
+    await mini.sync.settled();
+    expect(mini.sync.published()).toEqual(mini.record()!.offers);
+    expect(mini.publishedCalls()).toBe(1);
+
+    // Turned off in its Settings: the record says so, and so does what it keeps.
+    await mini.runtime.remoteStarts.setAllowed(false);
+    await mini.settle();
+    expect(mini.sync.published()!.allowed).toBe(false);
+    expect(mini.publishedCalls()).toBe(2);
+
+    await mini.sync.forget();
+    expect(mini.sync.published()).toBeNull();
+    expect(mini.publishedCalls()).toBe(3);
   });
 
   it('is written again when each change source fires, and not otherwise', async () => {

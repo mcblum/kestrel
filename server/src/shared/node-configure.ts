@@ -3,13 +3,13 @@
 // remembered between runs: a step is done when the node says so, so running it again picks up where it was left. What
 // needs an administrator comes first, as one plan offered once (`adminPlanOf`), so it is done before the slow steps.
 // The runner is node-control/setup-flow.ts.
-import { NODE_AGENT_LABEL } from '@kestrel/agent-contract/shared/node-agents';
-import type { NodeStatus } from '@kestrel/agent-contract/shared/node-status';
-import { REMOVED_NODE } from '@kestrel/agent-contract/shared/node-status';
-import { enableLingerCommand, WITHOUT_LINGERING } from '@kestrel/agent-contract/shared/node-service';
+import { NODE_AGENT_LABEL } from '@kestrel/agent-contract/computers';
+import type { NodeStatus } from '@kestrel/agent-contract/computers';
+import { REMOVED_NODE } from '@kestrel/agent-contract/computers';
+import { enableLingerCommand, WITHOUT_LINGERING } from '@kestrel/agent-contract/computers';
 import { SANDBOX_INSTALL_UNKNOWN, SANDBOX_RESTART, WITHOUT_SANDBOX } from './node-sandbox.ts';
-import { nodeCommandLine } from '@kestrel/agent-contract/shared/node-commands';
-import { BROWSER_CANNOT_START, BROWSER_LIBRARIES_UNTIL_INSTALLED, type BrowserLibrariesHere } from '@kestrel/agent-contract/shared/node-browser-state';
+import { nodeCommandLine } from '@kestrel/agent-contract/computers';
+import { BROWSER_CANNOT_START, BROWSER_LIBRARIES_UNTIL_INSTALLED, type BrowserLibrariesHere } from '@kestrel/agent-contract/computers';
 
 /** The steps, in the order they are offered: what needs an administrator first, then the account, agents, git and the browser. */
 export const SETUP_STEPS = ['lingering', 'sandbox', 'browser-libraries', 'join', 'agents', 'git', 'browser'] as const;

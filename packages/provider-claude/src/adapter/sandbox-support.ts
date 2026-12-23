@@ -5,7 +5,7 @@
 // confined session another way: every one of its commands asks (sandbox.ts `unconfinedReason`).
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { platformOf, type Platform } from '@kestrel/agent-contract/shared/platform';
+import { platformOf, type Platform } from '@kestrel/agent-contract/core';
 
 import type { SandboxSupport } from '@kestrel/agent-contract';
 

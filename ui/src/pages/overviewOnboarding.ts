@@ -5,5 +5,6 @@ type SessionLists = {
 
 /** The workspace session list includes sessions on other computers. */
 export function showsImportOnboarding({ sessions, archived }: SessionLists): boolean {
-  return sessions.length === 0 && archived.sessions.length === 0;
+  const sample = (s: unknown) => typeof s === 'object' && s !== null && 'purpose' in s && s.purpose === 'onboarding';
+  return sessions.every(sample) && archived.sessions.every(sample);
 }

@@ -3,15 +3,7 @@
 // symlink, is refused.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-
-export interface FileEntry {
-  name: string;
-  /** Path from the folder's root, with forward slashes. */
-  path: string;
-  dir: boolean;
-}
-
-export type FileContent = { kind: 'text'; text: string; truncated: boolean } | { kind: 'binary' } | { kind: 'too-large'; bytes: number };
+import type { FileContent, FileEntry } from '@kestrel/panes';
 
 export class OutsideFolder extends Error {}
 

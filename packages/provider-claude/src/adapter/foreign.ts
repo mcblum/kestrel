@@ -6,10 +6,10 @@
 import { getSessionInfo, getSessionMessages, listSessions, type SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import { homedir } from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/shared/foreign-sessions';
-import { claudeCompactSummary, claudeUserText, compactedAction, END_OF_IMPORT, importedEvents, userAction, type ClaudeLine } from '@kestrel/agent-contract/shared/imported-conversation';
-import type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
+import { Refused } from '@kestrel/agent-contract/core';
+import { isKestrelOwn, newestFirst, type ForeignSession, type KestrelOwn } from '@kestrel/agent-contract/sessions';
+import { claudeCompactSummary, claudeUserText, compactedAction, END_OF_IMPORT, importedEvents, userAction, type ClaudeLine } from '@kestrel/agent-contract/sessions';
+import type { TranscriptAction } from '@kestrel/agent-contract/core';
 import { foreignReadRefusal, type AgentForeign, type ForeignRead } from '@kestrel/agent-contract';
 import { desktopSessionsDir, readDesktopIndex, type DesktopIndex, type DesktopMeta } from './desktop-sessions.ts';
 import { ClaudeMapper, type SdkLike } from './map.ts';

@@ -16,3 +16,9 @@ test('hides import when the workspace has a session locally or on another comput
 test('hides import when the workspace has only archived sessions', () => {
   assert.equal(showsImportOnboarding({ sessions: [], archived: { sessions: [{ id: 'archived-session' }] } }), false);
 });
+
+test('sample sessions leave first-run import available until someone continues one', () => {
+  const sample = { purpose: 'onboarding' };
+  assert.equal(showsImportOnboarding({ sessions: [sample], archived: { sessions: [sample] } }), true);
+  assert.equal(showsImportOnboarding({ sessions: [{ purpose: 'onboarding-live' }], archived: { sessions: [] } }), false);
+});

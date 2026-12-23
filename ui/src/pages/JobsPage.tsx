@@ -1,8 +1,8 @@
 import { Listing } from '../components/Listing.tsx';
 import { useState } from 'react';
 import { CalendarDays, ChevronDown, CircleAlert, Clock, Monitor, Plus, Settings } from 'lucide-react';
-import type { JobsView } from '@kestrel/server/jobs';
-import { quietOutcome, isScheduledResult } from '@kestrel/server/account-jobs';
+import type { JobsView } from '@kestrel/factories';
+import { quietOutcome, isScheduledResult } from '@kestrel/factories';
 import { askDialog } from '../components/askDialog.ts';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';

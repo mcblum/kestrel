@@ -12,19 +12,19 @@
 //
 // What a session has only one of (its review, its Autopilot) is held by one workflow at a time: another waits, and says
 // so. A session's workflows are looked at in the order they started, each after the one before has been written.
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
-import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
-import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
-import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { isWanted } from '@kestrel/agent-contract/reviews';
+import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
+import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/workflows';
 import type { WorkflowActions } from '../workflows/runner.ts';
-import { PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import { PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { isPRRun, prRecordOf, type PRWorkflowRecord } from './pr-runs.ts';
 import { CommitRequired, type PRForm } from './create.ts';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
-import type { Review } from '../shared/worktree-guests.ts';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
+import type { PullRequest } from '@kestrel/agent-contract/core';
+import type { Review } from '@kestrel/factories';
+import type { HostKind } from '@kestrel/agent-contract/core';
 
 export interface PRActionDeps {
   workspace: Workspace;
@@ -294,6 +294,8 @@ export async function advanceStep(deps: PRActionDeps, ctx: StepContext): Promise
       if (pr?.state === 'merged') await next();
       else if (apHolder) await save({ status: 'working', line: waitAutopilot(apHolder.number) });
       else if (requestAutopilot?.stopped) await blocked(requestAutopilot.stopped);
+      // An unattended run reaches its merge stage with Autopilot watching only: it may merge from here on.
+      else if (flow.choices.unattended && flow.choices.merge && flow.number !== undefined && !requestAutopilot?.merge) await startAutopilot(flow.number, true, flow.choices.pipeline);
       else if (requestAutopilot?.merge) await save({ status: 'working', line: PR_STEPS.merge });
       else await needs('Enable Merge when green in Autopilot to continue.');
     } else if (step === 'pipeline') {

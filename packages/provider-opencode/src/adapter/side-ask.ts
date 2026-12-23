@@ -12,7 +12,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AskTokens } from '@kestrel/agent-host/shared/bearings-spend';
+import type { AskTokens } from '@kestrel/bearings';
 import { sleep } from '@kestrel/agent-host/agents/title-request';
 import { SideAskFailed, type SideAsk } from '@kestrel/agent-host/agents/side-ask';
 import { call, clientFor } from './client.ts';

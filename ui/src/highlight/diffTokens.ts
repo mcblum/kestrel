@@ -3,12 +3,12 @@
 // several lines is right) and split back into lines. This is what react-diff-view's own `tokenize`
 // does, without the tree reshaping that made it take about 180 ms on a 3,000-line diff against
 // about 25 ms for refractor itself. The tokens carry the same role classes as everywhere else
-// (@kestrel/server/code-highlight), so one palette serves code blocks, the message box and diffs.
+// (@kestrel/conversation), so one palette serves code blocks, the message box and diffs.
 // The diff is drawn plain first and coloured once the tokens are worked out, after the grammars
 // have loaded; a diff past the size limit stays plain.
 import { useEffect, useState } from 'react';
 import { computeNewLineNumber, computeOldLineNumber, isDelete, isInsert, type HunkData, type HunkTokens, type TokenNode } from 'react-diff-view';
-import { flattenTokens, HIGHLIGHT_LIMIT, languageOfPath, tokenLines, type CodeToken, type HighlightLanguage } from '@kestrel/server/code-highlight';
+import { flattenTokens, HIGHLIGHT_LIMIT, languageOfPath, tokenLines, type CodeToken, type HighlightLanguage } from '@kestrel/conversation';
 import { loadGrammars } from './highlighter.ts';
 
 type Side = 'old' | 'new';

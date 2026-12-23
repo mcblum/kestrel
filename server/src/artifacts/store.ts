@@ -3,12 +3,15 @@
 // the data folder (`artifacts/<version>/<n>`, owner only), never written in the clear here. Saves are taken one at a
 // time, so two saves under one name never make two artifacts. Nothing of a name or content is logged.
 import { createHash, randomUUID } from 'node:crypto';
-import { asHeldArtifactState, ARTIFACT_TAG_BYTES, type ArtifactPlace, type ArtifactsStorageView, type ArtifactSyncState, type HeldArtifact, type VersionManifest } from '../shared/artifact-manifest.ts';
+import { asHeldArtifactState, ARTIFACT_TAG_BYTES, type ArtifactPlace, type ArtifactsStorageView, type ArtifactSyncState, type HeldArtifact, type VersionManifest } from '@kestrel/artifacts';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Persistence } from '../persistence/types.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
+  artifactExpiryProblem,
+  expiresAt,
+  expiryRemoval,
   ARTIFACT_CHUNK_BYTES,
   ARTIFACT_VERSION_MAX_BYTES,
   ARTIFACT_WORDS,
@@ -31,11 +34,11 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '@kestrel/agent-contract/shared/artifacts';
+} from '@kestrel/agent-contract/artifacts';
 import type { ArtifactsKey } from './key.ts';
 import { newContentKey, openChunk, sealChunk, unwrapContentKey, wrapContentKey } from './seal.ts';
 import { isWrappedLinkKey, unwrapLinkKey, wrapLinkKey } from './link-seal.ts';
-import { LINK_KEY, LINK_WORDS, linkField, type ArtifactLinkField, type ArtifactShareView } from '@kestrel/agent-contract/shared/artifact-links';
+import { LINK_KEY, LINK_WORDS, linkField, type ArtifactLinkField, type ArtifactShareView } from '@kestrel/agent-contract/artifacts';
 
 export type ArtifactDb = Pick<Persistence, 'listArtifacts' | 'getArtifact' | 'putArtifact' | 'artifactKey' | 'putArtifactKey' | 'deleteArtifactKeys' | 'artifactSyncStates' | 'putArtifactSyncState' | 'deleteArtifact' | 'transaction'>;
 
@@ -92,6 +95,8 @@ export interface SaveInput {
   keepCurrent?: boolean;
   /** Mark it "may be run" (the user's choice only). */
   runnable?: boolean;
+  /** When it moves to Removed by itself (checked by the caller); absent keeps what a later version's artifact had. */
+  expires?: number;
 }
 
 export interface Saved {
@@ -216,6 +221,7 @@ export class ArtifactStore {
           : { v: 1, id: artifactId, scope, createdAt: at, fields: { name: [at, name.trim()] }, versions: [version], dropped: [] };
         if (input.description !== undefined) record = withField(record, 'description', input.description, at);
         if (input.runnable !== undefined) record = withField(record, 'runnable', input.runnable, at);
+        if (input.expires !== undefined) record = withField(record, 'expires', input.expires, Math.max(at, (record.fields.expires?.[0] ?? 0) + 1));
         const pending = !!(input.keepCurrent && inUse);
         // Pinned to the version in use, so the newest is not current until the user chooses it.
         if (pending) record = withField(record, 'current', inUse!.id, at);
@@ -323,8 +329,66 @@ export class ArtifactStore {
       const name = artifactName(before);
       if (!keptVersions(before).length) throw new Refused(ARTIFACT_WORDS.purged(name));
       if (await this.nameHolder(tx, before, name)) throw new Refused(ARTIFACT_WORDS.restoreTaken(name));
-      return withField(before, 'removed', null, at);
+      const restored = withField(before, 'removed', null, at);
+      // An expiry that has passed goes with the removal, or the artifact would move straight back to Removed.
+      const expires = expiresAt(restored);
+      return expires !== null && expires <= at ? withField(restored, 'expires', null, at) : restored;
     });
+  }
+
+  /**
+   * When it moves to Removed by itself, or null for never: the user's choice from a row, the document or the selection
+   * bar. A time that has passed is refused with the reason; a removed artifact keeps its expiry until it is restored.
+   */
+  setExpiry(id: string, expires: number | null): Promise<ArtifactRecord> {
+    return this.change(id, (before, at) => {
+      if (expires !== null) {
+        const problem = artifactExpiryProblem(expires, this.now());
+        if (problem) throw new Refused(problem);
+      }
+      if (expiresAt(before) === expires) return before;
+      if (isRemoved(before)) throw new Refused(ARTIFACT_WORDS.restoreBeforeExpiry(artifactName(before)));
+      return withField(before, 'expires', expires, at);
+    });
+  }
+
+  /** The soonest expiry still to come of an artifact in sight, or null: when the upkeep next looks. */
+  async nextExpiry(): Promise<number | null> {
+    let next: number | null = null;
+    for (const r of await this.db.listArtifacts()) {
+      const at = expiresAt(r);
+      if (at !== null && !isRemoved(r) && (next === null || at < next)) next = at;
+    }
+    return next;
+  }
+
+  /**
+   * Every artifact whose expiry has passed moved to Removed (kept 30 days, restorable), as the user's removal does. Done
+   * by whichever computer notices first: the record written is the same on every computer (`expiryRemoval`), so a second
+   * sweep, here or there, changes nothing. Answers how many moved.
+   */
+  expireDue(): Promise<number> {
+    const run = this.queue.then(async () => {
+      const now = this.now();
+      let moved = 0;
+      for (const listed of await this.db.listArtifacts()) {
+        if (!expiryRemoval(listed, now)) continue;
+        const changed = await this.db.transaction(async (tx) => {
+          const before = await tx.getArtifact(listed.id);
+          const next = before ? expiryRemoval(before, now) : null;
+          if (!next) return false;
+          await tx.putArtifact(next);
+          await this.markPending(tx, next.id, []);
+          return true;
+        });
+        if (!changed) continue;
+        moved += 1;
+        this.told(listed.id, 'here');
+      }
+      return moved;
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
   /** The user's new name for it (each part by the project files' rule), unique in its scope. */

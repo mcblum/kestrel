@@ -1,6 +1,6 @@
 // One page of a conversation (shared/transcript-page.ts): its end, or the messages before one.
 import { describe, expect, it } from 'vitest';
-import { messageKey, pageRefusal, transcriptPage } from '@kestrel/agent-contract/shared/transcript-page';
+import { messageKey, pageRefusal, transcriptPage } from '@kestrel/agent-contract/sessions';
 
 const conversation = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, text: `${i}` }));
 const ids = (page: { messages: { id?: string }[] }) => page.messages.map((m) => m.id);

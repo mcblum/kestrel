@@ -3,7 +3,7 @@
 // answer line per question. A line that is not an answer, or comes when nothing is asked, is told so and the
 // conversation goes on; a line too long ends it. The terminal going away aborts the run, which withdraws.
 import type { Socket } from 'node:net';
-import { NODE_REQUEST_MAX_BYTES, parseJoinAnswer, type JoinSaid, type JoinStep, type NodeJoinEvent } from '@kestrel/agent-contract/shared/node-commands';
+import { NODE_REQUEST_MAX_BYTES, parseJoinAnswer, type JoinSaid, type JoinStep, type NodeJoinEvent } from '@kestrel/agent-contract/computers';
 
 /** What a run of `join` says and asks through. `ask` rejects once the terminal has gone. */
 export interface JoinIo {

@@ -1,4 +1,4 @@
-import { ticketLabels } from '@kestrel/agent-contract/shared/tickets';
+import { ticketLabels } from '@kestrel/agent-contract/tickets';
 // GitLab work items (issues) as tickets, through `glab api` on a server glab is already signed in
 // to, so no new sign-in: open issues assigned to the user across every project on that server, an
 // issue's description and its comments (notes, without GitLab's own system notes), and the
@@ -8,8 +8,8 @@ import { homedir } from 'node:os';
 import { execRunner } from '../../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason } from '../../pull-requests/glab.ts';
 import type { CommandRunner } from '../../pull-requests/types.ts';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { criteriaOf, type Ticket, type TicketCategory, type TicketComment, type TicketDetail, type TicketMove, type TicketSprint } from '@kestrel/agent-contract/shared/tickets';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
+import { criteriaOf, type Ticket, type TicketCategory, type TicketComment, type TicketDetail, type TicketMove, type TicketSprint } from '@kestrel/agent-contract/tickets';
 import type { TicketSource } from '../source.ts';
 
 /** At most this many tickets per server: one page. */

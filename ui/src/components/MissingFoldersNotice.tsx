@@ -4,7 +4,7 @@
 // location. Dismissed, it stays hidden until Kestrel is next opened, unless another folder goes missing.
 import { useSyncExternalStore } from 'react';
 import { FolderX, X } from 'lucide-react';
-import { missingText } from '@kestrel/server/folder-moves';
+import { missingText } from '@kestrel/navigation';
 import { useMissingFolders } from '../missingFolders.ts';
 import { openProjectFolders } from '../projectNav.ts';
 import { opener } from '../route.ts';

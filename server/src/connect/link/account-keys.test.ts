@@ -6,7 +6,7 @@ import { createPrivateKey } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { keyringSigned, newAccountKey, openRecord, recoveryKey, recoverySecretFromWords, sealRecord, signKeyring, unwrapKey, wrapKey } from '../account-key.ts';
 import { newIdentity, publicIdentity, type Identity } from '../keys.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { AccountKeys, type Keyring, type KeysTrust } from './account-keys.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { HeldApi } from './held-api.ts';

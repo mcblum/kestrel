@@ -5,10 +5,10 @@
 // as set, and a new value for it goes sealed to that computer alone.
 import { useId, useState, type ReactNode } from 'react';
 import { CloudOff } from 'lucide-react';
-import { ENV_VALUE_MAX, SANDBOX_INHERIT_LABEL, type ComputerPublished, type ComputerSettingKey, type EnvRow, type SandboxAllowChange } from '@kestrel/agent-contract/shared/computer-settings';
-import { ACCESS_WORDS, type FolderAccess } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/agent-contract/shared/sticky-controls';
-import { SANDBOX_OFF_LABEL } from '@kestrel/server/sandbox-inherit';
+import { ENV_VALUE_MAX, SANDBOX_INHERIT_LABEL, type ComputerPublished, type ComputerSettingKey, type EnvRow, type SandboxAllowChange } from '@kestrel/agent-contract/computers';
+import { ACCESS_WORDS, type FolderAccess } from '@kestrel/agent-contract';
+import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/agent-contract';
+import { SANDBOX_OFF_LABEL } from '@kestrel/settings';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';
 import { act, useApp } from '../store.ts';

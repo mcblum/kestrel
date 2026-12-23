@@ -1,30 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { JobClaims } from '../../jobs/scheduler.ts';
 import type { ClaimAnswer } from '../../shared/job-step.ts';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
+import { holdsKey } from '@kestrel/agent-contract/projects';
 import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
-import { catchUpWindow } from '@kestrel/agent-contract/shared/job-schedule';
+import { catchUpWindow } from '@kestrel/agent-contract/workflows';
 import { sealRecord, tagOf } from '../account-key.ts';
 import type { ServiceCall } from './held-api.ts';
 import { BODY_MAX, TITLE_MAX, type PushPayload } from './push.ts';
 import { ServiceRefusal } from './service.ts';
-
-export interface JobVerdict {
-  id: string;
-  holder: string | null;
-  previousHolder: string | null;
-  state: 'open' | 'held' | 'ok' | 'failed' | 'expired';
-  opens: string | null;
-  claimBy: string | null;
-  generation: number;
-  previousState?: 'failed' | 'expired';
-  /**
-   * On a finished `ok` verdict: whether the run's own check skipped it (true) or it did its work (false), as its holder
-   * reported. Unknown when the service answers null or leaves it out (a service or computer from before it): kept
-   * absent here and never read as either.
-   */
-  skipped?: boolean;
-}
+import type { JobVerdict } from '@kestrel/factories';
 
 interface Link {
   call: ServiceCall;

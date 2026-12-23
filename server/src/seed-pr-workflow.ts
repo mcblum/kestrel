@@ -3,12 +3,12 @@
 // asks how its draft request should go on; three are under way (working, needs you, watching the main pipeline); one
 // has changes ready and no request yet, for the Create pull request form's own workflow question. SAMPLE data: with
 // fake data the workflow engine does not run, so every step stays where it is set here.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { diff, SAMPLE_SLASH_COMMANDS } from './seed.ts';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
-import { DEFAULT_PR_WORKFLOW, type PRWorkflowChoices } from '@kestrel/agent-contract/shared/pr-workflow';
-import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
-import type { Tab } from '@kestrel/agent-contract/shared/tabs';
+import { DEFAULT_PR_WORKFLOW, type PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
+import { sanitizeSidebar } from '@kestrel/agent-contract/sidebar';
+import type { Tab } from '@kestrel/agent-contract/sidebar';
 import type { Workspace } from './workspace.ts';
 
 const READ: NonNullable<ChatMessage['activity']> = [

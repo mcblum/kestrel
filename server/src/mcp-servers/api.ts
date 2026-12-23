@@ -10,8 +10,8 @@
 //                                                              they could not be yet, and are deleted on a later try)
 //   POST   /api/mcp-servers/<name>/test   200 ProbeResult     (starts or reaches it once, lists its tools)
 import { importableConfigs } from '../claude-config.ts';
-import { mcpSourceKey } from '@kestrel/agent-contract/shared/mcp-servers';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { mcpSourceKey } from '@kestrel/agent-contract/connect';
+import { Refused } from '@kestrel/agent-contract/core';
 import { importChoice, importInput } from './import.ts';
 import type { McpServerStore } from './store.ts';
 import { probeServer, type ProbeResult } from './probe.ts';

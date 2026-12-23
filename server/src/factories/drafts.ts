@@ -14,20 +14,20 @@
 // computer the draft's session runs on, which does them with `actHere` (Matt, 2026-12-20: no operation is only for the
 // computer that holds the item).
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { FactoryDraftArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
-import { factoryProjectChoice } from '@kestrel/agent-contract/shared/account-factories';
-import { NEST_ID, NEST_REFUSAL } from '@kestrel/agent-contract/shared/factory-ids';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { FactoryDraftArgs } from '@kestrel/agent-contract/connect';
+import { stampSet } from '@kestrel/agent-contract/sidebar';
+import { factoryProjectChoice } from '@kestrel/agent-contract/factories';
+import { NEST_ID, NEST_REFUSAL } from '@kestrel/agent-contract/factories';
 import { draftPlan, standInIds, type DraftPlan } from '../shared/factory-draft-check.ts';
 import {
   againText, DRAFT_REQUEST_MAX, draftIsOpen, draftKey, draftOf, draftOfArgs, draftingBlock, draftsOf, draftTurnText, DRAFTING_PURPOSE, NO_DRAFT_NOTE, noDrafterReason, reviseText,
   type DraftingContext, type DraftRecord,
-} from '@kestrel/agent-contract/shared/factory-draft';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { nextRunner, orchestratorsOf } from '@kestrel/agent-contract/shared/who-does-what';
-import type { FieldValue } from '@kestrel/agent-contract/shared/arrangement';
-import type { Session } from '@kestrel/agent-contract/model';
+} from '@kestrel/agent-contract/factories';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { nextRunner, orchestratorsOf } from '@kestrel/agent-contract';
+import type { FieldValue } from '@kestrel/agent-contract/sidebar';
+import type { Session } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import type { FactoryDraftsBook } from './book.ts';
 import { factoryReadText } from './tools.ts';

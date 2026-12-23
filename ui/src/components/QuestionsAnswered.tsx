@@ -4,7 +4,7 @@
 // away. Replies come from what was saved (shared/question-replies.ts), never guessed.
 import { useId } from 'react';
 import { ChevronDown, CircleCheck, CircleHelp } from 'lucide-react';
-import { questionLead, type QuestionReply } from '@kestrel/server/question-replies';
+import { questionLead, type QuestionReply } from '@kestrel/conversation';
 import { useResultFocus, useTranscriptFold } from './InlineCard.tsx';
 import { Markdown } from './Markdown.tsx';
 import '../styles/questions-answered.css';

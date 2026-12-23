@@ -6,8 +6,8 @@ import { InteractionCard } from './InteractionCard.tsx';
 // ever on this page.
 import { useEffect, useState } from 'react';
 import { Copy, KeyRound, LoaderCircle, Trash2 } from 'lucide-react';
-import { copyOfferText, copyValuesLabel, olderText, sentRowText, type SentEntry, type SetupCopy, type ValueRequestView } from '@kestrel/agent-contract/shared/setup-values';
-import { agoText } from '@kestrel/agent-contract/shared/when';
+import { copyOfferText, copyValuesLabel, olderText, sentRowText, type SentEntry, type SetupCopy, type ValueRequestView } from '@kestrel/agent-contract/connect';
+import { agoText } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { asSent, SENT_PATH, setupValues, useValueRequests } from '../setupValues.ts';
 import { useMinuteNow } from '../useNow.ts';

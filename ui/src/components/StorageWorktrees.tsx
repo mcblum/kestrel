@@ -3,8 +3,8 @@
 // per worktree (its session's title over its branch). Select all and Shift-range act on the rows shown that are safe
 // to remove; the filters are kept per account and computer.
 import { useMemo, useState } from 'react';
-import { keptChoiceReason, SESSION_STATUS_TEXT, sizeText, WORKTREE_SESSION_STATUSES, WORKTREE_STATE_TEXT, WORKTREE_STATES, worktreeStateText, type WorktreeRow, type WorktreeSessionStatus } from '@kestrel/agent-contract/shared/stale-worktrees';
-import { asStorageFilters, isFilteringStorage, NO_STORAGE_FILTERS, storageRowsShown, type StorageFilters } from '@kestrel/server/storage-filters';
+import { keptChoiceReason, SESSION_STATUS_TEXT, sizeText, WORKTREE_SESSION_STATUSES, WORKTREE_STATE_TEXT, WORKTREE_STATES, worktreeStateText, type WorktreeRow, type WorktreeSessionStatus } from '@kestrel/agent-contract/delegation';
+import { asStorageFilters, isFilteringStorage, NO_STORAGE_FILTERS, storageRowsShown, type StorageFilters } from '@kestrel/settings';
 import { opener, openSession } from '../route.ts';
 import { useApp } from '../store.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';

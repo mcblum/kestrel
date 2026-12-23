@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import type { Job } from '../shared/account-jobs.ts';
+import type { Job } from '@kestrel/factories';
 import type { Workspace } from '../workspace.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import { preflight } from './preflight.ts';

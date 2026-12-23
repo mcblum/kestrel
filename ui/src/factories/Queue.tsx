@@ -2,7 +2,7 @@ import { Listing } from '../components/Listing.tsx';
 // The waiting rows and Runs table share their decision destinations and the app's listing selection.
 import { memo, useMemo, useState } from 'react';
 import { ChevronRight, CircleHelp, Hand, ListChecks, MapPin, PencilRuler } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { ListingCheckbox, ListingControls, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { act, useApp } from '../store.ts';

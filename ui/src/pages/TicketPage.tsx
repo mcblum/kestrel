@@ -3,14 +3,14 @@
 // sections 5 and 6). It reads the one copy the server pushed (`tickets`); opening it asks the server
 // for the ticket's detail, which arrives in the same push. The project the work would start in is a
 // route answer (`useResource`), so the button says where before it is clicked.
-import { inlineText } from '@kestrel/server/markdown-text';
+import { inlineText } from '@kestrel/conversation';
 import { useEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, Play, RotateCcw } from 'lucide-react';
 import { TicketActionsMenu } from '../components/TicketActionsMenu.tsx';
 import { TicketStatus } from '../components/TicketStatus.tsx';
-import { findTicket, linksOfTicket, withoutCriteria } from '@kestrel/agent-contract/shared/tickets';
-import { agoText } from '@kestrel/agent-contract/shared/when';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { findTicket, linksOfTicket, withoutCriteria } from '@kestrel/agent-contract/tickets';
+import { agoText } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { Markdown } from '../components/Markdown.tsx';
 import { useResource } from '../data/resources.ts';
 import { statusText } from '../labels.ts';

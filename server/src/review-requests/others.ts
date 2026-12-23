@@ -19,8 +19,8 @@ import { homedir } from 'node:os';
 import { execRunner, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { othersOnly, type OthersReviews } from '@kestrel/agent-contract/shared/others-said';
-import { reviewRequestKey, type FoundReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { othersOnly, type OthersReviews } from '@kestrel/agent-contract/reviews';
+import { reviewRequestKey, type FoundReviewRequest } from '@kestrel/agent-contract/reviews';
 
 /** How long an answer is kept for a request that has not changed. */
 export const OTHERS_FRESH_MS = 15 * 60_000;

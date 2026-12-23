@@ -7,12 +7,12 @@ import { localOpener, opener, openSession, openView } from '../route.ts';
 // the request in its first live session, and the status retains its merge or checks action.
 import { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/shared/details';
-import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
-import { arrange } from '@kestrel/agent-contract/shared/sidebar';
-import { countRequests, groupByProject, matchesRequestFilter, requestFilterChips, REQUEST_FILTER_EMPTY, type ListedRequest, type PullRequestList, type RequestFilter } from '@kestrel/server/pull-request-list';
-import { pullRequestsView } from '@kestrel/server/routes';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
+import { arrange } from '@kestrel/agent-contract/sidebar';
+import { countRequests, groupByProject, matchesRequestFilter, requestFilterChips, REQUEST_FILTER_EMPTY, type ListedRequest, type PullRequestList, type RequestFilter } from '@kestrel/navigation';
+import { pullRequestsView } from '@kestrel/navigation';
 import { InboxProjectFilter, InboxReference, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
 import { requestParts, useMergeConfirmation } from '../components/PullRequestParts.tsx';
 import { contextMenu } from '../menuState.ts';

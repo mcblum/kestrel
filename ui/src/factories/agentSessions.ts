@@ -1,7 +1,7 @@
 // The sessions an agent of the book ran, from each session's own record of it (Session.ranBy), and the sessions that
 // teach it (Session.teaches), newest first by the one recency rule (shared/session-order.ts). Here and on other computers of the account alike: the workspace lists both.
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { moreRecent, recencyOf } from '@kestrel/agent-contract/shared/session-order';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { moreRecent, recencyOf } from '@kestrel/agent-contract/sidebar';
 import { useMemo } from 'react';
 import { useApp } from '../store.ts';
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { EMPTY_GIT_SETTINGS, gitSshCommand, identityFor, identityHosts, identityIncludes, identityProblem, kestrelGitEnv, nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, withKestrelGitEnv, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
+import { EMPTY_GIT_SETTINGS, gitSshCommand, identityFor, identityHosts, identityIncludes, identityProblem, kestrelGitEnv, nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, withKestrelGitEnv, type NodeGitSettings } from '@kestrel/agent-contract/computers';
 
 const PATHS = nodeGitPaths('/home/me/.kestrel');
 const SET: NodeGitSettings = { ...EMPTY_GIT_SETTINGS, key: { fingerprint: 'SHA256:abc', madeAt: 1 }, name: 'Sam Rivera', email: 'sam@example.com' };

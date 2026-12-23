@@ -7,12 +7,12 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { isReadable, unreadableReason } from './folder-listing.ts';
-import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import { checkName, existingFolder, gitChecked, insertNewProject, refuseHeld } from './project-store.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { uniqueProjectName } from './runtime/projects.ts';
-import { PROJECT_BATCH_LIMITS, type BatchOutcome } from './shared/folder-batch.ts';
+import { PROJECT_BATCH_LIMITS, type BatchOutcome } from '@kestrel/navigation';
 import type { Workspace } from './workspace.ts';
 
 /** A folder after the disk checks: ready to check against the projects, or already refused. */

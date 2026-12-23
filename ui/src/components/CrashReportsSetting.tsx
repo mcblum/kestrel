@@ -3,8 +3,8 @@
 // back what the server stored. `useCrashReporting` is the same answer put to work: called once by
 // the app, it starts the page's reporter and makes it follow the switch (crashReports.ts).
 import { useEffect } from 'react';
-import type { CrashReportStatus } from '@kestrel/server/crash-reports';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { CrashReportStatus } from '@kestrel/settings';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { applyCrashReporting } from '../crashReports.ts';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';

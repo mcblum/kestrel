@@ -1,53 +1,53 @@
-import type { ScopesView } from '@kestrel/agent-contract/shared/scope-of-work';
+import type { ScopesView } from '@kestrel/agent-contract/delegation';
 import { readScopeColumn, saveScopeColumn, type ScopeColumnState } from './scope/column.ts';
-import type { JobComputer, JobsView } from '@kestrel/server/jobs';
-import type { AgentsView } from '@kestrel/server/agent-book';
-import type { WorkflowsView } from '@kestrel/server/workflows';
-import type { FactoriesView } from '@kestrel/server/factories';
+import type { JobComputer, JobsView } from '@kestrel/factories';
+import type { AgentsView } from '@kestrel/factories';
+import type { WorkflowsView } from '@kestrel/factories';
+import type { FactoriesView } from '@kestrel/factories';
 import { accountStorageKey } from './account-storage.ts';
 import { askDialog } from './components/askDialog.ts';
 import { archiveOverRunsQuestion, runsLedBy } from './runLinks.ts';
-import { buildTree, foldIdOf } from '@kestrel/agent-contract/tree';
+import { buildTree, foldIdOf } from '@kestrel/agent-contract/core';
 // Client state. One store (Zustand), read through selectors so a component re-renders only when the
 // slice it uses changes. The server is the source of truth: it pushes the whole derived
 // workspace on change, and unchanged objects keep their identity here (structural sharing),
 // so memoized rows do not re-render when something unrelated moves.
-import { mergeMessages } from '@kestrel/server/merge-messages';
-import { awaitsContinuing, isClaudeChat } from '@kestrel/server/imported-sessions';
-import { asPlanUsageView, type PlanUsageView } from '@kestrel/agent-contract/shared/plan-usage';
-import type { SetupRuns } from '@kestrel/server/setup-sections';
-import type { ImportRun } from '@kestrel/server/import-runs';
-import { sessionWorkflows, workflowRef, type CheckedFollowup } from '@kestrel/agent-contract/shared/pr-workflow';
-import type { ValueRequestView } from '@kestrel/agent-contract/shared/setup-values';
+import { mergeMessages } from '@kestrel/conversation';
+import { awaitsContinuing, isClaudeChat } from '@kestrel/imported-sessions';
+import { asPlanUsageView, type PlanUsageView } from '@kestrel/agent-contract';
+import type { SetupRuns } from '@kestrel/setup';
+import type { ImportRun } from '@kestrel/imported-sessions';
+import { sessionWorkflows, workflowRef, type CheckedFollowup } from '@kestrel/agent-contract/reviews';
+import type { ValueRequestView } from '@kestrel/agent-contract/connect';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
-import type { CommandOutput } from '@kestrel/agent-contract/shared/commands';
-import type { SignInProgress } from '@kestrel/agent-contract/shared/sign-in';
-import type { ConnectView } from '@kestrel/agent-contract/shared/connect';
-import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import type { AskLocalWork, BaseChoice, LocalWorkQuestion, LocalWorkAnswer } from '@kestrel/server/start-base';
-import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/agent-contract/shared/pins';
-import { normalizeProject } from '@kestrel/agent-contract/shared/project-folders';
-import { isPullRequestLookup, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { asSourced, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { sanitizeSeen, type Seen } from '@kestrel/agent-contract/shared/unread';
-import { asMachineOffersView, type MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
-import type { WhatsNewView } from '@kestrel/server/whats-new';
-import { asReviewRequestsView, NO_REVIEW_REQUESTS, type ReviewRequestsView } from '@kestrel/agent-contract/shared/review-requests';
-import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/agent-contract/shared/tickets';
-import { counted } from '@kestrel/server/toasts';
-import { underCount, withUnder } from '@kestrel/server/session-archive';
-import { subtreeIds } from '@kestrel/agent-contract/tree';
-import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/server/archiving';
+import type { CommandOutput } from '@kestrel/agent-contract';
+import type { SignInProgress } from '@kestrel/agent-contract/connect';
+import type { ConnectView } from '@kestrel/agent-contract/connect';
+import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
+import type { AskLocalWork, BaseChoice, LocalWorkQuestion, LocalWorkAnswer } from '@kestrel/settings';
+import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/agent-contract/sidebar';
+import { normalizeProject } from '@kestrel/agent-contract/projects';
+import { isPullRequestLookup, type PullRequestLookup } from '@kestrel/agent-contract/core';
+import { asSourced, type Sourced } from '@kestrel/agent-contract/core';
+import { sanitizeSeen, type Seen } from '@kestrel/agent-contract/core';
+import { asMachineOffersView, type MachineOffersView } from '@kestrel/agent-contract/computers';
+import type { WhatsNewView } from '@kestrel/whats-new';
+import { asReviewRequestsView, NO_REVIEW_REQUESTS, type ReviewRequestsView } from '@kestrel/agent-contract/reviews';
+import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/agent-contract/tickets';
+import { counted } from '@kestrel/navigation';
+import { underCount, withUnder } from '@kestrel/navigation';
+import { subtreeIds } from '@kestrel/agent-contract/core';
+import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/navigation';
 import { toasts } from './toasts.ts';
-import { whereIsMachine } from '@kestrel/agent-contract/shared/machines';
-import type { BearingsView } from '@kestrel/server/bearings-status';
-import type { FollowupsView } from '@kestrel/server/followups';
+import { whereIsMachine } from '@kestrel/agent-contract/computers';
+import type { BearingsView } from '@kestrel/bearings';
+import type { FollowupsView } from '@kestrel/factories';
 import { asBearingsView, shareBearingsView } from './bearings/liveView.ts';
-import { initialTabs } from '@kestrel/agent-contract/shared/tabs';
-import { DEFAULT_REMEMBERED } from '@kestrel/agent-contract/shared/sticky-controls';
-import { EMPTY_SIDEBAR } from '@kestrel/agent-contract/shared/sidebar';
+import { initialTabs } from '@kestrel/agent-contract/sidebar';
+import { DEFAULT_REMEMBERED } from '@kestrel/agent-contract';
+import { EMPTY_SIDEBAR } from '@kestrel/agent-contract/sidebar';
 import type { TabsView } from './tabsStore.ts';
 import type { TagRemoval } from '@kestrel/session-tags';
 import type { SimulatorState } from './simulatorStore.ts';
@@ -128,6 +128,13 @@ interface DesktopAccounts {
   error?: string;
 }
 
+/** What Overview → Cluster keeps of the last connected view (`AppState.connectLastSeen`). */
+export interface ConnectLastSeen {
+  account: string;
+  devices: readonly import('@kestrel/agent-contract/connect').ConnectDevice[];
+  statusMs: number;
+}
+
 export interface AppState {
   connection: Connection;
   live: ReadonlyMap<string, LiveState>;
@@ -148,7 +155,7 @@ export interface AppState {
   openedFromReference: string | null;
   workspace: WorkspaceState | null;
   workflowSidebar: boolean;
-  /** The account's Scopes of Work (server/src/shared/scope-of-work.ts), as the `scopes` push carries them. */
+  /** The account's Scopes of Work (packages/agent-contract/src/delegation/scope-of-work.ts), as the `scopes` push carries them. */
   scopes: ScopesView | null;
   /** The Scope of Work column as the user left it, per session: open or closed, and which of its rows are open (scope/column.ts). */
   scopeColumn: ScopeColumnState;
@@ -206,6 +213,12 @@ export interface AppState {
   signIn: Readonly<Partial<Record<Agent, SignInProgress>>>;
   /** Kestrel Connect's sign-in, switch and link, as the server pushes it (connectStore.ts owns the writes); null until the first push. */
   connect: ConnectView | null;
+  /**
+   * The account's devices and beat as last pushed while the link was connected (connectStore.ts owns the writes), kept
+   * through a lost connection so Overview → Cluster ages them rather than drawing an empty account, whichever tab was open
+   * when they arrived. Scoped to the active account; null when signed out or before any.
+   */
+  connectLastSeen: ConnectLastSeen | null;
   desktopAccounts?: DesktopAccounts;
   /** Set up this computer's runs, as the server pushes them (setupSteps.ts owns the writes). */
   setupRuns: SetupRuns;
@@ -309,7 +322,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, connectLastSeen: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -321,7 +334,7 @@ function set(patch: Partial<AppState>) {
 }
 
 /** For the modules that own a slice's writes: the tabs (tabsStore.ts), the simulator (simulatorStore.ts) and agent sign-ins (signIn.ts). */
-export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows' | 'scopeColumn'>) {
+export function setApp(patch: Pick<Partial<AppState>, 'tabs' | 'simulator' | 'signIn' | 'connect' | 'connectLastSeen' | 'desktopAccounts' | 'setupRuns' | 'activeSetupSections' | 'runningSetupSection' | 'importRuns' | 'importStarting' | 'setupValueRequests' | 'updateChannel' | 'appUpdate' | 'workflowSidebar' | 'workflowPinned' | 'workflowChosen' | 'workflowFlows' | 'scopeColumn'>) {
   const before = current();
   const shown = patch.tabs && before.followups?.pinned && !before.followupLocked &&
     frontSession(patch.tabs) !== frontSession(before.tabs) && sessionFollowup(before.followups, patch.tabs);
@@ -1271,7 +1284,7 @@ export const actions = {
   ensureProject: (path: string) => act(() => call<{ project: Project; created: boolean }>('/api/projects/ensure', { method: 'POST', body: JSON.stringify({ path }) })),
   registerProject: (path: string, name?: string) => act(() => call<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ path, name }) })),
   /** Show the reply immediately until delivery, queueing, handoff or refusal. */
-  reply: async (id: string, text: string, change: Partial<SessionSettings> & { agent?: Agent } = {}, files: AttachmentRefs | null = null): Promise<ReplyResult> => {
+  reply: async (id: string, text: string, change: Partial<SessionSettings> & { agent?: Agent; confirmUsage?: boolean } = {}, files: AttachmentRefs | null = null): Promise<ReplyResult> => {
     // A claude.ai chat continues in a new session. Capture this before the
     // workspace can report the handoff, since the original chat never echoes it.
     const session = current().sessionsById.get(id);

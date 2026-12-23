@@ -11,8 +11,8 @@
 // (runner.ts). From the moment it starts until the new version answers, a start is refused (`updatingRefusal`). What
 // an update left (runner.ts's outcome) is read at start and when the runner ends: a failure is remembered through
 // the Persistence facade (store.ts) and that version is not tried again until Update now.
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { isVersion, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeBusy, type NodeUpdateNote, type NodeUpdateStep, type UpdateNowAnswer } from '@kestrel/agent-contract/shared/node-update';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { isVersion, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeBusy, type NodeUpdateNote, type NodeUpdateStep, type UpdateNowAnswer } from '@kestrel/agent-contract/computers';
 import type { UpdateOutcome } from './runner.ts';
 import type { NodeUpdateStore } from './store.ts';
 import type { Background } from '../background/registry.ts';

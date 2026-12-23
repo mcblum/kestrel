@@ -7,8 +7,8 @@
 //   PUT    /api/connect/devices/<id>/mcp-servers/<name>        200 McpServerView   (change)
 //   DELETE /api/connect/devices/<id>/mcp-servers/<name>        204, or 200 { valuesLeft, message } (values deleted later)
 //   POST   /api/connect/devices/<id>/mcp-servers/<name>/test   200 ProbeResult
-import { unknownThere, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { unknownThere, type ConnectOp } from '@kestrel/agent-contract/connect';
+import { Refused } from '@kestrel/agent-contract/core';
 import { PROBE_TIMEOUT_MS } from './probe.ts';
 
 /** A removal whose value cleanup failed: the server is gone, and its values are deleted on a later try. */

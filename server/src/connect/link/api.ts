@@ -37,19 +37,19 @@
 //   GET    /api/connect/setup/sent             200 SentEntry[]: what this computer sent, by name (onboarding.md 19.14)
 //   DELETE /api/connect/setup/sent             200 { undo }: the record is emptied; the token puts it back
 //   POST   /api/connect/setup/sent/restore { token }  200 SentEntry[]: Undo of the above | 409
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { failedRemoteAction, type ActionAnswer } from '../../sessions/remote-actions.ts';
 import type { NodeSettingsOps } from '../../node-settings/service.ts';
 import type { KestrelConnect } from './connect.ts';
 import type { AccountOffers } from '../../account-offers.ts';
-import { unknownThere, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import { isComputerKind, type ConnectDevice } from '@kestrel/agent-contract/shared/connect';
-import { asNodePublished } from '@kestrel/agent-contract/shared/node-facts';
-import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '@kestrel/agent-contract/shared/computer-settings';
-import { SETUP_GROUPS, type SetupGroup } from '../../shared/setup-list.ts';
+import { unknownThere, type ConnectOp } from '@kestrel/agent-contract/connect';
+import { isComputerKind, type ConnectDevice } from '@kestrel/agent-contract/connect';
+import { asNodePublished } from '@kestrel/agent-contract/computers';
+import { asComputerPublished, asDesktopUpdateSettings, computerSettingRefusal, isComputerSettingKey, isNodeSettingKey, UPDATE_SETTING } from '@kestrel/agent-contract/computers';
+import { SETUP_GROUPS, type SetupGroup } from '@kestrel/setup';
 import type { SetupSteps } from '../../setup-actions/steps.ts';
 import { computerMcpRoute } from '../../mcp-servers/computer-route.ts';
-import { vaultId, vaultCreate, vaultChange, vaultRevision } from '@kestrel/agent-contract/shared/vault';
+import { vaultId, vaultCreate, vaultChange, vaultRevision } from '@kestrel/agent-contract/connect';
 
 export type ConnectAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;

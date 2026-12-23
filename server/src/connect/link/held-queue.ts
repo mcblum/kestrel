@@ -3,10 +3,10 @@
 // holds session and project ids, record ids and content hashes, and the last context-window measurement
 // sent per session (token counts and the agent's category names): no conversation text and no key.
 import { existsSync, readFileSync } from 'node:fs';
-import type { ContextRow, ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import type { SessionSettings } from '@kestrel/agent-contract/model';
-import type { OpenCards } from '@kestrel/agent-contract/shared/open-cards';
-import { asOpenCards, asSessionSettings } from '@kestrel/agent-contract/shared/machines';
+import type { ContextRow, ContextUsage } from '@kestrel/agent-contract';
+import type { SessionSettings } from '@kestrel/agent-contract/core';
+import type { OpenCards } from '@kestrel/agent-contract/sessions';
+import { asOpenCards, asSessionSettings } from '@kestrel/agent-contract/computers';
 import { writeAtomically } from './vault.ts';
 
 /** What one session's records held when they were last sent. */

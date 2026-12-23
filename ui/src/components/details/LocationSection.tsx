@@ -1,10 +1,10 @@
 // Details · Location: where the session runs and works. "This computer · Worktree" on one line, then
 // the folder it works in (copy, Show in Finder), then the project's main checkout, always visible when the session is in a worktree; and where its work landed when that is
 // somewhere else.
-import type { Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/model';
+import type { Project, ProjectFolder, SessionView } from '@kestrel/agent-contract/core';
 import { PathLine } from './PathValue.tsx';
 import { Line, Section } from './Rows.tsx';
-import { MAIN_CHECKOUT, type WorkingTreeAnswer } from '@kestrel/server/working-tree';
+import { MAIN_CHECKOUT, type WorkingTreeAnswer } from '@kestrel/code-review';
 import { useWorkingTree } from '../../workingTree.ts';
 import { useMachineName } from '../../machines.ts';
 
@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function LocationSection({ session, started, folder: source, filed }: Props) {
-  // The worktree it works in: its own, or its host's for a guest (@kestrel/server/working-tree).
+  // The worktree it works in: its own, or its host's for a guest (@kestrel/code-review).
   const where = useWorkingTree(session);
   // A session on another computer works in a folder there: it is named, never a folder of this computer.
   const machine = useMachineName(session.runsOn);

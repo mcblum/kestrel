@@ -1,12 +1,12 @@
-import { STORE_WAITING, batchRecordProblem, type StoreLocation, type StoreOperation } from '@kestrel/agent-contract/shared/factory-store-operations';
-import { sameFields } from '@kestrel/agent-contract/shared/arrangement';
+import { STORE_WAITING, batchRecordProblem, type StoreLocation, type StoreOperation } from '@kestrel/agent-contract/factories';
+import { sameFields } from '@kestrel/agent-contract/sidebar';
 import { mergeStoreItems, storeItemDeleted, storeItemRecord, storeItemStamp, storeItemWritten, type StoreAddress, type StoreCursor, type StoreFeedItem, type StoreItem, type StoredStoreItem } from '../shared/factory-store-replica.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   STORE_BATCH_MAX, STORE_EXPECT_PROBLEM, STORE_NAME_PROBLEM, STORE_PAGE_MAX, storeBudgetProblem, storeName, storeRecordProblem,
   type StoreCountQuery, type StoreQuery, type StoreRecord, type StoreValue,
-} from '@kestrel/agent-contract/shared/factory-store';
+} from '@kestrel/agent-contract/factories';
 
 /** One record of a write: its id, the fields to set, and optionally the changedAt it was read at. */
 export interface StorePut {

@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fileToRead, linkedPath, placeOf } from './file-to-read.ts';
-import { VIEWABLE_MAX_BYTES } from './shared/viewable-files.ts';
+import { VIEWABLE_MAX_BYTES } from '@kestrel/code-review';
 
 function disk() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-read-')));

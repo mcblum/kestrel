@@ -1,10 +1,10 @@
 // The closed list of what a phone may ask, and the envelope its frames travel in (shared/connect-ops.ts).
 import { describe, expect, it } from 'vitest';
-import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE, unknownThere } from '@kestrel/agent-contract/shared/connect-ops';
-import { CONTROL_REASON_MAX } from '@kestrel/agent-contract/shared/session-controls';
-import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { NOTE_MAX } from '@kestrel/agent-contract/shared/notes';
-import { DESIGN_SHOTS_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { checkEnvelope, checkRequest, checkRequestFrom, CONNECT_OP_NAMES, CONNECT_OPS, deskOnly, CONNECT_PROTOCOL_MIN, CONNECT_PROTOCOL_VERSION, protocolAccepted, NEVER_REMOTE, PAGE_MAX, phoneRefusal, versionRefusal, BYPASS_FROM_ELSEWHERE, unknownThere } from '@kestrel/agent-contract/connect';
+import { CONTROL_REASON_MAX } from '@kestrel/agent-contract/sessions';
+import { BETWEEN_SESSIONS_FROM_PHONE, DELEGATE_FROM_PHONE, REPORT_TEXT_MAX, STOP_REASON_MAX } from '@kestrel/agent-contract/delegation';
+import { NOTE_MAX } from '@kestrel/agent-contract/sessions';
+import { DESIGN_RESULTS_BYTES_MAX } from '@kestrel/agent-contract/reviews';
 
 const frame = (over: Record<string, unknown> = {}) => ({ v: CONNECT_PROTOCOL_VERSION, from: 'phone-1', to: 'mac-1', kind: 'request', id: 'f1', body: 'ciphertext', ...over });
 
@@ -240,7 +240,10 @@ describe('the operations', () => {
     ['suggestion.answer', { sessionId: 's1', suggestionId: 'g1', button: 'to:execute', revision: 'sha256:x', answers: 'packed' }, /answers must be an object/],
     ['autopilot.set', { sessionId: 's1', on: true, watch: 'yes' }, /watch must be true or false/],
     ['file.read', { sessionId: 's1', messageId: '../etc/hosts' }, /messageId must be an id/],
-    ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: DESIGN_SHOTS_MAX }, new RegExp(`index must be a screenshot's place on the card, a whole number from 0 to ${DESIGN_SHOTS_MAX - 1}`)],
+    // A review is read whole: any place on the card is asked for (the card refuses one it lacks), never a negative one.
+    ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: -1 }, /index must be a screenshot's place on the card, a whole number from 0/],
+    // A report's design results are bounded by their size and refused whole past it, never cut.
+    ['session.report', { ...GOOD['session.report']!, design: [{ designerId: 'd1', starterId: 's1', title: 'x'.repeat(DESIGN_RESULTS_BYTES_MAX) }] }, /bytes, more than the .* a report's design results may take: the report is refused whole/],
     ['design.shotRead', { sessionId: 's1', suggestionId: 'g1', index: '0' }, /index must be a screenshot's place/],
     ['reviews.seen', { keys: [], seen: true }, /keys must be a list of 1 to 200 keys/],
     ['reviews.dismiss', { keys: ['a'], dismissed: 'yes' }, /dismissed must be true or false/],

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Job } from './account-jobs.ts';
+import type { Job } from '@kestrel/factories';
 import { JOB_STAGGER_MS, jobStep, type ClaimAnswer, type JobStep } from './job-step.ts';
 
 const occurrence = { id: '60', at: 3_600_000 };

@@ -1,13 +1,13 @@
 // The Tickets routes (docs/designs/tickets.md): dismiss and mark read, ask for a ticket's detail, the
 // project a ticket's work would start in, and Work this ticket. The list itself is never asked for:
 // the server pushes it (`tickets` over the socket).
-import type { Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
-import { isPermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import { asDismissedKeys } from '@kestrel/agent-contract/shared/review-requests';
-import { isReviewPlace } from '@kestrel/agent-contract/shared/review-settings';
-import { asTicketSettings, TICKETS_OFF_REASON, ticketsOn, type TicketSourceStatus } from '@kestrel/agent-contract/shared/tickets';
+import type { Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
+import { isPermissionLevel } from '@kestrel/agent-contract/core';
+import { asDismissedKeys } from '@kestrel/agent-contract/reviews';
+import { isReviewPlace } from '@kestrel/agent-contract/reviews';
+import { asTicketSettings, TICKETS_OFF_REASON, ticketsOn, type TicketSourceStatus } from '@kestrel/agent-contract/tickets';
 import type { TicketStore } from './store.ts';
 import type { TicketSync } from './sync.ts';
 import type { JiraConnection } from './jira-connection.ts';

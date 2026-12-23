@@ -6,8 +6,8 @@
 // a log, a report or a failure's words. Slack and Microsoft Teams take an incoming webhook's address; a webhook channel is
 // any address that takes a JSON POST, which covers every smaller tool; email goes through nodemailer
 // (notify-channels/mail.ts). The transports are interfaces so tests reach no network.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { CHANNEL_KIND_LABEL, channelNamed, channelStatus, KESTREL_CHANNEL, MAIL_DEFAULT_PORT, noChannelRefusal, TEST_MESSAGE, testSentResult, type ChannelSecretRef, type ChannelTestResult, type NotifyChannel } from '@kestrel/agent-contract/shared/notify-channels';
+import { Refused } from '@kestrel/agent-contract/core';
+import { CHANNEL_KIND_LABEL, channelNamed, channelStatus, KESTREL_CHANNEL, MAIL_DEFAULT_PORT, noChannelRefusal, TEST_MESSAGE, testSentResult, type ChannelSecretRef, type ChannelTestResult, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { legacyMailServer, mailFailure, nodemailerTransport, type MailServer, type MailTransport } from '../notify-channels/mail.ts';
 
 /** One JSON POST. Resolves when the address answered 2xx; throws a `PostFailure` otherwise. */

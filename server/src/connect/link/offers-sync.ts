@@ -17,9 +17,9 @@
 //   as the writer the service names. Opening it at all proves the key.
 import type { AccountOffers } from '../../account-offers.ts';
 import { offersOf, type OffersSource } from '../../remote-starts/offers.ts';
-import type { AgentModels } from '@kestrel/agent-contract/remote-starts/session-start';
-import { asOffersRecord, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type HeldOffers } from '@kestrel/agent-contract/shared/machine-offers';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import type { AgentModels } from '@kestrel/agent-contract/delegation';
+import { asOffersRecord, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type HeldOffers, type RemoteStartChoices } from '@kestrel/agent-contract/computers';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
@@ -45,6 +45,8 @@ export interface OffersSyncDeps {
   machines(): Machine[];
   /** Project ids kept off Kestrel Connect. */
   keptOff(): readonly string[] | Promise<readonly string[]>;
+  /** What this computer has published changed (`published()`). */
+  published?(): void;
   now?(): number;
   settleMs?: number;
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -57,6 +59,8 @@ export class OffersSync {
   private readonly runner: Runner<boolean>;
   /** What was last sent, by scope and link-up: sent again only when it differs, or after the link came up again. */
   private sent: { scope: string; epoch: number; json: string } | null = null;
+  /** What this computer's record last said, as the service took it; null before the first write of this run. */
+  private last: RemoteStartChoices | null = null;
   /** Rises each time the link comes up: a write made before it does not count as the one owed after it. */
   private epoch = 0;
   /** The agents' last answer; null: ask them on the next pass. */
@@ -184,12 +188,23 @@ export class OffersSync {
     await api.putRecord(id, { generation: key.generation, session: null, project: null, list, body });
     this.sent = { scope, epoch, json };
     this.writes++;
+    this.last = offers;
+    this.deps.published?.();
+  }
+
+  /** What this computer last published it offers (Overview → Cluster's "Takes work" for it), or null before it has. */
+  published(): RemoteStartChoices | null {
+    return this.last;
   }
 
   /** Signed out, or another account: the other computers' records go. */
   async forget(): Promise<void> {
     await this.runner.passEnded();
     this.sent = null;
+    if (this.last) {
+      this.last = null;
+      this.deps.published?.();
+    }
     await this.deps.store.clear();
   }
 

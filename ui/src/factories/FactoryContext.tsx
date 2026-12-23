@@ -6,7 +6,7 @@
 // instructions (an excerpt, Show all and Edit), its context files and its foreman, each with its action in the header.
 // Search, selection, Show all and which editor is open are remembered per account and factory.
 import { useMemo, useState, type ReactNode } from 'react';
-import type { FactoryInputSummary, FactorySummary } from '@kestrel/server/factories';
+import type { FactoryInputSummary, FactorySummary } from '@kestrel/factories';
 import { Files } from 'lucide-react';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { askDialog } from '../components/askDialog.ts';

@@ -1,7 +1,7 @@
 // Where each project's saved actions are kept (shared/saved-actions.ts): one small named setting
 // in the store. Shaped like start-base/prefs.ts: writes run one after another.
 import { randomUUID } from 'node:crypto';
-import { cleanActions, sanitizeActionsByProject, withActions, type ActionsByProject, type SavedAction } from '../shared/saved-actions.ts';
+import { cleanActions, sanitizeActionsByProject, withActions, type ActionsByProject, type SavedAction } from '@kestrel/factories';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const SAVED_ACTIONS_KEY = 'saved-actions';

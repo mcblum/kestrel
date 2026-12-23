@@ -6,12 +6,12 @@ import { Listing } from '../components/Listing.tsx';
 // store's one `bearings` slice. The Lead row is stage 5. In a development build only, Demo shows the designer's sample
 // settings below (SampleSettings.tsx, loaded lazily).
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { BearingsStatus, BearingsView } from '@kestrel/server/bearings-status';
-import { BACKFILL_CHOICES, CODEX_LEFT_OUT, type BackfillChoice, type BearingsModel } from '@kestrel/server/bearings-settings';
-import { BEARINGS_LIMIT_TABLE, type BearingsLimitKey, type BearingsLimits } from '@kestrel/server/bearings-limits';
-import { AGENT_LABEL } from '@kestrel/agent-contract/model';
+import type { BearingsStatus, BearingsView } from '@kestrel/bearings';
+import { BACKFILL_CHOICES, CODEX_LEFT_OUT, type BackfillChoice, type BearingsModel } from '@kestrel/bearings';
+import { BEARINGS_LIMIT_TABLE, type BearingsLimitKey, type BearingsLimits } from '@kestrel/bearings';
+import { AGENT_LABEL } from '@kestrel/agent-contract/core';
 import { useCapabilities } from '../components/controls/useCapabilities.ts';
-import { effortLabel, modelLabel, optionFor } from '@kestrel/agent-contract/shared/model-choice';
+import { effortLabel, modelLabel, optionFor } from '@kestrel/agent-contract';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { useDraft } from '../unsaved.ts';

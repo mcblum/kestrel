@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import type { Project, SessionView } from '@kestrel/agent-contract/model';
-import { tildePath } from '@kestrel/server/project-search';
+import type { Project, SessionView } from '@kestrel/agent-contract/core';
+import { tildePath } from '@kestrel/navigation';
 import { ImportClaudeProjects } from './ImportClaudeProjects.tsx';
 import { PageHeader } from './PageHeader.tsx';
 

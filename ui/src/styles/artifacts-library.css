@@ -8,30 +8,30 @@
 }
 .kestrel .inbox-row.art-row .inbox-open {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  column-gap: 8px;
+  grid-template-columns: 78px minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  column-gap: 12px;
+  row-gap: 1px;
   align-items: center;
+  align-content: center;
   text-align: left;
   background: none;
   border: 0;
-  padding: 0;
   font: inherit;
   color: inherit;
   cursor: pointer;
   min-width: 0;
+  min-height: 60px;
 }
-.art-row .inbox-open svg {
-  grid-row: 1 / 3;
-  width: 16px;
-  height: 16px;
-  color: var(--s-label);
-}
-.art-row .inbox-open span {
+.art-row .inbox-open > span:not(.art-thumb) {
   grid-column: 2;
+  min-width: 0;
 }
-.art-row .inbox-title {
+.kestrel .art-row .inbox-title {
   font-weight: 500;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .art-row .inbox-open:hover .inbox-title {
   text-decoration: underline;
@@ -42,14 +42,25 @@
   min-width: 0;
 }
 .art-row small,
-.art-row .art-note {
+.art-row .art-note,
+.art-row .art-folder-line,
+.art-row .art-expiry {
   display: block;
   font-size: 11px;
   color: var(--s-muted);
   margin-top: 3px;
 }
+.art-row .art-folder-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .art-row .art-note {
   overflow-wrap: anywhere;
+}
+.kestrel .art-expiry.soon {
+  color: var(--s-ink);
+  font-weight: 600;
 }
 .kestrel .art-wait {
   font-size: 12px;
@@ -68,30 +79,364 @@
   display: grid;
   gap: var(--space-block, 12px);
   min-width: 0;
+  align-content: start;
+}
+
+/* The thumbnail (ArtifactThumb.tsx): inert, bounded, on paper in both themes. */
+.kestrel .art-thumb {
+  grid-column: 1;
+  grid-row: 1 / span 6;
+  display: block;
+  height: 52px;
+  overflow: hidden;
+  position: relative;
+  pointer-events: none;
+  user-select: none;
+  background: var(--s-paper);
+  border: 1px solid var(--s-line);
+  border-radius: 5px;
+  container-type: inline-size;
+}
+.art-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.art-thumb.art-thumb-icon {
+  display: grid;
+  place-items: center;
+  color: var(--s-label);
+}
+.kestrel .art-thumb.art-thumb-icon svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.3;
+}
+.art-thumb .art-thumb-prose,
+.art-thumb .art-thumb-code {
+  display: block;
+  padding: 7cqw;
+  font-size: 5.3cqw;
+  line-height: 1.5;
+  color: var(--s-label);
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.art-thumb .art-thumb-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: pre;
+}
+.art-thumb .art-thumb-prose strong {
+  display: block;
+  font-size: 7cqw;
+  line-height: 1.3;
+  margin-bottom: 4cqw;
+  color: var(--s-ink);
+}
+.art-thumb .art-thumb-prose span {
+  display: block;
+  margin-bottom: 5cqw;
+}
+
+/* A folder entry: the checkbox's and the menu's places kept empty, so its name lines up with the files'. */
+.art-folder-row .listing-check-space {
+  width: var(--listing-check);
+}
+.art-folder-row .art-menu-space {
+  width: 28px;
+}
+
+/* An owner's tab has no owner column. */
+.kestrel .inbox-row.art-row:not(:has(.art-owner)) {
+  grid-template-columns: var(--listing-check) minmax(0, 1fr) 22% 28px;
+}
+
+/* Table or Grid, beside Add file. */
+.kestrel .art-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+}
+.kestrel .art-view-switch .icon-button {
+  height: 24px;
+  width: 28px;
+  color: var(--s-muted);
+}
+.kestrel .art-view-switch [aria-pressed='true'] {
+  background: var(--s-soft);
+  color: var(--s-ink);
+}
+
+/* Grid: the same rows as tiles, the thumbnail above the name. */
+.kestrel .inbox-list.art-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(229px, 100%), 1fr));
+  gap: 14px;
+}
+.kestrel .art-grid .inbox-row.art-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  padding: var(--listing-inset);
+}
+.kestrel .art-grid .art-row .inbox-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0;
+  min-height: 0;
+}
+.kestrel .art-grid .art-thumb {
+  height: 134px;
+  margin-bottom: 8px;
+}
+.kestrel .art-grid .art-thumb.art-thumb-icon svg {
+  width: 42px;
+  height: 42px;
+}
+.kestrel .art-grid .art-row .inbox-title {
+  padding: 2px 30px 2px calc(var(--listing-check) + 10px);
+}
+.kestrel .art-grid .art-row > .listing-check,
+.kestrel .art-grid .art-row > .listing-check-space {
+  position: absolute;
+  top: calc(var(--listing-inset) + 134px + 8px + 3px);
+  left: var(--listing-inset);
+}
+.kestrel .art-grid .art-row > .inbox-row-menu {
+  position: absolute;
+  top: calc(var(--listing-inset) + 134px + 8px - 4px);
+  right: var(--listing-inset);
+}
+.kestrel .art-grid .art-row :is(.art-owner, .art-by) {
+  display: block;
+  font-size: 11px;
+  color: var(--s-muted);
+}
+.kestrel .art-grid .art-row :is(.art-owner, .art-by) small {
+  display: inline;
+  margin: 0;
+}
+.kestrel .art-grid .art-owner small::before,
+.kestrel .art-grid .art-by small::before {
+  content: ' · ';
+}
+.kestrel .art-grid .art-by:empty,
+.kestrel .art-grid .art-menu-space {
+  display: none;
+}
+
+@container (max-width: 650px) {
+  .kestrel .art-table .inbox-row.art-row,
+  .kestrel .art-table .inbox-row.art-row:not(:has(.art-owner)) {
+    grid-template-columns: var(--listing-check) minmax(0, 1fr) 28px;
+    row-gap: 0;
+  }
+  .kestrel .art-table .art-owner,
+  .kestrel .art-table .art-by {
+    grid-column: 2;
+    padding-left: 94px;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 5px;
+    align-items: baseline;
+    font-size: 11px;
+  }
+  .kestrel .art-table .art-by:empty {
+    display: none;
+  }
+  .art-table .art-row .inbox-row-menu,
+  .art-table .art-row .art-menu-space {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+  }
+  .art-table .art-row .listing-check,
+  .art-table .art-row .listing-check-space {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+  .art-table .art-row .inbox-open {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .kestrel .inbox-list.art-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(192px, 100%), 1fr));
+  }
+}
+@container (max-width: 400px) {
+  .kestrel .art-table .inbox-row.art-row .inbox-open {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .kestrel .art-table .art-thumb {
+    height: 40px;
+  }
+  .kestrel .art-table .art-owner,
+  .kestrel .art-table .art-by {
+    padding-left: 68px;
+  }
+}
+
+/* The folder frame (ArtifactFolders.tsx): Factories' path and list, holding the library. */
+.art-page-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.kestrel .floor.art-folders {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.kestrel .art-folders > .layout {
+  flex: 1;
+  min-height: 0;
+}
+.kestrel .art-folders .rail a {
+  min-width: 0;
+}
+.kestrel .art-folders .rail-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kestrel .art-folders .art-folders-empty {
+  margin: 4px 10px;
+  color: var(--s-muted);
+  font-size: 12px;
+}
+.kestrel .art-folders .art-tree-row {
+  min-width: 0;
+}
+/* A folder's name takes the room of its open (semibold) weight whether open or not, so choosing it shifts nothing:
+   a hidden semibold copy sizes the one column, and the shown name is cut with an ellipsis inside it. */
+.kestrel .art-folders .rail .art-tree-name {
+  display: inline-grid;
+  grid-template-columns: minmax(0, max-content);
+  min-width: 0;
+}
+.kestrel .art-folders .rail .art-tree-name > span,
+.kestrel .art-folders .rail .art-tree-name::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kestrel .art-folders .rail .art-tree-name::after {
+  content: attr(data-text);
+  font-weight: 600;
+  visibility: hidden;
+  height: 0;
+}
+/* The chevron after a folder's name, as the app sidebar draws it (organize.css .fold-toggle). */
+.kestrel .art-folders .fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.kestrel .art-folders .fold-toggle:hover {
+  background: color-mix(in srgb, var(--s-muted) 22%, transparent);
+}
+.kestrel .art-folders .fold-toggle:focus-visible {
+  outline: 1px solid var(--s-muted);
+}
+.kestrel .art-folders .fold-toggle svg.fold-chevron {
+  width: 11px;
+  height: 11px;
+  color: var(--s-muted);
+  opacity: .7;
+}
+.kestrel .art-folder-count {
+  margin-left: auto;
+  color: var(--s-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.kestrel .art-folders .art-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.kestrel .art-folders .art-path > svg {
+  width: 11px;
+  flex: none;
+  color: var(--s-muted);
+}
+.kestrel .art-folders .art-path a:hover {
+  text-decoration: underline;
+}
+.kestrel .art-file-pane {
+  overflow: auto;
+  min-width: 0;
+  container-type: inline-size;
+}
+.kestrel .art-page-frame .art-file-pane > .art-library {
+  max-width: 1104px;
+  margin: 0 auto;
+  padding: 28px 32px;
 }
 @container (max-width: 650px) {
-  .kestrel .inbox-row.art-row {
-    grid-template-columns: var(--listing-check) minmax(0, 1fr) 28px;
+  .kestrel .art-page-frame .art-file-pane > .art-library {
+    padding: 20px 16px;
   }
-  .kestrel .art-owner,
-  .kestrel .art-by {
-    grid-column: 2;
-    padding-left: 28px;
-    display: flex;
-    gap: 5px;
-    align-items: baseline;
-  }
-  .art-row .inbox-row-menu {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .art-row .listing-check {
-    grid-row: 1;
-  }
-  .art-row .inbox-open {
-    grid-column: 2;
-    grid-row: 1;
-  }
+}
+.kestrel .art-folders .art-file-pane > .art-library {
+  padding-top: 16px;
+}
+
+/* Expiration date (ArtifactExpiry.tsx), in the shared dialog. */
+.art-expiry-form {
+  display: grid;
+  gap: 12px;
+}
+.art-expiry-name {
+  margin: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-expiry-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 8px;
+}
+.art-expiry-help {
+  margin: 0;
+  color: var(--s-muted);
+  overflow-wrap: anywhere;
+}
+.kestrel .pr-merge-actions .art-expiry-clear {
+  margin-right: auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--s-ink);
+  text-decoration: underline;
+  font-size: 12px;
 }
 
 /* Add file and Rename: a narrow form page. */
@@ -145,3 +490,28 @@
   gap: 8px;
 }
 
+.kestrel .art-library > .page-head {
+  margin-bottom: 0;
+}
+.kestrel .art-grid .art-folder-row .inbox-title {
+  padding-left: 0;
+}
+.kestrel .pr-merge-actions .art-expiry-clear {
+  order: -1;
+}
+/* Very narrow (a factory's tab beside its list in a small window): no thumbnail in Table, the text has the room. */
+@container (max-width: 300px) {
+  .kestrel .art-table .inbox-row.art-row .inbox-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kestrel .art-table .art-thumb {
+    display: none;
+  }
+  .art-table .art-row .inbox-open > span:not(.art-thumb) {
+    grid-column: 1;
+  }
+  .kestrel .art-table .art-owner,
+  .kestrel .art-table .art-by {
+    padding-left: 4px;
+  }
+}

@@ -2,9 +2,9 @@
 // of the four tools, what `imported_list` lists and in what pages, what `imported_read` reads out of a
 // stored conversation, and the one wording of the line a filing leaves in the conversation. Pure: the
 // tools (import/sort-tools.ts) and the two suggestion kinds read the workspace and call these.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { awaitsContinuing, inImported } from './imported-sessions.ts';
-import { newestFirst, recencyOf, type OrderKey, type Timed } from '@kestrel/agent-contract/shared/session-order';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { awaitsContinuing, inImported } from '@kestrel/agent-contract/sessions';
+import { newestFirst, recencyOf, type OrderKey, type Timed } from '@kestrel/agent-contract/sidebar';
 
 /** Most rows one `imported_list` call answers. */
 export const IMPORTED_PAGE = 25;

@@ -8,11 +8,11 @@
 // widens it. Every state's look is in design/workflow-inputs/screens.
 import { memo, useMemo, type ReactNode } from 'react';
 import { ArrowRight, Workflow } from 'lucide-react';
-import { asGatePayload, firstMissing, gateButtons, missingWords, nextStageOf, stageNameOf, START_OPTIONS, type GatePayload } from '@kestrel/server/workflow-gates';
-import { checkAnswers, unanswered, valueProblem, type AnswerValue, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
-import { picksOwnWay } from '@kestrel/agent-contract/shared/workflow';
-import type { Run, RunStep } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { asGatePayload, firstMissing, gateButtons, missingWords, nextStageOf, stageNameOf, START_OPTIONS, type GatePayload } from '@kestrel/factories';
+import { checkAnswers, unanswered, valueProblem, type AnswerValue, type Field } from '@kestrel/agent-contract/workflows';
+import { picksOwnWay } from '@kestrel/agent-contract/workflows';
+import type { Run, RunStep } from '@kestrel/agent-contract/workflows';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';

@@ -3,8 +3,8 @@
 // known yet), less often for a request that is just open, slowly while none is linked (one may be
 // opened), and never once every request is merged or closed. The UI never asks on a timer: it holds
 // what the server pushed. Pure.
-import { primaryPullRequest, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { primaryPullRequest, type PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
 
 export const CHANGING_POLL_MS = 15_000;
 export const OPEN_POLL_MS = 60_000;

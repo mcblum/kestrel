@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import { dataDir as resolveDataDir } from '@kestrel/agent-host/data-dir';
 import { nodeAgentsEnv } from '@kestrel/agent-host/agents/kestrel-agents';
 import { useHostKind } from '@kestrel/agent-host/host';
-import { NODE_CLI } from '@kestrel/agent-contract/shared/node-commands';
+import { NODE_CLI } from '@kestrel/agent-contract/computers';
 import { DEFAULT_LOG_LINES, parseCliArgs } from './node-control/args.ts';
 import { commandHelpText, nodeUsageText, usageText } from './node-control/help.ts';
 import { runNode } from './node-control/run.ts';

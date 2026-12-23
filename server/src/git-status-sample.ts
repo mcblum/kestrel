@@ -5,8 +5,8 @@
 // A sidebar row's change counts come from the seeded Changes and these uncommitted counts
 // (sampleChangeCounts): "Fix partial writes in the search index" shows the changes icon in amber,
 // "Keyboard shortcuts" in grey.
-import type { ChangeCounts, GitStatus } from '@kestrel/agent-contract/shared/details';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { ChangeCounts, GitStatus } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 
 const SAMPLE: Readonly<Record<string, GitStatus>> = {
   'kestrel/please-re-review-this-pr-https-g-ab07f9cf': { ahead: 0, behind: 0, uncommitted: 0, baseLabel: 'mcblum/chore/fix-stupid-lambdas at 758ee2c' },

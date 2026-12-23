@@ -1,4 +1,4 @@
-import type { StoreCollectedSummary } from '@kestrel/agent-contract/shared/factory-store';
+import type { StoreCollectedSummary } from '@kestrel/agent-contract/factories';
 // The factories' book over HTTP (shared/account-factories.ts, factories/service.ts), in the style of the agents' book's
 // routes, and its push: every window holds the view once, in the store's `factories` slice, filled from
 // `{ type: 'factories', view }`. (Until the rename, /api/factories was the workflows'; they are /api/workflows now.)
@@ -45,8 +45,8 @@ import type { StoreCollectedSummary } from '@kestrel/agent-contract/shared/facto
 import type { WebSocketServer } from 'ws';
 import type { FactoryDrafts } from './drafts.ts';
 import { attachView } from '../agent-book/routes.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { InputPin } from '@kestrel/agent-contract/shared/factory-inputs';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { InputPin } from '@kestrel/agent-contract/factories';
 import type { HookCounts } from '../workflows/inputs/hook.ts';
 import type { FactoryHooks, HookOptions } from '../workflows/inputs/hooks-service.ts';
 import type { InputNote } from '../workflows/inputs/sources.ts';

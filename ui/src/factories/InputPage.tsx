@@ -6,9 +6,9 @@
 // through the factory's input routes (shared/factory-inputs.ts) and returns to the list.
 import { useMachineName } from '../machines.ts';
 import { useId, useMemo, useRef, useState } from 'react';
-import type { FactoryInputSummary, FactorySummary } from '@kestrel/server/factories';
-import { scheduleProblem } from '@kestrel/agent-contract/shared/job-schedule';
-import { HOOK_DROP_WORDS, INPUT_KIND_LABEL, SWITCHED_INPUT_KINDS, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
+import type { FactoryInputSummary, FactorySummary } from '@kestrel/factories';
+import { scheduleProblem } from '@kestrel/agent-contract/workflows';
+import { HOOK_DROP_WORDS, INPUT_KIND_LABEL, SWITCHED_INPUT_KINDS, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import { askDialog } from '../components/askDialog.ts';
 import { JobScheduleFields, initialJobSchedule } from '../pages/JobScheduleFields.tsx';
 import { openView } from '../route.ts';

@@ -6,11 +6,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BROWSER_PIN_FILE, browserFolder, browserPinOf, parseBrowserPin, PLAYWRIGHT_PACKAGE, type BrowserPin } from '@kestrel/agent-contract/shared/node-browser';
-import { nodeBrowserOf, type NodeBrowser } from '@kestrel/agent-contract/shared/node-browser-state';
-import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
-import { BROWSER_PATH_MAX } from '@kestrel/agent-contract/shared/computer-settings';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import { BROWSER_PIN_FILE, browserFolder, browserPinOf, parseBrowserPin, PLAYWRIGHT_PACKAGE, type BrowserPin } from '@kestrel/agent-contract/computers';
+import { nodeBrowserOf, type NodeBrowser } from '@kestrel/agent-contract/computers';
+import { nodeInstallPaths } from '@kestrel/agent-contract/computers';
+import { BROWSER_PATH_MAX } from '@kestrel/agent-contract/computers';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 const readText = (path: string): string | null => {

@@ -5,9 +5,9 @@
 //
 // Nothing here is a session of this computer: these rows are never in `sessions`, so the runtime, the
 // bring-up code and every adapter never see them.
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
-import type { AccountChunk, AccountHead, HeadRecord, Machine } from '@kestrel/agent-contract/shared/machines';
+import type { AccountChunk, AccountHead, HeadRecord, Machine } from '@kestrel/agent-contract/computers';
 
 const MACHINE = 'machine|';
 const DETAIL = 'detail|';
@@ -29,6 +29,8 @@ export interface FeedMark {
 
 /** One reading of the change feed, to be stored whole or not at all. */
 export interface ReplicaBatch {
+  /** The receiving device, used to break ties between independently seeded guides. */
+  here?: string;
   heads: readonly HeadRecord[];
   /** Sessions whose heads were deleted. */
   gone: readonly string[];
@@ -76,6 +78,9 @@ function supersededBy(head: AccountHead, other: AccountHead): boolean {
 }
 
 export class AccountReplica {
+  // Recheck a persisted replica on the first pass after upgrade. Later passes only need
+  // reconciliation when a guide arrives, not for every unrelated update to the account.
+  private checkedGuidesFor?: string;
   private readonly headListeners = new Set<(heads: readonly AccountHead[]) => void>();
   /**
    * Sessions this computer is starting on another computer whose head is still the one it made (`started`), and whose
@@ -96,7 +101,8 @@ export class AccountReplica {
 
   constructor(
     private readonly db: Persistence,
-    private readonly changed: () => void,
+    private readonly changed: (unpinned?: boolean) => void,
+    private readonly reconcileGuides?: (tx: Persistence, here: string, heads: readonly AccountHead[]) => Promise<'removed' | 'unpinned' | undefined>,
   ) {}
 
   /** Told of the heads a reading of the change feed wrote or changed, once it is stored (a worker node's mirror fetches their projects, project-clone/mirror.ts). Returns the undo. */
@@ -132,6 +138,7 @@ export class AccountReplica {
    * the workspace is told once, and only when something it draws differs. Answers whether anything did.
    */
   async apply(batch: ReplicaBatch): Promise<boolean> {
+    let unpinned = false;
     let written: AccountHead[] = [];
     // The heads this write deleted, once it committed: a start among them was taken back with its head.
     let dropped: string[] = [];
@@ -193,6 +200,13 @@ export class AccountReplica {
         for (const id of gone) await tx.deleteAccountRecord(DETAIL + id);
       }
       dropped = [...gone];
+      const checkGuides = (batch.here !== this.checkedGuidesFor && stored.some(h => h.guide)) ||
+        puts.some(h => h.guide && !before.get(h.id)?.guide);
+      if (checkGuides && this.reconcileGuides && batch.here) {
+        const result = await this.reconcileGuides(tx, batch.here, await tx.listAccountSessions());
+        if (result) any = true;
+        unpinned = result === 'unpinned';
+      }
       if (batch.mark) await tx.putAccountRecord(FEED, JSON.stringify(batch.mark));
       return any || puts.length + gone.size > 0;
      } catch (error) {
@@ -205,6 +219,7 @@ export class AccountReplica {
       giveBack();
       throw error;
     });
+    this.checkedGuidesFor = batch.here;
     // That computer's own head replaced the one made here: it is an ordinary head from now on. Only a head this write
     // took (its machine a member, and the one that runs the session) says so: one it passed over makes nothing.
     const made = [...cleared];
@@ -214,7 +229,7 @@ export class AccountReplica {
     const given = new Set(batch.heads.map((h) => h.head.id));
     this.remember([...batch.gone.filter((id) => !given.has(id)), ...staled]);
     const gone = dropped.filter((id) => this.provisional.delete(id));
-    if (differs) this.changed();
+    if (differs) this.changed(unpinned);
     if (written.length > 0) for (const listener of this.headListeners) listener(written);
     this.settle(made, true);
     this.settle(gone, false);

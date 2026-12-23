@@ -1,8 +1,8 @@
 // What a start asked by another device of the account starts with (A8; kestrel-connect.md, "Actions"):
 // the choices this computer's own button would send, never Bypass. Pure.
-import type { Agent } from '@kestrel/agent-contract/model';
-import { remoteStartPermission, type PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import { startControls, storedRemembered } from '@kestrel/agent-contract/shared/sticky-controls';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { remoteStartPermission, type PermissionLevel } from '@kestrel/agent-contract/core';
+import { startControls, storedRemembered } from '@kestrel/agent-contract';
 
 export interface DeskChoices {
   agent: Agent;

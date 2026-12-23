@@ -12,8 +12,8 @@
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NODE_UNIT_NAME } from '@kestrel/agent-contract/shared/node-service';
-import { INSTALL_NO_BUNDLE_EXIT, isVersion, noBuildText, type FailedUpdate } from '@kestrel/agent-contract/shared/node-update';
+import { NODE_UNIT_NAME } from '@kestrel/agent-contract/computers';
+import { INSTALL_NO_BUNDLE_EXIT, isVersion, noBuildText, type FailedUpdate } from '@kestrel/agent-contract/computers';
 import { upgradePlan, type InstalledBundle } from '../node-control/upgrade.ts';
 
 /** The folder in Kestrel's folder the runner works in. */

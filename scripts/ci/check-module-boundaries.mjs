@@ -2,19 +2,15 @@
 // (`"nx": { "tags": ["type:…"] }` in its package.json) and may depend only on lower layers. Every workspace dependency
 // is checked twice: as declared in package.json, and as imported in source (parsed, so comments never count and an
 // import the manifest forgot is still caught). Another project is reached through its package name and a path its
-// `exports` lists, never by a relative path or a path into its files. What predates these rules (app-to-app imports
-// and wildcard exports) is listed in module-boundaries-baseline.json; `--against <rev>` refuses any entry that the
-// baseline at that revision does not have, so the list can only shrink.
-import { execFileSync } from 'node:child_process';
+// `exports` lists, never by a relative path or a path into its files. An app never depends on another app, and no
+// package exports a wildcard.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 // Lower layers never import higher ones. `type:util` may use other utilities; every other layer only strictly lower
 // ones, so two providers can never import each other. Tooling may use anything and nothing may use it.
-export const LAYERS = ['type:util', 'type:contract', 'type:host', 'type:provider', 'type:app', 'type:tooling'];
-export const BASELINE_PATH = 'scripts/ci/module-boundaries-baseline.json';
-const EMPTY_BASELINE = { appImports: {}, wildcardExports: {} };
+export const LAYERS = ['type:util', 'type:contract', 'type:domain', 'type:host', 'type:provider', 'type:app', 'type:tooling'];
 
 const SOURCE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'out', 'release', 'coverage', '.nx', '.vite', 'build']);
@@ -146,8 +142,7 @@ function layerProblem(project, target) {
 const isAppEdge = (project, target) => layerOf(project) === 'type:app' && layerOf(target) === 'type:app';
 
 // Returns every violation as a sentence naming the file, so the agent or person who wrote it can act on it.
-export function check(root, given = EMPTY_BASELINE) {
-  const baseline = { ...EMPTY_BASELINE, ...given };
+export function check(root) {
   const projects = readProjects(root);
   const byName = new Map(projects.map(project => [project.name, project]));
   const absolute = projects.map(project => ({ project, path: resolve(root, project.dir) + sep }));
@@ -155,8 +150,6 @@ export function check(root, given = EMPTY_BASELINE) {
     .filter(({ path: prefix }) => (path + sep).startsWith(prefix))
     .sort((a, b) => b.path.length - a.path.length)[0]?.project;
   const problems = [];
-  const appImportsSeen = new Set();
-  const listedApps = (app, name) => (baseline.appImports[app] ?? []).some(spec => packageName(spec).name === name);
 
   for (const project of projects) {
     const manifest = `${project.dir}/package.json`;
@@ -165,20 +158,16 @@ export function check(root, given = EMPTY_BASELINE) {
         `(one of ${LAYERS.join(', ')}).`);
     }
     for (const key of project.exports.filter(key => key.includes('*'))) {
-      if (!(baseline.wildcardExports[project.name] ?? []).includes(key)) {
-        problems.push(`${manifest}: the wildcard export "${key}" exposes every file. ` +
-          'List each public entry point by name instead.');
-      }
+      problems.push(`${manifest}: the wildcard export "${key}" exposes every file. ` +
+        'List each public entry point by name instead.');
     }
     // Declared edges count even before any source uses them: Nx and pnpm already link them.
     for (const name of project.deps) {
       const target = byName.get(name);
       if (!target || target === project) continue;
       if (isAppEdge(project, target)) {
-        if (!listedApps(project.name, name)) {
-          problems.push(`${manifest}: the app ${project.name} may not depend on the app ${name}. ` +
-            'Move the shared code into a library under packages/ that both import.');
-        }
+        problems.push(`${manifest}: the app ${project.name} may not depend on the app ${name}. ` +
+          'Move the shared code into a library under packages/ that both import.');
         continue;
       }
       const problem = layerProblem(project, target);
@@ -215,11 +204,8 @@ export function check(root, given = EMPTY_BASELINE) {
             'entry point to its exports if this belongs to its public API.');
         }
         if (isAppEdge(project, target)) {
-          appImportsSeen.add(`${project.name} -> ${specifier}`);
-          if (!(baseline.appImports[project.name] ?? []).includes(specifier)) {
-            problems.push(`${file}: "${specifier}" makes the app ${project.name} depend on the app ${name}. ` +
-              'Move the shared code into a library under packages/ that both import.');
-          }
+          problems.push(`${file}: "${specifier}" makes the app ${project.name} depend on the app ${name}. ` +
+            'Move the shared code into a library under packages/ that both import.');
           continue;
         }
         // A declared edge was judged with the manifest above; judge an undeclared one here.
@@ -229,79 +215,11 @@ export function check(root, given = EMPTY_BASELINE) {
     }
   }
 
-  for (const [app, specifiers] of Object.entries(baseline.appImports)) {
-    for (const specifier of specifiers) {
-      if (!appImportsSeen.has(`${app} -> ${specifier}`)) {
-        problems.push(`${BASELINE_PATH}: ${app} no longer imports "${specifier}". ` +
-          'Remove it from the baseline so it cannot come back.');
-      }
-    }
-  }
-  for (const [name, keys] of Object.entries(baseline.wildcardExports)) {
-    for (const key of keys) {
-      if (!byName.get(name)?.exports.includes(key)) {
-        problems.push(`${BASELINE_PATH}: ${name} no longer exports "${key}". ` +
-          'Remove it from the baseline so it cannot come back.');
-      }
-    }
-  }
   return problems;
-}
-
-// Entries the proposed baseline has and the target's does not. The baseline only ever shrinks.
-export function baselineGrowth(proposed, target) {
-  const problems = [];
-  for (const section of Object.keys(EMPTY_BASELINE)) {
-    for (const [name, entries] of Object.entries(proposed[section] ?? {})) {
-      const allowed = target[section]?.[name] ?? [];
-      for (const entry of entries.filter(entry => !allowed.includes(entry))) {
-        problems.push(`${BASELINE_PATH}: "${entry}" was added to ${section} for ${name}. The baseline only shrinks: ` +
-          'fix the boundary instead of listing it.');
-      }
-    }
-  }
-  return problems;
-}
-
-const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const gitOk = (root, ...args) => { try { git(root, ...args); return true; } catch { return false; } };
-
-const TARGET_REF = 'refs/module-boundaries/target';
-
-// The baseline at `rev`, or undefined when that revision predates it. A branch name is fetched from origin into a ref
-// of this check's own and read at its current tip, so a merge request is held to what its target has now, never to a
-// stale local branch of that name; a failed fetch throws. A commit is read locally, fetched when missing. Whatever
-// cannot be read throws: the comparison never passes blind.
-export function baselineAt(root, rev) {
-  let commit = rev;
-  if (!/^[0-9a-f]{40}$/.test(rev)) {
-    if (!gitOk(root, 'fetch', '--no-tags', '--depth=1', 'origin', `+refs/heads/${rev}:${TARGET_REF}`)) {
-      throw new Error(`Cannot fetch the branch ${rev} from origin to compare the module-boundaries baseline with.`);
-    }
-    commit = TARGET_REF;
-  } else if (!gitOk(root, 'cat-file', '-e', `${rev}^{commit}`)) {
-    gitOk(root, 'fetch', '--no-tags', '--depth=1', 'origin', rev);
-  }
-  if (!gitOk(root, 'cat-file', '-e', `${commit}^{commit}`)) {
-    throw new Error(`Cannot read revision ${rev} to compare the module-boundaries baseline with.`);
-  }
-  if (!gitOk(root, 'cat-file', '-e', `${commit}:${BASELINE_PATH}`)) return undefined;
-  return JSON.parse(git(root, 'show', `${commit}:${BASELINE_PATH}`));
 }
 
 if (import.meta.main) {
-  const root = resolve(import.meta.dirname, '../..');
-  const baseline = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'));
-  const problems = check(root, baseline);
-  const flag = process.argv.indexOf('--against');
-  const against = flag < 0 ? undefined : process.argv[flag + 1];
-  if (flag >= 0 && (!against || /^0+$/.test(against))) {
-    console.log('Module boundaries: no earlier revision to compare the baseline with.');
-  } else if (against) {
-    const target = baselineAt(root, against);
-    if (target) problems.push(...baselineGrowth(baseline, target));
-    else console.log(`Module boundaries: ${against} has no baseline yet, so this change introduces it.`);
-  }
+  const problems = check(resolve(import.meta.dirname, '../..'));
   if (problems.length) {
     console.error(`Module boundaries: ${problems.length} problem(s). See DEVELOPMENT.md, "Module boundaries".`);
     for (const problem of problems) console.error(`- ${problem}`);

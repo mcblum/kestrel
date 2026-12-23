@@ -2,7 +2,7 @@
 // remembered with the rest of the sidebar (`collapsed`). `add`, when given, is the "+" beside it.
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { MenuItem } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
 import { viewTitle } from '../pages/viewTitle.ts';
 import { RowOpen } from './SidebarRowParts.tsx';

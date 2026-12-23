@@ -1,7 +1,7 @@
 // Where Settings → General → "Crash reports" is kept: one small named setting in the store, so
 // every persistence provider keeps it (shaped like commit-signing/prefs.ts). Writes run one after
 // another. `current()` is what the reporter asks before each report, without waiting on the store.
-import { DEFAULT_CRASH_REPORT_PREFS, sanitizeCrashReportPrefs, type CrashReportPrefs } from '../shared/crash-reports.ts';
+import { DEFAULT_CRASH_REPORT_PREFS, sanitizeCrashReportPrefs, type CrashReportPrefs } from '@kestrel/settings';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const CRASH_REPORTS_KEY = 'crash-reports';

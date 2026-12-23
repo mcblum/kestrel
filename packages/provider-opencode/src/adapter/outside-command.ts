@@ -14,7 +14,7 @@
 // as a plain argument, a path inside a script file) is not seen: OpenCode has no sandbox.
 import { realpathSync } from 'node:fs';
 import { posix } from 'node:path';
-import { pathIn, type Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import { pathIn, type Bounds } from '@kestrel/agent-contract/sandbox';
 
 /** Devices any command may write to: they reach no folder. */
 const DEVICES = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', '/dev/fd'];

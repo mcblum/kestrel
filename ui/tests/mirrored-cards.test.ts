@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mirroredCardKey, mirroredCards, shownMirroredCards, withAcknowledged } from '@kestrel/agent-contract/shared/open-cards';
+import { mirroredCardKey, mirroredCards, shownMirroredCards, withAcknowledged } from '@kestrel/agent-contract/sessions';
 
 const sessions = [
   { id: 'parent', openCards: { suggestions: [{ id: 'signoff', about: 'child' }] } },

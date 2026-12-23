@@ -5,10 +5,10 @@ import { expect, it } from 'vitest';
 import { AgentsBook } from '../agent-book/book.ts';
 import { JobsBook } from '../jobs/book.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { agentOf, agentRunners, bookWithNewAgent, type AgentDefinition } from '@kestrel/agent-contract/shared/account-agents';
-import { bookWithNew, jobOf, LOCAL_JOB_MACHINE, type JobFields } from '../shared/account-jobs.ts';
+import { agentOf, agentRunners, bookWithNewAgent, type AgentDefinition } from '@kestrel/agent-contract/factories';
+import { bookWithNew, jobOf, LOCAL_JOB_MACHINE, type JobFields } from '@kestrel/factories';
 import { bookWithWho, keptWho } from '../shared/account-who.ts';
-import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { cleanWhoDoesWhat, NOBODY, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { OLD_WHO_DOES_WHAT_KEY, WhoBook } from './book.ts';
 import { WhoDoesWhatPrefs } from './prefs.ts';
 

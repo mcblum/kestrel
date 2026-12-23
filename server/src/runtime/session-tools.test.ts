@@ -6,7 +6,7 @@ import { expectedTools } from '@kestrel/provider-opencode/adapter/started';
 import { KESTREL_TOOLS, loadsWithSession, type KestrelToolName } from '@kestrel/agent-contract';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { FACTORY_TOOLS } from '@kestrel/agent-host/shared/factories-switch';
+import { FACTORY_TOOLS } from '@kestrel/factories';
 import { FakeAgents, quiesce } from '../test-agent.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
 import { Workspace } from '../workspace.ts';

@@ -1,7 +1,7 @@
 // The notification sounds (server: shared/notifications.ts), made with the browser's own audio:
 // no sound files to ship. Each is short and quiet. A browser that will not start audio (no user
 // gesture yet) simply plays nothing.
-import type { SoundId } from '@kestrel/server/notifications';
+import type { SoundId } from '@kestrel/factories';
 
 /** One note: its pitch (Hz; a pair slides from the first to the second), when it starts and how long it rings (seconds). */
 interface Note {

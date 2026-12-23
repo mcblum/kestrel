@@ -1,7 +1,7 @@
 // A fake of what the workflow runner asks of the rest of Kestrel (runner.ts `WorkflowHost`), for the runner's and the
 // tools' tests: it records what was asked and answers as a test sets it up.
-import type { StageDoes } from '@kestrel/agent-contract/shared/workflow';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { StageDoes } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { WorkflowHost, HandedClaims } from './runner.ts';
 
 export class FakeHost implements WorkflowHost {

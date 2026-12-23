@@ -7,9 +7,9 @@ import { Background } from '../../background/registry.ts';
 import { WorkflowRunner } from '../../workflows/runner.ts';
 import { WorkflowsService } from '../../workflows/service.ts';
 import { FakeHost } from '../../workflows/test-host.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { failedAt, recentFailures, unseenFailures, runSeenRef } from '../../shared/run-failures.ts';
-import { runClearedKey, workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { failedAt, recentFailures, unseenFailures, runSeenRef } from '@kestrel/factories';
+import { runClearedKey, workflowSeenKey } from '@kestrel/agent-contract/sidebar';
 import { account, closeDesks, laptopWindow, type Desk } from './two-desks.ts';
 
 afterEach(closeDesks);

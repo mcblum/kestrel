@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { wrapperText } from '../code-run.ts';
-import { runEndMarker } from '../shared/code-run.ts';
+import { wrapperText } from './code-run.ts';
+import { runEndMarker } from '@kestrel/conversation';
 import { fakePty } from './terminal-test-support.ts';
 import { Terminals } from './terminals.ts';
 import { Refused } from '../workspace.ts';

@@ -8,9 +8,9 @@
 // one rule is `AccountReplica.isProvisional`; once the start is made (`AccountReplica.onMade`) what was held back is
 // asked then, once.
 import type { RemoteAnswer, RemoteSessions } from './connect/link/remote-sessions.ts';
-import type { LivePatch, SessionView } from '@kestrel/agent-contract/model';
+import type { LivePatch, SessionView } from '@kestrel/agent-contract/core';
 import { mayBeAhead } from './remote-conversation.ts';
-import { notReachedRead, notReachedSettings, type Machine } from '@kestrel/agent-contract/shared/machines';
+import { notReachedRead, notReachedSettings, type Machine } from '@kestrel/agent-contract/computers';
 
 export interface FoundElsewhere {
   session: SessionView;

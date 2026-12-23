@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { longConversation } from '../seed-long.ts';
-import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from './conversation-rows.ts';
+import { conversationRows, estimateRowHeight, shareRows, type ConversationRow } from '@kestrel/conversation';
 
 const T0 = 1_700_000_000_000;
 const you = (id: string, text: string, over: Partial<ChatMessage> = {}): ChatMessage => ({ id, author: 'you', time: '', text, sentAt: T0, ...over });

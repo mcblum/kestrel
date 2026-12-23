@@ -3,14 +3,15 @@
 // their own in the main canvas, never a panel from the side.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Plus, Upload } from 'lucide-react';
-import { artifactNameKey, artifactNameProblem } from '@kestrel/agent-contract/shared/artifacts';
-import { scopeChoiceLabel } from '@kestrel/server/artifact-library';
-import { projectTab, type ArtifactOwner, type View } from '@kestrel/server/routes';
+import { artifactNameKey, artifactNameProblem } from '@kestrel/agent-contract/artifacts';
+import { artifactBaseName, scopeChoiceLabel } from '@kestrel/artifacts';
+import { projectTab, type ArtifactOwner, type View } from '@kestrel/navigation';
 import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
 import { localOpener, openView, opener, showLocal } from '../route.ts';
 import { addArtifact, heldRow, renameArtifact, takeDrop, useArtifactLibrary } from './library.ts';
-import { ArtifactsLibrary, renameReturn } from './ArtifactsLibrary.tsx';
+import { ArtifactsLibrary, ArtifactViewSwitch, renameReturn } from './ArtifactsLibrary.tsx';
 import { tabActions } from '../tabsStore.ts';
+import { usePlace } from './folders.ts';
 import '../styles/artifacts-library.css';
 
 /** Where a library with this owner lives: the Artifacts page, a project's Artifacts tab, a factory's. */
@@ -25,24 +26,35 @@ export const addFileOpener = (owner?: ArtifactOwner) => opener((newTab) => openV
 
 export function ArtifactsPage({ filter }: { filter?: 'removed' }) {
   const removed = filter === 'removed';
-  return (
-    <div className="page column inbox-page artifacts-page">
-      <PageHeader
-        title="Artifacts"
-        actions={
+  // In a folder the heading is the folder's name, so it says where you are; the path above goes back up (Matt,
+  // 2026-12-22: "No matter what folder I'm in, it says 'Artifacts'").
+  const [place] = usePlace(undefined, removed ? 'removed' : 'all');
+  const title = place ? artifactBaseName(place.path) : 'Artifacts';
+  const head = (
+    <PageHeader
+      title={title}
+      actions={
+        <>
+          <ArtifactViewSwitch />
           <button type="button" className="primary-button small" {...addFileOpener()}>
             <Plus aria-hidden />
             Add file
           </button>
-        }
-        views={
-          <div className="local-tabs" role="group" aria-label="Artifacts view">
-            <PageHeaderTab label="All" selected={!removed} aria-pressed={!removed} {...localOpener({ kind: 'artifacts' })} />
-            <PageHeaderTab label="Removed" selected={removed} aria-pressed={removed} {...localOpener({ kind: 'artifacts', filter: 'removed' })} />
-          </div>
-        }
-      />
-      <ArtifactsLibrary key={removed ? 'removed' : 'all'} list={removed ? 'removed' : 'all'} />
+        </>
+      }
+      views={
+        <div className="local-tabs" role="group" aria-label="Artifacts view">
+          <PageHeaderTab label="All" selected={!removed} aria-pressed={!removed} {...localOpener({ kind: 'artifacts' })} />
+          <PageHeaderTab label="Removed" selected={removed} aria-pressed={removed} {...localOpener({ kind: 'artifacts', filter: 'removed' })} />
+        </div>
+      }
+    />
+  );
+  // All and Removed are one view in the folder frame, its heading inside it beside the folders (the folders drawing):
+  // Removed is the same listing of removed files (Matt, 2026-12-22).
+  return (
+    <div className="artifacts-page art-page-frame">
+      <ArtifactsLibrary key={removed ? 'removed' : 'all'} list={removed ? 'removed' : 'all'} head={head} />
     </div>
   );
 }

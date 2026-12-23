@@ -1,8 +1,8 @@
 import { realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
-import type { SandboxAllowEntry } from '@kestrel/agent-contract/shared/sandbox-allow';
+import type { Bounds } from '@kestrel/agent-contract/sandbox';
+import type { SandboxAllowEntry } from '@kestrel/agent-contract';
 import { worktreeRepo } from '../worktree-repo.ts';
 import type { StartOptions } from '@kestrel/agent-contract';
 

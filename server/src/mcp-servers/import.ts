@@ -1,8 +1,8 @@
 import type { importableConfigs } from '../claude-config.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { listNameOf } from '@kestrel/agent-contract/shared/mcp-servers';
-import { looksLikeKey, splitArgs, splitUrl } from '@kestrel/agent-contract/shared/setup-record';
-import { publicInfo, type McpImportChoice } from '@kestrel/agent-contract/shared/setup';
+import { Refused } from '@kestrel/agent-contract/core';
+import { listNameOf } from '@kestrel/agent-contract/connect';
+import { looksLikeKey, splitArgs, splitUrl } from '@kestrel/agent-contract/connect';
+import { publicInfo, type McpImportChoice } from '@kestrel/agent-contract/connect';
 
 type Entry = ReturnType<typeof importableConfigs>[number];
 

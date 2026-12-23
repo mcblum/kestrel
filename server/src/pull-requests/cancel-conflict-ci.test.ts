@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import type { PullRequest } from '@kestrel/agent-contract/core';
 import { cancelConflictCI } from './cancel-conflict-ci.ts';
 import type { MergeContext } from './merge.ts';
 import type { CommandRunner } from './types.ts';

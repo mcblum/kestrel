@@ -1,8 +1,8 @@
 // The knowledge base line (onboarding.md 18.15): the list, its need on the clone, and each case of Run.
 import { describe, expect, it } from 'vitest';
-import { setupListOf, type SetupList } from '../shared/setup-list.ts';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { setupListOf, type SetupList } from '@kestrel/setup';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/connect';
+import { Refused } from '@kestrel/agent-contract/core';
 import { sectionPlan } from './steps.ts';
 import { knowledgeStep } from './knowledge-step.ts';
 import type { ExecuteDeps, KnowledgeTarget } from './execute.ts';

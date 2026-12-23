@@ -1,10 +1,10 @@
 // The worktree a session works in, for the window: its own, or for a guest its host's
-// (@kestrel/server/working-tree, the one function the server uses too). The host's row is read
+// (@kestrel/code-review, the one function the server uses too). The host's row is read
 // from the store through a selector, so a row re-renders only when its own session or its host
 // changes.
 import { useMemo } from 'react';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { requestSideOf, workingTreeOf, worktreeOwnerId, type TreeSession, type WorkingTreeAnswer } from '@kestrel/server/working-tree';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { requestSideOf, workingTreeOf, worktreeOwnerId, type TreeSession, type WorkingTreeAnswer } from '@kestrel/code-review';
 import { useApp } from './store.ts';
 
 /** A guest's host as the store holds it (shown or archived); undefined for any other session. */

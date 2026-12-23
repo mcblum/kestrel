@@ -4,10 +4,10 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { AgentEvent } from '@kestrel/agent-contract';
-import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/model';
+import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/core';
 import type { ProjectScriptsPrefs } from '../project-scripts/prefs.ts';
 import { runScript, scriptVars, type RunScript } from '../project-scripts/run.ts';
-import { SCRIPT_LABEL, scriptFailure, setupFailureText, type ScriptOutcome } from '../shared/project-scripts.ts';
+import { SCRIPT_LABEL, scriptFailure, setupFailureText, type ScriptOutcome } from '@kestrel/setup';
 import type { Workdir } from './workdir.ts';
 
 /** The setup script did not succeed: the agent is not started, and a reply runs it again. */

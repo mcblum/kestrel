@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHONE_ARTIFACTS_MAX, phoneArtifactsOf, phoneArtifactView, type PhoneArtifactFacts } from './phone-artifacts.ts';
-import type { ArtifactRecord, ArtifactVersion } from '@kestrel/agent-contract/shared/artifacts';
-import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/shared/attachments';
+import type { ArtifactRecord, ArtifactVersion } from '@kestrel/agent-contract/artifacts';
+import { ATTACHMENT_MAX_FILE_BYTES } from '@kestrel/agent-contract/sessions';
 
 const v = (id: string, at: number, over: Partial<ArtifactVersion> = {}): ArtifactVersion => ({ id, at, size: 120, mediaType: 'text/markdown', sha256: 'ab'.repeat(32), chunks: 1, by: { kind: 'session', session: 's1', agent: 'Claude', title: 'Weekly report' }, ...over });
 const record = (id: string, name: string, versions: ArtifactVersion[], over: Partial<ArtifactRecord> = {}): ArtifactRecord => ({ v: 1, id, scope: { kind: 'project', project: 'account|example.com/acme/app' }, createdAt: versions[0]?.at ?? 1, fields: { name: [1, name] }, versions, dropped: [], ...over });

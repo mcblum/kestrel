@@ -4,9 +4,9 @@
 // store end to end through a fake socket: the real push path, the real actions, no timers, no network.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { archivePush } from '@kestrel/server/archiving';
-import type { ArchiveRefused, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import type { ArchiveRefusalNotice } from '@kestrel/server/archive-refusal';
+import { archivePush } from '@kestrel/navigation';
+import type { ArchiveRefused, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { ArchiveRefusalNotice } from '@kestrel/agent-contract/sidebar';
 
 const REASON = 'A session under it is still working.';
 const refused = (at: number): ArchiveRefused => ({ reason: REASON, by: 'Mac mini', at });

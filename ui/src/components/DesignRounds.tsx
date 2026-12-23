@@ -1,12 +1,12 @@
 // The parts of a design review across rounds (design/design-review-rounds, approved by Matt 2026-12-16; its comments as
-// signed off in design/review-comments/revision, 2026-12-20), drawn the same docked and in full screen: the grouped
-// screen picker, the selected screen's history (each version, what was sent on it, the designer's reply, then the
+// signed off in design/review-comments/revision, 2026-12-20), drawn the same docked and in full screen: the list of
+// every screen (design/review-screens, Matt's "Looks right", 2026-12-21), the selected screen's history (each version, what was sent on it, the designer's reply, then the
 // comments posted on it), the comment box under it, and the footer's decisions. Both hosts read one model
 // (`RoundsModel`, built in DesignReviewCard.tsx), so they never disagree.
-import { useRef, type ReactNode } from 'react';
-import { ArrowUp, Check, ChevronDown, ChevronRight, MessageSquare, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, MessageSquare, RotateCw, Trash2 } from 'lucide-react';
 import { WHOLE_DESIGN, type DesignComment, type PostedComment } from '../designComments.ts';
-import { screenStatus, type FooterPlan } from '../designRounds.ts';
+import { byDesign, openIn, progressText, screenCount, screenStatus, statusLabel, type FooterPlan, type ScreenStatus } from '../designRounds.ts';
 import { CancelReview, type ReviewScreen } from './DesignReviewFull.tsx';
 
 export interface RoundsVersion {
@@ -31,6 +31,12 @@ export interface RoundsDrawing {
   thumb: string;
   /** The comments the card holds for it (given with its approval, kept through Reopen). */
   comments?: string[];
+  /** Its name as shown (`name` is its identity, the drawing's key). */
+  label?: string;
+  /** On a review of several designs, the title of the design it is of: the list heads its group with it. */
+  design?: string;
+  /** On a review of several designs, the design's id: the list groups by it, so two designs of one title stay apart. */
+  designId?: string;
 }
 
 /** Everything both hosts draw from: one selected screen, version, comment box and decision. */
@@ -44,8 +50,6 @@ export interface RoundsModel {
   approved: RoundsDrawing[];
   select: (name: string) => void;
   showVersion: (pass: number | null) => void;
-  approvedShown: boolean;
-  showApproved: (shown: boolean) => void;
   /** The comments posted on the screen on show. */
   posted: PostedComment[];
   removePosted: (comment: PostedComment) => void;
@@ -83,33 +87,70 @@ export interface RoundsModel {
   outcome?: ReactNode;
 }
 
-const statusOf = (d: RoundsDrawing, m: RoundsModel) => screenStatus(d, m.marked);
+const STATUS_ICON: Record<ScreenStatus, typeof Check> = { Approved: Check, Waiting: Circle, Revised: RotateCw, 'Revision requested': RotateCw };
 
-/** The docked card's picker: every screen, the open ones first, each with where it stands. */
-export function ScreenPicker({ m }: { m: RoundsModel }) {
-  if (m.drawings.length <= 1) return <>{m.current?.name}</>;
-  return <select aria-label="Screen" value={m.current?.name ?? ''} onChange={(e) => m.select(e.target.value)}>
-    {([['Open', m.open], ['Approved', m.approved]] as const).map(([label, group]) => group.length > 0 && <optgroup key={label} label={label}>
-      {group.map((d) => <option key={d.key} value={d.name}>{d.name} · {statusOf(d, m)}</option>)}
-    </optgroup>)}
-  </select>;
+/** Whether the element's content runs beyond it, measured again whenever it or its rows change size (wrapped names, appended screens). */
+function useOverflow(ref: RefObject<HTMLElement | null>, watch: boolean): boolean {
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!watch || !el) { setOver(false); return; }
+    const check = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const seen = new ResizeObserver(check);
+    seen.observe(el);
+    for (const child of el.children) seen.observe(child);
+    return () => seen.disconnect();
+  });
+  return over;
 }
 
-/** The full-screen list: Open · n, then Approved · n folded away. */
+/**
+ * Every screen of the review, docked beside the screenshot and in the full-screen sidebar alike (design/review-screens,
+ * Matt's "Looks right", 2026-12-21): how many and how many are open and approved, then each design's screens under its
+ * title, in arrival order, approved ones in place. A row shows the screen's thumbnail, name and status; the one on show
+ * is pressed, and clicking a row shows it. When the designs run beyond the list, a jump to each heads it.
+ */
 export function ScreenList({ m }: { m: RoundsModel }) {
-  const row = (d: RoundsDrawing) => <button key={d.key} type="button" className="dr-screen" aria-pressed={m.current?.key === d.key} onClick={() => m.select(d.name)}>
-    {d.thumb && <img src={d.thumb} alt="" />}<span>{d.name}</span><small>{statusOf(d, m)}</small>
-  </button>;
-  return <>
-    <h3>Open · {m.open.length}</h3>
-    {m.open.map(row)}
-    {m.approved.length > 0 && <>
-      <button type="button" className="dr-fold" aria-expanded={m.approvedShown} onClick={() => m.showApproved(!m.approvedShown)}>
-        {m.approvedShown ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}Approved · {m.approved.length}
-      </button>
-      {m.approvedShown && m.approved.map(row)}
-    </>}
-  </>;
+  const rows = useRef<HTMLDivElement>(null);
+  const groups = byDesign(m.drawings);
+  const jumps = useOverflow(rows, groups.length > 1);
+  // Keep the screen on show in sight inside the list, without scrolling the card or the sidebar around it.
+  useLayoutEffect(() => {
+    const box = rows.current;
+    const row = box?.querySelector<HTMLElement>('.dr-screen[aria-pressed="true"]');
+    if (!box || !row) return;
+    const at = row.getBoundingClientRect();
+    const view = box.getBoundingClientRect();
+    const heading = row.closest('section')?.querySelector('h3')?.getBoundingClientRect().height ?? 0;
+    if (at.top < view.top + heading || at.bottom > view.bottom) box.scrollTop += at.top - view.top - view.height / 2 + at.height / 2;
+  }, [m.current?.key]);
+  const jump = (i: number) => {
+    const box = rows.current;
+    const group = box?.children[i];
+    if (!box || !group) return;
+    box.scrollTop += group.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    group.querySelector<HTMLElement>('.dr-screen')?.focus({ preventScroll: true });
+  };
+  return <div className="dr-screen-list">
+    <div className="dr-screen-total"><strong>{screenCount(m.drawings.length)}</strong><span>{progressText(m.drawings)}</span></div>
+    {jumps && <div className="dr-screen-jumps">{groups.map((g, i) => <button key={g.id ?? ''} type="button" className="dr-fold" onClick={() => jump(i)}>
+      <ArrowDown aria-hidden /><span>{g.design}</span><span>{openIn(g.drawings)} open</span>
+    </button>)}</div>}
+    <div className="dr-screen-rows" ref={rows}>{groups.map((g) => <section key={g.id ?? ''} aria-label={g.design}>
+      {g.design && <h3>{g.design}<span>{g.drawings.length}</span></h3>}
+      {g.drawings.map((d) => {
+        const status = screenStatus(d, m.marked);
+        const Icon = STATUS_ICON[status];
+        return <button key={d.key} type="button" className="dr-screen" aria-pressed={m.current?.key === d.key} onClick={() => m.select(d.name)}>
+          {d.thumb ? <img src={d.thumb} alt="" /> : <span className="dr-version-blank" aria-hidden />}
+          <span>{d.label ?? d.name}</span>
+          <small data-status={status}><Icon aria-hidden />{statusLabel(status)}</small>
+        </button>;
+      })}
+    </section>)}</div>
+  </div>;
 }
 
 /** The selected screen's history: each version, what was sent on it, the designer's reply, then the comments posted on it. */
@@ -121,7 +162,7 @@ export function ScreenHistory({ m }: { m: RoundsModel }) {
   // A screen asked to be revised keeps at least one comment: it is what the designer is asked to change.
   const removable = m.deciding && m.latest && !m.busy && !(marked && m.posted.length === 1);
   return <section key={d.key} className="dr-history" aria-label="Screen history">
-    <div className="dr-rail-head"><strong>{d.name}</strong></div>
+    <div className="dr-rail-head"><strong>{d.label ?? d.name}</strong></div>
     <div className="dr-timeline">
       {d.versions.map((v, i) => {
         const last = i === d.versions.length - 1;
@@ -163,7 +204,7 @@ export function CommentBox({ m }: { m: RoundsModel }) {
     box.current?.focus();
   };
   return <div className="dr-comment-box">
-    <textarea ref={box} rows={2} placeholder="Add a comment…" aria-label={`Comment on ${m.current.name}`} value={m.typed} disabled={m.busy}
+    <textarea ref={box} rows={2} placeholder="Add a comment…" aria-label={`Comment on ${m.current.label ?? m.current.name}`} value={m.typed} disabled={m.busy}
       onChange={(e) => m.setTyped(e.target.value)}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); post(); } }} />
     <button type="button" className="icon-button" title="Post comment" aria-label="Post comment" disabled={m.busy || !m.typed.trim()} onClick={post}><ArrowUp aria-hidden /></button>
@@ -179,11 +220,12 @@ export function RoundsFooter({ m, actionsClass, withBox }: { m: RoundsModel; act
   const p = m.plan;
   const typed = !!m.typed.trim();
   const settled = typed || m.typedElsewhere !== null;
-  const nextName = p.next ? m.drawings.find((d) => d.key === p.next!.key)?.name : undefined;
+  const nextDrawing = p.next ? m.drawings.find((d) => d.key === p.next!.key) : undefined;
+  const nextName = nextDrawing ? nextDrawing.label ?? nextDrawing.name : undefined;
   const next = (primary: boolean, disabled = false) => <button type="button" className={primary ? 'primary-button' : 'secondary-button'} disabled={disabled} onClick={m.nextOpen}>Next open screen<ChevronRight aria-hidden /></button>;
   return <>
     {withBox && <CommentBox m={m} />}
-    {m.deciding && m.typedElsewhere && m.typedElsewhere !== m.current?.name && <button type="button" className="link-button dr-unposted" onClick={() => m.select(m.typedElsewhere!)}>Unposted comment on {m.typedElsewhere}</button>}
+    {m.deciding && m.typedElsewhere && m.typedElsewhere !== m.current?.name && <button type="button" className="link-button dr-unposted" onClick={() => m.select(m.typedElsewhere!)}>Unposted comment on {m.drawings.find((d) => d.name === m.typedElsewhere)?.label ?? m.typedElsewhere}</button>}
     {m.deciding && m.tooLong && <p className="dr-too-long" role="alert">{m.tooLong}</p>}
     <div className={actionsClass}>
       {m.cancel && <CancelReview cancel={m.cancel} busy={m.busy} />}

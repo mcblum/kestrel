@@ -2,7 +2,7 @@
 // composer's row (it sits at the bottom of the window), below it elsewhere (Settings), and on the
 // other side or shifted when that does not fit (usePopupPlacement). Picks go back to the control
 // and focus back to the button when it closes.
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
+import type { MenuItem } from '@kestrel/agent-contract/core';
 import { contextMenu } from '../../menuState.ts';
 import { opensUpward } from '../usePopupPlacement.ts';
 

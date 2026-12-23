@@ -1,8 +1,8 @@
 // Projects another computer of the account has and this one does not (account-sessions.md, 10.2 and 10.3):
 // listed in the sidebar and on their page, never offered where a folder here is needed (a picker, a setting
 // about this computer's projects). The words come from one place, shared/account-projects.ts.
-import type { Project } from '@kestrel/agent-contract/model';
-import { notHereMark, notHereRefusal, notHereText } from '@kestrel/agent-contract/shared/account-projects';
+import type { Project } from '@kestrel/agent-contract/core';
+import { notHereMark, notHereRefusal, notHereText } from '@kestrel/agent-contract/connect';
 import { thisComputer } from './platform.ts';
 import { useApp } from './store.ts';
 

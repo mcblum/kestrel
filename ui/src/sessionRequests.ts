@@ -1,10 +1,10 @@
-import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { broughtInIds, compareRequests, rankRequests, requestsOf, requestSessionOwners, type BroughtInRequest, type BroughtInState } from '@kestrel/server/brought-in-requests';
-import type { AttentionPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { buildTree } from '@kestrel/agent-contract/tree';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { broughtInIds, compareRequests, rankRequests, requestsOf, requestSessionOwners, type BroughtInRequest, type BroughtInState } from '@kestrel/code-review';
+import type { AttentionPrefs } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { buildTree } from '@kestrel/agent-contract/core';
 
 export interface SessionRequestNode {
   sessionId: string;

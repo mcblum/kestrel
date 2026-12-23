@@ -3,8 +3,8 @@
 // when some can be cleaned up. The server measures folders, so it reuses its answer for a minute;
 // after a removal the list is asked for again past that.
 import { useMemo } from 'react';
-import { summarize, type BulkRemoval, type WorktreeRow, type WorktreeSummary } from '@kestrel/agent-contract/shared/stale-worktrees';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { summarize, type BulkRemoval, type WorktreeRow, type WorktreeSummary } from '@kestrel/agent-contract/delegation';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource, useResource } from '../data/resources.ts';
 import { act, call, useApp } from '../store.ts';
 

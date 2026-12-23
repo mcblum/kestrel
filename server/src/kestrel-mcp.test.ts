@@ -7,7 +7,8 @@ import { NO_TOOLS } from './agents/test-support.ts';
 import { KESTREL_TOOLS, type KestrelToolHost } from '@kestrel/agent-contract';
 import { mcpSessionOf, mcpUrl, READ_ONLY_OMITTED, serveSessionMcp } from './kestrel-mcp.ts';
 import { sessionToken } from './security.ts';
-import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from '@kestrel/agent-host/shared/factories-switch';
+import { LIST_PROJECTS_DESCRIPTION } from '@kestrel/provider-claude/adapter/tools';
+import { FACTORIES_OFF, FACTORY_TOOLS, toolsOffWhen } from '@kestrel/factories';
 
 const LAUNCH = 'launch-token-for-tests';
 const host: KestrelToolHost = { ...NO_TOOLS, listProjects: async () => [{ name: 'alpha' }] as never };
@@ -99,6 +100,15 @@ describe('session MCP endpoint', () => {
     const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();
     const names: string[] = listed.result.tools.map((t: { name: string }) => t.name);
     expect([...names].sort()).toEqual([...KESTREL_TOOLS].sort());
+  });
+
+  // Every provider reads one list_projects description, which tells agents of a computer's status (live, load).
+  it('gives Codex and OpenCode the same list_projects description as Claude', async () => {
+    const port = await serve();
+    const listed = await (await call(port, 'one', rpc(1, 'tools/list'))).json();
+    const description = listed.result.tools.find((t: { name: string }) => t.name === 'list_projects').description;
+    expect(description).toBe(LIST_PROJECTS_DESCRIPTION);
+    expect(description).toContain('prefer a live, less loaded computer');
   });
 
   // Issue 140: a review task names whose work it reads by `session`, for every provider from the one definition.

@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
-import { agentResults, DAY_MS, workflowResults } from '@kestrel/server/factory-results';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { AgentPart } from '@kestrel/server/agent-parts';
+import { agentResults, DAY_MS, workflowResults } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { AgentPart } from '@kestrel/factories';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 const MIN = 60_000;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { openSuggestions } from '@kestrel/agent-contract/shared/suggestions';
+import { openSuggestions } from '@kestrel/agent-contract/core';
 import { FakeAgents } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 import { suggestionRoute } from './api.ts';

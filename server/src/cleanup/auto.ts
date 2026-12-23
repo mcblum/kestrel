@@ -5,10 +5,10 @@
 //
 // Asked for when a session is archived, marked complete or ends a turn (`soon`), at start, every six hours (idle needs a
 // clock), at once when the disk is low (`now` with `ignoreIdle` and `untilFree`), and by `kestrel node cleanup`.
-import { autoRemovalOn, type AutoRemoval } from '../shared/account-cleanup.ts';
-import { DISK_WARN_BYTES } from '@kestrel/agent-contract/shared/disk-space';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { autoRemovalOf, type AutoFacts, type AutoRemovalPlan } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { autoRemovalOn, type AutoRemoval } from '@kestrel/settings';
+import { DISK_WARN_BYTES } from '@kestrel/agent-contract/computers';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { autoRemovalOf, type AutoFacts, type AutoRemovalPlan } from '@kestrel/agent-contract/delegation';
 import type { Background } from '../background/registry.ts';
 import { realTimers, Runner, type Timers } from '../background/runner.ts';
 

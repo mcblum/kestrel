@@ -2,8 +2,8 @@
 // the last few imports' failures, local and claude.ai alike, so a later step can hand them to an agent.
 // Kept through the persistence facade by the workspace (`Workspace.keepImportFailures`, `importFailures`);
 // this file is the record's shape and its bounds. Pure.
-import type { Agent } from '@kestrel/agent-contract/model';
-import type { ForeignOrigin } from '@kestrel/agent-contract/shared/foreign-sessions';
+import type { Agent } from '@kestrel/agent-contract/core';
+import type { ForeignOrigin } from '@kestrel/agent-contract/sessions';
 
 /** How many imports' failures are kept: an import with none keeps nothing. */
 export const FAILED_IMPORTS_KEPT = 5;

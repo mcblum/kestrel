@@ -8,8 +8,8 @@
 import { FitLabel } from './FitLabel.tsx';
 import { useMemo } from 'react';
 import { GitPullRequest } from 'lucide-react';
-import { openRequestTonesText, OPEN_REQUEST_TONE_MEANS } from '@kestrel/server/pull-request-list';
-import { attentionBySession } from '@kestrel/agent-contract/shared/request-attention';
+import { openRequestTonesText, OPEN_REQUEST_TONE_MEANS } from '@kestrel/navigation';
+import { attentionBySession } from '@kestrel/agent-contract/sessions';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { useOpenRequestTones } from '../pages/useWorkspaceRequests.ts';
 import { openView, opener } from '../route.ts';

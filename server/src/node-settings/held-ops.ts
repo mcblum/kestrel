@@ -1,8 +1,8 @@
 // A computer's settings, its Storage's Remove, a worker node's Restart and Update now (one account, one view; Matt,
 // 2026-12-20): asked of the computer the person picked (`by: AT`), carried by the funnel (@kestrel/held). The same
 // handler runs here whether the person picked this computer or asked from another.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { notANode } from '@kestrel/agent-contract/shared/computer-settings';
+import { Refused } from '@kestrel/agent-contract/core';
+import { notANode } from '@kestrel/agent-contract/computers';
 import type { HeldFunnel } from '@kestrel/held';
 import type { NodeSettingsOps } from './service.ts';
 

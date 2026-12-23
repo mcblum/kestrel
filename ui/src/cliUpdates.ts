@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
-import type { CliUpdatesView, UpdatedProvider } from '@kestrel/server/cli-updates';
+import { ready } from '@kestrel/agent-contract/core';
+import type { CliUpdatesView, UpdatedProvider } from '@kestrel/setup';
 import { askLatest, fetchResource, useResource } from './data/resources.ts';
 import { openView } from './route.ts';
 import { call, cliUpdatesSocket, useApp } from './store.ts';

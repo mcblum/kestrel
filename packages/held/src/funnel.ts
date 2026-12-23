@@ -6,9 +6,9 @@
 // passes it on again. No route, tool, card or other module asks another computer for such an operation itself, or
 // carries one out without the funnel: server/src/held/one-way.test.ts fails the build if any does. Pure: the server
 // gives it the port to the other computers.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { CONNECT_OPS, heldOf, type ConnectOp, type ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import { answerLate, AT, noSuchItem, notConnected, notHeldHere, type HeldBy, type HeldKind } from '@kestrel/agent-contract/shared/held';
+import { Refused } from '@kestrel/agent-contract/core';
+import { CONNECT_OPS, heldOf, type ConnectOp, type ConnectOpArgs } from '@kestrel/agent-contract/connect';
+import { answerLate, AT, noSuchItem, notConnected, notHeldHere, type HeldBy, type HeldKind } from '@kestrel/agent-contract/core';
 
 /**
  * How an attempt ended (`attempt`): the transport's answer, with the computer that held the item (null for this one)

@@ -2,12 +2,12 @@
 // of its factory's projects it serves and where its notes are in each repository, what runs it and what it falls back to, its MCP servers,
 // and for a verify agent how the thing it tries is run. Every field is part of the page's one draft.
 import { ArrowUpRight, Settings2 } from 'lucide-react';
-import { defaultNotesPath } from '@kestrel/agent-contract/shared/agent-notes';
-import type { AgentRunner } from '@kestrel/agent-contract/shared/account-agents';
-import type { AgentScope } from '@kestrel/server/agent-book-routes';
-import { scopeName } from '@kestrel/server/agent-book-routes';
-import type { RoleDef } from '@kestrel/agent-contract/shared/roles';
-import { MAX_FALLBACKS, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { defaultNotesPath } from '@kestrel/agent-contract/sessions';
+import type { AgentRunner } from '@kestrel/agent-contract/factories';
+import type { AgentScope } from '@kestrel/factories';
+import { scopeName } from '@kestrel/factories';
+import type { RoleDef } from '@kestrel/agent-contract/core';
+import { MAX_FALLBACKS, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
 import type { AgentForm } from './agentForm.ts';
 import { useFactory } from './factoryData.ts';

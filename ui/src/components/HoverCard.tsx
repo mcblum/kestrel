@@ -2,7 +2,7 @@
 // project's (ProjectCard.tsx) or a session's (SessionCard.tsx). One at a time, beside the sidebar,
 // level with the row and kept inside the window. Not shown on keyboard focus.
 import { useEffect, useRef, type RefObject } from 'react';
-import { isPinned } from '@kestrel/agent-contract/shared/pins';
+import { isPinned } from '@kestrel/agent-contract/sidebar';
 import { useContextMenu } from '../menuState.ts';
 import { CARD_GAP, hoverCard, useHoverCard } from '../hoverCardState.ts';
 import { useApp } from '../store.ts';

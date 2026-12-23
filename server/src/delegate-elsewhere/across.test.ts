@@ -4,7 +4,7 @@
 // turn ends, its branch is pushed and its report crosses back and reaches the caller as a local child's would. Every
 // refusal is said in words an agent can act on, and nothing runs on the laptop instead. Each desk runs one session in a
 // test here, so its fake agent's turns are that session's.
-import { bookWithRole } from '@kestrel/agent-contract/shared/account-agents';
+import { bookWithRole } from '@kestrel/agent-contract/factories';
 import { FollowupsService } from '../followups/service.ts';
 import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
 import { execFileSync } from 'node:child_process';
@@ -18,17 +18,17 @@ import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
 import type { ToolResult } from '@kestrel/agent-contract';
-import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
-import { archivedField } from '../shared/account-archive.ts';
-import { archivedOnAccountTold, restoredOnAccountTold } from '../shared/archive-refusal.ts';
-import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '@kestrel/agent-host/shared/session-archive';
-import { suggestionsIn } from '@kestrel/agent-contract/shared/suggestions';
-import { designerText, REDRAW_TEXT } from '@kestrel/agent-host/shared/design-work';
-import { partElsewhereReportLine } from '@kestrel/agent-contract/shared/own-worktree';
-import { scopeText, scopeView } from '@kestrel/agent-contract/shared/scope-of-work';
-import { notYourStatus, unknownSession } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '@kestrel/agent-contract/shared/user-said';
+import { archivedField } from '@kestrel/agent-contract/sidebar';
+import { archivedOnAccountTold, restoredOnAccountTold } from '@kestrel/agent-contract/sidebar';
+import { ARCHIVE_DECLINED, ARCHIVE_SESSION_KIND, archivedLine, restoredLine } from '@kestrel/navigation';
+import { suggestionsIn } from '@kestrel/agent-contract/core';
+import { designerText, REDRAW_TEXT } from '@kestrel/factories';
+import { partElsewhereReportLine } from '@kestrel/agent-contract/delegation';
+import { scopeText, scopeView } from '@kestrel/agent-contract/delegation';
+import { notYourStatus, unknownSession } from '@kestrel/agent-contract/delegation';
+import { KEY_LINE_LEFT_OUT, NOTHING_TYPED, USER_SAID_END, USER_SAID_HEADING } from '@kestrel/agent-contract/sessions';
 
 /** Every server and agent of the test: what `quiet` waits out. */
 let quiets: Quiescent[] = [];

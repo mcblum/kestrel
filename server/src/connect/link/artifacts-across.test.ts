@@ -1,8 +1,8 @@
 // Kestrel Artifacts on two desks of one account, through the real Connect module and runtime (two-desks.ts): saved on
 // the laptop, listed and opened on the Mac mini, with Storage's lines on both.
 import { afterEach, describe, expect, it } from 'vitest';
-import { artifactsStorageLines } from '../../shared/artifact-manifest.ts';
-import { artifactName, currentVersion } from '@kestrel/agent-contract/shared/artifacts';
+import { artifactsStorageLines } from '@kestrel/artifacts';
+import { artifactName, currentVersion } from '@kestrel/agent-contract/artifacts';
 import { until } from '../../test-agent.ts';
 import { account, closeDesks } from './two-desks.ts';
 

@@ -12,8 +12,8 @@
 //   change here schedules a pass after `settleMs`, so a burst of changes is one write.
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
 //   the writer the service names. Opening it at all proves the key.
-import { asFields, mergeFields, sameFields, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { asFields, mergeFields, sameFields, type Fields } from '@kestrel/agent-contract/sidebar';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import type { FieldBook } from '../../field-book.ts';

@@ -11,14 +11,14 @@
 //   them, else named as being there.
 // - A change to a file or the instructions is carried to the computer that has them (projects/held-ops.ts).
 import { join } from 'node:path';
-import type { Project } from '@kestrel/agent-contract/model';
-import { isAwayProjectId } from '@kestrel/agent-contract/shared/account-projects';
+import type { Project } from '@kestrel/agent-contract/core';
+import { isAwayProjectId } from '@kestrel/agent-contract/connect';
 import type { AccountProjects } from '../account-projects.ts';
 import type { Workspace } from '../workspace.ts';
-import { fileNotHereText, fileOnItsWayText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFile, type ProjectFilesView } from '@kestrel/agent-contract/shared/project-files';
-import type { InstructionsView } from '@kestrel/agent-contract/shared/project-instructions';
+import { fileNotHereText, fileOnItsWayText, filesAwayText, instructionsWithheldText, laterInstructions, newerThereText, WITHHELD_HERE, type ChosenInstructions, type MaterialThere } from '@kestrel/agent-contract/projects';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { filesTotal, PROJECT_FILES_MAX, type ElsewhereFile, type ProjectFile, type ProjectFilesView } from '@kestrel/agent-contract/projects';
+import type { InstructionsView } from '@kestrel/agent-contract/projects';
 import type { FilesHere, HeldProjectFiles } from '../connect/link/project-files-held.ts';
 import type { ProjectFileStore } from './files.ts';
 

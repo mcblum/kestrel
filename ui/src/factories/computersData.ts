@@ -5,11 +5,11 @@
 // back the same way.
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { isComputerKind } from '@kestrel/agent-contract/shared/connect';
-import { factoryWorkOf, type FactoryComputer } from '@kestrel/server/factory-computers';
-import { asDesktopUpdateSettings, FACTORY_WORK_SETTING, THIS_COMPUTER_SETTINGS } from '@kestrel/agent-contract/shared/computer-settings';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
-import { ASKING } from '@kestrel/agent-contract/shared/start-computer';
+import { isComputerKind } from '@kestrel/agent-contract/connect';
+import { factoryWorkOf, type FactoryComputer } from '@kestrel/factories';
+import { asDesktopUpdateSettings, FACTORY_WORK_SETTING, THIS_COMPUTER_SETTINGS } from '@kestrel/agent-contract/computers';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
+import { ASKING } from '@kestrel/agent-contract/delegation';
 import { useResource } from '../data/resources.ts';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { GLOBAL_POLICY, NO_CLEANUP, type CleanupPolicy } from '../shared/cleanup-policy.ts';
+import { GLOBAL_POLICY, NO_CLEANUP, type CleanupPolicy } from '@kestrel/settings';
 import { CLEANUP_BOOK_KEY, CLEANUP_KEY } from './book.ts';
 import { CleanupPrefs } from './prefs.ts';
 

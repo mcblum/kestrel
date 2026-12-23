@@ -169,9 +169,14 @@ status and the cards that propose a change (`KESTREL_DEMO_SCENE=tickets`, data i
 restarts. `pnpm demo --sidebar` seeds a busy organization's workspace, for looking at the sidebar
 with many projects, colours and pins.
 
-`pnpm demo --design-review` is the demo with one open design card of three screens, light and dark, on
+`pnpm demo --design-review` is the demo with one open design review of two designs (five screens), light and dark, on
 "Redesign the tide journal" (Platform), for trying the card docked and full screen (`KESTREL_DEMO_SCENE=design-review`,
 `server/src/seed-design-review.ts`, data in `~/.kestrel-demo-design-review`).
+
+`pnpm demo --artifacts` is the demo with a library of artifacts to try by hand: folders in the account and in two
+projects (Platform's Findings holds many reports and a nested December), pictures, a PDF, Markdown, code, a log and a
+zip for the previews, long names, and expiry dates a few hours, a day and weeks away (`KESTREL_DEMO_SCENE=artifacts`,
+`server/src/artifacts/demo-seed.ts`, data in `~/.kestrel-demo-artifacts`).
 
 `pnpm demo --release` is the demo with 0.0.34's sidebar changes laid out to try by hand
 (`KESTREL_DEMO_SCENE=release`, `server/src/seed-release.ts`, data in `~/.kestrel-demo-release`; add
@@ -314,7 +319,8 @@ works without an endpoint.
 Group code by the concern it serves, so the layout says what a module does:
 
 - A concern shared by the server and the UI with no I/O of its own (shapes, checks, pure rules) is a module in
-  `packages/agent-contract/src/shared/`, or a workspace package of its own under `packages/` when it has its own
+  the matching section of `packages/agent-contract/src/` (`core/`, `workflows/`, `reviews/`...) when every feature uses it, in its feature's `type:domain` library
+  (`@kestrel/conversation`, `@kestrel/navigation`, `@kestrel/factories`...) when one feature does, or a workspace package of its own under `packages/` when it has its own
   logic and tests (for example `@kestrel/held`, the funnel for operations on held items). A package declares its
   layer as an Nx tag in its `package.json` (`"nx": { "tags": ["type:…"] }`) and may depend only on lower layers;
   `scripts/ci/check-module-boundaries.mjs` checks it.
@@ -348,20 +354,20 @@ tests stay in the server.
 ### Module boundaries
 
 Each workspace project carries one layer tag in its `package.json`
-(`"nx": { "tags": ["type:…"] }`): `type:util`, `type:contract`, `type:host`,
+(`"nx": { "tags": ["type:…"] }`): `type:util`, `type:contract`, `type:domain`, `type:host`,
 `type:provider`, `type:app` or `type:tooling`. A project depends only on lower
 layers; utilities may use each other, and projects in one layer never import each
 other. Another project is reached by its package name and a path its `exports`
 lists: never by a relative path, a path into its `src`, or an undeclared
 dependency. Workspace dependencies are checked as declared in `package.json` and
-as imported in parsed source. New packages list each entry point by name instead
-of a wildcard. Imports from one app into another and the existing wildcard exports
-are frozen in `scripts/ci/module-boundaries-baseline.json`; move shared code into a
-package and remove the entry. The `typecheck-server` and `typecheck-ui` jobs run
-the check and refuse a baseline entry the target branch does not have:
+as imported in parsed source. Every package lists each entry point by name; a
+wildcard export is refused, and so is any dependency of one app on another (the UI
+reaches shared rules through the `type:domain` libraries and `agent-contract`, never
+through the server). There is no list of exceptions. The `typecheck-server` and
+`typecheck-ui` jobs run the check:
 
 ```bash
-node scripts/ci/check-module-boundaries.mjs --against main
+node scripts/ci/check-module-boundaries.mjs
 node --test scripts/ci/check-module-boundaries.test.mjs
 ```
 

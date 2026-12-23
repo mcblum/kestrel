@@ -1,8 +1,8 @@
 // The small Markdown subset shared by the draft and the user's sent message.
 // Each piece keeps its source characters so the composer can preserve selection and undo.
-import { inlinePieces, type CodePiece } from '@kestrel/server/code-spans';
+import { inlinePieces, type CodePiece } from '@kestrel/conversation';
 
-import { listMarker, markerWidthEm, quotePrefix } from '@kestrel/server/list-lines';
+import { listMarker, markerWidthEm, quotePrefix } from '@kestrel/conversation';
 
 export type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
 export type EmphasisTag = 'strong' | 'u';

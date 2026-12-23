@@ -3,8 +3,8 @@
 // container's own "New session" menu item (menu.ts), so the menu, the + and the row cannot disagree.
 import type { DragEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { ALL_PINNED_LABEL, CREATE_SESSION_LABEL, type EmptyListKind } from '@kestrel/server/pinned-homes';
-import { item } from '@kestrel/agent-contract/shared/menu';
+import { ALL_PINNED_LABEL, CREATE_SESSION_LABEL, type EmptyListKind } from '@kestrel/navigation';
+import { item } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
 import { opener } from '../route.ts';
 

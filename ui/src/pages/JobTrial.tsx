@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { JobRunRow } from '@kestrel/server/jobs';
+import type { JobRunRow } from '@kestrel/factories';
 import { openFrom } from '../components/controls/anchor.ts';
 import { act, call } from '../store.ts';
 import { jobPath, jsonBody } from './jobActions.ts';

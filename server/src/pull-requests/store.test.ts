@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import type { PullRequest } from '@kestrel/agent-contract/shared/details';
+import type { PullRequest } from '@kestrel/agent-contract/core';
 import { CHANGING_POLL_MS, OPEN_POLL_MS, WATCHED_POLL_MS } from '../shared/pull-request-poll.ts';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { PullRequestStore, carryHeadSeen, nextPipelineAsk } from './store.ts';
 
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 7, title: 'Docs', url: 'https://example.com/7', state: 'open', checks: 'passing', review: 'none', readiness: 'ready', ...over });

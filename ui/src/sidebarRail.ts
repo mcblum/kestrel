@@ -3,9 +3,9 @@
 // content from the rail. Nothing here is saved; the remembered width and hidden flag stay in
 // tabsStore. The toggle button, ⌘B and the menu all go through `toggleSidebarOrFloat`.
 import { useSyncExternalStore } from 'react';
-import { SIDEBAR_WIDTH } from '@kestrel/agent-contract/shared/sidebar';
-import { MAIN_AREA_MIN, panesMinWidth, sidebarMode, type SidebarMode } from '@kestrel/server/sidebar-mode';
-import type { OpenPanes } from '@kestrel/agent-contract/shared/pane-layout';
+import { SIDEBAR_WIDTH } from '@kestrel/agent-contract/sidebar';
+import { MAIN_AREA_MIN, panesMinWidth, sidebarMode, type SidebarMode } from '@kestrel/navigation';
+import type { OpenPanes } from '@kestrel/agent-contract/sidebar';
 import { tabActions, tabsView, useTabs } from './tabsStore.ts';
 
 interface RailState {

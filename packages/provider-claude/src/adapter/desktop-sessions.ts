@@ -5,7 +5,7 @@
 // missing or does not parse adds nothing. Read only.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 
 type Env = Record<string, string | undefined>;
 

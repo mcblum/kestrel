@@ -10,7 +10,7 @@ import { makeRepo } from '../../test-repo.ts';
 import type { AgentEvent, AgentHandle, StartOptions } from '@kestrel/agent-contract';
 import { codexAdapter, nodeLauncher } from '@kestrel/provider-codex';
 import { appliedUnasked, IMPLEMENT_PLAN, LATE_NOTE } from '@kestrel/provider-codex/adapter/handle';
-import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal } from '../../shared/project-edits.ts';
+import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal } from '@kestrel/setup';
 import { CodexUnavailable, NOT_INSTALLED, type Launch } from '@kestrel/provider-codex/adapter/process';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-app-server.mjs');

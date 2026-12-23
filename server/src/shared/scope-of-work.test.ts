@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { outOfScopeRev } from '../scope-of-work/phone-rev.ts';
-import { mergeFields, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
+import { mergeFields, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import {
   checkOutOfScope, countLine, rowDetail, hasScope, orderField, outField, phoneOutOfScopeEdit, WITHHELD_CANNOT_START, WITHHELD_PART, PHONE_BRIEF_CHARS, PHONE_SCOPES_MAX, phoneScopesOf, queuedField, REMOVED_KEPT_MS, SCOPE_QUEUE_MAX,
   scopeOf, scopeProblemNotices, scopeWaitsOnYou, scopesKept, scopesOf, scopesTravelling, scopeText, scopeView, withDesignWait, withMoved, withProblem, isMoveBy, rowFinished, withQueued, withRemoved,
   withRestored, withStarted, withChanged, scopeChanges, scopeShape, addedChange, bookScopeChanges, orderedScopeChanges, scopeReceiptTravelling, scopeReceiptsTravelling, WITHHELD_CHANGE_LINE, WITHHELD_CHANGE_PART, scopeChangeCount, scopeChangedUnseen, scopeButtonLabel, type ScopeShape, type QueuedPart, type ScopeFacts, type ScopeSession,
-} from '@kestrel/agent-contract/shared/scope-of-work';
+} from '@kestrel/agent-contract/delegation';
 
 const part = (id: string, over: Partial<QueuedPart> = {}): QueuedPart => ({ id, title: `Part ${id}`, role: 'build', brief: `Do ${id}.`, project: 'kestrel', at: 1, ...over });
 const session = (id: string, over: Partial<ScopeSession> = {}): ScopeSession => ({ id, title: `Session ${id}`, state: 'done', branch: `b/${id}`, createdAt: 1, ...over });

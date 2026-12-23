@@ -7,6 +7,11 @@ import { isVersion } from '../../app/release-channel.mjs';
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
 const all = [...ui, ...server, 'test-app'];
+// Pure libraries whose sources the server and the UI both import: utilities and the type:domain libraries.
+const SHARED_LIBRARIES = 'session-tags|git-defaults|conversation|code-review|navigation|factories|setup|' +
+  'imported-sessions|bearings|settings|whats-new|artifacts|panes';
+const sharedLibraryTest = new RegExp(`^packages\\/(${SHARED_LIBRARIES}|provider-(?:claude|codex|opencode))\\/src\\/[\\w/-]+\\.test\\.ts$`);
+const sharedLibrarySource = new RegExp(`^packages\\/(${SHARED_LIBRARIES})\\/src\\/[\\w/-]+\\.ts$`);
 const full = reason => ({ jobs: all, vitest: ['run'], libraries: 'all', reason });
 
 export function select(paths) {
@@ -18,7 +23,7 @@ export function select(paths) {
   for (const path of paths) {
     if (/^(docs\/|CLAUDE\.md$|DEVELOPMENT\.md$|README\.md$|RELEASING\.md$)/.test(path)) continue;
     const providerSource = path.match(/^packages\/provider-(claude|codex|opencode)\/src\/[\w/-]+\.ts$/);
-    if (/^packages\/(session-tags|git-defaults|provider-(?:claude|codex|opencode))\/src\/[\w/-]+\.test\.ts$/.test(path)) {
+    if (sharedLibraryTest.test(path)) {
       for (const job of server) jobs.add(job);
       libraryTests = true;
     } else if (providerSource && !path.includes('/fixtures/')) {
@@ -26,7 +31,7 @@ export function select(paths) {
       providers.add(providerSource[1]);
       sources.add('../' + path);
       libraryTests = true;
-    } else if (/^packages\/(session-tags|git-defaults)\/src\/[\w/-]+\.ts$/.test(path)) {
+    } else if (sharedLibrarySource.test(path)) {
       for (const job of [...server, ...ui]) jobs.add(job);
       librarySource = true;
     } else if (/^(ui\/(src|tests)\/|design\/(card-style-guide|design-review-docked|listings|factory-context)\/)/.test(path)) {

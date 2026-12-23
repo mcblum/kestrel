@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { dockAttention, dockGroups, dockSelected, dockUnviewed, workflowRef, type DockWorkflow, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
-import { workflowSeenKey } from '@kestrel/agent-contract/shared/account-seen';
+import { dockAttention, dockGroups, dockSelected, dockUnviewed, workflowRef, type DockWorkflow, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
+import { workflowSeenKey } from '@kestrel/agent-contract/sidebar';
 
 const progress = (id: string, extra: Partial<PRWorkflowProgress> = {}): PRWorkflowProgress =>
   ({ id, choices: { order: 'skip', ci: true, merge: false, pipeline: false, complete: false }, index: 0, status: 'working', line: 'Open PR', ...extra });

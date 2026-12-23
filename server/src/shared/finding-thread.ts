@@ -4,7 +4,7 @@
 // `reviewer`, it is not, but the reviewer's session can be read, so it opens in a new tab at the message its review
 // ended on; `unavailable`, neither, with the reason in plain words in the link's place: never a dead link, never
 // hidden. Whatever agent either session runs on. Pure and browser-safe: it takes what it needs, never the store.
-import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/reviews';
 
 /**
  * What this window knows of the reviewer's session. `listed`: it is in the workspace (here, or another computer's

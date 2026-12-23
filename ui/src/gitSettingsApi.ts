@@ -1,6 +1,6 @@
 // Settings → Git (server: git-settings/api.ts): the branch name prefix new sessions' branches get,
 // whether new sessions start from the latest base branch, and the account the "Your username" choice uses (gh's GitHub login, else glab's GitLab username).
-import type { BranchPrefixSetting } from '@kestrel/server/branch-prefix';
+import type { BranchPrefixSetting } from '@kestrel/settings';
 import { call } from './store.ts';
 
 /** A username and where it is from ("GitHub", a GitLab host), or why there is none. */

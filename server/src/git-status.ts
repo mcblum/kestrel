@@ -3,11 +3,11 @@
 // on a timer. Every way it cannot answer is a reason, not a zero. Also the cheaper counts a sidebar
 // row asks for (changeCountsOf): how many files changed, how many uncommitted.
 import { existsSync } from 'node:fs';
-import type { ProjectFolder } from '@kestrel/agent-contract/model';
-import type { WorkingTreeAnswer } from './shared/working-tree.ts';
+import type { ProjectFolder } from '@kestrel/agent-contract/core';
+import type { WorkingTreeAnswer } from '@kestrel/code-review';
 import { aheadBehind, baseOf, changedFileCount, currentBranch, headCommit, isAncestor, uncommittedFiles } from './git.ts';
-import type { ChangeCounts, GitStatus } from '@kestrel/agent-contract/shared/details';
-import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { ChangeCounts, GitStatus } from '@kestrel/agent-contract/core';
+import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 
 const SHORT_SHA = 7;
 

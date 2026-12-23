@@ -8,12 +8,12 @@ import { AccountReplica } from './account-replica.ts';
 import type { RemoteAnswer, RemoteRead } from './connect/link/remote-sessions.ts';
 import { startThere } from './delegate-elsewhere/start.ts';
 import type { ElsewherePort } from './delegate-elsewhere/port.ts';
-import type { LivePatch, SessionView } from '@kestrel/agent-contract/model';
-import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/model';
+import type { LivePatch, SessionView } from '@kestrel/agent-contract/core';
+import { SELECTABLE_AGENTS } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { RemoteConversations } from './remote-conversation.ts';
 import { remoteStartRoute } from './remote-starts/start-elsewhere.ts';
-import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
+import type { ConnectOp } from '@kestrel/agent-contract/connect';
 import { WatchElsewhere } from './watch-elsewhere.ts';
 import { fakeFunnel } from './held/test-funnel.ts';
 
@@ -180,7 +180,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const l = laptop();
     const start = heldStart(l.asked);
     const startId = randomUUID();
-    const port: ElsewherePort = { here: () => ({ id: 'laptop-1', name: 'Laptop' }), computers: () => [MINI], ask: start.ask, keptOff: () => [] };
+    const port: ElsewherePort = { here: () => ({ id: 'laptop-1', name: 'Laptop' }), computers: () => [MINI], ask: start.ask, keptOff: () => [], loads: () => new Map() };
     const project = { id: 'p1', name: 'Shop' } as never;
     const started = startThere(
       { machine: MINI, project, projectThere: 'p-there', repos: [], startId, title: 'Fix the build', text: 'fix the build', agent, role: null, mode: 'auto', link: { parentId: 'parent-1', parentTitle: 'Caller', computer: 'Laptop', kind: 'delegate', depth: 0 }, from: null },

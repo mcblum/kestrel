@@ -1,13 +1,13 @@
 // Tickets (docs/designs/tickets.md): the one order, which ticket a session works on, criteria in a
 // description, the store's dismissed, read and attached tickets, and the sync. Every tracker here is the scripted one: no test reaches a real tracker.
 import { describe, expect, it } from 'vitest';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
-import { hasTicketLink, hasTicketSection, ticketLead, ticketsUnderWay, asTicketSettings, asTicketsView, sourceIdOf, ticketSourceOn, withTicketSource, type TicketSourceId, choicesOf, criteriaOf, filterTickets, isFilteringTickets, NO_TICKET_FILTERS, ticketOf, TICKETS_OFF_REASON, ticketOrder, ticketsOn, type Ticket } from '@kestrel/agent-contract/shared/tickets';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
+import { hasTicketLink, hasTicketSection, ticketLead, ticketsUnderWay, asTicketSettings, asTicketsView, sourceIdOf, ticketSourceOn, withTicketSource, type TicketSourceId, choicesOf, criteriaOf, filterTickets, isFilteringTickets, NO_TICKET_FILTERS, ticketOf, TICKETS_OFF_REASON, ticketOrder, ticketsOn, type Ticket } from '@kestrel/agent-contract/tickets';
 import { fakeTicketSource, sampleDetail, sampleSeenKeys, sampleTicketLinks, sampleTickets } from './sources/fake.ts';
 import { TicketStore } from './store.ts';
 import { syncTickets } from './sync.ts';
 import { moveTicket } from './move.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** Tickets turned on in Settings → Tickets, as the tests of a working list need. */
 const ON = { settings: { on: true, off: [], show: 'page' as const } };
@@ -162,7 +162,7 @@ describe('filterTickets', () => {
 
 describe('withoutCriteria and statusWords', () => {
   it('takes the criteria block out of a description, and says a status once', async () => {
-    const { withoutCriteria, statusWords } = await import('@kestrel/agent-contract/shared/tickets');
+    const { withoutCriteria, statusWords } = await import('@kestrel/agent-contract/tickets');
     expect(withoutCriteria('Why\n\n## Acceptance criteria\n- One\n\n## Notes\nMore')).toBe('Why\n\n## Notes\nMore');
     expect(withoutCriteria('No criteria')).toBe('No criteria');
     expect(statusWords({ name: 'To Do', category: 'todo' })).toBe('To Do');

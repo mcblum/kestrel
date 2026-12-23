@@ -1,7 +1,7 @@
 // followup_read and followup_check (followups/agent-tools.ts): which followups are a session's, how they read, and
 // how a check is written (the started-from item as the agent's completion, any other as a plain check).
 import { describe, expect, it } from 'vitest';
-import type { FollowupRow } from '@kestrel/agent-host/shared/followups';
+import type { FollowupRow } from '@kestrel/factories';
 import { followupTools, followupsText, ownFollowups } from './agent-tools.ts';
 
 const row = (over: Partial<FollowupRow>): FollowupRow => ({ id: 'f1', turn: 't', at: 0, sessionId: 'src', sessionTitle: 'Source', projectId: null, archived: false, replyId: null, title: 'Ship it', items: [], ...over }) as FollowupRow;

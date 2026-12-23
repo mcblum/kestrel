@@ -3,8 +3,8 @@
 // panes work in its folder; a group has none, so Files and Changes are shown but off, and its
 // terminals open in the home folder.
 import type { ReactNode } from 'react';
-import type { PaneId } from '@kestrel/agent-contract/shared/pane-layout';
-import { scopeKey, type Scope } from '@kestrel/agent-contract/shared/scope';
+import type { PaneId } from '@kestrel/agent-contract/sidebar';
+import { scopeKey, type Scope } from '@kestrel/agent-contract/core';
 import { useBrowserTitle } from '../browserStore.ts';
 import { PaneArea } from '../components/PaneArea.tsx';
 import { PaneToolbar, type PaneButtonExtras } from '../components/PaneToolbar.tsx';

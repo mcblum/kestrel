@@ -2,8 +2,9 @@
 // caller, handed to the runtime once Connect exists (start-server.ts, and two-desks.ts in the tests). Without it no
 // other computer can be named, and the tools say so.
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import type { ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import type { ConnectOp } from '@kestrel/agent-contract/connect';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import type { MachineStatus } from '@kestrel/agent-contract/connect';
 
 export interface ElsewherePort {
   /** This computer as the account names it; null while it is not in an account. */
@@ -14,10 +15,15 @@ export interface ElsewherePort {
   ask(machine: string, op: ConnectOp, args: Record<string, unknown>, opts?: { timeoutMs?: number; fresh?: boolean }): Promise<RemoteAnswer>;
   /** Projects kept off Kestrel Connect here: their work never goes to another computer. */
   keptOff(): readonly string[];
+  /**
+   * Each other computer's last status beat by id, `{ load, at, live }`, or null when it has sent none this computer can
+   * open: from what Connect holds in memory, never a fetch (machine-status.ts). For choosing where work goes.
+   */
+  loads(): Map<string, MachineStatus | null>;
 }
 
 /** The port over a running Kestrel Connect. */
-export function connectPort(connect: { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[] }): ElsewherePort {
+export function connectPort(connect: { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[]; loads(): Map<string, MachineStatus | null> }): ElsewherePort {
   return {
     here: () => {
       const device = connect.device();
@@ -26,5 +32,6 @@ export function connectPort(connect: { device(): { id: string } | null; view(): 
     computers: () => connect.otherComputers(),
     ask: (machine, op, args, opts) => connect.remote.ask(machine, op, args, opts),
     keptOff: () => connect.keptOff(),
+    loads: () => connect.loads(),
   };
 }

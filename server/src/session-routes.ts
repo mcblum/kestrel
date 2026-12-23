@@ -6,7 +6,7 @@
 //
 // Shaped like details-api.ts: the caller hands over the path parts and gets an answer, or null when the path is not
 // one of these. A file's bytes come back as `{ type, bytes }`; everything else as a JSON body.
-import { followupId } from '@kestrel/agent-host/shared/followups';
+import { followupId } from '@kestrel/factories';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, isAbsolute } from 'node:path';
 import { detailsRoute, type DetailsSources } from './details-api.ts';
@@ -22,10 +22,10 @@ import type { TitleProvider } from './agents/title-providers.ts';
 import { SIDE_ASK_AGENTS, type SideAsk } from '@kestrel/agent-host/agents/side-ask';
 import { TITLE_MODEL } from '@kestrel/provider-claude/adapter/title';
 import { FOLLOWUP_INSTRUCTION, readFollowup } from './followup.ts';
-import type { Agent, Followup } from '@kestrel/agent-contract/model';
-import { turnFooters } from '@kestrel/agent-contract/shared/turns';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { artifactKind, artifactName, artifactPreview, keptVersions } from '@kestrel/agent-contract/shared/artifacts';
+import type { Agent, Followup } from '@kestrel/agent-contract/core';
+import { turnFooters } from '@kestrel/agent-contract';
+import { Refused } from '@kestrel/agent-contract/core';
+import { artifactKind, artifactName, artifactPreview, keptVersions } from '@kestrel/agent-contract/artifacts';
 import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { noFolderReason } from './scope-folder.ts';

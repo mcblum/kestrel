@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { Runner } from '../../background/runner.ts';
 import type { Background } from '../../background/registry.ts';
 import type { Persistence } from '../../persistence/types.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { NOTHING_DROPPED, type ArtifactStore, type ArtifactsStorage, type DropAsk, type Dropped } from '../../artifacts/store.ts';
 import {
   ARTIFACT_LABELS,
@@ -23,7 +23,7 @@ import {
   type ArtifactSyncState,
   type HeldArtifact,
   type VersionManifest,
-} from '../../shared/artifact-manifest.ts';
+} from '@kestrel/artifacts';
 import {
   ARTIFACT_CHUNK_BYTES,
   artifactName,
@@ -34,14 +34,14 @@ import {
   type ArtifactRecord,
   type ArtifactScope,
   type ArtifactVersion,
-} from '@kestrel/agent-contract/shared/artifacts';
+} from '@kestrel/agent-contract/artifacts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldRecord } from './held-api.ts';
 import type { HeldObjects } from './held-objects.ts';
 import type { HeldLinks } from './held-links.ts';
 import { newLinkId, newLinkKey, sealLinkCard } from '../../artifacts/link-seal.ts';
-import { LINK_WORDS, linkAddress, linkCardOf, linkCardText, linkUntil, liveLink, type ArtifactLinkField, type ArtifactShareView, type LinkCard } from '@kestrel/agent-contract/shared/artifact-links';
+import { LINK_WORDS, linkAddress, linkCardOf, linkCardText, linkUntil, liveLink, type ArtifactLinkField, type ArtifactShareView, type LinkCard } from '@kestrel/agent-contract/artifacts';
 import { ServiceRefusal } from './service.ts';
 
 const READ_BATCH = 100;
@@ -293,7 +293,9 @@ export class ArtifactsSync {
     const seq = reading ? changes.at(-1)?.seq ?? cursor.seq : feed.next;
     await this.deps.settings.putSetting(cursorKey(list), JSON.stringify({ seq, ready: cursor.ready || !reading } satisfies Cursor));
     if (reading) return true;
-    // A removed artifact past its 30 days is purged by whichever computer notices first, once it has read the account.
+    // An artifact past its expiry moves to Removed, and a removed one past its 30 days is purged, by whichever computer
+    // notices first, once it has read the account (so a later expiry or restore from elsewhere is seen first).
+    await this.deps.store.expireDue();
     await this.deps.store.purgeExpired();
     const sending = await this.upload(link);
     const linking = sending ? false : await this.checkLinks(link);

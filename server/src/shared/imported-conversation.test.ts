@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '@kestrel/agent-contract';
-import { claudeCompactSummary, claudeUserText, codexUserText, COMPACT_SUMMARY_MAX, compactedAction, importedEvents, opencodeUserText, summaryMarkdown, userAction, withoutTags } from '@kestrel/agent-contract/shared/imported-conversation';
+import { claudeCompactSummary, claudeUserText, codexUserText, COMPACT_SUMMARY_MAX, compactedAction, importedEvents, opencodeUserText, summaryMarkdown, userAction, withoutTags } from '@kestrel/agent-contract/sessions';
 
 const userLine = (content: unknown, extra: Record<string, unknown> = {}) => ({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...extra });
 

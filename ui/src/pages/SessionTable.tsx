@@ -1,27 +1,27 @@
 import { Listing } from '../components/Listing.tsx';
-import { isOpenWork } from '@kestrel/agent-contract/shared/workstreams';
-import { fitsGroup } from '@kestrel/agent-contract/shared/project-groups';
-import { subtreeIds } from '@kestrel/agent-contract/tree';
+import { isOpenWork } from '@kestrel/agent-contract/delegation';
+import { fitsGroup } from '@kestrel/agent-contract/projects';
+import { subtreeIds } from '@kestrel/agent-contract/core';
 import { ListingCheckbox, ListingControls, useListingSelection, type ListingSearch, type RowSelection } from '../components/ListingSelection.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { actions } from '../store.ts';
 import { destinationOf } from '../splitNavigation.ts';
-import { importedMark } from '@kestrel/server/imported-sessions';
+import { importedMark } from '@kestrel/imported-sessions';
 import { contextMenu } from '../menuState.ts';
 // The one table every session list uses: Session, Status, Updated (Project on lists that span
 // projects; Group when any session in the list is in a group, `showGroup`; Status left out where a section's heading already says it, `showStatus`). Rows are memoized; a push that changes one session re-renders one row.
 import { useMachineName } from '../machines.ts';
 import { memo, useMemo, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/shared/status';
+import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/core';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
 import { useRowDot, waitsClass } from '../components/useRowDot.ts';
 import { RowMachine } from '../components/RowMachine.tsx';
 import { PullRequestSummary } from '../components/PullRequestView.tsx';
 import { usePullRequests } from '../components/details/sources.ts';
-import { CONVERSATION_ID } from '@kestrel/server/session-documents';
+import { CONVERSATION_ID } from '@kestrel/code-review';
 import { selectSessionDocument, openPullRequest } from '../sessionView.ts';
 import { opener, openSession, openTag } from '../route.ts';
 // Right-click: the session's own menu, the one its sidebar row and tab open (menu.ts).

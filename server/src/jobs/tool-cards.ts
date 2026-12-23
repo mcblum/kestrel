@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { jobModeWords, type JobFields } from '../shared/account-jobs.ts';
-import { scheduleWords } from '@kestrel/agent-contract/shared/job-schedule';
+import { Refused } from '@kestrel/agent-contract/core';
+import { jobModeWords, type JobFields } from '@kestrel/factories';
+import { scheduleWords } from '@kestrel/agent-contract/workflows';
 import type { SuggestionKind } from '../suggestions/registry.ts';
 import type { JobsService } from './service.ts';
 
-import { JOB_CARD } from '@kestrel/agent-contract/shared/suggestions';
+import { JOB_CARD } from '@kestrel/agent-contract/core';
 
 export function jobCard(service: () => JobsService, tell: (session: string, line: string) => void): SuggestionKind {
   return {

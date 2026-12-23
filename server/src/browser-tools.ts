@@ -8,7 +8,7 @@
 import { keepScreenshot } from './browser-shots.ts';
 import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import type { BridgeOutcome } from './browser-bridge.ts';
-import { actRefusal, describeElement, parseAct, parseRead } from './shared/browser-scripts.ts';
+import { actRefusal, describeElement, parseAct, parseRead } from '@kestrel/panes';
 import {
   checkBrowserUrl,
   consoleLevel,
@@ -19,7 +19,7 @@ import {
   type BrowserGuard,
   type BrowserOp,
   type ConsoleEntry,
-} from './shared/browser.ts';
+} from '@kestrel/panes';
 import { Refused } from './workspace.ts';
 
 export type BrowserToolHost = Pick<KestrelToolHost, 'browserNavigate' | 'browserRead' | 'browserClick' | 'browserType' | 'browserScreenshot' | 'browserConsole'>;

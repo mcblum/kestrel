@@ -1,7 +1,7 @@
 // Where Bearings' settings are kept, behind one small interface: the account's book (bearings/book.ts,
 // shared/account-bearings.ts), so they are the same on every computer (docs/designs/bearings.md, section 5).
 import { bookWithSettings } from '../shared/account-bearings.ts';
-import type { BearingsSettings } from '@kestrel/agent-host/shared/bearings-settings';
+import type { BearingsSettings } from '@kestrel/bearings';
 import type { BearingsBook } from './book.ts';
 
 export interface BearingsSettingsStore {

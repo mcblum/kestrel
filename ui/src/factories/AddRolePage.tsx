@@ -1,7 +1,7 @@
 // Add a role (`#/factories/roles/new`): a role of the user's own, of one of the four kinds (shared/roles.ts), and the
 // roles already added, each removable while no agent fills it. The form is the one drawn in design/workflows.
 import { useState } from 'react';
-import { ROLE_KINDS, KIND_LABEL, isBuiltInRole } from '@kestrel/agent-contract/shared/roles';
+import { ROLE_KINDS, KIND_LABEL, isBuiltInRole } from '@kestrel/agent-contract/core';
 import { askDialog } from '../components/askDialog.ts';
 import { addRole, removeRole, useRoles } from './agentsData.ts';
 import { Floor, Section } from './Floor.tsx';

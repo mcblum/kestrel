@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
-import type { LivePatch, Session } from '@kestrel/agent-contract/model';
+import type { LivePatch, Session } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import { newRecord } from './record.ts';
 import { Upkeep } from './upkeep.ts';

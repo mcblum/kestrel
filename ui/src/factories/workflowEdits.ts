@@ -1,4 +1,4 @@
-import { END, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
+import { END, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
 
 /** Insert on exactly one way. The new stage continues to that way's original destination. */
 export function insertStage(def: Workflow, after: string, edge: number, id: string, stage: WorkflowStage): Workflow {

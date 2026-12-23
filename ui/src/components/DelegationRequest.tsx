@@ -2,7 +2,7 @@ import { InteractionCard } from './InteractionCard.tsx';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { InputCard } from '@kestrel/agent-contract/model';
+import type { InputCard } from '@kestrel/agent-contract/core';
 import type { CardAnswer } from '../store.ts';
 
 export function isDelegationRequest(card: InputCard): boolean {

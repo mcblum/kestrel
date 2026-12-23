@@ -2,10 +2,10 @@
 // reads nothing, Deny and the time running out read nothing, Allow reads exactly the names, and the record of
 // what was sent holds names only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { NEVER_REMOTE } from '@kestrel/agent-contract/shared/connect-ops';
-import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
-import { SENT_MAX, SETUP_SENT_KEY, type ValuesAnswer } from '@kestrel/agent-contract/shared/setup-values';
+import { Refused } from '@kestrel/agent-contract/core';
+import { NEVER_REMOTE } from '@kestrel/agent-contract/connect';
+import { SETUP_RECORD_VERSION, type SetupRecord } from '@kestrel/agent-contract/connect';
+import { SENT_MAX, SETUP_SENT_KEY, type ValuesAnswer } from '@kestrel/agent-contract/connect';
 import { memorySettings } from '../suggestions/prefs.ts';
 import { ReadFailed } from './read.ts';
 import { ValueRequests, type ValueRequestsDeps } from './requests.ts';

@@ -1,7 +1,7 @@
 // The chip in a session's header that names the work it is part of (Matt, 2026-11-24): its workstream
 // ("Usage-based pricing · 5 sessions"), the same on every session of it, or, for a session
 // in no workstream that delegated, the sessions it started ("3 sessions it started"). The words
-// come from @kestrel/server/request-family and read without colour; the chip is neutral.
+// come from @kestrel/code-review and read without colour; the chip is neutral.
 //
 // A click opens a menu on the app's menu surface: "Open workstream" (a workstream only), then the lead,
 // labelled, then the rest one level under it on the sidebar's elbow, what needs the user first. Each
@@ -10,9 +10,9 @@
 // "this session". Keys: Enter or Space opens, arrows move, Escape closes.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ExternalLink, ListTree, Waypoints } from 'lucide-react';
-import { familyCountText, familyDescription, type FamilyMember } from '@kestrel/server/request-family';
-import { hostTerms, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import { familyCountText, familyDescription, type FamilyMember } from '@kestrel/code-review';
+import { hostTerms, requestNumber } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { useFamily } from '../family.ts';
 import { statusText } from '../labels.ts';
 import { openSession, openView, opener } from '../route.ts';

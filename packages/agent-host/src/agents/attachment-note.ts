@@ -1,7 +1,7 @@
 // The note that tells an agent about attached files it should read itself. Shared by every
 // adapter: Claude uses it for files that are not pictures or PDFs; an agent that cannot take
 // pictures at all gets every file this way. Pure.
-import { formatSize } from '@kestrel/agent-contract/shared/attachments';
+import { formatSize } from '@kestrel/agent-contract/sessions';
 import type { AgentAttachment } from '@kestrel/agent-contract';
 
 const OPEN = '<kestrel-attachments>';

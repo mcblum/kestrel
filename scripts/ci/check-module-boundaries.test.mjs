@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
-import { execFileSync } from 'node:child_process';
-import { baselineAt, baselineGrowth, BASELINE_PATH, check, moduleSpecifiers, packageName } from './check-module-boundaries.mjs';
+import { check, moduleSpecifiers, packageName } from './check-module-boundaries.mjs';
 
 const folders = [];
 after(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
@@ -55,8 +54,8 @@ function workspace({ files = {}, manifests = {} } = {}) {
   return root;
 }
 
-const problemsFor = (options, baseline) => check(workspace(options), baseline);
-// The UI declaring the server app, as the real workspace's legacy edge does.
+const problemsFor = options => check(workspace(options));
+// The UI declaring the server app.
 const uiOnServer = {
   ui: { name: '@w/ui', nx: { tags: ['type:app'] }, dependencies: { '@w/contract': 'workspace:*', '@w/server': 'workspace:*' } },
 };
@@ -65,10 +64,8 @@ test('a workspace that follows the layers and export maps passes', () => {
   assert.deepEqual(problemsFor(), []);
 });
 
-test('the real workspace passes with its baseline', () => {
-  const root = resolve(import.meta.dirname, '../..');
-  const baseline = JSON.parse(readFileSync(join(import.meta.dirname, 'module-boundaries-baseline.json'), 'utf8'));
-  assert.deepEqual(check(root, baseline), []);
+test('the real workspace passes, with no exceptions listed anywhere', () => {
+  assert.deepEqual(check(resolve(import.meta.dirname, '../..')), []);
 });
 
 test('a relative path into another project is refused, and named', () => {
@@ -122,19 +119,19 @@ test('layers depend downward only, and providers never on each other', () => {
   assert.match(problems[1], /@w\/provider-b \(type:provider\) may not depend on @w\/provider-a \(type:provider\)/);
 });
 
-test('a new app-to-app import is refused; a listed one passes; a stale listing must be removed', () => {
+test('an app-to-app import is refused, in the manifest and in source', () => {
   const files = { 'ui/src/x.ts': "import { s } from '@w/server/shared';\n" };
   const refused = problemsFor({ files, manifests: uiOnServer });
   assert.equal(refused.length, 2, refused.join('\n'));
   assert.match(refused[0], /^ui\/package\.json: the app @w\/ui may not depend on the app @w\/server/);
   refused.shift();
   assert.match(refused[0], /makes the app @w\/ui depend on the app @w\/server\. Move the shared code into a library/);
+});
 
-  assert.deepEqual(problemsFor({ files, manifests: uiOnServer }, { appImports: { '@w/ui': ['@w/server/shared'] } }), []);
-
-  const stale = problemsFor({ manifests: uiOnServer }, { appImports: { '@w/ui': ['@w/server/shared'] } });
-  assert.equal(stale.length, 1);
-  assert.match(stale[0], /no longer imports "@w\/server\/shared"\. Remove it from the baseline/);
+test('a declared app-to-app dependency is refused even before any source imports it', () => {
+  const refused = problemsFor({ manifests: uiOnServer });
+  assert.equal(refused.length, 1, refused.join('\n'));
+  assert.match(refused[0], /^ui\/package\.json: the app @w\/ui may not depend on the app @w\/server/);
 });
 
 test('a project imports itself by relative path, never by its own package name', () => {
@@ -149,17 +146,15 @@ test('every project needs exactly one layer tag', () => {
   assert.match(problems[0], /^spike\/package\.json: give @w\/spike exactly one layer tag/);
 });
 
-test('a new wildcard export is refused', () => {
+test('a wildcard export is refused, a named subpath passes', () => {
   const manifests = {
     'packages/util': { name: '@w/util', nx: { tags: ['type:util'] }, exports: { '.': './src/index.ts', './*': './src/*.ts' } },
   };
   const problems = problemsFor({ manifests });
   assert.equal(problems.length, 1);
   assert.match(problems[0], /the wildcard export "\.\/\*" exposes every file/);
-  assert.deepEqual(problemsFor({ manifests }, { wildcardExports: { '@w/util': ['./*'] } }), []);
-  const stale = problemsFor({}, { wildcardExports: { '@w/util': ['./*'] } });
-  assert.equal(stale.length, 1);
-  assert.match(stale[0], /@w\/util no longer exports "\.\/\*"\. Remove it from the baseline/);
+  const named = { 'packages/util': { ...manifests['packages/util'], exports: { '.': './src/index.ts', './x': './src/x.ts' } } };
+  assert.deepEqual(problemsFor({ manifests: named }), []);
 });
 
 test('a forbidden dependency declared only in package.json is refused before any source uses it', () => {
@@ -196,11 +191,6 @@ test('every dependency field pnpm links through is checked: dependencies, dev, o
   }
 });
 
-test('a declared app-to-app dependency passes while the baseline still lists an import from it', () => {
-  const files = { 'ui/src/x.ts': "import { s } from '@w/server/shared';\n" };
-  assert.deepEqual(problemsFor({ files, manifests: uiOnServer }, { appImports: { '@w/ui': ['@w/server/shared'] } }), []);
-});
-
 test('imports are read from parsed code: comments never count, comments between tokens do not hide one', () => {
   const forbidden = '../../server/src/x.ts';
   const hidden = [
@@ -228,51 +218,6 @@ test('module specifiers come from every import form, in TS, TSX and JS', () => {
   assert.deepEqual(moduleSpecifiers('a.tsx', "import A from 'a';\nexport * from 'b';\nconst C = () => <div>{require('c')}</div>;\n"),
     ['a', 'b', 'c']);
   assert.deepEqual(moduleSpecifiers('a.mjs', "vi.mock('d'); require.resolve('e'); import('f');\n"), ['d', 'e', 'f']);
-});
-
-test('the baseline only shrinks: additions against the target are refused, removals pass', () => {
-  const target = { appImports: { '@w/ui': ['@w/server/a'] }, wildcardExports: { '@w/contract': ['./*'] } };
-  assert.deepEqual(baselineGrowth({ appImports: {}, wildcardExports: {} }, target), []);
-  const grown = baselineGrowth({
-    appImports: { '@w/ui': ['@w/server/a', '@w/server/b'] },
-    wildcardExports: { '@w/contract': ['./*'], '@w/util': ['./*'] },
-  }, target);
-  assert.equal(grown.length, 2);
-  assert.match(grown[0], /"@w\/server\/b" was added to appImports for @w\/ui/);
-  assert.match(grown[1], /"\.\/\*" was added to wildcardExports for @w\/util/);
-});
-
-test('the target baseline is read from git, and a revision before the baseline has none', () => {
-  const root = mkdtempSync(join(tmpdir(), 'module-boundaries-git-'));
-  folders.push(root);
-  const run = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  run('init', '-q');
-  run('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '--allow-empty', '-m', 'before');
-  const before = run('rev-parse', 'HEAD');
-  mkdirSync(join(root, dirname(BASELINE_PATH)), { recursive: true });
-  writeFileSync(join(root, BASELINE_PATH), JSON.stringify({ appImports: { '@w/ui': ['@w/server/a'] } }));
-  run('add', '.');
-  run('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '-m', 'baseline');
-  assert.equal(baselineAt(root, before), undefined);
-  assert.deepEqual(baselineAt(root, run('rev-parse', 'HEAD')).appImports, { '@w/ui': ['@w/server/a'] });
-  assert.throws(() => baselineAt(root, 'f'.repeat(40)), /Cannot read revision/);
-  assert.throws(() => baselineAt(root, 'no-such-branch'), /Cannot fetch the branch no-such-branch from origin/);
-
-  // A branch name is read at origin's current tip, not at a stale local copy.
-  const clone = mkdtempSync(join(tmpdir(), 'module-boundaries-clone-'));
-  folders.push(clone);
-  execFileSync('git', ['clone', '-q', root, clone]);
-  const branch = run('branch', '--show-current');
-  writeFileSync(join(root, BASELINE_PATH), JSON.stringify({ appImports: {} }));
-  run('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '-am', 'shrink');
-  assert.deepEqual(baselineAt(clone, branch).appImports, {});
-
-  // A failed fetch never falls back to a local branch of the same name, which may be stale.
-  const stale = mkdtempSync(join(tmpdir(), 'module-boundaries-stale-'));
-  folders.push(stale);
-  execFileSync('git', ['clone', '-q', '--branch', branch, root, stale]);
-  execFileSync('git', ['remote', 'set-url', 'origin', join(root, 'gone')], { cwd: stale });
-  assert.throws(() => baselineAt(stale, branch), new RegExp(`Cannot fetch the branch ${branch} from origin`));
 });
 
 test('dynamic imports, re-exports, require and vi.mock are all checked', () => {

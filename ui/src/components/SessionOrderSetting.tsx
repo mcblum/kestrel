@@ -3,7 +3,7 @@
 // across restarts and every window agrees; it applies at once. PINNED follows it too
 // (shared/pinned-order.ts: pinned sessions only); groups, projects and tags keep the user's order either way.
 import { SettingHeading } from './SettingHelp.tsx';
-import { SESSION_ORDERS, type SessionOrder } from '@kestrel/agent-contract/shared/session-order';
+import { SESSION_ORDERS, type SessionOrder } from '@kestrel/agent-contract/sidebar';
 import { tabActions, useSessionOrder } from '../tabsStore.ts';
 
 const LABEL: Record<SessionOrder, string> = {

@@ -4,10 +4,10 @@
 // requests not on the current branch are fetched by number (by-number.ts). Every request a lookup
 // sees is recorded with its state, so each link keeps the state it was last seen in (status.ts reads
 // it). The answer is newest number first, one entry per number, the current branch's copy winning.
-import type { RequestLink } from '@kestrel/agent-contract/model';
-import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { RequestLink } from '@kestrel/agent-contract/core';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { ByNumberProvider } from './by-number.ts';
 import { resolveProvider } from './choose.ts';
 import type { GlabSignInCheck } from './glab.ts';

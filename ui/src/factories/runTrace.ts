@@ -1,9 +1,9 @@
 // A run's history as its page draws it (design/run-trace): every visit oldest first with its mark, attempt, recorded
 // time, whole report (or that none was recorded) and where it went, then the step the run is on now. Pure.
-import { attemptOf, sessionOfStage, stepHeadline, type Run, type RunStep } from '@kestrel/agent-contract/shared/workflow-run';
+import { attemptOf, sessionOfStage, stepHeadline, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
 import { indentJson } from './indentJson.ts';
-import type { StageRan, StageSpend } from '@kestrel/agent-contract/shared/stage-ran';
-import { END, isSessionStage, stageKind } from '@kestrel/agent-contract/shared/workflow';
+import type { StageRan, StageSpend } from '@kestrel/agent-contract/workflows';
+import { END, isSessionStage, stageKind } from '@kestrel/agent-contract/workflows';
 import { leadOf } from '../runLinks.ts';
 import { isSessionOrigin, needsYou, runStatus } from './floorModel.ts';
 import { historyOf, type HistoryLine } from './runHistory.ts';

@@ -2,7 +2,7 @@
 // that you have not read, what is working, what is ready to review, and what finished recently
 // (shared/overview.ts decides the section of each session). Counts live on the headings. A
 // section's table shows a Status column only when its rows can differ (`showsStatus`).
-import { sizeText } from '@kestrel/agent-contract/shared/stale-worktrees';
+import { sizeText } from '@kestrel/agent-contract/delegation';
 import { Archive, ArrowRight } from 'lucide-react';
 import { useWorktrees } from '../components/worktrees.ts';
 import { opener, openView } from '../route.ts';
@@ -10,13 +10,13 @@ import { useApp } from '../store.ts';
 import { openCreateProject } from '../projectNav.ts';
 import { SessionCanvas } from './SessionCanvas.tsx';
 import { type ReactNode, useMemo, useState } from 'react';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { FILTER_LABEL, emptyState, inView, overviewLine } from '@kestrel/agent-contract/shared/status';
-import { overviewSections, showsStatus } from '@kestrel/server/overview';
-import { attentionBySession } from '@kestrel/agent-contract/shared/request-attention';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { FILTER_LABEL, emptyState, inView, overviewLine } from '@kestrel/agent-contract/core';
+import { overviewSections, showsStatus } from '@kestrel/navigation';
+import { attentionBySession } from '@kestrel/agent-contract/sessions';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { runMenuAction } from '../commands.ts';
-import { item } from '@kestrel/agent-contract/shared/menu';
+import { item } from '@kestrel/agent-contract/core';
 import { AttentionRow } from './AttentionRow.tsx';
 import { ActivityGarden } from './ActivityGarden.tsx';
 import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
@@ -26,6 +26,8 @@ import { ImportOnboarding } from './ImportOnboarding.tsx';
 import { showsImportOnboarding } from './overviewOnboarding.ts';
 import { StarterSurface } from './StarterSurface.tsx';
 import { SessionTable } from './SessionTable.tsx';
+import { initialOverviewMode, OVERVIEW_MODE_KEY, OVERVIEW_MODE_LABEL, OVERVIEW_MODES, type OverviewMode } from './overviewMode.ts';
+import { ClusterView } from '../cluster/ClusterView.tsx';
 import './overview.css';
 
 function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
@@ -74,30 +76,35 @@ function WorktreeCleanupNotice() {
 }
 
 export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
-  const [visual, setVisual] = useState(() => new URLSearchParams(location.search).get('view') === 'visualizer' || sessionStorage.getItem('overview-mode') === 'visualizer');
+  const [mode, setMode] = useState<OverviewMode>(() => initialOverviewMode(location.search, sessionStorage.getItem(OVERVIEW_MODE_KEY)));
   const switcher = <div className="local-tabs" role="group" aria-label="Overview layout">
-    {['Dashboard', 'Visualizer'].map((label, i) => <PageHeaderTab key={label} label={label} selected={visual === Boolean(i)} aria-pressed={visual === Boolean(i)} onClick={() => {
-      setVisual(Boolean(i));
-      sessionStorage.setItem('overview-mode', label.toLowerCase());
+    {OVERVIEW_MODES.map((m) => <PageHeaderTab key={m} label={OVERVIEW_MODE_LABEL[m]} selected={mode === m} aria-pressed={mode === m} onClick={() => {
+      setMode(m);
+      sessionStorage.setItem(OVERVIEW_MODE_KEY, m);
     }} />)}
   </div>;
   const seen = useApp((s) => s.seen);
   const pullRequests = useApp((s) => s.pullRequests);
   const showImport = useApp((s) => s.workspace !== null && showsImportOnboarding(s.workspace));
-  const listed = useMemo(() => workspace.sessions.filter((s) => inView(s, { kind: 'overview' })), [workspace.sessions]);
+  // Samples belong to their project, but do not count as finished work or hide first-run setup.
+  const work = useMemo(() => workspace.sessions.filter(s => s.purpose !== 'onboarding'), [workspace.sessions]);
+  const listed = useMemo(() => work.filter(s => inView(s, { kind: 'overview' })), [work]);
   // Idle sessions whose pull request needs the user (its checks failed): listed under Needs you.
   const attentionPrefs = useAttentionPrefs();
   const attention = useMemo(() => attentionBySession(listed, (id) => pullRequests.get(id), attentionPrefs), [listed, pullRequests, attentionPrefs]);
   const { rows, counts } = useMemo(() => overviewSections(listed, seen, attention), [listed, seen, attention]);
 
-  const empty = emptyState({ view: 'overview', shown: listed.length, unfiltered: listed.length, projects: workspace.projects.length, sessions: workspace.sessions.length });
+  const empty = emptyState({ view: 'overview', shown: listed.length, unfiltered: listed.length, projects: workspace.projects.length, sessions: work.length });
   const newSession = (newTab: boolean) => void runMenuAction(item.newSession().action!, newTab);
   const addProject = () => openCreateProject();
   let content: ReactNode;
-  if (visual) {
+  if (mode === 'cluster') {
+    content = <ClusterView />;
+  } else if (mode === 'visualizer') {
     content = <SessionCanvas sessions={listed} workspace={workspace} needs={rows['needs-you']} />;
   } else if (empty === 'first-session') {
-    const showProjects = workspace.projects.length === 0;
+    const guide = workspace.sessions.find(s => s.purpose === 'onboarding')?.startedIn;
+    const showProjects = !workspace.projects.some(p => p.id !== guide);
     content = (
       <div className="page column">
         <section className="page-section">

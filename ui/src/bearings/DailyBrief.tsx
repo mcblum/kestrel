@@ -1,11 +1,11 @@
 import { openSession, opener } from '../route.ts';
 import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Compass, ListChecks } from 'lucide-react';
-import { doneCount, followupForMoment } from '@kestrel/server/followups';
-import type { BearingsMomentRow, BearingsView, DailyFeature } from '@kestrel/server/bearings-status';
+import { doneCount, followupForMoment } from '@kestrel/factories';
+import type { BearingsMomentRow, BearingsView, DailyFeature } from '@kestrel/bearings';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { DialogShell } from '../components/DialogShell.tsx';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import { ready } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';
 import { briefHeadline, recapSteps, type dailyBrief, type DailyStory } from './briefOutcomes.ts';

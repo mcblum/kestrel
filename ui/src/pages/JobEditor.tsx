@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { GripVertical, Monitor } from 'lucide-react';
-import { jobFieldsOf, jobModeWords, jobProblem, type JobFields } from '@kestrel/server/account-jobs';
-import type { JobsView } from '@kestrel/server/jobs';
+import { jobFieldsOf, jobModeWords, jobProblem, type JobFields } from '@kestrel/factories';
+import type { JobsView } from '@kestrel/factories';
 import { accountStorageKey } from '../account-storage.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { openSession, openView } from '../route.ts';
 import { act, call, useApp } from '../store.ts';
 import { useDraft } from '../unsaved.ts';
-import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/shared/tabs';
-import { applyPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { DEFAULT_CONTROLS } from '@kestrel/agent-contract/sidebar';
+import { applyPreset } from '@kestrel/agent-contract';
 import { ProviderControl } from '../components/controls/ProviderControl.tsx';
 import { PresetControl } from '../components/controls/PresetControl.tsx';
 import { ModelControl } from '../components/controls/ModelControl.tsx';

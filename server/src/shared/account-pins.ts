@@ -12,9 +12,9 @@
 // of a project kept off, a review request of its repository) and a sidebar stay on this computer
 // (shared/account-arrangement.ts says which). A project is named by what every
 // computer calls it (`portable`): its first repository key, or this computer's id for a plain folder.
-import type { Pin, PinKind } from '@kestrel/agent-contract/model';
-import { mergeFields, type Fields, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
-import { isPinKind, MAX_PIN_ID_LENGTH, pinKey, type PinRef } from '@kestrel/agent-contract/shared/pins';
+import type { Pin, PinKind } from '@kestrel/agent-contract/core';
+import { mergeFields, type Fields, type Stamped } from '@kestrel/agent-contract/sidebar';
+import { isPinKind, MAX_PIN_ID_LENGTH, pinKey, type PinRef } from '@kestrel/agent-contract/sidebar';
 
 /** A pin's field in the account's arrangement (shared/arrangement.ts): `p|<kind>:<id>`, its value when it was pinned, null once unpinned. */
 export const PIN_FIELD = 'p|';

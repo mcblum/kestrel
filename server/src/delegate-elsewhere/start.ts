@@ -4,13 +4,13 @@
 // session is listed here at once under the start id, under its parent (its provisional head carries the link), and is
 // taken back when the start is refused or not answered.
 import { randomUUID } from 'node:crypto';
-import type { Agent, Project } from '@kestrel/agent-contract/model';
-import { unknownNestedField } from '@kestrel/agent-contract/shared/connect-ops';
+import type { Agent, Project } from '@kestrel/agent-contract/core';
+import { unknownNestedField } from '@kestrel/agent-contract/connect';
 import { askStart } from '../remote-starts/start-elsewhere.ts';
-import type { AccountHead, Machine } from '@kestrel/agent-contract/shared/machines';
-import type { ElsewhereFrom, ElsewhereLink } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
-import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '@kestrel/agent-contract/shared/user-said';
+import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
+import type { ElsewhereFrom, ElsewhereLink } from '@kestrel/agent-contract/delegation';
+import type { Attachment } from '@kestrel/agent-contract/sessions';
+import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '@kestrel/agent-contract/sessions';
 import type { HeldFunnel } from '@kestrel/held';
 
 export interface StartThere {

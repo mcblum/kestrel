@@ -2,7 +2,7 @@
 // the device request, the verifier with each poll, and every answer the realm gives is worded. No network.
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { CONNECT_NODE_CLIENT } from '@kestrel/agent-contract/shared/connect';
+import { CONNECT_NODE_CLIENT } from '@kestrel/agent-contract/connect';
 import { DEVICE_CODE_EXPIRED, DEVICE_SIGN_IN_DENIED, DeviceGrantEnded, OidcProvider, type DeviceAuthorization } from './identity.ts';
 
 const ISSUER = 'https://id.example.test/realms/kestrel';

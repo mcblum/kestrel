@@ -2,8 +2,8 @@
 // the start of work (In progress): a pull request opened from work on the ticket (a comment with its
 // link, and In review), and the lead finishing (a comment with a short summary). Each goes through the
 // `ticket` card and the same standing answers, once per ticket and moment (`once`), never to done. Pure.
-import { MAX_TICKET_COMMENT, type TicketChange } from '../shared/ticket-changes.ts';
-import type { RequestLink, SessionState } from '@kestrel/agent-contract/model';
+import { MAX_TICKET_COMMENT, type TicketChange } from '@kestrel/factories';
+import type { RequestLink, SessionState } from '@kestrel/agent-contract/core';
 
 export interface TicketProposal {
   change: TicketChange;

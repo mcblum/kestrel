@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
+import type { Platform } from '@kestrel/agent-contract/core';
 import { findIn, installDirs } from '@kestrel/agent-host/agents/find-program';
 import { kestrelAgentDirs } from '@kestrel/agent-host/agents/kestrel-agents';
 

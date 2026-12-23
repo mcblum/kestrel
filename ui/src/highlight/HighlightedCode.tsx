@@ -5,8 +5,8 @@
 // most every STREAM_THROTTLE_MS, and between runs the part already coloured stays coloured with the
 // new tail plain after it.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { blockLanguage } from '@kestrel/server/code-guess';
-import { withinHighlightLimit, type CodeToken, type HighlightLanguage } from '@kestrel/server/code-highlight';
+import { blockLanguage } from '@kestrel/conversation';
+import { withinHighlightLimit, type CodeToken, type HighlightLanguage } from '@kestrel/conversation';
 import { cachedTokens, tokensLater } from './highlighter.ts';
 import '../styles/code-tokens.css';
 

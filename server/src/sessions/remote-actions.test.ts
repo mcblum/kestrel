@@ -3,11 +3,11 @@
 // connect/link/remote-actions.test.ts; here the funnel is a stand-in that records what it was asked to perform.
 import { describe, expect, it } from 'vitest';
 import { NotAnswered } from '@kestrel/held';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { DRAFT_SUMMARY_TIMEOUT_MS, failedRemoteAction, mapRoute, remoteActionRoute, type RemoteActionDeps } from './remote-actions.ts';
-import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/shared/connect-ops';
-import { notCarriedRefusal } from '@kestrel/agent-contract/shared/machines';
+import { BYPASS_FROM_ELSEWHERE } from '@kestrel/agent-contract/connect';
+import { notCarriedRefusal } from '@kestrel/agent-contract/computers';
 import { placeElsewhere } from '../arrange-elsewhere.ts';
 import { sessionField } from '../shared/account-arrangement.ts';
 

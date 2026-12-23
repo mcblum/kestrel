@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COLOURS, nextWorkstreamColour, sanitizeColours, sessionColour, tagColour, workstreamColour } from '../shared/colours.ts';
+import { DEFAULT_COLOURS, nextWorkstreamColour, sanitizeColours, sessionColour, tagColour, workstreamColour } from '@kestrel/navigation';
 import { coloursRoute } from './api.ts';
 import { ColourPrefs } from './prefs.ts';
 

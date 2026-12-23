@@ -1,9 +1,9 @@
 // A run’s current stage, decisions and recorded history.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
-import { isBuiltInWorkflow, PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/shared/pr-workflow-definition';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { WorkflowSummary } from '@kestrel/factories';
+import { isBuiltInWorkflow, PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { actions } from '../store.ts';
@@ -24,17 +24,19 @@ import { RunDecision } from './RunDecision.tsx';
 import { useRunProject, useRunTitle } from './runTitles.ts';
 import { controlRun, useRun, type RunControl } from './workflowPageData.ts';
 import { DesignReview } from '../components/DesignReview.tsx';
-import { DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
-import { rootOf } from '@kestrel/agent-contract/tree';
-import { requestCardHome } from '@kestrel/server/request-cards';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
+// A review of several designs (one per conversation) shows this designer too.
+import { hasDesigner } from '@kestrel/agent-contract/reviews';
+import { rootOf } from '@kestrel/agent-contract/core';
+import { requestCardHome } from '@kestrel/code-review';
 import { VerifyReport } from '../components/VerifyReport.tsx';
 import { CardBlocks } from '../components/FactoryCardView.tsx';
-import { reportPayloadOf } from '@kestrel/agent-contract/shared/factory-card-payload';
+import { reportPayloadOf } from '@kestrel/agent-contract/factories';
 import '../styles/factory-card-view.css';
-import { hostTerms, type HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import { VERIFY_KIND } from '@kestrel/agent-contract/shared/verify-report';
+import { hostTerms, type HostKind } from '@kestrel/agent-contract/core';
+import { VERIFY_KIND } from '@kestrel/agent-contract/reviews';
 import { useApp } from '../store.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { PAUSE_RUN } from '../cardCancels.ts';
 
 /** The card a waiting run shows, by what it waits on. */
@@ -70,7 +72,7 @@ export function RunControls({ run: w }: { run: Run }) {
 function DesignHere({ run: w, designer, fallback }: { run: Run; designer: string; fallback: ReactNode }) {
   const home = useApp((s) => (s.workspace && w.lead ? rootOf(w.lead, s.workspace.links) : w.lead));
   useEffect(() => (home ? actions.watch(home) : undefined), [home]);
-  const card = useApp((s) => (home ? s.live.get(home)?.messages.findLast((m) => m.suggestion?.kind === DESIGN_KIND && m.suggestion.payload.designerId === designer)?.suggestion : undefined)) as Suggestion | undefined;
+  const card = useApp((s) => (home ? s.live.get(home)?.messages.findLast((m) => m.suggestion?.kind === DESIGN_KIND && hasDesigner(m.suggestion.payload, designer))?.suggestion : undefined)) as Suggestion | undefined;
   // The card itself stands on the page as the gate's does; only the pointer elsewhere sits under a heading.
   if (!home || !card) return <Section title="Waiting on you">{fallback}</Section>;
   return <DesignReview sessionId={home} suggestion={card} />;

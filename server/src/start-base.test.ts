@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BaseRefresh, defaultStartNotice } from './base-refresh.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { describeBaseQuestion, effectiveBase, sanitizeStartBasePrefs, type BaseQuestion } from './shared/start-base.ts';
+import { describeBaseQuestion, effectiveBase, sanitizeStartBasePrefs, type BaseQuestion } from '@kestrel/settings';
 import { baseQuestion, startBaseRoute } from './start-base/api.ts';
 import { checkoutState, defaultBranchOf } from './start-base/check.ts';
 import { LocalWorkRequired, resolveLocalWork, stashLocalWork } from './start-base/local-work.ts';
@@ -258,6 +258,21 @@ describe('a new session in a checkout off its default branch', () => {
     git(repo, 'stash', 'pop');
     expect(readFileSync(join(repo, 'new.txt'), 'utf8')).toBe('untracked\n');
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('working\n');
+  });
+
+  it('starts from the local commits when the only change listed is a staged edit the working file undid', async () => {
+    const { runtime, workspace, project, repo, headOf, feature } = await world();
+    writeFileSync(join(repo, 'feature.txt'), 'staged\n');
+    git(repo, 'add', 'feature.txt');
+    writeFileSync(join(repo, 'feature.txt'), 'mine\n');
+    const request = { agent: 'claude' as const, projectId: project.id, prompt: 'Fix it', base: 'current' as const };
+    const error = await runtime.start({ ...request, localWork: 'ask' }).catch((e: unknown) => e);
+    if (!(error instanceof LocalWorkRequired)) throw new Error('Expected a question');
+    expect(error.question.edits).toBe(1);
+    const session = await runtime.start({ ...request, localWork: { revision: error.question.revision, local: true } });
+    expect(await headOf(session.id)).toBe(feature);
+    const path = (await workspace.state()).sessions.find(s => s.id === session.id)!.worktreePath!;
+    expect(git(path, 'status', '--porcelain')).toBe('');
   });
 
   it('rejects conflicting edits before creating a row and keeps the original checkout', async () => {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Workspace } from './workspace.ts';
 import type { Persistence } from './persistence/types.ts';
-import { sanitizeSidebar } from '@kestrel/agent-contract/shared/sidebar';
+import { sanitizeSidebar } from '@kestrel/agent-contract/sidebar';
 import { ColourPrefs } from './colours/prefs.ts';
 
 const DAY = 24 * 60 * 60 * 1000;

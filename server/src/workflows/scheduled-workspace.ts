@@ -1,8 +1,8 @@
 // A schedule can create a lead solely to give commands a checkout. Its run and artifacts outlive that session.
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
-import { isSessionStage } from '@kestrel/agent-contract/shared/workflow';
-import { endedFailed, type Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { isSessionStage } from '@kestrel/agent-contract/workflows';
+import { endedFailed, type Run } from '@kestrel/agent-contract/workflows';
 
 /** An explicit failure is a finding. A nonzero probe routed to a normal end can just mean nothing was due.
  * Keep the investigation's report, never the raw shell output or gate answers. Saved when the run ends (runner.ts), so a

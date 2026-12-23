@@ -2,11 +2,11 @@
 // pushes, which state and status line show, the page's paging, and the tally's rows in words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BearingsMomentRow, BearingsStatus, BearingsView } from '@kestrel/server/bearings-status';
+import type { BearingsMomentRow, BearingsStatus, BearingsView } from '@kestrel/bearings';
 import { readFileSync } from 'node:fs';
-import { BEARINGS_LIMIT_KEYS, bearingsLimitProblem, checkBearingsLimits, DEFAULT_BEARINGS_LIMITS } from '@kestrel/server/bearings-limits';
-import { ZERO_TOTALS, type SpendPeriod } from '@kestrel/server/bearings-spend';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import { BEARINGS_LIMIT_KEYS, bearingsLimitProblem, checkBearingsLimits, DEFAULT_BEARINGS_LIMITS } from '@kestrel/bearings';
+import { ZERO_TOTALS, type SpendPeriod } from '@kestrel/bearings';
+import type { ModelPreset } from '@kestrel/agent-contract';
 import {
   asBearingsView,
   backfillConfirmText,
@@ -360,7 +360,7 @@ test('Next up follows unchecked items only from the contributing turns', async (
   const feature = { title: 'Deployment reports', sessions: [{ id: 'a', title: 'Deploy', turns: ['u'] }], next: 'Watch a deployment.' };
   const list = { id: 'f', sessionId: 'a', turn: 'first', anchors: ['u'], items: [
     { text: 'Merge the PR', checked: true }, { text: 'Verify a deployment', checked: false },
-  ] } as import('@kestrel/server/followups').FollowupRow;
+  ] } as import('@kestrel/factories').FollowupRow;
   assert.deepEqual(recapSteps(feature, [{ ...list, anchors: [] }, { ...list, sessionId: 'b' }]), { next: feature.next, lists: [] });
   assert.deepEqual(recapSteps(feature, [list]), { next: 'Verify a deployment', lists: [list] });
   for (const closed of [{ ...list, followupArchived: true }, { ...list, items: [list.items[0]!] }]) {

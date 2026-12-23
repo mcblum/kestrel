@@ -1,5 +1,5 @@
-import type { FollowupRow } from '@kestrel/server/followups';
-import { dailyPeriod, type DailyFeature, type BearingsMomentRow, type BearingsView } from '@kestrel/server/bearings-status';
+import type { FollowupRow } from '@kestrel/factories';
+import { dailyPeriod, type DailyFeature, type BearingsMomentRow, type BearingsView } from '@kestrel/bearings';
 
 export function briefHeadline(row: BearingsMomentRow) {
   if (row.brief) return row.brief.headline;

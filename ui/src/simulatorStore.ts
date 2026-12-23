@@ -2,8 +2,8 @@
 // owns the writes): the device list, each session's chosen device, one device's
 // screen and state, the live pictures, and the server's "show the Simulator view" calls. The
 // server drives the simulator; this file only watches pictures (binary socket messages), sends the
-// user's touches and key presses and calls the bar's routes. Message shapes are in @kestrel/server/simulator.
-import { FRAME_MARK, UDID_LENGTH, type Edge, type KeyStep, type Orientation, type SimButton, type SimCapabilities, type SimDevice, type SimScreen } from '@kestrel/server/simulator';
+// user's touches and key presses and calls the bar's routes. Message shapes are in @kestrel/panes.
+import { FRAME_MARK, UDID_LENGTH, type Edge, type KeyStep, type Orientation, type SimButton, type SimCapabilities, type SimDevice, type SimScreen } from '@kestrel/panes';
 import { appStore, call, setApp, simulatorSocket, useApp, type SocketMessage } from './store.ts';
 
 export interface DeviceList {

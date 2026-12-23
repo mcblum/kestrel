@@ -1,6 +1,6 @@
-import { localJobCard } from '@kestrel/agent-contract/shared/suggestions';
-import { withheldCardMessages } from '@kestrel/agent-contract/shared/factory-card-payload';
-import { scopeReceiptsTravelling } from '@kestrel/agent-contract/shared/scope-of-work';
+import { localJobCard } from '@kestrel/agent-contract/core';
+import { withheldCardMessages } from '@kestrel/agent-contract/factories';
+import { scopeReceiptsTravelling } from '@kestrel/agent-contract/delegation';
 import { parentsIn, shownOverConnect } from '../../shared/connect-visibility.ts';
 // Held conversations, the desk's side (design doc kestrel-connect.md, section 7; the contract is
 // "Phase 3 as built, part C, and phase 5 as built"). The desk stays the source of truth and keeps an
@@ -17,19 +17,19 @@ import { heldLists, heldPullRequests } from '../../shared/connect-lists.ts';
 import type { ConnectLists } from '../lists.ts';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ASIDE_REFUSAL } from '@kestrel/agent-contract/shared/connect-ops';
+import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ASIDE_REFUSAL } from '@kestrel/agent-contract/connect';
 import type { ContextShown, SessionRuntime } from '../../runtime.ts';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import type { Attachment } from '@kestrel/agent-contract/shared/attachments';
+import type { ContextUsage } from '@kestrel/agent-contract';
+import type { Attachment } from '@kestrel/agent-contract/sessions';
 import { sniffImage } from '../../attachments/naming.ts';
-import type { ConnectHeld } from '@kestrel/agent-contract/shared/connect';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
-import { awaitsContinuing, sendOrder } from '@kestrel/agent-host/shared/imported-sessions';
-import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/shared/open-cards';
-import { asOpenCards, HEAD_MARKS_MAX, headKindOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/shared/machines';
-import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/shared/account-workstreams';
+import type { ConnectHeld } from '@kestrel/agent-contract/connect';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
+import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
+import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
+import { asOpenCards, HEAD_MARKS_MAX, headKindOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
+import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/delegation';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
@@ -810,6 +810,7 @@ export class HeldConversations {
       const count = held?.count ?? 0;
       const openCards = asOpenCards(held?.openCards, published);
       return { id: s.id, title: s.title, agent: s.agent, state: s.state, note: s.note, project: projectId ? { id: projectId, name: projects.get(projectId) ?? '' } : null, ...(s.hostId ? { hostId: s.hostId } : {}), ...(s.aside ? { aside: s.aside } : {}), ...(s.jobRun ? { jobRun: s.jobRun } : {}), ...(s.ranBy ? { ranBy: s.ranBy } : {}), ...(s.review && s.worktreePath && !s.worktreeDiscarded ? { review: s.review } : {}), repos: projectId ? (repos.get(projectId) ?? []) : [], filing: s.filing.status, branch: s.branch, request: s.request, ...(s.stopped ? { stopped: true } : {}), ...(s.completedAt !== undefined ? { completedAt: s.completedAt } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt, lastActivityAt: s.lastActivityAt ?? s.updatedAt, messages: count, chunks: Math.ceil(count / CHUNK_MESSAGES), ...marksOf(held),
+        ...(s.purpose === 'onboarding' || s.purpose === 'onboarding-live' ? { guide: s.purpose } : {}),
         ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),
         ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),

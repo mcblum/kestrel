@@ -13,12 +13,12 @@
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { AccountProjects, HeldProject } from '../../account-projects.ts';
-import type { Project } from '@kestrel/agent-contract/model';
-import { asProjectRecord, projectLabel, projectRecordOf, PROJECTS_LIST } from '@kestrel/agent-contract/shared/account-projects';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import { materialRecordOf, PROJECT_FILES_LIST, projectFileLabel } from '@kestrel/agent-contract/shared/project-material-record';
-import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ProjectFile } from '@kestrel/agent-contract/shared/project-files';
+import type { Project } from '@kestrel/agent-contract/core';
+import { asProjectRecord, projectLabel, projectRecordOf, PROJECTS_LIST } from '@kestrel/agent-contract/connect';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import { materialRecordOf, PROJECT_FILES_LIST, projectFileLabel } from '@kestrel/agent-contract/projects';
+import type { ProjectInstructions } from '@kestrel/agent-contract/projects';
+import type { ProjectFile } from '@kestrel/agent-contract/projects';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';

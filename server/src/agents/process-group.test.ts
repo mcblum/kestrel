@@ -30,8 +30,11 @@ test.skipIf(!ownProcessGroup)('stopping the npm launcher also ends the native se
   } finally {
     // A regression that ends just the wrapper would otherwise leave the fixture running.
     if (child.pid) {
+      // ESRCH: the group is gone. EPERM: on macOS a group whose members have exited but not been reaped yet refuses
+      // the signal, which under a loaded full suite happens often enough to fail the run; either way nothing is left.
       try { process.kill(-child.pid, 'SIGKILL'); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'ESRCH' && code !== 'EPERM') throw error;
       }
     }
   }

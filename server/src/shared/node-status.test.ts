@@ -1,9 +1,9 @@
-import { gitStatusOf } from '@kestrel/agent-contract/shared/node-git-status';
-import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/shared/node-git';
+import { gitStatusOf } from '@kestrel/agent-contract/computers';
+import { EMPTY_GIT_SETTINGS } from '@kestrel/agent-contract/computers';
 import { describe, expect, test } from 'vitest';
-import { nodeStatusOf, projectsLine, REMOVED_NODE, statusLines, type NodeProjects, type NodeStatusInputs } from '@kestrel/agent-contract/shared/node-status';
-import { NO_KEYSTORE_NOTE } from '@kestrel/agent-contract/shared/protected-files';
-import { nodeUpdateLine } from '@kestrel/agent-contract/shared/node-update';
+import { nodeStatusOf, projectsLine, REMOVED_NODE, statusLines, type NodeProjects, type NodeStatusInputs } from '@kestrel/agent-contract/computers';
+import { NO_KEYSTORE_NOTE } from '@kestrel/agent-contract/core';
+import { nodeUpdateLine } from '@kestrel/agent-contract/computers';
 import { NO_BROWSER, READY_BROWSER } from './node-status-fixture.ts';
 
 const inputs = (change: Partial<NodeStatusInputs> = {}, connect: Partial<NodeStatusInputs['connect']> = {}): NodeStatusInputs => ({

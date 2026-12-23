@@ -1,7 +1,7 @@
 // Marking a session complete, or open again: the one function the window's route (`POST /api/sessions/:id/completion`,
 // http.ts) and a phone's `session.complete` (connect/dispatcher.ts) both call, so the checks, the refusals and the
 // unpinning are the same wherever it is asked.
-import type { Session } from '@kestrel/agent-contract/model';
+import type { Session } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { CompletionPrefsStore } from './prefs.ts';
 

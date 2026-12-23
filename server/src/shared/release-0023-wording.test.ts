@@ -1,10 +1,10 @@
 // Small things added in 0.0.23 that are words or tables: each is one line to get wrong.
 import { describe, expect, test } from 'vitest';
-import { DEFAULT_APPEARANCE, SETUP_THEME, SETUP_THEME_NOTE, SETUP_THEMES, THEME_LABEL } from './appearance.ts';
-import { NOTIFY_KIND_LABEL } from './notifications.ts';
-import { ONBOARDING_STEPS, isOnboardingStep } from './onboarding.ts';
-import { PERMISSION_LEVELS, SKIP_PROMPTS, SKIP_PROMPTS_NOTE } from '@kestrel/agent-contract/shared/permissions';
-import { acceleratorOf, bindingFor, bindingOf, browserNavCommand, commandFor, formatBinding, menuAccelerators } from './shortcuts.ts';
+import { DEFAULT_APPEARANCE, SETUP_THEME, SETUP_THEME_NOTE, SETUP_THEMES, THEME_LABEL } from '@kestrel/navigation';
+import { NOTIFY_KIND_LABEL } from '@kestrel/factories';
+import { ONBOARDING_STEPS, isOnboardingStep } from '@kestrel/setup';
+import { PERMISSION_LEVELS, SKIP_PROMPTS, SKIP_PROMPTS_NOTE } from '@kestrel/agent-contract/core';
+import { acceleratorOf, bindingFor, bindingOf, browserNavCommand, commandFor, formatBinding, menuAccelerators } from '@kestrel/navigation';
 
 describe('"Tell me when" reads as one sentence', () => {
   test('every item speaks as the user: "my", never "your"', () => {

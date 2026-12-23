@@ -4,7 +4,7 @@ import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // Settings, in the main canvas: a list of sections on the left, the chosen one on the right. App-wide
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
 import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
-import type { SettingsSection } from '@kestrel/server/routes';
+import type { SettingsSection } from '@kestrel/navigation';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { guardLeave } from '../unsaved.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
@@ -72,7 +72,7 @@ import { StartFromLatestSetting } from '../components/StartFromLatestSetting.tsx
 import { ConnectionList } from '../components/StatusArea.tsx';
 import { useConnections } from '../components/useAgents.ts';
 import { opener, openView, workerNodeId } from '../route.ts';
-import { START_FROM, START_FROM_LABEL } from '@kestrel/agent-contract/shared/sticky-controls';
+import { START_FROM, START_FROM_LABEL } from '@kestrel/agent-contract';
 import { startingControls, startingFrom, tabActions, useTabs } from '../tabsStore.ts';
 
 function General() {

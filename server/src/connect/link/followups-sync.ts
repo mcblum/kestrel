@@ -5,10 +5,10 @@
 // What is kept off Kestrel Connect, and a followup whose text has a key shape, never travel (`travelling`); a project
 // travels under the account's name and comes back as this computer's own (`arriving`); the followups of a session that
 // is nowhere are dropped once the other computers' sessions have been read in this run (`bookKept`).
-import type { SessionView } from '@kestrel/agent-contract/model';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { accountNames, type ArrangementPlaces } from '../../shared/account-arrangement.ts';
 import { arriving, bookKept, FOLLOWUPS_LIST, followupsLabel, travelling, type FollowupNames } from '../../shared/account-followups.ts';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
 import type { FollowupBook } from '../../followups/book.ts';
 import type { Workspace } from '../../workspace.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';

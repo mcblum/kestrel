@@ -1,5 +1,5 @@
 // Which followup items a session was started from (ItemDialog links each launch by the item's launchedSessionId). Pure.
-import type { FollowupRow } from '@kestrel/server/followups';
+import type { FollowupRow } from '@kestrel/factories';
 
 export interface Pending {
   row: FollowupRow;

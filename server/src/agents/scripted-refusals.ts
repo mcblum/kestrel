@@ -2,7 +2,7 @@
 // them when Kestrel refused an edit (Claude or Codex), when a tool simply failed, and when Codex made
 // an edit inside its sandbox that Kestrel would have refused, so the conversation's rows can be seen.
 import { randomUUID } from 'node:crypto';
-import { otherProjectRefusal } from '../shared/project-edits.ts';
+import { otherProjectRefusal } from '@kestrel/setup';
 import type { AgentEvent } from '@kestrel/agent-contract';
 import { appliedUnasked } from '@kestrel/provider-codex/adapter/handle';
 

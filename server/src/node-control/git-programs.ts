@@ -9,10 +9,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { toolsBin, toolsFolder } from '@kestrel/agent-host/agents/kestrel-agents';
-import { lastLineOf } from '@kestrel/agent-contract/shared/node-agents';
-import { fingerprintFrom, hostKeysFrom, sshAnswerOf, sshTestArgs } from '@kestrel/agent-contract/shared/node-git-hosts';
-import { addKeyCommand, apiArgs, authStatusArgs, signInArgs, signInEnv, toolVersionFrom, type GitTool, type KeyUse, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
-import { nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, sshOptions, type HostAnswer, type NodeGitPaths, type NodeGitSettings, type ToolState } from '@kestrel/agent-contract/shared/node-git';
+import { lastLineOf } from '@kestrel/agent-contract/computers';
+import { fingerprintFrom, hostKeysFrom, sshAnswerOf, sshTestArgs } from '@kestrel/agent-contract/computers';
+import { addKeyCommand, apiArgs, authStatusArgs, signInArgs, signInEnv, toolVersionFrom, type GitTool, type KeyUse, type ToolPins } from '@kestrel/agent-contract/computers';
+import { nodeGitPaths, nodeGitSettingsText, parseNodeGitSettings, sshOptions, type HostAnswer, type NodeGitPaths, type NodeGitSettings, type ToolState } from '@kestrel/agent-contract/computers';
 import type { RunProgram } from './agents-programs.ts';
 import { installTool, toolPath, type ToolInstall } from './git-tools-install.ts';
 

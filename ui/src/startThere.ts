@@ -10,8 +10,8 @@
 //   - refused, or not answered after the retry: the server has taken the row back, the tab is the New session tab
 //     again with the reason on it and the text back in the box (or, if that tab was closed, the reason is said in the
 //     stack of refusals). The same start id is kept, so a second Enter cannot start a second session there.
-import { startKeyOf } from '@kestrel/agent-contract/shared/start-computer';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import { startKeyOf } from '@kestrel/agent-contract/delegation';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { draftFiles } from './components/attachments/draftStore.ts';
 import { sentUntilShown } from './components/SentThere.tsx';
 import { actions, drafts, reportRefusal, setSentThere, type AttachmentRefs } from './store.ts';
@@ -64,6 +64,8 @@ export async function startThere(start: StartThere): Promise<void> {
     return;
   }
   if (controls.pinEdited) tabActions.rememberStartedPin(Boolean(controls.pinned));
+  // The session preset it was started with, as for a session started here: the next fresh draft opens with it.
+  tabActions.rememberStartedPreset(controls.sessionPreset);
   draftFiles.sent(draftKey);
   if (created.id === startId) tabActions.startAnswered(startId);
   else {

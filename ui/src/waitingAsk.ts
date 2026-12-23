@@ -2,7 +2,7 @@
 // answered, or the question it asked in plain text, else the title on its row. One rule for the Needs
 // you queue (pages/AttentionRow.tsx) and the Needs you card above a parent's message box
 // (components/ComposerFoot.tsx), so both quote the same thing.
-import type { ChatMessage, InputCard } from '@kestrel/agent-contract/model';
+import type { ChatMessage, InputCard } from '@kestrel/agent-contract/core';
 
 const NEEDS_YOU = /^Needs you\s*·\s*/;
 

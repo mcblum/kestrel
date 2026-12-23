@@ -8,7 +8,7 @@
 // - `thread/tokenUsage/updated`: `last` is one model request; a turn's tokens are the sum of its `last`s
 //   (the thread's `total` grows by exactly that). `inputTokens` already counts the cached ones.
 // Codex reports no cost in dollars (plan-usage.ts `REPORTS_COST`). Pure.
-import { addTokens, type LimitWindow, type PlanUsage, type TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
+import { addTokens, type LimitWindow, type PlanUsage, type TurnTokens } from '@kestrel/agent-contract';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

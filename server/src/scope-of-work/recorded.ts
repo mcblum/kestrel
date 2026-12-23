@@ -5,7 +5,7 @@
 // part, landing while it runs (a phone's move while a delegate waits on its card, a queued part starting) is never
 // reported as this one's. Outside an operation nothing is recorded.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ScopeChange } from '@kestrel/agent-contract/shared/scope-of-work';
+import type { ScopeChange } from '@kestrel/agent-contract/delegation';
 
 interface Recorded {
   readonly sessionId: string;

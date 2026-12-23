@@ -2,7 +2,7 @@
 // (`by: AT`) through the funnel (@kestrel/held), and its person's Allow answers it (setup-values/requests.ts). The
 // request card shows who asked, so the asking device (`from`) is required; the answer travels in the sealed reply
 // alone and is never logged, so every failure here is a refusal in fixed words.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
 import type { ValueRequests } from './requests.ts';
 

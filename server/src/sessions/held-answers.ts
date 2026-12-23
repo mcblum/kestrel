@@ -1,9 +1,9 @@
 // Reads of a session another computer runs, through the funnel (@kestrel/held), in the answer shapes the page's readers
 // already take (remote-conversation.ts, watch-elsewhere.ts): its answer, its holder's refusal (`reached`), or no answer
 // (`late` when it went and none came in time: unknown, never a refusal).
-import type { PageAsk } from '@kestrel/agent-contract/shared/transcript-page';
-import { asRemotePage } from '@kestrel/agent-contract/shared/machines';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { PageAsk } from '@kestrel/agent-contract/sessions';
+import { asRemotePage } from '@kestrel/agent-contract/computers';
+import { Refused } from '@kestrel/agent-contract/core';
 import { NotAnswered, type HeldFunnel } from '@kestrel/held';
 import type { RemoteAnswer, RemoteRead } from '../connect/link/remote-sessions.ts';
 

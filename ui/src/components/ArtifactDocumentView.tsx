@@ -12,9 +12,9 @@
 // artifact (artifacts/tabChoice.ts).
 import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, Download, Ellipsis } from 'lucide-react';
-import { artifactSize, isArtifactView, kindLabel, type ArtifactKind, type ArtifactView } from '@kestrel/agent-contract/shared/artifacts';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { agoText } from '@kestrel/agent-contract/shared/when';
+import { artifactSize, isArtifactView, kindLabel, type ArtifactKind, type ArtifactView } from '@kestrel/agent-contract/artifacts';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { agoText } from '@kestrel/agent-contract/core';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 import { useResource } from '../data/resources.ts';
 import { opener, openSession, openView, showLocal } from '../route.ts';
@@ -24,7 +24,9 @@ import { openFrom } from './controls/anchor.ts';
 import { artifactBytesPath, artifactViewPath, chooseVersion, download, removeArtifacts, restoreArtifacts, setRunnable } from '../artifacts/library.ts';
 import { LIBRARY_SOURCE, readAt, tabKeys } from '../artifacts/tabChoice.ts';
 import { openRename } from '../artifacts/ArtifactsLibrary.tsx';
-import type { ArtifactChanges } from '@kestrel/server/artifact-views';
+import { openExpiry } from '../artifacts/ArtifactExpiry.tsx';
+import { expiryLine } from '@kestrel/artifacts';
+import type { ArtifactChanges } from '@kestrel/artifacts';
 import { artifactPath } from './ArtifactCard.tsx';
 import { ArtifactChange } from './ArtifactProposalCard.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -208,12 +210,14 @@ export function ArtifactDocumentView({ sessionId, artifactId, documentId }: { ar
       ? [{ id: 'restore', label: 'Restore' }]
       : [
           { id: 'rename', label: 'Rename' },
+          { id: 'expire', label: view.expires ? 'Change expiration date…' : 'Expiration date…' },
           ...(view.scopeKind === 'factory' ? [{ id: 'run', label: 'May be run', checked: view.runnable }] : []),
           { id: 'remove', label: 'Remove' },
         ];
     openFrom(event.currentTarget, items, (item) => {
       if (item.id === 'restore') void restoreArtifacts([artifactId], view.name).then(() => void refresh());
       else if (item.id === 'rename') (sessionId ? openView({ kind: 'artifact', id: artifactId, rename: true }, true) : openRename(artifactId));
+      else if (item.id === 'expire') openExpiry([{ id: artifactId, name: view.name, expires: view.expires ?? null }], () => void refresh());
       else if (item.id === 'run') void setRunnable(artifactId, !view.runnable).then(() => void refresh());
       else if (item.id === 'remove') void removeArtifacts([artifactId], view.name).then(() => (sessionId ? void refresh() : close()));
     });
@@ -221,6 +225,7 @@ export function ArtifactDocumentView({ sessionId, artifactId, documentId }: { ar
   const footer = (
     <footer>
       {view.removed ? <span className="artifact-place">Removed · Restore it from the … menu within 30 days</span> : view.placeLine && <span className="artifact-place">{view.placeLine}</span>}
+      {!view.removed && view.expires ? <span className={expiryLine(view.expires, Date.now()).soon ? 'artifact-place art-expiry soon' : 'artifact-place art-expiry'} title={new Date(view.expires).toLocaleString()}>{expiryLine(view.expires, Date.now()).text}</span> : null}
       <span>{[view.scope, kindLabel(version.kind), artifactSize(version.size), version.by, agoText(version.at, Date.now())].join(' · ')}</span>
       {fromTitle && version.session && (
         <button type="button" className="artifact-link" {...opener((newTab) => openSession(version.session!, newTab))}>

@@ -7,8 +7,8 @@
 //   DELETE /api/agents/:agent/sign-in        cancel it
 //
 // An agent Kestrel cannot sign in is refused with the reason (409, from `agentSignIn`).
-import type { AgentSignIn, SignInProgress } from '@kestrel/agent-contract/agents/sign-in';
-import { isSelectableAgent, type Agent } from '@kestrel/agent-contract/model';
+import type { AgentSignIn, SignInProgress } from '@kestrel/agent-contract/agent-sign-in';
+import { isSelectableAgent, type Agent } from '@kestrel/agent-contract/core';
 
 export type SignInAnswer = { status: number; body?: unknown };
 

@@ -7,10 +7,10 @@
 // asks first. The section open is the page's address, remembered per factory.
 import { type ReactNode } from 'react';
 import { ArrowRight, Clock3, FilePenLine, GitPullRequest, MessagesSquare } from 'lucide-react';
-import type { FactorySummary } from '@kestrel/server/factories';
-import type { AgentDraft } from '@kestrel/agent-contract/shared/account-agents';
-import { draftPhase } from '@kestrel/agent-contract/shared/factory-draft';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
+import type { FactorySummary } from '@kestrel/factories';
+import type { AgentDraft } from '@kestrel/agent-contract/factories';
+import { draftPhase } from '@kestrel/agent-contract/factories';
+import type { WorkflowSummary } from '@kestrel/factories';
 import { askDialog } from '../components/askDialog.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { act, call } from '../store.ts';

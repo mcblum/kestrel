@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { NO_TOOLS } from '../test-support.ts';
 import type { AgentEvent, InputRequest, OutsideInherit, SandboxAllowAccess } from '@kestrel/agent-contract';
-import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/agent-host/shared/sandbox-inherit';
-import type { SandboxAllowEntry, SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import { ALWAYS_CHILDREN, ALWAYS_CHILDREN_LABEL } from '@kestrel/settings';
+import type { SandboxAllowEntry, SandboxOffer } from '@kestrel/agent-contract';
 import { claudeAdapter } from '@kestrel/provider-claude';
 import { shellSandbox } from '@kestrel/provider-claude/adapter/sandbox';
 import { sandboxBounds } from '@kestrel/agent-host/agents/sandbox-bounds';

@@ -14,9 +14,9 @@
 //   restart whose reason then went is caught when its button is pressed (it says it no longer applies).
 // - Every card about the request (this one, the Autopilot offer, the review offer; shared/request-cards.ts)
 //   is withdrawn, wherever it is shown, when the request is seen going from open to merged or closed.
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { occurrenceKey, requestAttention, sessionAttention, settledLine, type AttentionPrefs, type AttentionSession, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import { occurrenceKey, requestAttention, sessionAttention, settledLine, type AttentionPrefs, type AttentionSession, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import type { Background } from '../background/registry.ts';
 import { Runner, type Timers } from '../background/runner.ts';
 

@@ -1,8 +1,8 @@
 // The quit check as it stands now (shared/quit-check.ts): every session this computer runs that quitting would cut off
 // or whose card a restart would close. One reading for the shell's `GET /api/quit-check` and a worker node's updater
 // (node-update/updater.ts), which waits for the same sessions before it restarts (worker-nodes.md 4.2).
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { quitCheck, type Conversation, type QuitCheck } from './shared/quit-check.ts';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { quitCheck, type Conversation, type QuitCheck } from '@kestrel/settings';
 import type { Workspace } from './workspace.ts';
 
 /** The live conversation of a session, where one runs (`SessionRuntime.overlay`). */

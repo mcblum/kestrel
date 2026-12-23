@@ -1,6 +1,6 @@
 // Which agents can start a session right now, asked once the server is connected.
-import type { Agent } from '@kestrel/agent-contract/model';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { AGENT_LABEL, AGENTS, unavailableWords, type AgentStatus } from '../labels.ts';
 import { useResource } from '../data/resources.ts';
 import { useApp } from '../store.ts';

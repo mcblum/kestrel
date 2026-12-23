@@ -2,7 +2,7 @@
 // import is carried out in (a kept-off project is saved before anything is imported), and the toasts' words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FoundSession, ImportRun, SessionRef } from '@kestrel/server/import-runs';
+import type { FoundSession, ImportRun, SessionRef } from '@kestrel/imported-sessions';
 import { asksFirst, destinationRows, repositoriesAdded, repositoriesToAsk, broughtIn, carryOutImport, fileRequest, importHeldBack, importRequest, IMPORT_PARTS_PATH, startImportOnce, claudeSelectionOf, endedRuns, importedText, importLabel, keepRuns, keptOffAfter, movedText, refOf, runningRun, sendParted, startAnswered, undoneText, type ImportSteps } from '../src/importPlan.ts';
 import { foundRow, groupFound, importGroupPresentation, importSelectionFrom, importSelectionOf, updateImportSelection } from '../src/pages/importRows.ts';
 

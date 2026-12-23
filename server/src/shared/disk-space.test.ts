@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diskLevelOf, diskLowText, diskRose, DISK_URGENT_BYTES, DISK_WARN_BYTES } from '@kestrel/agent-contract/shared/disk-space';
+import { diskLevelOf, diskLowText, diskRose, DISK_URGENT_BYTES, DISK_WARN_BYTES } from '@kestrel/agent-contract/computers';
 
 const GB = 1024 ** 3;
 

@@ -4,8 +4,8 @@
 // `due: null` to every window. Where they open is one rule each: a new tab just after the restored
 // tab in front (shared/tabs.ts `openBeside`), in front unless that tab is a session waiting on the
 // user (shared/whats-new-focus.ts `notesTakeFront`). Nothing is kept here but the notes being opened.
-import { whatsNewPath } from '@kestrel/server/whats-new';
-import { notesTakeFront } from '@kestrel/server/whats-new-focus';
+import { whatsNewPath } from '@kestrel/whats-new';
+import { notesTakeFront } from '@kestrel/whats-new';
 import { appStore, call } from './store.ts';
 import { tabActions, tabsView } from './tabsStore.ts';
 

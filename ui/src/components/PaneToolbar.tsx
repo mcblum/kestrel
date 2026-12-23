@@ -4,7 +4,7 @@
 // One that cannot work here stays visible, dimmed, and says why in its tooltip.
 import { Activity, FileDiff, FolderTree, Globe, Info, Smartphone, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { OpenPanes, PaneId } from '@kestrel/agent-contract/shared/pane-layout';
+import type { OpenPanes, PaneId } from '@kestrel/agent-contract/sidebar';
 
 /** The Changes pane's icon; a sidebar row's changed-files icon is the same one (RowIcons.tsx). */
 export const CHANGES_ICON: LucideIcon = FileDiff;

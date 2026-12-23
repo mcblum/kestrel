@@ -3,7 +3,7 @@
 // a reload or a reconnect the list is asked for again and attached tabs replay their output.
 import { showActionPreview } from './actionPreview.ts';
 import { useSyncExternalStore } from 'react';
-import { moveTerminal, type TerminalInfo } from '@kestrel/server/terminals';
+import { moveTerminal, type TerminalInfo } from '@kestrel/settings';
 import { terminalSocket } from './store.ts';
 
 export type { TerminalInfo };

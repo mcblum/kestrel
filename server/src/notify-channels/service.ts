@@ -4,11 +4,11 @@
 // Kestrel Vault secret, written here when the user saves a typed one (before the channel that names it, so a failure
 // leaves the channel as it was) and read only to send. Which workflows use each channel is worked out once per change
 // of the agents' or the workflows' book; whether this computer can read each secret is asked once per view.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   channelFieldsProblem, channelNamed, channelOf, channelSecretName, channelSecretOf, channelStatus, channelUsers, KESTREL_CHANNEL, secretWord,
   type ChannelDraft, type ChannelSecretRef, type ChannelRow, type ChannelsView, type ChannelTestNotice, type ChannelTestResult, type NotifyChannel,
-} from '@kestrel/agent-contract/shared/notify-channels';
+} from '@kestrel/agent-contract/factories';
 import { legacyMailServer } from './mail.ts';
 import { testChannel, type NotifyDeps } from '../workflows/notify-send.ts';
 

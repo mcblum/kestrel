@@ -5,7 +5,7 @@
 import { homedir } from 'node:os';
 import { execRunner, ghFailureReason, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { customPrefixProblem } from '../shared/branch-prefix.ts';
+import { customPrefixProblem } from '@kestrel/settings';
 
 /** An account name to use in branch names, and where it is from ("GitHub", a GitLab host), or why there is none. */
 export type AccountLogin = { available: true; login: string; service: string } | { available: false; reason: string };

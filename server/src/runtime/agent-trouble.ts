@@ -5,9 +5,9 @@
 // says so until a turn of it succeeds or the person signs it in again (`kestrel node agents`). A failure that passes
 // (a rate limit, a network error) is not remembered. Kept in memory: a restart asks the agents afresh.
 import type { AgentEvent, AvailabilityAnswer } from '@kestrel/agent-contract';
-import type { Agent } from '@kestrel/agent-contract/model';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { isDataVersionFailure, nodeAgentReason, type AgentTrouble, type NodeAgentProblem } from '@kestrel/agent-contract/shared/node-agents';
+import type { Agent } from '@kestrel/agent-contract/core';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { isDataVersionFailure, nodeAgentReason, type AgentTrouble, type NodeAgentProblem } from '@kestrel/agent-contract/computers';
 
 type Failed = Extract<AgentEvent, { type: 'failed' }>;
 

@@ -4,8 +4,8 @@
 // the app store through useResource; Save writes back what the server stored.
 import { useDraft } from '../unsaved.ts';
 import { useEffect, useState, type ReactNode } from 'react';
-import { envProblem, GLOBAL_ENV, listText, NO_ENV, textList, type EnvByScope, type EnvSettings } from '@kestrel/server/project-env';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { envProblem, GLOBAL_ENV, listText, NO_ENV, textList, type EnvByScope, type EnvSettings } from '@kestrel/setup';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from '../data/resources.ts';
 import { act, call, OLDER_SERVER, putResource, RESTART_REASON } from '../store.ts';
 import { SettingRow } from './SettingRow.tsx';

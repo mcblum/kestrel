@@ -2,7 +2,7 @@
 // (shared/import-place.ts). Each distinct folder is asked once per listing or import, a few at a time.
 import { existsSync, realpathSync } from 'node:fs';
 import { mainCheckoutOf, repoRoot } from '../git.ts';
-import type { FolderFacts } from '../shared/import-place.ts';
+import type { FolderFacts } from '@kestrel/imported-sessions';
 
 /** How many folders git is asked about at once. */
 const AT_ONCE = 8;

@@ -6,10 +6,10 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 import { repoRoot } from './git.ts';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import { expandHome, projectWithFolder, realDirectory, uniqueProjectName } from './runtime/projects.ts';
-import { PROJECT_BATCH_LIMITS, type FolderListing, type ListedFolder } from './shared/folder-batch.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { PROJECT_BATCH_LIMITS, type FolderListing, type ListedFolder } from '@kestrel/navigation';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** Whether Kestrel may list and enter `path`. */
 export function isReadable(path: string): boolean {

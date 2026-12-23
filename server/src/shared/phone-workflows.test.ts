@@ -1,9 +1,9 @@
 // What a phone reads of the workflows: names, stages and what starts each; runs with their stage; bounded; never a
 // prompt, a hook's id, what came in, or a reason holding a key; nothing of a project kept off Kestrel Connect.
 import { describe, expect, it } from 'vitest';
-import { WORKFLOW_ACTIONS, type Workflow } from '@kestrel/agent-contract/shared/workflow';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { runMarkKeys } from './run-failures.ts';
+import { WORKFLOW_ACTIONS, type Workflow } from '@kestrel/agent-contract/workflows';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { runMarkKeys } from '@kestrel/factories';
 import { PHONE_RUNS_MAX, phoneWorkflowsOf } from './phone-workflows.ts';
 
 const def = (project: string): Workflow => ({

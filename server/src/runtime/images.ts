@@ -3,7 +3,7 @@
 // be kept, a line for the agent output log saying why.
 import type { AgentEvent } from '@kestrel/agent-contract';
 import type { Display } from '../display.ts';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import type { TranscriptAction } from '../transcript.ts';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;

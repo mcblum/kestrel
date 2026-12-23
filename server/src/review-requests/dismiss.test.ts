@@ -2,14 +2,14 @@
 // store's dismissed keys, the settings that choose the place, the Code reviews page's path, and
 // where a review session is drawn when the sidebar has no CODE REVIEWS section.
 import { describe, expect, it } from 'vitest';
-import type { TreeNode } from '@kestrel/agent-contract/model';
-import { sidebarMenu } from '@kestrel/agent-contract/shared/menu';
-import { sidebarHomes } from '../shared/pinned-homes.ts';
-import { asDismissedKeys, asReviewRequestsView, MAX_DISMISSED, needsALook, openedText, requestStatus, reviewLooks, reviewRequestKey, withDismissed, withinLimit, type ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import { DEFAULT_REVIEW_SETTINGS, hasReviewLink, hasReviewSection, sanitizeReviewSettings, SIDEBAR_LIMIT } from '@kestrel/agent-contract/shared/review-settings';
-import { containerOf, parseViewPath, selectsRow, viewPath } from '../shared/routes.ts';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
-import { agoText } from '@kestrel/agent-contract/shared/when';
+import type { TreeNode } from '@kestrel/agent-contract/core';
+import { sidebarMenu } from '@kestrel/agent-contract/core';
+import { sidebarHomes } from '@kestrel/navigation';
+import { asDismissedKeys, asReviewRequestsView, MAX_DISMISSED, needsALook, openedText, requestStatus, reviewLooks, reviewRequestKey, withDismissed, withinLimit, type ReviewRequest } from '@kestrel/agent-contract/reviews';
+import { DEFAULT_REVIEW_SETTINGS, hasReviewLink, hasReviewSection, sanitizeReviewSettings, SIDEBAR_LIMIT } from '@kestrel/agent-contract/reviews';
+import { containerOf, parseViewPath, selectsRow, viewPath } from '@kestrel/navigation';
+import { ready } from '@kestrel/agent-contract/core';
+import { agoText } from '@kestrel/agent-contract/core';
 import { sampleReviewCount, sampleReviewRequests, sampleUnreadCount, SAMPLE_REVIEW_COUNT } from './fake.ts';
 import { mapGithubItem } from './github.ts';
 import { mapGitlabItem } from './gitlab.ts';

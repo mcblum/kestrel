@@ -1,4 +1,4 @@
-import { terminalColors } from '../../shared/appearance.ts';
+import { terminalColors } from '@kestrel/navigation';
 
 export type WorkerPalette = Readonly<{
   ink?: string;

@@ -10,7 +10,7 @@
 // folder for a later test in the same file keeps it until the file ends.
 //
 // Pure helpers only: nothing here touches Vitest, so the global setup (which runs outside the workers) can use it.
-import { accessSync, constants, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,12 +27,15 @@ export const RUN_ENV = 'KESTREL_TEST_RUN_DIR';
 /** A run's folder older than this whose owner is gone is removed by the next run. */
 export const STALE_MS = 24 * 60 * 60 * 1000;
 
-/** Where a run's folder goes: `/tmp` on macOS and Linux when it can be written to, else the system temp folder. */
-export function runBase(platform: NodeJS.Platform = process.platform, systemTemp: string = tmpdir()): string {
+/**
+ * Where a run's folder goes: `/tmp` on macOS and Linux when a folder can really be made there, else the system temp
+ * folder. A sandbox may mount `/tmp` read-only or refuse writes there while access() still says yes, so it is tried.
+ */
+export function runBase(platform: NodeJS.Platform = process.platform, systemTemp: string = tmpdir(), short = '/tmp'): string {
   if (platform === 'win32') return systemTemp;
   try {
-    accessSync('/tmp', constants.W_OK);
-    return '/tmp';
+    rmSync(mkdtempSync(join(short, 'kestrel-probe-')), { recursive: true, force: true });
+    return short;
   } catch {
     return systemTemp;
   }

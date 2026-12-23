@@ -4,11 +4,30 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    ".": "./src/adapter/index.ts",
+    "./adapter/asks": "./src/adapter/asks.ts",
+    "./adapter/binary": "./src/adapter/binary.ts",
+    "./adapter/client": "./src/adapter/client.ts",
+    "./adapter/config": "./src/adapter/config.ts",
+    "./adapter/decide": "./src/adapter/decide.ts",
+    "./adapter/foreign": "./src/adapter/foreign.ts",
+    "./adapter/handle": "./src/adapter/handle.ts",
+    "./adapter/input": "./src/adapter/input.ts",
+    "./adapter/map": "./src/adapter/map.ts",
+    "./adapter/mid-turn": "./src/adapter/mid-turn.ts",
+    "./adapter/models": "./src/adapter/models.ts",
+    "./adapter/one-at-a-time": "./src/adapter/one-at-a-time.ts",
+    "./adapter/outside-command": "./src/adapter/outside-command.ts",
+    "./adapter/policy": "./src/adapter/policy.ts",
+    "./adapter/process": "./src/adapter/process.ts",
+    "./adapter/side-ask": "./src/adapter/side-ask.ts",
+    "./adapter/started": "./src/adapter/started.ts",
+    "./adapter/temp": "./src/adapter/temp.ts",
+    "./adapter/turn-end": "./src/adapter/turn-end.ts",
+    "./adapter/user-config": "./src/adapter/user-config.ts",
     "./client": "./src/client.ts",
     "./config": "./src/config.ts",
-    "./transport": "./src/transport.ts",
-    ".": "./src/adapter/index.ts",
-    "./adapter/*": "./src/adapter/*.ts"
+    "./transport": "./src/transport.ts"
   },
   "scripts": {
     "test-unit": "vitest run --maxWorkers=2"
@@ -20,6 +39,8 @@
   "dependencies": {
     "@kestrel/agent-contract": "workspace:*",
     "@kestrel/agent-host": "workspace:*",
+    "@kestrel/bearings": "workspace:*",
+    "@kestrel/settings": "workspace:*",
     "@opencode-ai/sdk": "1.14.25"
   },
   "nx": {

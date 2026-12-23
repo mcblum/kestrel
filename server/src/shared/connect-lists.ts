@@ -1,22 +1,22 @@
-import type { JobsView } from '../jobs/service.ts';
+import type { JobsView } from '@kestrel/factories';
 // What a phone reads of the Code reviews and Tickets pages (kestrel-connect.md, "The Code reviews and
 // Tickets pages on a phone"): the views the window's pushes carry, or off in the desk's words. One
 // definition for the dispatcher's reads, its pushes and the held records. Pure.
-import type { PhoneScope } from '@kestrel/agent-contract/shared/scope-of-work';
+import type { PhoneScope } from '@kestrel/agent-contract/delegation';
 import type { SidebarOrders } from './account-arrangement.ts';
-import type { ColourSettings } from './colours.ts';
-import type { AccountArchiveView } from './archive-refusal.ts';
-import { broughtInByLead, type BroughtInRequests, type BroughtInState } from './brought-in-requests.ts';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import type { PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { attentionBySession, type AttentionPrefs, type AttentionSession, type RequestAttention } from '@kestrel/agent-contract/shared/request-attention';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { REVIEWS_OFF_REASON, type ReviewMode } from '@kestrel/agent-contract/shared/review-settings';
-import type { ReviewRequestsView } from '@kestrel/agent-contract/shared/review-requests';
-import type { Seen } from '@kestrel/agent-contract/shared/unread';
+import type { ColourSettings } from '@kestrel/navigation';
+import type { AccountArchiveView } from '@kestrel/agent-contract/sidebar';
+import { broughtInByLead, type BroughtInRequests, type BroughtInState } from '@kestrel/code-review';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+import { attentionBySession, type AttentionPrefs, type AttentionSession, type RequestAttention } from '@kestrel/agent-contract/sessions';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { REVIEWS_OFF_REASON, type ReviewMode } from '@kestrel/agent-contract/reviews';
+import type { ReviewRequestsView } from '@kestrel/agent-contract/reviews';
+import type { Seen } from '@kestrel/agent-contract/core';
 import type { PhoneWorkflows } from './phone-workflows.ts';
 import type { PhoneArtifact } from './phone-artifacts.ts';
-import { ticketsOn, ticketSourcesOff, TICKETS_OFF_REASON, type TicketsView } from '@kestrel/agent-contract/shared/tickets';
+import { ticketsOn, ticketSourcesOff, TICKETS_OFF_REASON, type TicketsView } from '@kestrel/agent-contract/tickets';
 
 export type ReviewsAnswer = { on: false; reason: string } | { on: true; view: ReviewRequestsView };
 export type TicketsAnswer = { on: false; reason: string } | { on: true; view: TicketsView; sourcesOff: string[] };

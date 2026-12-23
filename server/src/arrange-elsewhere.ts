@@ -8,13 +8,13 @@
 //   POST   /api/sessions/:id/tags        { tag }        adds a tag; 200 { tags }
 //   DELETE /api/sessions/:id/tags/:tag                  takes one off; 200 { tags }
 //   POST   /api/sessions/:id/move        { groupId }    into a group, or none; 200 { moved }
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { sessionField } from './shared/account-arrangement.ts';
-import { ARCHIVE_AGREED_MAX, archivedField, archivedValue, tooManyAgreed } from './shared/account-archive.ts';
+import { ARCHIVE_AGREED_MAX, archivedField, archivedValue, tooManyAgreed } from '@kestrel/agent-contract/sidebar';
 import { addTag, parseTag, removeTag } from '@kestrel/session-tags';
-import { fitsGroup, joinRefusal } from '@kestrel/agent-contract/shared/project-groups';
+import { fitsGroup, joinRefusal } from '@kestrel/agent-contract/projects';
 import { decodedSegment } from './request-fields.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { Workspace } from './workspace.ts';
 
 export type ArrangeAnswer = { status: number; body?: unknown };

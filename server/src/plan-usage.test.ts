@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AS_OF_REFRESH_MS, PLAN_USAGE_KEY, PlanUsageStore } from './plan-usage.ts';
-import { scopedWindow, windowCountsFor, type PlanUsage } from '@kestrel/agent-contract/shared/plan-usage';
-import { standingOf } from './shared/smart-routing.ts';
+import { scopedWindow, windowCountsFor, type PlanUsage } from '@kestrel/agent-contract';
+import { standingOf } from '@kestrel/settings';
 import { memorySettings } from './suggestions/prefs.ts';
 
 const AT = Date.UTC(2026, 10, 27, 12, 0);

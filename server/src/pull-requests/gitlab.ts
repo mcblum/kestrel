@@ -16,8 +16,8 @@
 // merge, the pipelines for the merge's commit on that branch are asked for (`pipelineOn`), and a failed
 // one's jobs as for a request. Also GitLab's
 // commands for creating one (`gitlabCommands`). The runner is injected: tests never call glab.
-import { clipReviewText, REVIEW_COMMENTS_KEPT, type BasePipeline, type ChangesRequest, type ChecksState, type FailedCheck, type MergeReadiness, type PullRequest, type PullRequestState, type ReviewComment, type ReviewState } from '@kestrel/agent-contract/shared/details';
-import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { clipReviewText, REVIEW_COMMENTS_KEPT, type BasePipeline, type ChangesRequest, type ChecksState, type FailedCheck, type MergeReadiness, type PullRequest, type PullRequestState, type ReviewComment, type ReviewState } from '@kestrel/agent-contract/core';
+import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import { execRunner } from './github.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason } from './glab.ts';
 import type { CommandRunner, HostCommands, PipelineProvider, PullRequestProvider } from './types.ts';

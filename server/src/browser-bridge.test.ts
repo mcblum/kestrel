@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BrowserBridge, ONLY_OWN_SESSION, type BridgeTimers } from './browser-bridge.ts';
-import { NEEDS_DESKTOP, NO_WINDOW } from './shared/browser.ts';
+import { NEEDS_DESKTOP, NO_WINDOW } from '@kestrel/panes';
 
 /** Timers the test fires by hand: no waiting, no clock. */
 function manualTimers() {

@@ -3,10 +3,10 @@
 // at the end, only older ones with no such mark that are still going (Lineage).
 // It never opens anything by itself; the button follows the usual click rules.
 import { memo, useMemo, type ReactNode } from 'react';
-import type { ChatMessage, SessionView, StartedSession } from '@kestrel/agent-contract/model';
-import { linksAtEnd, markedStarts } from '@kestrel/agent-contract/shared/conversation-ends';
+import type { ChatMessage, SessionView, StartedSession } from '@kestrel/agent-contract/core';
+import { linksAtEnd, markedStarts } from '@kestrel/agent-contract/sessions';
 import { ArrowLeft, ArrowRight, GitFork, Workflow } from 'lucide-react';
-import { CAME_FROM_WORDS } from '@kestrel/server/session-card';
+import { CAME_FROM_WORDS } from '@kestrel/navigation';
 import { AGENT_LABEL, dotClass, statusText } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { opener, openSession } from '../route.ts';

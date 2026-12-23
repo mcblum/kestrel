@@ -1,10 +1,10 @@
 import { CalendarClock, Factory, FileText, Files } from 'lucide-react';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { ArtifactLibrary } from '@kestrel/server/artifact-library';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { ArtifactLibrary } from '@kestrel/artifacts';
 import { LIBRARY_PATH } from '../artifacts/library.ts';
 import { memo, useEffect, useRef, useState, type DragEvent } from 'react';
 import { Columns2, Code, Eye, GitPullRequest, Import, LayoutDashboard, Plus, Sparkles, Tag, Ticket, Waypoints, X } from 'lucide-react';
-import { MAX_TABS, type TabsState, type Tab } from '@kestrel/agent-contract/shared/tabs';
+import { MAX_TABS, type TabsState, type Tab } from '@kestrel/agent-contract/sidebar';
 import { openNewSession } from '../commands.ts';
 import { useRowDot } from './useRowDot.ts';
 import { drafts, useApp } from '../store.ts';
@@ -12,7 +12,7 @@ import { tabActions } from '../tabsStore.ts';
 import { destinationOf } from '../splitNavigation.ts';
 import { opener, tabRoute } from '../route.ts';
 import { viewTitle } from '../pages/viewTitle.ts';
-import { tabMenuRow } from '@kestrel/server/tab-menu';
+import { tabMenuRow } from '@kestrel/navigation';
 import { openRowMenu } from './sidebarMenuTarget.ts';
 import { isTypedText } from '../typed-text.ts';
 

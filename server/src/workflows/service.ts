@@ -2,23 +2,24 @@
 // (workflows/runs.ts): what the routes, the push, the tools and the runner call. The view is worked out once per
 // change of either and kept until the next, so a read never recomputes it. Every refusal is `Refused` with the reason.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { bookWithInputSwitch, inputSwitchesOf } from '../shared/account-workflows.ts';
-import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
-import { bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, workflowVersion, isWorkflowId, LOCAL_WORKFLOW_MACHINE, MAX_WORKFLOWS, type AccountWorkflow } from '../shared/account-workflows.ts';
-import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/shared/workflow';
-import type { CardTemplate } from '@kestrel/agent-contract/shared/factory-cards';
-import { checkAnswers } from '@kestrel/agent-contract/shared/workflow-fields';
-import { startedByRefusal } from '@kestrel/agent-contract/shared/workflow-chain';
-import type { Fields } from '@kestrel/agent-contract/shared/arrangement';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { workflowLately, type WorkflowLately } from '../shared/run-live.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { bookWithInputSwitch, inputSwitchesOf } from '@kestrel/factories';
+import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
+import { bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, workflowVersion, isWorkflowId, LOCAL_WORKFLOW_MACHINE, MAX_WORKFLOWS, type AccountWorkflow } from '@kestrel/factories';
+import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/workflows';
+import type { CardTemplate } from '@kestrel/agent-contract/factories';
+import { checkAnswers } from '@kestrel/agent-contract/workflows';
+import { startedByRefusal } from '@kestrel/agent-contract/workflows';
+import type { Fields } from '@kestrel/agent-contract/sidebar';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { workflowLately } from '@kestrel/factories';
 import { instructionsDiff } from '../agent-book/propose.ts';
 import type { WorkflowsBook } from './book.ts';
 import type { Runs } from './runs.ts';
-import type { MissedArrival } from '../shared/factory-computers.ts';
-import { BUILT_IN_REFUSAL, PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { MY_FACTORY_ID as MY_FACTORY, NEST_ID, NEST_NAME, soleFactory, workflowHomeProblem, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import type { MissedArrival } from '@kestrel/factories';
+import type { WorkflowsView, WorkflowSummary } from '@kestrel/factories';
+import { BUILT_IN_REFUSAL, PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION } from '@kestrel/agent-contract/reviews';
+import { MY_FACTORY_ID as MY_FACTORY, NEST_ID, NEST_NAME, soleFactory, workflowHomeProblem, type AccountFactory } from '@kestrel/agent-contract/factories';
 
 /**
  * The workflows built into Kestrel (the pull request workflow's, shared/pr-workflow.ts): listed with the account's, never
@@ -27,33 +28,6 @@ import { MY_FACTORY_ID as MY_FACTORY, NEST_ID, NEST_NAME, soleFactory, workflowH
 const BUILT_IN: readonly AccountWorkflow[] = [{ id: PR_WORKFLOW_ID, head: { at: 0, by: 'Kestrel' }, def: PR_WORKFLOW, version: PR_WORKFLOW_VERSION, at: 0, versions: [], factory: NEST_ID }];
 const builtIn = (id: string): AccountWorkflow | undefined => BUILT_IN.find((f) => f.id === id);
 export { BUILT_IN_REFUSAL };
-
-/** What every window holds (the store's `workflows` slice) and what `workflow_list` reads. */
-export interface WorkflowsView {
-  /** Every workflow, newest first, with its definition now and the numbers of its kept versions. */
-  workflows: WorkflowSummary[];
-  /** Every run held, this computer's and the others', the most recently changed first. */
-  runs: Run[];
-  /** Which input kinds start workflows (Settings → Factories → Inputs), the account's. */
-  inputs: InputSwitches;
-  /** What arrived and no computer took in time (workflows/inputs/missed.ts), newest last, bounded. */
-  missed: MissedArrival[];
-}
-
-export interface WorkflowSummary {
-  id: string;
-  def: Workflow;
-  version: number;
-  at: number;
-  by: string;
-  versions: number[];
-  /** The factory it belongs to (The Nest for a built-in one). */
-  factory: string;
-  /** Where its work waited and failed over the last 30 days (shared/run-live.ts), worked out with the view. */
-  lately: WorkflowLately;
-  /** Built into Kestrel (the pull request workflow's): listed with the account's, and not changed or deleted. */
-  builtIn?: true;
-}
 
 const summaryOf = (f: AccountWorkflow, runs: readonly Run[], now: number): WorkflowSummary => ({ id: f.id, def: f.def, version: f.version, at: f.at, by: f.head.by, versions: f.versions.map((v) => v.version), factory: f.factory, lately: workflowLately(runs, f.id, now) });
 

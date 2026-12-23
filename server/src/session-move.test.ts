@@ -9,7 +9,7 @@ import { standingInstruction } from '@kestrel/agent-host/agents/instruction';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { projectWorkedIn } from './shared/session-move.ts';
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import { FakeAgents, type Quiescent, until, whenQuiet } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

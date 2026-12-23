@@ -5,8 +5,8 @@
 // its `env` blocks and headers, and any value whose name says it is a key or that looks like one, at
 // any depth, become named blanks, entered on the computer it is brought to. Pure.
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
-import type { Agent } from '@kestrel/agent-contract/model';
-import { homePath, keyLineIn, looksLikeKey, type FoundFile, type MachineInventory, type SetupFile } from '@kestrel/agent-contract/shared/setup-record';
+import type { Agent } from '@kestrel/agent-contract/core';
+import { homePath, keyLineIn, looksLikeKey, type FoundFile, type MachineInventory, type SetupFile } from '@kestrel/agent-contract/connect';
 
 export const SETUP_FILES_VERSION = 1;
 

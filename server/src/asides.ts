@@ -7,13 +7,13 @@
 // writes, in Read only. Nothing about the parent changes. One key in one parent has one sidebar:
 // asking again gives back the one there is. Nothing here knows what the point is about; the caller
 // says, in the subject.
-import { noWorktreeTail } from './shared/working-tree.ts';
+import { noWorktreeTail } from '@kestrel/code-review';
 import { existsSync } from 'node:fs';
 import type { AgentAdapter } from '@kestrel/agent-contract';
-import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/core';
 import type { StoredDetail } from './persistence/types.ts';
-import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/shared/asides';
-import { forkPointOf, startersOf, turnSpans, turnUnderWay } from '@kestrel/agent-contract/shared/turns';
+import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/sessions';
+import { forkPointOf, startersOf, turnSpans, turnUnderWay } from '@kestrel/agent-contract';
 import { Refused, type NewSession, type Workspace } from './workspace.ts';
 
 /** What a caller asks for: the point, which sidebar it is, and what it is about. */

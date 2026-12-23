@@ -3,7 +3,7 @@
 // Quitting the app stops the server and every agent it runs, so every way the app ends goes
 // through `confirm` here: Quit from the menu, its shortcut and the Dock, closing the window, the
 // updater's Restart, and the system asking at logout or shutdown. The shell keeps no count of its
-// own: it asks the server `GET /api/quit-check` (server/src/shared/quit-check.ts, by the same
+// own: it asks the server `GET /api/quit-check` (packages/settings/src/quit-check.ts, by the same
 // status rule every view uses) each time.
 //
 //   - Nothing working or waiting: no dialog, quit as quickly as before.

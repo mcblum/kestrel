@@ -2,7 +2,7 @@
 // their own (grammars.ts), and each block's tokens kept by (language, code), so a row scrolled back
 // into view, a remount, or the same block in two places is not tokenized again. The tokens are
 // derived from code already on the page, not server data: a bounded cache of drawing work.
-import { flattenTokens, withinHighlightLimit, type CodeToken, type HighlightLanguage } from '@kestrel/server/code-highlight';
+import { flattenTokens, withinHighlightLimit, type CodeToken, type HighlightLanguage } from '@kestrel/conversation';
 
 type Grammars = typeof import('./grammars.ts');
 

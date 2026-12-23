@@ -1,4 +1,4 @@
-import { isOnboardingStep } from '../shared/onboarding.ts';
+import { isOnboardingStep } from '@kestrel/setup';
 import type { Onboarding } from './setup.ts';
 
 export async function onboardingRoute(parts: readonly string[], method: string, readBody: () => Promise<Record<string, unknown>>, setup: Onboarding) {

@@ -5,7 +5,7 @@
 // reloads as the rest of it does; its id is fixed when it is made, so a card sent again replaces itself. The plan's
 // `changedAt` is stamped in the book with it, which the header button's green dot reads.
 import { randomUUID } from 'node:crypto';
-import { orderedScopeChanges, type ScopeReceipt } from '@kestrel/agent-contract/shared/scope-of-work';
+import { orderedScopeChanges, type ScopeReceipt } from '@kestrel/agent-contract/delegation';
 import type { ScopeBook } from './book.ts';
 import { whileRecording } from './recorded.ts';
 

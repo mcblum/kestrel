@@ -1,7 +1,7 @@
 // Settings → Factories → Learning (docs/designs/factories.md section 4): how every agent of the account learns, unless
 // its own page says otherwise. It travels with the agents' book, so it is the same on every computer. Saved as it is
 // changed, as every select in Settings is.
-import type { LearningMode } from '@kestrel/agent-contract/shared/account-agents';
+import type { LearningMode } from '@kestrel/agent-contract/factories';
 import { SettingSection } from '../components/SettingHelp.tsx';
 import { setLearning, useLearning } from './agentsData.ts';
 

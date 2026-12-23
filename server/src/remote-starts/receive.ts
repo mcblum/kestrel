@@ -2,25 +2,25 @@
 // New session box makes, or work another computer's session sent here. Asked of this computer by name, it reaches here
 // only through the funnel (@kestrel/held, `by: AT`), from a phone or another desktop alike. Moved out of the Connect
 // dispatcher whole, unchanged (Matt, 2026-12-20: one way in for every operation on a held item).
-import { ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract/shared/turn-reports';
+import { ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract';
 import { draftRefs } from '../attachments/api.ts';
-import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import type { ConnectOpArgs } from '@kestrel/agent-contract/shared/connect-ops';
+import { AGENT_LABEL, type Agent } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import { remoteStartsOff } from './prefs.ts';
 import { agentModels } from './offers.ts';
-import { remoteStartRun, type AgentModels } from '@kestrel/agent-contract/remote-starts/session-start';
+import { remoteStartRun, type AgentModels } from '@kestrel/agent-contract/delegation';
 import { checkClone } from '../project-clone/checks.ts';
-import { cloneTargetOf, cloningNote } from '@kestrel/agent-contract/shared/project-clone';
-import { doesNotHave } from '@kestrel/agent-contract/shared/start-computer';
-import { noRunnerThere, startLine, withoutParent, withParent } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { nextRunner, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { routedRunners } from '../shared/smart-routing.ts';
-import { agentRunners, localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
-import { defaultFactoryOf, whoDoes } from '@kestrel/agent-contract/shared/account-factories';
-import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef } from '@kestrel/agent-contract/shared/roles';
-import { withRoleOpening } from '@kestrel/agent-host/shared/design-work';
-import { fromWire } from '@kestrel/agent-contract/shared/user-said';
+import { cloneTargetOf, cloningNote } from '@kestrel/agent-contract/projects';
+import { doesNotHave } from '@kestrel/agent-contract/delegation';
+import { noRunnerThere, startLine, withoutParent, withParent } from '@kestrel/agent-contract/delegation';
+import { nextRunner, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { routedRunners } from '@kestrel/settings';
+import { agentRunners, localAgentProject } from '@kestrel/agent-contract/factories';
+import { defaultFactoryOf, whoDoes } from '@kestrel/agent-contract/factories';
+import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef } from '@kestrel/agent-contract/core';
+import { withRoleOpening } from '@kestrel/factories';
+import { fromWire } from '@kestrel/agent-contract/sessions';
 import { startAt } from '../delegate-elsewhere/carry.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import type { CloneStart } from '../runtime/workdir.ts';

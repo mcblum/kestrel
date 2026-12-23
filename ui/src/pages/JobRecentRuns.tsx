@@ -3,10 +3,10 @@
 // with its saved output, its session and the workflow run it started, or several selected ones together.
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, ChevronLeft } from 'lucide-react';
-import type { JobRunRow, JobsView } from '@kestrel/server/jobs';
-import { JOB_SUMMARY_MAX, jobOutcomeWords, quietOutcome } from '@kestrel/server/account-jobs';
-import { jobRunsShown, sinceResult } from '@kestrel/server/job-run-groups';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { JobRunRow, JobsView } from '@kestrel/factories';
+import { JOB_SUMMARY_MAX, jobOutcomeWords, quietOutcome } from '@kestrel/factories';
+import { jobRunsShown, sinceResult } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { Listing } from '../components/Listing.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { ArchivedChat } from '../components/ArchivedChat.tsx';

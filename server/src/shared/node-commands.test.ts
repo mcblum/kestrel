@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isNodeCommand, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, OLD_NODE_WORDS, isTerminalCommand, NODE_COMMAND_NAMES, NODE_COMMANDS, notBuiltReason, parseNodeRequest, TERMINAL_COMMAND_NAMES, unknownCommandReason } from '@kestrel/agent-contract/shared/node-commands';
+import { isNodeCommand, NODE_GROUP_COMMAND_NAMES, nodeCommandLine, OLD_NODE_WORDS, isTerminalCommand, NODE_COMMAND_NAMES, NODE_COMMANDS, notBuiltReason, parseNodeRequest, TERMINAL_COMMAND_NAMES, unknownCommandReason } from '@kestrel/agent-contract/computers';
 
 describe('the closed list of node commands', () => {
   test('names every command the socket answers, and only those', () => {

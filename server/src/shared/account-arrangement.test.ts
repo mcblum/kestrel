@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { accountNames, arrangedElsewhere, arrangedProject, arrangedWorkstream, arrangementPlan, projectField, SET_ELSEWHERE, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
-import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { keepSetBacks, setBackValue } from './arrangement-setback.ts';
-import { DEFAULT_COLOURS } from './colours.ts';
+import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
+import { keepSetBacks, setBackValue } from '@kestrel/agent-contract/sidebar';
+import { DEFAULT_COLOURS } from '@kestrel/navigation';
 
 const REPO = 'github.com/acme/shop';
 const places = {

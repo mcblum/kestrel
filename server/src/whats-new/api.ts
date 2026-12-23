@@ -9,8 +9,8 @@
 //   POST  /api/whats-new/shown { release, hash }  200 WhatsNewView | 400 { error }
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isRelease, NOTES_PICTURE } from '../shared/whats-new.ts';
-import { NOTES_DRAWING, sanitizeSvg } from '../shared/whats-new-svg.ts';
+import { isRelease, NOTES_PICTURE } from '@kestrel/whats-new';
+import { NOTES_DRAWING, sanitizeSvg } from '@kestrel/whats-new';
 import type { NotesSource } from './notes.ts';
 import type { WhatsNew } from './store.ts';
 

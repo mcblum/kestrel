@@ -37,6 +37,11 @@ describe('merge confirmation', () => {
     await expect(performMerge(ctx, 181, expected, run)).rejects.toThrow();
     expect(run).toHaveBeenCalledTimes(2);
   });
+  it('sends no merge when the last check before the write says it is no longer wanted', async () => {
+    const run = runner(pr, repo, { merged: true });
+    await expect(performMerge(ctx, 181, expected, run, async () => false)).resolves.toBe(false);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
   it('refuses a method that is no longer allowed', async () => {
     const run = runner(pr, { allow_merge_commit: true });
     await expect(performMerge(ctx, 181, expected, run)).rejects.toThrow('no longer allowed');

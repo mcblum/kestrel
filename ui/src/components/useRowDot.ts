@@ -1,7 +1,7 @@
 // The dot class for a session row or tab: what is waiting for the user there.
-import { dotSeenAt, sessionDot, type RowDot } from '@kestrel/agent-contract/shared/unread';
-import type { SessionView } from '@kestrel/agent-contract/model';
-import { rowWaits } from '@kestrel/agent-contract/shared/status';
+import { dotSeenAt, sessionDot, type RowDot } from '@kestrel/agent-contract/core';
+import type { SessionView } from '@kestrel/agent-contract/core';
+import { rowWaits } from '@kestrel/agent-contract/core';
 import { useApp } from '../store.ts';
 
 const CLASS: Record<RowDot, string> = { 'needs-you': 'amber', unread: 'green', working: 'working', none: 'none' };

@@ -6,10 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { AccountHead } from '@kestrel/agent-contract/shared/machines';
+import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { CLONED_ON_START, keyCannotReadRefusal, lowDiskRefusal, plainFolderRefusal } from '@kestrel/agent-contract/shared/project-clone';
+import { Refused } from '@kestrel/agent-contract/core';
+import { CLONED_ON_START, keyCannotReadRefusal, lowDiskRefusal, plainFolderRefusal } from '@kestrel/agent-contract/projects';
 import { MIRROR_FETCH_MIN_MS } from '../shared/project-mirror.ts';
 import { makeRepo } from '../test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';

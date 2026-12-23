@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorktree } from './git.ts';
-import type { Session } from '@kestrel/agent-contract/model';
+import type { Session } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { folderThere, pendingRollbacks, relocateFolder, retryRollbacks, relocateMoved, repairWorktrees, type RepairWorktrees } from './project-relocate.ts';
 import { createProject } from './project-store.ts';

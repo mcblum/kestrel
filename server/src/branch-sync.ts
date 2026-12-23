@@ -5,7 +5,7 @@
 // also catches up for a session that has not run since the app started.
 import { existsSync } from 'node:fs';
 import { currentBranch } from './git.ts';
-import type { Session } from '@kestrel/agent-contract/model';
+import type { Session } from '@kestrel/agent-contract/core';
 
 interface BranchStore {
   setBranch(id: string, branch: string): Promise<void>;

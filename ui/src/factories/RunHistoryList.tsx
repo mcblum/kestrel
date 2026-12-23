@@ -2,7 +2,7 @@
 // came of it, down to how the run started. An answered gate's line says what was chosen and where the run went. Drawn
 // on the run's page and under a workflow card docked in a conversation.
 import { opener, openSession } from '../route.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { usePushedArrivals } from './factoryData.ts';
 import { historyOf } from './runHistory.ts';
 import { receiptOf } from '../components/WorkflowAskCard.tsx';

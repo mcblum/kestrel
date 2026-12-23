@@ -8,8 +8,8 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { PaneClose, PaneHead } from './PaneHead.tsx';
 import { Camera, Circle, ExternalLink, Lock, Moon, RotateCcw, RotateCw, Smartphone, Sun, X } from 'lucide-react';
-import { cannot, deviceLabel, NO_SIMULATORS, shownSize, type SimButton, type SimDevice } from '@kestrel/server/simulator';
-import { SIM_WIDTH } from '@kestrel/agent-contract/shared/pane-layout';
+import { cannot, deviceLabel, NO_SIMULATORS, shownSize, type SimButton, type SimDevice } from '@kestrel/panes';
+import { SIM_WIDTH } from '@kestrel/agent-contract/sidebar';
 import { simulator, useChosen, useDeviceInfo, useDevices, useSimError, type DeviceInfo } from '../simulatorStore.ts';
 import { tabActions } from '../tabsStore.ts';
 import { ResizeEdge } from './ResizeEdge.tsx';

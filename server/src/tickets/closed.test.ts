@@ -2,9 +2,9 @@
 // list is asked about on its own, and kept in Closed only when its tracker says it is done. The
 // trackers are scripted; nothing reaches a real one.
 import { describe, expect, it } from 'vitest';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { asClosedTickets, closedElsewhere, closedHereMark, CLOSED_TICKET_LIMIT, doneHere, findTicket, keptClosed, marksDone, type ClosedTicket, type Ticket, type TicketMove } from '@kestrel/agent-contract/shared/tickets';
+import { Refused } from '@kestrel/agent-contract/core';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
+import { asClosedTickets, closedElsewhere, closedHereMark, CLOSED_TICKET_LIMIT, doneHere, findTicket, keptClosed, marksDone, type ClosedTicket, type Ticket, type TicketMove } from '@kestrel/agent-contract/tickets';
 import { fakeTicketSource } from './sources/fake.ts';
 import type { TicketSource } from './source.ts';
 import { TicketStore, type TicketStoreOptions } from './store.ts';

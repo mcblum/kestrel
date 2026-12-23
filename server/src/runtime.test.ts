@@ -1,6 +1,6 @@
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
 import { until } from './test-agent.ts';
-import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/model';
+import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/core';
 import { seedOpenCards } from './runtime/start-options.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

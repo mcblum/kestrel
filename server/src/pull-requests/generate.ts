@@ -7,7 +7,7 @@
 import { prTextRequest, PR_TEXT_TIMEOUT_MS, type PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import { providersFor, type TitleProvider } from '../agents/title-providers.ts';
 import { sleep } from '@kestrel/agent-host/agents/title-request';
-import type { Agent } from '@kestrel/agent-contract/model';
+import type { Agent } from '@kestrel/agent-contract/core';
 
 export interface PRText {
   title: string;

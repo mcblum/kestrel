@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { KESTREL_TOOLS, type AgentEvent, type InputRequest } from '@kestrel/agent-contract';
-import { FACTORY_TOOLS } from '@kestrel/agent-host/shared/factories-switch';
+import { FACTORY_TOOLS } from '@kestrel/factories';
 import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
 import { READ_ONLY_OMITTED } from '@kestrel/agent-host/agents/tool-permissions';
 import type { kestrelMcpServer } from '@kestrel/provider-claude/adapter/tools';

@@ -2,7 +2,7 @@
 // desktop of the account, played here into this computer's own terminal socket when this computer holds the session
 // (across/host.ts). The host is the running server's (http.ts makes it with the shells), read at each call.
 import type { HeldFunnel } from '@kestrel/held';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { TerminalsAcross } from './across/index.ts';
 
 export function registerTerminalOps(held: HeldFunnel, across: () => TerminalsAcross | null): void {

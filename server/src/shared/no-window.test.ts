@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { KESTREL_KINDS } from '@kestrel/agent-contract/shared/host-kind';
+import { KESTREL_KINDS } from '@kestrel/agent-contract/core';
 import { needsWindow, WINDOW_THINGS } from './no-window.ts';
 
 describe('needsWindow', () => {

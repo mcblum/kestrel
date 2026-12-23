@@ -1,11 +1,11 @@
 // Settings → Git → Autopilot (server: git-settings/prefs.ts, shared/autopilot.ts), held once in the store as
 // the route's resource. The offer card's "Don't ask again" changes it on the server, and the Settings part
 // asks again whenever it is opened.
-import { DEFAULT_AUTOPILOT_PREFS, isWanted, sanitizeAutopilotPrefs, type AutopilotPrefs, type AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { DEFAULT_AUTOPILOT_PREFS, isWanted, sanitizeAutopilotPrefs, type AutopilotPrefs, type AutopilotRecord } from '@kestrel/agent-contract/reviews';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { useResource } from './data/resources.ts';
 import { act, appStore, call, putResource } from './store.ts';
-import type { PullRequestDraft } from '@kestrel/server/session-documents';
+import type { PullRequestDraft } from '@kestrel/code-review';
 
 export const AUTOPILOT_PATH = '/api/autopilot-settings';
 

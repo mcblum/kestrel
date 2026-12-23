@@ -8,8 +8,8 @@
 //   DELETE /api/review-rounds  (the default) 200 view
 //
 // Behind the same token, Origin and Host checks as every route; no Kestrel tool reaches it.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { DEFAULT_REVIEW_ROUNDS, reviewRoundsProblem, sanitizeReviewRounds, type ReviewRoundsView } from './shared/review-rounds.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { DEFAULT_REVIEW_ROUNDS, reviewRoundsProblem, sanitizeReviewRounds, type ReviewRoundsView } from '@kestrel/factories';
 import { memorySettings, type SettingStore } from './suggestions/prefs.ts';
 
 export const REVIEW_ROUNDS_KEY = 'review-rounds';

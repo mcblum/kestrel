@@ -1,17 +1,17 @@
 // Builds the conversation shown in the UI from adapter events. Pure and immutable: each call
 // returns a new message list plus the messages that changed, which is all the live channel sends.
-import type { ReviewReply } from '@kestrel/agent-contract/shared/review-reply';
-import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/shared/round-findings';
+import type { ReviewReply } from '@kestrel/agent-contract/reviews';
+import type { ReviewEnd, RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { AgentEvent, InputRequest } from '@kestrel/agent-contract';
-import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from '@kestrel/agent-contract/model';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import type { ArtifactCard, ArtifactReceipt } from '@kestrel/agent-contract/shared/artifacts';
-import type { ScopeReceipt } from '@kestrel/agent-contract/shared/scope-of-work';
-import { endTurn, markForkPoint } from '@kestrel/agent-contract/shared/turns';
-import { noteLine, type MessageFrom } from '@kestrel/agent-contract/shared/notes';
+import type { Attachment, ChatActivity, ChatMessage, CompactedCard, DelegationReport, FileCard, ImportedCard, NextStep, StartedSession, TodoItem, WidgetCard } from '@kestrel/agent-contract/core';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import type { ArtifactCard, ArtifactReceipt } from '@kestrel/agent-contract/artifacts';
+import type { ScopeReceipt } from '@kestrel/agent-contract/delegation';
+import { endTurn, markForkPoint } from '@kestrel/agent-contract';
+import { noteLine, type MessageFrom } from '@kestrel/agent-contract/sessions';
 
-import type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
-export type { TranscriptAction } from '@kestrel/agent-contract/transcript-action';
+import type { TranscriptAction } from '@kestrel/agent-contract/core';
+export type { TranscriptAction } from '@kestrel/agent-contract/core';
 
 export interface Applied {
   messages: ChatMessage[];

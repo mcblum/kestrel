@@ -4,7 +4,7 @@
 // <title>"), since the card it follows (Delegated to) already names the work; several are a change list.
 import { memo } from 'react';
 import { ClipboardList } from 'lucide-react';
-import { SCOPE_CHANGE_WORDS, scopeChangeCount, type ScopeReceipt } from '@kestrel/agent-contract/shared/scope-of-work';
+import { SCOPE_CHANGE_WORDS, scopeChangeCount, type ScopeReceipt } from '@kestrel/agent-contract/delegation';
 import { SummaryCard } from '../components/InlineCard.tsx';
 import { toggleScopeColumn, useScopeColumnShown } from './ScopeColumn.tsx';
 

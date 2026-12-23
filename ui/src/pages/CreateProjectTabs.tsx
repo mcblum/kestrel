@@ -2,7 +2,7 @@
 // Sessions and Settings): one project with the folders you give it, or several at once from one
 // parent folder. Switching changes the path of the workspace tab in front, never opens another.
 import { useRef, type KeyboardEvent } from 'react';
-import { tabForKey } from '@kestrel/server/local-tabs';
+import { tabForKey } from '@kestrel/navigation';
 import { showLocal } from '../route.ts';
 
 export type CreateWay = 'one' | 'folder';

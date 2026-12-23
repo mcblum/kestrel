@@ -3,7 +3,7 @@
 // worktree-guests.test.ts.
 import { describe, expect, it } from 'vitest';
 import { REVIEW_ROUNDS_KEY, ReviewRoundsPrefs, reviewRoundsRoute } from './review-rounds.ts';
-import { DEFAULT_REVIEW_ROUNDS, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, sanitizeReviewRounds } from './shared/review-rounds.ts';
+import { DEFAULT_REVIEW_ROUNDS, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, sanitizeReviewRounds } from '@kestrel/factories';
 import { memorySettings } from './suggestions/prefs.ts';
 
 describe('the review rounds setting', () => {

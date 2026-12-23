@@ -3,9 +3,9 @@
 // hostile (18.8): paths must stay inside this home folder, an origin may not start with `-`, a command
 // is an argument list. A step that Kestrel cannot finish says why; nothing here asks for a password.
 import { isAbsolute, join, normalize, relative, sep } from 'node:path';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import type { SetupAction } from '../shared/setup-list.ts';
-import type { InstallHost } from '../shared/setup-install.ts';
+import type { Platform } from '@kestrel/agent-contract/core';
+import type { SetupAction } from '@kestrel/setup';
+import type { InstallHost } from '@kestrel/setup';
 import type { CommandRunner, SetupFs } from './io.ts';
 import type { StepContext, StepResult } from './steps.ts';
 import { agentInstallStep, installStep, openStep } from './install-steps.ts';

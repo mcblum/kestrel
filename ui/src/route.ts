@@ -2,9 +2,9 @@
 // reload and two tabs can show two pages. The page shown is the one in the tab in front.
 import { captureDestination, splitGesture } from './splitNavigation.ts';
 import type { MouseEvent } from 'react';
-import { OVERVIEW_PATH, type Tab } from '@kestrel/agent-contract/shared/tabs';
+import { OVERVIEW_PATH, type Tab } from '@kestrel/agent-contract/sidebar';
 import { tabActions, tabsView, type TabsView } from './tabsStore.ts';
-import { OVERVIEW_VIEW, parseViewPath, viewPath, type View } from '@kestrel/server/routes';
+import { OVERVIEW_VIEW, parseViewPath, viewPath, type View } from '@kestrel/navigation';
 
 export type { View };
 export type Route = { screen: 'list'; view: View };

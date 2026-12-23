@@ -2,7 +2,7 @@
 // as a service, and over the socket when it was started by hand. What to do is decided purely (`startPlan`,
 // `stopPlan`) from the unit's state and whether a node answers; carrying it out is the only part that runs programs.
 import { execFile } from 'node:child_process';
-import { NODE_UNIT_NAME, type ServiceState } from '@kestrel/agent-contract/shared/node-service';
+import { NODE_UNIT_NAME, type ServiceState } from '@kestrel/agent-contract/computers';
 
 export type StartPlan = { do: 'systemctl' } | { do: 'nothing'; text: string } | { do: 'refuse'; reason: string };
 

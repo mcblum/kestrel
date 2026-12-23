@@ -4,9 +4,9 @@
 // opening asks the others again, since whether they can be reached changes, and the open menu follows their
 // answers as they arrive. The rules are shared/start-computer.ts.
 import { useEffect, useRef, useState } from 'react';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
-import { computerOptions, type ComputerOption } from '@kestrel/agent-contract/shared/start-computer';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import type { MenuItem } from '@kestrel/agent-contract/core';
+import { computerOptions, type ComputerOption } from '@kestrel/agent-contract/delegation';
 import { contextMenu } from '../../menuState.ts';
 import { thisComputer } from '../../platform.ts';
 import { useComputerOffers } from '../../startComputers.ts';

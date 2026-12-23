@@ -1,10 +1,10 @@
 // A session's Details pane (the `context` pane): Repository, Location,
 // Session, and Related sessions (the handoff and delegation trail) when there is one. The sections are always there, in this order;
 // each value from a source says when it is loading or unavailable. The layout rule is in Rows.tsx.
-import type { GitStatus } from '@kestrel/agent-contract/shared/details';
-import type { SessionDetail } from '@kestrel/agent-contract/model';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
+import type { GitStatus } from '@kestrel/agent-contract/core';
+import type { SessionDetail } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { useApp } from '../../store.ts';
 import { sessionFolder } from '../../sessionFolder.ts';
 import { Trail } from '../SessionPane.tsx';

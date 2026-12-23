@@ -2,13 +2,15 @@
 // listener alike. Inside a command stage the run is known by its token (workflows/runner.ts `commandOf`), never by what
 // the environment says, so a run never changes what it may run and its saves are the run's; outside one the maker is
 // `kestrel artifacts` on this computer, whose save to a held artifact waits for the user as any session's does.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import {
   ARTIFACT_VERSION_MAX_BYTES,
   ARTIFACT_WORDS,
   ARTIFACT_WORDS_MAX,
   artifactDescription,
+  artifactExpiryFrom,
   artifactKind,
+  expiresAt,
   artifactName,
   artifactNameKey,
   artifactNameProblem,
@@ -26,9 +28,9 @@ import {
   type ArtifactMaker,
   type ArtifactRecord,
   type ArtifactScope,
-} from '@kestrel/agent-contract/shared/artifacts';
-import { asArtifactCommand, COMMAND_ENDED, type ArtifactCommand, type ArtifactCommandAnswer } from '../shared/artifact-command.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+} from '@kestrel/agent-contract/artifacts';
+import { asArtifactCommand, commandExpiry, COMMAND_ENDED, type ArtifactCommand, type ArtifactCommandAnswer } from '../shared/artifact-command.ts';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { ArtifactStore } from './store.ts';
 
 export interface ArtifactCommandDeps {
@@ -143,6 +145,7 @@ export class ArtifactCommands {
           current: current ? versionNumber(r, current.id) : null,
           versions: keptVersions(r).length,
           ...(isRunnable(r) ? { mayBeRun: true as const } : {}),
+          ...(expiresAt(r) !== null ? { expires: new Date(expiresAt(r)!).toISOString() } : {}),
           ...(current && !this.deps.store.hasBytes(current) ? { notHere: true as const } : {}),
         };
       }),
@@ -165,6 +168,8 @@ export class ArtifactCommands {
     if (problem) throw new Refused(problem);
     const description = input.description?.trim();
     if (description && (description.length > ARTIFACT_DESCRIPTION_MAX || /[\r\n]/.test(description))) throw new Refused(ARTIFACT_WORDS.descriptionLong);
+    const expiry = artifactExpiryFrom(commandExpiry(input.expires), Date.now());
+    if ('problem' in expiry) throw new Refused(expiry.problem);
     const bytes = Buffer.from(input.bytes ?? '', 'base64');
     if (bytes.length > ARTIFACT_VERSION_MAX_BYTES) throw new Refused(ARTIFACT_WORDS.tooLarge(bytes.length));
     const scope = (await this.scopeOf(input, stage, true))!;
@@ -174,10 +179,11 @@ export class ArtifactCommands {
     const held = existing ? isHeld(existing, named) : named;
     // A run never changes what it may run (section 8): refused outright, with no card.
     if (held && stage) throw new Refused(ARTIFACT_WORDS.heldByRun(name));
+    if (held && 'at' in expiry) throw new Refused(ARTIFACT_WORDS.heldExpiry(name));
     const by: ArtifactMaker = stage
       ? { kind: 'run', run: stage.run.id, stage: stage.stage, session: null, title: stage.run.def.name }
       : { kind: 'command', computer: this.deps.computer() };
-    const saved = await this.deps.store.save({ scope, name, bytes, ...(description ? { description } : {}), by, keepCurrent: !!existing && held });
+    const saved = await this.deps.store.save({ scope, name, bytes, ...(description ? { description } : {}), by, keepCurrent: !!existing && held, ...('at' in expiry ? { expires: expiry.at } : {}) });
     const number = versionNumber(saved.record, saved.version.id);
     const scopeWords = await this.deps.scopeName(scope);
     const inUse = currentVersion(saved.record);

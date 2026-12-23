@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowUpRight, Play } from 'lucide-react';
-import { hasUnassignedWork, type FollowupRow } from '@kestrel/server/followups';
+import { hasUnassignedWork, type FollowupRow } from '@kestrel/factories';
 import { actionClick, openSession } from '../route.ts';
 import { call, messageFor, reportRefusal, useApp } from '../store.ts';
 

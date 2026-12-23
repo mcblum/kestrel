@@ -1,7 +1,7 @@
 // Builds the runtime's optional actions: the registry of kinds, the prefs and the service, with the
 // runtime as their host (a suggestion is a card in the session's conversation).
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { suggestionMessageId, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { suggestionMessageId, type Suggestion } from '@kestrel/agent-contract/core';
 import type { TranscriptAction } from '../transcript.ts';
 import type { Workspace } from '../workspace.ts';
 import { noteKind } from './note-kind.ts';

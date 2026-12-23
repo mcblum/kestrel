@@ -10,10 +10,10 @@ import { accountStorageKey } from '../account-storage.ts';
 // typed here before posting is a draft of this card's own.
 import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Ellipsis, Eye, LogOut, Plane, TriangleAlert } from 'lucide-react';
-import { blockingFindings, isCleanApproval, keptFindings, postable, postedSummary, VERDICT_LABEL, VERDICT_POSTED, verdictFor, type ReviewFinding, type ReviewReply, type ReviewVerdict } from '@kestrel/agent-contract/shared/review-reply';
-import { ANSWER_MAX, priorityMark, numberedFindings, type Finding } from '@kestrel/agent-contract/shared/findings';
-import { placeFinding, placementText } from '@kestrel/agent-contract/shared/diff-anchors';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import { blockingFindings, isCleanApproval, keptFindings, postable, postedSummary, VERDICT_LABEL, VERDICT_POSTED, verdictFor, type ReviewFinding, type ReviewReply, type ReviewVerdict } from '@kestrel/agent-contract/reviews';
+import { ANSWER_MAX, priorityMark, numberedFindings, type Finding } from '@kestrel/agent-contract/reviews';
+import { placeFinding, placementText } from '@kestrel/agent-contract/sessions';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';

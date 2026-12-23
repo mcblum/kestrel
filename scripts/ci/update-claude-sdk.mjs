@@ -14,6 +14,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { parseDocument } from 'yaml';
 
 export const PACKAGE = '@anthropic-ai/claude-agent-sdk';
 /** Where the SDK is pinned exactly. The spike follows `latest` on purpose and is left alone. */
@@ -112,10 +114,54 @@ export function withoutSdkExcludes(text) {
   return [...lines.slice(0, header), ...(keepHeader ? [lines[header]] : []), ...kept, ...lines.slice(end)].join('\n');
 }
 
-/** pnpm's minimumReleaseAge from pnpm-workspace.yaml, in milliseconds. */
+/**
+ * pnpm-workspace.yaml's top-level settings, read as YAML (escapes, quoted keys, flow style and comments as YAML has
+ * them). Throws, with the reason, on what does not settle one value per setting: a parse error, a duplicate key, a
+ * merge key (`<<`, which some readers apply and others do not) or a document that is not a mapping.
+ */
+export function workspaceSettings(workspaceText) {
+  const doc = parseDocument(workspaceText, { uniqueKeys: true, merge: false });
+  if (doc.errors.length) throw new Error(`Cannot read ${WORKSPACE}: ${doc.errors[0].message.split('\n')[0]}`);
+  const settings = doc.toJS({ maxAliasCount: 100 }) ?? {};
+  if (typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`Cannot read ${WORKSPACE}: it is not a mapping of settings`);
+  if (Object.hasOwn(settings, '<<')) throw new Error(`Cannot read ${WORKSPACE}: a merge key (<<) at the top level is not supported`);
+  return settings;
+}
+
+/**
+ * pnpm's minimumReleaseAge from pnpm-workspace.yaml, in milliseconds. Throws, with the reason, when it is set to anything
+ * but a whole number of minutes, so the check never falls back to a shorter default age.
+ */
 export function minimumAgeMs(workspaceText) {
-  const set = /^minimumReleaseAge:\s*(\d+)\s*$/m.exec(workspaceText);
-  return (set ? Number(set[1]) : DEFAULT_AGE_MINUTES) * 60_000;
+  const value = workspaceSettings(workspaceText).minimumReleaseAge;
+  if (value === undefined || value === null) return DEFAULT_AGE_MINUTES * 60_000;
+  const minutes = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (!Number.isSafeInteger(minutes) || minutes < 0) throw new Error(`Cannot read minimumReleaseAge in ${WORKSPACE} (${JSON.stringify(value)}); write it as a whole number of minutes`);
+  return minutes * 60_000;
+}
+
+/** The minimumReleaseAgeExclude entries that name the SDK's packages, read as YAML. Throws when the setting is no list of names. */
+export function sdkExcludes(workspaceText) {
+  const list = workspaceSettings(workspaceText).minimumReleaseAgeExclude;
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || !list.every((entry) => typeof entry === 'string')) throw new Error(`Cannot read minimumReleaseAgeExclude in ${WORKSPACE}: it is not a list of package names`);
+  return list.filter(isSdkExclude);
+}
+
+/**
+ * pnpm-workspace.yaml with the SDK's age exceptions removed (`withoutSdkExcludes`), checked as YAML: every other
+ * setting and entry exactly as it was and no SDK entry left. Throws, changing nothing, for a form the edit cannot make
+ * that way (a quoted key, a flow list): remove those entries by hand.
+ */
+export function cleanedWorkspace(workspaceText) {
+  const before = workspaceSettings(workspaceText);
+  sdkExcludes(workspaceText);
+  const cleaned = withoutSdkExcludes(workspaceText);
+  const { minimumReleaseAgeExclude: list, ...rest } = before;
+  const kept = Array.isArray(list) ? list.filter((entry) => !isSdkExclude(entry)) : list;
+  const expected = kept === undefined || (Array.isArray(kept) && kept.length === 0 && Array.isArray(list) && list.length > 0) ? rest : { ...rest, minimumReleaseAgeExclude: kept };
+  if (!isDeepStrictEqual(workspaceSettings(cleaned), expected)) throw new Error(`Cannot remove the ${PACKAGE} entries from minimumReleaseAgeExclude in ${WORKSPACE} in the form they are written; remove them by hand`);
+  return cleaned;
 }
 
 export const WORKSPACE = 'pnpm-workspace.yaml';
@@ -128,16 +174,17 @@ export const LOCKFILE = 'pnpm-lock.yaml';
  */
 export function applyUpdate({ version, read, write, install }) {
   const before = new Map([...PINNED_IN, WORKSPACE, LOCKFILE].map((path) => [path, read(path)]));
+  // Before any pin moves: the workspace file can be read and its SDK exceptions removed.
+  const workspace = cleanedWorkspace(before.get(WORKSPACE));
   try {
     for (const path of PINNED_IN) {
       const moved = withPin(before.get(path), version);
       if (pinnedVersion(moved) !== version) throw new Error(`${path} does not pin ${PACKAGE} at an exact version`);
       write(path, moved);
     }
-    write(WORKSPACE, withoutSdkExcludes(before.get(WORKSPACE)));
+    write(WORKSPACE, workspace);
     install();
-    const after = read(WORKSPACE);
-    if (withoutSdkExcludes(after) !== after) throw new Error('pnpm added a minimumReleaseAgeExclude entry for the SDK; the version chosen is too new');
+    if (sdkExcludes(read(WORKSPACE)).length) throw new Error('pnpm added a minimumReleaseAgeExclude entry for the SDK; the version chosen is too new');
   } catch (error) {
     for (const [path, text] of before) write(path, text);
     throw new Error(`${error.message} (pins, ${WORKSPACE} and ${LOCKFILE} restored; run pnpm install --frozen-lockfile to match node_modules)`);

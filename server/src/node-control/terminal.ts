@@ -1,4 +1,4 @@
-import type { NodeCleanupArgs, NodeJobsArgs } from '@kestrel/agent-contract/shared/node-commands';
+import type { NodeCleanupArgs, NodeJobsArgs } from '@kestrel/agent-contract/computers';
 // What `kestrel node <command>` and `kestrel upgrade` do in the terminal (shared/node-commands.ts). `start`, `logs`,
 // `configure` and `upgrade` are the terminal's alone and work with no node running (`configure` asks a running node only
 // `status`); `status`, `stop`,
@@ -9,8 +9,8 @@ import type { NodeCleanupArgs, NodeJobsArgs } from '@kestrel/agent-contract/shar
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { offlineStatusLines } from '@kestrel/agent-contract/shared/node-host';
-import { nodeInstallPaths } from '@kestrel/agent-contract/shared/node-service';
+import { offlineStatusLines } from '@kestrel/agent-contract/computers';
+import { nodeInstallPaths } from '@kestrel/agent-contract/computers';
 import type { AgentsArgs, BrowserArgs, CliCommand, GitArgs, LogOptions } from './args.ts';
 import { browserFromTerminal } from './browser-terminal.ts';
 import { gitFromTerminal } from './git-terminal.ts';

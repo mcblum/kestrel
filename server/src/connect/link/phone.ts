@@ -3,7 +3,7 @@
 // Not used by the desktop. The iPhone app has its own Swift implementation (design doc, section 2).
 // A phone always calls (role `caller`); the computer answers (`callee`). It learns a computer's keys from
 // the account's keyring, never from a pairing (kestrel-connect.md, "Account stage 1 as built").
-import { CONNECT_PROTOCOL_VERSION, checkEnvelope, type ConnectResponse, type Envelope } from '@kestrel/agent-contract/shared/connect-ops';
+import { CONNECT_PROTOCOL_VERSION, checkEnvelope, type ConnectResponse, type Envelope } from '@kestrel/agent-contract/connect';
 import { FrameCipher, helloSigned, newEphemeral, sessionKeys, signHello, type Identity } from '../keys.ts';
 
 /** A computer of the account, with the keys its keyring entry gives. */

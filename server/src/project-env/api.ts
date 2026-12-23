@@ -6,7 +6,7 @@
 //   PUT /api/project-env  { scope, vars, files, copy }      200 { env } | 400 { error }
 //
 // `scope` is a project's id, or "*" for what every project gets.
-import { envProblem, GLOBAL_ENV, sanitizeEnv } from '../shared/project-env.ts';
+import { envProblem, GLOBAL_ENV, sanitizeEnv } from '@kestrel/setup';
 import type { Workspace } from '../workspace.ts';
 import type { ProjectEnvPrefs } from './prefs.ts';
 

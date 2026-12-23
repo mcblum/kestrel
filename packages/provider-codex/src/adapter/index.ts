@@ -2,7 +2,7 @@
 // stdio (handle.ts). Kestrel's tools reach it as an MCP server Kestrel serves over HTTP for that
 // session (kestrel-mcp/); approvals arrive as requests and become the same cards as Claude's.
 import { READ_ONLY_OMITTED } from '@kestrel/agent-host/agents/tool-permissions';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
+import type { ContextUsage } from '@kestrel/agent-contract';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { forkThread, probeCodex, probeSkills, type ProbeResult } from './connect.ts';
 import { codexForeign } from './foreign.ts';
@@ -12,7 +12,7 @@ import { FALLBACK_MODELS } from './models.ts';
 import { CODEX_LEVELS } from './policy.ts';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { spawnTarget } from '@kestrel/agent-host/agents/find-program';
-import { cliSignIn } from '@kestrel/agent-contract/agents/sign-in';
+import { cliSignIn } from '@kestrel/agent-contract/agent-sign-in';
 import { codexEnv } from './binary.ts';
 import { codexBinary, CodexUnavailable, launchCommand, launchCodex, NOT_INSTALLED, type Launch } from './process.ts';
 import { mcpServerNames, readCodexConfig } from './quiet.ts';

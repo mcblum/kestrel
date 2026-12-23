@@ -4,7 +4,7 @@
 // (confirmed in place, as Code reviews' "Review and reply on their own" is). Switches and selects save as
 // they are changed.
 import { useState } from 'react';
-import { ALWAYS_WARNING, minutesText, ROUND_MINUTE_CHOICES, ROUNDS_MAX, ROUNDS_MIN, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs } from '@kestrel/agent-contract/shared/autopilot';
+import { ALWAYS_WARNING, minutesText, ROUND_MINUTE_CHOICES, ROUNDS_MAX, ROUNDS_MIN, DEFAULT_AUTOPILOT_PREFS, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
 import { changeAutopilot, useAutopilotSetting } from '../autopilotPrefs.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
 import { SettingSection } from './SettingHelp.tsx';

@@ -1,7 +1,7 @@
 // Which hosts `gh` and `glab` are signed in to, asked of each program. Only the host, the user and
 // the git protocol are kept; the programs' tokens are never asked for (`gh auth status` without
 // `--show-token`) and anything else they print is dropped here.
-import type { SetupHost, SetupPart } from '@kestrel/agent-contract/shared/setup-record';
+import type { SetupHost, SetupPart } from '@kestrel/agent-contract/connect';
 import type { Run } from './io.ts';
 
 type Found = { hosts: SetupHost[]; problems: { part: SetupPart; reason: string }[] };

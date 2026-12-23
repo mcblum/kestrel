@@ -4,13 +4,13 @@
 // a run starts and at each command outside the sandbox.
 import { homedir } from 'node:os';
 import type { InputAnswer, SandboxAllowAccess } from '@kestrel/agent-contract';
-import type { InputCard } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { entryId, type FolderAccess, type InactiveEntry, type SandboxAllowEntry, type SandboxAllowView, type SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
+import type { InputCard } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
+import { entryId, type FolderAccess, type InactiveEntry, type SandboxAllowEntry, type SandboxAllowView, type SandboxOffer } from '@kestrel/agent-contract';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
-import { ALWAYS_CHILDREN, INHERIT_UNCONFIRMED } from '@kestrel/agent-host/shared/sandbox-inherit';
+import { ALWAYS_CHILDREN, INHERIT_UNCONFIRMED } from '@kestrel/settings';
 import { allowAnswer, chosenEntry, sandboxOffer } from '@kestrel/agent-host/sandbox-allow/offer';
-import type { Bounds } from '@kestrel/agent-contract/sandbox-allow/match';
+import type { Bounds } from '@kestrel/agent-contract/sandbox';
 import { commandEntryFromText, folderEntry, staleReason, type FolderContext } from '@kestrel/agent-host/sandbox-allow/validate';
 
 export const SANDBOX_ALLOW_KEY = 'sandbox-allow';

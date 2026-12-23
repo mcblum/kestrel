@@ -1,9 +1,9 @@
 // Update now from Settings → Connections (worker-nodes.md 4.2): `node.update` asked of a worker node of the account,
 // through the remote calls every action uses; a stand-in answers, nothing is reached.
 import { describe, expect, test, vi } from 'vitest';
-import type { ComputerPublished } from '@kestrel/agent-contract/shared/computer-settings';
-import type { ConnectDevice } from '@kestrel/agent-contract/shared/connect';
-import { checkRequest } from '@kestrel/agent-contract/shared/connect-ops';
+import type { ComputerPublished } from '@kestrel/agent-contract/computers';
+import type { ConnectDevice } from '@kestrel/agent-contract/connect';
+import { checkRequest } from '@kestrel/agent-contract/connect';
 import { computerSettingRoute, computerWorktreesRoute, restartNodeRoute, updateNodeRoute, type PerformAt } from './api.ts';
 import { HeldFunnel, registerComputers } from '@kestrel/held';
 import { registerNodeSettingsOps } from '../../node-settings/held-ops.ts';

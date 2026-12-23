@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LIMITS } from './limits.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
-import { NOTE_MAX } from '@kestrel/agent-contract/shared/notes';
+import { NOTE_MAX } from '@kestrel/agent-contract/sessions';
 import { FakeAgents, type MidTurnMode } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';

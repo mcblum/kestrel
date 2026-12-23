@@ -10,17 +10,17 @@
 // Each lookup records the state it saw each request in; a change there moves the session's status.
 //   GET /api/sessions/:id/usage                       { state, ... SessionUsage }
 //   GET /api/sessions/:id/change-counts               { state, ... ChangeCounts }   a sidebar row's changes icon
-import { diffCounts } from './shared/diff-counts.ts';
+import { diffCounts } from '@kestrel/conversation';
 import { existsSync } from 'node:fs';
 import { originUrl } from './git.ts';
 import { repositoryWebUrl } from './repository-url.ts';
 import { changeCountsOf, gitStatusOf } from './git-status.ts';
 import { sampleChangeCounts, sampleGitStatus } from './git-status-sample.ts';
-import type { ProjectFolder, Session, SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import type { ProjectFolder, Session, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { folderOf } from '@kestrel/agent-contract/projects';
 import { syncBranch } from './branch-sync.ts';
 import { currentWorkingTree } from './working-tree.ts';
-import { sessionFinder, workingTreeOf, worktreeOwnerId, type WorkingTreeAnswer } from './shared/working-tree.ts';
+import { sessionFinder, workingTreeOf, worktreeOwnerId, type WorkingTreeAnswer } from '@kestrel/code-review';
 import { pipelineKey, PullRequestStore } from './pull-requests/store.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
 import { lookupFrom, pullRequestsFor, resolveProvider } from './pull-requests/choose.ts';
@@ -29,8 +29,8 @@ import { githubProvider } from './pull-requests/github.ts';
 import { gitlabProvider } from './pull-requests/gitlab.ts';
 import { sharedGlabSignIn } from './pull-requests/glab.ts';
 import { fetchLinked, linkedRequestsFor, linksCacheKey, NO_BRANCH, sessionPullRequests, type SessionRequestSources } from './pull-requests/session-requests.ts';
-import { readUsage, type BasePipeline, type ChangeCounts, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { readUsage, type BasePipeline, type ChangeCounts, type PullRequestLookup } from '@kestrel/agent-contract/core';
+import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from './runtime.ts';
 import type { Workspace } from './workspace.ts';
 

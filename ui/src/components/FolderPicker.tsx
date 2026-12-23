@@ -1,8 +1,8 @@
 // Which of the project's folders a new session starts in, beside the project picker and in its
 // look. Drawn only when the project has more than one. It starts on the folder the project's
 // newest session used (the default folder before any), so no choice needs storing.
-import type { Controls } from '@kestrel/agent-contract/shared/tabs';
-import { folderName, folderOf, lastUsedFolder } from '@kestrel/agent-contract/shared/project-folders';
+import type { Controls } from '@kestrel/agent-contract/sidebar';
+import { folderName, folderOf, lastUsedFolder } from '@kestrel/agent-contract/projects';
 import { useApp } from '../store.ts';
 import { FolderChoice } from './FolderChoice.tsx';
 

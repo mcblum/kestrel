@@ -2,8 +2,8 @@
 // card that stays when the review ended with findings open (server: shared/round-findings.ts,
 // review-end.ts). Opening the review is the app's own way of opening a session, with a request to
 // land on the reviewer's message the findings came from.
-import { isWanted } from '@kestrel/agent-contract/shared/autopilot';
-import { fixLeftText, reviewEndMark, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/shared/round-findings';
+import { isWanted } from '@kestrel/agent-contract/reviews';
+import { fixLeftText, reviewEndMark, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
 import { openSession } from './route.ts';
 import { act, appStore, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
 import { toasts } from './toasts.ts';

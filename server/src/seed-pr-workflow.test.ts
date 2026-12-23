@@ -9,8 +9,8 @@ import { expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { PR_WORKFLOW_FOLLOWUPS, seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { FollowupsService } from './followups/service.ts';
-import { childWorkflows, workflowStepStates, workflowViewRevision } from '@kestrel/agent-contract/shared/pr-workflow';
-import { sanitize } from '@kestrel/agent-contract/shared/tabs';
+import { childWorkflows, workflowStepStates, workflowViewRevision } from '@kestrel/agent-contract/reviews';
+import { sanitize } from '@kestrel/agent-contract/sidebar';
 import { Workspace } from './workspace.ts';
 
 const critic = { id: 'critic', name: 'Critic', agent: 'codex' as const, model: 'm', effort: '', fast: false };

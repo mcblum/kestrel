@@ -1,10 +1,10 @@
 // A session's pull or merge requests: the pill in the session bar and table rows (one pill, or the
 // group pill when there are several), and the request page in its tab.
 import { ExternalLink, RefreshCw } from 'lucide-react';
-import { lookupHost, mergeText, primaryPullRequest, pullRequestStatus, type PullRequest, type PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { hostTerms, requestNumber, type HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { showsGroup } from '@kestrel/server/request-group';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { lookupHost, mergeText, primaryPullRequest, pullRequestStatus, type PullRequest, type PullRequestLookup } from '@kestrel/agent-contract/core';
+import { hostTerms, requestNumber, type HostTerms } from '@kestrel/agent-contract/core';
+import { showsGroup } from '@kestrel/code-review';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import { Markdown } from './Markdown.tsx';
 import { requestParts, useMergeConfirmation } from './PullRequestParts.tsx';
 import { PullRequestGroup } from './PullRequestGroup.tsx';

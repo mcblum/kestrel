@@ -4,7 +4,7 @@
 // nothing by itself: a screen is approved (with its comments, for the session that builds on the design) or asked to be
 // revised (its comments the designer's note when the review is sent back). The docked card and the full-screen review
 // both read these, so they never disagree. Pure, so the rules are tested apart from the card.
-import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/reviews';
 import type { DesignCardDrawing } from './designCard.ts';
 
 /** What a screen row says: decided, asked to be revised, redrawn after a note, or still to be looked at. */
@@ -85,6 +85,43 @@ export function footerPlan(p: FooterInput): FooterPlan {
   if (p.commented) return { ...base, approveWithComments: true, primary: 'ask-revision' };
   return { ...base, primary: single ? 'looks-right' : 'approve-screen' };
 }
+
+/** A design's screens in the list: the design's stable id (titles can repeat), its title, and its screens in arrival order. */
+export interface DesignGroup<D> {
+  id: string | undefined;
+  design: string | undefined;
+  drawings: D[];
+}
+
+/**
+ * The screens by design, in the order the designs first appear (a review of several designs, Matt 2026-12-21), keyed by
+ * the design's id (`designId`, else its title) so two designs of one title stay apart: one group, unnamed, when every
+ * screen is of one design. Approved screens keep their place in their group (design/review-screens, 2026-12-21).
+ */
+export function byDesign<D extends { design?: string; designId?: string }>(drawings: readonly D[]): DesignGroup<D>[] {
+  const groups: DesignGroup<D>[] = [];
+  for (const d of drawings) {
+    const id = d.designId ?? d.design;
+    const group = groups.find((g) => g.id === id);
+    if (group) group.drawings.push(d);
+    else groups.push({ id, design: d.design, drawings: [d] });
+  }
+  return groups;
+}
+
+/** What a screen's row says of it: "Open" for a screen still to be looked at, else its status. */
+export const statusLabel = (status: ScreenStatus): string => (status === 'Waiting' ? 'Open' : status);
+
+/** The list's heading: "5 screens", "1 screen". */
+export const screenCount = (n: number): string => `${n} ${n === 1 ? 'screen' : 'screens'}`;
+
+/** A card of one screen has no list: the credit line says it, "1 screen · Open" (design/review-screens). */
+export function soloProgress(drawing: Pick<Drawing, 'key' | 'name' | 'state'> | undefined, marked: readonly string[]): string | undefined {
+  return drawing ? `${screenCount(1)} · ${statusLabel(screenStatus(drawing, marked))}` : undefined;
+}
+
+/** How many of a group's screens are still open (Revised counts as open). */
+export const openIn = (drawings: readonly Pick<Drawing, 'state'>[]): number => drawings.filter((d) => d.state !== 'approved').length;
 
 /** "3 open · 9 approved". */
 export function progressText(drawings: readonly Pick<Drawing, 'state'>[]): string {

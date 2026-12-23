@@ -3,8 +3,8 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { mainCheckoutOf, repoRoot } from '../git.ts';
-import type { Project, ProjectFolder } from '@kestrel/agent-contract/model';
-import { defaultFolder, folderOf } from '@kestrel/agent-contract/shared/project-folders';
+import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
+import { defaultFolder, folderOf } from '@kestrel/agent-contract/projects';
 import { createProject } from '../project-store.ts';
 import { Refused, type Workspace } from '../workspace.ts';
 

@@ -8,8 +8,8 @@
 // factories or the switches, or the moment an arrival waits for (its place in `on`) asks for one.
 import type { Background } from '../../background/registry.ts';
 import { Runner } from '../../background/runner.ts';
-import type { FactoryInput } from '@kestrel/agent-contract/shared/factory-inputs';
-import type { Arrival, InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
+import type { FactoryInput } from '@kestrel/agent-contract/factories';
+import type { Arrival, InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import type { Intake, TakeAnswer } from './intake.ts';
 
 /** An input of a factory as a source reads it: the input now, and its factory's id, name and projects. */

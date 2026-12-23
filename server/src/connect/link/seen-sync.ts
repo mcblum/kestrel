@@ -16,14 +16,14 @@
 // - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only
 //   as the writer the service names. Opening it at all proves the key.
 // - Marks of a project kept off Kestrel Connect are never sent; a run may still be shared after its lead is gone.
-import type { SessionView } from '@kestrel/agent-contract/model';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import type { SeenStore } from '../../seen.ts';
 import { runsToShare } from '../../shared/account-runs.ts';
-import { runMarkKeys } from '../../shared/run-failures.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { isRunMark, asSeenRecord, asSeenSessionRecord, marksBySession, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, seenSessionLabel, seenSessionRecordOf, type SeenMarks } from '@kestrel/agent-contract/shared/account-seen';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import { projectOfSession } from '@kestrel/agent-contract/shared/project-groups';
+import { runMarkKeys } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { isRunMark, asSeenRecord, asSeenSessionRecord, marksBySession, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, seenSessionLabel, seenSessionRecordOf, type SeenMarks } from '@kestrel/agent-contract/sidebar';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import { projectOfSession } from '@kestrel/agent-contract/projects';
 import type { Workspace } from '../../workspace.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';

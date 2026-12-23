@@ -9,19 +9,19 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, sep } from 'node:path';
-import type { Session, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { Session, WorkspaceState } from '@kestrel/agent-contract/core';
 import type { Suggestions } from './suggestions/service.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { ToolResult } from '@kestrel/agent-contract';
-import { isImageName, tokensOf, type DesignShot } from '@kestrel/agent-contract/shared/design-review';
-import { canSendBack, countsText, draftVerify, failedClaimsText, HAND_OVER_REPORT, latestRound, retryText, sanitizeVerifyReport, verifyAnsweredText, verifyCounts, VERIFY_ANSWER, VERIFY_KIND, type VerifyClaim, type VerifyReport, type VerifyRound } from '@kestrel/agent-contract/shared/verify-report';
-import type { VerifyEnd } from '@kestrel/agent-contract/shared/verify-report';
-import { findingsText } from './shared/worktree-guests.ts';
-import { requestCardHome } from './shared/request-cards.ts';
-import { partKind } from '@kestrel/agent-contract/shared/roles';
-import { childLinkOf } from '@kestrel/agent-contract/tree';
+import { isImageName, tokensOf, type DesignShot } from '@kestrel/agent-contract/reviews';
+import { canSendBack, countsText, draftVerify, failedClaimsText, HAND_OVER_REPORT, latestRound, retryText, sanitizeVerifyReport, verifyAnsweredText, verifyCounts, VERIFY_ANSWER, VERIFY_KIND, type VerifyClaim, type VerifyReport, type VerifyRound } from '@kestrel/agent-contract/reviews';
+import type { VerifyEnd } from '@kestrel/agent-contract/reviews';
+import { findingsText } from '@kestrel/factories';
+import { requestCardHome } from '@kestrel/code-review';
+import { partKind } from '@kestrel/agent-contract/core';
+import { childLinkOf } from '@kestrel/agent-contract/core';
 import type { Live } from './runtime/record.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** What the verify reports need from the runtime. */
 export interface VerifyReportsHost {
@@ -60,7 +60,7 @@ export interface VerifyReportsHost {
   stage?: { is(sessionId: string): boolean; accepted(sessionId: string, summary: string): Promise<void>; declined(sessionId: string, reason: string): Promise<void> };
 }
 
-export type { VerifyEnd } from '@kestrel/agent-contract/shared/verify-report';
+export type { VerifyEnd } from '@kestrel/agent-contract/reviews';
 
 /** Whether a record is a verify part's: a guest or a child started for a role of kind verify. */
 export const isVerifyPart = (rec: Pick<Live, 'guest' | 'roleRun'> | null | undefined): boolean =>

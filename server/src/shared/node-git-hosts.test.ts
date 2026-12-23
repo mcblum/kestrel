@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { fingerprintFrom, hostAnswerText, hostKeysFrom, hostsOfRepositories, sshAnswerOf, sshTestArgs, whereSigningKey, wherePasteKey } from '@kestrel/agent-contract/shared/node-git-hosts';
-import { gitStatusLines, gitStatusOf, hostsWithKey, toolSignIns } from '@kestrel/agent-contract/shared/node-git-status';
-import { gitToDoSummary } from '@kestrel/agent-contract/shared/node-git-todo';
-import { hostKindOf, toolForHost } from '@kestrel/agent-contract/shared/node-git-tools';
-import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
+import { fingerprintFrom, hostAnswerText, hostKeysFrom, hostsOfRepositories, sshAnswerOf, sshTestArgs, whereSigningKey, wherePasteKey } from '@kestrel/agent-contract/computers';
+import { gitStatusLines, gitStatusOf, hostsWithKey, toolSignIns } from '@kestrel/agent-contract/computers';
+import { gitToDoSummary } from '@kestrel/agent-contract/computers';
+import { hostKindOf, toolForHost } from '@kestrel/agent-contract/computers';
+import { EMPTY_GIT_SETTINGS, type NodeGitSettings } from '@kestrel/agent-contract/computers';
 
 describe('the hosts of the account’s projects', () => {
   test('one each, in order, from repository keys; anything that is not a host is skipped', () => {

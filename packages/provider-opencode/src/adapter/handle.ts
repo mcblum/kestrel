@@ -3,9 +3,9 @@
 // child's event stream is read for as long as it lives; a turn ends when OpenCode says the session
 // is idle. A child that dies is reported as a failed turn with what it printed; the next message
 // starts a new child and resumes the session, as a restart of Kestrel does.
-import { addTokens, type TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
-import type { ContextUsage } from '@kestrel/agent-contract/shared/context-usage';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
+import { addTokens, type TurnTokens } from '@kestrel/agent-contract';
+import type { ContextUsage } from '@kestrel/agent-contract';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import type { ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isTransportFailure, withinGrace } from '../transport.ts';

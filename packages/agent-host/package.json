@@ -4,10 +4,35 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    "./*": "./src/*.ts"
+    "./agents/attachment-note": "./src/agents/attachment-note.ts",
+    "./agents/claude-default-model": "./src/agents/claude-default-model.ts",
+    "./agents/confine": "./src/agents/confine.ts",
+    "./agents/describe-tool": "./src/agents/describe-tool.ts",
+    "./agents/edited-paths": "./src/agents/edited-paths.ts",
+    "./agents/find-program": "./src/agents/find-program.ts",
+    "./agents/instruction": "./src/agents/instruction.ts",
+    "./agents/kestrel-agents": "./src/agents/kestrel-agents.ts",
+    "./agents/output-tail": "./src/agents/output-tail.ts",
+    "./agents/pr-text-request": "./src/agents/pr-text-request.ts",
+    "./agents/process-group": "./src/agents/process-group.ts",
+    "./agents/sandbox-bounds": "./src/agents/sandbox-bounds.ts",
+    "./agents/side-ask": "./src/agents/side-ask.ts",
+    "./agents/title-request": "./src/agents/title-request.ts",
+    "./agents/tool-permissions": "./src/agents/tool-permissions.ts",
+    "./data-dir": "./src/data-dir.ts",
+    "./host": "./src/host.ts",
+    "./sandbox-allow/offer": "./src/sandbox-allow/offer.ts",
+    "./sandbox-allow/validate": "./src/sandbox-allow/validate.ts",
+    "./shared/agent-brief": "./src/shared/agent-brief.ts",
+    "./shared/agent-title": "./src/shared/agent-title.ts",
+    "./shared/imported-sorting": "./src/shared/imported-sorting.ts",
+    "./shared/scope-tool": "./src/shared/scope-tool.ts",
+    "./worktree-repo": "./src/worktree-repo.ts"
   },
   "dependencies": {
-    "@kestrel/agent-contract": "workspace:*"
+    "@kestrel/agent-contract": "workspace:*",
+    "@kestrel/bearings": "workspace:*",
+    "@kestrel/factories": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0"

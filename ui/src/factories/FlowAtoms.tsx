@@ -1,7 +1,7 @@
 // The small pieces a workflow's page draws again and again (design/factory-flow): a stage's icon by what it does, a
 // run's status as a dot and its words, the version tag, and the back link above a stage or a run.
 import { ArrowLeft, Bot, Cog, Factory, GitPullRequest, Hand, Terminal, Workflow } from 'lucide-react';
-import { FLOW_STATUS_WORDS, type FlowStatus } from '@kestrel/server/run-live';
+import { FLOW_STATUS_WORDS, type FlowStatus } from '@kestrel/factories';
 import type { StageIcon } from './workflowPageData.ts';
 
 export function StageKindIcon({ icon, size = 14 }: { icon: StageIcon; size?: number }) {

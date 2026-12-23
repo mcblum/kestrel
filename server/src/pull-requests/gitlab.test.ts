@@ -3,7 +3,7 @@
 // shared flow (preparePR, publishPR). Every command goes to a stand-in runner: glab, git push and a
 // model are never run.
 import { describe, expect, it } from 'vitest';
-import { ready, unavailable } from '@kestrel/agent-contract/shared/sourced';
+import { ready, unavailable } from '@kestrel/agent-contract/core';
 import { preparePR, publishPR } from './create.ts';
 import { gitlabCommands, gitlabProvider, gitlabReadiness, gitlabReview, glabCreatedUrl, mapGlabMergeRequest, parseGlabList, pipelineChecks, pipelinesArgs } from './gitlab.ts';
 import { glabSignInLookup } from './glab.ts';

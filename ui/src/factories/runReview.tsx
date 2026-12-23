@@ -3,9 +3,9 @@
 // the work and, when a scheduled job started the run, that occurrence.
 import { useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { sessionOfStage } from '@kestrel/agent-contract/shared/workflow-run';
-import { sinceResult } from '@kestrel/server/job-run-groups';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { sessionOfStage } from '@kestrel/agent-contract/workflows';
+import { sinceResult } from '@kestrel/factories';
 import { PageSection } from '../components/PageSection.tsx';
 import { ReportPanel, SessionAccess, SinceLine, useSessionReach, type ReportTone } from '../components/RunReport.tsx';
 import { opener, openView } from '../route.ts';

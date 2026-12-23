@@ -6,9 +6,9 @@
 // the same draft and session. The record and the transcript are the store's; the elapsed clock is the page's own.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, CircleAlert, FileText, Folder, Inbox, Route, Terminal, UserRound, Workflow as WorkflowIcon } from 'lucide-react';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
-import { draftPhase, personWordsOf, type DraftRecord, type FactoryDraft } from '@kestrel/agent-contract/shared/factory-draft';
-import { draftChanges, draftWorkflowView, inputLine, type DraftChange } from '@kestrel/server/factory-draft-view';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
+import { draftPhase, personWordsOf, type DraftRecord, type FactoryDraft } from '@kestrel/agent-contract/factories';
+import { draftChanges, draftWorkflowView, inputLine, type DraftChange } from '@kestrel/factories';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { ThinkingMark } from '../components/ThinkingMark.tsx';
 import { askDialog } from '../components/askDialog.ts';

@@ -2,8 +2,8 @@
 // as the route's resource. Every place that says a request needs the user reads it: the row's request
 // mark, the Overview, the notifier; the Settings part edits the same entry. The card's "Don't ask again"
 // changes it on the server, and the Settings part asks again whenever it is opened.
-import { DEFAULT_ATTENTION_PREFS, sanitizeAttentionPrefs, type AttentionPrefs, type AttentionReason, type ReasonPrefs } from '@kestrel/agent-contract/shared/request-attention';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { DEFAULT_ATTENTION_PREFS, sanitizeAttentionPrefs, type AttentionPrefs, type AttentionReason, type ReasonPrefs } from '@kestrel/agent-contract/sessions';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { fetchResource, useResource } from './data/resources.ts';
 import { act, appStore, call, putResource } from './store.ts';
 

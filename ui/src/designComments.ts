@@ -1,10 +1,14 @@
 // The comments a person writes on a design before sending it back (the full-screen review's sidebar): each on the whole
 // design or on one screen, kept as a typed draft for the card, and sent as one note with each comment's scope before it.
-import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { DESIGN_NOTE_MAX } from '@kestrel/agent-contract/reviews';
 
-/** A saved comment: `screen` names the screen it is about, or is null for the whole design. */
+/**
+ * A saved comment: `screen` is the screen it is about, by its drawing's key (its stable identity: two designs may share a
+ * screen's name), or null for the whole design; `label`, the screen's name as shown when it was written.
+ */
 export interface DesignComment {
   screen: string | null;
+  label?: string;
   body: string;
   /** The pass of the version on show when it was written: kept when a newer version arrives mid-edit, so it says which. */
   version?: number;
@@ -13,15 +17,17 @@ export interface DesignComment {
 /** The comment being written: `index` is the saved comment it replaces, or -1 for a new one. */
 export interface CommentEditor {
   index: number;
+  /** The screen, by its drawing's key, or null for the whole design; `label`, its name as shown. */
   screen: string | null;
+  label?: string;
   body: string;
   version?: number;
 }
 
 export const WHOLE_DESIGN = 'Whole design';
 
-export function commentScope(comment: Pick<DesignComment, 'screen'>): string {
-  return comment.screen ?? WHOLE_DESIGN;
+export function commentScope(comment: Pick<DesignComment, 'screen' | 'label'>): string {
+  return comment.screen === null ? WHOLE_DESIGN : comment.label ?? comment.screen;
 }
 
 /** The note sent back: every comment, each with its scope before it, in the order they were written. */
@@ -42,7 +48,7 @@ export function noteTooLongText(comments: readonly DesignComment[]): string | nu
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isComment = (value: unknown): value is DesignComment =>
-  isRecord(value) && typeof value.body === 'string' && (value.screen === null || typeof value.screen === 'string') && (value.version === undefined || typeof value.version === 'number');
+  isRecord(value) && typeof value.body === 'string' && (value.screen === null || typeof value.screen === 'string') && (value.version === undefined || typeof value.version === 'number') && (value.label === undefined || typeof value.label === 'string');
 
 /** Saved comments read back from the card's setting; anything unreadable is no comments. */
 export function readComments(raw: string): DesignComment[] {
@@ -59,7 +65,7 @@ export function readEditor(raw: string): CommentEditor | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     return isRecord(parsed) && typeof parsed.index === 'number' && typeof parsed.body === 'string' && (parsed.screen === null || typeof parsed.screen === 'string')
-      ? { index: parsed.index, screen: parsed.screen, body: parsed.body, ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}) }
+      ? { index: parsed.index, screen: parsed.screen, body: parsed.body, ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}), ...(typeof parsed.label === 'string' ? { label: parsed.label } : {}) }
       : null;
   } catch {
     return null;
@@ -71,7 +77,7 @@ export function saveComment(comments: readonly DesignComment[], editor: CommentE
   const body = editor.body.trim();
   if (!body) return [...comments];
   const version = editor.version ?? comments[editor.index]?.version;
-  const comment: DesignComment = { screen: editor.screen, body, ...(version !== undefined && editor.screen !== null ? { version } : {}) };
+  const comment: DesignComment = { screen: editor.screen, body, ...(version !== undefined && editor.screen !== null ? { version } : {}), ...(editor.label && editor.screen !== null ? { label: editor.label } : {}) };
   return editor.index >= 0 && editor.index < comments.length
     ? comments.map((c, i) => (i === editor.index ? comment : c))
     : [...comments, comment];
@@ -94,7 +100,7 @@ export function strayComments(comments: readonly DesignComment[], screens: reado
 
 /** What the card says while a comment is on a screen it no longer has, or null: it cannot be sent beside its drawing. */
 export function strayCommentsText(comments: readonly DesignComment[], screens: readonly string[]): string | null {
-  const names = [...new Set(strayComments(comments, screens).map((c) => c.screen!))];
+  const names = [...new Set(strayComments(comments, screens).map((c) => commentScope(c)))];
   if (!names.length) return null;
   const quoted = names.map((n) => `“${n}”`).join(', ');
   return `${names.length === 1 ? 'A comment is' : 'Comments are'} on ${quoted}, which ${names.length === 1 ? 'is' : 'are'} no longer on this card. Edit ${names.length === 1 ? 'it' : 'them'} to another screen or the whole design, or remove ${names.length === 1 ? 'it' : 'them'}, to send.`;

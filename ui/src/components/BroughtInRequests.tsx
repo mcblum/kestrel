@@ -1,4 +1,4 @@
-// The open requests of the sessions a session brought in (@kestrel/server/brought-in-requests).
+// The open requests of the sessions a session brought in (@kestrel/code-review).
 //   - `BroughtInPill`: the request pill itself (PullRequestView.tsx), at its compact size: with several,
 //     the "3 PRs" group pill with its coloured strip and popover, each row naming its session; with one,
 //     the single pill for that request. A request's number opens it in its own session; nothing merges
@@ -9,10 +9,10 @@
 //     accessible name say it in full. Red with the request mark's cross when one needs the user.
 import { useCallback, useMemo } from 'react';
 import { GitPullRequest, X } from 'lucide-react';
-import { broughtInDescription, type BroughtInRequests } from '@kestrel/server/brought-in-requests';
-import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/shared/details';
-import { hostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
+import { broughtInDescription, type BroughtInRequests } from '@kestrel/code-review';
+import type { PullRequest, PullRequestLookup } from '@kestrel/agent-contract/core';
+import { hostTerms } from '@kestrel/agent-contract/core';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { openSession } from '../route.ts';
 import { openPullRequest } from '../sessionView.ts';
 import { PullRequestSummary } from './PullRequestView.tsx';

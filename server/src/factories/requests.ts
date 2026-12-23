@@ -20,30 +20,30 @@
 //
 // No polling: a pass runs when an arrival or a run changes, through the one background runner.
 import { randomUUID } from 'node:crypto';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { Runner, type Timers } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
-import { arrivalId, arrivalIsMine, type ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
-import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
-import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/shared/factory-ids';
-import { FACTORIES_OFF } from '@kestrel/agent-host/shared/factories-switch';
-import { holdsKey } from '@kestrel/agent-contract/shared/project-material-record';
-import { cleanRequestTitle } from '@kestrel/agent-contract/shared/request-title';
-import { workflowRunsOn } from '@kestrel/agent-contract/shared/workflow';
-import { factoryWorkOf } from '../shared/factory-computers.ts';
-import { cloneOn, projectOn } from '@kestrel/agent-contract/shared/start-computer';
-import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/shared/workflow-chain';
-import { withExpect, withoutExpect } from '@kestrel/agent-contract/shared/delegate-elsewhere';
-import { unknownFieldRefusal, type FactoryRequestArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
-import type { MachineOffersView } from '@kestrel/agent-contract/shared/machine-offers';
-import type { Project } from '@kestrel/agent-contract/model';
-import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { arrivalId, arrivalIsMine, type ArrivalRecord } from '@kestrel/agent-contract/sessions';
+import { defaultFactoryOf, defaultsOf, factoriesOf, factoryOf, type AccountFactory } from '@kestrel/agent-contract/factories';
+import { NEST_ID, NEST_NAME } from '@kestrel/agent-contract/factories';
+import { FACTORIES_OFF } from '@kestrel/factories';
+import { holdsKey } from '@kestrel/agent-contract/projects';
+import { cleanRequestTitle } from '@kestrel/agent-contract/sessions';
+import { workflowRunsOn } from '@kestrel/agent-contract/workflows';
+import { factoryWorkOf } from '@kestrel/factories';
+import { cloneOn, projectOn } from '@kestrel/agent-contract/delegation';
+import { CHAIN_DEPTH_MAX } from '@kestrel/agent-contract/workflows';
+import { withExpect, withoutExpect } from '@kestrel/agent-contract/delegation';
+import { unknownFieldRefusal, type FactoryRequestArgs } from '@kestrel/agent-contract/connect';
+import type { Machine } from '@kestrel/agent-contract/computers';
+import type { MachineOffersView } from '@kestrel/agent-contract/computers';
+import type { Project } from '@kestrel/agent-contract/core';
+import { attemptOf, endedFailed, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import {
   carriedText, KEY_REFUSAL, keptOffRefusal, NEST_TAKES_NO_REQUESTS, noComputerRefusal, notAFactoryRefusal, originData, originOf, OWN_FACTORY_REFUSAL, projectNotThereRefusal, requestAskedLine,
   requestEarlierOutcomeText, requestLabel, requestLaterOutcomeText, requestOutcomeText, requestGen, requestStand, requestText, requestTooDeep, requestWaitLine, REQUEST_TEXT_MAX, REQUESTS_PER_RUN, toldOf, tooManyRequests, withTold, type CarriedOutcome, type RequestOrigin, type RunEnd,
   ARCHIVED_SESSION_REFUSAL, keptOffSessionText, RESEND_WINDOW_MS, resendExpiredRefusal, requestUncertainAnswer, SESSION_PENDING_KEY, ownProjectFactoryRefusal, purposeRefusal, sessionOfOrigin, sessionOriginRun, sessionRequestLabel, sessionRequestProblem, sessionRequestText, sessionSentKey, sessionSentOf, type SessionSent,
-} from '@kestrel/agent-contract/shared/factory-requests';
+} from '@kestrel/agent-contract/factories';
 
 /** What a run keeps of the requests it sent (`data.sent`): each arrival, and the stage that sent it (null: its session asked). */
 export interface SentRequest {

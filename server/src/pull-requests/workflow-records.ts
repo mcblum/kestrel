@@ -1,4 +1,4 @@
-import { workflowActive } from '@kestrel/agent-contract/shared/pr-workflow';
+import { workflowActive } from '@kestrel/agent-contract/reviews';
 import type { PRWorkflowRecord } from './pr-runs.ts';
 
 /**

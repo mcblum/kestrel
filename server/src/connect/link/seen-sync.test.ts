@@ -4,10 +4,10 @@
 // off is sent; a record from outside the keyring or under another computer's id is refused; a burst of marks is
 // one write; and with no account nothing is read or written.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionView } from '@kestrel/agent-contract/model';
+import type { SessionView } from '@kestrel/agent-contract/core';
 import { SeenStore } from '../../seen.ts';
-import { asSeenRecord, seenLabel, seenRecordOf, seenSessionLabel, SEEN_LIST } from '@kestrel/agent-contract/shared/account-seen';
-import type { Machine } from '@kestrel/agent-contract/shared/machines';
+import { asSeenRecord, seenLabel, seenRecordOf, seenSessionLabel, SEEN_LIST } from '@kestrel/agent-contract/sidebar';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import { until } from '../../test-agent.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { newIdentity } from '../keys.ts';
@@ -347,7 +347,7 @@ describe('what was seen, one record per session', () => {
     const laptop = computer(service, keys, LAPTOP, { local: [], remote: [session('s1', 10)] });
     const key = keys.ready()!;
     const id = tagOf(key.idKey, seenSessionLabel(MINI.id, 's1'));
-    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/shared/account-seen');
+    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/sidebar');
     await service.call(STRANGER.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenSessionRecordOf(MINI, 's1', { s1: [10, 99] })) });
     await laptop.sync.run();
     expect(await laptop.store.view()).toEqual({});
@@ -412,7 +412,7 @@ describe('what was seen, one record per session', () => {
     // Before the laptop reads again, the Mac mini switches (its snapshot holds s1 and s2, with a record each), then
     // drops s2: the laptop's next read has the snapshot and the deletion of s2's record together.
     const key = keys.ready()!;
-    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/shared/account-seen');
+    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/sidebar');
     const s2 = tagOf(key.idKey, seenSessionLabel(MINI.id, 's2'));
     await service.call(MINI.id, 'PUT', `/held/records/${encodeURIComponent(s2)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', s2, key.generation, seenSessionRecordOf(MINI, 's2', { s2: [20, 600] })) });
     await putWhole(service, keys, MINI, { s1: [10, 500], s2: [20, 600] }, true);
@@ -429,7 +429,7 @@ describe('what was seen, one record per session', () => {
     // The Mac mini had a record for s1 and deleted it, then went back to an older version and marked s1 again: its
     // whole record, unflagged and newer than the deletion. The laptop reads both together.
     const key = keys.ready()!;
-    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/shared/account-seen');
+    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/sidebar');
     const id = tagOf(key.idKey, seenSessionLabel(MINI.id, 's1'));
     await service.call(MINI.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenSessionRecordOf(MINI, 's1', { s1: [10, 500] })) });
     await laptop.sync.run();
@@ -446,7 +446,7 @@ describe('what was seen, one record per session', () => {
     // The Mac mini left a record marking s1 read, then went back to an older version and marked s1 unread in its
     // whole record, written after. A laptop reading the account for the first time reads both.
     const key = keys.ready()!;
-    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/shared/account-seen');
+    const { seenSessionRecordOf } = await import('@kestrel/agent-contract/sidebar');
     const id = tagOf(key.idKey, seenSessionLabel(MINI.id, 's1'));
     await service.call(MINI.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenSessionRecordOf(MINI, 's1', { s1: [10, 500] })) });
     await putWhole(service, keys, MINI, { s1: [0, 700] });

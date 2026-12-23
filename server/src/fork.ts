@@ -12,12 +12,12 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { createWorktree, git, oneAtATime, removeWorktree, uncommittedFiles, worktreeStart } from './git.ts';
-import { AGENT_LABEL, type Agent, type ChatMessage, type Project, type ProjectFolder, type Session, type SessionView } from '@kestrel/agent-contract/model';
+import { AGENT_LABEL, type Agent, type ChatMessage, type Project, type ProjectFolder, type Session, type SessionView } from '@kestrel/agent-contract/core';
 import type { StoredDetail } from './persistence/types.ts';
 import { clock } from './runtime/record.ts';
-import { EARLIER_TURN_NOTICE, forkCut, forkRefusal, forkTitle, uncommittedNotice, type ForkCut } from '@kestrel/agent-contract/shared/fork';
-import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
-import { isOpenWork } from '@kestrel/agent-contract/shared/workstreams';
+import { EARLIER_TURN_NOTICE, forkCut, forkRefusal, forkTitle, uncommittedNotice, type ForkCut } from '@kestrel/agent-contract/sessions';
+import { folderOf } from '@kestrel/agent-contract/projects';
+import { isOpenWork } from '@kestrel/agent-contract/delegation';
 import { Refused, type Workspace } from './workspace.ts';
 
 /** What forking needs from the runtime. */

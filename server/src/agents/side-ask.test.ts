@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { ModelPreset } from '@kestrel/agent-contract/shared/who-does-what';
+import type { ModelPreset } from '@kestrel/agent-contract';
 import { claudeSideAsk } from '@kestrel/provider-claude/adapter/side-ask';
 import { codexSideAsk } from '@kestrel/provider-codex/adapter/side-ask';
 import { ASK_AGENT, ASK_ISOLATION, ASK_TITLE, opencodeSideAsk, type AskClient } from '@kestrel/provider-opencode/adapter/side-ask';

@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { syncBranch } from './branch-sync.ts';
 import { currentBranch } from './git.ts';
-import { MAIN_CHECKOUT, sessionFinder, workingTreeOf, type TreeSession, type WorkingTreeAnswer } from './shared/working-tree.ts';
+import { MAIN_CHECKOUT, sessionFinder, workingTreeOf, type TreeSession, type WorkingTreeAnswer } from '@kestrel/code-review';
 
 export const WORKTREE_GONE = 'The worktree folder is gone';
 const hostTreeGone = (title: string) => `The worktree of "${title}", where this session works, is gone from disk`;

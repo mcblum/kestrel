@@ -6,8 +6,8 @@
 // transcripts that the book does not hold yet, the followups written by hand and the pin, all stamped as from before the
 // account. The settings those were kept in are deleted in the same transaction.
 import { bookWithEntries, bookWithNew, PIN_FIELD, placeKey, withKeys } from '../shared/account-followups.ts';
-import { BEFORE_THE_ACCOUNT, stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import type { FollowupRow } from '@kestrel/agent-host/shared/followups';
+import { BEFORE_THE_ACCOUNT, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
+import type { FollowupRow } from '@kestrel/factories';
 import type { Persistence } from '../persistence/types.ts';
 import { FieldBook } from '../field-book.ts';
 

@@ -3,13 +3,13 @@
 // else (a question, a plan to review, a failure) has one action that opens the session at that
 // card. The question comes from the session's detail, fetched once and cached. A session listed only
 // because its pull request needs the user (failed checks, conflicts, requested changes:
-// @kestrel/server/request-attention) says
+// @kestrel/agent-contract/sessions) says
 // so instead, with the request's mark in red and a cross, and needs no detail.
 import { memo, useEffect, useRef } from 'react';
 import { ArrowUpRight, GitPullRequest, X } from 'lucide-react';
-import { attentionLine, type RequestAttention } from '@kestrel/agent-contract/shared/request-attention';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
-import { rowWaits, statusOf } from '@kestrel/agent-contract/shared/status';
+import { attentionLine, type RequestAttention } from '@kestrel/agent-contract/sessions';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import { rowWaits, statusOf } from '@kestrel/agent-contract/core';
 import { dotFor, waitsClass } from '../components/useRowDot.ts';
 import { age, AGENT_LABEL, filingMark, projectName } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';

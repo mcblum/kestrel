@@ -1,12 +1,12 @@
 // An archive set back by the session's computer (issue 123): carried on the sessions' views, new to a window once, and
 // a window's own optimistic archive comes back when it arrives.
 import { describe, expect, it } from 'vitest';
-import type { WorkspaceState } from '@kestrel/agent-contract/model';
-import { archivedField } from './account-archive.ts';
-import { setBack } from './arrangement-setback.ts';
-import { stampSet, type Fields } from '@kestrel/agent-contract/shared/arrangement';
-import { archiveRefusedToast, archiveRefusalsSince, archiveRefusedOf, refusalsOf, withArchiveRefusals } from './archive-refusal.ts';
-import { stillArchiving, withArchiving } from './archiving.ts';
+import type { WorkspaceState } from '@kestrel/agent-contract/core';
+import { archivedField } from '@kestrel/agent-contract/sidebar';
+import { setBack } from '@kestrel/agent-contract/sidebar';
+import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
+import { archiveRefusedToast, archiveRefusalsSince, archiveRefusedOf, refusalsOf, withArchiveRefusals } from '@kestrel/agent-contract/sidebar';
+import { stillArchiving, withArchiving } from '@kestrel/navigation';
 
 const view = (id: string, extra: object = {}) => ({ id, title: `Session ${id}`, groupId: null, ...extra }) as never;
 const state = (sessions: string[], archived: string[] = []): WorkspaceState =>

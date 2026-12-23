@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import type { AgentEvent, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { resolveInside } from './files.ts';
-import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/shared/design-review';
+import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 

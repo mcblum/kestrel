@@ -7,8 +7,8 @@
 // (`scopeSeenKey`), which clears the button's green dot.
 import { useEffect, useMemo, useRef } from 'react';
 import { X } from 'lucide-react';
-import { scopeSeenKey } from '@kestrel/agent-contract/shared/account-seen';
-import { scopeView } from '@kestrel/agent-contract/shared/scope-of-work';
+import { scopeSeenKey } from '@kestrel/agent-contract/sidebar';
+import { scopeView } from '@kestrel/agent-contract/delegation';
 import { act, appStore, call, setApp, useApp } from '../store.ts';
 import { scopeOwner, withScopeColumnOpen } from './column.ts';
 import { ScopeOfWork, scopeHasRows, useScopeView } from './ScopeOfWork.tsx';

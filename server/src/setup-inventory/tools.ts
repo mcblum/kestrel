@@ -2,8 +2,8 @@
 // programs MCP servers run, and the programs Claude's hooks run. Each is looked for on this machine
 // the way agents are (`agents/find-program.ts`); nothing is installed.
 import { join } from 'node:path';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import type { SetupTool } from '@kestrel/agent-contract/shared/setup-record';
+import type { Platform } from '@kestrel/agent-contract/core';
+import type { SetupTool } from '@kestrel/agent-contract/connect';
 import type { FsRead } from './io.ts';
 
 export interface ToolNeed {

@@ -14,7 +14,7 @@ import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } f
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openRecord, tagOf } from '../account-key.ts';
-import { projectFileLabel, type HeldFile, type MaterialThere } from '@kestrel/agent-contract/shared/project-material-record';
+import { projectFileLabel, type HeldFile, type MaterialThere } from '@kestrel/agent-contract/projects';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi } from './held-api.ts';
 

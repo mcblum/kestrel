@@ -4,9 +4,9 @@
 // the jobs' verdicts are read again (jobs/start.ts) and keeps the list in the workflows' view, where the window's notifier
 // tells it once (shared/notifications.ts) and the workflow's page counts it. No timer of its own: the service's verdict
 // is the clock. The desk's push sender does not pass it: the service's own notice reaches the phones.
-import type { FactoryComputer, MissedArrival } from '../../shared/factory-computers.ts';
-import { MISSED_KEPT, nobodyTookWhy, type ArrivalVerdict } from '../../shared/factory-computers.ts';
-import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
+import type { FactoryComputer, MissedArrival } from '@kestrel/factories';
+import { MISSED_KEPT, nobodyTookWhy, type ArrivalVerdict } from '@kestrel/factories';
+import type { ArrivalRecord } from '@kestrel/agent-contract/sessions';
 import type { WatchedArrival } from './intake.ts';
 
 export interface MissedDeps {

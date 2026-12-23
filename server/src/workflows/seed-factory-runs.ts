@@ -4,9 +4,9 @@
 // whose review stage waits on its session's permission request, and one running on another computer. Every run passed a
 // command stage with long captured output. SAMPLE data: runs are written as they stand; the ones that could move are held
 // by another computer or wait for an answer, so nothing here starts an agent on its own.
-import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
-import type { Workflow } from '@kestrel/agent-contract/shared/workflow';
-import { withTrySpend, type StageRan } from '@kestrel/agent-contract/shared/stage-ran';
+import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import type { Workflow } from '@kestrel/agent-contract/workflows';
+import { withTrySpend, type StageRan } from '@kestrel/agent-contract/workflows';
 import type { Workspace } from '../workspace.ts';
 
 /** A command's captured output, long enough to scroll inside its own box. */

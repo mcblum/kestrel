@@ -1,9 +1,9 @@
 // Settings → Workflow → Completing a session (shared/completion-prefs.ts, completion-prefs/): defaults, what is read
 // back, and what a change may say.
 import { describe, expect, it } from 'vitest';
-import { completionPrefsChange, sanitizeCompletionPrefs, workflowChoicesFrom } from './shared/completion-prefs.ts';
+import { completionPrefsChange, sanitizeCompletionPrefs, workflowChoicesFrom } from '@kestrel/settings';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
-import { ASK_EVERY_TIME as ASK } from '@kestrel/agent-contract/shared/pr-workflow-parts';
+import { ASK_EVERY_TIME as ASK } from '@kestrel/agent-contract/reviews';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
 
 describe('completion prefs', () => {

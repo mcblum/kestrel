@@ -10,14 +10,14 @@
 //
 // What it answers, and so what the page, a toast, a run's state or anything else sees, is names only.
 // Nothing here logs.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { NotAnswered } from '@kestrel/held';
 import { blankKey } from '../setup-actions/file-steps.ts';
 import type { RunReport } from '../setup-actions/steps.ts';
-import { NEVER_REMOTE, type ConnectOp } from '@kestrel/agent-contract/shared/connect-ops';
-import { listNameOf } from '@kestrel/agent-contract/shared/mcp-servers';
-import type { SetupList } from '../shared/setup-list.ts';
-import { checkValuesAnswer, copiedText, copyStepOf, olderText, SETUP_VALUES_OP, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS } from '@kestrel/agent-contract/shared/setup-values';
+import { NEVER_REMOTE, type ConnectOp } from '@kestrel/agent-contract/connect';
+import { listNameOf } from '@kestrel/agent-contract/connect';
+import type { SetupList } from '@kestrel/setup';
+import { checkValuesAnswer, copiedText, copyStepOf, olderText, SETUP_VALUES_OP, stepText, VALUE_REQUEST_TTL_MS, VALUE_WORDS } from '@kestrel/agent-contract/connect';
 
 
 export interface CopyDeps {

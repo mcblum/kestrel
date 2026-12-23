@@ -1,8 +1,8 @@
 // The one quiet line under a project's title, on both its local tabs: its default folder (with ~, cut
 // in the middle when long), then the folder count ("1 folder", "No folder yet") as a quiet link to the
 // Settings tab's Folders section.
-import type { Project } from '@kestrel/agent-contract/model';
-import { folderSummary } from '@kestrel/agent-contract/shared/project-folders';
+import type { Project } from '@kestrel/agent-contract/core';
+import { folderSummary } from '@kestrel/agent-contract/projects';
 import { PathDetail } from '../components/PathDetail.tsx';
 import { opener } from '../route.ts';
 import { openProjectFolders } from '../projectNav.ts';

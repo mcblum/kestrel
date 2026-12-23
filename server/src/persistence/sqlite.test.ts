@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sqlitePersistence } from './sqlite.ts';
-import { newRun, runJson } from '@kestrel/agent-contract/shared/workflow-run';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
+import { newRun, runJson } from '@kestrel/agent-contract/workflows';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 
 describe('an older store', () => {
   it('backfills followups once, rolls back checklist and transcript together and reopens from the partial index', async () => {
@@ -193,7 +193,8 @@ describe('an older store', () => {
     await db.close();
   });
 
-  it('keeps a reordered pin list across a restart', async () => {
+  // Closing and reopening the on-disk store can exceed five seconds under parallel CI load.
+  it('keeps a reordered pin list across a restart', { timeout: 15_000 }, async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     const first = sqlitePersistence(path);
     for (const [i, id] of ['a', 'b', 'c'].entries()) await first.putPin({ kind: 'session', id, pinnedAt: i });

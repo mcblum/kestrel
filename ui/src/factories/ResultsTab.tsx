@@ -3,12 +3,12 @@
 // shared/factory-results.ts; this page only lays them out. Bold marks the highest value of a column, as drawn; there is
 // no colour for good or bad and no chart.
 import { useState, type ReactNode } from 'react';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
+import type { Sourced } from '@kestrel/agent-contract/core';
 import {
   agentHeadlineText, doneText, durationText, headlineText, OUTCOME_WORDS, PEER_SHARE_MIN, peerShareText, periodLabel, periodShareText,
   RESULT_PERIODS, RESULTS_RUNS_MAX, RECORDED_FROM, periodWindows,
   type AgentPeriodRow, type AgentResults, type PeriodRow, type ResultPeriod, type StageColumn, type StageRow, type WorkflowResults,
-} from '@kestrel/server/factory-results';
+} from '@kestrel/factories';
 import { PageSection } from '../components/PageSection.tsx';
 import { startOfTomorrow, useAgentResults, useResultPeriod, useWorkflowResults } from './resultsData.ts';
 import { useRunTitle } from './runTitles.ts';

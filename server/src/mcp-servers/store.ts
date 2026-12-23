@@ -9,9 +9,9 @@
 import type { Persistence } from '../persistence/types.ts';
 import { validateHeaderValue } from 'node:http';
 import type { VaultCredentials } from '../kestrel-vault/sync.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { enabledServers, type DiscoveredServer, type ProjectSetup, type McpConfig } from '@kestrel/agent-contract/shared/setup';
-import { unimportedServers, asServerDef, asServerDefs, kestrelServersFor, mergeServers, missingValues, nextSecrets, parseServerInput, secretSlots, serverConfig, serverView, slotOf, templateSlotOf, valueSlots, vaultTemplateParts, type HandedServer, type McpSecrets, type McpServerDef, type McpServerView } from '@kestrel/agent-contract/shared/mcp-servers';
+import { Refused } from '@kestrel/agent-contract/core';
+import { enabledServers, type DiscoveredServer, type ProjectSetup, type McpConfig } from '@kestrel/agent-contract/connect';
+import { unimportedServers, asServerDef, asServerDefs, kestrelServersFor, mergeServers, missingValues, nextSecrets, parseServerInput, secretSlots, serverConfig, serverView, slotOf, templateSlotOf, valueSlots, vaultTemplateParts, type HandedServer, type McpSecrets, type McpServerDef, type McpServerView } from '@kestrel/agent-contract/connect';
 import { migrateImportedSwitches, switchServerEverywhere } from '../workspace-settings.ts';
 import type { McpSecretStore } from './secrets.ts';
 

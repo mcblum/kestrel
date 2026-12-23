@@ -9,12 +9,12 @@ import { dirname, join } from 'node:path';
 import { remotesOfConfig, remoteUrls } from './git.ts';
 
 export { remotesOfConfig };
-import type { Project } from '@kestrel/agent-contract/model';
+import type { Project } from '@kestrel/agent-contract/core';
 import { homePathHere } from './setup-actions/execute.ts';
-import { repositoryShortName } from '@kestrel/agent-contract/shared/account-projects';
-import { repositoryKey } from '@kestrel/agent-contract/shared/knowledge';
-import { Refused } from '@kestrel/agent-contract/refused';
-import { homePath } from '@kestrel/agent-contract/shared/setup-record';
+import { repositoryShortName } from '@kestrel/agent-contract/connect';
+import { repositoryKey } from '@kestrel/agent-contract/factories';
+import { Refused } from '@kestrel/agent-contract/core';
+import { homePath } from '@kestrel/agent-contract/connect';
 
 export interface FolderHere {
   /** The folder on this computer. */

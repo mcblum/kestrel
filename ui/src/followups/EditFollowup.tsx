@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
-import { FOLLOWUP_DESCRIPTION_MAX, type FollowupRow } from '@kestrel/server/followups';
+import { FOLLOWUP_DESCRIPTION_MAX, type FollowupRow } from '@kestrel/factories';
 import { messageFor, NEW_FOLLOWUP, setEditingFollowup } from '../store.ts';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';

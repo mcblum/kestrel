@@ -1,7 +1,7 @@
 // The rules and words of the session controls (shared/session-controls.ts): what an orchestrating agent may do to its
 // own sessions beside stopping them (Matt, 2026-11-29).
 import { describe, expect, it } from 'vitest';
-import type { SessionCommand } from '@kestrel/agent-contract/shared/commands';
+import type { SessionCommand } from '@kestrel/agent-contract';
 import {
   backgroundStoppedLine,
   commandName,
@@ -17,7 +17,7 @@ import {
   restoredLine,
   takenBackLine,
   takenBackTold,
-} from '@kestrel/agent-contract/shared/session-controls';
+} from '@kestrel/agent-contract/sessions';
 
 const command = (id: string, since: number, extra: Partial<SessionCommand> = {}): SessionCommand => ({ id, kind: 'command', description: `run ${id}`, status: 'completed', since, ...extra }) as SessionCommand;
 

@@ -1,11 +1,11 @@
 // Work this ticket (docs/designs/tickets.md, section 6): the brief, matching a ticket to a project,
 // and starting its lead. The tracker is the scripted one and the runtime a stand-in.
 import { describe, expect, it } from 'vitest';
-import type { Project, Session } from '@kestrel/agent-contract/model';
-import { Refused } from '@kestrel/agent-contract/refused';
+import type { Project, Session } from '@kestrel/agent-contract/core';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { StartRequest } from '../runtime/bring-up.ts';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
-import { asTicketMatches, asTicketSettings, matchedProjectId, orderTickets } from '@kestrel/agent-contract/shared/tickets';
+import { ready } from '@kestrel/agent-contract/core';
+import { asTicketMatches, asTicketSettings, matchedProjectId, orderTickets } from '@kestrel/agent-contract/tickets';
 import { ticketBrief, TICKET_BRIEF } from './brief.ts';
 import { fakeTicketSource, sampleDetail, sampleTickets } from './sources/fake.ts';
 import { TicketStore } from './store.ts';
@@ -143,7 +143,7 @@ describe('workTicket', () => {
 
 describe('ticket routes', () => {
   it('round-trips the Tickets page and a ticket’s page through their paths', async () => {
-    const { parseViewPath, viewPath, containerOf } = await import('../shared/routes.ts');
+    const { parseViewPath, viewPath, containerOf } = await import('@kestrel/navigation');
     for (const view of [{ kind: 'tickets' as const }, { kind: 'tickets' as const, filter: 'dismissed' as const }, { kind: 'ticket' as const, id: 'gitlab@gitlab.example.com:shop/web#27' }]) expect(parseViewPath(viewPath(view))).toEqual(view);
     expect(containerOf({ kind: 'tickets', filter: 'dismissed' })).toEqual({ kind: 'tickets' });
   });

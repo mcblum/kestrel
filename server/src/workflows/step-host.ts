@@ -2,13 +2,13 @@
 // A channel's address is read from Vault for the run's project; a ticket step's card is the ticket card, raised on the top
 // of the lead's tree as a run's gate cards are, keeping the user's standing answers; a request note goes through the pull
 // request host's own commands on the lead session's open request; the store is the factory's `FactoryStore`.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { requestCardHome } from '../shared/request-cards.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { Refused } from '@kestrel/agent-contract/core';
+import { requestCardHome } from '@kestrel/code-review';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import type { Workspace } from '../workspace.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
-import type { ChannelSecretRef, NotifyChannel } from '@kestrel/agent-contract/shared/notify-channels';
+import type { Suggestion } from '@kestrel/agent-contract/core';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
+import type { ChannelSecretRef, NotifyChannel } from '@kestrel/agent-contract/factories';
 type HostKind = 'github' | 'gitlab';
 import { commentOnPR, labelPR } from '../pull-requests/create.ts';
 import { githubCommands } from '../pull-requests/github.ts';

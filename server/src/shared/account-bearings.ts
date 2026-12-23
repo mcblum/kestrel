@@ -10,10 +10,10 @@
 //
 // A computer's spend is its own: it is sent from its own tally (`withOwnSpend`), never taken back from the account, and
 // every other computer's is added to it for the view, so "what did this spend" has one answer on every device.
-import { sanitizeBearingsSettings, type BearingsSettings } from '@kestrel/agent-host/shared/bearings-settings';
-import { ASK_KINDS, SPEND_DAYS_KEPT, spendRowOf, type AskKind, type SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
-import { keepFields, sameValue, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/shared/arrangement';
-import type { Agent } from '@kestrel/agent-contract/model';
+import { sanitizeBearingsSettings, type BearingsSettings } from '@kestrel/bearings';
+import { ASK_KINDS, SPEND_DAYS_KEPT, spendRowOf, type AskKind, type SpendRow } from '@kestrel/bearings';
+import { keepFields, sameValue, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/sidebar';
+import type { Agent } from '@kestrel/agent-contract/core';
 
 /** The list every computer's record is in, before tagging. */
 export const BEARINGS_LIST = 'bearings';

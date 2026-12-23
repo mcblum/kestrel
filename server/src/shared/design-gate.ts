@@ -12,8 +12,12 @@
 // - Never a deadlock: a message the user TYPES in S releases both for every card raised before it; a card withdrawn
 //   (its designer's session archived or deleted: open, it expires; answered, its payload says `withdrawn`) releases
 //   its own hold.
-import { DESIGN_ANSWER, DESIGN_KIND } from '@kestrel/agent-contract/shared/design-review';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+// - One review per conversation (Matt, 2026-12-21): a card showing several designs is read as one fact per designer,
+//   each with its own state, so each Design part holds and is released on its own. A send-back of the review is a
+//   send-back of each design it sent notes to; a design all of whose screens were approved in it is approved.
+import { DESIGN_ANSWER, DESIGN_KIND } from '@kestrel/agent-contract/reviews';
+import { idsOfPayload, isMultiDesign, notesOfPayload, partsOfPayload, type DesignPart } from '@kestrel/agent-contract/reviews';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 
 /** Where a design card stands. */
 export type DesignCardState = 'open' | 'paused' | 'approved' | 'returned' | 'dismissed' | 'withdrawn';
@@ -27,24 +31,64 @@ export interface DesignCardFact {
   starterId: string;
   title: string;
   state: DesignCardState;
+  /**
+   * When this design's pass was raised: what a message typed in its starter, and the moment a part was given the work,
+   * are weighed against. On a review of several designs, each design's own (`raisedAt`), carried when another joins.
+   */
   at: number;
+  /** When the card it stands on was raised (its `at` when absent): the order cards are read in. */
+  cardAt?: number;
   /** Renewed after a turn the user started in the designer's session. */
   own: boolean;
 }
 
-/** The design cards among these suggestions, as the gate reads them, oldest first. */
+/**
+ * The design cards among these suggestions, as the gate reads them, oldest first: one fact per designer a card shows.
+ * Within one card, a design approved comes before one sent back, so the approval does not undo the send-back's count.
+ */
 export function designFacts(cards: readonly Suggestion[]): DesignCardFact[] {
   return cards
     .filter((s) => s.kind === DESIGN_KIND && typeof s.payload.designerId === 'string' && typeof s.payload.starterId === 'string')
-    .map((s) => ({ id: s.id, home: s.sessionId, designerId: s.payload.designerId as string, starterId: s.payload.starterId as string, title: typeof s.payload.title === 'string' ? s.payload.title : 'Design', state: stateOf(s), at: s.createdAt, own: s.payload.own === true }))
-    .sort((a, b) => a.at - b.at);
+    .flatMap((s) => {
+      const own = typeof s.payload.raisedAt === 'number' && s.payload.raisedAt > 0 ? s.payload.raisedAt : s.createdAt;
+      if (!isMultiDesign(s.payload)) return [{ id: s.id, home: s.sessionId, designerId: s.payload.designerId as string, starterId: s.payload.starterId as string, title: typeof s.payload.title === 'string' ? s.payload.title : 'Design', state: stateOf(s), at: Math.min(own, s.createdAt), cardAt: s.createdAt, own: s.payload.own === true }];
+      const facts = partsOfPayload(s.payload).map((p) => ({ id: s.id, home: s.sessionId, designerId: p.designerId, starterId: p.starterId, title: p.title, state: partStateOf(s, p), at: Math.min(p.raisedAt ?? s.createdAt, s.createdAt), cardAt: s.createdAt, own: p.own === true }));
+      return [...facts.filter((f) => f.state === 'approved'), ...facts.filter((f) => f.state !== 'approved')];
+    })
+    // In the order the cards came (stable within a card), so the newest card of each design is read last.
+    .sort((a, b) => (a.cardAt ?? a.at) - (b.cardAt ?? b.at));
+}
+
+/**
+ * Where one design of a review stands: as the card does, but withdrawn on its own (its session gone), approved once its
+ * starter heard it, and after a send-back, sent back only when notes went to it: a design whose every screen was
+ * approved in that round is approved, unless that approval never reached its starter (`unheard`, held as put away).
+ * A design whose approval was delivered (`signed`) stays approved when the card is put away or cancelled.
+ */
+function partStateOf(s: Suggestion, p: DesignPart): DesignCardState {
+  if (p.withdrawn) return 'withdrawn';
+  // A cancelled review withdraws what it still asked about; a design whose approval was already delivered stays approved.
+  if (s.payload.withdrawn === true) return p.signed && s.payload.cancelled === true ? 'approved' : 'withdrawn';
+  if (s.state === 'open') return p.signed ? 'approved' : s.payload.paused === true ? 'paused' : 'open';
+  if (s.state === 'answered' && s.answer === DESIGN_ANSWER.sendBack) {
+    if (notesOfPayload(s.payload.notes)[p.designerId] !== undefined) return 'returned';
+    // Neither sent back nor approved in that round (a design not every screen of which was approved, or with nothing to
+    // show): still to decide, on the review carried on below.
+    if (idsOfPayload(s.payload.pending).includes(p.designerId)) return 'open';
+    return idsOfPayload(s.payload.unheard).includes(p.designerId) ? 'dismissed' : 'approved';
+  }
+  // Put away with the rest unanswered: a design whose approval already reached its starter stays approved.
+  if (s.state === 'dismissed' && p.signed) return 'approved';
+  return stateOf(s);
 }
 
 function stateOf(s: Suggestion): DesignCardState {
-  if (s.payload.withdrawn === true) return 'withdrawn';
-  if (s.state === 'open') return s.payload.paused === true ? 'paused' : 'open';
+  // Cancelled after its approval was delivered: approved, until its designer goes (`designerGone`).
+  if (s.payload.withdrawn === true) return s.payload.signed === true && s.payload.cancelled === true && s.payload.designerGone !== true ? 'approved' : 'withdrawn';
+  // A card come down to one design whose approval was already delivered (`signed`) is approved, as it was on the review.
+  if (s.state === 'open') return s.payload.signed === true ? 'approved' : s.payload.paused === true ? 'paused' : 'open';
   if (s.state === 'expired') return 'withdrawn';
-  if (s.state === 'dismissed') return 'dismissed';
+  if (s.state === 'dismissed') return s.payload.signed === true ? 'approved' : 'dismissed';
   if (s.answer === DESIGN_ANSWER.approve) return 'approved';
   return s.answer === DESIGN_ANSWER.sendBack ? 'returned' : 'dismissed';
 }

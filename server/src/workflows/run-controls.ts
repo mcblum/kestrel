@@ -1,9 +1,9 @@
 // A person's controls of a run, one definition for the run's routes and for `run.control` (Matt, 2026-12-20: every
 // control of a run works from any computer of the account, not only Stop). The route reads a control from its name and
 // body; a run another computer holds gets the same control as `run.control` arguments, read back the same way there.
-import { Refused } from '@kestrel/agent-contract/refused';
-import { RUN_CONTROL_NOTE_MAX, type RunControlArgs } from '@kestrel/agent-contract/shared/connect-ops';
-import type { RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { Refused } from '@kestrel/agent-contract/core';
+import { RUN_CONTROL_NOTE_MAX, type RunControlArgs } from '@kestrel/agent-contract/connect';
+import type { RunEvent } from '@kestrel/agent-contract/workflows';
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 

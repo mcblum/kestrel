@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { answersOf } from './http.ts';
-import { QUESTION_MAX } from '@kestrel/agent-contract/shared/answers';
-import { CONNECT_OPS } from '@kestrel/agent-contract/shared/connect-ops';
+import { QUESTION_MAX } from '@kestrel/agent-contract/core';
+import { CONNECT_OPS } from '@kestrel/agent-contract/connect';
 
 test('an answer to a long question is accepted', () => {
   const question = `How should I reproduce it?\n${'Pros and cons. '.repeat(120)}`;

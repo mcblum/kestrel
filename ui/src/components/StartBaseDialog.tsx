@@ -5,7 +5,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CornerDownLeft, GitBranch } from 'lucide-react';
-import { STASH_COMMAND, BASE_CHOICES, BASE_CHOICE_LABEL, describeBaseQuestion, type BaseChoice, type BaseQuestion, type AskLocalWork, type LocalWorkAnswer, type LocalWorkQuestion } from '@kestrel/server/start-base';
+import { STASH_COMMAND, BASE_CHOICES, BASE_CHOICE_LABEL, describeBaseQuestion, type BaseChoice, type BaseQuestion, type AskLocalWork, type LocalWorkAnswer, type LocalWorkQuestion } from '@kestrel/settings';
 import { call } from '../store.ts';
 import '../styles/pull-request.css';
 import { BlockRunButton, CodeFrame } from './CodeBlock.tsx';

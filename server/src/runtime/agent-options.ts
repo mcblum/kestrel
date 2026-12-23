@@ -1,32 +1,32 @@
-import { localAgentProject } from '@kestrel/agent-contract/shared/account-agents';
+import { localAgentProject } from '@kestrel/agent-contract/factories';
 // The options a session's agent runs with (runtime/start-options.ts builds the common part): where
 // it works, its Kestrel tools, its sandbox and signing access, and the check every file edit passes
 // first (`editVerdict`). Moved out of runtime.ts as it was (0.0.18).
 import { agentBriefOf, type AgentBrief } from '@kestrel/agent-host/shared/agent-brief';
 import { notesAtStart } from '../agent-book/notes.ts';
-import { teachingText } from '../shared/agent-teach.ts';
-import { defaultFactoryOf, factoryForPart, factoryLines } from '@kestrel/agent-contract/shared/account-factories';
-import { BUILT_IN_ROLES, partLabel, roleNamed } from '@kestrel/agent-contract/shared/roles';
+import { teachingText } from '@kestrel/factories';
+import { defaultFactoryOf, factoryForPart, factoryLines } from '@kestrel/agent-contract/factories';
+import { BUILT_IN_ROLES, partLabel, roleNamed } from '@kestrel/agent-contract/core';
 import type { RolesBook } from '@kestrel/agent-host/agents/instruction';
-import { noWorktreeTail } from '../shared/working-tree.ts';
-import { guestEditRefusal, hostEditRefusal } from '../shared/worktree-guests.ts';
+import { noWorktreeTail } from '@kestrel/code-review';
+import { guestEditRefusal, hostEditRefusal } from '@kestrel/factories';
 import { hostSandboxSupport } from '@kestrel/provider-claude/adapter/sandbox-support';
 import { resolveEnv } from '../project-env/resolve.ts';
 import { withProjectEnv } from '../node-control/node-git-env.ts';
 import { existsSync, realpathSync } from 'node:fs';
 import { workingTreeIn } from '../working-tree.ts';
-import { MAIN_CHECKOUT } from '../shared/working-tree.ts';
+import { MAIN_CHECKOUT } from '@kestrel/code-review';
 import { join, sep } from 'node:path';
 import { resolveReal } from '@kestrel/agent-host/agents/confine';
 import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
 import type { Intercept, StartOptions, ToolAction } from '@kestrel/agent-contract';
 import type { ChildOrigin } from '../delegation.ts';
-import type { Project, ProjectFolder, Session, SessionSettings } from '@kestrel/agent-contract/model';
-import { folderOf } from '@kestrel/agent-contract/shared/project-folders';
-import { PROTECTED_FILE_NAMES, protectedRefusal } from '@kestrel/agent-contract/shared/protected-files';
-import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal, within } from '../shared/project-edits.ts';
+import type { Project, ProjectFolder, Session, SessionSettings } from '@kestrel/agent-contract/core';
+import { folderOf } from '@kestrel/agent-contract/projects';
+import { PROTECTED_FILE_NAMES, protectedRefusal } from '@kestrel/agent-contract/core';
+import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal, within } from '@kestrel/setup';
 import { Refused } from '../workspace.ts';
-import { PROJECT_FILES_READ_ONLY } from '@kestrel/agent-contract/shared/project-files';
+import { PROJECT_FILES_READ_ONLY } from '@kestrel/agent-contract/projects';
 import { heldFilesRoot } from '../connect/link/project-files-held.ts';
 import type { RuntimeHost } from './host.ts';
 import type { Live } from './record.ts';

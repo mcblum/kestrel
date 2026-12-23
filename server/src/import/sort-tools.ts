@@ -5,11 +5,11 @@
 // which file through `Workspace.fileImported`, the one action the by-hand Move to project calls too. None of
 // them edits a file, so a session with no project may call all four.
 import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
-import type { ChatMessage, Project, SessionView } from '@kestrel/agent-contract/model';
+import type { ChatMessage, Project, SessionView } from '@kestrel/agent-contract/core';
 import { MAX_PROJECT_NAME } from '../project-store.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { ImportFailure } from '../shared/import-failures.ts';
-import { fileRefusal, inImported, isImported } from '@kestrel/agent-host/shared/imported-sessions';
+import { fileRefusal, inImported, isImported } from '@kestrel/agent-contract/sessions';
 import {
   failuresPage,
   firstTyped,
@@ -26,7 +26,7 @@ import {
   type ImportedFilter,
 } from '@kestrel/agent-host/shared/imported-sorting';
 import { matchProject } from '../shared/projects.ts';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { IMPORTED_FILE_KIND, IMPORTED_PROJECT_KIND } from '../suggestions/imported-kinds.ts';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 

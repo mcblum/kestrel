@@ -6,10 +6,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow, workflowText, type KnownWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { CHAIN_DEPTH_MAX, chainTooDeep } from '@kestrel/agent-contract/shared/workflow-chain';
-import type { AccountFactory } from '@kestrel/agent-contract/shared/account-factories';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow, workflowText, type KnownWorkflow } from '@kestrel/agent-contract/workflows';
+import { CHAIN_DEPTH_MAX, chainTooDeep } from '@kestrel/agent-contract/workflows';
+import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
 import { FakeHost } from './test-host.ts';

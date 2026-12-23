@@ -4,11 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Arrivals } from '../workflows/arrivals.ts';
-import { RESEND_WINDOW_MS } from '@kestrel/agent-contract/shared/factory-requests';
+import { RESEND_WINDOW_MS } from '@kestrel/agent-contract/factories';
 import {
   ARRIVALS_KEPT, REQUEST_ARRIVAL_KEPT_MS, arrivalId, arrivalsAsFields, arrivalsOfFields, arrivalsOverBound, arrivalsPage, asArrival, firstLineOf, FIRST_LINE_MAX, keptArrivals,
   newestPerFactory, travellingArrivals, type ArrivalRecord,
-} from '@kestrel/agent-contract/shared/arrivals';
+} from '@kestrel/agent-contract/sessions';
 
 const record = (n: number, over: Partial<ArrivalRecord> = {}): ArrivalRecord => ({
   id: `a${n}`, factory: 'shop', key: `hook|h1|${n}`, source: { kind: 'hook', name: 'Errors', input: 'errors', label: 'the address Errors' },

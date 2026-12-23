@@ -2,10 +2,10 @@
 // its name (kind, then its details), where it goes (the destination's name, then what kind of destination it is), the
 // switch's words, and each workflow as the Edit input page's picker names it (name; project · version · first stage), so
 // workflows with similar names can be told apart. One place for these words, read by the list, the search and the page.
-import { scheduleWords } from '@kestrel/agent-contract/shared/job-schedule';
-import type { FactoryInputSummary, FactoryInputsState } from '@kestrel/server/factories';
-import type { InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/shared/workflow-input';
-import type { WorkflowSummary } from '@kestrel/server/workflows';
+import { scheduleWords } from '@kestrel/agent-contract/workflows';
+import type { FactoryInputSummary, FactoryInputsState } from '@kestrel/factories';
+import type { InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/workflows';
+import type { WorkflowSummary } from '@kestrel/factories';
 
 /** An input's kind as a row names it. */
 export const KIND_NAME: Record<SwitchedInputKind, string> = {

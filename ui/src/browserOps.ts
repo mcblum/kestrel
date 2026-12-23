@@ -1,10 +1,10 @@
 // What each agent browser call does to the session's pane. The pane (BrowserPane.tsx) gives a
 // small driver over its <webview>; every op is performed by the one function both browsers share
-// (@kestrel/server/browser-perform, which a worker node's headless browser uses too), so the
+// (@kestrel/panes, which a worker node's headless browser uses too), so the
 // answers are the same on both. Only how a script runs, text is typed and a picture is taken is
 // the webview's own, here.
-import { NO_PAGE, type BrowserGuard, type BrowserOp, type ConsoleEntry, type NavigateResult, type PageInfo } from '@kestrel/server/browser';
-import { performOp as performOnPage, type PageDriver } from '@kestrel/server/browser-perform';
+import { NO_PAGE, type BrowserGuard, type BrowserOp, type ConsoleEntry, type NavigateResult, type PageInfo } from '@kestrel/panes';
+import { performOp as performOnPage, type PageDriver } from '@kestrel/panes';
 
 /** The parts of Electron's <webview> element the pane uses. Its methods work only after `dom-ready`. */
 export interface WebviewElement extends HTMLElement {

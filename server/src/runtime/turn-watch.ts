@@ -4,7 +4,7 @@ import type { AgentEvent } from '@kestrel/agent-contract';
 import type { RuntimeHost } from './host.ts';
 import type { Live } from './record.ts';
 
-import { DEFAULT_TIMEOUT_MINUTES, minuteLabel } from '@kestrel/agent-contract/shared/session-timeout';
+import { DEFAULT_TIMEOUT_MINUTES, minuteLabel } from '@kestrel/agent-contract/core';
 const STOP_GRACE_MS = 10_000;
 type Host = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice'>;
 

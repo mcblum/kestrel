@@ -1,6 +1,6 @@
 // The … at the end of a ticket's row and on its page: the ticket's one menu (server shared/menu.ts,
 // `ticket`), the same one a right-click on its row opens.
-import type { Ticket } from '@kestrel/agent-contract/shared/tickets';
+import type { Ticket } from '@kestrel/agent-contract/tickets';
 import { InboxRowMenu } from './InboxList.tsx';
 import { openRowMenu } from './sidebarMenuTarget.ts';
 

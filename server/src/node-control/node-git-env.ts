@@ -5,9 +5,9 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import type { KestrelKind } from '@kestrel/agent-contract/shared/host-kind';
-import { gitSshWrapper, identityIncludes, pathWithFirst, isKestrelGitEnvKey, kestrelGitEnv, nodeGitPaths, parseNodeGitSettings, withKestrelGitEnv, type NodeGitPaths, type NodeGitSettings } from '@kestrel/agent-contract/shared/node-git';
+import type { Platform } from '@kestrel/agent-contract/core';
+import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { gitSshWrapper, identityIncludes, pathWithFirst, isKestrelGitEnvKey, kestrelGitEnv, nodeGitPaths, parseNodeGitSettings, withKestrelGitEnv, type NodeGitPaths, type NodeGitSettings } from '@kestrel/agent-contract/computers';
 
 type Env = Record<string, string | undefined>;
 

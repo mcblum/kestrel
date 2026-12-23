@@ -3,7 +3,7 @@
 import { createDecipheriv, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { isWrappedLinkKey, linkSealingProblem, newLinkId, newLinkKey, openLinkCard, sealLinkCard, unwrapLinkKey, wrapLinkKey } from './link-seal.ts';
-import { LINK_ID, LINK_KEY } from '@kestrel/agent-contract/shared/artifact-links';
+import { LINK_ID, LINK_KEY } from '@kestrel/agent-contract/artifacts';
 
 describe('link sealing', () => {
   it('makes ids and keys of the right size, base64url', () => {

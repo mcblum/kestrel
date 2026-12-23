@@ -9,56 +9,57 @@ import { FactoriesBook, FactoryDraftsBook } from './factories/book.ts';
 import { Runs } from './workflows/runs.ts';
 import { Arrivals } from './workflows/arrivals.ts';
 import { isElsewherePRRun, isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import { sameOpenCards, type OpenCards } from '@kestrel/agent-contract/shared/open-cards';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import { sameOpenCards, type OpenCards } from '@kestrel/agent-contract/sessions';
 import { CleanupBook } from './cleanup/book.ts';
 import { SessionPresets } from './session-presets/api.ts';
 import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
 import type { ProjectNames } from './shared/account-settings.ts';
-import { bookScopeOf } from './shared/account-cleanup.ts';
+import { bookScopeOf } from '@kestrel/settings';
 import type { SettingStore } from './suggestions/prefs.ts';
-import type { DiskNotice } from '@kestrel/agent-contract/shared/disk-space';
-import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/shared/pr-workflow';
+import type { DiskNotice } from '@kestrel/agent-contract/computers';
+import { sessionWorkflows, workflowRef, workflowSignature, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import { primaryWorkflow, prunedWorkflows, putWorkflow, readWorkflowLists, visibleWorkflows, type WorkflowLists } from './pull-requests/workflow-records.ts';
 // Workspace logic: the operations that keep sessions, groups and links consistent.
 // Depends only on the Persistence facade. Holds the one cached copy of the derived state.
 // Pure derivation is in workspace-derive.ts, the session record and limit checks in
 // workspace-records.ts, and the settings-backed parts (archive, project setup) in workspace-settings.ts.
 import { Background } from './background/registry.ts';
-import type { FiledBefore } from './shared/import-runs.ts';
+import type { FiledBefore } from '@kestrel/imported-sessions';
 import { archiveSessions, restoreArchivedIds, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
-import { archivedWithOf, archivedField } from './shared/account-archive.ts';
-import { withArchiveRefusals } from './shared/archive-refusal.ts';
-import { fileRefusal } from '@kestrel/agent-host/shared/imported-sessions';
-import { defaultFolder } from '@kestrel/agent-contract/shared/project-folders';
-import type { ProjectSetup } from '@kestrel/agent-contract/shared/setup';
+import { archivedWithOf, archivedField } from '@kestrel/agent-contract/sidebar';
+import { withArchiveRefusals } from '@kestrel/agent-contract/sidebar';
+import { fileRefusal } from '@kestrel/agent-contract/sessions';
+import { defaultFolder } from '@kestrel/agent-contract/projects';
+import type { ProjectSetup } from '@kestrel/agent-contract/connect';
 import { randomUUID } from 'node:crypto';
+import { reconcileGuide } from './onboarding/sessions.ts';
 import { Onboarding } from './onboarding/setup.ts';
 import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from '@kestrel/session-tags';
-import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from '@kestrel/agent-contract/shared/pins';
+import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from '@kestrel/agent-contract/sidebar';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
 import { DelegationLimitsPrefs, limitMessage } from './limits.ts';
-import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/shared/session-timeout';
+import { DEFAULT_TIMEOUT_MINUTES, validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/core';
 import { ReviewRoundsPrefs } from './review-rounds.ts';
-import { depthOf, workflowLinkId, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/tree';
+import { depthOf, workflowLinkId, isFoldLink, handoffChain, subtreeIds } from '@kestrel/agent-contract/core';
 
 /** How many times in a row a task may be handed from session to session before it has to be done where it is. */
 export const MAX_HANDOFFS_IN_A_ROW = 5;
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
-import { fitsGroup, joinRefusal, moveGroupRefusal } from '@kestrel/agent-contract/shared/project-groups';
-import { visibleWaits } from '@kestrel/agent-contract/shared/waits';
-import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from '@kestrel/agent-contract/shared/workstreams';
+import { fitsGroup, joinRefusal, moveGroupRefusal } from '@kestrel/agent-contract/projects';
+import { visibleWaits } from '@kestrel/agent-contract/sessions';
+import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts';
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
-import { remoteLinks } from '@kestrel/agent-contract/shared/account-workstreams';
-import { stampSet } from '@kestrel/agent-contract/shared/arrangement';
+import { remoteLinks } from '@kestrel/agent-contract/delegation';
+import { stampSet } from '@kestrel/agent-contract/sidebar';
 import { archivedOnAccountOf, withRemote } from './account-view.ts';
-import { archiveScope } from '@kestrel/agent-host/shared/session-archive';
-import { TIMEOUT_NOTE } from '@kestrel/agent-contract/shared/status';
-import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/shared/delegate-elsewhere';
+import { archiveScope } from '@kestrel/navigation';
+import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
+import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
 import { AccountProjects, heldProjects } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -71,10 +72,10 @@ import { ProjectMaterial } from './project-material/material.ts';
 import { deriveState, trailFor, withoutArchived } from './workspace-derive.ts';
 import { checkLimits, checkLive, copyTags, EMPTY_DETAIL, importedRecord, insertSession, projectNamer, refuseWhileWorking, archivePlanOf, type DelegateTask, type ImportedSession, type NewSession } from './workspace-records.ts';
 import * as settings from './workspace-settings.ts';
-import type { ReviewMark } from '@kestrel/agent-contract/shared/review-requests';
-import type { AutopilotRecord } from '@kestrel/agent-contract/shared/autopilot';
+import type { ReviewMark } from '@kestrel/agent-contract/reviews';
+import type { AutopilotRecord } from '@kestrel/agent-contract/reviews';
 import { readFailures, withFailures, type ImportFailure } from './shared/import-failures.ts';
-import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from '@kestrel/agent-contract/model';
+import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from '@kestrel/agent-contract/core';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
 export { Refused, deriveState, withoutArchived };
@@ -83,7 +84,7 @@ export type { DelegateTask, ImportedSession, NewSession };
 /** The setting that says `adoptEarlierDelegates` has run. */
 const EARLIER_DELEGATES_ADOPTED = 'workstreams-earlier-delegates-adopted';
 
-export type { FiledBefore } from './shared/import-runs.ts';
+export type { FiledBefore } from '@kestrel/imported-sessions';
 
 /** Continued in Kestrel since it was imported: an ordinary session, which Undo of the import leaves. */
 /** Where the import failures are kept (shared/import-failures.ts). */
@@ -239,14 +240,19 @@ export class Workspace {
   constructor(
     private readonly db: Persistence,
     private readonly clock: () => number = Date.now,
+    seedOnboarding = false,
   ) {
-    this.onboarding = new Onboarding(db);
+    this.onboarding = new Onboarding(db, seedOnboarding ? () => this.changed() : undefined);
     this.settingsBook = new SettingsBook(db, clock);
     this.settings = accountSettingStore(db, this.settingsBook, () => this.projectNames());
     this.limits = new DelegationLimitsPrefs({ settings: this.settings });
     this.sessionPresets = new SessionPresets({ settings: this.settings, names: () => this.projectNames(), projects: async () => (await this.state()).projects });
     this.reviewRounds = new ReviewRoundsPrefs({ settings: this.settings });
-    this.account = new AccountReplica(db, () => this.changed());
+    this.account = new AccountReplica(db, unpinned => this.wrote(Boolean(unpinned)), async (tx, here, heads) => {
+      const removed = await reconcileGuide(tx, here, heads);
+      if (!removed.length) return;
+      return await this.takePinsOff(tx, removed) ? 'unpinned' : 'removed';
+    });
     this.accountProjects = new AccountProjects(db, () => this.changed());
     this.accountOffers = new AccountOffers(db);
     this.arrangement = new ArrangementStore(db, () => this.changed(), clock, () => {
@@ -645,6 +651,19 @@ export class Workspace {
         await tx.put(prRunOf(flow as PRWorkflowRecord & { id: string }, { lead: id, project, now, startedAt }, prev));
       }
       return true;
+    });
+  }
+
+  /**
+   * The Autopilot records, the pull request workflows and the runs as of one moment, for a decision nothing may change
+   * between (a merge's last check before its host write): read in one transaction, which no write interleaves with, and
+   * judged synchronously by `judge`.
+   */
+  mergeSnapshot<T>(judge: (now: { autopilot: ReadonlyMap<string, AutopilotRecord>; prLists: WorkflowLists; runs: readonly Run[] }) => T): Promise<T> {
+    return this.runs.transact(async (tx, db) => {
+      const runs = await tx.list();
+      const autopilot = await settings.readAutopilot(db);
+      return judge({ autopilot, prLists: prListsOf(runs), runs });
     });
   }
 
@@ -1455,6 +1474,19 @@ export class Workspace {
       return this.takePinsOff(tx, refs);
     });
     this.wrote(unpinned);
+  }
+
+  /** Claim a sample once, retaining its actual stored transcript even after a content update. */
+  async activateGuide(id: string, agent: Agent): Promise<void> {
+    await this.db.transaction(async tx => {
+      const session = await tx.getSession(id);
+      const detail = await tx.getDetail(id);
+      if (session?.purpose !== 'onboarding' || !detail || detail.agentSessionId !== undefined)
+        throw new Refused('This example has already been continued. Open the conversation again.');
+      await tx.updateSession(id, { agent, purpose: 'onboarding-live', note: 'Ready' });
+      await tx.putDetail(id, { ...detail, agentSessionId: null });
+    });
+    this.changed();
   }
 
   async addSession(s: NewSession): Promise<Session> {

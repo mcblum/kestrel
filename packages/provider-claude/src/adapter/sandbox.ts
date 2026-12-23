@@ -4,9 +4,9 @@
 // the approval callback is still asked for every command, and a command Claude runs again with
 // `dangerouslyDisableSandbox` reaches the callback with that flag set.
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { commandInBounds } from '@kestrel/agent-contract/sandbox-allow/match';
-import type { SandboxOffer } from '@kestrel/agent-contract/shared/sandbox-allow';
-import { claudePermission } from '@kestrel/agent-contract/shared/permissions';
+import { commandInBounds } from '@kestrel/agent-contract/sandbox';
+import type { SandboxOffer } from '@kestrel/agent-contract';
+import { claudePermission } from '@kestrel/agent-contract/core';
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 import { allowedFolders, ownFolders, sandboxBounds, type Confined } from '@kestrel/agent-host/agents/sandbox-bounds';
 

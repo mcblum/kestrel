@@ -2,8 +2,8 @@ import { ReviewPermissionChoice, useReviewPermissionChoice } from './ReviewPermi
 import { askDialog } from './askDialog.ts';
 // A card's own buttons, from its own option list: in the conversation (Decisions.tsx) and on a
 // Needs you row (AttentionRow.tsx), so both offer exactly what the agent offered.
-import type { InputCard } from '@kestrel/agent-contract/model';
-import { ALWAYS_CHILDREN, INHERIT_CONFIRM } from '@kestrel/server/sandbox-inherit';
+import type { InputCard } from '@kestrel/agent-contract/core';
+import { ALWAYS_CHILDREN, INHERIT_CONFIRM } from '@kestrel/settings';
 
 /**
  * A choice that changes a setting for every session asks first: "Always allow for sessions started by another session"

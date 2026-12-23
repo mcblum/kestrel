@@ -1,0 +1,108 @@
+/* Overview → Cluster (design/cluster, approved 2026-12-21). The map is its own component on the shared tokens; the table
+   is the shared Listing (.listing-table keeps the inset at both ends), with this page's columns and cell type. */
+.kestrel .page.column.cluster { gap: 0; padding-block-start: 0; container: cluster / inline-size; font-variant-numeric: tabular-nums; }
+.kestrel .cluster-health { display: grid; gap: 0; min-width: 0; }
+
+/* One dotted field from the tabs down to the table's header. */
+.kestrel .cluster-field {
+  padding-block: 18px 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--s-muted) 18%, transparent) .7px, transparent .9px) center bottom / 16px 16px;
+}
+.kestrel .cluster-paused { margin: 0 0 var(--space-label); font-size: 12px; color: var(--s-amber); }
+
+.kestrel .cluster-map { position: relative; }
+.kestrel .cluster-links { position: absolute; inset: 0; overflow: visible; fill: none; pointer-events: none; }
+.kestrel .cluster-link { --signal: var(--s-green); }
+.kestrel .cluster-link.high { --signal: var(--s-amber); }
+.kestrel .cluster-link.quiet { --signal: var(--s-muted); }
+.kestrel .cluster-link path { stroke: color-mix(in srgb, var(--signal) 46%, var(--s-line)); stroke-width: 1.4; }
+.kestrel .cluster-link.quiet path { stroke-dasharray: 4 5; }
+/* A fresh report: one dot travels toward Connect, then fades. No motion when motion is reduced. */
+.kestrel .cluster-link path.cluster-report { stroke: var(--signal); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 1; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .kestrel .cluster-link path.cluster-report { animation: cluster-report 1.2s ease-in-out forwards; }
+}
+@keyframes cluster-report {
+  0% { stroke-dashoffset: 0; opacity: 1; }
+  85% { opacity: 1; }
+  100% { stroke-dashoffset: -1; opacity: 0; }
+}
+
+.kestrel .cluster-hub { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; z-index: 1; text-align: center; }
+.kestrel .cluster-hub-mark {
+  display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 19px; border-radius: 50%;
+  background: var(--s-ink); color: var(--s-bg);
+  box-shadow: 0 0 0 7px var(--s-bg), 0 0 0 8px var(--s-line), 0 0 0 16px color-mix(in srgb, var(--s-line) 35%, transparent);
+}
+.kestrel .cluster-hub-mark svg { width: 32px; height: 32px; stroke-width: 1.6; }
+.kestrel .cluster-hub strong { font-size: 14px; font-weight: 600; }
+.kestrel .cluster-hub small, .kestrel .cluster-node small { display: block; font-size: 12px; color: var(--s-muted); }
+
+.kestrel .cluster-node { --signal: var(--s-green); position: absolute; display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; transform: translate(calc(-100% + 21px), -50%); text-align: right; z-index: 1; }
+.kestrel .cluster-node.right { flex-direction: row; transform: translate(-21px, -50%); text-align: left; }
+.kestrel .cluster-node.high { --signal: var(--s-amber); }
+.kestrel .cluster-node.quiet { --signal: var(--s-muted); }
+.kestrel .cluster-node.high small { color: var(--s-amber); }
+.kestrel .cluster-node-text { min-width: 0; }
+.kestrel .cluster-map:not(.stacked) .cluster-node-text strong { max-width: 220px; }
+.kestrel .cluster-node strong { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .cluster-device { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--s-paper); border: 1px solid var(--s-line); box-sizing: border-box; }
+.kestrel .cluster-device svg { width: 19px; height: 19px; stroke-width: 1.7; }
+.kestrel .cluster-device i { position: absolute; right: 0; bottom: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 3px var(--s-bg); box-sizing: border-box; }
+.kestrel .cluster-node.quiet .cluster-device i { background: var(--s-bg); border: 1px solid var(--signal); }
+
+.kestrel .cluster-map.compact .cluster-node { gap: 8px; transform: translate(calc(-100% + 13px), -50%); }
+.kestrel .cluster-map.compact .cluster-node.right { transform: translate(-13px, -50%); }
+.kestrel .cluster-map.compact .cluster-device { width: 26px; height: 26px; }
+.kestrel .cluster-map.compact .cluster-device svg { width: 14px; height: 14px; }
+.kestrel .cluster-map.compact .cluster-device i { width: 6px; height: 6px; bottom: 0; box-shadow: 0 0 0 2px var(--s-bg); }
+.kestrel .cluster-map.compact .cluster-node strong { font-size: 12px; }
+
+/* Narrow: each name sits under its computer. */
+.kestrel .cluster-map.stacked .cluster-node,
+.kestrel .cluster-map.stacked .cluster-node.right { flex-direction: column; gap: 4px; text-align: center; transform: translate(-50%, -21px); }
+.kestrel .cluster-map.stacked .cluster-node-text { max-width: 110px; }
+.kestrel .cluster-map.stacked .cluster-node small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kestrel .cluster-map.stacked .cluster-hub-mark { width: 42px; height: 42px; }
+.kestrel .cluster-map.stacked .cluster-hub-mark svg { width: 22px; height: 22px; }
+.kestrel .cluster-map.stacked .cluster-hub strong { max-width: 80px; font-size: 12px; }
+
+.kestrel .cluster-caption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 18px; }
+.kestrel .cluster-caption h2 { margin: 0; }
+.kestrel .cluster-caption > span { font-size: 12px; color: var(--s-muted); }
+
+/* The table: this page's cells; the Listing keeps the inset of the first and last. */
+.kestrel .cluster-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kestrel .cluster-table :is(th, td) { padding-block: 9px; padding-inline: 8px; border-bottom: 1px solid var(--s-line); text-align: start; white-space: nowrap; vertical-align: middle; }
+.kestrel .cluster-table th { padding-block: 8px; font-size: 12px; font-weight: 500; color: var(--s-muted); background: var(--s-side); }
+.kestrel .cluster-table :is(th, td):last-child { text-align: end; }
+.kestrel .cluster-table tbody tr:hover { background: var(--s-soft); }
+.kestrel .cluster-identity { display: flex; align-items: center; gap: 10px; white-space: normal; overflow-wrap: anywhere; }
+.kestrel .cluster-identity > svg { flex: none; width: 16px; height: 16px; color: var(--s-muted); }
+.kestrel .cluster-identity strong { display: block; font-weight: 500; }
+.kestrel .cluster-identity small { display: block; font-size: 11px; color: var(--s-muted); }
+.kestrel .cluster-condition { display: inline-flex; align-items: center; gap: 8px; }
+.kestrel .cluster-row.high .cluster-condition, .kestrel .cluster-reading.high { color: var(--s-amber); }
+.kestrel .cluster-row.quiet td:not(:first-child) { color: var(--s-muted); }
+.kestrel .cluster-reading { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 94px; }
+.kestrel .cluster-bar { width: 51px; height: 5px; border-radius: 5px; overflow: hidden; background: var(--s-line); }
+/* An offline computer's last reading keeps its place in the column, without the bar. */
+.kestrel .cluster-bar.last { visibility: hidden; }
+.kestrel .cluster-bar i { display: block; height: 100%; border-radius: inherit; background: var(--s-muted); }
+.kestrel .cluster-reading.high .cluster-bar i { background: var(--s-amber); }
+.kestrel .cluster-key { margin: 12px 0 0; font-size: 12px; color: var(--s-muted); }
+
+@container cluster (max-width: 920px) {
+  .kestrel .cluster-bar { display: none; }
+  .kestrel .cluster-reading { min-width: 0; }
+  .kestrel .cluster-table :is(th, td) { padding-inline: 5px; }
+}
+/* Below 761px: labelled facts under the computer and its state. */
+@container cluster (max-width: 760px) {
+  .kestrel .cluster-table, .kestrel .cluster-table tbody { display: block; }
+  .kestrel .cluster-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .kestrel .cluster-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px var(--listing-inset); border-bottom: 1px solid var(--s-line); }
+  .kestrel .cluster-table.listing-table tbody tr td { padding: 0; border: 0; text-align: start; white-space: normal; }
+  .kestrel .cluster-table tbody td:first-child { grid-column: span 2; }
+  .kestrel .cluster-table tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--s-muted); }
+}

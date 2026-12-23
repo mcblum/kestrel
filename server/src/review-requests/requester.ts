@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { execRunner, GH_TIMEOUT_MS } from '../pull-requests/github.ts';
 import { GLAB_TIMEOUT_MS } from '../pull-requests/glab.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
-import { reviewRequestKey, type FoundReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
+import { reviewRequestKey, type FoundReviewRequest } from '@kestrel/agent-contract/reviews';
 
 type Fields = Record<string, unknown>;
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');

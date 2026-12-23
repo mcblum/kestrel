@@ -1,8 +1,8 @@
 // A role or agent stage's "Runs on" (the user's decision, 2026-12-20; shared/workflow.ts `WorkflowStage.preset`): the
 // agent's own runner (or the role's) first, then the account's presets from Who does what. A preset the definition names
 // that is no longer there is kept and said, so opening the stage never changes what it runs on.
-import type { WorkflowStage } from '@kestrel/agent-contract/shared/workflow';
-import type { WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
+import type { WorkflowStage } from '@kestrel/agent-contract/workflows';
+import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import type { Choice } from './WorkflowFields.tsx';
 
 export const RUNS_ON_LABEL = 'Runs on';

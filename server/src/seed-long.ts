@@ -2,7 +2,7 @@
 // conversation behaves when it is long: opening it, scrolling it, typing under it (issue 8,
 // "Long conversations stay fast"). Deterministic, so two runs measure the same thing. Fake data
 // only (seed.ts); never written into a real store.
-import type { ChatActivity, ChatMessage, InputCard } from '@kestrel/agent-contract/model';
+import type { ChatActivity, ChatMessage, InputCard } from '@kestrel/agent-contract/core';
 
 /** Turns in the sample; each turn is four messages, so 250 turns make 1,000. */
 export const LONG_SAMPLE_TURNS = 250;

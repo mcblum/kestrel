@@ -88,6 +88,12 @@ function cardProblems(expected: { name: string; card: boolean }[]): string[] {
         problems.push(`${name}: only plain text requests belong in the summary`);
       }
     }
+    if (name === 'Onboarding follow-up') {
+      if (spec.querySelector('.interaction-card-header .card-caption-status')) problems.push('Onboarding suggestions should have no status label');
+      const title = spec.querySelector('.interaction-card-title')!.getBoundingClientRect();
+      const footer = spec.querySelector('.interaction-card-footer')!.getBoundingClientRect();
+      if (footer.top - title.bottom < 14) problems.push('Onboarding needs 14px below the heading before the footer');
+    }
     if (card) {
       const box = [...spec.querySelectorAll('.interaction-card')].find(shown)?.getBoundingClientRect();
       if (!box) problems.push(`${name}: draws no card`);
@@ -191,6 +197,40 @@ test('an earlier question stays gone and the bottom stays steady through Thinkin
       assert.ok(Math.abs(gap) <= 1, `bottom gap ${gap}`);
       const shift = (await last.boundingBox()).y - top;
       assert.ok(Math.abs(shift) <= 1, `last message moved ${shift}px`);
+    }
+  } finally {
+    await tab.close();
+  }
+});
+
+for (const remote of [false, true]) test(`a role proposal checks the ${remote ? 'remote' : 'local'} holder’s models on Apply roles`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?view=Conversation${remote ? '&remote-guide' : ''}`);
+    const card = tab.locator('#role-recommendations');
+    const apply = card.getByRole('button', { name: 'Apply roles' });
+    await apply.waitFor({ timeout: 5000 });
+    await apply.click();
+    await card.getByRole('button', { name: 'Roles applied' }).waitFor({ timeout: 5000 });
+  } finally {
+    await tab.close();
+  }
+});
+
+test('onboarding opens at the bottom even after reading earlier turns', { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?next-step-test`);
+    const body = tab.locator('.conversation-body');
+    await tab.getByText('The work is underway.', { exact: true }).waitFor();
+    for (let visit = 0; visit < 2; visit++) {
+      await body.evaluate((el: HTMLElement) => { el.scrollTop = 0; });
+      await tab.waitForFunction(() => document.querySelector('.conversation-body')!.scrollTop === 0);
+      await tab.getByRole('button', { name: 'Reopen as onboarding' }).click();
+      await tab.waitForFunction(() => {
+        const el = document.querySelector('.conversation-body')!;
+        return el.scrollTop > 0 && Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
+      }, null, { timeout: 5000 });
     }
   } finally {
     await tab.close();

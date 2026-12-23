@@ -2,7 +2,7 @@
 //
 //   GET   /api/completion-prefs                                                  200 CompletionPrefs
 //   PATCH /api/completion-prefs  { unpinOnComplete?, followupItem?, designFirst?, prWorkflowSaved?: parts }  200 CompletionPrefs | 400 { error }
-import { completionPrefsChange } from '../shared/completion-prefs.ts';
+import { completionPrefsChange } from '@kestrel/settings';
 import type { CompletionPrefsStore } from './prefs.ts';
 
 export type CompletionPrefsAnswer = { status: number; body: unknown };

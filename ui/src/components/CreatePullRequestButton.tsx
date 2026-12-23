@@ -1,19 +1,19 @@
 // "Create PR" in the session bar, where the pull request chip sits: shown when the session's branch
-// has no open or draft pull request (@kestrel/server/session-documents `offersCreatePullRequest`).
+// has no open or draft pull request (@kestrel/code-review `offersCreatePullRequest`).
 // It opens the app's one menu (ContextMenu, kept inside the window by usePopupPlacement) with
 // "Manually" and "Generated"; either opens the New PR tab beside Conversation. Says "Create MR" on GitLab.
-// With uncommitted changes, "Commit and create" comes first (@kestrel/server/commit-request): it asks
+// With uncommitted changes, "Commit and create" comes first (@kestrel/code-review): it asks
 // the agent to commit, and the Generated form opens when that turn ends. While it waits the button
 // says "Committing…" and cannot be pressed. Below a separator comes "Remove worktree…"
 // (useWorktreeMenu). There is no button for it alone (Matt, 2026-11-18): a worktree is left where it is.
 import { useRef } from 'react';
 import { ChevronDown, GitPullRequestCreate } from 'lucide-react';
-import type { MenuItem } from '@kestrel/agent-contract/shared/menu';
-import type { GitStatus } from '@kestrel/agent-contract/shared/details';
-import type { HostTerms } from '@kestrel/agent-contract/shared/host-terms';
-import type { Sourced } from '@kestrel/agent-contract/shared/sourced';
-import { COMMIT_AND_CREATE_ID, createPullRequestMenu, uncommittedCount } from '@kestrel/server/commit-request';
-import { newPullRequestModeOf } from '@kestrel/server/session-documents';
+import type { MenuItem } from '@kestrel/agent-contract/core';
+import type { GitStatus } from '@kestrel/agent-contract/core';
+import type { HostTerms } from '@kestrel/agent-contract/core';
+import type { Sourced } from '@kestrel/agent-contract/core';
+import { COMMIT_AND_CREATE_ID, createPullRequestMenu, uncommittedCount } from '@kestrel/code-review';
+import { newPullRequestModeOf } from '@kestrel/code-review';
 import { contextMenu } from '../menuState.ts';
 import { chooseNewPullRequest } from '../newPullRequest.ts';
 import { useCommitRequest } from '../commitRequest.ts';

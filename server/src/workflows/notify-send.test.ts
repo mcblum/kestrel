@@ -1,11 +1,11 @@
 // A notify step's channels (notify-send.ts, shared/notify-channels.ts): the address comes from Vault and goes only to the
 // transport; nothing here reaches a network.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BUILT_IN_ROLES } from '@kestrel/agent-contract/shared/roles';
-import { parseWorkflow } from '@kestrel/agent-contract/shared/workflow';
-import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/shared/workflow-run';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { parseWorkflow } from '@kestrel/agent-contract/workflows';
+import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { StepActions } from './step-actions.ts';
-import { bookWithChannel, channelProblem, channelSecretOf, channelsOf, keepsChannel, type NotifyChannel } from '@kestrel/agent-contract/shared/notify-channels';
+import { bookWithChannel, channelProblem, channelSecretOf, channelsOf, keepsChannel, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { messageFor, PostFailure, sendNotify, type NotifyTransport } from './notify-send.ts';
 import type { MailTransport } from '../notify-channels/mail.ts';
 

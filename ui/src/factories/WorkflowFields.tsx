@@ -1,6 +1,6 @@
-import { testsForField, type Condition, type FieldScope } from "@kestrel/agent-contract/shared/workflow-conditions";
+import { testsForField, type Condition, type FieldScope } from "@kestrel/agent-contract/workflows";
 
-import { FIELD_KINDS, type AnswerValue, type Field } from '@kestrel/agent-contract/shared/workflow-fields';
+import { FIELD_KINDS, type AnswerValue, type Field } from '@kestrel/agent-contract/workflows';
 
 export type Choice = readonly [string, string];
 

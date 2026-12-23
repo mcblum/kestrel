@@ -5,8 +5,8 @@
 //
 // The event stream carries every session of the process's folder, so only the session's own
 // events and its children's are read; the caller filters by `belongs`.
-import { addTokens, realTokens, type TurnTokens } from '@kestrel/agent-contract/shared/plan-usage';
-import type { TodoItem } from '@kestrel/agent-contract/model';
+import { addTokens, realTokens, type TurnTokens } from '@kestrel/agent-contract';
+import type { TodoItem } from '@kestrel/agent-contract/core';
 import { clip, type ElementLookup } from '@kestrel/agent-host/agents/describe-tool';
 import { pathsInside } from '@kestrel/agent-host/agents/edited-paths';
 import { vaultReadDetail, type AgentEvent, type StartOptions } from '@kestrel/agent-contract';

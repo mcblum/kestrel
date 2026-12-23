@@ -2,10 +2,10 @@
 // cases the design doc introduces: a delegate split (automatic folder, orchestrator, one child
 // per repo), a handoff trail, a child moved out of its folder, and a plain-folder project.
 // It goes through the same Workspace operations real sessions will use.
-import type { SessionCommand } from '@kestrel/agent-contract/shared/commands';
-import type { ChangedFile, ChatMessage } from '@kestrel/agent-contract/model';
+import type { SessionCommand } from '@kestrel/agent-contract';
+import type { ChangedFile, ChatMessage } from '@kestrel/agent-contract/core';
 import { SAMPLE_EARLIER_LINKS, SAMPLE_LINKED_SESSION, SAMPLE_SHARED_LINKS, SAMPLE_SHARED_SESSION, sampleLinksOn } from './pull-requests/fake.ts';
-import type { LiveBackgroundTask } from '@kestrel/agent-contract/shared/background-tasks';
+import type { LiveBackgroundTask } from '@kestrel/agent-contract';
 import { checkoutReview } from './seed-findings.ts';
 import { SHOWCASE_MESSAGES } from './seed-showcase.ts';
 import { longConversation } from './seed-long.ts';

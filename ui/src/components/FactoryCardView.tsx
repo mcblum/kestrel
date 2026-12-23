@@ -7,9 +7,9 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import { Diff, Hunk, parseDiff } from 'react-diff-view';
 import 'react-diff-view/style/index.css';
-import { asCardPayload, type CardPayload } from '@kestrel/agent-contract/shared/factory-card-payload';
-import { CARD_NOTE_MAX, type CardBlock, type CardDecision } from '@kestrel/agent-contract/shared/factory-cards';
-import type { Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { asCardPayload, type CardPayload } from '@kestrel/agent-contract/factories';
+import { CARD_NOTE_MAX, type CardBlock, type CardDecision } from '@kestrel/agent-contract/factories';
+import type { Suggestion } from '@kestrel/agent-contract/core';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';

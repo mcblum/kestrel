@@ -13,9 +13,9 @@
 // the text near the error, which may be a value, so every failure becomes a fixed sentence here.
 import { readFileSync } from 'node:fs';
 import { homePathHere } from '../setup-actions/execute.ts';
-import type { DiscoveredServer, McpConfig } from '@kestrel/agent-contract/shared/setup';
-import type { SetupRecord } from '@kestrel/agent-contract/shared/setup-record';
-import { copyStepOf, type ValuesAnswer } from '@kestrel/agent-contract/shared/setup-values';
+import type { DiscoveredServer, McpConfig } from '@kestrel/agent-contract/connect';
+import type { SetupRecord } from '@kestrel/agent-contract/connect';
+import { copyStepOf, type ValuesAnswer } from '@kestrel/agent-contract/connect';
 
 export interface ValueSources {
   home: string;

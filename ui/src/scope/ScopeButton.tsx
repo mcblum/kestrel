@@ -5,7 +5,7 @@
 // the session in front waits on the user (`scopeWaitsOnYou`, which wins and stays until it is resolved), else green
 // while that plan changed since the user last looked (`scopeChangedUnseen`). Its tooltip and spoken name say which.
 import { ClipboardList } from 'lucide-react';
-import { scopeButtonLabel, scopeChangedUnseen, scopeWaitsOnYou } from '@kestrel/agent-contract/shared/scope-of-work';
+import { scopeButtonLabel, scopeChangedUnseen, scopeWaitsOnYou } from '@kestrel/agent-contract/delegation';
 import { toggleScopeColumn, useScopeChange, useScopeColumnOpen, useScopeOwner } from './ScopeColumn.tsx';
 import { useScopeView } from './ScopeOfWork.tsx';
 

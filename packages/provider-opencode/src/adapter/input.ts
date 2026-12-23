@@ -9,7 +9,7 @@
 import { pathToFileURL } from 'node:url';
 import { attachmentNote } from '@kestrel/agent-host/agents/attachment-note';
 import type { AgentAttachment } from '@kestrel/agent-contract';
-import { slashCommandsFrom, type SlashCommand } from '@kestrel/agent-contract/shared/slash-commands';
+import { slashCommandsFrom, type SlashCommand } from '@kestrel/agent-contract';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 /** Said when the user sent files and no words, so the turn has text to answer. */

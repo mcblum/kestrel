@@ -14,9 +14,9 @@
 // environment its git runs in (the socket's `git`, git-node.ts). The key is the node's own: never one of ~/.ssh, never
 // copied from or to another computer, and only its public half is ever shown. No credential store is opened and no
 // token is read: the tools' sign-ins are their own, and the API answers read are key lists and verified addresses.
-import type { JoinSay, JoinStep, NodeGitFacts, PublishedGit } from '@kestrel/agent-contract/shared/node-commands';
-import { hostAnswerText, hostsOfRepositories, keyTitle, wherePasteKey, withoutTool } from '@kestrel/agent-contract/shared/node-git-hosts';
-import { gitToDo, toDoText } from '@kestrel/agent-contract/shared/node-git-todo';
+import type { JoinSay, JoinStep, NodeGitFacts, PublishedGit } from '@kestrel/agent-contract/computers';
+import { hostAnswerText, hostsOfRepositories, keyTitle, wherePasteKey, withoutTool } from '@kestrel/agent-contract/computers';
+import { gitToDo, toDoText } from '@kestrel/agent-contract/computers';
 import {
   addKeyCommand,
   apiArgs,
@@ -37,8 +37,8 @@ import {
   type HostEmail,
   type KeyUse,
   type ToolPins,
-} from '@kestrel/agent-contract/shared/node-git-tools';
-import { identityProblem, isHostName, NODE_GIT_COMMAND, type HostCheck, type NodeGitSettings, type SigningAt, type ToolState } from '@kestrel/agent-contract/shared/node-git';
+} from '@kestrel/agent-contract/computers';
+import { identityProblem, isHostName, NODE_GIT_COMMAND, type HostCheck, type NodeGitSettings, type SigningAt, type ToolState } from '@kestrel/agent-contract/computers';
 import { saidYes, type ChecklistIo } from './agents-checklist.ts';
 import { confirm, type AskHint } from './worker-onboarding/ask.ts';
 import type { GitPrograms } from './git-programs.ts';

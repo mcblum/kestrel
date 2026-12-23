@@ -6,9 +6,9 @@
 // is coloured right, and its tokens are laid onto its line elements one line each. A line whose
 // colours did not change is not touched, and a block whose code did not change is a cache hit, so
 // typing in one block re-tokenizes only that block.
-import { fenceBlocks, type FenceBlock } from '@kestrel/server/fence-blocks';
-import { blockLanguage } from '@kestrel/server/code-guess';
-import { lineSignature, tokenLines, type CodeToken, type HighlightLanguage } from '@kestrel/server/code-highlight';
+import { fenceBlocks, type FenceBlock } from '@kestrel/conversation';
+import { blockLanguage } from '@kestrel/conversation';
+import { lineSignature, tokenLines, type CodeToken, type HighlightLanguage } from '@kestrel/conversation';
 import { selectRange, selectionIn } from '../components/messageInputDom.ts';
 import { loadedGrammars, loadGrammars, tokensNow } from './highlighter.ts';
 

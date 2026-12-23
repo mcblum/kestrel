@@ -6,10 +6,10 @@
 // restores a line, and none is reached from a phone (CONNECT_OPS has none; the card refuses a phone).
 import { randomUUID } from 'node:crypto';
 import type { InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
-import type { Session } from '@kestrel/agent-contract/model';
-import type { PermissionLevel } from '@kestrel/agent-contract/shared/permissions';
-import type { Platform } from '@kestrel/agent-contract/shared/platform';
-import { cardCommandText, setupListText, SETUP_BYPASS_REFUSAL, SETUP_ONLY_REFUSAL, SETUP_PURPOSE } from '../shared/setup-agent.ts';
+import type { Session } from '@kestrel/agent-contract/core';
+import type { PermissionLevel } from '@kestrel/agent-contract/core';
+import type { Platform } from '@kestrel/agent-contract/core';
+import { cardCommandText, setupListText, SETUP_BYPASS_REFUSAL, SETUP_ONLY_REFUSAL, SETUP_PURPOSE } from '@kestrel/setup';
 import { agentCommandPlan, runAgentCommand } from './agent-run.ts';
 import type { CommandRunner } from './io.ts';
 import { agentStepRefusal, type SetupSteps } from './steps.ts';

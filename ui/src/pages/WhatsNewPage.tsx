@@ -5,9 +5,9 @@
 // gets its spotlight, rows and folded More changes (WhatsNewLayout.tsx); any other is drawn as Markdown.
 // Every link into the app opens beside the notes, in a tab of its own (Matt, 2026-11-25: "we still want
 // things to open things in new tabs"). Which releases there are, and this copy's own, come from the server's push (`whatsNew`); one release's text is asked for through useResource.
-import { ready, type Sourced } from '@kestrel/agent-contract/shared/sourced';
-import type { WhatsNewNotes } from '@kestrel/server/whats-new';
-import { notesLayout } from '@kestrel/server/whats-new-layout';
+import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import type { WhatsNewNotes } from '@kestrel/whats-new';
+import { notesLayout } from '@kestrel/whats-new';
 import { useMemo } from 'react';
 import { Markdown } from '../components/Markdown.tsx';
 import { useResource } from '../data/resources.ts';

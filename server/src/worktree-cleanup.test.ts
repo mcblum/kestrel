@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { folderBytes, worktreeList, type CleanupDeps } from './worktree-cleanup.ts';
 
 const DAY = 24 * 60 * 60 * 1000;

@@ -2,9 +2,9 @@
 // identity"). A job's session calls workflow_start, so the run's lead is the occurrence's session; a reused session can
 // start runs for several occurrences, so a run belongs to the occurrence whose claim was the latest before it started,
 // and only while that occurrence had not ended. Never the newest report, never the session alone. Pure.
-import type { JobRun } from '@kestrel/server/account-jobs';
-import type { JobRunRow, JobsView } from '@kestrel/server/jobs';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import type { JobRun } from '@kestrel/factories';
+import type { JobRunRow, JobsView } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
 
 type Job = JobsView[number];
 type RunLike = Pick<Run, 'id' | 'lead' | 'startedAt' | 'workflow'> & { input: Pick<Run['input'], 'session'> };

@@ -1,7 +1,7 @@
 // Where each project's setup and archive scripts are kept (shared/project-scripts.ts): one small
 // named setting in the store, so both persistence backends keep it. Shaped like start-base/prefs.ts:
 // writes run one after another.
-import { NO_SCRIPTS, sanitizeScriptsByProject, withScripts, type ProjectScripts, type ScriptsByProject } from '../shared/project-scripts.ts';
+import { NO_SCRIPTS, sanitizeScriptsByProject, withScripts, type ProjectScripts, type ScriptsByProject } from '@kestrel/setup';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const PROJECT_SCRIPTS_KEY = 'project-scripts';

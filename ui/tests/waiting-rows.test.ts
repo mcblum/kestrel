@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement as h } from 'react';
-import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/model';
+import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/core';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 const now = Date.now();

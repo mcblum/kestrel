@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { isBuiltInWorkflow } from '@kestrel/agent-contract/shared/pr-workflow-definition';
-import { workflowRef } from '@kestrel/agent-contract/shared/pr-workflow';
-import { runFactoryOf } from '@kestrel/agent-contract/shared/account-factories';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
+import { workflowRef } from '@kestrel/agent-contract/reviews';
+import { runFactoryOf } from '@kestrel/agent-contract/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { openSession, openView } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { revealDockWorkflow } from '../workflowDock.ts';

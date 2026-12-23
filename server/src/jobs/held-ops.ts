@@ -1,7 +1,7 @@
 // Scheduled jobs in the one funnel (@kestrel/held; Matt, 2026-12-20): Pause and resume of a job, and a pre-flight or a
 // test run on a computer of its list the person chooses, carried out on that computer by the same handler wherever it
 // was asked. A private job (its project kept off Kestrel Connect) stays on its own computer: a security rule.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
 import type { JobsService } from './service.ts';
 

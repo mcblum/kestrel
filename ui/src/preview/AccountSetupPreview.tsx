@@ -1,6 +1,6 @@
 // The added-account wizard on its own, with no server: `?theme=dark` and `?join=asking|code|confirm|ended|in`
 // choose what the Review page's join step shows (the page is reached by answering the three questions).
-import type { ConnectJoining, ConnectView } from '@kestrel/agent-contract/shared/connect';
+import type { ConnectJoining, ConnectView } from '@kestrel/agent-contract/connect';
 import { createRoot } from 'react-dom/client';
 import { AccountSetupWizard } from '../onboarding/AccountSetupWizard.tsx';
 import { setApp } from '../store.ts';

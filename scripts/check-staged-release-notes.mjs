@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { parseNotes } from '../server/src/shared/whats-new.ts';
-import { notesFormatProblems } from '../server/src/shared/whats-new-layout.ts';
+// Root scripts belong to no workspace project and cannot resolve its package names, so this reaches the
+// @kestrel/whats-new entry point by path.
+import { notesFormatProblems, parseNotes } from '../packages/whats-new/src/index.ts';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const changed = git('diff', '--cached', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', '--', ':(top,glob)whats-new/*.md');

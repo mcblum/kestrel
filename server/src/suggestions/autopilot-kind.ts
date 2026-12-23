@@ -4,8 +4,8 @@
 // answer says which were ticked. An older client that knows only the single `toggle` (Merge it when it is
 // green: ticked, the button sends `on-merge`) still turns it on, with the watch as Settings says. Not now;
 // Don't ask again, which switches the offer off in Settings → Git → Autopilot. It never starts a turn by itself.
-import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/shared/host-terms';
-import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '@kestrel/agent-contract/shared/autopilot';
+import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/core';
+import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
 export const AUTOPILOT_KIND = 'autopilot';

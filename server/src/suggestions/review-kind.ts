@@ -6,12 +6,12 @@
 // to Autopilot, with Merge it when it is green and Watch the target branch's pipeline after merging under it. Ticked,
 // Autopilot is turned on at once and holds until the review is over; answered any other way, Autopilot is offered on
 // its own card as before. The ticks begin as they were last answered on this card (Matt, 2026-11-30).
-import { offersReview, presetSummary, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract/shared/who-does-what';
-import { REVIEW_CARD, REVIEW_OFFER_KIND } from '../shared/worktree-guests.ts';
-import { isHostKind } from '@kestrel/agent-contract/shared/host-terms';
-import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '@kestrel/agent-contract/shared/autopilot';
+import { offersReview, presetSummary, startsReviewAlone, type ModelPreset, type WhoDoesWhat } from '@kestrel/agent-contract';
+import { REVIEW_CARD, REVIEW_OFFER_KIND } from '@kestrel/factories';
+import { isHostKind } from '@kestrel/agent-contract/core';
+import { watchLabel, type AutopilotChoice, type AutopilotPrefs } from '@kestrel/agent-contract/reviews';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
-import type { ChatMessage } from '@kestrel/agent-contract/model';
+import type { ChatMessage } from '@kestrel/agent-contract/core';
 
 export interface ReviewKindDeps {
   who(): Promise<WhoDoesWhat>;

@@ -1,7 +1,7 @@
 // Factories in the one funnel (@kestrel/held; Matt, 2026-12-20): where a draft and an arrival are held, and what a
 // draft's action, an answer for the foreman, a run's move, a start by hand and a request from another factory's run do on
 // the computer that holds them. Routes, tools and cards reach these only through `held.perform`.
-import { Refused } from '@kestrel/agent-contract/refused';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel, Holder } from '@kestrel/held';
 import type { FactoryDrafts } from './drafts.ts';
 import type { Foreman } from './foreman.ts';

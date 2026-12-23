@@ -1,7 +1,7 @@
 // Appearance (shared/appearance.ts): what is stored, what goes on the page, and the terminal's colours.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CHAT_TEXT_SCALES, clampComposerFont, clampTerminalFont, codeFontProblem, codeFontStack, DEFAULT_APPEARANCE, isDark, nearestChatScale, rootLook, sanitizeAppearance, scalePercent, terminalColors } from './shared/appearance.ts';
+import { CHAT_TEXT_SCALES, clampComposerFont, clampTerminalFont, codeFontProblem, codeFontStack, DEFAULT_APPEARANCE, isDark, nearestChatScale, rootLook, sanitizeAppearance, scalePercent, terminalColors } from '@kestrel/navigation';
 
 describe('appearance', () => {
   it('reads back anything unreadable as the default for that part', () => {

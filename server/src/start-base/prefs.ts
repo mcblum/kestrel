@@ -1,7 +1,7 @@
 // Where each project's remembered answer to "Where should this session start?" is kept
 // (shared/start-base.ts): one small named setting in the store, so both persistence backends keep
 // it. Shaped like project-edits/prefs.ts: writes run one after another.
-import { sanitizeStartBasePrefs, type BaseChoice, type StartBasePrefs } from '../shared/start-base.ts';
+import { sanitizeStartBasePrefs, type BaseChoice, type StartBasePrefs } from '@kestrel/settings';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 
 export const START_BASE_KEY = 'start-base';

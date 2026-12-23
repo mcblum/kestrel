@@ -3,9 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { reviewStarter } from '../review-requests/auto.ts';
 import { ReviewRequestStore } from '../review-requests/store.ts';
-import type { ReviewRequest } from '@kestrel/agent-contract/shared/review-requests';
-import { commentProblem, commentText, DEFAULT_ANNOUNCE_TEXT, REVIEW_COMMENT_MAX, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, MAX_REVIEW_INSTRUCTIONS, reviewInstructions, DEFAULT_REVIEW_SETTINGS, MAX_REVIEWS_AT_ONCE, reviewsToStart, sanitizeReviewSettings, startsOnItsOwn, withProject, type ReviewAutomation, type ReviewSettings } from '@kestrel/agent-contract/shared/review-settings';
-import { ready } from '@kestrel/agent-contract/shared/sourced';
+import type { ReviewRequest } from '@kestrel/agent-contract/reviews';
+import { commentProblem, commentText, DEFAULT_ANNOUNCE_TEXT, REVIEW_COMMENT_MAX, DEFAULT_REVIEW_INSTRUCTIONS, instructionsProblem, MAX_REVIEW_INSTRUCTIONS, reviewInstructions, DEFAULT_REVIEW_SETTINGS, MAX_REVIEWS_AT_ONCE, reviewsToStart, sanitizeReviewSettings, startsOnItsOwn, withProject, type ReviewAutomation, type ReviewSettings } from '@kestrel/agent-contract/reviews';
+import { ready } from '@kestrel/agent-contract/core';
 import { reviewSettingsRoute } from './api.ts';
 import { ReviewPrefs } from './prefs.ts';
 

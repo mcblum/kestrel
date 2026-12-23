@@ -4,7 +4,7 @@ import { askDialog } from './askDialog.ts';
 // the chosen one shows), and the shells keep running on the server when the pane closes, so coming
 // back finds them with their output. A session's open in its folder, a project's in the project
 // folder, a group's in the home folder (a group has no folder; `note` says so).
-import { codeFontStack, terminalColors } from '@kestrel/server/appearance';
+import { codeFontStack, terminalColors } from '@kestrel/navigation';
 import { appearance, drawnDark, onAppearance, useAppearance } from '../appearance.ts';
 import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PaneCloser, PaneHead } from './PaneHead.tsx';

@@ -1,23 +1,23 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/shared/factory-store';
+import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
 import { indexedFollowups } from '../followups/indexed.ts';
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
 import type { WorkstreamPatch } from './types.ts';
-import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/model';
-import type { PullRequestState } from '@kestrel/agent-contract/shared/details';
-import type { HostKind } from '@kestrel/agent-contract/shared/host-terms';
-import { withSettledDefault } from '@kestrel/agent-contract/shared/project-folders';
-import { pinKey, type PinRef } from '@kestrel/agent-contract/shared/pins';
-import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/shared/machines';
-import type { ProjectInstructions } from '@kestrel/agent-contract/shared/project-instructions';
-import type { ProjectFileRow } from '@kestrel/agent-contract/shared/project-files';
-import type { AgentPart } from '../shared/agent-parts.ts';
-import type { Run } from '@kestrel/agent-contract/shared/workflow-run';
-import type { ArrivalRecord } from '@kestrel/agent-contract/shared/arrivals';
-import type { ArtifactRecord } from '@kestrel/agent-contract/shared/artifacts';
-import { needsClassification, type MomentMark, type SessionMoments } from '../shared/bearings.ts';
-import type { SpendRow } from '@kestrel/agent-host/shared/bearings-spend';
+import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/core';
+import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { HostKind } from '@kestrel/agent-contract/core';
+import { withSettledDefault } from '@kestrel/agent-contract/projects';
+import { pinKey, type PinRef } from '@kestrel/agent-contract/sidebar';
+import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/computers';
+import type { ProjectInstructions } from '@kestrel/agent-contract/projects';
+import type { ProjectFileRow } from '@kestrel/agent-contract/projects';
+import type { AgentPart } from '@kestrel/factories';
+import type { Run } from '@kestrel/agent-contract/workflows';
+import type { ArrivalRecord } from '@kestrel/agent-contract/sessions';
+import type { ArtifactRecord } from '@kestrel/agent-contract/artifacts';
+import { needsClassification, type MomentMark, type SessionMoments } from '@kestrel/bearings';
+import type { SpendRow } from '@kestrel/bearings';
 import { createLocalPersistence } from './local.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail } from './types.ts';
 

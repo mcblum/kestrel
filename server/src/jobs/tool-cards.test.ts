@@ -1,8 +1,8 @@
 import { manualTimers } from '../background/runner.ts';
 import { expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { jobStays } from '../shared/account-jobs.ts';
-import { JOB_CARD, type Suggestion } from '@kestrel/agent-contract/shared/suggestions';
+import { jobStays } from '@kestrel/factories';
+import { JOB_CARD, type Suggestion } from '@kestrel/agent-contract/core';
 import type { KindContext } from '../suggestions/registry.ts';
 import { JobsBook } from './book.ts';
 import { nodeJobs } from './node-command.ts';

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { toolPinsOf, type GitTool, type ToolPins } from '@kestrel/agent-contract/shared/node-git-tools';
+import { toolPinsOf, type GitTool, type ToolPins } from '@kestrel/agent-contract/computers';
 import { runProgram } from './agents-programs.ts';
 import { installTool, toolPath } from './git-tools-install.ts';
 import { hermeticPath, realProgramsOn } from './test-path.ts';

@@ -4,8 +4,8 @@
 // by. For a session on another computer the same tab reads it from there (session.document).
 import { memo } from 'react';
 import { Archive } from 'lucide-react';
-import { compactedLine, OPEN_SUMMARY, SUMMARY_CUT } from '@kestrel/server/imported-sessions';
-import { AGENT_LABEL, type CompactedCard as Card } from '@kestrel/agent-contract/model';
+import { compactedLine, OPEN_SUMMARY, SUMMARY_CUT } from '@kestrel/imported-sessions';
+import { AGENT_LABEL, type CompactedCard as Card } from '@kestrel/agent-contract/core';
 import { fileOpener } from '../sessionView.ts';
 import { SummaryCard } from './InlineCard.tsx';
 
