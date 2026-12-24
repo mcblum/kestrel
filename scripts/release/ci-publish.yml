@@ -31,6 +31,8 @@
     when: on_failure
     paths:
       - dist/release/
+    # The only copy of the signed bytes a half-uploaded version can be finished with (`publish.sh --mac-only`): the
+    # publisher refuses any others. It outlives `build-ui`'s files, which only a retry of the job itself needs.
     expire_in: 2 weeks
 
 .release-companion:

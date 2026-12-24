@@ -6,6 +6,7 @@
 // treats `changes:` as true on every pipeline that is not a push or a merge request, so this is what a schedule or an
 // API call would get. Where a test needs it, `changes:` is false instead: a merge request that changed no code.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -319,4 +320,60 @@ test('a merge request into a release line must hold a version of that line befor
   const job = config['check-release-version'];
   assert.equal(job.allow_failure, undefined, 'it blocks the merge');
   assert.match(job.script.join('\n'), /release-branches\.mjs refuses "\$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"/);
+});
+
+// ---- old versions and build files ----------------------------------------------------------------------------------
+
+const CLEANUP = 'clean-old-releases';
+const child = load(config[CLEANUP].trigger.include[0].local);
+
+test('old versions are cleaned up only in the pipelines that may publish a version, and `off` takes the job away', () => {
+  for (const vars of pipelines) {
+    const source = vars.CI_PIPELINE_SOURCE;
+    const expected = (vars.CI_COMMIT_BRANCH === 'main' && source === 'push')
+      || (isLine(vars.CI_COMMIT_BRANCH ?? '') && ['push', 'web', 'api'].includes(source));
+    for (const value of [undefined, 'delete']) {
+      assert.equal(runs(rulesOf(CLEANUP), { ...vars, KESTREL_RELEASE_CLEANUP: value }), expected, `${value}: ${describe(vars)}`);
+    }
+    assert.equal(runs(rulesOf(CLEANUP), { ...vars, KESTREL_RELEASE_CLEANUP: 'off' }), false, describe(vars));
+  }
+});
+
+test('the cleanup waits for every publication of its pipeline and cannot fail the release', () => {
+  const job = config[CLEANUP];
+  assert.equal(job.allow_failure, true);
+  assert.deepEqual(job.needs.filter(n => !n.optional).map(n => n.job), ['release']);
+  assert.deepEqual(new Set(job.needs.map(n => n.job)), new Set(['release', 'release-beta-desktop', 'release-worker', 'stable-release']));
+  for (const name of jobs) assert.ok(![resolved(name, 'needs') ?? []].flat().some(n => (n.job ?? n) === CLEANUP), name);
+});
+
+test('the cleanup holds the resource group of every job that publishes, for as long as it runs', () => {
+  const stable = load('scripts/release/ci-stable.yml');
+  const publishers = [...jobs.filter(name => /ci-release|ci-companion/.test(JSON.stringify(resolved(name, 'script') ?? ''))),
+    ...Object.keys(stable).filter(name => /ci-companion/.test(JSON.stringify(stable[name].script ?? '')))];
+  assert.deepEqual(new Set(publishers), new Set(['release', 'release-beta-desktop', 'release-worker', 'release-stable-desktop']));
+  const groups = publishers.map(name => config[name] ? resolved(name, 'resource_group') : resolved(stable[name].extends, 'resource_group'));
+  const held = [config[CLEANUP].resource_group, ...Object.values(child).map(job => job.resource_group)];
+  assert.deepEqual(new Set(held), new Set(groups));
+  // Without it the parent job ends at once and lets go of its group.
+  assert.equal(config[CLEANUP].trigger.strategy, 'mirror');
+});
+
+test('the cleanup deletes only when the variable says exactly `delete`', () => {
+  const script = child['clean-packages'].script.join('\n').replace('node scripts/release/clean-packages.mjs', 'echo ran');
+  const said = value => execFileSync('sh', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, ...(value === undefined ? {} : { KESTREL_RELEASE_CLEANUP: value }) } }).trim();
+  for (const value of [undefined, '', 'true', '1', 'DELETE', 'delete ', 'dry-run']) assert.equal(said(value), 'ran', String(value));
+  assert.equal(said('delete'), 'ran --delete');
+});
+
+test('large build files go after days, and what a retry needs beside them stays at least as long', () => {
+  const days = name => { const [n, unit] = resolved(name, 'artifacts').expire_in.split(' '); return Number(n) * (unit.startsWith('week') ? 7 : 1); };
+  for (const name of ['package-linux', 'package-windows', 'package-node-x64', 'package-node-arm64']) {
+    assert.equal(days(name), 3, name);
+    assert.ok(days('build-ui') >= days(name), name);
+  }
+  assert.ok(days('plan-stable-release') >= days('package-linux'));
+  // A failed Mac job's signed build is what `publish.sh --mac-only` finishes a half-uploaded version with, without build-ui.
+  assert.equal(resolved('release', 'artifacts').when, 'on_failure');
+  assert.equal(days('release'), 14);
 });

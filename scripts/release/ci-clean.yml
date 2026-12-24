@@ -1,0 +1,11 @@
+# The child pipeline of `clean-old-releases` (.gitlab-ci.yml). Its parent holds the Mac publisher's resource group for as
+# long as this runs, and this job holds the companions' group, so no publication runs beside it (RELEASING.md, "Old
+# versions"). A job can hold only one group itself.
+clean-packages:
+  image: node:24-alpine
+  resource_group: release-companions
+  interruptible: false
+  timeout: 15m
+  script:
+    # Lists by default. Only the value "delete" deletes.
+    - if [ "${KESTREL_RELEASE_CLEANUP:-}" = delete ]; then set -- --delete; else set --; fi; node scripts/release/clean-packages.mjs "$@"

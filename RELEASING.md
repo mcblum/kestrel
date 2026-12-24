@@ -76,6 +76,7 @@ Stable releases need notes; a patch can reuse its minor release’s page ("Relea
 | `release-stable-desktop` | Publishes Windows and Linux after smoke and the matching macOS publication. |
 | `release-beta-desktop` | Publishes Windows and Linux to beta after packaging and macOS. Betas skip native smoke. |
 | `release-worker` | Publishes the available Linux worker bundles after macOS and worker packaging, independently of desktop smoke. |
+| `clean-old-releases` | Last: lists, or deletes, published versions nothing needs any more ("Old versions"). |
 
 ### Cutting a minor
 
@@ -115,14 +116,14 @@ continue serving their previous releases while smoke or publication is pending. 
 GitLab Release initially links to macOS. Stable desktop download links appear on that release
 after smoke. During the interval, use the previous version's release page for its desktop links.
 
-If smoke fails, inspect `dist/smoke/` and retry the smoke job. If either package job is retried
-and its outputs change, run smoke again before retrying desktop publication. Publication
-verifies the hashes of all three packages, the update feeds and the Windows blockmap.
-A desktop or worker publication failure can be retried independently. Keep the same package
-artifacts for a retry after any uploads succeeded. GitLab keeps package artifacts and smoke
-evidence for two weeks. For a partially uploaded macOS release, use the original signed
-`dist/release` from the failed job with `publish.sh --mac-only`. GitLab's artifact size limit
-can also affect that failed-job archive.
+If smoke fails, inspect `dist/smoke/` and retry the smoke job. If either package job is retried and its outputs
+change, run smoke again before retrying desktop publication. Publication verifies the hashes of all three packages,
+the update feeds and the Windows blockmap. A desktop or worker publication failure can be retried independently. Keep
+the same package artifacts for a retry after any uploads succeeded. GitLab keeps package artifacts for three days and
+smoke evidence for two weeks. After three days a retry needs the package jobs run again. If some of that version's
+files were already uploaded, the rebuilt bytes differ and the publisher refuses them, so release the next version
+instead. For a partially uploaded macOS release, use the original signed `dist/release` from the failed job with
+`publish.sh --mac-only`; GitLab keeps it for two weeks. GitLab's artifact size limit can also affect that failed-job archive.
 
 What it needs, once:
 
@@ -500,6 +501,46 @@ project: the script makes the first commit); the token (api scope, `KESTREL_GITL
 keychain item `-a vireo -s gitlab-token`) may commit to `main` through the files API, so `main`
 must not be protected against that user; packages and releases enabled. `GITLAB_UPLOAD_HOST`
 sends the big uploads straight to the GitLab box when the edge's upload size limit is in the way.
+
+## Old versions
+
+Each version is about 1.8 GB in the package registry. `clean-old-releases` ends every pipeline that may publish, also one
+that found nothing due, and goes through the versions there by one rule (`scripts/release/package-retention.mjs`, run by `clean-packages.mjs`). It keeps:
+
+- whatever an update feed, `install.sh`, `install-beta.sh` or the latest GitLab Release names;
+- a version newer than its channel's feeds (a publication under way, or one to resume);
+- for each platform, the newest 5 stable versions and the newest 3 betas that have files for it: these are what a
+  rollback, a worker node behind the newest version, or the previous release's desktop links can use;
+- the last patch of each of the newest 3 minor versions.
+
+Everything else goes: the package only. The tag, the GitLab Release and its notes, the feeds and the compatibility
+results stay, so an old release page remains with download links that no longer work, and installing one of those
+versions on a worker node answers that it has no build. The updater only ever offers the version its feed names. A
+Windows copy whose own version is gone downloads the update whole instead of only what changed.
+
+The CI variable `KESTREL_RELEASE_CLEANUP` decides what the job does:
+
+| Value | Effect |
+|---|---|
+| not set | lists what would go and why, deletes nothing |
+| `delete` | deletes it (protect the variable) |
+| `off` | the job is not there |
+
+It refuses, and deletes nothing, when a feed, an install script or the latest release cannot be read or names a file that
+is not in the registry, and when it would delete more than a quarter of the versions or of the bytes at once. It
+stops when any of these change while it works. It holds both publishing jobs' resource groups, so CI never publishes beside
+it, and its failure does not fail the release. It uses `KESTREL_GITLAB_TOKEN`, which must be Maintainer on
+`kestrel/releases`, for the deletions alone.
+
+By hand, from any checkout (listing needs no token):
+
+```bash
+node scripts/release/clean-packages.mjs                                # what would go
+node scripts/release/clean-packages.mjs --delete --only approved.txt   # exactly these versions, one a line
+```
+
+`--only` is for a list somebody approved, such as the first clean-up: it is not held to the quarter, and it still
+refuses a version the rule keeps.
 
 ## Testing an update locally
 
