@@ -7,7 +7,7 @@ import { keptOffWords } from '@kestrel/artifacts';
 import type { ArtifactScope } from '@kestrel/agent-contract/artifacts';
 import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/factories';
-import type { ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
+import type { ClaimAnswer } from '../../shared/job-step.ts';
 import { claimFollowupRun, followupRunHolder, JobExpectations } from './job-expectations.ts';
 import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
@@ -991,14 +991,13 @@ export class KestrelConnect {
   /**
    * A followup's first run, claimed once in the account (followups/claim.ts). With no account, or Kestrel Connect
    * switched off, nothing of a followup is shared and it is this computer's to run; so it is while the service cannot be
-   * asked, or refuses the claim, and the keyring has no other computer.
+   * asked and the keyring has no other computer.
    */
-  async claimRun(followup: string): Promise<ClaimAnswer | ClaimRefused> {
+  async claimRun(followup: string): Promise<ClaimAnswer> {
     const me = this.deviceIdHere();
     if (!this.enabled || !me) return 'yours';
     const answer = await claimFollowupRun(this.jobExpectations(Date.now), followup);
-    const isUndecided = answer === 'unreachable' || typeof answer !== 'string';
-    return isUndecided && !this.keys.hasOtherComputer(me, this.removedHere) ? 'yours' : answer;
+    return answer === 'unreachable' && !this.keys.hasOtherComputer(me, this.removedHere) ? 'yours' : answer;
   }
 
   /**

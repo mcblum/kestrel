@@ -3,12 +3,6 @@ import { catchUpWindow, type JobOccurrence } from '@kestrel/agent-contract/workf
 
 export const JOB_STAGGER_MS = 30_000;
 export type ClaimAnswer = 'yours' | 'held' | 'done' | 'unreachable';
-/** The service answered the claim with a refusal that says nothing of who has it (a request it does not take, say): its reason. */
-export interface ClaimRefused {
-  refused: string;
-  /** A scheduled job and an arrival read it as held, not as unreachable: the account has no room for another claim now. */
-  held?: true;
-}
 export type JobStep = 'run' | 'claim' | 'wait' | 'skip' | 'missed';
 
 export function jobStep(job: Job, occurrence: JobOccurrence, computer: string, now: number, account: boolean, answer?: ClaimAnswer): JobStep {

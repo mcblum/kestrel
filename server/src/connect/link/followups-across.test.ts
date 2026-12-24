@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
 import { MAX_VALUE } from '@kestrel/agent-contract/sidebar';
 import { bookWithNew, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
-import { RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
+import { RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED } from '../../followups/claim.ts';
 import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
 import { FollowupsService } from '../../followups/service.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
@@ -15,7 +15,6 @@ import { createProject } from '../../project-store.ts';
 import { followupId } from '@kestrel/factories';
 import { FOLLOWUP_STAYS } from '../../followups/over-connect.ts';
 import type { FakeService } from './connect-fakes.ts';
-import { ServiceRefusal } from './service.ts';
 import { account, closeDesks, joinDesk, type Desk } from './two-desks.ts';
 import { until } from '../../test-agent.ts';
 
@@ -213,57 +212,6 @@ describe('followups, on two desks of one account', () => {
     expect(await runOn(laptop)).toBeUndefined();
     service.held.down = false;
     expect(await run(laptop)).toEqual({ sessionId: await runOn(laptop) });
-  });
-
-  it('says that the service refused the claim, and why, starts nothing and writes nothing; the list runs once it is taken', async () => {
-    const { service, laptop, id, run, runOn } = await shared();
-    service.held.legacyNotices = true;
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      await expect(run(laptop)).rejects.toThrow(runClaimRefused('notices.expired is required.'));
-      expect(logged.mock.calls).toEqual([['[kestrel] Kestrel Connect refused the claim of a followup (400 bad-request): notices.expired is required.']]);
-    } finally {
-      logged.mockRestore();
-    }
-    expect(laptop.fake.starts).toHaveLength(0);
-    expect(await runOn(laptop)).toBeUndefined();
-    expect(await laptop.runtime.followups!.runnerOf(id)).toBeNull();
-    expect(await laptop.desk.runClaimedBy(id)).toBeNull();
-    service.held.legacyNotices = false;
-    expect(await run(laptop)).toEqual({ sessionId: await runOn(laptop) });
-    expect(laptop.fake.starts).toHaveLength(1);
-  });
-
-  it('says that the account has no room for another claim, never that another computer is starting the list', async () => {
-    const { service, laptop, mini, run, runOn } = await shared();
-    const claim = { limit: 60, retry: false, generation: service.held.generation };
-    for (let n = 0; n < 100; n++) await service.held.call(mini.id(), 'PUT', `/expectations/other-${n}`, claim);
-    await expect(run(laptop)).rejects.toThrow(runClaimRefused('The account has too many active expectations.'));
-    expect(laptop.fake.starts).toHaveLength(0);
-    expect(await runOn(laptop)).toBeUndefined();
-  });
-
-  it('says that the service refused when it will not even say who runs the list', async () => {
-    const { service, laptop, run, runOn } = await shared();
-    const call = service.held.call.bind(service.held);
-    vi.spyOn(service.held, 'call').mockImplementation(async (device, method, path, body) => {
-      if (path === '/expectations') throw new ServiceRefusal(403, 'not-allowed', 'This device may not read that.');
-      return call(device, method, path, body);
-    });
-    await expect(run(laptop)).rejects.toThrow(runClaimRefused('This device may not read that.'));
-    expect(laptop.fake.starts).toHaveLength(0);
-    expect(await runOn(laptop)).toBeUndefined();
-  });
-
-  it('the account\'s only computer runs its list though the service refuses the claim', async () => {
-    let started: unknown;
-    await shared(async (alone, id, service) => {
-      service.held.legacyNotices = true;
-      started = await alone.runtime.held.perform('followups.run', { id });
-      expect(alone.fake.starts).toHaveLength(1);
-      service.held.legacyNotices = false;
-    });
-    expect(started).toEqual({ sessionId: expect.any(String) });
   });
 
   it('starts no list after Kestrel is opened again offline, when the account had another computer, and writes nothing', async () => {

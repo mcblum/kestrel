@@ -460,41 +460,6 @@ export class FakeHeldService {
   readonly expectationPushes: string[] = [];
   /** A service from before reports carried `skipped`: its report schema is strict and refuses the field. */
   legacyReports = false;
-  /** A service from before quiet claims: a claim must carry `notices.expired`, and a failed report its generation and notice. */
-  legacyNotices = false;
-
-  /** The service's strict schemas for what is put on an expectation: an announcement, or a claim. */
-  private checkExpectationPut(body: Row): void {
-    const bad = (reason: string): never => this.refuse(400, 'bad-request', reason);
-    const announces = 'opens' in body || 'claimBy' in body;
-    const known = announces ? ['opens', 'claimBy', 'generation', 'notices'] : ['limit', 'retry', 'generation', 'notices'];
-    const unknown = Object.keys(body).find((key) => !known.includes(key));
-    if (unknown) bad(`Unrecognized key: ${unknown}.`);
-    if (!Number.isInteger(body.generation)) bad('generation must be an integer.');
-    if (announces) {
-      for (const key of ['opens', 'claimBy']) if (typeof body[key] !== 'string' || Number.isNaN(Date.parse(body[key]))) bad(`${key} must be a date.`);
-    } else {
-      if (!Number.isInteger(body.limit) || Number(body.limit) < 1 || Number(body.limit) > 86_400) bad('limit must be 1 to 86400 seconds.');
-      if (typeof body.retry !== 'boolean') bad('retry must be a boolean.');
-      if (body.notices === undefined && !this.legacyNotices) return;
-    }
-    const notice = announces ? 'unclaimed' : 'expired';
-    const notices = body.notices as Row | null | undefined;
-    if (typeof notices !== 'object' || notices === null || typeof notices[notice] !== 'string') return bad(`notices.${notice} is required.`);
-    if (Object.keys(notices).length !== 1) bad('Unrecognized key in notices.');
-  }
-
-  /** The service's strict schemas for a report. A failure carries its notice and the key generation it is sealed under, or neither. */
-  private checkExpectationReport(body: Row): void {
-    const bad = (reason: string): never => this.refuse(400, 'bad-request', reason);
-    if (body.outcome !== 'ok' && body.outcome !== 'failed') bad('outcome must be ok or failed.');
-    const known = body.outcome === 'failed' ? ['outcome', 'retry', 'generation', 'notice'] : this.legacyReports ? ['outcome'] : ['outcome', 'skipped'];
-    const unknown = Object.keys(body).find((key) => !known.includes(key));
-    if (unknown) bad(`Unrecognized key: ${unknown}.`);
-    for (const key of ['skipped', 'retry']) if (key in body && typeof body[key] !== 'boolean') bad(`${key} must be a boolean.`);
-    if (body.outcome === 'ok' || (!this.legacyNotices && !('generation' in body) && !('notice' in body))) return;
-    if (!Number.isInteger(body.generation) || typeof body.notice !== 'string') bad('A failure carries its generation and notice.');
-  }
 
   private writeExpectation(id: string, row: (JobVerdict & { retry: boolean; until: number | null }) | null) {
     if (row) this.expectations.set(id, row);
@@ -528,8 +493,6 @@ export class FakeHeldService {
       : { expectations: [...this.expectations.values()], next: this.seq };
     if (this.devices.get(device)?.kind === 'phone') this.refuse(403, 'not-a-desktop', 'A computer must write expectations.');
     const id = parts[1]!;
-    if (method === 'POST') this.checkExpectationReport(body);
-    if (method === 'PUT') this.checkExpectationPut(body);
     const old = this.expectations.get(id);
     if (method === 'DELETE') {
       if (!old) this.refuse(404, 'unknown-expectation', 'This expectation is missing.');
@@ -541,7 +504,15 @@ export class FakeHeldService {
       if (!old) this.refuse(404, 'unknown-expectation', 'This expectation is missing.');
       if (old.holder !== device) this.refuse(403, 'not-holder', 'Only the holder may report.');
       if (old.state !== 'held') this.refuse(409, 'done', 'This expectation has ended.');
-      if (typeof body.generation === 'number' && body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
+      if (body.outcome === 'ok' && Object.keys(body).some((key) => key !== 'outcome' && (this.legacyReports || key !== 'skipped'))) this.refuse(400, 'bad-request', 'Unrecognized key in report.');
+      if (body.outcome === 'ok' && 'skipped' in body && typeof body.skipped !== 'boolean') this.refuse(400, 'bad-request', 'skipped must be a boolean.');
+      // As the service: a failure is a strict object with the key generation its notice is sealed under, and that
+      // generation must still be the account's.
+      if (body.outcome === 'failed') {
+        if (Object.keys(body).some((key) => !['outcome', 'retry', 'generation', 'notice'].includes(key))) this.refuse(400, 'bad-request', 'Unrecognized key in report.');
+        if (typeof body.generation !== 'number' || typeof body.notice !== 'string') this.refuse(400, 'bad-request', 'A failure carries its generation and notice.');
+        if (body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
+      }
       if (body.outcome === 'failed' && typeof body.notice === 'string') this.expectationPushes.push(body.notice);
       const { skipped: _was, ...rest } = old;
       return this.writeExpectation(id, { ...rest, state: body.outcome === 'ok' ? 'ok' : 'failed', retry: (body.retry as boolean | undefined) ?? old.retry,

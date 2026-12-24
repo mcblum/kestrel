@@ -13,9 +13,6 @@ import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 export const RUN_CLAIMED_ELSEWHERE = 'Another computer of the account is starting this list. Try again in a moment.';
 export const RUN_CLAIM_UNREACHABLE = 'Kestrel Connect could not be reached, so another computer may be running this list already. Try again when this computer is connected.';
 
-/** Kestrel Connect was reached and did not take the claim, for a reason other than another computer having it. */
-export const runClaimRefused = (reason: string): string => `Kestrel Connect refused this computer's claim on this list, so nothing was started. Its reason: ${reason}`;
-
 export const RUN_NOT_RECORDED = 'Kestrel Connect did not record that this computer runs this list, so another computer could start it too. Nothing was started. Try again.';
 
 export interface RunClaimDeps {
@@ -49,7 +46,6 @@ export async function claimRun(deps: RunClaimDeps, id: string): Promise<string |
   if (!deps.elsewhere?.claimRun) return me;
   if (me !== null && (await deps.run()).runner?.machine === me) return me;
   const answer = await deps.elsewhere.claimRun(id);
-  if (typeof answer !== 'string') throw new Refused(runClaimRefused(answer.refused));
   if (answer !== 'yours') throw new Refused(answer === 'unreachable' ? RUN_CLAIM_UNREACHABLE : RUN_CLAIMED_ELSEWHERE);
   await checkNobodyElse(deps, me);
   return me;
