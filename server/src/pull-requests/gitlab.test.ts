@@ -55,6 +55,21 @@ describe('glab sign-in', () => {
     ]);
     expect(calls[0]).toMatchObject({ cwd: '/home', timeoutMs: 10_000 });
   });
+  it('asks again after glab ran out of time, and shares one question among those waiting', async () => {
+    let asked = 0;
+    const check = glabSignInLookup(async () => {
+      asked += 1;
+      if (asked === 1) throw Object.assign(new Error('killed'), { killed: true });
+      return { stdout: '', stderr: '' };
+    }, '/home');
+    const waiting = await Promise.all([check('git.example.com'), check('git.example.com')]);
+    expect(waiting).toEqual([1, 2].map(() => ({ signedIn: false, reason: 'glab did not answer within 10 seconds' })));
+    expect(asked).toBe(1);
+    expect(await check('git.example.com')).toEqual({ signedIn: true });
+    expect(await check('git.example.com')).toEqual({ signedIn: true });
+    expect(asked).toBe(2);
+  });
+
   it('says to install glab when it is not there', async () => {
     const check = glabSignInLookup(async () => Promise.reject(Object.assign(new Error('spawn glab ENOENT'), { code: 'ENOENT' })), '/home');
     expect(await check(HOST)).toEqual({ signedIn: false, reason: `Install glab and run \`glab auth login --hostname ${HOST}\` to connect merge requests` });

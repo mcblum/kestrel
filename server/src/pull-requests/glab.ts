@@ -36,7 +36,10 @@ export function signInFromFailure(error: unknown, host: string): GlabSignIn {
   return { signedIn: false, reason: signInHint(host) };
 }
 
-/** Asks glab once per host; every later call for that host gets the same answer. */
+/**
+ * Asks glab once per host; every later call for that host gets the same answer. Running out of time says nothing about
+ * the sign-in, so that is told to those waiting for it and never kept: the next call asks again.
+ */
 export function glabSignInLookup(run: CommandRunner = execRunner, cwd: string = homedir()): GlabSignInCheck {
   let answers: ReadonlyMap<string, Promise<GlabSignIn>> = new Map();
   return (host) => {
@@ -44,7 +47,10 @@ export function glabSignInLookup(run: CommandRunner = execRunner, cwd: string = 
     if (known) return known;
     const answer = run('glab', authStatusArgs(host), { cwd, timeoutMs: GLAB_TIMEOUT_MS }).then(
       (): GlabSignIn => ({ signedIn: true }),
-      (error: unknown) => signInFromFailure(error, host),
+      (error: unknown) => {
+        if ((error as { killed?: unknown } | null)?.killed === true) answers = new Map([...answers].filter(([asked]) => asked !== host));
+        return signInFromFailure(error, host);
+      },
     );
     answers = new Map(answers).set(host, answer);
     return answer;
