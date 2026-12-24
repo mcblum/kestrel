@@ -5,6 +5,7 @@ import {
   branchPatternProblem, isFixedBranch, isLineBranch, lineBranch, notesPathFor, prereleaseLabelProblem, presetOf, refNameProblem, relativePathProblem,
   releaseLineConfigProblem, sourceFieldProblem, tagForText, tagPatternProblem, VERSION_PRESETS, type NotesNewFileFor, type ReleaseLineConfig, type VersionPreset, type VersionSource,
 } from '@kestrel/release-lines';
+import type { SourceCheck } from '@kestrel/agent-contract/projects';
 
 export interface ConfigDraft {
   developBranch: string;
@@ -179,6 +180,13 @@ export function checkKey(config: ReleaseLineConfig): string {
 
 /** The settings as a check is asked with: only what it reads, so a half-typed notes path stops no other source's. */
 export const checkConfig = (config: ReleaseLineConfig): ReleaseLineConfig => ({ ...config, prerelease: '', notes: config.version.from === 'commands' ? config.notes : null });
+
+/** Why a check could not finish without a value from the person: the tag in the way and where it is, or a version nothing follows. */
+export function valueNeeded(check: Extract<SourceCheck, { state: 'needs-value' }>): string {
+  if (check.taken) return `The tag ${check.taken} is on the host already, so a release could not create it. Enter a test value whose tag is free.`;
+  if (check.local) return `The project’s checkout has a tag ${check.local} that is not on the host, so a release could not create it. Enter another test value, or delete that tag and test again.`;
+  return `The current version is ${check.current}. Kestrel can’t tell which version comes next, so enter a test value.`;
+}
 
 /** What an agent starts from: the branches as typed where they hold; the source is what it is asked for. */
 export function setupConfig(draft: ConfigDraft): ReleaseLineConfig {

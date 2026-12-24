@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { ReleaseLineConfig, SourceCheck } from '@kestrel/agent-contract/projects';
 import { SettingRow } from '../components/SettingRow.tsx';
 import { versionSource } from './model.ts';
+import { valueNeeded } from './settings-form.ts';
 import type { Checked, SourceCheckState } from './useSourceCheck.ts';
 
 /** What is running, with a way to stop it. */
@@ -47,11 +48,9 @@ function Passed({ config, check }: { config: ReleaseLineConfig; check: Extract<S
 function Found({ config, checked, cancelled }: { config: ReleaseLineConfig; checked: Checked | null; cancelled: string | null }) {
   if (checked?.problem) return <span className="delegation-limit-problem">{checked.problem}</span>;
   if (checked?.check?.state === 'passed') return <Passed config={config} check={checked.check} />;
-  if (checked?.check?.taken) return <span className="form-note">The tag {checked.check.taken} is on the host already, so a release could not create it. Enter a test value whose tag is free.</span>;
-  if (checked?.check?.local) return <span className="form-note">The project’s checkout has a tag {checked.check.local} that is not on the host, so a release could not create it. Enter another test value, or delete that tag and test again.</span>;
-  if (checked?.check) return <span className="form-note">The current version is {checked.check.current}. Kestrel can’t tell which version comes next, so enter a test value.</span>;
+  if (checked?.check) return <span className="form-note">{valueNeeded(checked.check)}</span>;
   if (cancelled) return <span className="form-note">{cancelled}</span>;
-  return <span className="form-note">{config.version.from === 'tag' ? 'Check the tag a release would create before saving.' : 'Check that Kestrel can read and update the version before saving.'}</span>;
+  return <span className="form-note">{config.version.from === 'tag' ? 'Saving a new source checks the tag a release would create first.' : 'Saving a new source tests first that Kestrel can read and update the version.'}</span>;
 }
 
 export function VersionCheck({ id, config, state, checked, ready, testValue, onTestValue, onTest }: {

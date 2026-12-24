@@ -5,7 +5,7 @@
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { useContext, useLayoutEffect, useState } from 'react';
 import { Save } from 'lucide-react';
-import { inScope, discardDrafts, leave, saveDrafts, useDrafts } from '../unsaved.ts';
+import { inScope, discardDrafts, leave, saveDrafts, shownDrafts, useDrafts } from '../unsaved.ts';
 import { DialogShell } from './DialogShell.tsx';
 import '../styles/save-bar.css';
 
@@ -16,20 +16,22 @@ export function SaveBar({ watch, sticky = false, status }: { watch?: string; sti
   const [saving, setSaving] = useState(false);
   // Editors in a section that is not shown stay on the page; only the ones in view count.
   const [shown, setShown] = useState(0);
-  useLayoutEffect(() => setShown(drafts.filter((d) => inScope(d, side) && d.anchor.current?.offsetParent != null).length), [drafts, watch, side]);
+  useLayoutEffect(() => setShown(shownDrafts(drafts, side).length), [drafts, watch, side]);
   if (shown === 0) return null;
-  const visible = drafts.filter((d) => inScope(d, side) && d.anchor.current?.offsetParent != null);
+  const visible = shownDrafts(drafts, side);
   const changed = visible.some((d) => d.changed);
   const blocked = visible.some((d) => d.changed && d.blocked);
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
+  const wrong = problem ?? (saving ? null : visible.find((d) => d.changed && d.failure)?.failure ?? null);
+  const action = visible.find((d) => d.changed && d.action)?.action;
   return (
     <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label="Save changes">
-      <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
-      <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(side)}>Discard</button>
+      <span className={`save-bar-status${wrong ? ' problem' : ''}`} role={wrong ? 'alert' : 'status'}>{wrong ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
+      <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(visible)}>Discard</button>
       <button type="button" className="primary-button" disabled={!changed || blocked || problem !== null || saving} onClick={async () => {
         setSaving(true);
-        try { await saveDrafts(side); } finally { setSaving(false); }
-      }}>{saving ? 'Saving…' : 'Save changes'}</button>
+        try { await saveDrafts(side, false, visible); } finally { setSaving(false); }
+      }}>{saving ? (action?.busy ?? 'Saving…') : (action?.label ?? 'Save changes')}</button>
     </footer>
   );
 }
@@ -43,6 +45,7 @@ export function UnsavedDialog() {
   const what = [...new Set(changed.map((d) => d.what))].join(' and ');
   const problem = changed.find((d) => d.problem !== null)?.problem ?? null;
   const blocked = changed.some((d) => d.blocked);
+  const action = changed.find((d) => d.action)?.action;
   return (
     <DialogShell icon={<Save size={18} />} eyebrow="Unsaved changes" title={`Save your changes to ${what}?`} busy={busy} onClose={leave.stay}
       actions={
@@ -51,7 +54,7 @@ export function UnsavedDialog() {
           <button type="button" className="pr-merge-confirm" data-autofocus disabled={busy || blocked || problem !== null} onClick={async () => {
             setBusy(true);
             try { await leave.save(); } finally { setBusy(false); }
-          }}>{busy ? 'Saving…' : 'Save'}</button>
+          }}>{busy ? (action?.busy ?? 'Saving…') : (action?.label ?? 'Save')}</button>
         </>
       }>
       <p>You changed {what} and have not saved. If you leave now without saving, those changes are lost.</p>

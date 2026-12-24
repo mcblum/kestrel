@@ -31,7 +31,8 @@ export interface SourceCheckState {
   agentStatus: string | null;
   /** What to say in the version check's place after it was cancelled. */
   cancelled: string | null;
-  test(config: ReleaseLineConfig, testValue?: string): Promise<void>;
+  /** What it found, or null when it was cancelled or the source was edited meanwhile. */
+  test(config: ReleaseLineConfig, testValue?: string): Promise<Checked | null>;
   setUp(config: ReleaseLineConfig): Promise<void>;
   cancel(): void;
   /** The source was edited: nothing found so far is about it. */
@@ -48,9 +49,12 @@ export function useSourceCheck(projectId: string, onProposal: (config: ReleaseLi
   // The run whose answers count, and the agent's setup to end when it stops counting.
   const run = useRef(0);
   const setup = useRef<string | null>(null);
+  // Ends the wait of a test that stopped counting, so whoever asked for it is not held up by its answer.
+  const abandon = useRef<() => void>(() => undefined);
 
   const stop = () => {
     run.current += 1;
+    abandon.current();
     const id = setup.current;
     setup.current = null;
     // Best effort: a setup nobody reads ends by itself too, and the draft does not wait for it.
@@ -66,15 +70,18 @@ export function useSourceCheck(projectId: string, onProposal: (config: ReleaseLi
     return run.current;
   };
 
-  const test = async (config: ReleaseLineConfig, testValue?: string) => {
+  const test = async (config: ReleaseLineConfig, testValue?: string): Promise<Checked | null> => {
     const mine = begin('checking');
     setChecked(null);
     const key = checkKey(config);
-    const found: Checked = await checkSource({ projectId, config: checkConfig(config), ...(testValue ? { testValue } : {}) })
+    const stopped = new Promise<null>(resolve => { abandon.current = () => resolve(null); });
+    const answer: Promise<Checked> = checkSource({ projectId, config: checkConfig(config), ...(testValue ? { testValue } : {}) })
       .then(check => ({ key, check }), (error: unknown) => ({ key, problem: messageFor(error) }));
-    if (run.current !== mine) return;
+    const found = await Promise.race([answer, stopped]);
+    if (!found || run.current !== mine) return null;
     setChecked(found);
     setRunning(null);
+    return found;
   };
 
   const follow = async (mine: number, first: ReleaseSetup): Promise<ReleaseSetup | null> => {

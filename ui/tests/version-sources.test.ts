@@ -73,14 +73,16 @@ test('a version without an order is typed by the person; a tag says its name or 
 });
 
 type Answer = { status?: number; body: unknown };
-type Draft = { changed: boolean; blocked?: boolean; problem: string | null; save(): Promise<unknown> };
+type Draft = { changed: boolean; blocked?: boolean; action?: { label: string }; failure?: string | null; problem: string | null; save(): Promise<unknown> };
+/** The Save bar's button would test the source first. */
+const tests = (d: Draft) => d.action?.label === 'Test and save';
 type Posted = { method: string; path: string; body: any };
 
 /** What the app last reported. */
 let appError: () => string | null = () => null;
 
 /** A stand-in server: `answer` for what the test is about, the settings and the lines for the rest. */
-async function withServer(component: 'ReleasesTab' | 'ReleaseLinesSetting', config: ReleaseLineConfig, lines: () => ReleaseLineView[], answer: (req: Posted) => Answer | Promise<Answer> | undefined, work: (posted: Posted[], drafts: () => Draft[]) => Promise<void>, configBody: object = {}) {
+async function withServer(component: 'ReleasesTab' | 'ReleaseLinesSetting', config: ReleaseLineConfig, lines: () => ReleaseLineView[], answer: (req: Posted) => Answer | Promise<Answer> | undefined, work: (posted: Posted[], drafts: () => Draft[], replace: (config: ReleaseLineConfig) => Promise<void>) => Promise<void>, configBody: object = {}, other?: { changed: boolean; save(): Promise<boolean> }) {
   const realFetch = globalThis.fetch;
   try {
     await withDesktopDOM(async (vite, root) => {
@@ -100,15 +102,20 @@ async function withServer(component: 'ReleasesTab' | 'ReleaseLinesSetting', conf
         return Response.json({}, { status: 404 });
       }) as typeof fetch;
       const module = await vite.ssrLoadModule(`/src/releases/${component}.tsx`);
-      const { useDrafts } = await vite.ssrLoadModule('/src/unsaved.ts');
+      const { SaveBar } = await vite.ssrLoadModule('/src/components/SaveBar.tsx');
+      const { useDraft, useDrafts } = await vite.ssrLoadModule('/src/unsaved.ts');
       const { appStore } = await vite.ssrLoadModule('/src/store.ts');
       appError = () => appStore.get().error;
       let held: Draft[] = [];
       const Probe = () => { held = useDrafts().drafts; return null; };
+      // Another editor on the same screen, saved before this one.
+      const Other = () => createElement('i', { ref: useDraft({ what: 'Other', changed: other!.changed, problem: null, save: other!.save, discard: () => undefined }) });
       const project = { id: `p-${Math.random()}`, name: 'Orchard', folders: [] };
-      await act(async () => root.render(createElement('div', null, createElement(Probe), createElement(module[component], { project }))));
+      await act(async () => root.render(createElement('div', null, createElement(Probe), other ? createElement(Other) : null, createElement('section', null, createElement(module[component], { project })), createElement(SaveBar))));
       await settle();
-      await work(posted, () => held);
+      // Settings saved in another window arrive.
+      const { saveReleaseConfig } = await vite.ssrLoadModule('/src/releases/client.ts');
+      await work(posted, () => held, (next) => act(async () => { await saveReleaseConfig(project.id, next); }));
       await act(async () => root.render(null));
     });
   } finally { globalThis.fetch = realFetch; }
@@ -141,31 +148,137 @@ test('a new source is saved only once its own check passed, and any edit to it a
     const cargo = VERSION_PRESETS.find((p) => p.path === 'Cargo.toml')!;
     assert.equal(drafts()[0]!.changed, false);
     await type('Version source', cargo.id);
-    assert.deepEqual([drafts()[0]!.changed, drafts()[0]!.blocked, drafts()[0]!.problem], [true, true, null]);
+    assert.deepEqual([drafts()[0]!.changed, tests(drafts()[0]!), drafts()[0]!.problem], [true, true, null]);
     await press('Test setup');
     assert.match(said(), /Current version 1\.4\.0 · Cargo\.toml.*wrote 1\.4\.1 to package\.version and read back 1\.4\.1/);
-    assert.equal(drafts()[0]!.blocked, false);
+    assert.equal(tests(drafts()[0]!), false);
     assert.deepEqual(posted.map((p) => [p.path, p.body.config.version]), [['/api/release-lines/check', { from: 'file', path: 'Cargo.toml', field: 'package.version', format: 'toml' }]]);
     // The source again: what was found is about the one before.
     await type('Version file', 'core/Cargo.toml');
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
     assert.doesNotMatch(said(), /read back/);
     found = { status: 400, body: { error: 'core/Cargo.toml inherits its version from the workspace. Use Cargo.toml.' } };
     await press('Test setup');
     assert.match(said(), /inherits its version from the workspace/);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
     found = { body: PASSED };
     await press('Test again');
     // A choice the source does not read leaves its result.
     await press('Development branch, prereleases and notes');
     await type('Start release notes', 'every');
-    assert.equal(drafts()[0]!.blocked, false);
+    assert.equal(tests(drafts()[0]!), false);
+  });
+});
+
+test('the Save bar tests a new source and saves it in one click; a failed or cancelled test saves nothing', async () => {
+  let found: Answer | Promise<Answer> = { status: 400, body: { error: 'a.json has no version.' } };
+  await withServer('ReleaseLinesSetting', STARTING_CONFIG, () => [], (req) => (req.path.endsWith('/check') ? found : undefined), async (posted) => {
+    const status = () => document.querySelector('.save-bar-status')!.textContent;
+    const puts = () => posted.filter((p) => p.method === 'PUT');
+    assert.equal(button('Save changes')!.disabled, true);
+    await type('Version file', 'a.json');
+    await settle();
+    await press('Test and save');
+    assert.equal(status(), 'Not saved. a.json has no version.');
+    assert.equal(button('Test and save')!.disabled, false, 'it can be tried again');
+    assert.equal(puts().length, 0);
+
+    // Cancelled: the button is back at once, and the late answer saves nothing.
+    let answer!: (a: Answer) => void;
+    found = new Promise((r) => { answer = r; });
+    await press('Test and save');
+    assert.equal(button('Testing…')!.disabled, true);
+    await press('Cancel');
+    assert.equal(button('Test and save')!.disabled, false);
+    answer({ body: PASSED });
+    await settle();
+    assert.equal(puts().length, 0);
+
+    // A field the source does not read, edited while the test runs, is saved with it.
+    found = new Promise((r) => { answer = r; });
+    await press('Test and save');
+    await type('Release branch', 'ship/{major}.{minor}');
+    answer({ body: PASSED });
+    await settle();
+    assert.equal(puts().length, 1);
+    assert.deepEqual([puts()[0]!.body.config.version.path, puts()[0]!.body.config.branchPattern], ['a.json', 'ship/{major}.{minor}']);
+    assert.equal(status(), 'No changes to save.');
+  });
+});
+
+test('the Save bar saves only the sections in view: an untested command source in a hidden one is neither run nor saved', async () => {
+  let saves = 0;
+  await withServer('ReleaseLinesSetting', COMMAND_CONFIG, () => [], () => undefined, async (posted, drafts) => {
+    document.querySelector('section')!.setAttribute('hidden', '');
+    await type('Read command', './other read');
+    await settle();
+    await press('Save changes');
+    assert.equal(saves, 1);
+    assert.deepEqual(posted, []);
+    await press('Discard');
+    assert.equal(drafts()[1]!.changed, true, 'the hidden draft is kept');
+  }, {}, { changed: true, save: async () => { saves++; return true; } });
+});
+
+test('Discard goes back to what is stored now, not to what was stored when the bar was last drawn', async () => {
+  await withDesktopDOM(async (vite, root) => {
+    const { SaveBar } = await vite.ssrLoadModule('/src/components/SaveBar.tsx');
+    const { useDraft } = await vite.ssrLoadModule('/src/unsaved.ts');
+    const restored: string[] = [];
+    const Name = ({ stored }: { stored: string }) => createElement('i', { ref: useDraft({ what: 'Name', changed: true, problem: null, save: async () => true, discard: () => restored.push(stored) }) });
+    const draw = (stored: string) => act(async () => root.render(createElement('div', null, createElement(Name, { stored }), createElement(SaveBar))));
+    await draw('Orchard');
+    await draw('Renamed elsewhere');
+    await press('Discard');
+    assert.deepEqual(restored, ['Renamed elsewhere']);
+  });
+});
+
+test('Test and save writes only the source that passed: one edited while another section is saving is the one tested', async () => {
+  let go!: (stored: boolean) => void;
+  await withServer('ReleaseLinesSetting', STARTING_CONFIG, () => [], (req) => (req.path.endsWith('/check') ? { body: PASSED } : undefined), async (posted) => {
+    await type('Version file', 'a.json');
+    await settle();
+    await press('Test and save');
+    await type('Version file', 'b.json');
+    await settle();
+    go(true);
+    await settle();
+    assert.deepEqual(posted.map((p) => [p.path.split('/').at(-1), p.body.config.version.path]), [['check', 'b.json'], ['config', 'b.json']]);
+  }, {}, { changed: true, save: () => new Promise((resolve) => { go = resolve; }) });
+});
+
+test('a draft whose editor is gone when its turn comes is neither tested nor saved', async () => {
+  let go!: (stored: boolean) => void;
+  await withServer('ReleaseLinesSetting', STARTING_CONFIG, () => [], (req) => (req.path.endsWith('/check') ? { body: PASSED } : undefined), async (posted, _drafts, replace) => {
+    await type('Version file', 'a.json');
+    await settle();
+    await press('Test and save');
+    await replace({ ...STARTING_CONFIG, enabled: false });
+    assert.equal(labelled('Version file'), undefined);
+    go(true);
+    await settle();
+    assert.deepEqual(posted.map((p) => [p.method, p.body.config.enabled]), [['PUT', false]], 'only tracking being turned off');
+  }, {}, { changed: true, save: () => new Promise((resolve) => { go = resolve; }) });
+});
+
+test('a source replaced while its test runs is not saved on the old result', async () => {
+  let answer!: (a: Answer) => void;
+  await withServer('ReleaseLinesSetting', STARTING_CONFIG, () => [], (req) => (req.path.endsWith('/check') ? new Promise((r) => { answer = r; }) : undefined), async (posted, _drafts, replace) => {
+    await type('Version file', 'a.json');
+    await settle();
+    await press('Test and save');
+    // Settings another window saved replace the draft without an edit here.
+    await replace({ ...STARTING_CONFIG, version: { from: 'file', path: 'theirs.json', field: 'version' } });
+    answer({ body: PASSED });
+    await settle();
+    assert.deepEqual(posted.filter((p) => p.method === 'PUT').map((p) => p.body.config.version.path), ['theirs.json']);
   });
 });
 
 test('a command source is checked with the notes a release starts, and again when they change', async () => {
   await withServer('ReleaseLinesSetting', COMMAND_CONFIG, () => [], (req) => (req.path.endsWith('/check') ? { body: PASSED } : undefined), async (posted, drafts) => {
-    const blocked = () => drafts()[0]!.blocked;
+    const blocked = () => tests(drafts()[0]!);
     await press('Development branch, prereleases and notes');
     await type('Start release notes', 'every');
     await type('Notes file', 'notes/{version}.md');
@@ -205,13 +318,13 @@ test('an answer to a source that was edited meanwhile, or cancelled, is not used
     waiting[0]!({ body: PASSED });
     await settle();
     assert.doesNotMatch(said(), /read back|Testing in/);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
     await press('Test setup');
     await press('Cancel');
     waiting[1]!({ body: PASSED });
     await settle();
     assert.match(said(), /Cancelled\. Your draft is unchanged\./);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
   });
 });
 
@@ -229,13 +342,13 @@ test('a test value is asked for only when Kestrel cannot pick one, and is not ke
     assert.equal(labelled('Test value'), undefined);
     await press('Test setup');
     assert.match(said(), /current version is Cedar.*enter a test value/);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
     assert.equal(button('Test again')!.disabled, true);
     await type('Test value', ' Red Oak ');
     await press('Test again');
     assert.equal(posted.at(-1)!.body.testValue, 'Red Oak');
     assert.match(said(), /Current version Cedar · Custom commands.*wrote Red Oak to VERSION/);
-    assert.equal(drafts()[0]!.blocked, false);
+    assert.equal(tests(drafts()[0]!), false);
     await act(async () => { await drafts()[0]!.save(); });
     const kept = posted.find((p) => p.method === 'PUT')!;
     assert.doesNotMatch(JSON.stringify(kept.body), /Red Oak/);
@@ -249,12 +362,12 @@ test('a tag already on the host is said, and another test value can be given', a
   }, async (_posted, drafts) => {
     await type('Version source', 'tag');
     await press('Test setup');
-    assert.match(said(), /The tag v1\.0\.0 is on the host already/);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.match(document.querySelector('.save-bar-status')!.textContent!, /^Not saved\. The tag v1\.0\.0 is on the host already/);
+    assert.equal(tests(drafts()[0]!), true);
     await type('Test value', '1.1.0');
     await press('Test again');
     assert.match(said(), /A release of 1\.1\.0 would push v1\.1\.0/);
-    assert.equal(drafts()[0]!.blocked, false);
+    assert.equal(tests(drafts()[0]!), false);
   });
 });
 
@@ -283,13 +396,13 @@ test('an agent proposes a source that was tested; one with commands is not run; 
     state = { state: 'proposed', config: { ...STARTING_CONFIG, version }, check: PASSED };
     await press('Ask agent to set up');
     assert.match(said(), /Agent proposal · .*read back 1\.4\.1/);
-    assert.deepEqual([drafts()[0]!.changed, drafts()[0]!.blocked], [true, false]);
+    assert.deepEqual([drafts()[0]!.changed, tests(drafts()[0]!)], [true, false]);
     assert.equal(posted.some((p) => p.method === 'PUT'), false, 'only the person saves');
 
     state = { state: 'proposed', config: { ...COMMAND_CONFIG, branchPattern: STARTING_CONFIG.branchPattern }, untested: true };
     await press('Ask agent to set up');
     assert.match(said(), /Read them, then choose Test setup/);
-    assert.equal(drafts()[0]!.blocked, true);
+    assert.equal(tests(drafts()[0]!), true);
     assert.equal(posted.some((p) => p.path.endsWith('/check')), false);
   });
 });

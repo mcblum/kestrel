@@ -1,8 +1,9 @@
 // A project's Settings tab → Release lines (docs/designs/release-lines-plan.md B.2; design/release-lines, approved
 // 2026-12-22). "Track release lines" is the shared switch and saves as it is changed; the rest is a draft the screen's
 // one Save bar saves or discards (useDraft). Each field says its problem in the library's words, and the patterns show
-// the names they make. A version source is saved only once it passed its own check (B.13), which an agent can prepare. Kept in the account's settings, so it is the same on every computer of the account.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+// the names they make. A version source is saved only once it passed its own check (B.13): the Save bar tests one that
+// has not, then saves it. An agent can prepare it. Kept in the account's settings, so it is the same on every computer of the account.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { FIELD_HINTS, nextVersions, VERSION_PRESETS, VERSION_VARIABLE } from '@kestrel/release-lines';
 import type { Project } from '@kestrel/agent-contract/core';
@@ -16,7 +17,7 @@ import { saveReleaseConfig, useReleaseConfigSource, useReleaseLines } from './cl
 import { Progress, VersionCheck } from './VersionCheck.tsx';
 import { useSourceCheck } from './useSourceCheck.ts';
 import {
-  checkable, checkKey, COMMANDS, configOf, draftOf, draftProblem, fieldProblems, FALLBACK_EXAMPLE, presetNamed, previews, sameConfig, setupConfig, sourceFields, STARTING_CONFIG, TAG, withSource,
+  checkable, checkKey, COMMANDS, configOf, draftOf, draftProblem, fieldProblems, FALLBACK_EXAMPLE, presetNamed, previews, sameConfig, setupConfig, sourceFields, STARTING_CONFIG, TAG, valueNeeded, withSource,
   type ConfigDraft, type DraftField, type Example,
 } from './settings-form.ts';
 
@@ -41,6 +42,8 @@ function useExample(projectId: string, enabled: boolean): Example {
 const ASKED: ReadonlySet<DraftField> = new Set(['readCommand', 'setCommand', 'versionFiles']);
 const FOLDED: readonly DraftField[] = ['developBranch', 'prerelease', 'notesPath'];
 
+const TEST_AND_SAVE = { label: 'Test and save', busy: 'Testing…' };
+
 const BRANCH_HELP = <p>The branch each release line lives on. Use {'{major}'} and {'{minor}'}, each once, for a branch per version series, such as release/{'{major}.{minor}'}. For one lasting release branch, enter its name, such as stable.</p>;
 
 function Editor({ project, stored }: { project: Project; stored: ReleaseLineConfig }) {
@@ -60,7 +63,8 @@ function Editor({ project, stored }: { project: Project; stored: ReleaseLineConf
   // Settings already kept stay as they are; a source is only saved once it passed its own check.
   const tested = checked?.check?.state === 'passed' || key === checkKey(stored);
   const [asksValue, setAsksValue] = useState(false);
-  const needsValue = checked?.check?.state === 'needs-value';
+  const asked = checked?.check?.state === 'needs-value' ? valueNeeded(checked.check) : null;
+  const needsValue = asked !== null;
   useEffect(() => { if (needsValue) setAsksValue(true); }, [needsValue]);
 
   const forget = () => {
@@ -72,9 +76,25 @@ function Editor({ project, stored }: { project: Project; stored: ReleaseLineConf
     setDraft(next);
     if (checkKey(configOf(next, stored.enabled)) !== key) forget();
   };
+  // What is on the form once a test is over: a field the source does not read may have been edited while it ran.
+  const latest = useRef(draft);
+  latest.current = draft;
+  const runTest = () => check.test(config, (asksValue && value.trim()) || undefined);
+  const save = async (): Promise<boolean> => {
+    if (tested) return saveReleaseConfig(project.id, config);
+    const found = await runTest();
+    const next = configOf(latest.current, stored.enabled);
+    // Only the source that passed is saved: one edited, or replaced by newly loaded settings, meanwhile is tested again.
+    if (found?.check?.state !== 'passed' || found.key !== checkKey(next) || draftProblem(latest.current)) return false;
+    return saveReleaseConfig(project.id, next);
+  };
+  // A tag may be free by now, so only a file or commands cannot be tested again without a value.
+  const missingValue = !tested && needsValue && draft.source !== TAG && !value.trim();
+  const failure = checked?.problem ?? asked;
   const anchor = useDraft({
-    what: 'Release lines', changed, blocked: check.running !== null || !tested, problem: draftProblem(draft),
-    save: () => saveReleaseConfig(project.id, config),
+    what: 'Release lines', changed, blocked: check.running !== null, problem: draftProblem(draft) ?? (missingValue ? asked : null),
+    ...(tested ? {} : { action: TEST_AND_SAVE, failure: failure && `Not saved. ${failure}` }),
+    save,
     discard: () => {
       setDraft(saved);
       forget();
@@ -134,7 +154,7 @@ function Editor({ project, stored }: { project: Project; stored: ReleaseLineConf
       </>}
       <VersionCheck id={id('testValue')} config={config} state={check} checked={checked} ready={checkable(draft, problems)}
         testValue={asksValue ? value : null} onTestValue={next => { setValue(next); if (!needsValue) check.reset(); }}
-        onTest={() => void check.test(config, (asksValue && value.trim()) || undefined)} />
+        onTest={() => void runTest()} />
       {text('Release branch', 'branchPattern', { placeholder: 'release/{major}.{minor}', help: BRANCH_HELP })}
       <div className="source-actions">
         <button type="button" className="link-button source-fold" aria-expanded={open} onClick={() => setExpanded(!open)}>
