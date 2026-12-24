@@ -2,7 +2,7 @@
 .kestrel .jobs-page h2 { font-size: 15px; margin: 0; }
 .jobs-page small { display: block; color: var(--s-muted); font-size: 12px; }
 .jobs-page table { width: 100%; border-collapse: collapse; text-align: left; }
-.jobs-page th { font-size: 11px; color: var(--s-muted); font-weight: 550; background: var(--s-side); }
+.jobs-page th { font-size: 11px; color: var(--s-muted); font-weight: 550; }
 .jobs-page th, .jobs-page td { padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
 .jobs-page td { height: 50px; }
 /* A job's facts: one outlined panel, a column per fact, the label above what it says. */

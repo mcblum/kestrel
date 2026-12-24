@@ -427,7 +427,6 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--s-muted);
-  background: var(--s-side);
 }
 .floor th,
 .floor td {
@@ -690,18 +689,38 @@
   padding: 10px var(--listing-inset);
   border-bottom: 1px solid var(--s-line);
 }
+/* A failed run's Acknowledge shows over the row's end, in place of its time and arrow, on hover or focus, as the
+   sidebar's row actions do: the row keeps its width. */
 .floor .failed-run {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--s-line);
-}
-.floor .failed-run .home-run {
-  flex: 1;
-  min-width: 0;
-  border-bottom: 0;
+  position: relative;
 }
 .floor .failed-run > button {
-  margin-right: var(--listing-inset);
+  position: absolute;
+  top: 50%;
+  right: var(--listing-inset);
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.floor .failed-run:is(:hover, :focus-within) > button {
+  opacity: 1;
+  pointer-events: auto;
+}
+.floor .failed-run:has(> button):is(:hover, :focus-within) .home-run > :is(.state, svg:last-child) {
+  visibility: hidden;
+}
+.floor .failed-run:hover .home-run {
+  background: var(--s-soft);
+}
+/* Where nothing hovers (touch), it always stands there: a tap on the row opens the run. */
+@media (hover: none) {
+  .floor .failed-run > button {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .floor .failed-run:has(> button) .home-run > :is(.state, svg:last-child) {
+    visibility: hidden;
+  }
 }
 /* Show more sits apart from the last row's line, lined up with the rows' text. */
 .floor .block-more {
@@ -909,8 +928,9 @@
 .floor .runs-table th:nth-child(5) {
   width: 116px;
 }
+/* Wide enough for the longest action ("Answer question ↗") inside the listing inset. */
 .floor .runs-table th:last-child {
-  width: 132px;
+  width: calc(136px + var(--listing-inset) + 8px);
 }
 .floor .runs-table:not(.workflow-runs) .table-wrap {
   min-width: 0;
@@ -937,8 +957,9 @@
   flex-wrap: wrap;
   gap: 6px 10px;
 }
-/* A row's one action keeps its whole label. */
-.floor .runs-table td:last-child { text-overflow: clip; }
+/* A row's one action keeps its whole label. A workflow's Run history ends in text instead, which keeps its ellipsis
+   so it never runs into the inset. */
+.floor .runs-table:not(.workflow-runs) td:last-child { text-overflow: clip; }
 .floor .runs-toolbar {
   display: flex;
   align-items: center;
@@ -948,6 +969,11 @@
 .floor .runs-toolbar .runs-count {
   color: var(--s-muted);
   font-size: 12px;
+  padding-inline: var(--listing-inset);
+}
+/* A section that is a table: its title lines up with the table's header text. */
+.floor .page-section.block:has(> .block-body > :is(.listing-table, .table-wrap):first-child) > .page-section-header {
+  padding-inline: var(--listing-inset);
 }
 .floor .runs-receipt {
   font-weight: 400;

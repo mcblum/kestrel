@@ -67,14 +67,15 @@
 .kestrel .cluster-map.stacked .cluster-hub-mark svg { width: 22px; height: 22px; }
 .kestrel .cluster-map.stacked .cluster-hub strong { max-width: 80px; font-size: 12px; }
 
-.kestrel .cluster-caption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 18px; }
+/* The caption and the footnote line up with the table's header text: never on the bare edge. */
+.kestrel .cluster-caption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 18px; padding-inline: var(--listing-inset); }
 .kestrel .cluster-caption h2 { margin: 0; }
 .kestrel .cluster-caption > span { font-size: 12px; color: var(--s-muted); }
 
 /* The table: this page's cells; the Listing keeps the inset of the first and last. */
 .kestrel .cluster-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .kestrel .cluster-table :is(th, td) { padding-block: 9px; padding-inline: 8px; border-bottom: 1px solid var(--s-line); text-align: start; white-space: nowrap; vertical-align: middle; }
-.kestrel .cluster-table th { padding-block: 8px; font-size: 12px; font-weight: 500; color: var(--s-muted); background: var(--s-side); }
+.kestrel .cluster-table th { padding-block: 8px; font-size: 12px; font-weight: 500; color: var(--s-muted); }
 .kestrel .cluster-table :is(th, td):last-child { text-align: end; }
 .kestrel .cluster-table tbody tr:hover { background: var(--s-soft); }
 .kestrel .cluster-identity { display: flex; align-items: center; gap: 10px; white-space: normal; overflow-wrap: anywhere; }
@@ -90,7 +91,7 @@
 .kestrel .cluster-bar.last { visibility: hidden; }
 .kestrel .cluster-bar i { display: block; height: 100%; border-radius: inherit; background: var(--s-muted); }
 .kestrel .cluster-reading.high .cluster-bar i { background: var(--s-amber); }
-.kestrel .cluster-key { margin: 12px 0 0; font-size: 12px; color: var(--s-muted); }
+.kestrel .cluster-key { margin: 12px 0 0; padding-inline: var(--listing-inset); font-size: 12px; color: var(--s-muted); }
 
 @container cluster (max-width: 920px) {
   .kestrel .cluster-bar { display: none; }

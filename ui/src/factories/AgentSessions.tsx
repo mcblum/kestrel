@@ -4,7 +4,7 @@ import { memo } from 'react';
 import { ChevronRight, MessageSquare } from 'lucide-react';
 import type { SessionView } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
-import { statusText } from '../labels.ts';
+import { dotClass, statusText } from '../labels.ts';
 import { openSession, opener } from '../route.ts';
 import { isRunningForAgent, useAgentSessions } from './agentSessions.ts';
 
@@ -13,7 +13,7 @@ const when = (at: number): string => new Date(at).toLocaleDateString(undefined, 
 const SessionRow = memo(function SessionRow({ session }: { session: SessionView }) {
   return <button type="button" className="agent-run-columns agent-run-link" {...opener((newTab) => openSession(session.id, newTab))}>
     <span className="agent-run-title"><MessageSquare size={16} aria-hidden />{session.title}</span>
-    <span>{statusText(session)}</span><span>{session.ranBy ? `v${session.ranBy.version}` : session.teaches ? 'Teaching' : '—'}</span><span>{when(activityAt(session))}</span><ChevronRight size={14} aria-hidden />
+    <span className="agent-run-status"><span className={`status-dot ${dotClass(session)}`} aria-hidden />{statusText(session)}</span><span>{session.ranBy ? `v${session.ranBy.version}` : session.teaches ? 'Teaching' : '—'}</span><span>{when(activityAt(session))}</span><ChevronRight size={14} aria-hidden />
   </button>;
 });
 

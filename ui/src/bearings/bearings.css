@@ -86,8 +86,18 @@
   border-bottom: 1px solid var(--s-line);
   padding: 6px;
 }
-.br-settings th:first-child {
+/* Text columns (period, work, what it bought) start at the left; the counts between them line up on the right. Headers
+   read like every other table's: muted, over a rule, no fill. */
+.br-settings :is(th, td):first-child,
+.br-settings thead th:nth-child(2),
+.br-settings :is(th, td):last-child {
   text-align: left;
+}
+.br-settings thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--s-muted);
+  vertical-align: bottom;
 }
 .br-exchange {
   flex: 1;
@@ -181,6 +191,7 @@
 .br-settings .br-processing .br-line:last-child { margin-bottom: 0; }
 .br-settings td { white-space: nowrap; }
 .br-table { overflow-x: auto; }
+.br-settings .br-table ~ p { padding-inline: var(--listing-inset); }
 
 /* The tab supplies the page name. Give its content a single reading column. */
 .kestrel .br-page {

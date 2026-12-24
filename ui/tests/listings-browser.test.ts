@@ -178,6 +178,44 @@ for (const theme of ['light', 'dark']) {
     }
   });
 
+  test(`On a touch screen one tap acknowledges one failure, without opening its run (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: 1024, height: 900 }, hasTouch: true, isMobile: true });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=failures&theme=${theme}`);
+      const rows = tab.locator('.failed-run');
+      await rows.first().waitFor();
+      assert.equal(await tab.evaluate(() => matchMedia('(hover: none)').matches), true);
+      const button = rows.first().getByRole('button');
+      assert.equal(await button.evaluate((el: Element) => getComputedStyle(el).opacity), '1');
+      const box = await button.boundingBox();
+      const address = tab.url();
+      await tab.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await tab.getByRole('button', { name: 'Acknowledge all (10)' }).waitFor();
+      assert.equal(await rows.first().getByRole('button').count(), 0);
+      assert.equal(tab.url(), address, 'the run was not opened');
+    } finally {
+      await tab.close();
+    }
+  });
+
+  test(`Bearings' spending: Work starts at one edge, in the heading and in every row of a period (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: WIDE, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=bearings-spending&theme=${theme}`);
+      const work = tab.locator('table:has(th[scope=rowgroup]) :is(thead th:nth-child(2), th[scope=row])');
+      await work.first().waitFor();
+      const starts = await work.evaluateAll((els: Element[]) => els.map((el) => {
+        const range = document.createRange(); range.selectNodeContents(el); return Math.round(range.getBoundingClientRect().x);
+      }));
+      assert.ok(starts.length > 4, `${starts.length} cells`);
+      assert.equal(new Set(starts).size, 1, `Work text starts at ${starts}`);
+    } finally {
+      await tab.close();
+    }
+  });
+
   for (const width of [WIDE, NARROW]) {
     const size = width === WIDE ? 'wide' : 'narrow';
 
@@ -431,6 +469,15 @@ for (const theme of ['light', 'dark']) {
         assert.equal(await tab.locator(`${row} button`).count(), 0, 'no row commands');
         await checkTextEnds(tab, row);
         if (width === WIDE) await checkTextEnds(tab, '.cluster-table thead tr');
+        // The caption above and the footnote below start where the header's text does, and no header row is filled.
+        const starts = await tab.locator('.cluster-caption h2, .cluster-table thead th:first-child, .cluster-key').evaluateAll((els: Element[]) => els.map((el) => {
+          const range = document.createRange(); range.selectNodeContents(el); return Math.round(range.getBoundingClientRect().x);
+        }));
+        assert.equal(starts.length, 3);
+        assert.equal(new Set(starts).size, 1, `caption, header and footnote text start at ${starts}`);
+        const caption = await tab.locator('.cluster-caption').evaluate((el: Element) => el.getBoundingClientRect().right - el.lastElementChild!.getBoundingClientRect().right);
+        if (width === WIDE) assert.ok(Math.abs(caption - INSET) <= 1, `the online count ends ${caption}px from the edge`);
+        assert.equal(await tab.locator('.cluster-table thead th').first().evaluate((el: Element) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
         await checkHovered(tab, row);
         assert.deepEqual(errors, []);
       } finally {

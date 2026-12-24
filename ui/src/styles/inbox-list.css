@@ -193,10 +193,17 @@
 /* Native tables in the listing standard (docs/designs/listings.md): the first and last cells keep the
    listing inset, so content sits as far inside a row's hover and selected background as an inbox row's,
    and a checkbox column lines up under the selection bar's Select all. */
-.kestrel .listing-table :is(th, td):first-child { padding-inline-start: var(--listing-inset); }
+/* A row under a cell that spans rows (Bearings' periods) starts in the second column: its first cell is not at the edge.
+   :where() keeps the rule's weight, so a page's own narrow layout still overrides it. */
+.kestrel .listing-table :where(tr:not(tbody:has(> tr > [rowspan]) > tr:not(:first-child))) > :is(th, td):first-child { padding-inline-start: var(--listing-inset); }
 .kestrel .listing-table :is(th, td):last-child { padding-inline-end: var(--listing-inset); }
 .kestrel .listing-table :is(th, td):first-child:has(> .listing-check),
 .kestrel .listing-table thead :is(th, td):first-child:has(> .visually-hidden:only-child) { width: var(--listing-check); }
 /* Keep the checkbox centered independently of the title's text and its line height. */
 .kestrel .listing-table td:first-child:has(> .listing-check) { overflow: visible; vertical-align: middle; }
 .kestrel .listing-table td:first-child > .listing-check { display: block; }
+
+/* Text that captions or annotates a listing lines up with its header and row text, never on the bare edge
+   (interface.md): a heading or note directly above it, and the notes and footers after it. */
+.kestrel :is(h2, h3, p, small):has(+ :is(.listing-table, .stable, .inbox-list, .table-wrap)),
+.kestrel :is(.listing-table, .stable, .inbox-list, .table-wrap) ~ :is(p, small, .mcp-table-footer, .inbox-show-all) { padding-inline: var(--listing-inset); }

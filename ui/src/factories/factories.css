@@ -65,8 +65,10 @@
 .kestrel .factory-page .agent-criterion textarea { min-height:54px; padding:9px 12px; font-size:13px; line-height:1.5 }
 .kestrel .factory-page .agent-history-page { padding-block:28px }
 .kestrel .factory-page .agent-run-list { border:1px solid var(--s-line); border-radius:8px; overflow:hidden; background:var(--s-paper) }
-.kestrel .factory-page .agent-run-columns { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(8rem,.38fr) 64px 64px 16px; align-items:center; gap:16px; padding-inline:18px }
-.kestrel .factory-page .agent-run-labels { padding-block:10px; background:var(--s-side); color:var(--s-muted); font-size:12px }
+.kestrel .factory-page .agent-run-columns { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(8rem,.38fr) 64px 64px 16px; align-items:center; gap:16px; padding-inline:var(--listing-inset) }
+.kestrel .factory-page .agent-run-labels { padding-block:10px; color:var(--s-muted); font-size:12px }
+/* A session's state: its dot then its words, as the sessions table's Status column draws them. */
+.kestrel .factory-page .agent-run-status { display:inline-flex; align-items:center; gap:7px; min-width:0 }
 .kestrel .factory-page .agent-run-link { min-height:54px; padding-block:12px; border-top:1px solid var(--s-line); color:var(--s-muted); text-decoration:none; font-size:13px }
 .kestrel .factory-page .agent-run-link:hover, .kestrel .factory-page .agent-run-link:focus-visible { background:var(--s-soft); color:var(--s-ink) }
 .kestrel .factory-page .agent-run-link:focus-visible { outline:2px solid var(--s-ink); outline-offset:-3px }

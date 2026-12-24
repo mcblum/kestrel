@@ -58,6 +58,8 @@
   align-items: center;
   gap: .45rem;
 }
+/* A session's state: its dot then its words, spaced as the sessions table's Status column. */
+.project-agent-activity { gap: 7px; }
 .project-agents .agent-row-action { color: var(--s-muted); }
 .agent-row-action svg { width: 14px; height: 14px; flex: none; }
 
@@ -117,7 +119,7 @@
   width: 100%;
   min-height: 61px;
   gap: .65rem;
-  padding: .55rem .3rem;
+  padding: .55rem var(--listing-inset);
   background: transparent;
   border: 0;
   border-top: 1px solid var(--s-line);

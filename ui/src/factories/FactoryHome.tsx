@@ -118,7 +118,6 @@ function FailedSection({ names }: { names: (run: Run) => string }) {
       onClick={() => void acknowledge(pending)}>Acknowledge all ({pending.length})</button>}
     <button type="button" className="secondary-button small" disabled={busy} title="Hide these runs from the overview until one fails again"
       onClick={() => void clear(failed)}>Clear</button>
-    <To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>
   </>}>
     {failed.slice(0, limit).map((r) => <FailedRow key={r.id} run={r} factoryName={names(r)} acknowledge={counted.has(r.id) ? acknowledge : null} busy={busy} now={now} />)}
     {failed.length > limit && <div className="block-more"><button type="button" className="secondary-button small" onClick={() => setLimit(n => n + RECENT_FAILURES_MAX)}>Show more</button></div>}
@@ -142,7 +141,7 @@ function CompletedSection({ names }: { names: (run: Run) => string }) {
   const now = useNow();
   const completed = useMemo(() => recentlyCompleted(runs), [runs]);
   if (!completed.length) return null;
-  return <Section title="Recently completed" action={<To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>}>
+  return <Section title="Recently completed">
     {completed.map((r) => <CompletedRow key={r.id} run={r} factoryName={names(r)} now={now} />)}
   </Section>;
 }
@@ -169,7 +168,7 @@ function OverviewDesk() {
       </To>)}
     </Section>}
     <FailedSection names={(r) => names(runFactoryOf(r, workflows) ?? '')} />
-    {running.length > 0 && <Section title="Running now" count={running.length} action={<To view={{ kind: 'factories', page: 'all' }}>All runs ↗</To>}>
+    {running.length > 0 && <Section title="Running now" count={running.length}>
       {running.map((r) => <RunningRow key={r.id} run={r} factoryName={names(runFactoryOf(r, workflows) ?? '')} />)}
     </Section>}
     <CompletedSection names={(r) => names(runFactoryOf(r, workflows) ?? '')} />

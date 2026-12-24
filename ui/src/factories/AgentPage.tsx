@@ -11,7 +11,7 @@ import type { Project } from '@kestrel/agent-contract/core';
 import { localAgentProject } from '@kestrel/agent-contract/factories';
 import { defaultNotesPath } from '@kestrel/agent-contract/sessions';
 import { kindOf } from '@kestrel/agent-contract/core';
-import { projectName } from '../labels.ts';
+import { dotClass, projectName, statusText } from '../labels.ts';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { askDialog } from '../components/askDialog.ts';
 import { useDraft } from '../unsaved.ts';
@@ -181,7 +181,7 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
         {running.length ? running.map((session) => <button key={session.id} className="project-agent-session" {...opener((newTab) => openSession(session.id, newTab))}>
           <MessageSquare size={16} aria-hidden />
           <span><strong>{session.title}</strong><small>{projectName(session, projects ?? [])} · v{session.ranBy?.version}</small></span>
-          <span className="project-agent-activity"><span className="status-dot working" aria-hidden />Running</span><ChevronRight size={14} aria-hidden />
+          <span className="project-agent-activity"><span className={`status-dot ${dotClass(session)}`} aria-hidden />{statusText(session)}</span><ChevronRight size={14} aria-hidden />
         </button>) : <p>No running sessions.</p>}
       </section>
     </div>
