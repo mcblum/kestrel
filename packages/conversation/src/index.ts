@@ -18,4 +18,5 @@ export * from './markdown-text.ts';
 export * from './merge-messages.ts';
 export * from './question-replies.ts';
 export * from './read-along.ts';
+export * from './open-looks.ts';
 export * from './steps-summary.ts';

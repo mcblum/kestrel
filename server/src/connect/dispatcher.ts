@@ -1,4 +1,5 @@
 import { scopeAction } from '../scope-of-work/routes.ts';
+import { readAlong } from '@kestrel/conversation';
 import { StartReceiver } from '../remote-starts/receive.ts';
 import { originUrl } from '../git.ts';
 import type { TerminalAcrossFrame } from '@kestrel/agent-contract/computers';
@@ -562,10 +563,18 @@ export class ConnectDispatcher {
     return { watching: true };
   }
 
-  /** As the window does when a session is opened: its activity counts as looked at (shared/unread.ts). */
+  /**
+   * As the window does when a session is opened: its activity counts as looked at (shared/unread.ts), and so does that
+   * of every session under it (read-along.ts). Only what the device is shown: a session under it that is kept off
+   * Kestrel Connect was not read there, and keeps its dot.
+   */
   private async seen(sessionId: string) {
     await this.session(sessionId);
-    await this.deps.workspace.seen.mark([sessionId]);
+    const state = await this.deps.workspace.state();
+    const own = new Map(state.sessions.map((s) => [s.id, s]));
+    // A session another computer holds reached this one over Kestrel Connect, so it is shown already.
+    const shown = (id: string) => { const session = own.get(id); return !session || this.shownToPhone(session, state); };
+    await this.deps.workspace.seen.mark(readAlong(sessionId, await this.deps.workspace.view()).filter(shown));
     return { seen: true };
   }
 

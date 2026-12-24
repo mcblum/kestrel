@@ -12,7 +12,7 @@ import { buildTree, foldIdOf } from '@kestrel/agent-contract/core';
 // slice it uses changes. The server is the source of truth: it pushes the whole derived
 // workspace on change, and unchanged objects keep their identity here (structural sharing),
 // so memoized rows do not re-render when something unrelated moves.
-import { mergeMessages } from '@kestrel/conversation';
+import { mergeMessages, seenBatches } from '@kestrel/conversation';
 import { awaitsContinuing, isClaudeChat } from '@kestrel/imported-sessions';
 import { asPlanUsageView, type PlanUsageView } from '@kestrel/agent-contract';
 import type { SetupRuns } from '@kestrel/setup';
@@ -1465,8 +1465,15 @@ export const actions = {
    * toast whose Undo marks exactly those unread again (a session row's Mark as read, which takes along what is under it).
    */
   markSessionsSeen: async (sessionIds: readonly string[], seen: boolean, announce = false) => {
-    const done = await act(() => call('/api/seen', { method: 'POST', body: JSON.stringify(seen ? { sessionIds } : { sessionIds, unread: true }) }));
-    if (done && announce && sessionIds.length > 1) toasts.show(`Marked ${counted(sessionIds.length, 'session')} as ${seen ? 'read' : 'unread'}`, () => actions.markSessionsSeen(sessionIds, !seen));
+    // As many as one request takes at a time. When one fails the rest are not sent, and the toast and its Undo are for those that were marked.
+    const marked: string[] = [];
+    let done: unknown = true;
+    for (const batch of seenBatches(sessionIds)) {
+      done = await act(() => call('/api/seen', { method: 'POST', body: JSON.stringify(seen ? { sessionIds: batch } : { sessionIds: batch, unread: true }) }));
+      if (!done) break;
+      marked.push(...batch);
+    }
+    if (announce && marked.length > 1) toasts.show(`Marked ${counted(marked.length, 'session')} as ${seen ? 'read' : 'unread'}`, () => actions.markSessionsSeen(marked, !seen));
     return done;
   },
   /** Mark review requests read, or unread again. The server's push says which are new. */

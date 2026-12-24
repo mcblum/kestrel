@@ -77,6 +77,8 @@
   border-bottom-color: transparent;
 }
 .kestrel .overview-page .tcell-main { padding-inline-start: var(--inbox-title-inset); }
+/* A row with a checkbox keeps its title where a row without one has it: the box takes the indicator's place. */
+.kestrel .overview-page .tcell-main:has(> .listing-check) { padding-inline-start: 0; column-gap: calc(var(--inbox-title-inset) - var(--listing-check)); }
 .kestrel .overview-page .trow-title-button:hover, .kestrel .overview-page :is(.qrow-open, button.qrow-main):hover .inbox-title {
   text-decoration: underline;
   text-underline-offset: 3px;

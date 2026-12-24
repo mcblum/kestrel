@@ -399,6 +399,47 @@ describe('a pull request workflow and Mark complete from a phone (2026-12-10)', 
     }
   });
 
+  it('reads the sessions under a session when the phone opens it, as the window does', async () => {
+    const d = await desk();
+    try {
+      const parent = await d.start('claude');
+      await d.settle();
+      const child = (await d.workspace.delegate(parent.id, [{ projectId: d.project.id, brief: 'Part' }])).children[0]!;
+      await d.workspace.setState(child.id, 'done', 'Finished');
+      await d.workspace.seen.markUnread([parent.id, child.id]);
+
+      expect(await d.ok('session.seen', { sessionId: parent.id })).toEqual({ seen: true });
+
+      const seen = await d.workspace.seen.view();
+      expect(seen[parent.id]).toBeGreaterThan(0);
+      expect(seen[child.id]).toBeGreaterThan(0);
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it('leaves a session under it that is kept off Kestrel Connect unread when the phone opens the lead', async () => {
+    let hidden = '';
+    const d = await desk(() => ({ projectKeptOff: (id) => id === hidden }));
+    try {
+      const away = await createProject(d.workspace, { name: 'Private' });
+      hidden = away.id;
+      const parent = await d.start('claude');
+      await d.settle();
+      const child = (await d.workspace.delegate(parent.id, [{ projectId: away.id, brief: 'Secret part' }])).children[0]!;
+      await d.workspace.setState(child.id, 'done', 'Finished');
+      await d.workspace.seen.markUnread([parent.id, child.id]);
+
+      expect(await d.ok('session.seen', { sessionId: parent.id })).toEqual({ seen: true });
+
+      const seen = await d.workspace.seen.view();
+      expect(seen[parent.id]).toBeGreaterThan(0);
+      expect(seen[child.id]).toBe(0);
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
   it('marks a session and the sessions under it complete as the window does, unpinning them, and opens it again', async () => {
     const d = await desk();
     const parent = await d.start('claude');

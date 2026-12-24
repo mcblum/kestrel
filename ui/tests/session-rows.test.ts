@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { act, createElement as h } from 'react';
 import type { Link, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { LISTING_PAGE } from '../src/components/listingPages.ts';
-import { families, FAMILY_ROWS, flatFamilies, rowKey, sessionPage, tableBranches } from '../src/pages/sessionRows.ts';
+import { families, FAMILY_ROWS, flatFamilies, rowKey, selectionActions, sessionPage, tableBranches } from '../src/pages/sessionRows.ts';
 import { withDesktopDOM } from './desktop-dom.ts';
 
 const now = Date.now();
@@ -17,6 +17,19 @@ const list = (count: number, patch: (n: number) => object = () => ({})) => Array
 const under = (parentId: string, ...children: string[]) => children.map((childId) => ({ id: `${parentId}-${childId}`, parentId, childId, kind: 'delegate', createdAt: now }) as Link);
 const ids = (rows: readonly { kind: string }[]) => (rows as Parameters<typeof rowKey>[0][]).map(rowKey);
 const none = () => 0;
+
+test('the selection bar leads with the list\'s own action and keeps the other in its menu', () => {
+  const groups = [{ id: 'group:g', label: 'Group' }];
+
+  const sessions = selectionActions('archive', { archive: true, read: false }, groups);
+  const unread = selectionActions('read', { archive: false, read: true }, []);
+
+  assert.deepEqual(sessions.primary, { id: 'archive', label: 'Archive', disabled: false });
+  assert.deepEqual(sessions.items.map(({ id, label, disabled }) => ({ id, label, disabled })), [{ id: 'read', label: 'Mark as read', disabled: true }, { id: 'move', label: 'Move to group', disabled: false }]);
+  assert.deepEqual(sessions.items[1]!.children, groups);
+  assert.deepEqual(unread.primary, { id: 'read', label: 'Mark as read', disabled: false });
+  assert.deepEqual(unread.items.map(({ id, disabled }) => ({ id, disabled })), [{ id: 'archive', disabled: true }, { id: 'move', disabled: true }]);
+});
 
 test('a family stands where its lead does, siblings keep the order given, and a page never splits one', () => {
   const sessions = list(50);
@@ -33,6 +46,13 @@ test('a family stands where its lead does, siblings keep the order given, and a 
   const last = sessionPage(all, 3, none);
   assert.deepEqual([last.shown, last.next], [50, 0]);
   assert.equal(new Set(ids(last.rows)).size, 50, 'every session once');
+});
+
+test('a short list takes pages of its own size', () => {
+  const page = sessionPage(flatFamilies(list(12)), 1, none, 5);
+
+  assert.deepEqual(ids(page.rows), ['s0', 's1', 's2', 's3', 's4']);
+  assert.deepEqual([page.shown, page.total, page.next], [5, 12, 5]);
 });
 
 test('a large family shows its first few, then its own Show more, which pushes no other row away', () => {

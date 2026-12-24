@@ -26,6 +26,7 @@ import { ImportOnboarding } from './ImportOnboarding.tsx';
 import { showsImportOnboarding } from './overviewOnboarding.ts';
 import { StarterSurface } from './StarterSurface.tsx';
 import { SessionTable } from './SessionTable.tsx';
+import type { SessionAction } from './sessionRows.ts';
 import { initialOverviewMode, OVERVIEW_MODE_KEY, OVERVIEW_MODE_LABEL, OVERVIEW_MODES, type OverviewMode } from './overviewMode.ts';
 import { ClusterView } from '../cluster/ClusterView.tsx';
 import './overview.css';
@@ -41,12 +42,19 @@ function Section({ title, count, children }: { title: string; count: number; chi
   );
 }
 
-/** A section of session rows, left out when it has none. */
-function TableSection({ title, count, rows, workspace, children }: { title: string; count: number; rows: readonly SessionView[]; workspace: WorkspaceState; children?: React.ReactNode }) {
+/** How many sessions a section shows, the most recent first, and each Show more adds. */
+const SECTION_ROWS = 5;
+
+/**
+ * A section of session rows, left out when it has none. Its rows are picked and acted on from its own bar, and it draws
+ * its most recent few with Show more under them (docs/designs/listings.md), so many unread sessions do not push the rest
+ * off the page.
+ */
+function TableSection({ title, count, rows, workspace, action, children }: { title: string; count: number; rows: readonly SessionView[]; workspace: WorkspaceState; action?: SessionAction; children?: React.ReactNode }) {
   if (rows.length === 0) return null;
   return (
     <Section title={title} count={count}>
-      <SessionTable sessions={rows} workspace={workspace} showProject showStatus={showsStatus(rows)} bare />
+      <SessionTable selectable action={action} pageKey={title} pageSize={SECTION_ROWS} sessions={rows} workspace={workspace} showProject showStatus={showsStatus(rows)} bare />
       {children}
     </Section>
   );
@@ -136,7 +144,7 @@ export function OverviewPage({ workspace }: { workspace: WorkspaceState }) {
               </Section>
             )}
             <WorktreeCleanupNotice />
-            <TableSection title="Unread" count={counts.unread} rows={rows.unread} workspace={workspace} />
+            <TableSection title="Unread" count={counts.unread} rows={rows.unread} workspace={workspace} action="read" />
             <TableSection title={FILTER_LABEL.working} count={counts.working} rows={rows.working} workspace={workspace} />
             <TableSection title={FILTER_LABEL.review} count={counts.review} rows={rows.review} workspace={workspace} />
             <TableSection title={FILTER_LABEL.interrupted} count={counts.interrupted} rows={rows.interrupted} workspace={workspace} />

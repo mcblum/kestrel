@@ -4,9 +4,9 @@ import { fitsGroup } from '@kestrel/agent-contract/projects';
 import { ListingCheckbox, ListingControls, useListingSelection, type ListingSearch, type RowSelection } from '../components/ListingSelection.tsx';
 import { ListingMore, NestedListingMore } from '../components/ListingMore.tsx';
 import { LISTING_PAGE, useListingPages } from '../components/listingPages.ts';
-import { families, flatFamilies, rowKey, sessionPage, tableBranches, type TableRow } from './sessionRows.ts';
+import { families, flatFamilies, rowKey, selectionActions, sessionPage, tableBranches, type SessionAction, type TableRow } from './sessionRows.ts';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
-import { actions } from '../store.ts';
+import { actions, useApp } from '../store.ts';
 import { destinationOf } from '../splitNavigation.ts';
 import { importedMark } from '@kestrel/imported-sessions';
 import { contextMenu } from '../menuState.ts';
@@ -16,7 +16,7 @@ import { useMachineName } from '../machines.ts';
 import { memo, useMemo, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
-import { statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/core';
+import { sessionDot, statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/core';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
 import { useRowDot, waitsClass } from '../components/useRowDot.ts';
@@ -144,6 +144,8 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
 
 interface Props {
   selectable?: boolean;
+  /** What the selection bar's button does at once; the other is in its menu. Archive, or Mark as read where the list is of unread sessions. */
+  action?: SessionAction;
   openConversation?: boolean;
   sessions: readonly SessionView[];
   workspace: WorkspaceState;
@@ -161,6 +163,8 @@ interface Props {
   depths?: ReadonlyMap<string, number>;
   /** Draw the list a page at a time, with Show more under it. It names the filters, search and sort in force: changing them starts again at the first page. */
   pageKey?: string;
+  /** How many rows a page holds, where that is fewer than a listing's usual (an Overview section). */
+  pageSize?: number;
   /** Draw children under their lead (a project's page). For a paged list; `depths` is for one whose order is already a tree's. */
   nested?: boolean;
   /** Search, held in the selection bar (needs `selectable`); it stays when nothing matches. */
@@ -170,17 +174,17 @@ interface Props {
 }
 
 /** The rows to draw: every session given, or with `pageKey` the pages asked for so far. */
-function useTableRows({ matching, links, depths, pageKey, nested }: { matching: readonly SessionView[]; links: WorkspaceState['links']; nested: boolean } & Pick<Props, 'depths' | 'pageKey'>) {
+function useTableRows({ matching, links, depths, pageKey, pageSize, nested }: { matching: readonly SessionView[]; links: WorkspaceState['links']; nested: boolean } & Pick<Props, 'depths' | 'pageKey' | 'pageSize'>) {
   const { pages, more, showMore } = useListingPages(pageKey);
   const page = useMemo(() => pageKey === undefined ? null
-    : sessionPage(nested ? families(matching, links) : flatFamilies(matching), pages, id => more[id] ?? 0), [matching, links, nested, pageKey, pages, more]);
+    : sessionPage(nested ? families(matching, links) : flatFamilies(matching), pages, id => more[id] ?? 0, pageSize), [matching, links, nested, pageKey, pageSize, pages, more]);
   const rows = useMemo<readonly TableRow[]>(() => page?.rows ?? matching.map(session => ({ kind: 'session', session, depth: depths?.get(session.id) ?? 0 })), [page, matching, depths]);
   const sessions = useMemo(() => rows.flatMap(row => row.kind === 'session' ? [row.session] : []), [rows]);
   return { rows, sessions, page, showMore };
 }
 
-export function SessionTable({ selectable = false, sessions: matching, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths, pageKey, nested = false, search, empty }: Props) {
-  const { rows, sessions, page, showMore } = useTableRows({ matching, links: workspace.links, depths, pageKey, nested });
+export function SessionTable({ selectable = false, action = 'archive', sessions: matching, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths, pageKey, pageSize, nested = false, search, empty }: Props) {
+  const { rows, sessions, page, showMore } = useTableRows({ matching, links: workspace.links, depths, pageKey, pageSize, nested });
   const selection = useListingSelection(useMemo(() => sessions.map(s => s.id), [sessions]));
   const selectedSessions = sessions.filter(session => selection.picked.has(session.id));
   const groups = workspace.groups.filter(group => selectedSessions.every(session => fitsGroup(group, session)) && selectedSessions.some(session => session.groupId !== group.id));
@@ -192,6 +196,15 @@ export function SessionTable({ selectable = false, sessions: matching, workspace
     for (const session of selectedSessions) {
       if (session.groupId !== destination) await actions.moveSession(session.id, destination);
     }
+  }
+  // Read state is asked only where there is a bar to act on it, so a read-only table does not redraw on every look.
+  const seen = useApp(s => selectable ? s.seen : null);
+  const selectedUnread = selectedSessions.filter(session => sessionDot(session, seen) === 'unread').map(session => session.id);
+  const bar = selectionActions(action, { archive: selectedSessions.length > 0 && !selectedSessions.some(isOpenWork), read: selectedUnread.length > 0 }, destinations);
+  function act(id: string) {
+    if (id === 'archive') void actions.archiveSelectedSessions(selection.selected);
+    else if (id === 'read') void actions.markSessionsSeen(selectedUnread, true, true);
+    else void moveSelected(id === 'no-group' ? null : id.slice('group:'.length));
   }
   const branches = useMemo(() => tableBranches(rows), [rows]);
   const withGroup = showGroup && !bare;
@@ -215,11 +228,11 @@ export function SessionTable({ selectable = false, sessions: matching, workspace
   return (
     <>
     {selectable && <ListingControls selection={selection} search={search} scoped label={`Select all ${sessions.length} shown`}>
-      <ListingActionButton label="Archive" disabled={!selectedSessions.length || selectedSessions.some(isOpenWork)} onClick={() => void actions.archiveSelectedSessions(selection.selected)} menu={{
+      <ListingActionButton label={bar.primary.label} disabled={bar.primary.disabled} onClick={() => act(bar.primary.id)} menu={{
         label: 'More actions for selected sessions',
-        disabled: destinations.length === 0,
-        items: [{ id: 'move', label: 'Move to group', children: destinations }],
-        onPick: item => void moveSelected(item.id === 'no-group' ? null : item.id.slice('group:'.length)),
+        disabled: selectedSessions.length === 0,
+        items: bar.items,
+        onPick: item => act(item.id),
       }} />
     </ListingControls>}
     {sessions.length === 0 && empty ? empty : <Listing layout="grid" className={`${showProject ? ' with-project' : ''}${withGroup ? ' with-group' : ''}${showStatus ? '' : ' no-status'}${bare ? ' compact' : ''}`.trim()}>

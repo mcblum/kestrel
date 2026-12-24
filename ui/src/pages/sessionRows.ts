@@ -1,6 +1,6 @@
 // Which rows a long session list draws (design/long-lists): sessions a page at a time, a project's children under their
 // lead, and a lead with many of them cut short with a Show more of its own. Pure; SessionTable draws what this returns.
-import { buildTree, type Link, type SessionView, type TreeNode } from '@kestrel/agent-contract/core';
+import { buildTree, type Link, type MenuItem, type SessionView, type TreeNode } from '@kestrel/agent-contract/core';
 import { LISTING_PAGE } from '../components/listingPages.ts';
 
 /** How many sessions under one lead are drawn before that lead's own Show more. */
@@ -44,13 +44,14 @@ export interface SessionPage {
 }
 
 /**
- * The first `pages` pages. A page is whole families until it holds LISTING_PAGE rows, so none is split by its end. Pages
- * are measured with every family cut short, whatever was opened: opening one never pushes another off the page.
+ * The first `pages` pages. A page is whole families until it holds `size` rows (LISTING_PAGE unless the list is a short
+ * one, an Overview section), so none is split by its end. Pages are measured with every family cut short, whatever was
+ * opened: opening one never pushes another off the page.
  */
-export function sessionPage(all: readonly Family[], pages: number, openedOf: (leadId: string) => number): SessionPage {
+export function sessionPage(all: readonly Family[], pages: number, openedOf: (leadId: string) => number, size = LISTING_PAGE): SessionPage {
   const pageEnd = (from: number): number => {
     let end = from;
-    for (let rows = 0; end < all.length && rows < LISTING_PAGE; end++) rows += drawnOf(all[end]!, 0);
+    for (let rows = 0; end < all.length && rows < size; end++) rows += drawnOf(all[end]!, 0);
     return end;
   };
   let end = 0;
@@ -87,4 +88,25 @@ export function tableBranches(rows: readonly TableRow[]): ReadonlyMap<string, Br
     }
   }
   return branches;
+}
+
+/** What a session list's selection bar can do at once: the other one is in its menu. */
+export type SessionAction = 'archive' | 'read';
+
+const ACTION_LABEL: Readonly<Record<SessionAction, string>> = { archive: 'Archive', read: 'Mark as read' };
+
+/**
+ * The selection bar's button and its menu. `lead` is done by the button itself (Archive on a list of sessions, Mark as
+ * read on a list of unread ones); the other follows in the menu, then Move to group. `can`: whether the picked sessions
+ * allow each.
+ */
+export function selectionActions(lead: SessionAction, can: Readonly<Record<SessionAction, boolean>>, destinations: MenuItem[]): { primary: { id: SessionAction; label: string; disabled: boolean }; items: MenuItem[] } {
+  const other: SessionAction = lead === 'archive' ? 'read' : 'archive';
+  return {
+    primary: { id: lead, label: ACTION_LABEL[lead], disabled: !can[lead] },
+    items: [
+      { id: other, label: ACTION_LABEL[other], disabled: !can[other] },
+      { id: 'move', label: 'Move to group', disabled: destinations.length === 0, children: destinations },
+    ],
+  };
 }
