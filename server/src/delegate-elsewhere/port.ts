@@ -2,15 +2,15 @@
 // caller, handed to the runtime once Connect exists (start-server.ts, and two-desks.ts in the tests). Without it no
 // other computer can be named, and the tools say so.
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import type { ClaimAnswer } from '../shared/job-step.ts';
+import type { ClaimAnswer, ClaimRefused } from '../shared/job-step.ts';
 import type { FollowupRunner } from '../shared/account-followups.ts';
 import type { ConnectOp } from '@kestrel/agent-contract/connect';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { MachineStatus } from '@kestrel/agent-contract/connect';
 
 export interface ElsewherePort {
-  /** Claims a followup's first run for this computer, once in the account (followups/claim.ts); `yours` again for the computer that has it. */
-  claimRun?(followup: string): Promise<ClaimAnswer>;
+  /** Claims a followup's first run for this computer, once in the account (followups/claim.ts); `yours` again for the computer that has it, and the service's reason when it refused the claim. */
+  claimRun?(followup: string): Promise<ClaimAnswer | ClaimRefused>;
   /** The computer of the account that has the claim on a followup's run, as the service says it; null for none, or while it cannot be asked. */
   runClaimedBy?(followup: string): Promise<string | null>;
   /** Reads the account's sessions and followups, and sends this computer's followups, now: the devices on the account, or null when it did not all go through. */

@@ -140,7 +140,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     unwire = wireElsewhere(runtime, workspace, again);
     return again;
   };
-  return { restartOffline, workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
+  return { restartOffline, vault: connectDeps.vault, workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
 }
 
 /** A window's POST as it came back: the status, and the body's error or answer (null for 204). */

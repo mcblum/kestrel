@@ -290,6 +290,66 @@ describe('account Vault', () => {
     expect((await start(clone.id)).handed).toMatchObject([{ missing: ['Authorization'] }, { missing: ['TOKEN'] }]);
   });
 
+  it('reads a granted secret right after a restart, before the account’s devices are read again', async () => {
+    const { laptop, mini, quiesce } = await account({}, { accountVault: true });
+    const source = laptop.desk.secretSync!;
+    await source.create({ name: 'TOKEN', projects: [], format: 'Text', value: 'fixture-kept', access: [laptop.id(), mini.id()] });
+    await source.create({ name: 'LOCAL', projects: [], format: 'Text', value: 'fixture-withheld' });
+    mini.desk.secretSync!.kick();
+    await quiesce();
+
+    // Kestrel is closed and opened again with Kestrel Connect away: its device list has not been read.
+    const again = await mini.restartOffline();
+    expect(again.keys.memberIds()).toEqual([]);
+    const credentials = await again.secretSync!.credentials(null);
+    expect(credentials?.byName('TOKEN')).toBe('fixture-kept');
+    expect(credentials?.byName('LOCAL')).toBeUndefined();
+    expect(again.otherComputers()).toEqual([{ id: laptop.id(), name: 'MacBook Pro' }]);
+  });
+
+  it('keeps a computer removed here denied after a restart, when Kestrel Connect never took the removal', async () => {
+    const { service, laptop, mini, quiesce } = await account({}, { accountVault: true });
+    await laptop.desk.secretSync!.create({ name: 'TOKEN', projects: [], format: 'Text', value: 'fixture-kept', access: [laptop.id(), mini.id()] });
+    mini.desk.secretSync!.kick();
+    await quiesce();
+    const token = async (desk: typeof mini.desk) => (await desk.secretSync!.credentials(null))?.byName('TOKEN');
+    expect(await token(mini.desk)).toBe('fixture-kept');
+
+    vi.spyOn(service, 'removeDevice').mockRejectedValue(new Error('Connect is down'));
+    await expect(mini.desk.removeDevice(laptop.id())).rejects.toThrow('can no longer reach this computer');
+    expect(await token(mini.desk)).toBeUndefined();
+
+    const again = await mini.restartOffline();
+    // The keyring kept from before still lists it: the removal kept beside it is what denies it.
+    expect(again.keys.member(laptop.id())).not.toBeNull();
+    expect(again.otherComputers()).toEqual([]);
+    expect(await token(again)).toBeUndefined();
+  });
+
+  it('asks Kestrel Connect to remove a device only once the removal is saved here, and saves it when removed again', async () => {
+    const { service, laptop, mini, quiesce } = await account({}, { accountVault: true });
+    await laptop.desk.secretSync!.create({ name: 'TOKEN', projects: [], format: 'Text', value: 'fixture-kept', access: [laptop.id(), mini.id()] });
+    mini.desk.secretSync!.kick();
+    await quiesce();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const asked = vi.spyOn(service, 'removeDevice');
+    vi.spyOn(mini.vault, 'write').mockRejectedValueOnce(new Error('the disk is full'));
+
+    // Connect is reachable, and is not asked: the device stays listed, so it can be removed again.
+    await expect(mini.desk.removeDevice(laptop.id())).rejects.toThrow('could not save the removal here');
+    expect(asked).not.toHaveBeenCalled();
+    expect(mini.desk.view().devices.some((d) => d.id === laptop.id())).toBe(true);
+    // Denied at once all the same, but not in what a restart reads.
+    expect(mini.desk.otherComputers()).toEqual([]);
+    expect((await mini.vault.read()).removed ?? []).toEqual([]);
+
+    asked.mockRejectedValueOnce(new Error('Connect is down'));
+    await expect(mini.desk.removeDevice(laptop.id())).rejects.toThrow('Remove it again when Connect is back.');
+    expect((await mini.vault.read()).removed).toEqual([laptop.id()]);
+    const again = await mini.restartOffline();
+    expect((await again.secretSync!.credentials(null))?.byName('TOKEN')).toBeUndefined();
+  });
+
   it('applies direct agent access and requires a fresh one-time approval', async () => {
     const { laptop } = await account({}, { accountVault: true });
     const { runtime, fake } = laptop;

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { JobClaims } from '../../jobs/scheduler.ts';
-import type { ClaimAnswer } from '../../shared/job-step.ts';
+import type { ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
 import { catchUpWindow } from '@kestrel/agent-contract/workflows';
@@ -8,7 +8,7 @@ import { sealRecord, tagOf } from '../account-key.ts';
 import type { ServiceCall } from './held-api.ts';
 import { JoinApi } from './join-api.ts';
 import { BODY_MAX, TITLE_MAX, type PushPayload } from './push.ts';
-import { ServiceRefusal } from './service.ts';
+import { ServiceBusy, ServiceRefusal } from './service.ts';
 import type { JobVerdict } from '@kestrel/factories';
 
 interface Link {
@@ -33,6 +33,25 @@ function unreported(name: string, error: unknown): void {
   console.error(`[kestrel] Kestrel Connect did not take the result of "${name}": ${why}`);
 }
 
+const REASON_MAX = 300;
+/** A run this long without a space is no word of a reason: a token, a key or sealed text the service repeated. */
+const OPAQUE = /[\w+/=.-]{40,}/g;
+
+/** Why the service refused, fit for the log and for a person: one line, bounded, with nothing opaque in it. */
+function reasonOf(refusal: ServiceRefusal): string {
+  if (refusal instanceof ServiceBusy) return 'It is busy. Try again in a moment.';
+  return refusal.message.replace(OPAQUE, '…').replace(/\s+/g, ' ').trim().slice(0, REASON_MAX);
+}
+
+/** What a scheduled job or an arrival reads a refusal as: held while the account has no room, else as when the service was not reached. */
+function settled(answer: ClaimAnswer | ClaimRefused): ClaimAnswer {
+  if (typeof answer === 'string') return answer;
+  return answer.held ? 'held' : 'unreachable';
+}
+
+/** What a claim is for, as the log says it: never a name, which may be a private one. */
+type Claimed = 'a scheduled job' | 'an arrival' | 'a followup';
+
 export class JobExpectations implements JobClaims {
   constructor(readonly link: () => Link | null, private readonly now: () => number) {}
 
@@ -50,7 +69,7 @@ export class JobExpectations implements JobClaims {
     const link = this.link();
     if (!link) return 'unreachable' as const;
     const id = expectationId(link.key.idKey, job.id, occ.id);
-    return this.take(link, id, job.def.name, Math.min(86_400, job.def.timeoutMinutes * 60 + 15), !occ.id.startsWith('t-') && job.def.retryElsewhere === true);
+    return settled(await this.take(link, id, 'a scheduled job', job.def.name, Math.min(86_400, job.def.timeoutMinutes * 60 + 15), !occ.id.startsWith('t-') && job.def.retryElsewhere === true));
   }
 
   /**
@@ -59,9 +78,14 @@ export class JobExpectations implements JobClaims {
    * and the user is told by the service. `name` is what the notice calls it.
    */
   async claimArrival(workflow: string, key: string, name: string, limitSeconds: number, quiet = false): Promise<ClaimAnswer> {
+    return settled(await this.askArrival(workflow, key, name, limitSeconds, quiet));
+  }
+
+  /** `claimArrival`, with the service's reason when it refused the claim itself. */
+  async askArrival(workflow: string, key: string, name: string, limitSeconds: number, quiet = false): Promise<ClaimAnswer | ClaimRefused> {
     const link = this.link();
     if (!link) return 'unreachable';
-    return this.take(link, arrivalExpectationId(link.key.idKey, workflow, key), name, limitSeconds, true, quiet);
+    return this.take(link, arrivalExpectationId(link.key.idKey, workflow, key), workflow === FOLLOWUP_RUN ? 'a followup' : 'an arrival', name, limitSeconds, true, quiet);
   }
 
   /**
@@ -93,16 +117,20 @@ export class JobExpectations implements JobClaims {
       .catch((error: unknown) => unreported(name, error));
   }
 
-  /** The one claim: an atomic PUT on the service, its refusals read as a job's are. */
-  private async take(link: Link, id: string, name: string, limit: number, retry: boolean, quiet = false): Promise<ClaimAnswer> {
+  /** The one claim: an atomic PUT on the service, its refusals read as a job's are. Any other refusal is said in the log. */
+  private async take(link: Link, id: string, claimed: Claimed, name: string, limit: number, retry: boolean, quiet = false): Promise<ClaimAnswer | ClaimRefused> {
     try {
       await link.call('PUT', `/expectations/${id}`, { limit, retry, generation: link.key.generation, ...(quiet ? {} : { notices: { expired: this.notice(link, id, name, 'expired') } }) });
       return 'yours' as const;
     } catch (error) {
       if (error instanceof ServiceRefusal) {
-        if (['held', 'not-open', 'expectations-limit', 'key-changed'].includes(error.code)) return 'held' as const;
+        if (['held', 'not-open', 'key-changed'].includes(error.code)) return 'held' as const;
         if (['done', 'already-held', 'claim-window-ended'].includes(error.code)) return 'done' as const;
+        const refused = reasonOf(error);
+        if (error.code === 'expectations-limit') return { refused, held: true as const };
         if (error.status === 409) return 'held' as const;
+        console.error(`[kestrel] Kestrel Connect refused the claim of ${claimed} (${error.status} ${error.code}): ${refused}`);
+        return { refused };
       }
       return 'unreachable' as const;
     }
@@ -166,9 +194,10 @@ const RUN_CLAIM_SECONDS = 86_400;
  * Where the claim on a followup's run stands: the computer that has it, or the key it is claimed under when none does. A
  * claim is settled for good, so one of a computer no longer on the account passes to the key made of the two, the same
  * for every computer: they race for that one as for the first. Read fresh from the service, the devices last, so a
- * computer that claimed after joining is never taken for a removed one. Null while the service cannot be asked.
+ * computer that claimed after joining is never taken for a removed one. Null while the service cannot be asked, and its
+ * reason when it refused to say.
  */
-async function runClaim(claims: JobExpectations, followup: string): Promise<{ key: string; holder: string | null } | null> {
+async function runClaim(claims: JobExpectations, followup: string): Promise<{ key: string; holder: string | null } | ClaimRefused | null> {
   const link = claims.link();
   if (!link) return null;
   try {
@@ -185,25 +214,28 @@ async function runClaim(claims: JobExpectations, followup: string): Promise<{ ke
     }
   } catch (error) {
     console.error('[kestrel] could not read who runs a followup', error instanceof Error ? error.message : error);
-    return null;
+    return error instanceof ServiceRefusal ? { refused: reasonOf(error) } : null;
   }
 }
 
+const holderOf = (claim: Awaited<ReturnType<typeof runClaim>>): string | null => (claim && 'holder' in claim ? claim.holder : null);
+
 /** A followup's first run claimed for this computer, and settled at once (followups/claim.ts); `yours` again when it has it already. */
-export async function claimFollowupRun(claims: JobExpectations, followup: string): Promise<ClaimAnswer> {
+export async function claimFollowupRun(claims: JobExpectations, followup: string): Promise<ClaimAnswer | ClaimRefused> {
   const me = claims.link()?.device;
   const before = await runClaim(claims, followup);
   if (!me || !before) return 'unreachable';
+  if ('refused' in before) return before;
   if (before.holder) return before.holder === me ? 'yours' : 'held';
-  const answer = await claims.claimArrival(FOLLOWUP_RUN, before.key, 'A followup', RUN_CLAIM_SECONDS, true);
+  const answer = await claims.askArrival(FOLLOWUP_RUN, before.key, 'A followup', RUN_CLAIM_SECONDS, true);
   if (answer === 'yours') await claims.reportArrival(FOLLOWUP_RUN, before.key, 'A followup', 'ok', '', true);
   // An answer that was lost may have been a win: the service says whose it is.
-  if (answer !== 'yours' && (await runClaim(claims, followup))?.holder === me) return 'yours';
+  if (answer !== 'yours' && holderOf(await runClaim(claims, followup)) === me) return 'yours';
   return answer;
 }
 
 /** The computer of the account that has the claim on a followup's run; null when none does, or the service cannot be asked. */
-export const followupRunHolder = async (claims: JobExpectations, followup: string): Promise<string | null> => (await runClaim(claims, followup))?.holder ?? null;
+export const followupRunHolder = async (claims: JobExpectations, followup: string): Promise<string | null> => holderOf(await runClaim(claims, followup));
 
 export class JobVerdicts {
   private cursor: number | null = null;

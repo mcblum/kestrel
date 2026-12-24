@@ -14,6 +14,8 @@ import { StepActions } from '../step-actions.ts';
 import { Intake } from './intake.ts';
 import { computer, FakeExpectations, inputOf } from './test-support.ts';
 import { until } from '../../test-agent.ts';
+import { FakeService } from '../../connect/link/connect-fakes.ts';
+import { JobExpectations } from '../../connect/link/job-expectations.ts';
 
 const triage = { name: 'Triage', project: 'example.com/app', on: ['Studio', 'Worker'], start: 'look', stages: { look: { does: { role: 'build' }, prompt: 'Look into it.', readOnly: true, to: [{ stage: 'end' }] } } };
 const shipping = { ...triage, name: 'Ship it', on: [], stages: { look: { does: { role: 'build' }, prompt: 'Fix it.', to: [{ stage: 'open' }] }, open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } } };
@@ -76,6 +78,31 @@ describe('one computer takes what arrived at a factory', () => {
       expect(await a.store.get(MY_FACTORY_ID, 'inbox', record!.id)).toMatchObject({ fields: { seen: true, text: 'Ticket changed' } });
       expect(await a.store.collections(MY_FACTORY_ID)).toMatchObject([{ name: 'inbox', count: 1 }]);
     }
+  });
+
+  it('collects nothing while the service refuses the quiet claim, and collects once it takes one', async () => {
+    const service = new FakeService();
+    service.held.generation = 1;
+    service.held.expectationNow = () => clock.t;
+    service.held.legacyNotices = true;
+    const { id: device } = await service.registerDevice('token', 'Studio');
+    const key = { idKey: Buffer.alloc(32, 1), adk: Buffer.alloc(32, 2), generation: 1 };
+    const claims = new JobExpectations(() => ({ key, device, name: 'Studio', call: (method, path, body) => service.call('token', device, method, path, body) }), () => clock.t);
+    const a = computer('dev-a', ['Studio'], Object.assign(new FakeExpectations(), { for: () => claims }), clock);
+    await a.service.setSwitch('hook', true);
+    a.factory.inputs = [{ ...inputOf('collecting', collecting[0]!), collect: 'inbox' }];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await a.intake.take(arrival('collecting'))).toMatchObject({ taken: 'wait', why: 'The collection claim is not available yet.' });
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('refused the claim of an arrival (400 bad-request)'));
+      // What the input and its factory are called stays out of the log.
+      expect(logged.mock.calls.flat().join('\n')).not.toMatch(/My factory|Errors/);
+    } finally {
+      logged.mockRestore();
+    }
+    expect(await a.store.collected(MY_FACTORY_ID)).toEqual([]);
+    service.held.legacyNotices = false;
+    expect(await a.intake.take(arrival('collecting'))).toMatchObject({ taken: 'collected' });
   });
 
   it('two computers and one arrival: only the first in `on` takes it, records it once and starts its run', async () => {

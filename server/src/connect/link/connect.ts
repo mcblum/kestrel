@@ -7,7 +7,7 @@ import { keptOffWords } from '@kestrel/artifacts';
 import type { ArtifactScope } from '@kestrel/agent-contract/artifacts';
 import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { factoryStoreSharing, factoryStays } from '@kestrel/agent-contract/factories';
-import type { ClaimAnswer } from '../../shared/job-step.ts';
+import type { ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
 import { claimFollowupRun, followupRunHolder, JobExpectations } from './job-expectations.ts';
 import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
@@ -367,8 +367,12 @@ export class KestrelConnect {
   private dispatcher: { deviceId: string; dispatch: Dispatch } | null = null;
   /** The account's devices, read from the service while connected. */
   private accountDevices: ServiceDevice[] = [];
+  /** Whether the account's device list was read since this start (or sign-in): until then an empty list says nothing. */
+  private devicesRead = false;
   /** Devices removed here: refused at once, before the keyring is rotated without them. */
-  private readonly removedHere = new Set<string>();
+  private get removedHere(): ReadonlySet<string> {
+    return new Set(this.data.removed);
+  }
   /** The account's computers' latest status beats, held live from the service's pushes (machine-status.ts). */
   readonly statuses: MachineStatuses;
   /** Status changes reach the windows at most once per beat. */
@@ -459,7 +463,8 @@ export class KestrelConnect {
       },
       wordsRefusal: this.wordsRefusal,
       trust: () => trustOf(this.data.keys),
-      saveTrust: (next) => this.save({ ...this.data, keys: next }),
+      // A removal is done with once the trusted keyring no longer lists the device: that alone keeps it out.
+      saveTrust: (next) => this.save({ ...this.data, keys: next, removed: this.data.removed?.filter((id) => next.devices.some((d) => d.id === id)) }),
       changed: () => this.changed(),
       now: deps.now,
     });
@@ -535,7 +540,7 @@ export class KestrelConnect {
         })
       : null;
     // The account's computers, desktops and worker nodes alike (W2): whose sessions, projects, offers and seen marks are read.
-    const machines = () => this.accountDevices.filter((d) => isComputerKind(d.kind) && !this.removedHere.has(d.id) && this.keys.member(d.id) !== null).map((d) => ({ id: d.id, name: d.name }));
+    const machines = () => this.trustedComputers();
     this.seen = deps.seen
       ? new SeenSync({
           registry: this.background,
@@ -986,13 +991,14 @@ export class KestrelConnect {
   /**
    * A followup's first run, claimed once in the account (followups/claim.ts). With no account, or Kestrel Connect
    * switched off, nothing of a followup is shared and it is this computer's to run; so it is while the service cannot be
-   * asked and the keyring has no other computer.
+   * asked, or refuses the claim, and the keyring has no other computer.
    */
-  async claimRun(followup: string): Promise<ClaimAnswer> {
+  async claimRun(followup: string): Promise<ClaimAnswer | ClaimRefused> {
     const me = this.deviceIdHere();
     if (!this.enabled || !me) return 'yours';
     const answer = await claimFollowupRun(this.jobExpectations(Date.now), followup);
-    return answer === 'unreachable' && !this.keys.hasOtherComputer(me, this.removedHere) ? 'yours' : answer;
+    const isUndecided = answer === 'unreachable' || typeof answer !== 'string';
+    return isUndecided && !this.keys.hasOtherComputer(me, this.removedHere) ? 'yours' : answer;
   }
 
   /**
@@ -1236,6 +1242,7 @@ export class KestrelConnect {
     if (!this.isSetupFinished() || this.link.link.state !== 'connected') return;
     try {
       this.accountDevices = await new JoinApi(this.call()).devices();
+      this.devicesRead = true;
       this.statuses.took(this.accountDevices);
       await this.adoptName();
       // A computer joined or left: its sessions arrive, or go.
@@ -2026,9 +2033,9 @@ export class KestrelConnect {
     await this.push?.forget();
     for (const device of this.accountDevices) this.values?.dropDevice(device.id);
     this.accountDevices = [];
+    this.devicesRead = false;
     this.statuses.forget();
     this.ownStatus = null;
-    this.removedHere.clear();
     this.removedFromAccount = false;
     this.nameProblem = null;
   }
@@ -2202,7 +2209,19 @@ export class KestrelConnect {
    */
   otherComputers(): { id: string; name: string }[] {
     const me = this.myDevice()?.id;
-    return this.accountDevices.filter((d) => isComputerKind(d.kind) && d.id !== me && !this.removedHere.has(d.id) && this.keys.member(d.id) !== null).map((d) => ({ id: d.id, name: d.name }));
+    return this.trustedComputers().filter((d) => d.id !== me);
+  }
+
+  /**
+   * The account's computers this one trusts, itself included. After a restart the device list is empty until Kestrel
+   * Connect answers; until then the keyring last accepted says who they are, as it does for `AccountKeys.member`. Read
+   * as "no other computers", that gap withheld granted Vault secrets and dropped the other computers' projects.
+   */
+  private trustedComputers(): { id: string; name: string }[] {
+    const listed = this.devicesRead ? this.accountDevices : this.keys.trustedDevices();
+    return listed
+      .filter((d) => (d.kind === undefined || isComputerKind(d.kind)) && !this.removedHere.has(d.id) && this.keys.member(d.id) !== null)
+      .map((d) => ({ id: d.id, name: d.name || 'another computer' }));
   }
 
   /**
@@ -2346,11 +2365,13 @@ export class KestrelConnect {
   async removeDevice(deviceId: string): Promise<ConnectView> {
     if (deviceId === this.data.device?.id) throw new Refused('This computer cannot remove itself. Sign out, or remove it from another device.');
     if (this.link.link.state === 'connected' && !this.accountDevices.some((d) => d.id === deviceId)) throw new Refused('That device is not on your account.');
-    this.removedHere.add(deviceId);
+    // Denied at once, then stored, and only then is the service asked: whatever it answers, the removal holds here after
+    // a restart. A write that failed stops it while the device is still listed, so removing it again stores it again.
+    const stored = this.save({ ...this.data, removed: [...new Set([...this.removedHere, deviceId])] }).then(() => true, () => false);
     this.values?.dropDevice(deviceId);
     this.channel.remove(deviceId);
     this.caller.remove(deviceId);
-    await this.writes;
+    if (!(await stored)) throw new Refused('The device is still on your account, and can reach this computer again after a restart: Kestrel could not save the removal here. Check that the disk is not full and remove it again, or remove it from another of your computers.');
     if (this.data.tokens) {
       try {
         await this.signedIn((token) => this.deps.service.removeDevice(token, deviceId));

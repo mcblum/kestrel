@@ -69,6 +69,8 @@ export interface VaultData {
   keysPut?: string;
   /** What this computer trusts about the account data key (account-keys.ts). Public keys only, never a key. */
   keys?: unknown;
+  /** Devices removed on this computer that the keyring it trusts still lists: denied here, across restarts too, whatever Kestrel Connect answered. */
+  removed?: string[];
 }
 
 export const EMPTY_VAULT: VaultData = { tokens: null, device: null };
@@ -116,6 +118,7 @@ function readAccountData(data: Partial<VaultData>): Omit<VaultData, 'accounts'> 
     ...(data.paired !== undefined ? { paired: data.paired } : {}),
     ...(data.keys !== undefined ? { keys: data.keys } : {}),
     ...(typeof data.keysPut === 'string' ? { keysPut: data.keysPut } : {}),
+    ...(data.removed !== undefined ? { removed: ids(data.removed) } : {}),
   };
 }
 

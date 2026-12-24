@@ -147,6 +147,14 @@ export class AccountKeys {
     return this.current?.keyring.devices.map((d) => ({ id: d.id, addedAt: d.addedAt })) ?? [];
   }
 
+  /**
+   * The devices of the keyring this device last accepted: the open one, or before the key is opened again after a
+   * restart the protected store's (one kept from before kinds and names were has neither).
+   */
+  trustedDevices(): readonly { id: string; kind?: DeviceKind; name?: string }[] {
+    return this.current?.keyring.devices ?? this.deps.trust()?.devices ?? [];
+  }
+
   /** The ids of the devices in the current keyring. */
   memberIds(): string[] {
     return this.current?.keyring.devices.map((d) => d.id) ?? [];
@@ -157,8 +165,7 @@ export class AccountKeys {
    * the protected store's list answers, as for `member`; a device kept there from before kinds were counts as one.
    */
   hasOtherComputer(me: string, removed: ReadonlySet<string>): boolean {
-    const devices: { id: string; kind?: DeviceKind }[] = this.current?.keyring.devices ?? this.deps.trust()?.devices ?? [];
-    return devices.some((d) => d.id !== me && !removed.has(d.id) && (d.kind === undefined || isComputerKind(d.kind)));
+    return this.trustedDevices().some((d) => d.id !== me && !removed.has(d.id) && (d.kind === undefined || isComputerKind(d.kind)));
   }
 
   /** The state the key is in: locked means the account has a key this device does not hold. */
