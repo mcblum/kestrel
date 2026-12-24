@@ -126,6 +126,16 @@ export interface AutopilotStop {
   at: number;
   why: string;
   notify: boolean;
+  /** The host refused the merge itself, for `error`: a workflow that owns this run repairs it (pull-requests/repair.ts). */
+  kind?: 'merge';
+  error?: string;
+}
+
+/** A merge that met a temporary problem and is asked for again at `at`: for this head only. */
+export interface MergeAgain {
+  head: string;
+  tries: number;
+  at: number;
 }
 
 /** Watching the pipeline on the commit a merge put on the target branch. */
@@ -183,6 +193,7 @@ export interface AutopilotRecord {
   head?: { sha: string; at: number };
   /** The failed checks the last round set out to fix. */
   lastFailed?: string[];
+  mergeAgain?: MergeAgain;
   /** The head it said was green, so it says so once per commit. */
   green?: string;
   /** Present once it is off. */

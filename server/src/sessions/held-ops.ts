@@ -181,6 +181,7 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
     .handle('pr.cancelWorkflow', (args) => page('pr.cancelWorkflow', args))
     .handle('pr.startWorkflow', (args) => page('pr.startWorkflow', args))
     .handle('pr.resumeWorkflow', (args) => page('pr.resumeWorkflow', args))
+    .handle('pr.skipCheck', (args) => page('pr.skipCheck', args))
     .handle('pr.skipWorkflow', (args) => page('pr.skipWorkflow', args))
     .handle('session.reviewOf', (args) => page('session.reviewOf', args))
     .handle('session.review', (args) => page('session.review', args))

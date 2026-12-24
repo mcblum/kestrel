@@ -1,5 +1,5 @@
 // The parameters of a pre-made step (shared/workflow-steps.ts), edited with the workflow editor's own fields: a channel
-// (and what a PagerDuty one does), a ticket move or the ticket to create, a request label, a wait, a store record. Nothing of its own to look at: the
+// (and what a PagerDuty one does), a ticket move or the ticket to create, a request label, a wait, a store record, a followup. Nothing of its own to look at: the
 // same labelled inputs and selects every other stage parameter uses.
 import { CREATE_SOURCES, isStepAction, PAGER_DEFAULT_SEVERITY, PAGER_KIND, PAGER_SEVERITIES, pagerFieldsOf, TICKET_MOVES, type PagerSeverity, type StepParams } from '@kestrel/agent-contract/workflows';
 import type { ActionDoes } from '@kestrel/agent-contract/workflows';
@@ -84,6 +84,12 @@ export function StepFields({ does, set }: { does: ActionDoes; set: (does: Action
         <Input label="Record id" path="does.id" value={does.id ?? ''} set={id => put({ id })} />
         <Input label="Write (one “field: text” a line)" path="does.write" multiline value={writeText(does.write)} set={text => put({ write: writeOf(text) })} />
         <Input label="Read (fields, comma separated)" path="does.read" value={(does.read ?? []).join(', ')} set={text => put({ read: text.split(',').map(f => f.trim()).filter(Boolean) })} />
+      </div>;
+    case 'followup':
+      return <div className="wf-fields">
+        <Input label="Key (the same key is always the same followup)" path="does.key" value={does.key ?? ''} set={key => put({ key })} />
+        <Input label="Title" path="does.title" value={does.title ?? ''} set={title => put({ title })} />
+        <Input label="Collection (each record is an item: text, and optionally context and again)" path="does.collection" value={does.collection ?? ''} set={collection => put({ collection })} />
       </div>;
     default:
       return null;

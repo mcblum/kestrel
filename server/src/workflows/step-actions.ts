@@ -1,5 +1,5 @@
 // The pre-made steps carried out (shared/workflow-steps.ts; Factories design, section 15, "Pre-made steps"): notify,
-// the ticket steps, a comment or label on the run's pull request, wait, and store. Like every action module it only
+// the ticket steps, a comment or label on the run's pull request, wait, store, and followup. Like every action module it only
 // carries out the stage a run is at and answers the engine with an event (done, waiting, failed); nothing here picks a
 // stage or reads a `when`, and nothing names a workflow. Each step is carried out once per try of its stage (`attempt`,
 // kept under `data.steps`), so a pass that looks again never sends twice. What writes outside the computer goes through
@@ -52,6 +52,8 @@ export interface StepDeps {
     write(factory: string, collection: string, id: string, fields: Record<string, StoreValue>, writer: string): Promise<void>;
     read(factory: string, collection: string, id: string): Promise<Readonly<Record<string, StoreValue>> | null>;
   } | null;
+  /** Bring the factory's followup of this key up to date from a collection of its store: what it did, in a line. Throws a Refused with the reason. */
+  followup?(run: Run, factory: string, step: { key: string; title: string; collection: string }): Promise<string>;
 }
 
 /**
@@ -190,7 +192,7 @@ export class StepActions implements WorkflowActions {
   }
 
   /**
-   * A step that is carried out at once: notify, a request note, store. What a notify or store step did outside the run is
+   * A step that is carried out at once: notify, a request note, store, followup. What a notify or store step did outside the run is
    * `landed` for this visit of its stage, so a Try again pressed while it was under way (or after a try that did it and
    * then failed) does not send the message again or write the record again.
    */
@@ -230,6 +232,12 @@ export class StepActions implements WorkflowActions {
       }
       case 'store':
         return this.store(run, at.name, step, source, visit, already);
+      case 'followup': {
+        // Not kept as `landed`: doing it again with the same records changes nothing.
+        if (!this.deps.followup) throw new Refused('Followups are not wired on this computer.');
+        if (!run.inFactory) throw new Refused(`"${at.name}" keeps a followup of the factory, and this run is in no factory.`);
+        return { outcome: 'done', summary: await this.deps.followup(run, run.inFactory.id, { key: step.key!, title: step.title!, collection: step.collection! }) };
+      }
       default:
         throw new Refused(`"${STEP_LABEL[step.action]}" is not carried out this way.`);
     }

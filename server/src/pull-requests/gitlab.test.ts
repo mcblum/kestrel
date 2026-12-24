@@ -55,6 +55,23 @@ describe('glab sign-in', () => {
     ]);
     expect(calls[0]).toMatchObject({ cwd: '/home', timeoutMs: 10_000 });
   });
+  it('asks again about a host it was not signed in to once told to, and keeps the hosts it is signed in to', async () => {
+    let signedIn = false;
+    const asked: string[] = [];
+    const check = glabSignInLookup(async (_command, args) => {
+      asked.push(args.at(-1)!);
+      if (args.at(-1) === 'b' && !signedIn) throw Object.assign(new Error('no'), { code: 1, stderr: 'no token' });
+      return { stdout: '' };
+    }, '/home');
+    await Promise.all([check('a'), check('b')]);
+    signedIn = true;
+    expect(await check('b')).toMatchObject({ signedIn: false });
+    check.forgetRefusals();
+    expect(await check('b')).toEqual({ signedIn: true });
+    await check('a');
+    expect(asked).toEqual(['a', 'b', 'b']);
+  });
+
   it('asks again after glab ran out of time, and shares one question among those waiting', async () => {
     let asked = 0;
     const check = glabSignInLookup(async () => {
@@ -226,6 +243,9 @@ describe('creating a merge request through glab', () => {
     expect(await publishPR('/repo', 'feat/x', form, { run, commands: gitlabCommands })).toEqual({ url: `${WEB}/13` });
     expect(calls.map((c) => [c.bin, ...c.args])).toEqual([
       ['glab', 'mr', 'list', '--source-branch=feat/x', '--output', 'json'],
+      // Read first, so that a refusal is about this commit and this hook.
+      ['git', 'rev-parse', '--verify', '--quiet', 'refs/heads/feat/x^{commit}'],
+      ['git', 'rev-parse', '--git-path', 'hooks/pre-push'],
       ['git', 'push', '--set-upstream', 'origin', 'refs/heads/feat/x:refs/heads/feat/x'],
       ['glab', 'mr', 'create', '--source-branch=feat/x', '--target-branch=main', '--title=Make search instant', '--description=Body text', '--yes'],
     ]);

@@ -4,7 +4,7 @@ import { PageSection } from '../components/PageSection.tsx';
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
-import { hasSubsteps, doneCount, type FollowupRow } from '@kestrel/factories';
+import { hasSubsteps, doneCount, itemNote, type FollowupRow } from '@kestrel/factories';
 import type { Followup } from '@kestrel/agent-contract/core';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
@@ -90,6 +90,7 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
         </Label>
         {trailing?.(item, entry.text)}
       </div>
+      {!editing && itemNote(entry) && <small className="fu-count fu-item-note">{itemNote(entry)}</small>}
       {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}
     </>} />;
 }

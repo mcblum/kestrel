@@ -10,9 +10,12 @@ import { PR_WORKFLOW, PR_WORKFLOW_ID, PR_WORKFLOW_VERSION, PR_STEPS, type PRStep
 import { workflowSteps, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import { LOCAL_RUN_MACHINE } from '../shared/account-runs.ts';
 import type { PRForm } from './create.ts';
+import type { PRRepair } from './repair.ts';
 import type { HostKind } from '@kestrel/agent-contract/core';
 
-export interface PRWorkflowRecord extends PRWorkflowProgress {
+export interface PRWorkflowRecord extends Omit<PRWorkflowProgress, 'repair'> {
+  /** What the workflow does about the step that failed (repair.ts); a window is told only its question. */
+  repair?: PRRepair;
   form?: PRForm;
   branch?: string;
   number?: number;

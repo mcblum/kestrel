@@ -8,6 +8,7 @@ export * from './design-review.ts';
 export * from './others-said.ts';
 export * from './autopilot.ts';
 export * from './pr-workflow.ts';
+export * from './pr-repair.ts';
 export * from './pr-workflow-parts.ts';
 export * from './pr-workflow-definition.ts';
 export * from './design-review-parts.ts';

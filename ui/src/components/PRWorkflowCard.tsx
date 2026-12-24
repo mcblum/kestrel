@@ -9,7 +9,7 @@ import type { PullRequestLookup } from '@kestrel/agent-contract/core';
 import type { Sourced } from '@kestrel/agent-contract/core';
 import { subtreeIds } from '@kestrel/agent-contract/core';
 import { requestCardHome } from '@kestrel/code-review';
-import { PR_ORDERS, childWorkflows, dockAttention, dockGroups, dockSelected, dockUnviewed, resumableStep, sessionWorkflows, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PROrder, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
+import { PR_ORDERS, childWorkflows, dockAttention, dockGroups, dockSelected, dockUnviewed, noteBeside, resumableStep, sessionWorkflows, shortCommit, workflowCardKey, workflowCardShown, workflowFinished, workflowIssue, workflowRef, workflowShown, workflowsListed, workflowStepStates, workflowViewRevision, type DockWorkflow, type PROrder, type PRStep, type PRStepState, type PRWorkflowChoices, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { finishedText } from '@kestrel/agent-contract/core';
 import { useMinuteNow } from '../useNow.ts';
@@ -225,7 +225,30 @@ function ResumeWorkflow({ sessionId, progress }: { sessionId: string; progress: 
       setBusy(false);
     }
   };
-  return <button type="button" className="secondary-button small" disabled={busy} onClick={resume}>Resume workflow</button>;
+  const question = progress.repair?.question;
+  if (!question) return <button type="button" className="secondary-button small" disabled={busy} onClick={resume}>Resume workflow</button>;
+  const { check } = question;
+  const skip = async () => {
+    if (!check || !progress.id) return;
+    setBusy(true);
+    try {
+      await actions.skipPRCheck(sessionId, progress.id, check.id, check.commit);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="pr-wf-repair-actions">
+    <button type="button" className="secondary-button small" disabled={busy} onClick={resume}>Try again</button>
+    {check && <button type="button" className="secondary-button small" disabled={busy} title={`Pushes commit ${shortCommit(check.commit)} past ${check.name} this one time. The next push runs it again.`} onClick={skip}>Skip this check once</button>}
+  </div>;
+}
+
+/** What the workflow tried at a step: all of it where the step stands, and how it was settled once the step is done. */
+function Tried({ progress, step, done }: { progress: PRWorkflowProgress; step: PRStep; done: boolean }) {
+  const notes = (progress.tried ?? []).filter(note => note.step === step);
+  // While it works its own line says the newest.
+  const shown = done ? notes.slice(-1) : progress.status === 'working' ? notes.slice(0, -1) : notes;
+  return <>{shown.map(note => <small key={note.key}>{progress.repair?.question ? noteBeside(note.text, progress.line) : note.text}</small>)}</>;
 }
 
 export function WorkflowSteps({ sessionId, progress, compact, open, measuring }: { measuring?: boolean; sessionId: string; progress: PRWorkflowProgress; compact?: boolean; open?: (e: MouseEvent) => void }) {
@@ -233,9 +256,11 @@ export function WorkflowSteps({ sessionId, progress, compact, open, measuring }:
   return <ol className="pr-wf-steps">
     {workflowStepStates(progress).map(({ id, label, state, child }, index) => {
       const issue = index === progress.index && workflowIssue(progress);
+      const noted = index <= progress.index && progress.tried?.some(note => note.step === id);
+      const tried = noted && <Tried progress={progress} step={id} done={state === 'done'} />;
       const row = <>
         <Mark state={state} />
-        {issue ? <span className="pr-wf-step-issue">{compact ? label : <b>{label}</b>}<small>{issue}</small></span>
+        {issue || noted ? <span className="pr-wf-step-issue">{compact ? label : <b>{label}</b>}{issue && <small>{issue}</small>}{tried}</span>
           : <>{compact ? label : <b>{label}</b>}<span className="pr-wf-detail">{details[state]}</span></>}
       </>;
       // A step waiting on the user goes to the session, where it is answered (Matt, 2026-12-06).
@@ -247,6 +272,7 @@ export function WorkflowSteps({ sessionId, progress, compact, open, measuring }:
           <Mark state={state} />
           <span className="pr-wf-step-issue">
             {goes ? <button type="button" className="pr-wf-step-link" title="Open the session" onClick={open}>{label}</button> : <b>{label}</b>}
+            {tried}
             {issue && <small>{issue}</small>}
           </span>
           <ResumeWorkflow key={sessionId} sessionId={sessionId} progress={progress} />

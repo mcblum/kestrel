@@ -70,6 +70,11 @@ test('both item actions launch through the new session composer with Followup co
   assert.match(source('components/NewSessionTab.tsx'), /actions.createSession\(\{ prompt, agent: sent.agent/);
 });
 
+test('an item a workflow keeps says under its text what the last run said of it', () => {
+  assert.match(source('followups/FollowupCard.tsx'), /itemNote\(entry\) && <small className="fu-count fu-item-note">/);
+  assert.match(source('factories/StepFields.tsx'), /case 'followup':[\s\S]*path="does.key"[\s\S]*path="does.title"[\s\S]*path="does.collection"/);
+});
+
 test('the editable draft quotes every todo line and includes instructions and provenance once', () => {
   const row = {
     title: 'Release',

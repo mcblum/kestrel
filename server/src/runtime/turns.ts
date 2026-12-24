@@ -1,4 +1,7 @@
 import { nextStepAtEnd } from '@kestrel/agent-contract/sessions';
+import { REPAIR_ROUND } from '../pull-requests/repair.ts';
+import type { PRWorkflowRecord } from '../pull-requests/pr-runs.ts';
+import type { Run } from '@kestrel/agent-contract/workflows';
 import { isWanted } from '@kestrel/agent-contract/reviews';
 import { ROLE_REQUEST } from '@kestrel/setup';
 import { guideHistory, roleInstructions } from '../onboarding/sessions.ts';
@@ -121,12 +124,20 @@ function carriedChange(asked: Partial<SessionSettings>, session: Pick<Session, '
   return { ...rest, permission: remoteStartPermission(permission) };
 }
 
+/** Whether `runId` is the repair round a workflow of the session has under way (pull-requests/repair.ts). */
+const repairStands = (flows: readonly PRWorkflowRecord[], runs: readonly Run[], sessionId: string, runId: string): boolean =>
+  flows.some(flow => !flow.cancelled && !flow.terminal && flow.repair?.round?.id === runId)
+  || runs.some(run => run.lead === sessionId && (run.state === 'running' || run.state === 'waiting') && (run.data.request as { repair?: PRWorkflowRecord['repair'] } | undefined)?.repair?.round?.id === runId);
+const isRepairRound = (runId: string): boolean => runId.startsWith(REPAIR_ROUND);
+
 /** Queued repair messages are scoped to their activation, including after a restart. */
 async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: Live): Promise<void> {
   if (!rec.queue.items.some(item => item.autopilotRun || item.reviewRun)) return;
   const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
   const cancelled = (lists[sessionId] ?? []).filter(flow => flow.cancelled);
+  const runs = rec.queue.items.some(item => item.autopilotRun && isRepairRound(item.autopilotRun)) ? await host.workspace.runs.list() : [];
   const items = rec.queue.items.filter(item => {
+    if (item.autopilotRun && isRepairRound(item.autopilotRun)) return repairStands(lists[sessionId] ?? [], runs, sessionId, item.autopilotRun);
     if (item.autopilotRun) return isWanted(pilot) && pilot.runId === item.autopilotRun &&
       !cancelled.some(flow => (flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf)));
     if (item.reviewRun) return rec.review?.reviewerId === item.reviewRun && rec.review.status === 'answering' &&
@@ -179,7 +190,10 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await sendTurn(host, session, rec, [{ text: message, composed: true }], {}, false, false, target);
     return 'sent';
   }
-  if (opts.autopilotRun) {
+  if (opts.autopilotRun && isRepairRound(opts.autopilotRun)) {
+    const [lists, runs] = await Promise.all([host.workspace.prWorkflowLists(), host.workspace.runs.list()]);
+    if (!repairStands(lists[sessionId] ?? [], runs, sessionId, opts.autopilotRun)) return 'sent';
+  } else if (opts.autopilotRun) {
     const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
     if ((lists[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === opts.autopilotRun || flow.autopilotRun === pilot?.repairOf))))) return 'sent';
     if (!isWanted(pilot) || pilot.runId !== opts.autopilotRun) return 'sent';

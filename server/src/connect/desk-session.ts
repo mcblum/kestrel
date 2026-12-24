@@ -34,6 +34,7 @@ export const DESK_SESSION_OPS = [
   'pr.cancelWorkflow',
   'pr.startWorkflow',
   'pr.resumeWorkflow',
+  'pr.skipCheck',
   'pr.skipWorkflow',
   'session.reviewOf',
   'session.review',
@@ -99,6 +100,8 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
       return { method: 'POST', path: ['pr-workflow'], body: given({ number: request.args.number, workflow: request.args.workflow, remember: request.args.remember, workflowId: request.args.workflowId, viaConnect: true }) };
     case 'pr.resumeWorkflow':
       return { method: 'POST', path: ['pr-workflow'], body: given({ action: 'resume', index: request.args.index, number: request.args.number, workflowId: request.args.workflowId, viaConnect: true }) };
+    case 'pr.skipCheck':
+      return { method: 'POST', path: ['pr-workflow'], body: { action: 'skipCheck', workflowId: request.args.workflowId, check: request.args.check, commit: request.args.commit, viaConnect: true } };
     case 'pr.skipWorkflow':
       return { method: 'POST', path: ['pr-workflow'], body: given({ skip: request.args.skip, number: request.args.number, workflowId: request.args.workflowId }) };
     case 'session.stopReview':

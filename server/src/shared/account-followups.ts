@@ -6,6 +6,8 @@
 //
 //   fh|<id>                       the head: where it came from ({ session, turn, project, replyId, anchors, at }); null deleted
 //   f|<id>|list                   { title, items: [{ key, text, depth?, context? }] }: the outline, edited as one value
+//                                 One a workflow keeps also has `source` here and on its items: what the last run knew, in the
+//                                 same value as the outline, so a merge never pairs one run's outline with another's memory
 //   f|<id>|description            what the checklist relates to; absent on older lists
 //   f|<id>|archived               true while it is archived
 //   f|<id>|run                    the session running it, null for none
@@ -29,7 +31,7 @@
 // hand); `<key>` is the item's own key, made once and kept through edits, so a check never lands on another item.
 // The book is where every computer keeps its followups, account or not; with an account each computer holds one sealed
 // record of it in the list `followups` and merges every computer's (connect/link/followups-sync.ts).
-import type { Followup } from '@kestrel/agent-contract/core';
+import type { Followup, FollowupItemSource, FollowupSource } from '@kestrel/agent-contract/core';
 import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/sidebar';
 import { followupId, type FollowupEntry } from '@kestrel/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
@@ -53,6 +55,15 @@ const part = (id: string, name: 'list' | 'description' | 'archived' | 'run'): st
 const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done'): string => `f|${id}|i|${key}|${name}`;
 /** Every field of one followup but its head starts with this. */
 const partsOf = (id: string): string => `f|${id}|`;
+
+const KEPT = 'wf~';
+/**
+ * The id of the followup a factory's workflows keep under `key`: made from the two alone, so every run on every computer
+ * names the same one. URL-safe, as a followup's id is a path part of its routes.
+ */
+export const keptFollowupId = (factory: string, key: string): string => `${KEPT}${factory}~${key}`;
+/** The factory whose workflows keep a followup; null for any other followup. */
+export const factoryOfFollowup = (id: string): string | null => (id.startsWith(KEPT) ? id.slice(KEPT.length).split('~')[0]! : null);
 
 /** Where a followup came from. `project`: the project of one written by hand (a reply's is its session's). */
 export interface FollowupHead {
@@ -81,6 +92,24 @@ function asHead(value: FieldValue | undefined): FollowupHead | null {
   return { session: text(o.session), turn: o.turn, project: text(o.project), replyId: text(o.replyId), at: o.at, ...(anchors?.length ? { anchors } : {}) };
 }
 
+const ITEM_STATES: readonly unknown[] = ['open', 'back', 'done', 'gone'] satisfies FollowupItemSource['state'][];
+
+function asItemSource(value: unknown): FollowupItemSource | null {
+  const o = object(value);
+  if (!o || typeof o.id !== 'string' || typeof o.at !== 'number' || !ITEM_STATES.includes(o.state)) return null;
+  return { id: o.id, state: o.state as FollowupItemSource['state'], at: o.at, ...(o.edited === true ? { edited: true } : {}), ...(typeof o.again === 'string' ? { again: o.again } : {}) };
+}
+
+function asSource(value: unknown): FollowupSource | null {
+  const o = object(value);
+  if (!o || typeof o.title !== 'string') return null;
+  const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((raw: unknown) => {
+    const r = object(raw);
+    return r && typeof r.id === 'string' ? [{ id: r.id, ...(r.gone === true ? { gone: true } : {}), ...(typeof r.again === 'string' ? { again: r.again } : {}) }] : [];
+  });
+  return { title: o.title, ...(removed.length ? { removed } : {}) };
+}
+
 /** The ids of the followups the book holds (deleted ones not). */
 export function followupIds(book: Fields): string[] {
   return Object.keys(book).filter((key) => key.startsWith(HEAD) && book[key]![1] !== null).map((key) => key.slice(HEAD.length));
@@ -102,11 +131,13 @@ export function followupOf(book: Fields, id: string): BookFollowup | null {
     const launchedSessionId = text(value(itemPart(id, key, 'ls')));
     const done = object(value(itemPart(id, key, 'done')));
     const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(done.undone === true ? { undone: true } : {}) } : null;
-    return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}) }];
+    const from = asItemSource(item.source);
+    return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}), ...(from ? { source: from } : {}) }];
   });
   const description = text(value(part(id, 'description')));
   const run = text(value(part(id, 'run')));
-  return { id, head, followup: { title: list.title, ...(description ? { description } : {}), items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
+  const source = asSource(list.source);
+  return { id, head, followup: { ...(source ? { source } : {}), title: list.title, ...(description ? { description } : {}), items, ...(value(part(id, 'archived')) === true ? { followupArchived: true } : {}), ...(run ? { runSessionId: run } : {}) } };
 }
 
 /** Who runs a followup's list: the session, and the computer that starts and runs it (its device on the account). */
@@ -167,6 +198,15 @@ export function withKeys(followup: Followup, mint: (index: number) => string): F
 /** The keys of a checklist made before items had keys: its place in the list, the same on every computer. */
 export const placeKey = (index: number): string => `n${index}`;
 
+const listValue = (followup: Followup): FieldValue => ({
+  title: followup.title,
+  items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.context ? { context: item.context } : {}), ...(item.source ? { source: { ...item.source } } : {}) })),
+  ...(followup.source ? { source: { title: followup.source.title, ...(followup.source.removed?.length ? { removed: followup.source.removed.map((r) => ({ ...r })) } : {}) } } : {}),
+});
+
+/** Whether a checklist's outline fits a record, so it can reach the account's other computers. */
+export const outlineFits = (id: string, followup: Followup): boolean => fieldFits(part(id, 'list'), [0, listValue(followup)]);
+
 /**
  * Every field of one followup's checklist (not its head) that holds something, as values; every item must have its
  * key. A field at its default (unchecked, no run, not archived) is left out: absent reads as the default, so a list
@@ -174,7 +214,7 @@ export const placeKey = (index: number): string => `n${index}`;
  */
 export function fieldsOfFollowup(id: string, followup: Followup): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {
-    [part(id, 'list')]: { title: followup.title, items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.context ? { context: item.context } : {}) })) },
+    [part(id, 'list')]: listValue(followup),
   };
   if (followup.description) out[part(id, 'description')] = followup.description;
   if (followup.followupArchived) out[part(id, 'archived')] = true;
@@ -189,6 +229,9 @@ export function fieldsOfFollowup(id: string, followup: Followup): Record<string,
 }
 
 const headValue = (head: FollowupHead): FieldValue => ({ session: head.session, turn: head.turn, project: head.project, replyId: head.replyId, at: head.at, ...(head.anchors?.length ? { anchors: [...head.anchors] } : {}) });
+
+/** The book with a followup's head replaced. */
+export const bookWithHead = (book: Fields, id: string, head: FollowupHead, now: number): Fields => stampSet(book, { [headField(id)]: headValue(head) }, now);
 
 /** The values that differ between two sets of fields; a field `before` had that `after` lacks is cleared. */
 function changed(before: Readonly<Record<string, FieldValue>>, after: Readonly<Record<string, FieldValue>>): Record<string, FieldValue> {
@@ -346,6 +389,8 @@ export interface FollowupNames {
   projectIn(name: string): string;
   /** Whether followups with no session and no project stay here (no project is kept off). */
   noProjectStays: boolean;
+  /** Whether a factory stays here: a followup its workflows keep is made of its store, so it stays too. */
+  factoryStays?(id: string): boolean;
   /** This computer's id in the account: what it marks a followup it withdraws with. */
   me?: string;
 }
@@ -372,7 +417,8 @@ function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
   const from = found ? { ...found.head, key: holdsAKey(found.followup) } : letGoOf(book, id);
   if (!from) return true;
   const offProject = from.session === null && (from.project === null ? names.noProjectStays : names.project(from.project) === null);
-  return (from.session !== null && names.sessionStays(from.session)) || offProject || from.key;
+  const factory = factoryOfFollowup(id);
+  return (from.session !== null && names.sessionStays(from.session)) || offProject || from.key || (factory !== null && names.factoryStays?.(factory) === true);
 }
 
 /**

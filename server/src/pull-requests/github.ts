@@ -17,8 +17,8 @@ import type { CommandRunner, HostCommands, PipelineProvider, PullRequestProvider
 export const GH_TIMEOUT_MS = 10_000;
 export const GH_FIELDS = 'number,title,state,isDraft,url,reviewDecision,statusCheckRollup,body,author,headRefName,baseRefName,mergeStateStatus,mergeable,headRefOid,latestReviews,mergeCommit';
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
-/** Keeps gh and glab from asking anything or checking for updates while Kestrel waits on them. */
-const QUIET_CLI_ENV = { GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GLAB_NO_PROMPT: 'true', GLAB_CHECK_UPDATE: 'false' };
+/** Keeps git, gh and glab from asking anything or checking for updates while Kestrel waits on them, and git's words in English (push.ts reads them). */
+const QUIET_CLI_ENV = { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'en', GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GLAB_NO_PROMPT: 'true', GLAB_CHECK_UPDATE: 'false' };
 
 const exec = promisify(execFile);
 export const execRunner: CommandRunner = (command, args, { cwd, timeoutMs }) =>
@@ -277,6 +277,11 @@ export const githubCommands: HostCommands = {
   async openRequestUrl(command, branch) {
     const existing: unknown = JSON.parse(await command('gh', ['pr', 'list', `--head=${branch}`, '--state=open', '--json', 'url']));
     return (Array.isArray(existing) && text((existing[0] as { url?: unknown } | undefined)?.url)) || null;
+  },
+  async requestsOf(command, branch) {
+    const all: unknown = JSON.parse(await command('gh', ['pr', 'list', `--head=${branch}`, '--state=all', '--json', 'url,headRefOid,createdAt']));
+    if (!Array.isArray(all)) return [];
+    return (all as Record<string, unknown>[]).flatMap((r) => (text(r.url) ? [{ url: text(r.url)!, headSha: text(r.headRefOid) ?? '', createdAt: Date.parse(text(r.createdAt) ?? '') || 0 }] : []));
   },
   createCommand: (branch, form) => ['gh', ['pr', 'create', `--head=${branch}`, `--base=${form.base}`, `--title=${form.title}`, `--body=${form.body}`, ...(form.draft ? ['--draft'] : [])]],
   commentCommand: (number, body) => ['gh', ['pr', 'comment', String(number), `--body=${body}`]],

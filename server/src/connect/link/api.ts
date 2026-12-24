@@ -158,7 +158,8 @@ async function valuesRoute(parts: readonly string[], method: string, readBody: R
 
 /** `offers`: this computer's copy of the account's offers records, where a node's answer to a change of its settings is held. */
 export async function connectRoute(parts: readonly string[], method: string, readBody: ReadBody, connect: KestrelConnect, offers?: NodeAnswers, perform?: PerformAt, local?: Pick<NodeSettingsOps, 'desktopUpdate' | 'published'>): Promise<ConnectAnswer | null> {
-  if (parts[1] !== 'connect' || parts.length > 5) return null;
+  // The longest are a computer's own things: `devices/<id>/worktrees/remove` and `devices/<id>/mcp-servers/<name>/test`.
+  if (parts[1] !== 'connect' || parts.length > (parts[2] === 'devices' ? 7 : 5)) return null;
   try {
     const identityChange = parts[2] === 'sign-in' || parts[2] === 'sign-out' || parts[2] === 'accounts';
     if (identityChange || (parts.length === 2 && method === 'GET')) return await connectRouteInner(parts, method, readBody, connect, offers, perform, local);

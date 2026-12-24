@@ -7,7 +7,7 @@ import type { CommandRunner } from './types.ts';
 export interface MergeContext { cwd: string; host: HostKind; repository: string; hostname: string; branch: string }
 export interface MergeOffer { pr: PullRequest; methods: { id: string; label: string }[] }
 export function assertMergeReady(pr: PullRequest, branch: string) {
-  if (pr.headBranch !== branch) throw new Error('This request no longer belongs to the session’s branch.');
+  if (pr.headBranch !== branch) throw new Error(`This request is from the branch ${pr.headBranch ?? 'the host did not name'}, not from this session’s ${branch}, so it is not merged here.`);
   if (pullRequestStatus(pr).tone !== 'green') throw new Error(`This request is not ready to merge: ${pullRequestStatus(pr).label}.`);
   if (!pr.headSha || !/^[a-f0-9]{40,64}$/i.test(pr.headSha) || !pr.baseBranch) throw new Error('The host did not provide the commit and target branch. Refresh and try again.');
 }
@@ -41,7 +41,10 @@ export async function readMergeOffer(ctx: MergeContext, number: number, run: Com
   return { pr, methods };
 }
 export async function inspectMerge(ctx: MergeContext, number: number, run: CommandRunner = execRunner): Promise<MergeOffer> {
-  const offer = await readMergeOffer(ctx, number, run);
+  return assertMergeOffer(ctx, await readMergeOffer(ctx, number, run));
+}
+/** The offer, when it is the session's own request, ready, and there is a way to merge it; else throws why not. */
+export function assertMergeOffer(ctx: MergeContext, offer: MergeOffer): MergeOffer {
   assertMergeReady(offer.pr, ctx.branch);
   if (!offer.methods.length) throw new Error('No merge method is available for this repository.');
   return offer;

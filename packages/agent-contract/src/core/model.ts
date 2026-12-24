@@ -573,13 +573,37 @@ export interface DelegationReport {
   truncated?: boolean;
 }
 
+/** What a followup kept by a workflow knows of one of its items (server/src/followups/from-run.ts). */
+export interface FollowupItemSource {
+  /** The record it is made from: its lasting identity across runs. */
+  id: string;
+  /** `open`: reported. `back`: reported again after it had gone or was checked. `done`: checked off by a run that no longer had it. `gone`: no longer reported, left as the user had it. */
+  state: 'open' | 'back' | 'done' | 'gone';
+  /** When it came to that state, ms since 1970. */
+  at: number;
+  /** The user changed its text, so runs leave its words alone. */
+  edited?: boolean;
+  /** The record's own word for which time it happened; a new one means it happened again. */
+  again?: string;
+}
+
+/** What a followup kept by a workflow remembers beside its items. */
+export interface FollowupSource {
+  /** The title the last run wrote; another one now is the user's. */
+  title: string;
+  /** Items that are not on the list any more (the user removed them, or they finished long ago): not added again until they come back. */
+  removed?: { id: string; gone?: boolean; again?: string }[];
+}
+
 export interface Followup {
+  /** Set on a followup a workflow keeps up to date. */
+  source?: FollowupSource;
   description?: string;
   followupArchived?: boolean;
   title: string;
   runSessionId?: string;
   /** `key`: the item's own name in the account's followups (shared/account-followups.ts), kept through edits and moves. */
-  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean } }[];
+  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean }; source?: FollowupItemSource }[];
 }
 
 export interface ChatMessage {

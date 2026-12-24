@@ -333,6 +333,11 @@ export class WorkflowRunner {
     this.actions.later(50, undefined);
   }
 
+  /** A pass over the actions at `ms` from now, when nothing asks for one before: a retry's timer, which nothing waits for. */
+  nudgeActionsIn(ms: number): void {
+    this.actions.later(Math.max(0, ms), undefined, { retry: true });
+  }
+
   /** A pass over the actions now, resolving when one that began after this call has finished. */
   actionsNow(): Promise<void> {
     return this.actions.run();

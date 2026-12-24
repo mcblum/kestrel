@@ -15,7 +15,7 @@ import { attentionBySession, attentionLine, DEFAULT_ATTENTION_PREFS, occurrenceK
 import type { Sourced } from '@kestrel/agent-contract/core';
 import { UPDATED_REVIEW } from '@kestrel/agent-contract/reviews';
 import { VERIFY_FAILED_NOTE } from '@kestrel/agent-contract/reviews';
-import { isOn } from '@kestrel/agent-contract/reviews';
+import { isOn, sessionWorkflows } from '@kestrel/agent-contract/reviews';
 import { PLATFORM_NAME, type Platform } from '@kestrel/agent-contract/core';
 import type { ReviewRequestsView } from '@kestrel/agent-contract/reviews';
 import { TIMEOUT_NOTE, statusOf, type StatusKey } from '@kestrel/agent-contract/core';
@@ -254,7 +254,7 @@ export interface RequestsSeenBefore {
 /** How many occurrences per session are remembered as told. */
 export const TOLD_KEPT = 20;
 
-type RequestSession = Notified & Partial<Pick<SessionView, 'hostId' | 'autopilot' | 'archiveRefused'>>;
+type RequestSession = Notified & Partial<Pick<SessionView, 'hostId' | 'autopilot' | 'archiveRefused' | 'prWorkflow' | 'prWorkflows'>>;
 
 /**
  * The sessions to tell about because their pull request needs the user (shared/request-attention.ts):
@@ -279,6 +279,14 @@ export function requestNotifyEvents(before: RequestsSeenBefore | null, sessions:
     if (stop && !(told.get(session.id) ?? []).includes(stop)) {
       told.set(session.id, [...(told.get(session.id) ?? []), stop].slice(-TOLD_KEPT));
       if (before && tells(session)) events.push({ kind: 'pull-request', sessionId: session.id, title: session.title, body: session.autopilot!.stopped!.why });
+    }
+    // A workflow that could not repair itself asks once; not when the user took the session over themselves.
+    for (const flow of sessionWorkflows(session)) {
+      const question = flow.repair?.question;
+      const key = question && !question.takenOver ? `repair\n${flow.id ?? ''}\n${question.at}` : null;
+      if (!key || (told.get(session.id) ?? []).includes(key)) continue;
+      told.set(session.id, [...(told.get(session.id) ?? []), key].slice(-TOLD_KEPT));
+      if (before && tells(session)) events.push({ kind: 'pull-request', sessionId: session.id, title: session.title, body: flow.line });
     }
     const fact = facts.get(session.id);
     if (!fact) continue;

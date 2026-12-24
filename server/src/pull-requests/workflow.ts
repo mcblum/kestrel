@@ -12,21 +12,23 @@ import type { Workspace } from '../workspace.ts';
 import { WorkflowsService } from '../workflows/service.ts';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { actionsOnlyHost } from '../workflows/actions-host.ts';
-import { resumableStep, workflowFinished } from '@kestrel/agent-contract/reviews';
+import { resumableStep, workflowFinished, workflowSteps } from '@kestrel/agent-contract/reviews';
 import { findWorkflow } from './workflow-records.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 import { RequestActions, type RequestActionDeps } from './request-actions.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import type { Run, RunData } from '@kestrel/agent-contract/workflows';
+import { asked, startedOver, type PRRepair } from './repair.ts';
 
 export type { PRWorkflowRecord } from './pr-runs.ts';
 
 interface Deps extends PRActionDeps, Partial<Pick<RequestActionDeps, 'prepare' | 'openRequest' | 'askToCommit' | 'branchWorking' | 'reviewReport' | 'publications'>> {
-  /** The clock a cancellation is stamped with (`endedByUserAt`); a test gives its own. */
-  now?: () => number;
   /** The workflow runner to carry the workflows: the server's one. A test leaves it out and gets one of its own. */
   runner?: WorkflowRunner;
 }
+
+/** Said when the user took the session over during a repair. */
+export const TOOK_OVER = 'You took this session over while its agent was fixing the step. Try again when the workflow should go on.';
 
 /** One workflow among a session's, for the controls' own bookkeeping. */
 const keyOf = (sessionId: string, workflowId: string | undefined): string => JSON.stringify([sessionId, workflowId ?? null]);
@@ -37,7 +39,12 @@ export class PRWorkflow {
   private readonly cancelling = new Set<string>();
   private readonly offs: (() => void)[];
 
-  constructor(private readonly deps: Deps) {
+  private readonly deps: Deps;
+
+  constructor(given: Deps) {
+    // A repair's wait or round wakes the runner at its time (repair.ts).
+    const deps: Deps = { ...given, wakeAt: (at) => this.runner.nudgeActionsIn(at - (given.now?.() ?? Date.now())) };
+    this.deps = deps;
     this.ownRunner = !deps.runner;
     this.runner = deps.runner ?? new WorkflowRunner(new WorkflowsService(deps.workspace.workflows, deps.workspace.runs, async () => ({ roles: [], agents: [] })), actionsOnlyHost(), deps.workspace.background);
     this.offs = [this.runner.useActions(new PRActions({ ...deps, stopRun: (run, reason) => this.stopRun(run, reason) })), deps.workspace.onChange(() => this.nudge())];
@@ -80,9 +87,39 @@ export class PRWorkflow {
     if (!flow?.id || flow.cancelled || !step || flow.index !== index || flow.number !== number) throw new Refused('This workflow step has changed.');
     // Who resumes decides the guard from here on: over Kestrel Connect it is set, and at this computer it is cleared, so
     // the step a device was refused ("Mark it complete at a computer") goes through when resumed here.
-    await this.runner.act(flow.id, { type: 'retry', data: { retry: true, connectGuard: viaConnect ? true : undefined } }).catch(() => {
+    await this.runner.act(flow.id, { type: 'retry', data: { retry: true, connectGuard: viaConnect ? true : undefined, ...(flow.repair ? { repair: startedOver(flow.repair) as unknown as RunData[string] } : {}) } }).catch(() => {
       throw new Refused('This workflow step has changed.');
     });
+  }
+
+  /**
+   * The user's one-time choice to let one commit past the pre-push hook that refused it. It answers the question on the
+   * card: the check it names and the commit have to be the ones asked about, and the hook the choice is bound to is the
+   * one on the record, never one the caller names. Only the user's own request reaches this; no agent tool does. It sets
+   * the workflow going again, so where it was answered decides the guard of Mark complete, as for `resume`.
+   */
+  async skipCheck(id: string, workflowId: unknown, checkId: unknown, commit: unknown, viaConnect = false): Promise<void> {
+    const flow = typeof workflowId === 'string' ? await this.flowOf(id, workflowId) : undefined;
+    const repair = flow?.repair;
+    const asked = repair?.question?.check;
+    const hook = repair?.check?.hook;
+    if (!flow?.id || flow.cancelled || flow.terminal || !repair || !asked || !hook || asked.id !== checkId || asked.commit !== commit) throw new Refused('This question has changed. Look at the card again.');
+    const { question: _question, ...rest } = repair;
+    const next: PRRepair = { ...rest, skip: { id: asked.id, commit: asked.commit, hook } };
+    await this.runner.act(flow.id, { type: 'retry', data: { retry: true, connectGuard: viaConnect ? true : undefined, repair: next as unknown as RunData[string] } }).catch(() => {
+      throw new Refused('This question has changed. Look at the card again.');
+    });
+  }
+
+  /** The user wrote to the session, or stopped it, while its agent repaired a step: the repair is theirs until they say. */
+  async tookOver(sessionId: string): Promise<void> {
+    for (const flow of (await this.deps.workspace.prWorkflowLists())[sessionId] ?? []) {
+      if (!flow.id || flow.cancelled || flow.terminal || !flow.repair?.round) continue;
+      const step = workflowSteps(flow.choices, flow.existing)[flow.index];
+      if (!step) continue;
+      const { line, repair } = asked(flow.repair, TOOK_OVER, { now: this.deps.now?.() ?? Date.now() }, { takenOver: true });
+      await this.runner.act(flow.id, { type: 'action', stage: step, result: { outcome: 'waiting', wait: { line, tone: 'needs-you' }, data: { repair: repair as unknown as RunData[string] } } }).catch(() => null);
+    }
   }
 
   /**

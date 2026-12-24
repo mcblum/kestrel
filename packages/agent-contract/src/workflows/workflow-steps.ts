@@ -1,6 +1,7 @@
 // The pre-made steps a workflow stage may do (Matt, 2026-12-17; Factories design, section 15, "Pre-made steps"): tell
 // someone (notify), change a ticket (propose-ticket-move, ticket-comment, create-ticket), note something on the run's
-// pull request (request-comment, request-label), wait, and write or read the factory's store (store). Each is an
+// pull request (request-comment, request-label), wait, write or read the factory's store (store), and keep one followup
+// up to date from a collection of that store (followup). Each is an
 // action (WORKFLOW_ACTIONS in shared/workflow.ts) with its parameters beside it in `does`, so the engine treats it as
 // every action: Kestrel carries it out, its pass goes by the pass way, a failure is a retry and then the fail way, a
 // skip passes it. The model decides only what is said; the engine writes outside the worktree, waits and counts.
@@ -36,6 +37,13 @@ export const REQUEST_NOTES_PER_RUN = 10;
 export const WAIT_MINUTES_MAX = 30 * 24 * 60;
 /** Fields one store stage writes, and fields it reads. */
 export const STORE_STAGE_FIELDS_MAX = 12;
+/** A followup step's title, as any followup's. */
+export const FOLLOWUP_TITLE_MAX = 100;
+/** Items one followup step reports: more is refused, since a longer list is not worked through one by one. */
+export const FOLLOWUP_STEP_ITEMS_MAX = 100;
+/** An item's text and its context, as any followup item's. */
+export const FOLLOWUP_ITEM_TEXT_MAX = 500;
+export const FOLLOWUP_ITEM_CONTEXT_MAX = 1_000;
 /** A channel's name. */
 export const CHANNEL_NAME_MAX = 60;
 
@@ -54,7 +62,7 @@ export const DEDUP_KEY_MAX = 255;
 export const PAGER_FIELDS = ['event', 'severity', 'dedupKey'] as const;
 
 /** The steps, as `does.action` names them (they are part of WORKFLOW_ACTIONS). */
-export const STEP_ACTIONS = ['notify', 'propose-ticket-move', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store'] as const;
+export const STEP_ACTIONS = ['notify', 'propose-ticket-move', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store', 'followup'] as const;
 export type StepAction = (typeof STEP_ACTIONS)[number];
 export const isStepAction = (value: unknown): value is StepAction => (STEP_ACTIONS as readonly unknown[]).includes(value);
 
@@ -68,6 +76,7 @@ export const STEP_LABEL: Record<StepAction, string> = {
   'request-label': 'Label pull request',
   wait: 'Wait',
   store: 'Store',
+  followup: 'Update followup',
 };
 
 /** The moves a ticket step may propose: never to done (shared/ticket-changes.ts). */
@@ -96,7 +105,7 @@ export interface StepParams {
   source?: CreateSource;
   /** create-ticket: where in it: a GitLab project path, a GitHub "owner/repo", a Jira project key, a Linear team key. */
   in?: string;
-  /** create-ticket: the title (may use `{{ref}}`); the stage's prompt is its description. */
+  /** create-ticket: the title (may use `{{ref}}`); the stage's prompt is its description. followup: its title, as written. */
   title?: string;
   /** request-label: the label (may use `{{ref}}`). */
   label?: string;
@@ -105,7 +114,9 @@ export interface StepParams {
   /** wait: until a local time, "HH:MM" (its next occurrence) or "YYYY-MM-DDTHH:MM", in `zone`. */
   until?: string;
   zone?: string;
-  /** store: the collection, and the record's id (may use `{{ref}}`). */
+  /** followup: which followup of the factory it keeps. The same key is always the same one, so it takes no `{{ref}}`. */
+  key?: string;
+  /** store: the collection, and the record's id (may use `{{ref}}`). followup: the collection its items are read from. */
   collection?: string;
   id?: string;
   /** store: fields to write, each a text that may use `{{ref}}`. */
@@ -124,6 +135,7 @@ const SHAPES: Record<StepAction, { keys: readonly (keyof StepParams)[]; text: bo
   'request-label': { keys: ['label'], text: false },
   wait: { keys: ['minutes', 'until', 'zone'], text: false },
   store: { keys: ['collection', 'id', 'write', 'read'], text: false },
+  followup: { keys: ['key', 'title', 'collection'], text: false },
 };
 
 /** Whether a step's prompt is the text it sends (and so is required). */
@@ -205,7 +217,20 @@ export function readStepParams(action: StepAction, raw: Record<string, unknown>,
     case 'store':
       if (nest) fail(where, 'The Nest has no store: a store stage belongs to a workflow of one of your factories.');
       return readStore(raw, where);
+    case 'followup':
+      if (nest) fail(where, 'The Nest has no store: a followup stage belongs to a workflow of one of your factories.');
+      return readFollowup(raw, where);
   }
+}
+
+function readFollowup(raw: Record<string, unknown>, where: string): StepParams {
+  const key = words(raw.key, `${where}.key`, 64)!;
+  if (!FIELD.test(key)) fail(`${where}.key`, 'a followup key is letters, digits, - or _, the same for every run (no {{ref}}): it says which followup is updated.');
+  const title = words(raw.title, `${where}.title`, FOLLOWUP_TITLE_MAX)!;
+  if (/\{\{|\p{Cc}/u.test(title)) fail(`${where}.title`, 'write the title as one line, the same for every run (no {{ref}}).');
+  const collection = words(raw.collection, `${where}.collection`, 64)!;
+  if (!FIELD.test(collection)) fail(`${where}.collection`, 'a collection name is letters, digits, - or _.');
+  return { key, title, collection };
 }
 
 function readNotify(raw: Record<string, unknown>, where: string): StepParams {
@@ -453,7 +478,7 @@ export function waitLine(at: number, zone: string | undefined): string {
 // ---- words -----------------------------------------------------------------------------------------------------------------
 
 /** The steps as an agent is told them, worded once, as part of the format (shared/workflow.ts `WORKFLOW_FORMAT_WORDS`). */
-export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email, PagerDuty or a webhook), and on a PagerDuty channel only it may add "event": "trigger" (the default) or "resolve", "severity": ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(' | ')} ("${PAGER_DEFAULT_SEVERITY}" when left out; not with a resolve) and "dedupKey": "<text, may use {{ref}}>", which says which alert it is, so separate runs about one incident share one alert and a later step or run can resolve it (a resolve needs it; left out, a trigger's alert is the run and stage's own, "kestrel/{{run.id}}/<stage id>"); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts.`;
+export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email, PagerDuty or a webhook), and on a PagerDuty channel only it may add "event": "trigger" (the default) or "resolve", "severity": ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(' | ')} ("${PAGER_DEFAULT_SEVERITY}" when left out; not with a resolve) and "dedupKey": "<text, may use {{ref}}>", which says which alert it is, so separate runs about one incident share one alert and a later step or run can resolve it (a resolve needs it; left out, a trigger's alert is the run and stage's own, "kestrel/{{run.id}}/<stage id>"); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts; followup, {"action": "followup", "key": "<name>", "title": "<title>", "collection": "<name>"}, keeps one followup (a checklist the user works through) up to date for this factory: the first run with something to list creates it and every later run with the same key updates it, so a recurring run never makes a second one. Each record of the collection is one item: its id is the item's lasting identity, its "text" field what the item says (plain text, at most ${FOLLOWUP_ITEM_TEXT_MAX} characters), and optionally "context" (at most ${FOLLOWUP_ITEM_CONTEXT_MAX}) and "again" (any value that changes only when the thing happened again, such as when it last started). At most ${FOLLOWUP_STEP_ITEMS_MAX} records. Have an earlier stage write the records that hold now and delete the ones that no longer do: a deleted record's item is checked off, and what the user checked, edited, moved or removed stays as they left it until the record comes back or its "again" changes.`;
 
 /** A step's answers as the run keeps them: only the fields it records, as text. */
 export function stepAnswers(does: unknown, given: Answers | undefined): Answers {

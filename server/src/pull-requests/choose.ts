@@ -49,6 +49,10 @@ export function remoteRepository(url: string): string | null {
 
 export type ProviderChoice = { kind: 'github' } | { kind: 'gitlab'; host: string } | { kind: 'none'; reason: string };
 
+/** Nowhere to open a request: where a repository is kept is the user's to decide, so no repair looks into these (step-failure.ts). */
+export const NO_REMOTE = 'This repository has no remote';
+export const FOLDER_REMOTE = 'The origin remote is a folder on this computer, not a hosting service';
+
 /** The host whose glab sign-in decides the choice, or null when none is needed (GitHub, no remote, a folder). Pure. */
 export function hostNeedingGlab(origin: string | null): string | null {
   const host = origin ? remoteHost(origin) : null;
@@ -60,9 +64,9 @@ export function hostNeedingGlab(origin: string | null): string | null {
  * for that host when it is not GitHub (absent: not asked, read as not connected). Pure.
  */
 export function chooseProvider(origin: string | null, glab?: GlabSignIn): ProviderChoice {
-  if (!origin) return { kind: 'none', reason: 'This repository has no remote' };
+  if (!origin) return { kind: 'none', reason: NO_REMOTE };
   const host = remoteHost(origin);
-  if (!host) return { kind: 'none', reason: 'The origin remote is a folder on this computer, not a hosting service' };
+  if (!host) return { kind: 'none', reason: FOLDER_REMOTE };
   if (isGithubHost(host)) return { kind: 'github' };
   if (glab?.signedIn) return { kind: 'gitlab', host };
   return { kind: 'none', reason: glab?.signedIn === false ? glab.reason : `No connection to ${host} yet` };

@@ -32,6 +32,8 @@ export interface HostCommands {
   defaultBranch(command: RepoCommand): Promise<string | null>;
   /** The address of an open pull request from `branch`, or null when there is none. */
   openRequestUrl(command: RepoCommand, branch: string): Promise<string | null>;
+  /** Every pull request from `branch`, in any state: its address, its head commit and when it was opened (ms). */
+  requestsOf(command: RepoCommand, branch: string): Promise<{ url: string; headSha: string; createdAt: number }[]>;
   /** The command that creates the pull request: [binary, arguments]. */
   createCommand(branch: string, form: PRForm): [string, string[]];
   /** The new pull request's address, from what the create command printed. */

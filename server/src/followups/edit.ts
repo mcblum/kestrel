@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { followupDescription, parseFollowupItems, type sessionAvailability } from '@kestrel/factories';
-import type { Followup } from '@kestrel/agent-contract/core';
+import type { Followup, FollowupSource } from '@kestrel/agent-contract/core';
 import { BadRequest } from '../request-fields.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 
@@ -24,23 +24,39 @@ export function readChecklist(edit: unknown): Followup {
   }
 }
 
-/** A checklist as the editor compares it: an item's own key (shared/account-followups.ts) is not something it shows. */
+/** A checklist as the editor compares it: an item's own key and what a workflow remembers of it (shared/account-followups.ts) are not something it shows. */
 function withoutKeys(value: unknown): unknown {
   if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)) return value;
   return { ...value, items: value.items.map((item: unknown) => {
-    if (!item || typeof item !== 'object' || !('key' in item)) return item;
-    const { key: _key, ...rest } = item as Record<string, unknown>;
+    if (!item || typeof item !== 'object') return item;
+    const { key: _key, source: _source, ...rest } = item as Record<string, unknown>;
     return rest;
   }) };
 }
 
 type Availability = ReturnType<typeof sessionAvailability>;
 
+/** As many items no longer on a kept list as are remembered; past it, the ones no run reports any more are forgotten first. */
+export const REMOVED_MAX = 300;
+
+/** What a workflow remembers of a list, with these items of it taken off: a run does not add them again until they come back. */
+export function withRemoved(source: FollowupSource, items: Followup['items']): FollowupSource {
+  const gone = items.flatMap(({ source: from }) => (from ? [{ id: from.id, ...(from.state === 'done' || from.state === 'gone' ? { gone: true } : {}), ...(from.again !== undefined ? { again: from.again } : {}) }] : []));
+  if (!gone.length) return source;
+  const ids = new Set(gone.map((r) => r.id));
+  const all = [...(source.removed ?? []).filter((r) => !ids.has(r.id)), ...gone];
+  return { ...source, removed: [...all.filter((r) => r.gone), ...all.filter((r) => !r.gone)].slice(-REMOVED_MAX) };
+}
+
 /**
  * During a run, a heading summarizes its direct children at every depth.
  */
 export function changeChecklist(current: Followup, change: Record<string, unknown>, internal = false, availability: Availability = () => 'live'): Followup {
-  const next = updateChecklist(current, change, internal, availability);
+  return summarized(updateChecklist(current, change, internal, availability));
+}
+
+/** The list with every heading's check following its children, while it runs. */
+export function summarized(next: Followup): Followup {
   if (!next.runSessionId) return next;
   const complete = new Map<number, boolean>();
   const items = [...next.items];
@@ -109,13 +125,15 @@ function updateChecklist(current: Followup, { item, checked, edit, original, out
     if (itemOrigins.length !== updated.items.length) throw new BadRequest('Expected an origin for each edited item.');
     const used = new Set<number>();
     const { description: _previousDescription, ...previous } = current;
-    return { ...previous, ...updated, items: updated.items.map((entry, i) => {
+    const kept = new Set(itemOrigins);
+    const source = current.source && withRemoved(current.source, current.items.filter((_, index) => !kept.has(index)));
+    return { ...previous, ...updated, ...(source ? { source } : {}), items: updated.items.map((entry, i) => {
       const origin = itemOrigins[i];
       if (origin === null) return current.runSessionId ? { ...entry, launchKey: randomUUID() } : entry;
       if (!Number.isInteger(origin) || !current.items[origin] || used.has(origin)) throw new BadRequest('Invalid item origin.');
       used.add(origin);
-      const { context, key, launchKey, launchedSessionId, agentCompletion } = current.items[origin]!;
-      return { ...entry, ...(context ? { context } : {}), ...(key ? { key } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion: { ...agentCompletion, undone: agentCompletion.undone || entry.checked !== current.items[origin]!.checked } } : {}) };
+      const { text, context, key, launchKey, launchedSessionId, agentCompletion, source: from } = current.items[origin]!;
+      return { ...entry, ...(context ? { context } : {}), ...(key ? { key } : {}), ...(from ? { source: entry.text === text ? from : { ...from, edited: true } } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion: { ...agentCompletion, undone: agentCompletion.undone || entry.checked !== current.items[origin]!.checked } } : {}) };
     }) };
   }
   if (typeof item !== 'number' || !Number.isInteger(item)) throw new BadRequest('Expected an item index.');

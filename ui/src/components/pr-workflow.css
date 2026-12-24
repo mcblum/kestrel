@@ -45,6 +45,8 @@
 .kestrel .pr-wf-step-issue small { display: block; color: var(--s-muted); font-weight: 400; }
 .kestrel .pr-wf-resume-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: inherit; }
 .kestrel .pr-wf-resume-row > .secondary-button { justify-self: end; }
+/* A repair's question is a sentence: its answers go under it, never beside it. */
+.kestrel .pr-wf-repair-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .kestrel .pr-wf-step-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .kestrel .pr-wf-step-link:hover { text-decoration: underline; }
 .kestrel .pr-wf-mark { width: 16px; flex: none; display: grid; place-items: center; color: var(--s-green); font-weight: 700; }

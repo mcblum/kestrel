@@ -108,7 +108,7 @@ it.each(['missing', 'active', 'saved'])('handles a reviewer change on resume (%s
     await workspace.background.quiesce();
     expect(start).toHaveBeenCalledTimes(mode === 'missing' ? 1 : 0);
     expect((await workspace.prWorkflowRecords()).author).toMatchObject(mode === 'saved'
-      ? { reviewerId: 'first', status: 'failed' } : { reviewerId: 'second', status: 'working' });
+      ? { reviewerId: 'first', status: 'needs your input', line: expect.stringContaining('no longer available') } : { reviewerId: 'second', status: 'working' });
   } finally {
     await flow.stop();
   }

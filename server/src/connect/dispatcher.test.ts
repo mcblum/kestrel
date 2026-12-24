@@ -544,7 +544,7 @@ describe('Mark complete from a phone: what it touches and its Undo (2026-12-10)'
       try {
         expect(await d.ok('pr.startWorkflow', { sessionId: parent.id, number: 12, workflow: COMPLETE_ONLY, workflowId: 'flow' })).toEqual({});
         await quiet(async () => (await flow()).line === COMPLETE_KEPT_OFF, 'the completion step refused');
-        expect(await flow()).toMatchObject({ status: 'failed', connectGuard: true });
+        expect(await flow()).toMatchObject({ status: 'needs your input', connectGuard: true });
         expect([await marked(parent.id), await marked(child.id)]).toEqual([false, false]);
         expect((await d.workspace.view()).pins.map((p) => p.id)).toEqual([child.id]);
       } finally {
@@ -560,7 +560,7 @@ describe('Mark complete from a phone: what it touches and its Undo (2026-12-10)'
         const index = (await flow()).index;
         // From a phone: the same refusal.
         expect(await d.ok('pr.resumeWorkflow', { sessionId: parent.id, index, number: 12, workflowId: 'flow' })).toEqual({});
-        await quiet(async () => (await flow()).status === 'failed', 'the step refused again');
+        await quiet(async () => (await flow()).status === 'needs your input', 'the step refused again');
         expect(await flow()).toMatchObject({ line: COMPLETE_KEPT_OFF, connectGuard: true });
         // The workflow card's Resume at this computer: the window's own route, with no viaConnect.
         const { route } = sessionRoutes({ workspace: d.workspace, runtime: d.runtime, details: { sources: detailsSources(true), sample: true } });
@@ -569,6 +569,30 @@ describe('Mark complete from a phone: what it touches and its Undo (2026-12-10)'
         await quiet(async () => !!(await flow()).completion, 'the completion step');
         expect(await flow()).toMatchObject({ line: 'Workflow complete' });
         expect((await flow()).connectGuard).toBeUndefined();
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
+      } finally {
+        await d.runtime.shutdown();
+      }
+    });
+
+    it('started at this computer, and set going again by a check skipped from a phone, is refused; skipped here, it completes', async () => {
+      const { d, parent, child, flow, marked } = await setUp(true);
+      const commit = 'a'.repeat(40);
+      const check = { id: 'check-1', name: 'the pre-push hook', commit };
+      // Its question stands at the last step, so that what the answer sets going is the completion itself.
+      const ask = async () => d.workspace.setPRWorkflow(parent.id, { ...(await flow()), awaitingStart: false, retry: undefined, status: 'needs your input', line: 'Skip it once?', repair: { step: 'complete', failure: 'check', line: 'Refused', tries: {}, rounds: 1, failures: 1, since: 0, question: { text: 'Skip it once?', check }, check: { by: 'hook', commit, hook: { path: '.git/hooks/pre-push', hash: 'b'.repeat(40) } } } as never });
+      try {
+        await ask();
+        expect((await flow()).connectGuard).toBeUndefined();
+        expect(await d.ok('pr.skipCheck', { sessionId: parent.id, workflowId: 'flow', check: check.id, commit })).toEqual({});
+        await quiet(async () => (await flow()).line === COMPLETE_KEPT_OFF, 'the completion step refused');
+        expect(await flow()).toMatchObject({ connectGuard: true });
+        expect([await marked(parent.id), await marked(child.id)]).toEqual([false, false]);
+        await ask();
+        const { route } = sessionRoutes({ workspace: d.workspace, runtime: d.runtime, details: { sources: detailsSources(true), sample: true } });
+        const url = new URL(`http://kestrel/api/sessions/${parent.id}/pr-workflow`);
+        expect(await route(['api', 'sessions', parent.id, 'pr-workflow'], 'POST', url, async () => ({ action: 'skipCheck', workflowId: 'flow', check: check.id, commit }))).toEqual({ status: 204 });
+        await quiet(async () => !!(await flow()).completion, 'the completion step');
         expect([await marked(parent.id), await marked(child.id)]).toEqual([true, true]);
       } finally {
         await d.runtime.shutdown();

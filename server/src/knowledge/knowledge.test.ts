@@ -60,7 +60,7 @@ function makeBase(files: Record<string, string> = ENTRIES): { dir: string; remot
 const commands: HostCommands = {
   kind: 'github',
   defaultBranch: async () => 'main',
-  openRequestUrl: async () => null,
+  requestsOf: async () => [], openRequestUrl: async () => null,
   createCommand: (branch) => ['echo', [`https://example.test/acme/knowledge/pull/${branch}`]],
   createdUrl: (stdout) => stdout.trim(),
   commentCommand: () => ['true', []],

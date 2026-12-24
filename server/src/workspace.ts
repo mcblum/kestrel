@@ -158,10 +158,10 @@ export function withElsewhereWorkflows(view: WorkspaceState, runs: readonly Run[
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
 function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
-  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision, backportTargets } = record;
+  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision, backportTargets, repair, tried } = record;
   const base = record.base ?? record.form?.base;
   const title = record.title ?? record.form?.title;
-  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }), ...(backportTargets ? { backportTargets } : {}) };
+  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }), ...(backportTargets ? { backportTargets } : {}), ...(repair?.question ? { repair: { question: repair.question } } : {}), ...(tried?.length ? { tried } : {}) };
 }
 
 /** The last place given in the order this computer makes sidebars (`AsideOf.order`). This computer's own: never synced. */

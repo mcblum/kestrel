@@ -58,6 +58,7 @@ function stepLine(does: unknown): string | null {
       const where = step.collection ? `the store's ${step.collection} collection` : "the factory's store";
       return step.write && Object.keys(step.write).length ? `Write to ${where}` : `Read from ${where}`;
     }
+    case 'followup': return `Update the followup${step.title ? ` “${step.title}”` : ''}${step.collection ? ` from the store's ${step.collection} collection` : ''}`;
     default: return null;
   }
 }

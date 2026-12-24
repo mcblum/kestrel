@@ -6,6 +6,7 @@ import { workflowSeenKey } from '../sidebar/account-seen.ts';
 import { PR_WORKFLOW, PR_STEPS, prStart, type PRStep } from './pr-workflow-definition.ts';
 import { isPartOfAbove } from '../workflows/workflow-run.ts';
 import type { PRWorkflowPart } from './pr-workflow-parts.ts';
+import { isRepairLine, type PRRepairNote, type PRRepairView } from './pr-repair.ts';
 
 export const PR_ORDERS = ['review', 'draft', 'skip'] as const;
 export type PROrder = typeof PR_ORDERS[number];
@@ -79,6 +80,10 @@ export interface PRWorkflowProgress {
   /** When the workflow first saw its request merged (ms since the epoch): the card above the message box goes then, and the column says so. */
   mergedAt?: number;
   completion?: { changed: string[]; unpinned: string[]; askFollowup: boolean; checkedFollowups?: CheckedFollowup[] };
+  /** The repair under way at the current step, and the question it ends in (pr-repair.ts). */
+  repair?: PRRepairView;
+  /** What the workflow tried to get past its failures, oldest first. */
+  tried?: readonly PRRepairNote[];
   status: 'working' | 'needs your input' | 'failed';
   line: string;
 }
@@ -93,13 +98,13 @@ export function resumableStep(flow: PRWorkflowProgress | undefined): PRStep | un
   if (!flow || flow.awaitingStart || flow.status === 'working' || flow.line === 'The pull request was closed.') return;
   const step = workflowSteps(flow.choices, flow.existing)[flow.index];
   if (step === 'ci' || step === 'merge' || step === 'pipeline') return step;
-  if (flow.status === 'failed') return step;
+  if (flow.status === 'failed' || flow.repair?.question) return step;
 }
 
 /** The reason shown beside the current step, including workflows saved with the original takeover wording. */
 export function workflowIssue(progress: PRWorkflowProgress): string | undefined {
   if (progress.awaitingStart) return 'Choose how to run this workflow.';
-  if (progress.status === 'working') return;
+  if (progress.status === 'working') return isRepairLine(progress.line) ? progress.line : undefined;
   if (progress.line === 'You sent a message, so it is yours again') return 'Autopilot paused because you sent a message.';
   return progress.line.trim() || undefined;
 }
@@ -208,7 +213,7 @@ export const workflowRef = (sessionId: string, flow: Pick<PRWorkflowProgress, 'i
  * was there when the user last had it in front of them in the card (a new one has never been seen).
  */
 export const workflowSignature = (flow: PRWorkflowProgress): string =>
-  JSON.stringify([flow.index, flow.status, !!flow.awaitingStart, flow.line, flow.mergedAt, flow.number, flow.title, flow.choices]);
+  JSON.stringify([flow.index, flow.status, !!flow.awaitingStart, flow.line, flow.mergedAt, flow.number, flow.title, flow.choices, ...(flow.repair?.question ? [flow.repair.question.at] : [])]);
 
 /** One workflow as the dock above the message box lists it: by its session, which the list groups by. */
 export interface DockWorkflow {

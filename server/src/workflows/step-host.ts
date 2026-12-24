@@ -4,7 +4,8 @@
 // request host's own commands on the lead session's open request; the store is the factory's `FactoryStore`.
 import { Refused } from '@kestrel/agent-contract/core';
 import { requestCardHome } from '@kestrel/code-review';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { FOLLOWUP_STEP_ITEMS_MAX, type Run } from '@kestrel/agent-contract/workflows';
+import { bookWithKept, reportedItems } from '../followups/from-run.ts';
 import type { Workspace } from '../workspace.ts';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Ticket } from '@kestrel/agent-contract/tickets';
@@ -26,6 +27,8 @@ export interface StepHostDeps {
   cardsIn(home: string): Promise<Suggestion[]>;
   /** The lead session's open request and its checkout, or null when none is open. */
   openRequest(sessionId: string): Promise<{ cwd: string; number: number; host: HostKind } | null>;
+  /** Whether a project is kept off Kestrel Connect. */
+  projectKeptOff?(project: string | null): boolean;
   transport?: NotifyTransport;
   /** The tickets Kestrel holds by key, and holding one again (tickets/session.ts `held`, `remember`). */
   held?(key: string): Ticket | undefined;
@@ -133,6 +136,10 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     store: {
       write: async (factory, collection, id, fields, writer) => void (await deps.ws.factoryStore.put(factory, collection, id, fields, writer)),
       read: async (factory, collection, id) => (await deps.ws.factoryStore.get(factory, collection, id))?.fields ?? null,
+    },
+    followup: async (run, factory, { key, title, collection }) => {
+      const items = reportedItems(collection, await deps.ws.factoryStore.list(factory, collection, { limit: FOLLOWUP_STEP_ITEMS_MAX + 1 }));
+      return deps.ws.followups.change((book, now) => bookWithKept(book, { factory, key, title, project: run.project, workflow: run.def.name, items, ...(deps.projectKeptOff ? { staysHere: deps.projectKeptOff } : {}) }, now));
     },
   };
 }

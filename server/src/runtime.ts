@@ -206,7 +206,7 @@ import { execRunner } from './pull-requests/github.ts';
 import type { TitleProvider } from './agents/title-providers.ts';
 import { CommitRequired, preparePR, publishPR, validatePRForm, type PRForm } from './pull-requests/create.ts';
 import { resolveProvider } from './pull-requests/choose.ts';
-import { sharedGlabSignIn } from './pull-requests/glab.ts';
+import { askGlabAgain, sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from '@kestrel/code-review';
 import type { SessionView } from '@kestrel/agent-contract/core';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
@@ -1178,7 +1178,7 @@ export class SessionRuntime implements McpSessions {
       }
       return saves;
     };
-    // The pre-made steps (notify, the ticket steps, request notes, wait, store): workflows/step-actions.ts.
+    // The pre-made steps (notify, the ticket steps, request notes, wait, store, followup): workflows/step-actions.ts.
     this.workflowRunner.useActions(new StepActions(stepDeps({
       ws: workspace,
       channels: async () => (await this.agentBook.view()).channels,
@@ -1193,6 +1193,7 @@ export class SessionRuntime implements McpSessions {
       raiseAway: (away, run, args) => this.runLeads.send(away.machine, { session: away.session, run: run.id, event: 'raise', kind: 'ticket', payload: args }),
       awayState: (run, attempt) => this.runLeads.ticketState(run, attempt),
       openRequest: (sessionId) => this.openRequestOf(sessionId),
+      projectKeptOff: (project) => this.connectKeptOff?.(project) ?? false,
       presses: this.stepPresses,
       held: (key) => this.tickets.held(key),
       remember: (ticket) => this.tickets.remember(ticket),
@@ -1923,12 +1924,18 @@ export class SessionRuntime implements McpSessions {
     return this.asides.admit(sessionId, () => this.replyNow(sessionId, text, change, opts));
   }
 
+  /** The session is the user's again: its Autopilot goes off, and a repair its agent was doing for a workflow waits for them. */
+  private async userTookOver(sessionId: string): Promise<void> {
+    await this.autopilot?.userSpoke(sessionId);
+    await this.prWorkflow?.tookOver(sessionId);
+  }
+
   private async replyNow(sessionId: string, text: string, change: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
     if (opts.notice || opts.fromAgent) return reply(this.host, sessionId, text, change, opts);
     // A worktree Kestrel removed because its work was safe elsewhere is made again first (worker-nodes.md 17.3).
     await this.restoreWorktree(sessionId);
     // The user's own message makes the session theirs again (docs/designs/pr-autopilot.md).
-    if (!opts.autopilot) await this.autopilot?.userSpoke(sessionId);
+    if (!opts.autopilot) await this.userTookOver(sessionId);
     // Only what the user typed takes a ticket up: an Autopilot round or a review card's fix (`autopilot`) is Kestrel's words.
     const mention = isUserReply(opts) && !opts.composed ? await this.ticketMentioned(sessionId, text).catch(() => null) : null;
     // The ticket goes to the agent with the turn this message starts (or the next one, when it joins a running turn).
@@ -2199,7 +2206,7 @@ export class SessionRuntime implements McpSessions {
 
   /** Stop a running turn, or abandon a start still under way (runtime/turns.ts). */
   async stop(sessionId: string, { preserveAutopilot = false } = {}): Promise<void> {
-    if (!preserveAutopilot) await this.autopilot?.userSpoke(sessionId);
+    if (!preserveAutopilot) await this.userTookOver(sessionId);
     return stopTurn(this.host, sessionId);
   }
 
@@ -2594,13 +2601,14 @@ export class SessionRuntime implements McpSessions {
       this.prWorkflow = new PRWorkflow({
         workspace: this.workspace,
         runner: this.workflowRunner,
-        publish: async (session, form, branch) => {
+        publish: async (session, form, branch, how) => {
           const cwd = await this.directoryOf(session.id);
-          if (!cwd || !branch || await currentBranch(cwd) !== branch) throw new Refused('The checkout changed branches before the pull request opened.');
+          // The branch itself is pushed, whichever one is checked out by now.
+          if (!cwd || !branch) throw new Refused('The session has no checkout or no branch to open a pull request from.');
           const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
           if (provider.kind === 'none') throw new Refused(provider.reason);
           const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;
-          const { url } = await publishPR(cwd, branch, form, { commands, refusePush: (b) => this.releaseLines.pushRefusal(session.startedIn, cwd, b) });
+          const { url } = await publishPR(cwd, branch, form, { ...how, commands, refusePush: (b) => this.releaseLines.pushRefusal(session.startedIn, cwd, b) });
           const number = pullRequestNumberOf(url);
           if (number === null) throw new Refused('The host did not return a pull request number.');
           store.due(session.id);
@@ -2647,11 +2655,27 @@ export class SessionRuntime implements McpSessions {
         ready: async (session, url, host) => {
           const cwd = await this.directoryOf(session.id);
           if (!cwd) throw new Refused('The checkout is unavailable.');
-          if (host === 'gitlab') await execRunner('glab', ['mr', 'update', '--ready', '--yes', '--', url], { cwd, timeoutMs: 60_000 });
-          else await execRunner('gh', ['pr', 'ready', '--', url], { cwd, timeoutMs: 60_000 });
-          store.due(session.id);
-          void store.current(session.id).catch(() => undefined);
+          try {
+            if (host === 'gitlab') await execRunner('glab', ['mr', 'update', '--ready', '--yes', '--', url], { cwd, timeoutMs: 60_000 });
+            else await execRunner('gh', ['pr', 'ready', '--', url], { cwd, timeoutMs: 60_000 });
+          } finally {
+            // Asked again whatever came of it: an answer that was lost may have been a yes.
+            store.due(session.id);
+            void store.current(session.id).catch(() => undefined);
+          }
         },
+        repair: {
+          send: (session, text, id) => this.reply(session.id, text, {}, { autopilot: true, autopilotRun: id }),
+          busy: (id, round) => this.isRunning(id) || (this.recordOf(id)?.queue.items ?? []).some(item => item.autopilotRun === round),
+          minutes: async () => (await this.gitPrefs.autopilot()).roundMinutes,
+        },
+        requestOf: (id, branch) => {
+          const lookup = store.peek(id);
+          if (lookup?.state !== 'ready') return undefined;
+          const pr = lookup.value.pullRequests.find(item => (item.state === 'open' || item.state === 'draft') && item.headBranch === branch);
+          return pr && { number: pr.number, host: lookup.value.host };
+        },
+        signInAgain: askGlabAgain,
         review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge, ...(flow.choices.unattended ? { unattended: true as const } : {}) }),
         reviewState: async (session, savedReviewer) => {
           const record = await this.recordFor(session);
@@ -2668,7 +2692,7 @@ export class SessionRuntime implements McpSessions {
           const session = (await this.workspace.state()).sessions.find(item => item.id === id);
           if (session) await this.recordFor(session);
           const pilot = await this.workspace.autopilot(id);
-          const ownedRuns = new Set([flow.autopilotRun]);
+          const ownedRuns = new Set([flow.autopilotRun, flow.repair?.round?.id]);
           if (pilot && ((flow.id && pilot.workflowId === flow.id) || (flow.autopilotRun && (pilot.runId === flow.autopilotRun || pilot.repairOf === flow.autopilotRun)))) {
             await this.autopilot?.turnOff(id, 'The pull request workflow was cancelled.', pilot.runId);
             ownedRuns.add(pilot.runId);
@@ -2773,7 +2797,7 @@ export class SessionRuntime implements McpSessions {
       send: (id, text, runId) => this.reply(id, text, {}, { autopilot: true, autopilotRun: runId }),
       cancelConflictCI: async (id, pr, runId) => {
         if (sample) return 0;
-        const found = await mergeContextOf(this.workspace, id);
+        const found = await mergeContextOf(this.workspace, id, pr.number);
         if (!found) return 0;
         return cancelConflictCI(found.ctx, pr, async () => {
           const pilot = await currentAutopilot(this.workspace, id, runId);
@@ -2787,7 +2811,11 @@ export class SessionRuntime implements McpSessions {
       // Asked first, and again right before the host write (a stop or pause during the merge's reads holds it too).
       merge: async (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : !(await this.runLetsMerge(id, pr.number, runId)) ? false : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId, SessionRuntime.runAllowsMerge(pr.number))),
       notice: (id, text, level) => this.notice(id, text, level),
-      madeHere: (session, sha) => commitIsHere(session.worktreePath, sha),
+      madeHere: (session, sha, branch) => commitIsHere(session.worktreePath, sha, branch),
+      repairs: async (_id, record) => {
+        const run = record.workflowId ? await this.workspace.runs.get(record.workflowId) : null;
+        return !!run && (run.state === 'waiting' || run.state === 'running') && run.data.cancelled !== true;
+      },
       // It holds while a review of the session's own work is under way: read from the review's own record each time.
       // Read from the session's own record, loaded when this run has not opened it yet: after a restart the hold is
       // what was stored, never "no review" for want of looking.
@@ -3934,6 +3962,12 @@ export class SessionRuntime implements McpSessions {
   async resumePRWorkflow(id: string, index: unknown, number: unknown, workflowId?: unknown, viaConnect = false): Promise<void> {
     if (!this.prWorkflow) throw new Refused('The pull request workflow is unavailable.');
     await this.prWorkflow.resume(id, index, number, workflowId, viaConnect);
+  }
+
+  /** The user's answer on the card: this commit may pass this hook once (`PRWorkflow.skipCheck`). No agent tool calls it. */
+  async skipPRCheck(id: string, workflowId: unknown, check: unknown, commit: unknown, viaConnect = false): Promise<void> {
+    if (!this.prWorkflow) throw new Refused('The pull request workflow is unavailable.');
+    await this.prWorkflow.skipCheck(id, workflowId, check, commit, viaConnect);
   }
 
   /**

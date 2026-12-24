@@ -95,7 +95,7 @@ export function retargetWay<T extends Pick<StageTo, 'stage' | 'as'>>(way: T, sta
  * carried out by a module the runner is given (`WorkflowActions` in workflows/runner.ts); a run no module handles
  * stops at the stage with the reason.
  */
-export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store', 'backport', 'cut-release'] as const;
+export const WORKFLOW_ACTIONS = ['open-draft', 'open-request', 'mark-ready', 'review', 'watch-ci', 'merge-when-green', 'wait-for-merge', 'watch-base-pipeline', 'mark-complete', 'propose-ticket-move', 'notify', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'wait', 'store', 'followup', 'backport', 'cut-release'] as const;
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
 export const isWorkflowAction = (value: unknown): value is WorkflowAction => (WORKFLOW_ACTIONS as readonly unknown[]).includes(value);
 

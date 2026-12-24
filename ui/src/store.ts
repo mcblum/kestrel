@@ -1292,6 +1292,12 @@ export const actions = {
       method: 'POST', body: JSON.stringify({ action: 'resume', index, number, workflowId }),
     }));
   },
+  /** The user's one-time choice on a workflow's card: this commit may pass the check that refused it. */
+  async skipPRCheck(sessionId: string, workflowId: string, check: string, commit: string): Promise<void> {
+    await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
+      method: 'POST', body: JSON.stringify({ action: 'skipCheck', workflowId, check, commit }),
+    }));
+  },
   setSessionComplete: async (id: string, complete: boolean, only?: string[]): Promise<void> => {
     const body = JSON.stringify({ complete, only, requestId: crypto.randomUUID() });
     const send = () => call<{ changed: string[]; unpinned?: string[] }>(`/api/sessions/${encodeURIComponent(id)}/completion`, { method: 'POST', body });

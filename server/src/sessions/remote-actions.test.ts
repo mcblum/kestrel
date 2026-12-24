@@ -62,6 +62,7 @@ describe('a session route as an operation of the list', () => {
     ['commands/c%3A1/retry', {}, 'command.retry', { sessionId: 's1', commandId: 'c:1' }],
     ['commands/c1/stop', {}, 'command.stop', { sessionId: 's1', commandId: 'c1' }],
     ['pr-workflow', { action: 'cancel', workflowId: 'w1' }, 'pr.cancelWorkflow', { sessionId: 's1', workflowId: 'w1' }],
+    ['pr-workflow', { action: 'skipCheck', workflowId: 'w1', check: 'c1', commit: 'abc' }, 'pr.skipCheck', { sessionId: 's1', workflowId: 'w1', check: 'c1', commit: 'abc' }],
     ['pr-workflow', { action: 'resume', index: 2, number: 12, workflowId: 'w1' }, 'pr.resumeWorkflow', { sessionId: 's1', index: 2, number: 12, workflowId: 'w1' }],
     ['pr-workflow', { skip: true, number: 12, workflowId: 'w1' }, 'pr.skipWorkflow', { sessionId: 's1', skip: true, number: 12, workflowId: 'w1' }],
     ['pr-workflow', { skip: false, workflowId: 'w1' }, 'pr.skipWorkflow', { sessionId: 's1', skip: false, workflowId: 'w1' }],

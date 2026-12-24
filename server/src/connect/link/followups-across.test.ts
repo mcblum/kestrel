@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
 import { MAX_VALUE } from '@kestrel/agent-contract/sidebar';
-import { bookWithNew, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
+import { bookWithNew, keptFollowupId, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
 import { RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
 import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
 import { FollowupsService } from '../../followups/service.ts';
@@ -18,6 +18,13 @@ import type { FakeService } from './connect-fakes.ts';
 import { ServiceRefusal } from './service.ts';
 import { account, closeDesks, joinDesk, type Desk } from './two-desks.ts';
 import { until } from '../../test-agent.ts';
+import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
+import { newRun, parseWorkflow, workflowStep } from '@kestrel/agent-contract/workflows';
+import { StepActions } from '../../workflows/step-actions.ts';
+import { stepDeps } from '../../workflows/step-host.ts';
+import { bookWithNewFactory } from '@kestrel/agent-contract/factories';
+import { bookWithKept } from '../../followups/from-run.ts';
+import { followupsPart, followupsSource } from './followups-sync.ts';
 
 afterEach(closeDesks);
 
@@ -112,6 +119,44 @@ describe('followups, on two desks of one account', () => {
     }
     await exchange(laptop, mini);
     expect((await there.view()).rows.find((r) => r.id === followupId(session.id, turn))!.items.map((i) => [i.text, i.checked])).toEqual([['Merge the schema', true], ['Tag', false]]);
+  });
+
+  it('workflow runs on both computers at once keep one followup, from the store through the step, worked on from either', async () => {
+    const { laptop, mini } = await account();
+    const does = { action: 'followup', key: 'daily', title: 'Daily report', collection: 'items' };
+    const parsed = parseWorkflow({ name: 'Daily', start: 'list', stages: { list: { does, retries: 0, to: [{ stage: 'end' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const report = async (desk: Desk) => {
+      let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Daily' }, def: parsed.workflow, machine: desk.id(), lead: null, project: null, input: { kind: 'session', text: 'Go.' } as never, inFactory: { id: 'f1', name: 'Mine' } }, Date.now()), { type: 'started' }, Date.now()).run;
+      await new StepActions(stepDeps({ ws: desk.workspace } as unknown as Parameters<typeof stepDeps>[0])).pass([run], async (_id, event) => (run = workflowStep(run, event, Date.now()).run));
+      expect(run).toMatchObject({ state: 'ended' });
+    };
+    for (const desk of [laptop, mini]) for (const id of ['a', 'b']) await desk.workspace.factoryStore.put('f1', 'items', id, { text: `Look at ${id}` }, 'test');
+    await Promise.all([report(laptop), report(mini)]);
+    await exchange(laptop, mini);
+    const [here, there] = [lists(laptop), lists(mini)];
+    for (const desk of [here, there]) expect((await desk.view()).rows).toMatchObject([{ title: 'Daily report', items: [{ text: 'Look at a' }, { text: 'Look at b' }] }]);
+
+    // Checked on the laptop; the Mac mini's next run leaves it so, and checks off the one that is gone.
+    await here.saveManual((await here.view()).rows[0]!.turn, { item: 0, checked: true });
+    await exchange(laptop, mini);
+    await mini.workspace.factoryStore.delete('f1', 'items', 'b');
+    await report(mini);
+    await exchange(mini, laptop);
+    expect((await here.view()).rows).toMatchObject([{ items: [{ checked: true, source: { state: 'open' } }, { checked: true, source: { state: 'done' } }] }]);
+  });
+
+  it('a followup kept by a factory whose every project is kept off never leaves the computer', async () => {
+    const { laptop } = await account();
+    const factory = (id: string, repo: string) => laptop.workspace.agents.change((book, now) => ({ book: bookWithNewFactory(book, id, { at: now, by: laptop.id() }, { name: id, projects: [repo] }, now), answer: undefined }));
+    await factory('private', 'example.com/team/secret');
+    await factory('shared', 'example.com/team/open');
+    for (const id of ['private', 'shared']) await laptop.workspace.followups.change((book, now) => bookWithKept(book, { factory: id, key: 'daily', title: 'Daily', project: null, workflow: 'Daily', items: [{ id: 'a', text: 'Look' }] }, now));
+    const part = followupsPart(followupsSource(laptop.workspace));
+    const names = await part.context({ id: laptop.id(), name: 'MacBook Pro' }, ['example.com/team/secret']);
+    const sent = Object.keys(part.outgoing(await laptop.workspace.followups.book(), names));
+    expect(sent.some((key) => key.includes(keptFollowupId('shared', 'daily')))).toBe(true);
+    expect(sent.some((key) => key.includes(keptFollowupId('private', 'daily')))).toBe(false);
   });
 
   /** The desk's followups and their runs, as start-server.ts has them; again for a restart. */

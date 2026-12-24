@@ -359,6 +359,42 @@ describe('the watcher', () => {
     expect(g.session.autopilot?.stopped).toMatchObject({ why: USER_TOOK_OVER, notify: false });
   });
 
+  test('a merge that meets a temporary problem is asked for again after its waits, then stops as a refused merge', async () => {
+    const h = make();
+    let asked = 0;
+    let owned = false;
+    const build = () => {
+      const autopilot = new Autopilot({
+        sessions: async () => [h.session], lookup: () => ready(pr()), attention: async () => DEFAULT_ATTENTION_PREFS, prefs: async () => DEFAULT_AUTOPILOT_PREFS,
+        save: async (_id, record) => { h.session.autopilot = record ?? undefined; }, send: async () => undefined,
+        merge: async () => { asked++; throw new Error('gh did not answer within 10 seconds'); },
+        repairs: async () => owned, notice: (_id, text) => h.notices.push(text), madeHere: async () => true, onChange: () => () => undefined,
+        now: h.now, lookMs: 1_000_000, everyMs: 1_000_000,
+      });
+      live.push(autopilot);
+      return autopilot;
+    };
+    const autopilot = build();
+    await autopilot.turnOn('s1', { merge: true, watch: false });
+    h.tick(CHECKS_SETTLE_MS);
+    await autopilot.look();
+    await autopilot.look();
+    expect(asked).toBe(1);
+    expect(h.session.autopilot).toMatchObject({ mergeAgain: { head: SHA(1), tries: 1 } });
+    // Started again, it still keeps the wait.
+    const next = build();
+    await next.look();
+    expect(asked).toBe(1);
+    owned = true;
+    const said = h.notices.length;
+    for (const ms of [10_000, 30_000, 120_000, 300_000]) { h.tick(ms); await next.look(); }
+    expect(asked).toBe(5);
+    // A workflow repairs it: the session is told nothing here.
+    expect(h.session.autopilot?.stopped).toMatchObject({ kind: 'merge', notify: false, error: 'gh did not answer within 10 seconds' });
+    expect(h.session.autopilot?.mergeAgain).toBeUndefined();
+    expect(h.notices).toHaveLength(said);
+  });
+
   test('a merge the host refuses stops it and says why', async () => {
     const h = make();
     const autopilot = new Autopilot({
@@ -667,4 +703,16 @@ describe('watching the target branch\'s pipeline after the merge', () => {
     await h.autopilot.userSpoke('s1');
     expect(h.session.autopilot?.stopped).toMatchObject({ why: USER_TOOK_OVER });
   });
+});
+
+test('a workflow that could not repair itself is told of once, not when the user took the session over', () => {
+  const away = { focused: false, openSessionId: null };
+  const session = (question?: object) => ({ id: 's1', title: 'Fix', state: 'done', note: '', prWorkflows: [{ id: 'f', choices: { order: 'skip', ci: false, merge: false, pipeline: false, complete: false }, index: 0, status: 'needs your input', line: 'The hook refused the push.', ...(question ? { repair: { question } } : {}) }] }) as never;
+  const look = (before: Parameters<typeof requestNotifyEvents>[0], question?: object) => requestNotifyEvents(before, [session(question)], new Map(), DEFAULT_ATTENTION_PREFS, DEFAULT_NOTIFY, away);
+  const quiet = look(null);
+  const told = look(quiet.seen, { at: 1 });
+  expect(told.events).toEqual([{ kind: 'pull-request', sessionId: 's1', title: 'Fix', body: 'The hook refused the push.' }]);
+  expect(look(told.seen, { at: 1 }).events).toEqual([]);
+  expect(look(told.seen, { at: 2 }).events).toHaveLength(1);
+  expect(look(quiet.seen, { at: 1, takenOver: true }).events).toEqual([]);
 });

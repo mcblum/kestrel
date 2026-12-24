@@ -127,7 +127,36 @@ export async function seedPRWorkflow(ws: Workspace, paths: Readonly<Record<strin
     workflow: { title: 'Add the tax number to invoice exports', choices: EVERYTHING, number: 415, host: 'gitlab', base: 'main', index: 0, status: 'working', line: 'Open a draft PR' },
   });
 
-  const tabs: Tab[] = ['asking', 'working', 'needs-you', 'pipeline', 'ready'].map((id) => ({ id: `t-${id}`, kind: 'session', sessionId: id }));
+  // Repairing itself: one asks about a hook that refuses its push, after its agent looked into it; one waits to try again.
+  const HOOK_COMMIT = '3f9a1c7e5b2d4860a1b2c3d4e5f60718293a4b5c';
+  const asked = Date.now() - 4 * 60_000;
+  const tooLarge = 'The pre-push hook refused the push: the diff is too large to scan (68 MB)';
+  await session(ws, {
+    id: 'hook', title: 'Remove the recorded fixtures', project: 'api', branch: 'kestrel/remove-fixtures',
+    ask: 'Delete the recorded API fixtures and generate them in the tests instead.',
+    answer: 'The hook scans the whole diff, and the deleted fixtures make it 68 MB. The 39 lines this change adds hold no secret: I ran the same scanner on them. Splitting the push does not help, since one commit deletes them all.',
+    file: ['test/fixtures.ts', [[' ', "import { build } from './build';"], ['+', 'export const fixtures = build({ seed: 7 });']], 2],
+    workflow: {
+      title: 'Generate the API fixtures', choices: { ...EVERYTHING, order: 'draft' }, branch: 'kestrel/remove-fixtures', base: 'main', index: 0, status: 'needs your input',
+      line: `${tooLarge}. The agent looked into it once (its last message says what it found). Skip every check of this hook once for commit ${HOOK_COMMIT.slice(0, 7)}, or try again once it is solved?`,
+      tried: [{ at: asked, step: 'draft', key: 'hook#1', text: `Asked the agent to fix it (1 of 2): ${tooLarge}` }],
+      repair: {
+        step: 'draft', failure: 'hook', line: tooLarge, tries: {}, rounds: 1, failures: 2, since: asked,
+        check: { by: 'hook', commit: HOOK_COMMIT, hook: { path: '.git/hooks/pre-push', hash: 'b'.repeat(40) } },
+        question: { at: asked, check: { id: 'sample', name: 'the pre-push hook', commit: HOOK_COMMIT } },
+      },
+    },
+  });
+  await ws.setPRWorkflow('hook', {
+    title: 'Speed up the fixture build', choices: { ...EVERYTHING, order: 'skip' }, number: 417, host: 'gitlab', base: 'main', index: 1, status: 'working',
+    line: 'Trying again in 2 minutes: glab did not answer within 10 seconds',
+    tried: [
+      { at: asked - 60_000, step: 'open', key: 'timeout', text: 'Fixed: glab did not answer in time.' },
+      { at: asked, step: 'ci', key: 'timeout', text: 'Trying again (3 times): glab did not answer within 10 seconds' },
+    ],
+  }, null);
+
+  const tabs: Tab[] = ['asking', 'working', 'needs-you', 'pipeline', 'ready', 'hook'].map((id) => ({ id: `t-${id}`, kind: 'session', sessionId: id }));
   await ws.setUiState(JSON.stringify({ tabs: { tabs, activeId: 't-asking' }, remembered: null, sidebar: sanitizeSidebar({}) }));
 }
 

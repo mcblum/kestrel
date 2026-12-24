@@ -143,7 +143,7 @@ describe('the New PR routes', () => {
     expect(await post(route, workspace, 'git', 'pr-create', FORM)).toEqual({ status: 409, body: { error: 'A merge request is already being created for this checkout.' } });
     release();
     expect(await first).toEqual({ status: 200, body: { url: 'https://starfish.example.io/o/r/-/merge_requests/3' } });
-    expect(ran).toEqual(['glab repo view', 'git config --get', 'glab mr list', 'git push --set-upstream', 'glab mr create']);
+    expect(ran).toEqual(['glab repo view', 'git config --get', 'glab mr list', 'git rev-parse --verify', 'git rev-parse --git-path', 'git push --set-upstream', 'glab mr create']);
   });
 
   it('with sample data: a pre-fill without gh or git, and a made-up pull request the lookup then finds', async () => {

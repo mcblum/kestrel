@@ -191,6 +191,7 @@ function actionRoute({ parts, body, sessionId }: Asked): Mapped | null {
     case 'pr-workflow':
       if (body.action === 'cancel') return { op: 'pr.cancelWorkflow', args: { sessionId, ...given(body, ['workflowId']) }, shape: nothing };
       if (body.action === 'resume') return { op: 'pr.resumeWorkflow', args: { sessionId, ...given(body, ['index', 'number', 'workflowId']) }, shape: nothing };
+      if (body.action === 'skipCheck') return { op: 'pr.skipCheck', args: { sessionId, ...given(body, ['workflowId', 'check', 'commit']) }, shape: nothing };
       if (typeof body.skip === 'boolean') return { op: 'pr.skipWorkflow', args: { sessionId, skip: body.skip, ...given(body, ['number', 'workflowId']) }, shape: body.skip ? asIs : nothing };
       return { op: 'pr.startWorkflow', args: { sessionId, ...given(body, ['number', 'workflow', 'remember', 'workflowId']) }, shape: nothing };
     case 'pr-prepare':

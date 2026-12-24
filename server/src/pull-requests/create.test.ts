@@ -272,6 +272,9 @@ describe('publishPR', () => {
     expect(await publishPR('/repo', 'feat/x', form, { run })).toEqual({ url: 'https://github.com/o/r/pull/10' });
     expect(calls.map((c) => [c.bin, ...c.args])).toEqual([
       ['gh', 'pr', 'list', '--head=feat/x', '--state=open', '--json', 'url'],
+      // Read first, so that a refusal is about this commit and this hook.
+      ['git', 'rev-parse', '--verify', '--quiet', 'refs/heads/feat/x^{commit}'],
+      ['git', 'rev-parse', '--git-path', 'hooks/pre-push'],
       ['git', 'push', '--set-upstream', 'origin', 'refs/heads/feat/x:refs/heads/feat/x'],
       ['gh', 'pr', 'create', '--head=feat/x', '--base=main', '--title=Make search instant', '--body=Body text'],
     ]);
@@ -286,6 +289,6 @@ describe('publishPR', () => {
   it('does not create the pull request when the push fails', async () => {
     const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: new Error('rejected') });
     await expect(publishPR('/repo', 'feat/x', form, { run })).rejects.toThrow('rejected');
-    expect(calls.map((c) => c.args[0])).toEqual(['pr', 'push']);
+    expect(calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse', 'push']);
   });
 });

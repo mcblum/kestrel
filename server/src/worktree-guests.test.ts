@@ -501,8 +501,11 @@ describe('a review of a session’s work', () => {
     await expect(next.findingActions.fix(session.id, card, ['f1'])).rejects.toThrow(/already/);
     next.watchRequestAttention(new PullRequestStore(() => 0));
     const flow = async () => (await workspace.prWorkflowRecords())[session.id];
-    await until(async () => (await flow())?.status === 'failed', 'the interrupted workflow');
-    await next.resumePRWorkflow(session.id, 0, undefined, (await flow())!.id);
+    // A restart is nobody's to answer for: the workflow goes on by itself after its wait.
+    await until(async () => !!(await flow())?.line.startsWith('Trying again'), 'the interrupted workflow');
+    const real = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + 11_000);
+    next['prWorkflow']!.nudge();
     await workspace.background.quiesce();
     expect(codex.turns).toHaveLength(3);
     expect(codex.turns[2]!.text).toContain('Resume the workflow review');
@@ -541,11 +544,11 @@ describe('a review of a session’s work', () => {
     expect(end()?.end.reviewerId).toBe(review.reviewerId);
     expect(codex.turns).toHaveLength(1);
     await runtime.reviewEnds.act(session.id, end()!.id, 'close');
-    await until(async () => (await flow())?.status === 'failed', 'a resumable verification');
-    await runtime.resumePRWorkflow(session.id, 0, undefined, (await flow())!.id);
+    // The findings are nobody's to answer any more: the workflow asks its own agent once more, then the same reviewer.
     await until(() => codex.turns.length === 2 && !runtime.reviewUnderWay(session.id), 'the same reviewer to sign off');
     expect(runtime.delegation.reviewOf(session.id)).toMatchObject({ reviewerId: review.reviewerId, round: 2, verdict: 'clean', verification: { ids: ['f1'] } });
-    expect(claude.turns).toHaveLength(turns);
+    expect(claude.turns).toHaveLength(turns + 1);
+    expect(claude.turns.at(-1)!.text).toContain('could not provide a committed fix');
   });
 
   it('keeps a PR workflow on its review step until the reviewer has verified the fix asked for', async () => {

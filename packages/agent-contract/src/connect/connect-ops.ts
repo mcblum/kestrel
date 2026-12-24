@@ -302,6 +302,8 @@ export interface ConnectOpArgs {
   'pr.cancelWorkflow': { sessionId: string; workflowId: string };
   'pr.startWorkflow': { sessionId: string; number?: number; workflow: PRWorkflowChoices; /** Each part's Next time (shared/pr-workflow-parts.ts). */ remember?: WorkflowRemember; /** From a device older than the per-part form: accepted and ignored. */ rememberWorkflow?: boolean; workflowId?: string };
   'pr.resumeWorkflow': { sessionId: string; index: number; number?: number; workflowId?: string };
+  /** The user's answer to a repair's question: `commit` may pass the check `check` names, once. Never an agent's to give. */
+  'pr.skipCheck': { sessionId: string; workflowId: string; check: string; commit: string };
   /** `skip` true skips the offer and answers its `workflowId`; false brings the skipped offer back. */
   'pr.skipWorkflow': { sessionId: string; skip: boolean; number?: number; workflowId?: string };
   /**
@@ -1161,6 +1163,12 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions/:id/pr-workflow (resume)',
     fields: ['sessionId', 'index', 'number', 'workflowId'],
     check: (a) => all({ sessionId: id(a, 'sessionId'), index: stepIndex(a, 'index'), number: optional(a, 'number', requestNumber), workflowId: optional(a, 'workflowId', id) }),
+  },
+  'pr.skipCheck': {
+    held: { kind: 'session', by: 'sessionId' },
+    mapsTo: 'POST /api/sessions/:id/pr-workflow (skipCheck: the commit and the check the card asked about, once)',
+    fields: ['sessionId', 'workflowId', 'check', 'commit'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), workflowId: id(a, 'workflowId'), check: text(200)(a, 'check'), commit: text(64)(a, 'commit') }),
   },
   'pr.skipWorkflow': {
     held: { kind: 'session', by: 'sessionId' },

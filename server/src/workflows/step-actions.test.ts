@@ -130,6 +130,27 @@ describe('store', () => {
   });
 });
 
+describe('followup', () => {
+  const does = { action: 'followup', key: 'daily', title: 'Daily report', collection: 'items' };
+  it('brings the factory’s followup up to date and says what it did, and fails with the reason when it cannot', async () => {
+    const followup = vi.fn(async () => 'Updated.');
+    const h = harness({ followup }, begin({ list: { does, to: toEnd } }, 'list'));
+    await h.pass();
+    expect(followup).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'f1', { key: 'daily', title: 'Daily report', collection: 'items' });
+    expect(h.run()).toMatchObject({ state: 'ended' });
+    expect(JSON.stringify(h.run().history)).toContain('Updated.');
+
+    const failing = harness({ followup: async () => { throw new Refused('Too many.'); } }, begin({ list: { does, retries: 0, to: toEnd } }, 'list'));
+    await failing.pass();
+    expect(failing.run()).toMatchObject({ state: 'stopped', reason: expect.stringContaining('Too many.') });
+
+    const nowhere = harness({ followup }, begin({ list: { does, retries: 0, to: toEnd } }, 'list', { inFactory: null }));
+    await nowhere.pass();
+    expect(nowhere.run().reason).toMatch(/in no factory/);
+    expect(followup).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('request notes', () => {
   it('comments and labels the run\'s request, at most a few times a run, and fails with the reason when none is open', async () => {
     const comment = vi.fn(async () => 'Commented on the pull request (#7)');

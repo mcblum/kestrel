@@ -14,7 +14,7 @@ import { FakeHost } from '../workflows/test-host.ts';
 import { Workspace } from '../workspace.ts';
 import { CommitRequired } from './create.ts';
 import { RequestActions, runMayMerge, runOwnsRequestsOf, RunPublications } from './request-actions.ts';
-import { PRActions } from './pr-actions.ts';
+import { PRActions, type PRActionDeps } from './pr-actions.ts';
 
 const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [] });
 type Stages = Record<string, { does: Record<string, unknown>; prompt?: string; to: { stage: string; when?: string; on?: string }[] }>;
@@ -120,6 +120,33 @@ describe('a drafted workflow\'s run', () => {
     expect(w.deps.askToCommit.mock.calls[0]![0]).toMatchObject({ id: 'lead' });
     expect(w.publish).toHaveBeenCalledOnce();
     expect(await w.run()).toMatchObject({ state: 'ended' });
+  });
+
+  it('repairs a stage that failed with the lead’s own agent, and stops with what was tried only then', async () => {
+    const w = await world();
+    const sent: string[] = [];
+    (w.deps as unknown as PRActionDeps).repair = { send: async (_session, text) => { sent.push(text); }, busy: () => false, minutes: async () => 60 };
+    w.publish.mockRejectedValue(new Error('the host says no'));
+    await w.start({ open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } }, 'open');
+    for (let i = 0; i < 4; i++) await w.settle();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain('> the host says no');
+    expect(await w.run()).toMatchObject({ state: 'stopped', reason: 'the host says no. The agent looked into it twice (its last message says what it found).' });
+    // Retry stage begins afresh: nothing of the old repair is left to cut it short.
+    expect((await w.run()).data.request).not.toHaveProperty('repair');
+    await w.runner.act('r1', { type: 'retry' });
+    for (let i = 0; i < 4; i++) await w.settle();
+    expect(sent).toHaveLength(4);
+  });
+
+  it('goes on by itself when the repair helped', async () => {
+    const w = await world();
+    (w.deps as unknown as PRActionDeps).repair = { send: async () => undefined, busy: () => false, minutes: async () => 60 };
+    w.publish.mockRejectedValueOnce(new Error('the host says no'));
+    await w.start({ open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } }, 'open');
+    for (let i = 0; i < 3; i++) await w.settle();
+    expect(await w.run()).toMatchObject({ state: 'ended' });
+    expect(w.publish).toHaveBeenCalledTimes(2);
   });
 
   it('stops with the reason when the commit turn leaves the branch without any commits', async () => {

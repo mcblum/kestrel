@@ -15,7 +15,7 @@ import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import type { WorkflowActions } from '../workflows/runner.ts';
-import type { PRForm } from './create.ts';
+import { CommitRequired, type PRForm } from './create.ts';
 import { advanceStep, type PRActionDeps } from './pr-actions.ts';
 import { isPRRun, type PRWorkflowRecord } from './pr-runs.ts';
 
@@ -48,6 +48,8 @@ export interface RunRequest {
   reviewerId?: string;
   autopilotRun?: string;
   completion?: PRWorkflowRecord['completion'];
+  /** What is done about the action that failed (repair.ts): of the try it failed in. */
+  repair?: PRWorkflowRecord['repair'];
   /** The stage and try the kept review or Autopilot belongs to: another try of the same stage is a retry. */
   attempt?: string;
   commitAsked?: string;
@@ -65,7 +67,7 @@ export interface RunRequest {
   published?: true;
 }
 
-const KEPT: readonly (keyof RunRequest & keyof PRWorkflowRecord)[] = ['number', 'host', 'branch', 'title', 'reviewerId', 'autopilotRun', 'completion'];
+const KEPT: readonly (keyof RunRequest & keyof PRWorkflowRecord)[] = ['number', 'host', 'branch', 'title', 'reviewerId', 'autopilotRun', 'completion', 'repair'];
 
 const requestOf = (run: Run): RunRequest => ((run.data.request ?? {}) as RunRequest);
 
@@ -188,6 +190,7 @@ export class RequestActions implements WorkflowActions {
     // adopts a review or Autopilot the earlier visit left; one kept in the old form is never taken for a retry either.
     const attempt = `${visit}:${run.stages[at.stage]?.tries ?? 1}`;
     const commitAttempt = `${attempt}:${run.history.at(-1)?.at ?? run.startedAt}`;
+    if (kept.attempt !== attempt) delete kept.repair;
     const retry = !!kept.attempt && kept.attempt.startsWith(`${visit}:`) && kept.attempt !== attempt;
     const base: PRWorkflowRecord = { ...kept, id: run.id, choices: requestChoicesOf(run.def, at.stage), index: 0, status: 'working', line: PR_STEPS[at.step], ...(retry ? { retry: true as const } : {}) };
     let sent = false;
@@ -206,12 +209,7 @@ export class RequestActions implements WorkflowActions {
       await send(run.id, eventFor(at.stage, next, done, { request: request as unknown as RunData[string] }, at.step, report)).catch(() => undefined);
       if (request.number !== undefined) this.deps.publications?.end(session.id);
     };
-    let flow: PRWorkflowRecord;
-    try {
-      flow = { ...base, ...(await this.startOf(session, at, base)) };
-    } catch (error) {
-      return sendFor(base)({ status: 'failed', terminal: true, line: error instanceof Error ? error.message : String(error) });
-    }
+    const flow = base;
     const save = sendFor(flow);
     // Opened by an earlier stage of this run (a loop back to it, or a draft before an open): nothing to open again.
     if ((at.step === 'draft' || at.step === 'open') && kept.number !== undefined) return save({ index: 1 });
@@ -225,10 +223,10 @@ export class RequestActions implements WorkflowActions {
       return;
     }
     const publications = this.deps.publications;
-    const deps: PRActionDeps = { ...this.deps, publish: async (s, form, branch) => {
+    const deps: PRActionDeps = { ...this.deps, publish: async (s, form, branch, how) => {
       publications?.begin(s.id, branch ?? '');
       try {
-        const opened = await this.deps.publish(s, form, branch);
+        const opened = await this.deps.publish(s, form, branch, how);
         published = true;
         // Held until the run has kept the number (`sendFor`), which `runOwnsRequestsOf` reads from then on.
         publications?.opened(s.id, opened);
@@ -241,6 +239,15 @@ export class RequestActions implements WorkflowActions {
     } };
     await advanceStep(deps, {
       session, flow, step: at.step, followingLine: 'Done', list, save: (change) => save(change), still,
+      find: () => this.startOf(session, at, base),
+      // A run has nobody at a card: it stops with the question's words, and Retry stage begins the repair afresh.
+      giveUp: async (line, error) => {
+        if (error instanceof CommitRequired) {
+          const { repair: _repair, ...request } = kept;
+          await send(run.id, { type: 'action', stage: at.stage, result: { outcome: 'failed', reason: line, data: { request: request as unknown as RunData[string] } } }).catch(() => undefined);
+        }
+        else await save({ status: 'failed', terminal: true, line, repair: undefined });
+      },
       ...(opening ? {
         prepare: async () => {
           const base = (run.def.stages[at.stage]?.does as { base?: unknown } | undefined)?.base;
@@ -250,19 +257,21 @@ export class RequestActions implements WorkflowActions {
           const body = kept.reviewReport ? `${form.body.trimEnd()}\n\n## Review\n\n${kept.reviewReport}` : form.body;
           return { form: { ...form, body, draft: at.step === 'draft' }, branch };
         },
-        commit: async (reason: string) => {
-          if (!(await still())) return;
+        commit: async (asked: string) => {
+          let reason = asked;
+          if (!(await still())) return true;
           if (this.deps.askToCommit && kept.commitAsked !== commitAttempt) {
             try {
               kept.commitAsked = commitAttempt;
               await save({ line: 'Waiting for the branch owner to commit the run’s work.' }, true);
               if (await still()) await this.deps.askToCommit(session);
-              return;
+              return true;
             } catch (error) {
               reason += ` ${error instanceof Error ? error.message : String(error)}`;
             }
           }
-          await send(run.id, { type: 'action', stage: at.stage, result: { outcome: 'failed', reason } });
+          if (reason !== asked) throw new CommitRequired(reason);
+          return false;
         },
       } : {}),
     });

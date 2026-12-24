@@ -110,7 +110,7 @@ describe('outside work and its default gate', () => {
     const held = WORKFLOW_ACTIONS.filter((action) => leavesComputer({ does: { action } as never }));
     expect([...held].sort()).toEqual(['backport', 'create-ticket', 'cut-release', 'mark-complete', 'mark-ready', 'merge-when-green', 'open-draft', 'open-request', 'propose-ticket-move', 'request-comment', 'request-label', 'review', 'ticket-comment']);
     const free = WORKFLOW_ACTIONS.filter((action) => !leavesComputer({ does: { action } as never }));
-    expect([...free].sort()).toEqual(['notify', 'store', 'wait', 'wait-for-merge', 'watch-base-pipeline', 'watch-ci']);
+    expect([...free].sort()).toEqual(['followup', 'notify', 'store', 'wait', 'wait-for-merge', 'watch-base-pipeline', 'watch-ci']);
   });
 
   it('puts a gate before a stage that leaves, and adds none where one is there already', () => {

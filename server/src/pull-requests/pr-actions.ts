@@ -15,20 +15,23 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import type { SessionView } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
-import { isWanted } from '@kestrel/agent-contract/reviews';
+import { isWanted, minutesText, type AutopilotStop } from '@kestrel/agent-contract/reviews';
 import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps, workflowViewRevision, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/workflows';
 import type { WorkflowActions } from '../workflows/runner.ts';
 import { PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { isPRRun, prRecordOf, type PRWorkflowRecord } from './pr-runs.ts';
-import { CommitRequired, type PRForm } from './create.ts';
+import { CommitRequired, type PRForm, type PublishOptions } from './create.ts';
+import { afterFailure, asked, fixedNotes, isQuiet, quiet, repairMessage, type RepairSkip } from './repair.ts';
+import { failureOf, ForTheUser, Passing } from './step-failure.ts';
+import { isIdle } from '@kestrel/agent-contract/sessions';
 import type { PullRequest } from '@kestrel/agent-contract/core';
 import type { Review } from '@kestrel/factories';
 import type { HostKind } from '@kestrel/agent-contract/core';
 
 export interface PRActionDeps {
   workspace: Workspace;
-  publish(session: SessionView, form: PRForm, branch?: string): Promise<{ number: number; host: HostKind }>;
+  publish(session: SessionView, form: PRForm, branch?: string, how?: PublishHow): Promise<{ number: number; host: HostKind }>;
   ready(session: SessionView, url: string, host: HostKind): Promise<void>;
   /** Start the session's review for `flow`, with its choices (ask before fixing, merge after). */
   review(session: SessionView, comment: boolean, flow: PRWorkflowRecord): Promise<Review>;
@@ -42,7 +45,26 @@ export interface PRActionDeps {
   stopRun?(run: Run, reason: string): Promise<void>;
   /** `connectGuard`: the workflow was started or resumed over Kestrel Connect, so the device's rule applies. */
   complete(id: string, connectGuard: boolean): Promise<NonNullable<PRWorkflowProgress['completion']>>;
+  /** The session's own agent, asked to repair a step that failed; without it a failure goes to the user once its waits are used up. */
+  repair?: {
+    /** Sends the round's message as a turn; `id` names the round, so a cancelled one is never delivered. */
+    send(session: SessionView, text: string, id: string): Promise<unknown>;
+    /** Whether the round's message is held for the session, or its turn runs. */
+    busy(sessionId: string, id: string): boolean;
+    /** How long a round may take: Autopilot's own limit (Settings → Git → Autopilot). */
+    minutes(): Promise<number>;
+  };
+  /** The request open for the session's `branch` as the store holds it. */
+  requestOf?(sessionId: string, branch: string): { number: number; host: HostKind } | undefined;
+  /** Forget a sign-in read as missing: the next step asks the host's command again. */
+  signInAgain?(): void;
+  /** Look at the workflows again at this time. */
+  wakeAt?(at: number): void;
+  now?(): number;
 }
+
+/** How a request is published when the step is tried again (create.ts `publishPR`). */
+export type PublishHow = Pick<PublishOptions, 'again' | 'guard' | 'skip'>;
 
 /** Waiting for a sibling: what its step says meanwhile. */
 const WAIT_REVIEW = 'Waiting for the review of another pull request of this session to finish.';
@@ -131,7 +153,7 @@ export class PRActions implements WorkflowActions {
     if (flow.cancelled) {
       if (!flow.cancellationPending && !flow.reviewerId && !flow.autopilotRun) return;
       await this.deps.cancelOwned?.(session.id, flow);
-      await note({ reviewerId: undefined, autopilotRun: undefined, cancellationPending: undefined });
+      await note({ reviewerId: undefined, autopilotRun: undefined, cancellationPending: undefined, repair: undefined });
       return;
     }
     // A merge is noted once, whatever step the workflow is on and after it has finished or stopped: the card above the
@@ -158,7 +180,15 @@ export class PRActions implements WorkflowActions {
       const now = await this.runOf(flow.id!);
       return !!now && !prRecordOf(now).cancelled;
     };
-    return advanceStep(this.deps, { session, flow, step, followingLine: following ? PR_STEPS[following] : 'Workflow complete', list, save, still });
+    const useSkip = async () => {
+      if (!flow.repair?.skip || !(await still())) return false;
+      const { skip: _skip, ...rest } = flow.repair;
+      await note({ repair: rest as unknown as RunData[string] });
+      const now = await this.runOf(id);
+      const stored = now ? prRecordOf(now).repair : undefined;
+      return !!stored && !stored.skip && !stored.question && await still();
+    };
+    return advanceStep(this.deps, { session, flow, step, followingLine: following ? PR_STEPS[following] : 'Workflow complete', list, save, still, useSkip });
   }
 }
 
@@ -176,22 +206,137 @@ export interface StepContext {
   /** Whether it is still this run's to carry out: a cancel or stop made meanwhile is never undone by a host call. */
   still(): Promise<boolean>;
   prepare?(): Promise<{ form: PRForm; branch: string }>;
-  commit?(reason: string): Promise<void>;
+  /** Asks the owner to commit the branch's work; false when they were asked already and it is a failure like any. Throws why they could not be. */
+  commit?(reason: string): Promise<boolean>;
+  /** What the step needs found first (a run's request), looked up as part of the step so that failing at it is repaired too. */
+  find?(): Promise<Partial<PRWorkflowRecord>>;
+  /** Nobody at a card to ask: what would be the user's question ends the run with its words. */
+  giveUp?(line: string, error: unknown): Promise<void>;
+  /** Uses up the user's skip of a check on the stored record; true once it is gone from there and may be acted on. */
+  useSkip?(): Promise<boolean>;
 }
+
+/** A step whose review, Autopilot or watch ended is started again by saying it is a retry. */
+const STARTED_AGAIN: ReadonlySet<PRStep> = new Set(['review', 'ci', 'merge', 'pipeline']);
+const BEFORE_MERGE: ReadonlySet<PRStep> = new Set(['review', 'ready', 'ci', 'merge']);
+const REVIEW_AGAIN = /review worktree could not be read|could not be confirmed|could not look again|could not be asked for its findings|could not be given the findings|^Kestrel restarted (?:while|before)/;
+const REVIEW_FOR_AGENT = /has not been pushed|could not provide a committed fix/;
+
+const clock = (deps: PRActionDeps): number => deps.now?.() ?? Date.now();
 
 /**
  * The step a run is at, carried out or looked at, as the pull request workflow always did it: the one implementation of
  * the request actions, for the built-in workflow (`PRActions`) and for a request action in any other (request-actions.ts).
- * A step done saves the next index; anything else saves how it stands.
+ * A step done saves the next index; anything else saves how it stands. One that fails is repaired (repair.ts): held for
+ * its wait or its round, then carried out again.
  */
-export async function advanceStep(deps: PRActionDeps, ctx: StepContext): Promise<void> {
+export async function advanceStep(deps: PRActionDeps, given: StepContext): Promise<void> {
+  const began = clock(deps);
+  const ctx = await afterRepair(deps, given);
+  if (!ctx) return;
+  try {
+    await carryOut(deps, ctx);
+  } catch (error) {
+    await stepFailed(deps, ctx, error, began);
+  }
+}
+
+/** The failed step's next state: a wait, a round, or the question to the user. */
+async function stepFailed(deps: PRActionDeps, ctx: StepContext, thrown: unknown, began: number): Promise<void> {
+  let error = thrown;
+  const { flow, step, save } = ctx;
+  if (!step || !(await ctx.still())) return;
+  if (error instanceof CommitRequired && ctx.commit) {
+    try {
+      if (await ctx.commit(error.message)) return;
+    } catch (unasked) {
+      error = unasked;
+    }
+  }
+  const now = clock(deps);
+  const final = step === 'complete' && error instanceof Refused ? new ForTheUser(error.message) : error;
+  const state = afterFailure(flow.repair, failureOf(final), { flowId: flow.id ?? '', step, now, began, agent: !!deps.repair, tried: flow.tried });
+  if (state.repair.question && ctx.giveUp) return ctx.giveUp('said' in state ? state.said : state.line, error);
+  await save({ ...state, retry: undefined });
+  if (state.repair.retryAt !== undefined) deps.wakeAt?.(state.repair.retryAt);
+}
+
+/**
+ * The step as its repair leaves it: null while it is held (a wait not over, a round under way, a question open), else the
+ * context to carry it out with. A round's message goes only to an idle session, and is written down as sent before it is
+ * sent: a restart in between costs that round, and never sends it twice.
+ */
+async function afterRepair(deps: PRActionDeps, ctx: StepContext): Promise<StepContext | null> {
+  const { flow, step, session, save } = ctx;
+  const repair = flow.repair;
+  if (!step || flow.awaitingStart || !repair || repair.step !== step) return ctx;
+  const again = (): StepContext => {
+    deps.signInAgain?.();
+    return { ...ctx, flow: { ...flow, ...(STARTED_AGAIN.has(step) ? { retry: true as const } : {}) }, save: (change) => save('repair' in change ? change : { ...change, repair: quiet(repair) }) };
+  };
+  const pr = flow.number === undefined ? undefined : deps.pullRequest(session.id, flow.number);
+  if (pr?.state === 'closed') return ctx;
+  if (pr?.state === 'merged' && BEFORE_MERGE.has(step)) {
+    await save({ index: flow.index + 1, status: 'working', line: ctx.followingLine, repair: undefined, retry: undefined });
+    return null;
+  }
+  if (isQuiet(repair)) return flow.retry ? again() : ctx;
+  const now = clock(deps);
+  if (repair.question) {
+    // Opened by hand meanwhile: that request is the workflow's.
+    const opened = (step === 'open' || step === 'draft') && flow.branch ? deps.requestOf?.(session.id, flow.branch) : undefined;
+    if (!opened) return null;
+    await save({ ...opened, title: flow.form?.title ?? flow.title, form: undefined, index: flow.index + 1, status: 'working', line: ctx.followingLine, repair: undefined, retry: undefined });
+    return null;
+  }
+  if (repair.retryAt !== undefined) {
+    if (now >= repair.retryAt) return again();
+    deps.wakeAt?.(repair.retryAt);
+    return null;
+  }
+  const { round } = repair;
+  const agent = deps.repair;
+  if (!round || !agent) return again();
+  const busy = !isIdle(session) || agent.busy(session.id, round.id);
+  const ask = async (line: string): Promise<null> => {
+    if (ctx.giveUp) await ctx.giveUp(line, new Error(line));
+    else await save(asked(repair, line, { now, tried: flow.tried }));
+    return null;
+  };
+  if (round.sentAt !== undefined) {
+    if (!busy) return again();
+    const limit = round.sentAt + (await agent.minutes()) * 60_000;
+    if (now >= limit && session.state === 'running') return ask(`The agent is still working on this after ${minutesText(Math.round((limit - round.sentAt) / 60_000))}: ${repair.line} Try again once it is done?`);
+    if (now < limit) deps.wakeAt?.(limit);
+    return null;
+  }
+  if (busy) return null;
+  const { detail: _detail, ...told } = repair;
+  await save({ repair: { ...told, round: { ...round, sentAt: now } } });
+  if (!(await ctx.still())) return null;
+  try {
+    await agent.send(session, repairMessage(repair, { branch: flow.branch ?? session.branch ?? undefined, number: flow.number, tried: flow.tried }), round.id);
+  } catch (error) {
+    return ask(`${repair.line} The agent could not be asked to fix it: ${failureOf(error).line} Try again?`);
+  }
+  return null;
+}
+
+async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
   const { workspace } = deps;
-  const { session, flow, step, list, save, still } = ctx;
+  const { session, step, list, still } = ctx;
+  const found = await ctx.find?.();
+  const flow: PRWorkflowRecord = { ...ctx.flow, ...found };
+  const save = (change: Partial<PRWorkflowRecord>) => ctx.save({ ...found, ...change });
   // The session's other workflows that still run: what they hold of the session, this one waits for.
   const siblings = list.filter((other) => other.id !== flow.id && !other.cancelled && workflowActive(other));
-  const next = (change: Partial<PRWorkflowRecord> = {}) => save({ retry: undefined, ...change, index: flow.index + 1, status: 'working', line: ctx.followingLine });
+  const next = (change: Partial<PRWorkflowRecord> = {}, skipped?: RepairSkip) => save({ retry: undefined, ...(flow.repair ? { repair: undefined, tried: fixedNotes(flow.repair, flow.tried, clock(deps), skipped) } : {}), ...change, index: flow.index + 1, status: 'working', line: ctx.followingLine });
   const needs = (line: string) => save({ status: 'needs your input', line });
-  const blocked = (stop: { notify: boolean; why: string } | undefined) => (stop?.notify ? save({ status: 'failed', line: stop.why }) : needs(stop?.why ?? 'Autopilot was turned off.'));
+  const blocked = (stop: AutopilotStop | undefined) => {
+    // The host refused the merge itself: that is this step's failure, repaired like any.
+    if (stop?.kind === 'merge') throw new Error(stop.error ?? stop.why);
+    return stop?.notify ? save({ status: 'failed', line: stop.why }) : needs(stop?.why ?? 'Autopilot was turned off.');
+  };
   const pr = flow.number === undefined ? undefined : deps.pullRequest(session.id, flow.number);
   // An earlier workflow in the same pass may already have started or updated the session's Autopilot.
   const ap = await workspace.autopilot(session.id);
@@ -199,125 +344,130 @@ export async function advanceStep(deps: PRActionDeps, ctx: StepContext): Promise
   // The session's Autopilot, while a sibling's run (or a round repairing it) has it.
   const apHolder = isWanted(ap) ? siblings.find((other) => other.autopilotRun && (ap.runId === other.autopilotRun || ap.repairOf === other.autopilotRun)) : undefined;
   const startAutopilot = async (number: number, merge: boolean, watch: boolean) => {
-    if (apHolder) return save({ status: 'working', line: waitAutopilot(apHolder.number) });
+    if (apHolder) return save({ status: 'working', line: waitAutopilot(apHolder.number), ...(flow.repair ? { repair: flow.repair } : {}) });
     const started = await deps.autopilot(session.id, merge, watch, number, flow.id);
     const runId = started ?? (await workspace.autopilot(session.id))?.runId;
     if (!runId) throw new Error('Autopilot did not start.');
     await save({ autopilotRun: runId, retry: undefined });
   };
-  try {
-    if (pr?.state === 'closed') {
-      await save({ awaitingStart: false, status: 'failed', terminal: true, line: 'The pull request was closed.', form: undefined });
+  if (pr?.state === 'closed') {
+    await save({ awaitingStart: false, status: 'failed', terminal: true, line: 'The pull request was closed.', form: undefined });
+    return;
+  }
+  if (flow.awaitingStart) {
+    if (pr?.state === 'merged') await save({ awaitingStart: false, index: workflowSteps(flow.choices, flow.existing).length, line: 'The pull request was merged.' });
+    return;
+  }
+  if (step === 'draft' || step === 'open') {
+    const prepared = flow.form ? { form: flow.form, branch: flow.branch } : await ctx.prepare?.();
+    if (!prepared) throw new ForTheUser('The pull request form is missing.');
+    if (!(await still())) return;
+    const { repair } = flow;
+    // Used up before it is acted on: whatever comes of this push, the choice does not count for another.
+    const skip = repair?.skip && await ctx.useSkip?.() ? repair.skip : undefined;
+    const opened = await deps.publish(session, { ...prepared.form, draft: step === 'draft' }, prepared.branch, {
+      ...(repair || flow.retry ? { again: repair ? { since: repair.since } : {} } : {}),
+      ...(repair?.check?.hook ? { guard: repair.check.hook } : {}),
+      ...(skip ? { skip: { commit: skip.commit, hook: skip.hook } } : {}),
+    });
+    await next({ ...opened, branch: prepared.branch, title: prepared.form.title, form: undefined }, skip);
+  } else if (step === 'review') {
+    if (flow.number !== undefined && !pr) return;
+    // One review of the session at a time: another workflow's review is waited for, never taken over.
+    if ((!flow.reviewerId || flow.retry) && siblings.some((other) => other.reviewerId && workflowSteps(other.choices, other.existing)[other.index] === 'review')) {
+      await save({ status: 'working', line: WAIT_REVIEW, ...(flow.repair ? { repair: flow.repair } : {}) });
       return;
     }
-    if (flow.awaitingStart) {
-      if (pr?.state === 'merged') await save({ awaitingStart: false, index: workflowSteps(flow.choices, flow.existing).length, line: 'The pull request was merged.' });
-      return;
+    const { review, held, problem, savedFindings } = await deps.reviewState(session, flow.reviewerId);
+    if (!(await still())) return;
+    if (flow.retry && savedFindings && flow.reviewerId !== review?.reviewerId) {
+      throw new ForTheUser('The workflow review is no longer available.');
     }
-    if (step === 'draft' || step === 'open') {
-      const prepared = flow.form ? { form: flow.form, branch: flow.branch } : await ctx.prepare?.();
-      if (!prepared) throw new Error('The pull request form is missing.');
-      if (!(await still())) return;
-      const opened = await deps.publish(session, { ...prepared.form, draft: step === 'draft' }, prepared.branch);
-      await next({ ...opened, branch: prepared.branch, title: prepared.form.title, form: undefined });
-    } else if (step === 'review') {
-      if (flow.number !== undefined && !pr) return;
-      // One review of the session at a time: another workflow's review is waited for, never taken over.
-      if ((!flow.reviewerId || flow.retry) && siblings.some((other) => other.reviewerId && workflowSteps(other.choices, other.existing)[other.index] === 'review')) {
-        await save({ status: 'working', line: WAIT_REVIEW });
+    if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && (review.verification || review.lastCard)) {
+      // Never dismiss an outstanding choice or start from round one after a submission.
+      if (held) {
+        await save({ status: 'needs your input', line: 'Resolve the review findings to continue.', retry: undefined });
         return;
       }
-      const { review, held, problem, savedFindings } = await deps.reviewState(session, flow.reviewerId);
-      if (!(await still())) return;
-      if (flow.retry && savedFindings && flow.reviewerId !== review?.reviewerId) {
-        throw new Error('The workflow review is no longer available.');
-      }
-      if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && (review.verification || review.lastCard)) {
-        // Never dismiss an outstanding choice or start from round one after a submission.
-        if (held) {
-          await save({ status: 'needs your input', line: 'Resolve the review findings to continue.', retry: undefined });
-          return;
-        }
-        if (session.state === 'running' || session.state === 'attention') return;
-        if (!deps.resumeReview) throw new Error(problem);
-        await deps.resumeReview(session, review, flow.number);
-        await save({ status: 'working', line: PR_STEPS.review, retry: undefined });
-      } else if (flow.retry && review && (review.status !== 'done' || (review.reviewerId === flow.reviewerId && !problem))) {
-        await save({ reviewerId: review.reviewerId, retry: undefined });
-      } else if (!flow.reviewerId || flow.retry) {
-        if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && held) await deps.closeFailedReview?.(session, review);
-        if (!(await still()) || session.state === 'running' || session.state === 'attention') return;
-        const started = await deps.review(session, flow.number !== undefined, flow);
-        await save({ reviewerId: started.reviewerId, retry: undefined });
-      } else if (review?.reviewerId !== flow.reviewerId) {
-        throw new Error('The workflow review is no longer available.');
-      } else if (review.status === 'done' && problem) {
-        await save({ status: 'failed', line: problem });
-      } else if (review.status === 'done' && held) {
-        await needs('Resolve the review findings to continue.');
-      } else if (review.status === 'done') {
-        await next();
-      } else {
-        await save({ status: 'working', line: PR_STEPS.review });
-      }
-    } else if (step === 'ready' && flow.number !== undefined && flow.host) {
-      if (!pr) return;
-      if (pr.state === 'draft') await deps.ready(session, pr.url, flow.host);
+      if (session.state === 'running' || session.state === 'attention') return;
+      if (!deps.resumeReview) throw new Error(problem);
+      await deps.resumeReview(session, review, flow.number);
+      await save({ status: 'working', line: PR_STEPS.review, retry: undefined });
+    } else if (flow.retry && review && (review.status !== 'done' || (review.reviewerId === flow.reviewerId && !problem))) {
+      await save({ reviewerId: review.reviewerId, retry: undefined });
+    } else if (!flow.reviewerId || flow.retry) {
+      if (flow.retry && review && review.reviewerId === flow.reviewerId && problem && held) await deps.closeFailedReview?.(session, review);
+      if (!(await still()) || session.state === 'running' || session.state === 'attention') return;
+      const started = await deps.review(session, flow.number !== undefined, flow);
+      await save({ reviewerId: started.reviewerId, retry: undefined });
+    } else if (review?.reviewerId !== flow.reviewerId) {
+      throw new ForTheUser('The workflow review is no longer available.');
+    } else if (review.status === 'done' && problem) {
+      // With its findings still waiting for the user's choice it is theirs, whatever ended it.
+      if (!held && REVIEW_AGAIN.test(problem)) throw new Passing(problem);
+      if (!held && REVIEW_FOR_AGENT.test(problem)) throw new Error(problem);
+      await save({ status: 'failed', line: problem });
+    } else if (review.status === 'done' && held) {
+      await needs('Resolve the review findings to continue.');
+    } else if (review.status === 'done') {
       await next();
-    } else if (flow.retry && (step === 'ci' || step === 'merge' || step === 'pipeline') && flow.number !== undefined) {
-      if (!pr) return;
-      if (step !== 'pipeline' && pr.state === 'merged') {
-        await next();
-        return;
-      }
-      // A stopped watch can already be looking after the PR opened to repair its pipeline.
-      const repair = step === 'pipeline' && flow.autopilotRun && ap?.number && (ap.runId === flow.autopilotRun || ap.repairOf === flow.autopilotRun) ? ap.number : undefined;
-      await startAutopilot(repair ?? flow.number, flow.choices.merge, flow.choices.pipeline);
-    } else if (step === 'ci' && flow.number !== undefined) {
-      if (pr?.state === 'merged') {
-        await next();
-        return;
-      }
-      if (!flow.autopilotRun) {
-        await startAutopilot(flow.number, flow.choices.merge, flow.choices.pipeline);
-      } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.number === flow.number && !ap.stopped && ap.merge === flow.choices.merge && ap.watch === flow.choices.pipeline) {
-        await save({ autopilotRun: ap.runId, status: 'working', line: PR_STEPS.ci });
-      } else if (ap?.runId !== flow.autopilotRun || ap.stopped) {
-        await blocked(ap?.stopped);
-      } else if (ap.green || (flow.choices.merge && pr?.checks === 'passing')) {
-        await next();
-      }
-    } else if (step === 'manualMerge') {
-      if (pr?.state === 'merged') await next();
-      else await needs('Merge the pull request to start watching the target branch.');
-    } else if (step === 'merge') {
-      if (pr?.state === 'merged') await next();
-      else if (apHolder) await save({ status: 'working', line: waitAutopilot(apHolder.number) });
-      else if (requestAutopilot?.stopped) await blocked(requestAutopilot.stopped);
-      // An unattended run reaches its merge stage with Autopilot watching only: it may merge from here on.
-      else if (flow.choices.unattended && flow.choices.merge && flow.number !== undefined && !requestAutopilot?.merge) await startAutopilot(flow.number, true, flow.choices.pipeline);
-      else if (requestAutopilot?.merge) await save({ status: 'working', line: PR_STEPS.merge });
-      else await needs('Enable Merge when green in Autopilot to continue.');
-    } else if (step === 'pipeline') {
-      if (!flow.autopilotRun && flow.number !== undefined && pr?.state === 'merged') {
-        await startAutopilot(flow.number, false, true);
-      } else if (!flow.autopilotRun) {
-        return;
-      } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.repairOf !== flow.autopilotRun && ap.number === flow.number && ap.watch && !ap.stopped) {
-        // The user started Autopilot again on this request: its pipeline watch is this workflow's now.
-        await save({ autopilotRun: ap.runId, status: 'working', line: PR_STEPS.pipeline });
-      } else if (!ap || (ap.runId !== flow.autopilotRun && ap.repairOf !== flow.autopilotRun)) {
-        // Autopilot now looks after something else: its pipeline result is not this request's. Its own run, or a
-        // round repairing this run's failed pipeline through a new request (`repairOf`), is.
-        await needs('Autopilot is no longer watching this pull request.');
-      } else if (ap.pipelineResult) await next();
-      else if (ap.stopped) await blocked(ap.stopped);
-      else await save({ status: 'working', line: PR_STEPS.pipeline });
-    } else if (step === 'complete' && session.state !== 'running' && session.state !== 'attention') {
-      await next({ completion: await deps.complete(session.id, flow.connectGuard === true) });
+    } else {
+      await save({ status: 'working', line: PR_STEPS.review });
     }
-  } catch (error) {
-    if (error instanceof CommitRequired && ctx.commit) return ctx.commit(error.message);
-    await save({ status: 'failed', terminal: true, line: error instanceof Error ? error.message : String(error) });
+  } else if (step === 'ready' && flow.number !== undefined && flow.host) {
+    if (!pr) return;
+    if (pr.state === 'draft') await deps.ready(session, pr.url, flow.host);
+    await next();
+  } else if (flow.retry && (step === 'ci' || step === 'merge' || step === 'pipeline') && flow.number !== undefined) {
+    if (!pr) return;
+    if (step !== 'pipeline' && pr.state === 'merged') {
+      await next();
+      return;
+    }
+    // A stopped watch can already be looking after the PR opened to repair its pipeline.
+    const repair = step === 'pipeline' && flow.autopilotRun && ap?.number && (ap.runId === flow.autopilotRun || ap.repairOf === flow.autopilotRun) ? ap.number : undefined;
+    await startAutopilot(repair ?? flow.number, flow.choices.merge, flow.choices.pipeline);
+  } else if (step === 'ci' && flow.number !== undefined) {
+    if (pr?.state === 'merged') {
+      await next();
+      return;
+    }
+    if (!flow.autopilotRun) {
+      await startAutopilot(flow.number, flow.choices.merge, flow.choices.pipeline);
+    } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.number === flow.number && !ap.stopped && ap.merge === flow.choices.merge && ap.watch === flow.choices.pipeline) {
+      await save({ autopilotRun: ap.runId, status: 'working', line: PR_STEPS.ci });
+    } else if (ap?.runId !== flow.autopilotRun || ap.stopped) {
+      await blocked(ap?.stopped);
+    } else if (ap.green || (flow.choices.merge && pr?.checks === 'passing')) {
+      await next();
+    }
+  } else if (step === 'manualMerge') {
+    if (pr?.state === 'merged') await next();
+    else await needs('Merge the pull request to start watching the target branch.');
+  } else if (step === 'merge') {
+    if (pr?.state === 'merged') await next();
+    else if (apHolder) await save({ status: 'working', line: waitAutopilot(apHolder.number) });
+    else if (requestAutopilot?.stopped) await blocked(requestAutopilot.stopped);
+    // An unattended run reaches its merge stage with Autopilot watching only: it may merge from here on.
+    else if (flow.choices.unattended && flow.choices.merge && flow.number !== undefined && !requestAutopilot?.merge) await startAutopilot(flow.number, true, flow.choices.pipeline);
+    else if (requestAutopilot?.merge) await save({ status: 'working', line: PR_STEPS.merge });
+    else await needs('Enable Merge when green in Autopilot to continue.');
+  } else if (step === 'pipeline') {
+    if (!flow.autopilotRun && flow.number !== undefined && pr?.state === 'merged') {
+      await startAutopilot(flow.number, false, true);
+    } else if (!flow.autopilotRun) {
+      return;
+    } else if (ap?.runId && ap.runId !== flow.autopilotRun && ap.repairOf !== flow.autopilotRun && ap.number === flow.number && ap.watch && !ap.stopped) {
+      // The user started Autopilot again on this request: its pipeline watch is this workflow's now.
+      await save({ autopilotRun: ap.runId, status: 'working', line: PR_STEPS.pipeline });
+    } else if (!ap || (ap.runId !== flow.autopilotRun && ap.repairOf !== flow.autopilotRun)) {
+      // Autopilot now looks after something else: its pipeline result is not this request's. Its own run, or a
+      // round repairing this run's failed pipeline through a new request (`repairOf`), is.
+      await needs('Autopilot is no longer watching this pull request.');
+    } else if (ap.pipelineResult) await next();
+    else if (ap.stopped) await blocked(ap.stopped);
+    else await save({ status: 'working', line: PR_STEPS.pipeline });
+  } else if (step === 'complete' && session.state !== 'running' && session.state !== 'attention') {
+    await next({ completion: await deps.complete(session.id, flow.connectGuard === true) });
   }
 }

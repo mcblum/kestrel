@@ -153,6 +153,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'pr.cancelWorkflow': { sessionId: 's1', workflowId: 'w1' },
   'pr.startWorkflow': { sessionId: 's1', number: 12, workflow: { order: 'draft', ci: true, merge: true, pipeline: false, complete: true }, remember: { route: true, after: false }, rememberWorkflow: true, workflowId: 'w1' },
   'pr.resumeWorkflow': { sessionId: 's1', index: 2, number: 12, workflowId: 'w1' },
+  'pr.skipCheck': { sessionId: 's1', workflowId: 'w1', check: `${'a'.repeat(40)}:${'b'.repeat(40)}:1`, commit: 'a'.repeat(40) },
   'pr.skipWorkflow': { sessionId: 's1', skip: true, number: 12, workflowId: 'w1' },
   'session.complete': { sessionId: 's1', complete: true },
   'session.stopReview': { sessionId: 's1', reviewerId: 'r1' },
@@ -386,7 +387,7 @@ describe('session.archive: from anywhere (Matt, 2026-11-27: "Archive should be a
 });
 
 describe('a pull request workflow and Mark complete from a phone (2026-12-10)', () => {
-  const PHONE_OPS = ['pr.cancelWorkflow', 'pr.startWorkflow', 'pr.resumeWorkflow', 'pr.skipWorkflow', 'session.complete'] as const;
+  const PHONE_OPS = ['pr.cancelWorkflow', 'pr.startWorkflow', 'pr.resumeWorkflow', 'pr.skipCheck', 'pr.skipWorkflow', 'session.complete'] as const;
 
   it.each(PHONE_OPS)('%s is open to a phone as to a desktop', (op) => {
     for (const desktop of [false, true]) expect(checkRequestFrom({ op, args: GOOD[op] }, desktop)).toMatchObject({ ok: true, value: { op } });

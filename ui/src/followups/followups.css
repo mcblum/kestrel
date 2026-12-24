@@ -105,6 +105,8 @@
 
 .kestrel .fu-archive > summary { cursor: pointer; padding-block: 8px; font-size: 13px; color: var(--s-muted); }
 
+/* What a workflow's run last said of an item, under its text. */
+.kestrel .fu-item-note { margin: 0 0 6px calc(var(--fu-check-size) + var(--fu-check-gap)); }
 .kestrel .fu-item-session {
   display: flex;
   align-items: center;

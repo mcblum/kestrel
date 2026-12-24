@@ -10,9 +10,10 @@ import type { PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
-import { Refused } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
+import { branchHead, pushBranch, type PushOptions } from './push.ts';
+import { CheckRefused } from './step-failure.ts';
 import type { CommandRunner, HostCommands, RepoCommand } from './types.ts';
 
 export interface PRForm {
@@ -115,17 +116,38 @@ export async function preparePR(cwd: string, branch: string, generated: boolean,
   return { ...text, base, draft: false, inherited };
 }
 
+export interface PublishOptions extends HostOptions, Omit<PushOptions, 'again'> {
+  /**
+   * The step is being tried again, and may have half succeeded: what is already on the host is found, never made twice.
+   * `since`: a request opened after this and merged or closed meanwhile is the answer too.
+   */
+  again?: { since?: number };
+}
+
+/** How far a host's clock may be behind this one's when a request's age is judged. */
+const CLOCK_SLACK_MS = 60_000;
+
 /** Pushes the branch to origin and opens the pull request; an open one for the branch is returned instead. */
-export async function publishPR(cwd: string, branch: string, form: PRForm, options: HostOptions = {}): Promise<{ url: string }> {
+export async function publishPR(cwd: string, branch: string, form: PRForm, options: PublishOptions = {}): Promise<{ url: string }> {
   const commands = options.commands ?? githubCommands;
   const refusal = options.refusePush ? await options.refusePush(branch) : null;
-  if (refusal) throw new Refused(refusal);
+  if (refusal) throw new CheckRefused(refusal, { by: 'kestrel', commit: '' });
   const command = repoCommand(cwd, options.run, PUBLISH_TIMEOUT_MS);
   // Recheck before a retry, so a lost HTTP response cannot create a duplicate PR.
   const existing = await commands.openRequestUrl(command, branch);
-  if (existing) return { url: existing };
-  // --set-upstream, so a later plain `git push` or `git pull` in the worktree (and gh's own lookups) find it.
-  await command('git', ['push', '--set-upstream', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
+  const push: PushOptions = { ...(options.again ? { again: true } : {}), ...(options.guard ? { guard: options.guard } : {}), ...(options.skip ? { skip: options.skip } : {}) };
+  if (existing) {
+    // What was fixed since the request opened goes to it.
+    if (options.again) await pushBranch(command, branch, push);
+    return { url: existing };
+  }
+  if (options.again?.since !== undefined) {
+    const head = await branchHead(command, branch);
+    const since = options.again.since - CLOCK_SLACK_MS;
+    const over = (await commands.requestsOf(command, branch)).find((r) => r.headSha === head && r.createdAt >= since);
+    if (over) return { url: over.url };
+  }
+  await pushBranch(command, branch, push);
   const [bin, args] = commands.createCommand(branch, form);
   return { url: commands.createdUrl(await command(bin, args)) };
 }

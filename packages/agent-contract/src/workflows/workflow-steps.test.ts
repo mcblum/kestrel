@@ -37,6 +37,7 @@ describe('the pre-made steps in a definition', () => {
       [{ action: 'wait', minutes: 90 }, ''],
       [{ action: 'wait', until: '09:00', zone: 'America/Chicago' }, ''],
       [{ action: 'store', collection: 'seen', id: '{{run.id}}', write: { state: 'started' }, read: ['count'] }, ''],
+      [{ action: 'followup', key: 'daily-report', title: 'Daily report', collection: 'report-items' }, ''],
     ];
     for (const [does, prompt] of examples) {
       const parsed = parseWorkflow(withStep(does, prompt), known);
@@ -46,7 +47,20 @@ describe('the pre-made steps in a definition', () => {
       const again = parseWorkflow(workflowText(parsed.workflow), known);
       expect(again.ok && again.workflow.stages.step!.does).toEqual(does);
     }
-    expect(STEP_ACTIONS).toHaveLength(8);
+    expect(STEP_ACTIONS).toHaveLength(9);
+  });
+
+  it('refuses a followup step whose parameters are missing, unknown or change from run to run', () => {
+    const good = { action: 'followup', key: 'daily', title: 'Daily report', collection: 'items' };
+    expect(problemOf(withStep(good))).toBeNull();
+    expect(problemOf(withStep({ ...good, items: ['x'] }))).toMatch(/stages\.step\.does\.items.*"key", "title", "collection"/);
+    for (const key of ['key', 'title', 'collection']) expect(problemOf(withStep({ ...good, [key]: undefined }))).toMatch(new RegExp(`does\\.${key}.*missing`));
+    expect(problemOf(withStep({ ...good, key: 'daily-{{run.id}}' }))).toMatch(/does\.key.*same for every run/);
+    expect(problemOf(withStep({ ...good, title: 'Report {{run.id}}' }))).toMatch(/does\.title.*same for every run/);
+    expect(problemOf(withStep({ ...good, title: 'x'.repeat(101) }))).toMatch(/does\.title.*at most 100/);
+    expect(problemOf(withStep({ ...good, collection: 'a b' }))).toMatch(/does\.collection/);
+    expect(problemOf(withStep({ ...good, title: `glpat-${'ABCDEFGHIJK'.repeat(2)}` }))).toMatch(/does\.title.*secret/);
+    expect(problemOf(withStep(good), { ...known, home: { id: NEST_ID, name: 'The Nest' } } as WorkflowKnown)).toMatch(/no store/);
   });
 
   it('refuses a bad parameter naming its place', () => {

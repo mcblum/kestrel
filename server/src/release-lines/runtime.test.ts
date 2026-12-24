@@ -29,7 +29,7 @@ vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 const bin = realpathSync(mkdtempSync(join(tmpdir(), 'release-lines-bin-')));
 const saved = { PATH: process.env.PATH, GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND, FAKE_GH_VIEW: process.env.FAKE_GH_VIEW, FAKE_ORIGIN: process.env.FAKE_ORIGIN };
 beforeAll(() => {
-  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nif [ "$1" = "pr" ] && [ "$2" = "view" ]; then cat "$FAKE_GH_VIEW"; exit 0; fi\nif [ "$1" = "pr" ] && [ "$2" = "list" ]; then echo "[]"; exit 0; fi\necho "offline" >&2\nexit 1\n');
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nif [ "$1" = "pr" ] && [ "$2" = "view" ]; then cat "$FAKE_GH_VIEW"; exit 0; fi\nif [ "$1" = "pr" ] && [ "$2" = "list" ]; then echo "[]"; exit 0; fi\necho "error connecting to api.github.com" >&2\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
   process.env.PATH = `${bin}:${saved.PATH}`;
   // The host's ssh: serves git's fetches and pushes from the world's bare repository (FAKE_ORIGIN), so the remote keeps

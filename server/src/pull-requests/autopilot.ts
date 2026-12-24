@@ -15,6 +15,8 @@ import type { Sourced } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { Background } from '../background/registry.ts';
 import { Runner, type Timers } from '../background/runner.ts';
+import { WAITS_MS } from './repair.ts';
+import { failureOf } from './step-failure.ts';
 
 /** Fallback when nothing changes. Timed waits also wake the runner at their deadlines. */
 export const LOOK_EVERY_MS = 30_000;
@@ -44,7 +46,9 @@ export interface AutopilotDeps {
   /** A line in the session's conversation. */
   notice(sessionId: string, text: string, tone: 'info' | 'warning'): void;
   /** Whether a commit is one this session's worktree has (made here); false when a person pushed it. */
-  madeHere(session: AutopilotSession, sha: string): Promise<boolean>;
+  madeHere(session: AutopilotSession, sha: string, branch?: string): Promise<boolean>;
+  /** Whether a workflow at work owns this run and repairs its refused merge: the user is not told of it here. */
+  repairs?(sessionId: string, record: AutopilotRecord): Promise<boolean>;
   /**
    * Whether a review of the session's own work is under way (agreed, starting, or in its rounds): it holds
    * until that is over (`StepInput.reviewing`). Read from the review's own record each look, never kept here.
@@ -283,11 +287,12 @@ export class Autopilot {
       // After a restart the store holds no watch: asking again for the same one changes nothing.
       if (w) await this.deps.watchPipeline?.(session.id, w.base, w.sha);
       const pipeline = w ? this.deps.pipeline?.(session.id, w.base, w.sha) : undefined;
-      const head = !w && lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === record.number)?.headSha : undefined;
+      const looked = !w && lookup?.state === 'ready' ? lookup.value.pullRequests.find((p) => p.number === record.number) : undefined;
+      const head = looked?.headSha;
       // While a review of its work is under way the author pushes its answers: what is pushed then is not asked about.
       const reviewing = (await this.deps.reviewing?.(session.id)) === true;
       const reviewStuck = reviewing && (await this.deps.reviewStuck?.(session.id)) === true;
-      const foreignPush = !reviewing && !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head)) : false;
+      const foreignPush = !reviewing && !record.round && !!head && record.head?.sha !== head ? !(await this.deps.madeHere(session, head, looked?.headBranch)) : false;
       const step = autopilotStep({ record, lookup, attention, idle: isIdle(session), failed: session.state === 'interrupted' || session.stopped === true, foreignPush, reviewing, reviewStuck, ...(pipeline ? { pipeline } : {}), now: this.now() });
       if (!await this.saveCurrent(session.id, step.record, record)) continue;
       // The runner keeps the earliest deadline across sessions. A store change can still
@@ -336,6 +341,12 @@ export class Autopilot {
       return;
     }
     if (this.deps.mayMerge && !await this.deps.mayMerge(session.id, act.pr.number, act.pr.headSha ?? '')) return;
+    const head = act.pr.headSha ?? '';
+    const again = record.mergeAgain?.head === head ? record.mergeAgain : undefined;
+    if (again && this.now() < again.at) {
+      this.runner.later(again.at - this.now(), undefined, { retry: true });
+      return;
+    }
     const key = `${session.id}\n${act.pr.headSha ?? act.pr.number}`;
     if (this.merging.has(key)) return;
     this.merging.add(key);
@@ -347,11 +358,20 @@ export class Autopilot {
       this.deps.notice(session.id, `Autopilot merged #${act.pr.number}.`, 'info');
     } catch (error) {
       this.merging.delete(key);
-      const why = `${AUTOPILOT_DISENGAGED} It could not merge #${act.pr.number}: ${error instanceof Error ? error.message : String(error)}`;
-      const { round: _round, watching: _watching, ...rest } = record;
-      if (!await this.saveCurrent(session.id, { ...rest, stopped: { at: this.now(), why, notify: true } }, record)) return;
+      const failure = failureOf(error);
+      const tries = again?.tries ?? 0;
+      if (failure.kind === 'temporary' && tries < WAITS_MS.length) {
+        const at = this.now() + WAITS_MS[tries]!;
+        if (!await this.saveCurrent(session.id, { ...record, mergeAgain: { head, tries: tries + 1, at } }, record)) return;
+        this.runner.later(at - this.now(), undefined, { retry: true });
+        return;
+      }
+      const why = `${AUTOPILOT_DISENGAGED} It could not merge #${act.pr.number}: ${failure.line}`;
+      const { round: _round, watching: _watching, mergeAgain: _mergeAgain, ...rest } = record;
+      const repaired = (await this.deps.repairs?.(session.id, record)) === true;
+      if (!await this.saveCurrent(session.id, { ...rest, stopped: { at: this.now(), why, notify: !repaired, kind: 'merge', error: failure.line } }, record)) return;
       this.on.delete(session.id);
-      this.deps.notice(session.id, `${why}. ${CONTROLS_YOURS}`, 'warning');
+      if (!repaired) this.deps.notice(session.id, `${why}. ${CONTROLS_YOURS}`, 'warning');
     }
   }
 }

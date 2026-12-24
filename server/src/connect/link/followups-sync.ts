@@ -13,11 +13,15 @@ import type { FollowupBook } from '../../followups/book.ts';
 import type { Workspace } from '../../workspace.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';
 import { NO_PROJECT } from './held.ts';
+import { factoriesOf, factoryStays } from '@kestrel/agent-contract/factories';
+import { keptJobProjects } from './jobs-sync.ts';
 
 /** What of the workspace this reads, so a test can stand in for it. */
 export interface FollowupsSource {
   book: Pick<FollowupBook, 'book' | 'saveBook' | 'onOwnChange'>;
   places(): Promise<ArrangementPlaces>;
+  /** The factories that stay on this computer: a followup their workflows keep stays with them. */
+  factoriesStaying?(me: string, keptOff: readonly string[]): Promise<ReadonlySet<string>>;
   /** Every session that exists: this computer's, archived ones included, and the other computers' heads. */
   sessions(): Promise<ReadonlySet<string>>;
 }
@@ -40,14 +44,19 @@ export async function sessionsOf(workspace: Workspace): Promise<ReadonlySet<stri
   return new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id).concat(heads.map((h) => h.id)));
 }
 
+async function factoriesStaying(workspace: Workspace, me: string, off: readonly string[]): Promise<ReadonlySet<string>> {
+  const [book, keptOff] = await Promise.all([workspace.agents.book(), keptJobProjects(workspace, off)]);
+  return new Set(factoriesOf(book).filter((f) => factoryStays(f, { me, keptOff })).map((f) => f.id));
+}
+
 export function followupsSource(workspace: Workspace): FollowupsSource {
-  return { book: workspace.followups, places: () => placesOf(workspace), sessions: () => sessionsOf(workspace) };
+  return { book: workspace.followups, places: () => placesOf(workspace), sessions: () => sessionsOf(workspace), factoriesStaying: (me, keptOff) => factoriesStaying(workspace, me, keptOff) };
 }
 
 /** How this computer's followups are named on the account, from what the arrangement names them by. Pure. */
-export function followupNames(places: ArrangementPlaces, me: string, keptOff: readonly string[]): FollowupNames {
+export function followupNames(places: ArrangementPlaces, me: string, keptOff: readonly string[], factories: ReadonlySet<string> = new Set()): FollowupNames {
   const names = accountNames(places, me, keptOff);
-  return { sessionStays: names.sessionStays, project: names.project, projectIn: names.projectIn, noProjectStays: keptOff.includes(NO_PROJECT), me };
+  return { sessionStays: names.sessionStays, project: names.project, projectIn: names.projectIn, noProjectStays: keptOff.includes(NO_PROJECT), factoryStays: (id) => factories.has(id), me };
 }
 
 export function followupsPart(source: FollowupsSource): BookPart<FollowupNames> {
@@ -58,7 +67,7 @@ export function followupsPart(source: FollowupsSource): BookPart<FollowupNames> 
     label: followupsLabel,
     kind: 'followups',
     book: source.book,
-    context: async (desk, keptOff) => followupNames(await source.places(), desk.id, keptOff),
+    context: async (desk, keptOff) => followupNames(await source.places(), desk.id, keptOff, await source.factoriesStaying?.(desk.id, keptOff)),
     outgoing: travelling,
     incoming: arriving,
     kept: bookKept,
