@@ -179,8 +179,10 @@ export interface ComputerSettingsValues extends NodeSettingsValues {
   startFrom: StartFrom;
   /** The environment every session gets (Settings → Environment), one row per variable. */
   env: EnvRow[];
-  /** The MCP servers every project's sessions may use (Settings → Agent setup), by name. */
+  /** The account's MCP servers for every project and whether each runs there, by name: shown and switched by a Kestrel from before the account's list. */
   mcp: McpSwitch[];
+  /** Whether sessions load the agents' own settings and instruction files (Settings → Environment). */
+  loadSettings: boolean;
   /** Settings → Permissions: the entries always allowed outside the sandbox, each by its id and in words. */
   sandboxAllow: SandboxAllowRow[];
   /** "Sessions started by another session may leave the sandbox as their starter could". */
@@ -212,6 +214,8 @@ interface ComputerSettingSpec extends SettingSpec {
 export const SANDBOX_INHERIT_LABEL = 'Sessions started by another session may leave the sandbox as their starter could';
 /** The words of `SANDBOX_OFF_LABEL` (agent-host's shared/sandbox-inherit.ts), which this package cannot import. */
 const SANDBOX_OFF_SETTING_LABEL = 'Turn off the sandbox for sessions started by another session';
+
+export const AGENT_SETTINGS_LABEL = 'Load your agents’ own settings';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 export const ENV_VALUE_MAX = 4000;
@@ -267,6 +271,7 @@ export const COMPUTER_SETTINGS: { readonly [K in ComputerSettingKey]: ComputerSe
   startFrom: { label: 'New sessions start with', kinds: BOTH, refusal: startFromRefusal },
   env: { label: 'Environment variable', kinds: BOTH, refusal: envRefusal },
   mcp: { label: 'MCP server', kinds: BOTH, refusal: mcpRefusal },
+  loadSettings: { label: AGENT_SETTINGS_LABEL, kinds: BOTH, refusal: onOrOff(AGENT_SETTINGS_LABEL) },
   sandboxAllow: { label: 'Always allowed outside the sandbox', kinds: BOTH, refusal: sandboxAllowRefusal },
   sandboxInherit: { label: SANDBOX_INHERIT_LABEL, kinds: BOTH, refusal: onOrOff(SANDBOX_INHERIT_LABEL) },
   sandboxOff: { label: SANDBOX_OFF_SETTING_LABEL, kinds: BOTH, refusal: onOrOff(SANDBOX_OFF_SETTING_LABEL) },

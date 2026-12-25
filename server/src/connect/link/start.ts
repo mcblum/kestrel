@@ -47,6 +47,7 @@ import { arrangementSource } from './arrangement-sync.ts';
 import { followupsSource } from './followups-sync.ts';
 import { scopesSource } from './scopes-sync.ts';
 import { settingsSource } from './settings-sync.ts';
+import { mcpSource } from './mcp-sync.ts';
 import { cleanupSource } from './cleanup-sync.ts';
 import { bearingsAcrossSource } from './bearings-sync.ts';
 import { offersSource, offersWatch } from '../../remote-starts/offers.ts';
@@ -178,7 +179,7 @@ function setupDepsBase(workspace: Workspace, runtime: SessionRuntime, fake: bool
       },
       ...(mcpServers ? { kestrelServer: (name: string) => mcpServers.configOf(listNameOf(name)).catch(() => null) } : {}),
     },
-    ...(mcpServers ? { mcp: { has: async (name: string) => (await mcpServers.list()).servers.some((v) => v.name === name), fill: (name: string, values: Readonly<Record<string, string>>) => mcpServers.fillValues(name, values), clear: (name: string, keys: readonly string[]) => mcpServers.clearValues(name, keys) } } : {}),
+    ...(mcpServers ? { mcp: { has: async (name: string) => (await mcpServers.list()).servers.some((v) => v.name === name), fill: (name: string, values: Readonly<Record<string, string>>) => mcpServers.fillValues(name, values) } } : {}),
     inventory: async (desk, keptOff) => {
       const read = await readSetupRecordAndFiles({
         machine: desk,
@@ -231,7 +232,7 @@ export async function startConnect(opts: { kind: KestrelKind; dataDir: string; s
   const connect: KestrelConnect = new KestrelConnect({ background: opts.workspace.background, recordReadWindowMs: RECORD_READS_WINDOW_MS, seenSettleMs: SEEN_SETTLE_MS, replicaSettledMs: SETTLED_MS, phoneRecordsMs: PHONE_RECORDS_MS, secretSync, projectIds: async () => {
     const state = await opts.workspace.state();
     return [...state.projects, ...state.archived.projects].map(({ id }) => id);
-  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), scopes: scopesSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), agents: opts.workspace, factoryStores: {
+  }, onProjectsChange: (listener) => opts.workspace.onChange(listener), kind: opts.kind, vault, claimAccount, setupRequired: opts.setupRequired, identity, service, settings: opts.settings, remoteStarts: opts.runtime.remoteStarts, computerName: computerName(), unavailable: opts.fake ? SAMPLE_DATA_REASON : connectCryptoProblem(), dispatch, here, held: { source: heldSource(opts.workspace, opts.runtime, lists), queue: fileQueueStore(join(opts.dataDir, HELD_QUEUE_FILE)) }, push: { source: pushSource(opts.workspace, opts.runtime, opts.reviewRequests ?? null, opts.tickets ?? null, opts.pullRequests ?? null) }, setup: setupDeps(opts.workspace, opts.runtime, opts.fake, opts.dataDir, opts.mcpServers ?? null), replica: opts.workspace.account, projects: opts.workspace.accountProjects, dataDir: opts.dataDir, seen: seenSource(opts.workspace), arrangement: arrangementSource(opts.workspace), followups: followupsSource(opts.workspace), scopes: scopesSource(opts.workspace), jobs: opts.workspace, cleanup: cleanupSource(opts.workspace, opts.runtime.cleanupPrefs), accountSettings: settingsSource(opts.workspace), ...(opts.mcpServers ? { mcpServers: mcpSource(opts.mcpServers, () => opts.workspace.projectNames()) } : {}), agents: opts.workspace, factoryStores: {
     workspace: opts.workspace,
     on: () => opts.runtime.agentBook.switch.on,
     factories: () => opts.runtime.factories.own(),

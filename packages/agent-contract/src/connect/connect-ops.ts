@@ -32,7 +32,7 @@ import { RUN_LEAD_CARD_KINDS, RUN_LEAD_EVENTS, RUN_LEAD_LINE_MAX, RUN_LEAD_TEXT_
 import { checkWireSaid, type WireUserSaid } from '../sessions/user-said.ts';
 import { sanitizeReportedBranch } from '../delegation/own-worktree.ts';
 import { AT, type HeldBy } from '../core/held.ts';
-import { isServerName, MCP_SERVER_MAX, remoteServerOf } from './mcp-servers.ts';
+import { isServerName, MCP_SERVER_MAX, MCP_VALUE_MAX, remoteServerOf } from './mcp-servers.ts';
 import { DRAFT_REQUEST_MAX } from '../factories/factory-draft.ts';
 import { ARRIVAL_TEXT_MAX } from '../workflows/workflow-input.ts';
 import { REASON_MAX as ARRIVAL_REASON_MAX } from '../sessions/arrivals.ts';
@@ -368,7 +368,7 @@ export interface ConnectOpArgs {
   /** Settings → Storage's removal of chosen worktrees on another computer: only those that lose nothing. Desk only. */
   'computer.worktrees.remove': { sessionIds: string[] };
   /**
-   * Kestrel's MCP servers on a computer of the account, from Settings → Agent setup with that computer picked
+   * Kestrel's MCP servers on a computer of the account, from an older Kestrel's Settings with that computer picked
    * (mcp-servers.md, "Any computer's servers"): its list (never a secret value), Add or change one (a secret only by
    * Vault binding, never a typed value), Remove and Test. Carried out there by mcp-servers/held-ops.ts. Desk only.
    */
@@ -376,6 +376,23 @@ export interface ConnectOpArgs {
   'mcp.save': { name: string | null; server: Record<string, unknown> };
   'mcp.remove': { name: string };
   'mcp.test': { name: string };
+  /** How the account's MCP servers stand on that computer, from real checks; each by its record's id and which definition is meant. Desk only. */
+  'mcp.status': { servers: { id: string; key: string }[] };
+  /** Which of a server's own values that computer has, and the text of those that are not secret; never a secret. Desk only. */
+  'mcp.values': { id: string; key: string };
+  /**
+   * Sets or clears (null) one of a server's own values on that computer, into its sealed store, for the definition meant.
+   * The one operation that carries a value typed for the computer it is sent to; neither end logs or keeps it otherwise.
+   */
+  'mcp.value.set': { id: string; key: string; name: string; value: string | null };
+  /** Runs there the set-up step that installs what a server's command needs (mcp-servers/status.ts). Desk only. */
+  'mcp.setup': { id: string };
+  /** The servers set up in other apps on that computer, without a value (mcp-servers/found.ts). Desk only. */
+  'mcp.found': Record<string, never>;
+  /** Brings one of them into Kestrel there, by the entry it is; its values stay there. Desk only. */
+  'mcp.bring': { key: string };
+  /** Whether that computer's sessions get one as it is in the other app's file. Desk only. */
+  'mcp.use': { name: string; on: boolean };
   /** Projects and computer settings: a project's settings changed from any computer, carried out where it is held. Desk only. */
   'project.change': ProjectChangeArgs;
   /** Projects and computer settings: what a project's Settings tab shows of its setup or scripts, read where it is held. Desk only. */
@@ -603,6 +620,12 @@ type Args = Record<string, unknown>;
 const KEY = /^[A-Za-z0-9._:-]{1,200}$/;
 const id = (a: Args, field: string): Checked<string> => (typeof a[field] === 'string' && KEY.test(a[field] as string) ? { ok: true, value: a[field] as string } : fail(`${field} must be an id.`));
 const givenSessionId = (a: Args, field: string): Checked<string> => (isSessionIdShape(a[field]) ? { ok: true, value: a[field] } : fail(SESSION_ID_SHAPE_REFUSAL));
+const isRecordId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-z-]{1,80}$/.test(value);
+/** An entry of another app's file: its app, its folder and its name there, which that app does not bound. */
+const MCP_SOURCE_KEY_MAX = 6000;
+const MCP_FOUND_NAME_MAX = 1000;
+/** A server by its record, and which definition of it is meant (mcp-servers/definition-key.ts). */
+const mcpMeant = (a: Args): Checked<{ id: string; key: string }> => (isRecordId(a.id) && /^[0-9a-f]{32}$/.test(String(a.key)) ? { ok: true, value: { id: a.id, key: String(a.key) } } : fail('Name the MCP server by its id and definition.'));
 const mcpName = (a: Args, field: string): Checked<string> => (isServerName(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be an MCP server's name.`));
 const optional = <T>(a: Args, field: string, check: (a: Args, f: string) => Checked<T>): Checked<T | undefined> => (a[field] === undefined ? { ok: true, value: undefined } : check(a, field));
 const text = (max: number, allowEmpty = false) => (a: Args, field: string): Checked<string> =>
@@ -1286,6 +1309,31 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   },
   'mcp.remove': { mapsTo: 'DELETE /api/mcp-servers/:name on the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name'], check: (a) => all({ name: mcpName(a, 'name') }) },
   'mcp.test': { mapsTo: 'POST /api/mcp-servers/:name/test on the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name'], check: (a) => all({ name: mcpName(a, 'name') }) },
+  'mcp.status': {
+    mapsTo: 'GET /api/mcp-servers/status for the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['servers'],
+    check: (a) => {
+      const ok = Array.isArray(a.servers) && a.servers.length <= 500 && a.servers.every((s) => typeof s === 'object' && s !== null && isRecordId((s as Args).id) && /^[0-9a-f]{32}$/.test(String((s as Args).key)));
+      return ok ? { ok: true, value: { servers: (a.servers as { id: string; key: string }[]).map(({ id, key }) => ({ id, key })) } } : fail('servers must be at most 500 MCP servers by id.');
+    },
+  },
+  'mcp.values': { mapsTo: 'GET /api/mcp-servers/:id/values/:computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id', 'key'], check: (a) => mcpMeant(a) },
+  'mcp.value.set': {
+    mapsTo: 'PUT /api/mcp-servers/:id with a value typed for the picked computer (mcp-servers/save.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id', 'key', 'name', 'value'],
+    check: (a) => {
+      const meant = mcpMeant(a);
+      if (!meant.ok) return meant;
+      if (typeof a.name !== 'string' || !a.name || a.name.length > 128) return fail('name must be a variable or header of the server.');
+      if (a.value !== null && (typeof a.value !== 'string' || !a.value || a.value.length > MCP_VALUE_MAX)) return fail(`A value is 1 to ${MCP_VALUE_MAX} characters.`);
+      return { ok: true, value: { ...meant.value, name: a.name, value: a.value as string | null } };
+    },
+  },
+  'mcp.setup': { mapsTo: 'POST /api/mcp-servers/:id/setup for the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id'], check: (a) => (isRecordId(a.id) ? { ok: true, value: { id: a.id } } : fail('id must be an MCP server\'s id.')) },
+  'mcp.found': { mapsTo: 'GET /api/mcp-servers/found for the picked computer (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: [], check: () => ({ ok: true, value: {} }) },
+  'mcp.bring': { mapsTo: 'POST /api/mcp-servers/found/:computer/bring (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['key'], check: (a) => all({ key: text(MCP_SOURCE_KEY_MAX)(a, 'key') }) },
+  'mcp.use': {
+    mapsTo: 'POST /api/mcp-servers/found/:computer/use (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name', 'on'],
+    check: (a) => (typeof a.on === 'boolean' ? all({ name: text(MCP_FOUND_NAME_MAX)(a, 'name'), on: { ok: true as const, value: a.on } }) : fail('on must be true or false.')),
+  },
   // Projects and computer settings (Matt, 2026-12-20, "one account, one view"): a project's setup, scripts, folders,
   // instructions and files, changed from any computer and carried out by one that holds it (projects/held-ops.ts).
   'project.change': {

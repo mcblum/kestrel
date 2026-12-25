@@ -39,6 +39,23 @@ export interface McpImportChoice extends McpServerInfo {
   nameInKestrel: string;
 }
 
+/** One server set up in another app on a computer of the account. */
+export interface McpFoundServer extends McpImportChoice {
+  /** Which entry of which file it is (`mcpSourceKey`). */
+  key: string;
+  /** Whether sessions there get it as it is; null when that is not chosen here (a folder's own, or a name another entry has). */
+  used: boolean | null;
+}
+
+/** What one computer answers about them (`mcp.found`). `withheld`: some are in projects kept off Kestrel Connect there. */
+export interface McpFoundServers {
+  servers: McpFoundServer[];
+  withheld: boolean;
+}
+
+/** The same as a window is told it: a computer that cannot be asked says why. */
+export type McpFoundThere = ({ state: 'ready' } & McpFoundServers) | { state: 'offline' | 'older' };
+
 /** A server's configuration in the shape the Claude Agent SDK takes. Passed to the agent; never sent to the UI. */
 export type McpConfig = Record<string, unknown>;
 

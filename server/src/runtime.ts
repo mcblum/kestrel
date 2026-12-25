@@ -55,6 +55,7 @@ import type { NodeUpdateOps } from './node-update/updater.ts';
 import type { NodeSettingsOps } from './node-settings/service.ts';
 import { PlanUsageStore } from './plan-usage.ts';
 import type { McpServerStore } from './mcp-servers/store.ts';
+import { McpStatuses } from './mcp-servers/status.ts';
 import type { VaultSync } from './kestrel-vault/sync.ts';
 import { finishedProposal, pullRequestProposals } from './tickets/moments.ts';
 import { sameTag } from '@kestrel/session-tags';
@@ -113,6 +114,7 @@ import { WorkflowRunner, type WorkflowHost } from './workflows/runner.ts';
 import { controlArgsOf } from './workflows/run-controls.ts';
 import { registerRunOps } from './workflows/held-ops.ts';
 import { registerNodeSettingsOps } from './node-settings/held-ops.ts';
+import { FoundServers } from './mcp-servers/found.ts';
 import { registerMcpServerOps } from './mcp-servers/held-ops.ts';
 import { registerRemoteStartOps, registerStartOps } from './remote-starts/held-ops.ts';
 import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/held-ops.ts';
@@ -484,6 +486,10 @@ export class SessionRuntime implements McpSessions {
   /** Variables, .env files and files copied into new worktrees (project-env/prefs.ts). */
   readonly projectEnv: ProjectEnvPrefs;
   readonly mcpServers: McpServerStore | null;
+  /** How the account's MCP servers stand on this computer (mcp-servers/status.ts). */
+  readonly mcpStatuses: McpStatuses;
+  /** The MCP servers set up in other apps on this computer. */
+  readonly mcpFound: FoundServers;
   /** Each project's saved actions (saved-actions/prefs.ts); run from a Terminal pane (terminal-socket.ts). */
   readonly savedActions: SavedActionsPrefs;
   /** Each project's base branch and remote (git-defaults/prefs.ts). */
@@ -1025,6 +1031,8 @@ export class SessionRuntime implements McpSessions {
     this.startBase = new StartBase(opts.startBase);
     this.projectEnv = new ProjectEnvPrefs(opts.projectEnv);
     this.mcpServers = opts.mcpServers ?? null;
+    this.mcpStatuses = new McpStatuses({ store: () => this.mcpServers, steps: () => this.setupSteps, vaultAgain: () => this.vault?.kick(), ...(opts.mcpProbe ? { probe: opts.mcpProbe } : {}) });
+    this.mcpFound = new FoundServers({ store: () => this.mcpServers, projects: async () => (await workspace.state()).projects, keptOff: () => this.elsewhere?.keptOff() ?? [], setup: workspace });
     this.savedActions = new SavedActionsPrefs(opts.savedActions);
     this.gitDefaults = new GitDefaultsPrefs(opts.gitDefaults);
     this.notifications = new NotifyPrefsStore(opts.notifications);
@@ -1099,7 +1107,7 @@ export class SessionRuntime implements McpSessions {
     registerNodeSettingsOps(this.held, { here: hereName, settings: () => this.nodeSettings, updateNow: () => (this.nodeUpdate ? () => this.nodeUpdate!.updateNow() : null) });
     registerRemoteStartOps(this.held, { here: hereName, startChoices: () => this.startChoicesHere, slashCommands: (agent, projectId, folderId) => this.draftSlashCommands(agent, projectId, folderId), keptOff: () => this.elsewhere?.keptOff() ?? [] });
     registerSetupValueOps(this.held, { here: hereName, values: () => this.setupValuesHere() });
-    registerMcpServerOps(this.held, { here: hereName, store: () => this.mcpServers, projects: async () => (await workspace.state()).projects, keptOff: () => this.elsewhere?.keptOff() ?? [], vault: () => this.vault });
+    registerMcpServerOps(this.held, { here: hereName, store: () => this.mcpServers, projects: async () => (await workspace.state()).projects, keptOff: () => this.elsewhere?.keptOff() ?? [], vault: () => this.vault, statuses: () => this.mcpStatuses, found: () => this.mcpFound });
     registerHookOps(this.held, { here: hereName, hooks: () => this.factoryHooks ?? null });
     registerProjectOps(this.held, { workspace, scripts: { set: (projectId, scripts) => this.projectScripts.scripts.set(projectId, scripts), all: () => this.projectScripts.scripts.all() }, setupView: (id) => this.projectSetupView(id), files: this.projectFiles, me: () => this.elsewhere?.here()?.id ?? null, computers: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [] , removed: (id) => this.projectRemovedHere?.(id) });
     this.releaseLines = new ReleaseLines(releaseLinesHost({

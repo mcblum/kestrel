@@ -285,8 +285,6 @@ export interface KestrelServerOptions {
   /** The session page's routes, shared with what another desktop asks (session-routes.ts). Default: built here. */
   sessionRoutes?: SessionRoutes;
   /** How files are opened and shown in the file manager (file-open-api.ts); tests pass a stand-in runner. Default: this computer's own way (openers.ts). */
-  /** Settings' Test for an MCP server (mcp-servers/probe.ts); tests pass a stand-in. Default: the real one. */
-  mcpProbe?: (config: Record<string, unknown>) => Promise<ProbeResult>;
   /** Bearings on this computer: its routes and its own channel (bearings/routes.ts). Default: none. */
   bearings?: import('./bearings/service.ts').BearingsService;
   jobs?: import('./jobs/service.ts').JobsService;
@@ -890,7 +888,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const projectEnv = runtime ? await projectEnvRoute(parts, method, () => readJson(req), workspace, runtime.projectEnv) : null;
     if (projectEnv) return send(req, res, projectEnv.status, projectEnv.body);
     // Kestrel's own list of MCP servers: add, change, remove, Test (mcp-servers/api.ts). No answer carries a secret value.
-    const mcp = runtime ? await mcpServersRoute(parts, method, () => readJson(req), runtime.mcpServers ? { store: runtime.mcpServers, projectPaths: async () => (await workspace.state()).projects.filter(p => !p.away).flatMap(p => p.folders.map(f => f.path)), ...(options.mcpProbe ? { probe: options.mcpProbe } : {}) } : undefined) : null;
+    const mcp = runtime ? await mcpServersRoute(parts, method, () => readJson(req), runtime.mcpServers ? { store: runtime.mcpServers, vault: () => runtime.vault, found: runtime.mcpFound, statuses: runtime.mcpStatuses, perform: (op, args, at, timeoutMs) => runtime.held.perform(op, args as never, { at, ...(timeoutMs ? { timeoutMs } : {}) }) } : undefined) : null;
     if (mcp) return send(req, res, mcp.status, mcp.status === 204 ? undefined : mcp.body);
     // Settings → Workflow: how many commands each session keeps (commands-kept/api.ts).
     const commandsKept = runtime ? await commandsKeptRoute(parts, method, () => readJson(req), runtime.commandsKept) : null;

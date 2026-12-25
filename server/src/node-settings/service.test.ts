@@ -184,12 +184,14 @@ function extras(rows: WorktreeRow[] = []) {
   let awake = false;
   let crash = true;
   let env = `EDITOR=vim\nAPI_TOKEN=${FAKE_KEY}`;
+  let agentSettings = true;
   const mcp = new Map([['linear', false], ['github', true]]);
   const removed: string[][] = [];
   const x: ComputerExtras = {
     keepAwake: { prefs: async () => ({ enabled: awake }), set: async (on) => (awake = on) },
     crashReports: { prefs: async () => ({ enabled: crash }), setEnabled: async (on) => (crash = on) },
     env: { text: async () => env, setText: async (t) => (env = t) },
+    agentSettings: { loaded: async () => agentSettings, setLoaded: async (on) => (agentSettings = on) },
     mcp: { switches: async () => [...mcp].map(([name, on]) => ({ name, on })), set: async (name, on) => mcp.set(name, on) },
     fixed: async () => ({ sandboxAllowed: 3, sandboxInherit: false, commitSigning: true }),
     // The stores themselves, as start.ts hands them over.
@@ -234,6 +236,7 @@ describe("a computer's settings (worker-nodes.md section 18)", () => {
     expect((await s.setComputer('keepAwake', true)).settings.keepAwake).toBe(true);
     expect((await s.setComputer('crashReports', false)).settings.crashReports).toBe(false);
     expect((await s.setComputer('mcp', { name: 'linear', on: true })).settings.mcp).toContainEqual({ name: 'linear', on: true });
+    expect((await s.setComputer('loadSettings', false)).settings.loadSettings).toBe(false);
     await expect(s.setComputer('mcp', { name: 'nope', on: true })).rejects.toThrow('There is no MCP server called “nope”');
     await s.setComputer('env', { name: 'EDITOR', value: 'nano' });
     expect(e.env()).toBe(`EDITOR=nano\nAPI_TOKEN=${FAKE_KEY}`);

@@ -72,9 +72,8 @@ function miniSetup() {
         const before = servers.get(name) ?? {};
         const keys = Object.keys(values).filter((k) => !before[k]);
         servers.set(name, { ...before, ...Object.fromEntries(keys.map((k) => [k, values[k]!])) });
-        return keys;
+        return { copied: keys, undo: async () => void servers.set(name, Object.fromEntries(Object.entries(servers.get(name) ?? {}).filter(([k]) => !keys.includes(k)))) };
       },
-      clear: async (name, keys) => void servers.set(name, Object.fromEntries(Object.entries(servers.get(name) ?? {}).filter(([k]) => !keys.includes(k)))),
     },
   };
   return { setup, servers, written };

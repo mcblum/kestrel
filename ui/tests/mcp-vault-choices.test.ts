@@ -14,32 +14,24 @@ const inventory = (items: VaultItem[]): VaultInventory => ({
   projects: [{ id: 'acct-infra', name: 'Infra', localId: 'infra' }, { id: 'acct-web', name: 'Web', localId: 'web' }],
 });
 
-test('a secret shared only with another computer is offered, marked as not held here', () => {
-  const choices = mcpVaultChoices(inventory([item('node-only', ['node'], ['acct-infra']), item('both', ['node', 'laptop'])]), 'infra');
-  assert.deepEqual(choices.map(({ item, here }) => [item.id, here]), [['node-only', false], ['both', true]]);
+test('a secret is offered whether or not the computers have it, and names the ones to share it with', () => {
+  const choices = mcpVaultChoices(inventory([item('node-only', ['node'], ['acct-infra']), item('both', ['node', 'laptop'])]), ['infra'], ['laptop', 'node']);
+  assert.deepEqual(choices.map(({ item, missing }) => [item.id, missing]), [['node-only', ['Laptop']], ['both', []]]);
 });
 
-test('the project scope still decides which secrets apply', () => {
-  const items = [item('infra', ['node'], ['acct-infra']), item('web', ['node'], ['acct-web']), item('app-wide', ['node'])];
-  assert.deepEqual(mcpVaultChoices(inventory(items), 'infra').map(({ item }) => item.id), ['infra', 'app-wide']);
-  // A default server starts in every project, and a project's secret resolves only in that project: app-wide only.
-  assert.deepEqual(mcpVaultChoices(inventory(items), null).map(({ item }) => item.id), ['app-wide']);
+test('the project scope decides which secrets apply: each of several projects must be covered', () => {
+  const items = [item('infra', ['node'], ['acct-infra']), item('web', ['node'], ['acct-web']), item('two', ['node'], ['acct-web', 'acct-infra']), item('app-wide', ['node'])];
+  const ids = (projects: 'all' | string[]) => mcpVaultChoices(inventory(items), projects, []).map(({ item }) => item.id);
+  assert.deepEqual(ids(['infra']), ['infra', 'two', 'app-wide']);
+  assert.deepEqual(ids(['infra', 'web']), ['two', 'app-wide']);
+  // A server for every project starts in all of them, and a project's secret resolves only in that project.
+  assert.deepEqual(ids('all'), ['app-wide']);
+  // A project of another computer is listed under its account id.
+  assert.deepEqual(ids(['acct-infra']), ['infra', 'two', 'app-wide']);
 });
 
 test('a project unknown to the account offers only app-wide secrets, and nothing is offered before the Vault is read', () => {
-  assert.deepEqual(mcpVaultChoices(inventory([item('scoped', ['node'], ['acct-infra']), item('app-wide', ['node'])]), 'gone')
-    .map(({ item }) => item.id), ['app-wide']);
-  assert.deepEqual(mcpVaultChoices(null, 'infra'), []);
-});
-
-test('without an account computer nothing counts as held here', () => {
-  assert.deepEqual(mcpVaultChoices({ ...inventory([item('x', ['laptop'])]), local: null }, null).map(({ here }) => here), [false]);
-});
-
-test('for another computer’s server, held means shared with that computer, and its own project ids are not mapped here', () => {
-  const items = [item('infra', ['node'], ['acct-infra']), item('laptop-only', ['laptop']), item('app-wide', ['node', 'laptop'])];
-  // A default server there: app-wide only, held by whether that computer has it.
-  assert.deepEqual(mcpVaultChoices(inventory(items), null, 'node').map(({ item, here }) => [item.id, here]), [['laptop-only', false], ['app-wide', true]]);
-  // A server kept to one of its projects: every secret, and that computer refuses one out of the project's scope.
-  assert.deepEqual(mcpVaultChoices(inventory(items), 'node-project-7', 'node').map(({ item }) => item.id), ['infra', 'laptop-only', 'app-wide']);
+  const items = [item('scoped', ['node'], ['acct-infra']), item('app-wide', ['node'])];
+  assert.deepEqual(mcpVaultChoices(inventory(items), ['gone'], []).map(({ item }) => item.id), ['app-wide']);
+  assert.deepEqual(mcpVaultChoices(null, ['infra'], []), []);
 });

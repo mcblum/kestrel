@@ -408,7 +408,7 @@ for (const theme of ['light', 'dark']) {
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
-      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-import-table tbody tr'], ['mcp-other', '.mcp-import-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
       ['releases', '.release-lines-table .trow.release-branch', true], ['project-sessions', '.stable .trow', true],

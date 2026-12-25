@@ -1,21 +1,30 @@
-// Kestrel's MCP servers on any computer of the account (one account, one view; Matt, 2026-12-20): Settings → Agent
-// setup with a computer picked lists, adds, changes, removes and tests that computer's servers through the funnel
-// (@kestrel/held, asked of it by name). The same store functions the computer's own Settings call carry them out here.
+// Kestrel's MCP servers on a computer of the account, asked by another (one account, one view; Matt, 2026-12-20), through
+// the funnel (@kestrel/held, asked of it by name). What a server is, and where it runs, is one record of the account that
+// every computer changes in its own book (account-book.ts), so no operation carries a definition between new Kestrels:
 //
-// No secret value travels: the list is `McpServerView` (a secret only "set" or not), and `mcp.save` is refused a typed
-// secret by its check in connect-ops.ts. A secret there is bound to a Vault item by id, which this computer resolves
-// itself, so a binding to an item not shared with it is refused with what to do. A server kept to a project kept off
-// Kestrel Connect here is neither shown nor changed from another device.
+//   mcp.status   how servers stand there, from real checks (status.ts)
+//   mcp.values   which of a server's own values it has there, and the text of those that are not secret; mcp.value.set
+//                puts one there, into its sealed store. The one operation that carries a value, to the computer it is for
+//   mcp.test     Settings' Test, there
+//   mcp.setup    runs there the set-up step that installs what a server's command needs
+//   mcp.found    the servers set up in other apps there (found.ts); mcp.bring brings one into Kestrel, mcp.use lets that
+//                computer's sessions use one as it is
+//
+// `mcp.list`, `mcp.save` and `mcp.remove` are what a Kestrel from before the account's list asks for: "this computer's
+// servers". They change what runs on this computer alone (`saveHere`, `removeHere`), never the account's definition, so
+// an older Kestrel cannot overwrite or delete it. A server kept on this computer is neither shown nor changed.
 //
 // Values typed here stay here in effect too: from another device, a server keeping them cannot have its kind, command,
-// arguments, address, plain variables or plain headers changed (that would point them at another program or backend)
-// while any such value is stored, clearing in the same save included (clear first, then change), and a Test answers only how many tools it has, or that it failed.
-// Save, Remove and Test act only on the definition that was checked: a change in between is refused.
+// arguments, address, plain variables or plain headers changed by `mcp.save` (that would point them at another program or
+// backend) while any such value is stored, clearing in the same save included (clear first, then change), and a Test
+// answers only how many tools it has, or that it failed. Save, Remove and Test act only on the definition that was
+// checked: a change in between is refused.
 import { Refused } from '@kestrel/agent-contract/core';
-import type { McpComputerList, McpServerDef } from '@kestrel/agent-contract/connect';
+import { destinationOf, type McpComputerList, type McpServerDef } from '@kestrel/agent-contract/connect';
 import type { HeldFunnel } from '@kestrel/held';
-import type { McpServersApi } from './api.ts';
-import { probeServer, type ProbeResult } from './probe.ts';
+import type { ProbeResult } from './probe.ts';
+import type { FoundServers } from './found.ts';
+import type { McpStatuses } from './status.ts';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
 import type { McpServerStore } from './store.ts';
 
@@ -30,8 +39,10 @@ export interface McpServerOpsDeps {
   keptOff(): readonly string[];
   /** This computer's Vault, which says why an item would not resolve here; null while Vault is not in use. */
   vault(): Pick<VaultSync, 'bindingProblem'> | null;
-  /** Settings' Test; replaced in tests. */
-  probe?: McpServersApi['probe'];
+  /** How its servers stand here (status.ts). */
+  statuses(): McpStatuses;
+  /** The servers set up in other apps here (found.ts). */
+  found(): FoundServers;
 }
 
 type Binding = { key: string; vaultId: string };
@@ -59,7 +70,7 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
   const reachable = async (name: string, from: string | null) => {
     const def = (await store().defs()).find((d) => d.name === name);
     if (!def) throw new Refused(`No MCP server named ${name} on ${deps.here()}.`);
-    if (offFor(from)(def.projectId)) throw new Refused(keptOffRefusal);
+    if (offFor(from)(def.projectId) || (from !== null && (await store().private()).has(name))) throw new Refused(keptOffRefusal);
     return def;
   };
 
@@ -67,8 +78,9 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
     .handle('mcp.list', async (_args, from): Promise<McpComputerList> => {
       const off = offFor(from);
       const [list, projects] = await Promise.all([store().list(), deps.projects()]);
+      const kept = from === null ? new Set<string>() : await store().private();
       return {
-        servers: list.servers.filter((server) => !off(server.projectId)),
+        servers: list.servers.filter((server) => !off(server.projectId) && !kept.has(server.name)),
         storage: list.storage,
         projects: projects.filter((project) => !off(project.id)).map(({ id, name }) => ({ id, name })),
       };
@@ -89,15 +101,15 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
       }
       // Inside the save's transaction: the server is still the one checked above, and a change from another device
       // never points values typed here at another program or address.
-      return store().save(name, server, undefined, (now, next, typedHere) => {
+      return store().saveHere(name, server, (now, next, typedHere) => {
         if (!sameDef(now, before ?? undefined)) throw new Refused(changedRefusal(next.name));
         // Clearing in the same save does not count: until the save's secret write the values are there for any reader.
-        if (from !== null && now && typedHere.length && redirects(now, next)) throw new Refused(`${next.name} has values typed on ${deps.here()} (${typedHere.join(', ')}). Change its kind, command, arguments, address, plain variables or plain headers on ${deps.here()} itself, or clear those values first, save, and then make the change.`);
+        if (from !== null && now && typedHere.length && destinationOf(now) !== destinationOf(next)) throw new Refused(`${next.name} has values typed on ${deps.here()} (${typedHere.join(', ')}). Change its kind, command, arguments, address, plain variables or plain headers on ${deps.here()} itself, or clear those values first, save, and then make the change.`);
       });
     })
     .handle('mcp.remove', async ({ name }, from) => {
       const before = await reachable(name, from);
-      const { valuesLeft } = await store().remove(name, (now) => {
+      const { valuesLeft } = await store().removeHere(name, (now) => {
         if (!sameDef(now, before)) throw new Refused(changedRefusal(name));
       });
       return { removed: name, valuesLeft };
@@ -114,25 +126,37 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
         if (error instanceof Refused) return { ok: false, error: error.message } satisfies ProbeResult;
         throw error;
       }
-      const result = await (deps.probe ?? probeServer)(config);
+      const result = await deps.statuses().test(before, config);
       return from === null ? result : remoteProbeResult(result, before, deps.here());
+    })
+    .handle('mcp.status', async ({ servers }) => ({ servers: await deps.statuses().of(servers) }))
+    .handle('mcp.values', async ({ id, key }, from) => {
+      const def = await store().running(id);
+      if (def) await reachable(def.name, from);
+      return store().ownValues(id, key);
+    })
+    .handle('mcp.value.set', async ({ id, key, name, value }, from) => {
+      const def = await store().running(id);
+      if (def) await reachable(def.name, from);
+      return store().setOwnValue(id, key, name, value);
+    })
+    .handle('mcp.setup', async ({ id }, from) => {
+      const def = await store().running(id);
+      if (def) await reachable(def.name, from);
+      await deps.statuses().setUp(id);
+      return { started: true };
+    })
+    .handle('mcp.found', (_args, from) => deps.found().list(from))
+    .handle('mcp.bring', ({ key }, from) => deps.found().bring(key, from))
+    .handle('mcp.use', async ({ name, on }, from) => {
+      await deps.found().use(name, on, from);
+      return { name, on };
     });
 
   const changedRefusal = (name: string) => `${name} changed on ${deps.here()} while this was being sent. Reload it and try again.`;
 }
 
 const sameDef = (a: McpServerDef | undefined, b: McpServerDef | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
-/**
- * What decides where a server's values go: what runs and with what (its plain variables), or the address and its plain
- * headers, which can route a request at a shared endpoint. A secret's own row does not: a Vault binding is the account's.
- */
-function redirects(before: McpServerDef, next: McpServerDef): boolean {
-  // An environment variable's name is case-sensitive on Unix; a header's is not.
-  const plain = (values: McpServerDef['env'], fold: boolean) => values.filter((v) => !v.secret).map((v) => [fold ? v.key.toLowerCase() : v.key, v.value ?? '']).sort();
-  const shape = (d: McpServerDef) => JSON.stringify([d.kind, d.command ?? null, d.args ?? [], d.url ?? null, plain(d.env, false), plain(d.headers, true)]);
-  return shape(before) !== shape(next);
-}
 
 /**
  * A Test's answer as another device sees it: how many tools it answered with, or that it failed, and no text the server

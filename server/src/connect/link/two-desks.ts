@@ -28,6 +28,9 @@ import { followupsSource } from './followups-sync.ts';
 import { scopesSource } from './scopes-sync.ts';
 import { cleanupSource } from './cleanup-sync.ts';
 import { settingsSource } from './settings-sync.ts';
+import { mcpSource } from './mcp-sync.ts';
+import { memorySecrets } from '../../mcp-servers/secrets.ts';
+import { accountPorts, McpServerStore } from '../../mcp-servers/store.ts';
 import { bearingsAcrossSource } from './bearings-sync.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
@@ -58,6 +61,8 @@ export interface DeskOptions {
   /** Carries the settings book (settings-sync.ts). */
   accountSettings?: boolean;
   accountVault?: boolean;
+  /** Carries the account's MCP servers (mcp-sync.ts), each desk with a store of its own. */
+  mcpServers?: boolean;
   /** Carries Kestrel Artifacts (artifacts-sync.ts). */
   artifacts?: boolean;
   /** Who writes a followup checklist from a reply (session-routes.ts); none: the route says no model is available. */
@@ -75,7 +80,9 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const workspace = new Workspace(persistence, Date.now, opts.withGuide);
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
-  const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'));
+  const mcpSecrets = memorySecrets();
+  const mcp = opts.mcpServers ? new McpServerStore(persistence, mcpSecrets, (projectId) => desk.secretSync?.credentials(projectId) ?? null) : null;
+  const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'), mcp ? { mcpServers: mcp } : {});
   await opts.beforeConnect?.(name, workspace, runtime);
   const sharePath = opts.accountVault ? join(testTempDir('kestrel-vault-'), 'vault-shares.sealed') : null;
   const settings = memorySettings();
@@ -109,6 +116,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     ...(opts.agents ? { agents: workspace } : {}),
     ...(opts.cleanup ? { cleanup: cleanupSource(workspace, runtime.cleanupPrefs) } : {}),
     ...(opts.accountSettings ? { accountSettings: settingsSource(workspace) } : {}),
+    ...(mcp ? { mcpServers: mcpSource(mcp, () => workspace.projectNames()) } : {}),
     ...(opts.artifacts ? { artifacts: { store: runtime.artifacts, settings, workspace, projects: () => vaultProjects(workspace, runtime.workflows.machine()), factories: () => runtime.factories.own() } } : {}),
     bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
@@ -117,7 +125,11 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     ...(opts.phoneRecordsMs !== undefined ? { phoneRecordsMs: opts.phoneRecordsMs } : {}),
     ...(setup ? { setup } : {}),
   };
-  const desk = new KestrelConnect(connectDeps);
+  const desk: KestrelConnect = new KestrelConnect(connectDeps);
+  if (mcp) {
+    mcp.join(accountPorts(desk, () => workspace.projectNames()));
+    runtime.vault = desk.secretSync;
+  }
   cleanup.push(() => desk.close());
   const count = service.sockets.length;
   await desk.start();
@@ -140,7 +152,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     unwire = wireElsewhere(runtime, workspace, again);
     return again;
   };
-  return { restartOffline, vault: connectDeps.vault, workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
+  return { mcp: mcp!, mcpSecrets, restartOffline, vault: connectDeps.vault, workspace, runtime, fake, desk, settings, persistence, settle, page, sharePath, id: () => desk.device()!.id };
 }
 
 /** A window's POST as it came back: the status, and the body's error or answer (null for 204). */

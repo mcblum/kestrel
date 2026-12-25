@@ -20,7 +20,7 @@ describe('mcpInputOf', () => {
   });
 
   test('an argument left out because it looked like a key is refused with where to add it', () => {
-    expect(() => mcpInputOf(stdio({ args: ['run', null], blanks: [{ kind: 'argument', name: '2' }] }), HOME)).toThrow(/argument 2.*Settings → Agent setup → MCP servers/);
+    expect(() => mcpInputOf(stdio({ args: ['run', null], blanks: [{ kind: 'argument', name: '2' }] }), HOME)).toThrow(/argument 2.*Settings → MCP servers/);
   });
 
   test('a path that climbs out of the home folder is refused', () => {
@@ -39,6 +39,15 @@ describe('mcpTarget', () => {
     expect(mcpStateOf(view)).toBe('needs-values');
     await added.undo();
     expect((await store.list()).servers).toEqual([]);
+  });
+
+  test('Undo leaves a server added since under the same name alone', async () => {
+    const store = new McpServerStore(memoryPersistence(), memorySecrets());
+    const added = await mcpTarget(store).add(stdio(), HOME);
+    await store.remove('notes');
+    await store.save(null, { name: 'notes', kind: 'stdio', command: 'other', args: [], env: [], headers: [], projectId: null });
+    await expect(added.undo()).rejects.toThrow('notes was replaced since');
+    expect((await store.list()).servers[0]?.command).toBe('other');
   });
 
   test('refuses a server of the same name, and leaves the one there alone', async () => {

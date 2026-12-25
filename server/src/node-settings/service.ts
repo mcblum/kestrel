@@ -86,6 +86,8 @@ export interface ComputerExtras {
   env: { text(): Promise<string>; setText(text: string): Promise<unknown> };
   /** The MCP servers the setup every project follows may switch on, and switching one. */
   mcp: { switches(): Promise<McpSwitch[]>; set(name: string, on: boolean): Promise<unknown> };
+  /** Whether sessions here load the agents' own settings and instruction files (Settings → Environment). */
+  agentSettings: { loaded(): Promise<boolean>; setLoaded(on: boolean): Promise<unknown> };
   fixed(): Promise<ComputerFixedRows>;
   /** Settings → Permissions: the always-allowed list and its two switches (sandbox-allow/store.ts). */
   sandbox: {
@@ -114,7 +116,7 @@ export interface ComputerExtras {
 export type NodeSettingsOps = Pick<NodeSettings, 'published' | 'desktopUpdate' | 'set' | 'setComputer' | 'computer' | 'removeWorktrees' | 'restart' | 'onChange'>;
 
 /** The extras' keys a computer cannot carry out without them. */
-const EXTRA_KEYS: readonly ComputerSettingKey[] = ['keepAwake', 'crashReports', 'startFrom', 'env', 'mcp', 'sandboxAllow', 'sandboxInherit', 'sandboxOff', 'commitSigning', 'storageReminder'];
+const EXTRA_KEYS: readonly ComputerSettingKey[] = ['keepAwake', 'crashReports', 'startFrom', 'env', 'mcp', 'loadSettings', 'sandboxAllow', 'sandboxInherit', 'sandboxOff', 'commitSigning', 'storageReminder'];
 
 export class NodeSettings {
   private readonly listeners = new Set<() => void>();
@@ -184,7 +186,7 @@ export class NodeSettings {
   /** Every key of the closed list this computer's kind has, as their own stores hold them (secrets as set only). */
   async computerValues(): Promise<Partial<ComputerSettingsValues>> {
     const extras = this.deps.extras;
-    const [base, keepAwake, crash, env, mcp, raw, sandbox, signing, reminder] = await Promise.all([
+    const [base, keepAwake, crash, env, mcp, raw, sandbox, signing, reminder, loadSettings] = await Promise.all([
       this.values(),
       extras?.keepAwake.prefs(),
       extras?.crashReports.prefs(),
@@ -194,6 +196,7 @@ export class NodeSettings {
       extras?.sandbox.view(),
       extras?.commitSigning.prefs(),
       extras?.storageReminder.storageReminder(),
+      extras?.agentSettings.loaded(),
     ]);
     const all: Partial<ComputerSettingsValues> = {
       ...base,
@@ -202,6 +205,7 @@ export class NodeSettings {
       ...(extras ? { startFrom: startFromOf(storedRemembered(parsed(raw))) } : {}),
       ...(env !== undefined ? { env: envRowsOf(env) } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(loadSettings !== undefined ? { loadSettings } : {}),
       ...(sandbox ? { sandboxAllow: sandbox.entries.map((e) => ({ id: entryId(e), label: describeEntry(e) })), sandboxInherit: sandbox.inherit === true, sandboxOff: sandbox.sandboxOff === true } : {}),
       ...(signing ? { commitSigning: signing.allowed } : {}),
       ...(reminder ? { storageReminder: { enabled: reminder.enabled, thresholdGB: reminder.thresholdGB } } : {}),
@@ -291,6 +295,8 @@ export class NodeSettings {
         if (!(await extras.mcp.switches()).some((s) => s.name === change.name)) throw new Refused(`There is no MCP server called “${change.name}” on ${this.deps.name()}.`);
         return void (await extras.mcp.set(change.name, change.on));
       }
+      case 'loadSettings':
+        return void (await extras?.agentSettings.setLoaded(value as boolean));
       case 'sandboxAllow': {
         if (!extras) return;
         const change = value as SandboxAllowChange;

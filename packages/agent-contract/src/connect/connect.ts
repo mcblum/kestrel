@@ -173,6 +173,8 @@ export interface ConnectView {
   accounts?: ConnectAccountChoice[];
   accountRevision?: number;
   vaultRevision?: number;
+  /** Goes up with every change of the account's MCP servers. */
+  mcpRevision?: number;
   accountSwitching?: boolean;
   accountSignIn?: { url: string };
   accountError?: string | null;

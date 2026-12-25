@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
+import { DEFAULT_SETUP } from '@kestrel/agent-contract/connect';
+import { FoundServers } from './found.ts';
 import { mcpServersRoute } from './api.ts';
+import { McpStatuses } from './status.ts';
 import { blankValues, probeServer } from './probe.ts';
 import { memorySecrets, sealedSecrets } from './secrets.ts';
 import { McpServerStore } from './store.ts';
@@ -46,7 +49,9 @@ describe('the routes', () => {
   const setUp = () => {
     const store = new McpServerStore(memoryPersistence(), memorySecrets());
     const probed: Record<string, unknown>[] = [];
-    const api = { store, probe: async (config: Record<string, unknown>) => (probed.push(config), { ok: true as const, tools: [] }) };
+    const statuses = new McpStatuses({ store: () => store, steps: () => null, probe: async (config) => (probed.push(config), { ok: true, tools: [] }) });
+    const found = new FoundServers({ store: () => store, projects: async () => [], keptOff: () => [], setup: { defaultSetup: async () => DEFAULT_SETUP, patchDefaultSetup: async () => undefined }, discover: () => [] });
+    const api = { store, vault: () => null, statuses, found, perform: async () => null };
     const ask = (method: string, path: string, body: object = {}) => mcpServersRoute(['api', ...path.split('/').filter(Boolean)], method, async () => body as Record<string, unknown>, api);
     return { ask, probed };
   };

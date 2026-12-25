@@ -19,7 +19,7 @@ import { ScopeHeading } from '../components/ScopeMark.tsx';
 import { StorageView } from '../components/StoragePage.tsx';
 import { SessionOrderSetting } from '../components/SessionOrderSetting.tsx';
 import { WorkerNodeSettingsContainer } from './WorkerNodeSettings.tsx';
-import { OtherMcpServers } from '../components/McpServers.tsx';
+import { AgentSettingsSwitch } from '../components/AgentSettings.tsx';
 import type { SettingsComputer } from '../settingsComputer.ts';
 import '../styles/computer-settings.css';
 
@@ -147,26 +147,6 @@ export function OtherGeneral({ other }: { other: OtherComputer }) {
   );
 }
 
-/** Agent setup: which of the MCP servers every project's sessions may use are switched on there. Never a value. */
-export function OtherAgentSetup({ other }: { other: OtherComputer }) {
-  const mcp = other.published?.settings.mcp;
-  return (
-    <>
-      <SettingHeading level={1} title="Agent setup" help={<p className="settings-help">What every session on {other.computer.name} gets from its agent setup. Add, change, test and remove its servers here; their secret values are kept on {other.computer.name} and never shown.</p>} />
-      <OfflineNotice other={other} />
-      <section className="settings-section">
-        <ScopeHeading title="MCP servers" computer={other.computer} />
-        <Note other={other} />
-        {other.computer.connected && <OtherMcpServers computer={other.computer} readOnly={other.readOnly} />}
-        <SettingHeading title="On by default" help={<p className="settings-help">Which servers every session on {other.computer.name} gets unless its project switches one off.</p>} />
-        {!mcp ? <Unpublished other={other} /> : mcp.length === 0 ? <p className="settings-help">No MCP server is set up on {other.computer.name}.</p> : mcp.map((server) => (
-          <Switch key={server.name} label={server.name} checked={server.on} disabled={other.readOnly !== null} onChange={(on) => void other.change('mcp', { name: server.name, on })} />
-        ))}
-      </section>
-    </>
-  );
-}
-
 /** One variable. A secret (`value` null) shows as set and takes a new value, which only that computer ever holds. */
 function EnvValue({ row, disabled, onSave }: { row: EnvRow; disabled: boolean; onSave: (value: string | null) => Promise<boolean> }) {
   const id = useId();
@@ -243,6 +223,7 @@ export function OtherEnvironment({ other }: { other: OtherComputer }) {
           </>
         )}
       </section>
+      {other.published?.settings.loadSettings !== undefined && <AgentSettingsSwitch loaded={other.published.settings.loadSettings} disabled={off} onChange={(on) => void other.change('loadSettings', on)} />}
     </>
   );
 }

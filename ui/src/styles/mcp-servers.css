@@ -1,4 +1,4 @@
-/* Kestrel's own MCP servers: the list in Settings → Agent setup and a project's tab, and a server's page. Grey chrome only. */
+/* Kestrel's own MCP servers: the list in Settings → MCP servers and a project's tab, and a server's page. Grey chrome only. */
 .kestrel .mcp-server-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 4px; border: 0; border-bottom: 1px solid var(--s-line); background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .kestrel .mcp-server-row:hover { background: var(--s-soft); }
 .kestrel .mcp-server-row > svg { width: 14px; height: 14px; margin-top: 2px; flex: none; color: var(--s-muted); }
@@ -7,37 +7,98 @@
 .kestrel .mcp-server-text small { font-size: 11px; line-height: 1.45; color: var(--s-muted); overflow-wrap: anywhere; }
 .kestrel .mcp-servers-actions { display: flex; gap: 8px; margin: 12px 0 4px; }
 .kestrel .mcp-servers .setup-heading:first-of-type { margin-top: 10px; }
-.kestrel .mcp-back { margin-bottom: 14px; }
-.kestrel .mcp-values { display: grid; gap: 8px; container-type: inline-size; }
-.kestrel .mcp-value-row { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) 7.5em 9.5em auto; align-items: center; gap: 8px; }
-.kestrel .mcp-value-options { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.kestrel .mcp-value-mode { justify-self: start; white-space: nowrap; }
-.kestrel .mcp-value-secret { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--s-muted); white-space: nowrap; }
-.kestrel .mcp-value-secret input { margin: 0; accent-color: var(--s-ink); }
+.kestrel .mcp-back { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 10px; }
+.kestrel .mcp-back svg { width: 14px; height: 14px; }
 .kestrel .mcp-tools { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--s-ink); }
 .kestrel .mcp-tools li { margin: 3px 0; }
 .kestrel .mcp-tools small { color: var(--s-muted); }
 .kestrel .mcp-test-error { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--s-red); max-height: 260px; overflow: auto; }
-.kestrel .mcp-remove-heading { margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--s-ink); }
-/* The five columns need about 700px; in a narrower pane (Settings beside its list, a small window) the name and value
-   take a line each and the options, mode and remove share the third. Measured on the pane, not the window. */
-@container (max-width: 720px) {
-  .kestrel .mcp-value-row { grid-template-columns: minmax(0, 1fr) 9.5em auto; }
-  .kestrel .mcp-value-row > :is(.mcp-value-key, .mcp-value-value) { grid-column: 1 / -1; min-width: 0; }
-}
-.kestrel .mcp-session-defaults { margin: 0 0 24px; padding: 12px 16px; border: 1px solid var(--s-line); border-radius: 8px; }
-.kestrel .mcp-session-defaults legend { font-weight: 600; padding: 0 5px; }
-.kestrel .mcp-session-defaults label { display: block; margin-bottom: 8px; }
-.kestrel .mcp-session-defaults input { accent-color: var(--s-ink); }
-.kestrel .mcp-session-defaults small { margin-left: 4px; color: var(--s-muted); }
-.kestrel .mcp-session-defaults p { margin: 0 0 0 24px; }
-.kestrel .mcp-action-scope { margin: 6px 0 0; }
 .kestrel .mcp-import-table { width: 100%; border-collapse: collapse; }
 .kestrel .mcp-import-table :is(td, th) { text-align: start; padding: 9px 6px; border-bottom: 1px solid var(--s-line); }
 .kestrel .mcp-import-table th { color: var(--s-muted); font-size: 12px; font-weight: 500; }
 .kestrel .mcp-import-table :is(td, th):last-child { white-space: nowrap; }
-.kestrel .mcp-import-table tr.selected { background: var(--s-soft); }
+.kestrel .mcp-import-table tbody tr.selected { background: var(--s-soft); }
 .kestrel .mcp-import-table td small { display: block; color: var(--s-muted); margin-top: 3px; overflow-wrap: anywhere; }
 .kestrel .mcp-edit-server { text-align: start; }
 .kestrel .mcp-table-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .kestrel .mcp-table-footer small { margin-inline-end: auto; color: var(--s-muted); }
+
+/* The account's list (design/account-mcp): Projects drops under the name when the pane is narrow. */
+.kestrel :is(.mcp-account-table, .mcp-found-table) tbody tr:hover { background: color-mix(in srgb, var(--s-ink) 4%, transparent); }
+.kestrel :is(.mcp-account-table, .mcp-found-table) { table-layout: fixed; }
+.kestrel :is(.mcp-account-table, .mcp-found-table) thead th:first-child:has(> .visually-hidden:only-child) { width: calc(2 * var(--listing-inset) + var(--listing-check)); }
+.kestrel :is(.mcp-account-table, .mcp-found-table) td { font-size: 12px; }
+.kestrel .mcp-account-table th:nth-child(2) { width: 34%; }
+.kestrel .mcp-account-table th:nth-child(3) { width: 24%; }
+.kestrel :is(.mcp-account-table, .mcp-found-table) :is(td, th) { overflow-wrap: anywhere; }
+.kestrel :is(.mcp-account-table, .mcp-found-table) :is(td, th):last-child { white-space: normal; }
+.kestrel .mcp-account-table .mcp-edit-server { white-space: normal; overflow-wrap: anywhere; }
+.kestrel .mcp-found-table th:nth-child(2) { width: 38%; }
+.kestrel .mcp-found-table th:nth-child(3) { width: 28%; }
+.kestrel .mcp-found-name { font-weight: 500; }
+.kestrel .mcp-compact-scope { display: none; }
+.kestrel .mcp-warning { display: inline-flex; align-items: flex-start; gap: 7px; }
+.kestrel :is(.mcp-warning, .mcp-machine-status.warn) > svg { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--s-amber); }
+.kestrel .mcp-note { font-size: 11px; font-weight: 400; color: var(--s-muted); }
+.kestrel .mcp-kind { min-height: 34px; }
+
+/* One row for each computer. The status column starts at the same place on every row, whatever the row's button says. */
+.kestrel .mcp-machines { display: grid; }
+.kestrel .mcp-machine { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 148px; align-items: center; gap: 12px; min-height: 46px; padding: 6px 0; box-sizing: border-box; border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-ink); }
+.kestrel .mcp-machine :is(.mcp-machine-label, .tag-rule-switch) { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kestrel .mcp-machine :is(.mcp-machine-label, .tag-rule-switch) > svg { width: 15px; height: 15px; flex: none; color: var(--s-label); }
+.kestrel .mcp-machine-name { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .mcp-machine small { flex: none; font-size: 11px; color: var(--s-muted); }
+.kestrel .mcp-machine-status { display: flex; align-items: flex-start; gap: 7px; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.kestrel .mcp-machine-status.quiet { color: var(--s-muted); }
+.kestrel .mcp-machine-status.ready > svg { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--s-label); }
+.kestrel .mcp-machine > button { justify-self: end; }
+
+/* Variables and headers (design/account-mcp/variables): one line each, opening to its fields. The line owns the hover and
+   open background, so its text and status stay --listing-inset inside both edges. */
+.kestrel .mcp-values { container-type: inline-size; min-width: 0; }
+.kestrel .mcp-value { border-bottom: 1px solid var(--s-line); }
+.kestrel .mcp-value:first-child { border-top: 1px solid var(--s-line); }
+.kestrel .mcp-value-line { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(45%); align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 10px var(--listing-inset); border: 0; background: none; color: var(--s-ink); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
+.kestrel .mcp-value-line:is(:hover, [aria-expanded='true']) { background: var(--s-soft); }
+.kestrel .mcp-value-caret { width: 14px; height: 14px; color: var(--s-muted); }
+.kestrel .mcp-value-line[aria-expanded='true'] > .mcp-value-caret { transform: rotate(90deg); }
+.kestrel .mcp-value-name { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .mcp-value-name strong { font-weight: 500; }
+.kestrel .mcp-value-name small { display: flex; align-items: flex-start; gap: 5px; line-height: 1.45; }
+.kestrel .mcp-value-name small > svg { width: 12px; height: 12px; margin-top: 2px; flex: none; }
+.kestrel .mcp-value-name small > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.kestrel .mcp-value-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px var(--listing-inset); font-size: 12px; color: var(--s-ink); }
+.kestrel .mcp-value-field { display: grid; gap: 6px; min-width: 0; font-size: 12px; color: var(--s-ink); }
+.kestrel .mcp-value-editor .mcp-note { line-height: 1.5; }
+.kestrel .mcp-value-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; }
+.kestrel .mcp-value-own > label { margin-inline-end: auto; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .mcp-value-own > input { flex: 0 0 64%; min-width: 0; }
+.kestrel .mcp-value-own > label:has(+ input) { max-width: calc(36% - 12px); }
+.kestrel .mcp-value-own.alone > label { max-width: 100%; }
+.kestrel .mcp-value-own.alone { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kestrel .mcp-value-stored { display: flex; align-items: center; gap: 12px; }
+.kestrel .mcp-value-add { justify-self: start; margin-top: 12px; }
+.kestrel .setting-row-control > .mcp-value-add:first-child { margin-top: 0; }
+@container (max-width: 370px) {
+  .kestrel .mcp-value-line { grid-template-columns: auto minmax(0, 1fr); row-gap: 5px; }
+  .kestrel .mcp-value-line > .mcp-machine-status { grid-column: 2; }
+  .kestrel .mcp-value-own > input { flex-basis: 100%; }
+  .kestrel .mcp-value-own > label:has(+ input) { max-width: 100%; }
+}
+
+.kestrel .mcp-versions .settings-choice { align-items: flex-start; padding-top: 7px; }
+.kestrel .mcp-versions .settings-choice > input { margin: 2px 0 0; flex: none; accent-color: var(--s-ink); }
+.kestrel .mcp-version-lines { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .mcp-version-lines > span { display: grid; gap: 1px; }
+.kestrel .mcp-version-lines small, .kestrel .mcp-version-name small { font-size: 11px; color: var(--s-muted); }
+.kestrel .mcp-version-name { display: grid; gap: 4px; }
+.kestrel .mcp-version-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+@container (max-width: 630px) {
+  .kestrel .mcp-account-table .mcp-col-projects { display: none; }
+  .kestrel .mcp-account-table th:nth-child(2) { width: 45%; }
+  .kestrel .mcp-compact-scope { display: inline; }
+  .kestrel .mcp-machine { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .kestrel .mcp-machine > :is(.mcp-machine-label, .tag-rule-switch) { grid-column: 1 / -1; }
+}

@@ -184,6 +184,13 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'mcp.save': { name: 'monitoring', server: { name: 'monitoring', kind: 'stdio', command: 'node', env: [{ key: 'KEY', secret: true, vaultId: 'v-1' }, { key: 'TOKEN', secret: true }, { key: 'AUTH', secret: true, value: 'Bearer {{vault.API}}' }] } },
   'mcp.remove': { name: 'monitoring' },
   'mcp.test': { name: 'monitoring' },
+  'mcp.status': { servers: [{ id: '0my1qoruc-6b0f', key: 'a'.repeat(32) }] },
+  'mcp.values': { id: '0my1qoruc-6b0f', key: 'a'.repeat(32) },
+  'mcp.value.set': { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'API_TOKEN', value: null },
+  'mcp.setup': { id: '0my1qoruc-6b0f' },
+  'mcp.found': {},
+  'mcp.bring': { key: '["user",null,"Home Assistant"]' },
+  'mcp.use': { name: 'Home Assistant', on: true },
   'project.change': { projectId: 'account|example.test/acme/shop', change: 'scripts', value: { setup: '', archive: '' } },
   'project.read': { projectId: 'account|example.test/acme/shop', what: 'setup' },
   // Release lines (release-lines/held-ops.ts), carried to the computer that holds the project.
@@ -214,7 +221,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'project.change', 'project.read', 'release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start', 'release.tag.push', 'release.source.check', 'release.setup.start', 'release.setup.read', 'release.setup.cancel', 'session.backportTargets', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
+const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.status', 'mcp.values', 'mcp.value.set', 'mcp.setup', 'mcp.found', 'mcp.bring', 'mcp.use', 'project.change', 'project.read', 'release.lines.read', 'release.activity.read', 'release.backport.start', 'release.cut.start', 'release.line.start', 'release.tag.push', 'release.source.check', 'release.setup.start', 'release.setup.read', 'release.setup.cancel', 'session.backportTargets', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -632,6 +639,12 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     ['mcp.save', { name: null, server: { name: 'x', kind: 'stdio', command: 'x', env: [{ key: 'K', secret: true, vaultId: 'v-1', value: 'typed' }] } }, /no value beside it/],
     ['mcp.save', { name: null, server: { name: 'x', kind: 'http', url: 'https://x.test', headers: [{ key: 'Authorization', secret: true, value: 'Bearer pasted {{vault.API}}' }] } }, /one reference/],
     ['mcp.remove', { name: 'a b' }, /MCP server's name/],
+    ['mcp.status', { servers: [{ id: '../x', key: 'a'.repeat(32) }] }, /by id/],
+    ['mcp.setup', { id: 'tool:node; rm' }, /MCP server's id/],
+    ['mcp.values', { id: '0my1qoruc-6b0f', key: 'other' }, /by its id and definition/],
+    ['mcp.value.set', { id: '../x', key: 'a'.repeat(32), name: 'TOKEN', value: 'x' }, /by its id and definition/],
+    ['mcp.value.set', { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'TOKEN', value: '' }, /1 to 8000 characters/],
+    ['mcp.value.set', { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'TOKEN', value: 'x'.repeat(8001) }, /1 to 8000 characters/],
   ])('%s refuses %j', (op, args, reason) => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);

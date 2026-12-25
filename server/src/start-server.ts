@@ -69,7 +69,7 @@ import { ticketSources } from './tickets/sources/index.ts';
 import { sampleSeenKeys, sampleTicketLinks } from './tickets/sources/fake.ts';
 import { plainCredentials, sealedCredentials } from './tickets/credentials.ts';
 import { PROTECTED_FILES } from '@kestrel/agent-contract/core';
-import { McpServerStore } from './mcp-servers/store.ts';
+import { accountPorts, McpServerStore } from './mcp-servers/store.ts';
 import { plainSecrets, sealedSecrets } from './mcp-servers/secrets.ts';
 import { JiraConnection, SAMPLE_TRACKERS_REASON } from './tickets/jira-connection.ts';
 import { LinearConnection } from './tickets/linear-connection.ts';
@@ -420,6 +420,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   runtime.useNodeSettings(settingsOfNode);
   const connect = await startConnect({ kind, dataDir, settings: db, fake, workspace, runtime, reviewRequests, tickets, ticketsApi, pullRequests: details.store, mcpServers, vaultKey, sessionRoute: sessionPage.route, clones, version, desktopRoot: kind === 'app' ? env.KESTREL_DESKTOP_ROOT : undefined, setupRequired: kind === 'app' && env.KESTREL_ACCOUNT_SETUP_REQUIRED === '1' });
   connectNow = connect;
+  mcpServers.join(accountPorts(connect, () => workspace.projectNames()));
   runtime.vault = connect.secretSync;
   const adoptNow = () => { if (connect.mayAdoptProjects()) void adoptHere.check(); };
   const unwatchWorkspaceAdopt = workspace.onChange(adoptNow);

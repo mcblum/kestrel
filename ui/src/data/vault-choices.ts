@@ -8,23 +8,20 @@ export interface VaultInventory {
   projects?: { id: string; name: string; localId?: string }[];
 }
 
-/** A Vault secret an MCP server's value may name, and whether the computer that runs the server holds it. */
-export interface McpVaultChoice { item: VaultItem; here: boolean }
+/** A Vault secret an MCP server's value may name, and which of the computers that run the server it is not shared with. */
+export interface McpVaultChoice { item: VaultItem; missing: string[] }
 
 /**
- * The Vault secrets an MCP server's value may name: every secret of the account that applies to the server's project
- * (app-wide, or scoped to that project), whether or not it is shared with this computer. A binding stores only the
- * secret's id and is resolved on the computer that runs the session (mcp-servers/store.ts), so a server that runs on a
- * worker node binds to a secret shared with that node alone; `here` says whether this computer holds it too. A server
- * with no project (a default server) starts in every project, so it is offered only app-wide secrets.
+ * The Vault secrets an MCP server's value may name: every secret of the account that applies to all the server's
+ * projects (app-wide, or scoped to each of them), whether or not it is shared with the computers that run it: a binding
+ * stores only the secret's id and is resolved on each computer (mcp-servers/store.ts), so `missing` names the ones
+ * (`computers`, by device id) still to share it with. A server for every project is offered only app-wide secrets.
  */
-export function mcpVaultChoices(inventory: VaultInventory | null, projectLocalId: string | null, computerId?: string): McpVaultChoice[] {
+export function mcpVaultChoices(inventory: VaultInventory | null, projects: 'all' | readonly string[], computers: readonly string[]): McpVaultChoice[] {
   if (!inventory) return [];
-  // Another computer's server (`computerId`): its project ids are that computer's own, which this inventory cannot map,
-  // so a server kept to a project is offered every secret and that computer refuses one out of the project's scope.
-  const project = projectLocalId && !computerId ? inventory.projects?.find(({ localId }) => localId === projectLocalId)?.id : undefined;
-  const holder = computerId ?? inventory.local;
+  const scopes = projects === 'all' ? [] : projects.map((id) => inventory.projects?.find((p) => p.localId === id || p.id === id)?.id ?? null);
+  const names = new Map(inventory.computers.map((c) => [c.id, c.name]));
   return inventory.items
-    .filter((item) => !item.projects.length || (computerId !== undefined && projectLocalId !== null) || (project !== undefined && item.projects.includes(project)))
-    .map((item) => ({ item, here: holder !== null && item.access.includes(holder) }));
+    .filter((item) => !item.projects.length || (scopes.length > 0 && scopes.every((scope) => scope !== null && item.projects.includes(scope))))
+    .map((item) => ({ item, missing: computers.filter((id) => !item.access.includes(id)).map((id) => names.get(id) ?? 'another computer') }));
 }

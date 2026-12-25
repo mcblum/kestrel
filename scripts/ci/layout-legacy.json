@@ -310,7 +310,6 @@
     "ui/src/labels.ts",
     "ui/src/machines.ts",
     "ui/src/main.tsx",
-    "ui/src/mcpBulk.ts",
     "ui/src/menuState.ts",
     "ui/src/messageJumps.ts",
     "ui/src/missingFolders.ts",

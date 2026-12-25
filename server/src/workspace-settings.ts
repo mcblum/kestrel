@@ -75,7 +75,7 @@ export interface SetupChoice {
 /** The key the defaults are stored under, beside the per-project overrides. Not a project id. */
 const DEFAULTS = '*';
 
-async function allSetups(db: Persistence): Promise<Record<string, unknown>> {
+async function allSetups(db: Pick<Persistence, 'getSetting'>): Promise<Record<string, unknown>> {
   try {
     const parsed: unknown = JSON.parse((await db.getSetting('project-setup')) ?? '{}');
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
@@ -187,6 +187,28 @@ export async function switchServerEverywhere(tx: Persistence, name: string, on: 
   await tx.putSetting('project-setup', JSON.stringify(next));
 }
 
+/**
+ * Where a server for every project is switched on, for the move from default switches to the computers and projects
+ * chosen on the server itself: `null` when it is on in the defaults, else the projects it is on in all the same.
+ */
+export async function switchedOnIn(db: Pick<Persistence, 'getSetting'>, names: readonly string[]): Promise<Map<string, string[] | null>> {
+  const all = await allSetups(db);
+  const defaults = sanitizeSetup(all[DEFAULTS]);
+  const own = Object.keys(all).filter((key) => key !== DEFAULTS).map((id) => [id, effectiveSetup(all[id], defaults).setup.mcpServers] as const);
+  return new Map(names.map((name) => [name, defaults.mcpServers.includes(name) ? null : own.filter(([, on]) => on.includes(name)).map(([id]) => id)]));
+}
+
+/** A server of Kestrel's list renamed: on wherever it was on, off wherever it was off, in the caller's transaction. */
+export async function renameServerSwitches(tx: Persistence, from: string, to: string): Promise<void> {
+  const renamed = (names: readonly string[]) => [...new Set(names.filter((n) => n !== to).map((n) => (n === from ? to : n)))];
+  const next = Object.fromEntries(Object.entries(await allSetups(tx)).map(([key, raw]) => {
+    const switches = importSwitches(raw);
+    if (switches) return [key, { importSwitches: Object.fromEntries(Object.entries(switches).filter(([n]) => n !== to).map(([n, on]) => [n === from ? to : n, on])) }];
+    const setup = sanitizeSetup(raw);
+    return [key, { ...setup, mcpServers: renamed(setup.mcpServers) }];
+  }));
+  await tx.putSetting('project-setup', JSON.stringify(next));
+}
 
 /** Translate the effective switch for each project before hiding the imported source. */
 export async function migrateImportedSwitches(tx: Persistence, source: {
@@ -217,5 +239,19 @@ export async function migrateImportedSwitches(tx: Persistence, source: {
     else delete setups[project.id];
   }
   setups[DEFAULTS] = defaults;
+  await tx.putSetting('project-setup', JSON.stringify(setups));
+  // Used by no session until now: bringing it in is the choice to use it, for every project, or for the folder's own.
+  if ((await switchedOnIn(tx, [name])).get(name)?.length !== 0) return;
+  if (source.appliesTo(null)) return switchServerEverywhere(tx, name, true);
+  const folders = (await tx.listProjects()).filter((p) => p.folders.some((folder) => source.appliesTo(folder.path)));
+  if (!folders.length) return switchServerEverywhere(tx, name, true);
+  for (const { id } of folders) {
+    const own = importSwitches(setups[id]);
+    if (own || setups[id] === undefined) setups[id] = { importSwitches: { ...own, [name]: true } };
+    else {
+      const setup = sanitizeSetup(setups[id]);
+      setups[id] = { ...setup, mcpServers: [...setup.mcpServers, name] };
+    }
+  }
   await tx.putSetting('project-setup', JSON.stringify(setups));
 }

@@ -16,12 +16,12 @@ const list = (l: SetupLine): SetupList => ({ here: { id: 'mini', name: 'Mac mini
 type Answer = { ok: true; result: unknown } | { ok: false; reached: boolean; reason: string };
 
 function deps(answer: Answer, l = line()) {
-  const fill = vi.fn(async (_n: string, values: Readonly<Record<string, string>>) => Object.keys(values));
+  const fill = vi.fn(async (_n: string, values: Readonly<Record<string, string>>) => ({ copied: Object.keys(values), undo: async () => undefined }));
   const ask = vi.fn(async (op: string, _args: Record<string, unknown>, _at: string, _timeoutMs: number): Promise<unknown> => {
     if (op !== 'setup.values' || answer.ok) return op === 'setup.values' && answer.ok ? answer.result : {};
     throw answer.reached ? new Refused(answer.reason) : new NotAnswered(answer.reason, false);
   });
-  const d: CopyDeps = { list: async () => list(l), perform: ask, runLine: vi.fn(), mcp: { has: async () => true, fill, clear: vi.fn() }, keepUndo: () => 'undo-1', newId: () => 'r1' };
+  const d: CopyDeps = { list: async () => list(l), perform: ask, runLine: vi.fn(), mcp: { has: async () => true, fill }, keepUndo: () => 'undo-1', newId: () => 'r1' };
   return { d, fill, ask };
 }
 

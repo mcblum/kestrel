@@ -1,12 +1,12 @@
-// A computer's MCP servers from another computer of the account (held-ops.ts, computer-route.ts): the laptop's Settings
-// route asks through its funnel, and the node takes the request on the real receive path (`HeldFunnel.receive`, as its
+// A computer's MCP servers from another computer of the account (held-ops.ts): the laptop, a Kestrel from
+// before the account's list, asks for "that computer's servers" through its funnel, and the node takes the request on the real receive path (`HeldFunnel.receive`, as its
 // dispatcher hands it a held operation). Every frame between them goes through JSON, as on the wire, and is kept so the
 // test can say what travelled. The node's Vault is the real VaultSync over records as sharing leaves them.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HeldFunnel, registerComputers, type HeldAnswer } from '@kestrel/held';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { ConnectOp } from '@kestrel/agent-contract/connect';
-import type { McpComputerList, McpServerView } from '@kestrel/agent-contract/connect';
+import type { McpComputerList, McpFoundServers, McpServerView } from '@kestrel/agent-contract/connect';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { Workspace } from '../workspace.ts';
 import { VaultSync } from '../kestrel-vault/sync.ts';
@@ -14,7 +14,11 @@ import type { VaultRecord } from '../kestrel-vault/store.ts';
 import { McpServerStore } from './store.ts';
 import { memorySecrets } from './secrets.ts';
 import { registerMcpServerOps } from './held-ops.ts';
-import { computerMcpRoute, REMOTE_TEST_TIMEOUT_MS } from './computer-route.ts';
+import { REMOTE_TEST_TIMEOUT_MS } from './api.ts';
+import type { importableConfigs } from '../claude-config.ts';
+import { FoundServers } from './found.ts';
+import { McpStatuses } from './status.ts';
+import { definitionKey } from './definition-key.ts';
 import type { ProbeResult } from './probe.ts';
 
 const LAPTOP = 'laptop-1';
@@ -38,7 +42,7 @@ function nodeVault(records: VaultRecord[]): VaultSync {
   });
 }
 
-const unreached = { here: () => 'Laptop', store: () => { throw new Error('the laptop’s own list is not asked'); }, projects: async () => [], keptOff: () => [], vault: () => null };
+const unreached = { here: () => 'Laptop', store: () => { throw new Error('the laptop’s own list is not asked'); }, projects: async () => [], keptOff: () => [], vault: () => null, statuses: (): McpStatuses => { throw new Error('nothing is checked on the laptop'); }, found: () => { throw new Error('nothing is found on the laptop'); } };
 
 describe('MCP servers of another computer', () => {
   let ws: Workspace;
@@ -52,6 +56,7 @@ describe('MCP servers of another computer', () => {
   let timeouts: (number | undefined)[];
   let shared: string;
   let kept: string;
+  let foundEntries: ReturnType<typeof importableConfigs>;
   let probe: (config: Record<string, unknown>) => Promise<ProbeResult>;
 
   beforeEach(async () => {
@@ -69,6 +74,8 @@ describe('MCP servers of another computer', () => {
     await store.save(null, { name: 'monitoring', kind: 'stdio', command: 'node', args: ['monitor.js'], env: [{ key: 'LOG', secret: false, value: 'info' }, { key: 'TOKEN', secret: true, value: TOKEN }] });
     await store.save(null, { name: 'private-one', kind: 'stdio', command: 'private-mcp', projectId: kept });
 
+    const statuses = new McpStatuses({ store: () => store, steps: () => null, probe: (config) => probe(config) });
+    const found = new FoundServers({ store: () => store, projects: async () => (await ws.state()).projects, keptOff: () => [kept], setup: ws, discover: () => foundEntries });
     node = new HeldFunnel({ port: () => null });
     registerComputers(node, () => NODE);
     registerMcpServerOps(node, {
@@ -77,7 +84,8 @@ describe('MCP servers of another computer', () => {
       projects: async () => (await ws.state()).projects,
       keptOff: () => [kept],
       vault: () => vault,
-      probe: (config) => probe(config),
+      statuses: () => statuses,
+      found: () => found,
     });
     probe = async (config) => ({ ok: true, tools: [{ name: `tool-of-${String((config as { command?: string }).command)}` }] });
     wire = [];
@@ -108,10 +116,23 @@ describe('MCP servers of another computer', () => {
 
   afterEach(() => vault.close());
 
-  const route = (method: string, rest: string[] = [], body: Record<string, unknown> = {}) =>
-    computerMcpRoute(['api', 'connect', 'devices', NODE, 'mcp-servers', ...rest], method, async () => body,
-      (id) => (id === NODE ? { name: 'worker-a', here: false } : null),
-      (op, args, at, timeoutMs) => laptop.perform(op, args as never, { at, ...(timeoutMs ? { timeoutMs } : {}) }));
+  /** What an older Kestrel's Settings asks, and the status and words its window gets. */
+  const route = async (method: string, rest: string[] = [], body: Record<string, unknown> = {}): Promise<{ status: number; body?: unknown }> => {
+    const ask = (op: ConnectOp, args: object, timeoutMs?: number) => laptop.perform(op, args as never, { at: NODE, ...(timeoutMs ? { timeoutMs } : {}) });
+    const [name, test] = rest;
+    try {
+      if (test) return { status: 200, body: await ask('mcp.test', { name }, REMOTE_TEST_TIMEOUT_MS) };
+      if (method === 'GET') return { status: 200, body: await ask('mcp.list', {}) };
+      if (method === 'DELETE') {
+        const { valuesLeft } = await ask('mcp.remove', { name }) as { valuesLeft: boolean };
+        return valuesLeft ? { status: 200, body: { valuesLeft } } : { status: 204 };
+      }
+      return { status: method === 'POST' ? 201 : 200, body: await ask('mcp.save', { name: name ?? null, server: body }) };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { status: 409, body: { error: error.message } };
+    }
+  };
   const noSecretOnTheWire = () => {
     for (const frame of wire) for (const value of [SSH_KEY, TOKEN]) expect(frame).not.toContain(value);
   };
@@ -156,6 +177,20 @@ describe('MCP servers of another computer', () => {
     expect(await bind('v-scoped')).toMatchObject({ status: 409, body: { error: expect.stringContaining('only app-wide Vault secrets') } });
     expect((await store.defs()).some((d) => d.name === 'diag')).toBe(false);
     expect(await bind('v-shared')).toMatchObject({ status: 201 });
+  });
+
+  it('neither says nor sets the values of a server kept to a project kept off Kestrel Connect there', async () => {
+    await store.save('private-one', { name: 'private-one', kind: 'stdio', command: 'private-mcp', projectId: kept, env: [{ key: 'PRIVATE_KEY', secret: true, value: TOKEN }] });
+    const before = await secrets.read();
+    const def = (await store.defs()).find((d) => d.name === 'private-one')!;
+    const meant = { id: def.recordId!, key: definitionKey(def) };
+    const ask = (op: ConnectOp, args: object) => laptop.perform(op, args as never, { at: NODE });
+    await expect(ask('mcp.values', meant)).rejects.toThrow('kept off Kestrel Connect');
+    await expect(ask('mcp.value.set', { ...meant, name: 'PRIVATE_KEY', value: 'from-elsewhere' })).rejects.toThrow('kept off Kestrel Connect');
+    expect(await secrets.read()).toEqual(before);
+    noSecretOnTheWire();
+    // Its own window may.
+    expect(await store.ownValues(meant.id, meant.key)).toEqual({ state: 'ready', values: { PRIVATE_KEY: { set: true } } });
   });
 
   it('neither shows nor changes a server kept to a project kept off Kestrel Connect there', async () => {
@@ -216,7 +251,7 @@ describe('MCP servers of another computer', () => {
     await route('PUT', ['monitoring'], monitoring({ env: [{ key: 'LOG', secret: false, value: 'info' }, { key: 'TOKEN', secret: true, clear: true }] }));
     const order: string[] = [];
     const { read, write } = secrets;
-    let fill: Promise<string[]> | null = null;
+    let fill: ReturnType<typeof store.fillValues> | null = null;
     secrets.read = async () => {
       // The first read is the guard's, inside the save: a set-up copy refilling TOKEN starts right then.
       fill ??= store.fillValues('monitoring', { TOKEN: 'refilled-0018' });
@@ -224,7 +259,7 @@ describe('MCP servers of another computer', () => {
     };
     secrets.write = async (data) => { order.push(JSON.stringify(data.monitoring ?? {})); return write(data); };
     expect(await route('PUT', ['monitoring'], monitoring({ command: 'sh' }))).toMatchObject({ status: 200 });
-    expect(await fill).toEqual(['TOKEN']);
+    expect(await fill).toMatchObject({ copied: ['TOKEN'] });
     // The save's write (no value) comes first; the refill lands after, in the definition it was asked for on this computer.
     expect(order).toEqual(['{}', '{"env:TOKEN":"refilled-0018"}']);
     expect(wire.join('')).not.toContain('refilled-0018');
@@ -284,7 +319,7 @@ describe('MCP servers of another computer', () => {
     const { write } = secrets;
     secrets.write = async () => { throw new Error('the sealed store could not be written'); };
     // Removed, and said to be only partly done: its values are deleted on a later try.
-    expect(await route('DELETE', ['monitoring'])).toEqual({ status: 200, body: { valuesLeft: true, message: expect.stringContaining('could not be deleted from worker-a yet') } });
+    expect(await route('DELETE', ['monitoring'])).toEqual({ status: 200, body: { valuesLeft: true } });
     secrets.write = write;
     expect((await store.defs()).some((d) => d.name === 'monitoring')).toBe(false);
     expect((await secrets.read()).monitoring).toEqual({ 'env:TOKEN': TOKEN });
@@ -427,12 +462,22 @@ describe('MCP servers of another computer', () => {
     expect(def.env.find((v) => v.key === 'LOG')?.value).toBe('info');
   });
 
-  it('says to update a computer from before these operations', async () => {
-    const older = new HeldFunnel({ port: () => ({ ask: async () => ({ ok: false, reason: 'A phone cannot ask for "mcp.list": it is not something Kestrel Connect does.' }) }) });
-    registerComputers(older, () => LAPTOP);
-    registerMcpServerOps(older, unreached);
-    const answer = await computerMcpRoute(['api', 'connect', 'devices', NODE, 'mcp-servers'], 'GET', async () => ({}), () => ({ name: 'worker-a', here: false }),
-      (op, args, at) => older.perform(op, args as never, { at }));
-    expect(answer).toMatchObject({ status: 409, body: { error: expect.stringContaining('Update it to change them from here') } });
+  it('lists what other apps there have, brings one in and uses one as it is, telling nothing of a kept-off project', async () => {
+    const entry = (name: string, scope: 'user' | 'local', folder: string | null) => ({ server: { name, scope, kind: 'stdio' as const, where: name, config: { command: name, env: { API: TOKEN } } }, raw: { command: name, env: { API: TOKEN } }, folder });
+    foundEntries = [entry('docs', 'user', null), entry('calendar', 'user', null), entry('infra-tool', 'local', '/work/infra'), entry('hush-tool', 'local', '/work/private'), entry('copy-tool', 'local', '/copies/private-2')];
+    const ask = <T>(op: ConnectOp, args: object) => laptop.perform(op, args as never, { at: NODE }) as Promise<T>;
+    const listed = await ask<McpFoundServers>('mcp.found', {});
+    expect(listed.servers.map((s) => [s.name, s.used])).toEqual([['docs', false], ['calendar', false], ['infra-tool', null]]);
+    expect(listed.withheld).toBe(true);
+    expect(wire.join()).not.toMatch(/hush|private/);
+    const hidden = (await node.perform('mcp.found', {}, { at: NODE }) as McpFoundServers).servers.find((s) => s.name === 'hush-tool')!;
+    await expect(ask('mcp.bring', { key: hidden.key })).rejects.toThrow('no longer available');
+
+    expect(await ask('mcp.bring', { key: listed.servers[0]!.key })).toEqual({ name: 'docs' });
+    expect((await store.view('docs')).env).toEqual([{ key: 'API', secret: true, set: true }]);
+    expect((await secrets.read()).docs).toEqual({ 'env:API': TOKEN });
+    await ask('mcp.use', { name: 'calendar', on: true });
+    expect((await ask<McpFoundServers>('mcp.found', {})).servers.map((s) => [s.name, s.used])).toEqual([['calendar', true], ['infra-tool', null]]);
+    noSecretOnTheWire();
   });
 });

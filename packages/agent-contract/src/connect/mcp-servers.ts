@@ -17,14 +17,28 @@ export const MCP_KINDS: readonly McpKind[] = ['stdio', 'http', 'sse'];
 /** Where a value goes: a local command's environment, or an address's request headers. */
 export type McpValuePlace = 'env' | 'header';
 
+/** The word a header's secret from Vault follows, as one space and then the secret. */
+export type McpScheme = 'Bearer' | 'Basic' | 'Token';
+const SCHEMES: readonly string[] = ['Bearer', 'Basic', 'Token'];
+const asScheme = (value: unknown): McpScheme | undefined => (typeof value === 'string' && SCHEMES.includes(value) ? (value as McpScheme) : undefined);
+
 /** One environment variable or header. Secret unless the user switched that off; a secret's value is never here. */
 export interface McpValueDef {
   key: string;
   secret: boolean;
   vaultId?: string;
+  /** With `vaultId`, in a header: the scheme word before the secret. */
+  scheme?: McpScheme;
   vaultTemplate?: true;
+  /** The template itself, when it is one reference every computer of the account may resolve, and the account it is of. */
+  template?: { account: string; text: string };
   /** The value, for one that is not secret only. */
   value?: string;
+  /**
+   * Each computer's own value, and not a secret. Beside `secret: true` and never without it, so it is kept as a secret
+   * is (in the computer's own store, never in the definition), and a reader that does not know the mark treats it as one.
+   */
+  plain?: true;
 }
 
 /** A server as the database keeps it: every value that is not secret, and the names of the secret ones. */
@@ -39,9 +53,23 @@ export interface McpServerDef {
   url?: string;
   env: McpValueDef[];
   headers: McpValueDef[];
-  /** Null: every project (the default set). Otherwise the one project it is for. */
+  /**
+   * Null: every project (the default set). Otherwise the project it is for: the first of `projectIds`, or `NO_PROJECT`
+   * when none of them is on this computer. Kept beside the list so an older Kestrel never reads one as every project.
+   */
   projectId: string | null;
+  /** The projects it applies to on this computer; absent for every project, and for the one of `projectId` alone. */
+  projectIds?: string[];
+  /** Its record in the account's list (mcp-account.ts). */
+  recordId?: string;
 }
+
+/** A `projectId` no project has: the server's projects are all on other computers. */
+export const NO_PROJECT = '-';
+
+/** The projects of this computer a server applies to; null for every project. */
+export const projectsOfDef = (def: Pick<McpServerDef, 'projectId' | 'projectIds'>): string[] | null =>
+  (def.projectId === null ? null : (def.projectIds ?? [def.projectId]).filter((id) => id !== NO_PROJECT));
 
 /** Secret values of one server, by slot (`slotOf`). Held only by the sealed store and at session start. */
 export type McpSecretValues = Record<string, string>;
@@ -50,13 +78,28 @@ export type McpSecrets = Record<string, McpSecretValues>;
 
 export const slotOf = (place: McpValuePlace, key: string): string => `${place}:${key}`;
 export const templateSlotOf = (slot: string): string => `vault-template:${slot}`;
+/**
+ * Where a computer keeps its own value that is not a secret (`McpValueDef.plain`): apart from a secret of the same name,
+ * so making a variable plain text never turns a secret typed somewhere into text anyone can read.
+ */
+export const plainSlotOf = (slot: string): string => `plain:${slot}`;
+/** The slot a computer keeps this value in, or null when it keeps none (in the definition, or a Vault secret by id). */
+export const storageSlotOf = (value: McpValueDef, slot: string): string | null =>
+  (!value.secret || value.vaultId ? null : value.vaultTemplate ? templateSlotOf(slot) : value.plain ? plainSlotOf(slot) : slot);
+/** Whether each computer has its own of this value, secret or not. */
+export const isOwnValue = (value: Pick<McpValueDef, 'secret' | 'vaultId' | 'vaultTemplate'>): boolean => value.secret && !value.vaultId && !value.vaultTemplate;
 
 /** What anyone but a session's agent may see of a value: whether a secret is set, never what it is. */
 export interface McpValueView {
   key: string;
   secret: boolean;
   vaultId?: string;
+  scheme?: McpScheme;
   vaultTemplate?: true;
+  /** A template that is one Vault reference: the secret's name, and the scheme word before it. */
+  vaultRef?: { name: string; scheme?: McpScheme };
+  /** Each computer's own value, and not a secret (`McpValueDef.plain`). */
+  plain?: true;
   /** Not secret: the value. */
   value?: string;
   /** Has a value (a secret: in the sealed store on this computer). */
@@ -74,6 +117,7 @@ export interface McpServerView {
   env: McpValueView[];
   headers: McpValueView[];
   projectId: string | null;
+  projectIds?: string[];
   /** What it runs, or the host it connects to. */
   where: string;
   /** Why an agent cannot be handed it, by agent; absent when every agent can. */
@@ -99,7 +143,8 @@ export function listNameOf(name: string): string {
   const made = name.trim().replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '') || 'server';
   return made.toLowerCase() === RESERVED_NAME || made === 'new' ? `${made}-mcp` : made;
 }
-const MAX_VALUE = 8000;
+export const MCP_VALUE_MAX = 8000;
+const MAX_VALUE = MCP_VALUE_MAX;
 
 /** A server's name as the list keeps it. */
 export const isServerName = (value: unknown): value is string => typeof value === 'string' && NAME.test(value);
@@ -211,7 +256,7 @@ export function vaultTemplateParts(value: string): Array<string | { name: string
 }
 
 /** The words for each kind, for the UI and refusals. */
-export const KIND_LABEL: Record<McpKind, string> = { stdio: 'Local command', http: 'HTTP', sse: 'SSE' };
+export const KIND_LABEL: Record<McpKind, string> = { stdio: 'Command', http: 'HTTP', sse: 'SSE' };
 
 /** Why Codex cannot be handed a server of this kind, or null. Codex 0.167.2 speaks stdio and streamable HTTP only. */
 export function codexCannot(server: Pick<McpServerDef, 'name' | 'kind'>): string | null {
@@ -260,13 +305,14 @@ function values(raw: unknown, place: McpValuePlace): { defs: McpValueDef[]; type
       if (typeof item.vaultId !== 'string' || !VAULT_ID.test(item.vaultId) || value || item.clear || !secret) {
         throw new Refused(`Choose one Vault secret for ${key}.`);
       }
-      defs.push({ key, secret: true, vaultId: item.vaultId });
+      const scheme = place === 'header' ? asScheme(item.scheme) : undefined;
+      defs.push({ key, secret: true, vaultId: item.vaultId, ...(scheme ? { scheme } : {}) });
       continue;
     }
     const template = typeof value === 'string' && hasVaultReference(value) ? value : null;
     if (template && !vaultTemplateParts(template)) throw new Refused(`Use a complete Vault reference such as {{vault.SECRET_KEY}} for ${key}.`);
     if (secret) {
-      defs.push({ key, secret: true, ...(template || (!value && !item.clear && item.vaultTemplate === true) ? { vaultTemplate: true } : {}) });
+      defs.push({ key, secret: true, ...(template || (!value && !item.clear && item.vaultTemplate === true) ? { vaultTemplate: true } : item.plain === true ? { plain: true } : {}) });
       if (typeof value === 'string' && value !== '') typed[slotOf(place, key)] = value;
       if (item.clear === true) cleared.push(slotOf(place, key));
     } else if (template) {
@@ -324,14 +370,14 @@ export const valueSlots = (def: Pick<McpServerDef, 'env' | 'headers'>) => [
   ...def.headers.map((value) => ({ value, place: 'header' as const, slot: slotOf('header', value.key) })),
 ];
 
-const localSecret = (value: McpValueDef) => value.secret && !value.vaultId && !value.vaultTemplate;
-export const secretSlots = (def: McpServerDef): string[] => valueSlots(def).filter(({ value }) => localSecret(value)).map(({ slot }) => slot);
+/** The values each computer has its own of, each with where it keeps it. */
+export const ownSlots = (def: Pick<McpServerDef, 'env' | 'headers'>) => valueSlots(def).filter(({ value }) => isOwnValue(value)).map((s) => ({ ...s, stored: storageSlotOf(s.value, s.slot)! }));
 
 /** A server's stored values after a save: what was kept, what was typed, minus what was cleared or is no longer secret. */
 export function nextSecrets(def: McpServerDef, before: McpSecretValues, typed: McpSecretValues, cleared: readonly string[]): McpSecretValues {
-  const slots = valueSlots(def).filter(({ value }) => value.secret && !value.vaultId);
-  return Object.fromEntries(slots.flatMap(({ slot, value: def }) => {
-    const storageSlot = def.vaultTemplate ? templateSlotOf(slot) : slot;
+  return Object.fromEntries(valueSlots(def).flatMap(({ slot, value: def }) => {
+    const storageSlot = storageSlotOf(def, slot);
+    if (storageSlot === null) return [];
     const value = typed[slot] ?? (cleared.includes(slot) ? undefined : before[storageSlot]);
     return value ? [[storageSlot, value]] : [];
   }));
@@ -342,30 +388,42 @@ export function asServerDef(raw: unknown): McpServerDef | null {
   if (!isObj(raw)) return null;
   const valueList = (v: unknown): McpValueDef[] => Array.isArray(v) ? v.filter(isObj).flatMap((x): McpValueDef[] => {
     if (typeof x.key !== 'string' || !x.key) return [];
-    if (x.vaultId !== undefined) return typeof x.vaultId === 'string' && VAULT_ID.test(x.vaultId) ? [{ key: x.key, secret: true, vaultId: x.vaultId }] : [];
-    if (x.vaultTemplate === true) return [{ key: x.key, secret: true, vaultTemplate: true }];
-    return [x.secret === false ? { key: x.key, secret: false, value: str(x.value) } : { key: x.key, secret: true }];
+    if (x.vaultId !== undefined) return typeof x.vaultId === 'string' && VAULT_ID.test(x.vaultId) ? [{ key: x.key, secret: true, vaultId: x.vaultId, ...(asScheme(x.scheme) ? { scheme: asScheme(x.scheme)! } : {}) }] : [];
+    if (x.vaultTemplate === true) {
+      const template = isObj(x.template) && typeof x.template.account === 'string' && typeof x.template.text === 'string' && REMOTE_TEMPLATE.test(x.template.text) ? { template: { account: x.template.account, text: x.template.text } } : {};
+      return [{ key: x.key, secret: true, vaultTemplate: true, ...template }];
+    }
+    return [x.secret === false ? { key: x.key, secret: false, value: str(x.value) } : { key: x.key, secret: true, ...(x.plain === true ? { plain: true } : {}) }];
   }) : [];
   const name = str(raw.name);
   const kind = raw.kind as McpKind;
   if (!NAME.test(name) || !MCP_KINDS.includes(kind)) return null;
   const projectId = typeof raw.projectId === 'string' && raw.projectId ? raw.projectId : null;
-  const origin = typeof raw.importedFrom === 'string' ? { importedFrom: raw.importedFrom } : {};
+  const origin = { ...(typeof raw.importedFrom === 'string' ? { importedFrom: raw.importedFrom } : {}), ...(typeof raw.recordId === 'string' ? { recordId: raw.recordId } : {}) };
+  const several = projectId !== null && Array.isArray(raw.projectIds) ? { projectIds: raw.projectIds.filter((id): id is string => typeof id === 'string' && id !== '') } : {};
   if (kind === 'stdio') {
     if (!str(raw.command)) return null;
-    return { ...origin, name, kind, command: str(raw.command), args: Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === 'string') : [], env: valueList(raw.env), headers: [], projectId };
+    return { ...origin, name, kind, command: str(raw.command), args: Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === 'string') : [], env: valueList(raw.env), headers: [], projectId, ...several };
   }
   if (!str(raw.url)) return null;
-  return { ...origin, name, kind, url: str(raw.url), env: [], headers: valueList(raw.headers), projectId };
+  return { ...origin, name, kind, url: str(raw.url), env: [], headers: valueList(raw.headers), projectId, ...several };
 }
 
 export const asServerDefs = (raw: unknown): McpServerDef[] => (Array.isArray(raw) ? raw.map(asServerDef).filter((d): d is McpServerDef => d !== null) : []);
 
+/** The one secret a shared template names, and the word before it. */
+function vaultRefOf(text: string): { vaultRef?: McpValueView['vaultRef'] } {
+  const parts = REMOTE_TEMPLATE.test(text) ? vaultTemplateParts(text) : null;
+  const name = parts?.find((part) => typeof part !== 'string');
+  const scheme = asScheme(typeof parts?.[0] === 'string' ? parts[0].trim() : undefined);
+  return name && typeof name !== 'string' ? { vaultRef: { name: name.name, ...(scheme ? { scheme } : {}) } } : {};
+}
+
 /** What may be shown of a server: the names of its secrets and whether each is set, never a value. */
 export function serverView(def: McpServerDef, stored: McpSecretValues = {}): McpServerView {
   const view = (place: McpValuePlace) => (v: McpValueDef): McpValueView => (v.secret
-    ? { key: v.key, secret: true, set: Boolean(v.vaultId || stored[v.vaultTemplate ? templateSlotOf(slotOf(place, v.key)) : slotOf(place, v.key)]),
-        ...(v.vaultId ? { vaultId: v.vaultId } : {}), ...(v.vaultTemplate ? { vaultTemplate: true } : {}) }
+    ? { key: v.key, secret: true, set: Boolean(v.vaultId || v.template || stored[storageSlotOf(v, slotOf(place, v.key)) ?? '']),
+        ...(v.vaultId ? { vaultId: v.vaultId } : {}), ...(v.scheme ? { scheme: v.scheme } : {}), ...(v.vaultTemplate ? { vaultTemplate: true } : {}), ...(v.template ? vaultRefOf(v.template.text) : {}), ...(v.plain ? { plain: true } : {}) }
     : { key: v.key, secret: false, value: v.value ?? '', set: (v.value ?? '') !== '' });
   const codex = codexCannot(def);
   return {
@@ -376,6 +434,7 @@ export function serverView(def: McpServerDef, stored: McpSecretValues = {}): Mcp
     env: def.env.map(view('env')),
     headers: def.headers.map(view('header')),
     projectId: def.projectId,
+    ...(def.projectIds ? { projectIds: def.projectIds } : {}),
     where: whereOf(def),
     ...(codex ? { cannot: { codex } } : {}),
   };
@@ -418,11 +477,11 @@ export interface HandedServer {
 
 /**
  * Kestrel's servers a session gets, by the rule of section 9: the default set's servers switched on
- * in `switchedOn` (the project's own setup, or the defaults), and, in a project, that project's own.
+ * in `switchedOn` (the project's own setup, or the defaults), and, in a project, those for that project.
  * `projectId` null: the default set alone (no project, or a review of somebody else's pull request).
  */
 export function kestrelServersFor(defs: readonly McpServerDef[], switchedOn: readonly string[], projectId: string | null): McpServerDef[] {
-  return defs.filter((d) => (d.projectId === null ? switchedOn.includes(d.name) : projectId !== null && d.projectId === projectId));
+  return defs.filter((d) => (d.projectId === null ? switchedOn.includes(d.name) : projectId !== null && (projectsOfDef(d) ?? []).includes(projectId)));
 }
 
 /** The session's servers: the found ones switched on, then Kestrel's, which win on a shared name. */

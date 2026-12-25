@@ -9,6 +9,12 @@ import { withDesktopDOM } from './desktop-dom.ts';
 const run = (id: string, lead: string, state: string, name = 'Kestrel provider compatibility') =>
   ({ id, lead, state, def: { name }, input: { kind: 'input' }, workflow: { id: 'wf', version: 1 }, startedAt: 1, history: [] });
 
+/** Waits for what a dialog shows. Its code is compiled when it is first asked for, which takes seconds on a busy machine. */
+const DIALOG_WITHIN_MS = 30_000;
+async function shown(there: () => unknown): Promise<void> {
+  for (const until = Date.now() + DIALOG_WITHIN_MS; !there() && Date.now() < until;) await act(() => new Promise((r) => setTimeout(r, 5)));
+}
+
 test('only runs still under way count, by their lead, and the question names the session and the workflow', async () => {
   await withDesktopDOM(async (vite) => {
     const { runsLedBy, archiveOverRunsQuestion } = await vite.ssrLoadModule('/src/runLinks.ts');
@@ -46,11 +52,11 @@ test('archiving a run’s lead asks first: Cancel sends nothing, Archive anyway 
       socket!.onmessage!({ data: JSON.stringify({ type: 'workflows', view: { workflows: [], runs: [run('r1', 'lead', 'running'), run('r0', 'old', 'ended')], inputs: {}, missed: [] } }) });
     });
     const press = async (label: string) => {
-      for (let n = 0; n < 20 && !document.querySelector('[role="dialog"], [role="alertdialog"], dialog'); n++) await act(() => new Promise((r) => setTimeout(r, 5)));
-      const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-      assert.ok(button, `the dialog offers ${label}`);
+      const button = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+      await shown(button);
+      assert.ok(button(), `the dialog offers ${label}`);
       assert.match(document.body.textContent!, /is the workspace of a run of “Kestrel provider compatibility” that is still under way/);
-      await act(async () => button.click());
+      await act(async () => button()!.click());
     };
 
     const cancelled = actions.archive('session', 'lead');
@@ -97,13 +103,13 @@ test('a session that joins while the run question is open is asked about too, an
     });
     const press = async (label: string) => {
       const button = () => [...document.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-      for (let n = 0; n < 40 && !button(); n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+      await shown(button);
       assert.ok(button(), `the dialog offers ${label}`);
       await act(async () => button()!.click());
     };
     const done = actions.archiveSelectedSessions(['lead']);
     await press('Archive all 2');
-    for (let n = 0; n < 40 && !/still under way/.test(document.body.textContent!); n++) await act(() => new Promise((r) => setTimeout(r, 5)));
+    await shown(() => /still under way/.test(document.body.textContent!));
     await act(async () => { plan = ['lead', 'a', 'late']; push('a', 'late'); });
     await press('Archive anyway');
     assert.deepEqual(archived, [], 'the late session was not agreed to yet');

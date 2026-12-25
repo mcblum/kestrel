@@ -30,8 +30,8 @@ export interface CopyDeps {
   /** Kestrel's own MCP list; null where there is none. */
   mcp: {
     has(name: string): Promise<boolean>;
-    fill(name: string, values: Readonly<Record<string, string>>): Promise<string[]>;
-    clear(name: string, keys: readonly string[]): Promise<void>;
+    /** `undo` clears what was written, and only that: not a value entered since, nor another server's of the name. */
+    fill(name: string, values: Readonly<Record<string, string>>): Promise<{ copied: string[]; undo(): Promise<void> }>;
   } | null;
   /** Keeps an Undo and answers its token (SetupSteps' own, so the page's Undo route takes it). */
   keepUndo(undo: () => Promise<void>): string;
@@ -100,9 +100,9 @@ export async function copyValues(deps: CopyDeps, lineId: string, machineId: stri
     // Not in Kestrel's list yet: the line's own step adds it, as its button would, then the values go in.
     const added = had ? null : await deps.runLine(lineId);
     if (added && ranWrong(added)) throw new Refused(`${step.server} could not be added to Kestrel's MCP servers, so nothing was copied. Its line says why.`);
-    copied = await deps.mcp.fill(server, values);
-    const mcp = deps.mcp;
-    undo = added ? added.undo : copied.length > 0 ? deps.keepUndo(() => mcp.clear(server, copied)) : null;
+    const filled = await deps.mcp.fill(server, values);
+    copied = filled.copied;
+    undo = added ? added.undo : copied.length > 0 ? deps.keepUndo(filled.undo) : null;
   } else {
     // The settings file's own step writes it, with the values as its typed input (file-steps.ts).
     const input = Object.fromEntries(named.map((name) => [blankKey({ path: step.path, at: ['env', name] }), values[name]!]));

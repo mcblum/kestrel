@@ -275,8 +275,10 @@ describe('account Vault', () => {
     expect((await start(other.id)).handed).toMatchObject([{ missing: ['Authorization'] }, { missing: ['TOKEN'] }]);
     expect((await start(null)).handed).toMatchObject([{ missing: ['Authorization'] }, { missing: ['TOKEN'] }]);
     expect(await store.configOf('remote')).not.toHaveProperty('headers');
-    expect(await store.fillValues('remote', { Authorization: 'should not overwrite' })).toEqual([]);
-    expect(await mini.persistence.getSetting(MCP_SERVERS_KEY)).not.toContain('Bearer');
+    expect(await store.fillValues('remote', { Authorization: 'should not overwrite' })).toMatchObject({ copied: [] });
+    // A template that is one reference is part of the definition, which the account shares; no value is in it.
+    expect(await mini.persistence.getSetting(MCP_SERVERS_KEY)).toContain('Bearer {{vault.TOKEN}}');
+    expect(await mini.persistence.getSetting(MCP_SERVERS_KEY)).not.toContain('fixture-');
     expect(JSON.stringify(await store.list())).not.toContain('fixture-first');
     await source.change(secret.id, { revision: 2, edit: { replacement: { value: 'fixture-rotated', format: 'Text' } } });
     await poll();

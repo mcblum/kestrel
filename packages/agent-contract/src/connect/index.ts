@@ -7,5 +7,6 @@ export * from './setup.ts';
 export * from './setup-record.ts';
 export * from './setup-values.ts';
 export * from './mcp-servers.ts';
+export * from './mcp-account.ts';
 export * from './commit-signing.ts';
 export * from './machine-load.ts';

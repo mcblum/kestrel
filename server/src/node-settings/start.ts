@@ -103,10 +103,6 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
 function computerExtras(w: NodeSettingsWiring): ComputerExtras {
   const { runtime, workspace } = w;
   const env = async () => (await runtime.projectEnv.of(GLOBAL_ENV)) ?? NO_ENV;
-  const switches = async (): Promise<McpSwitch[]> => {
-    const [defs, setup] = await Promise.all([runtime.mcpServers?.defs() ?? [], workspace.defaultSetup()]);
-    return defs.filter((d) => d.projectId === null).map((d) => ({ name: d.name, on: setup.mcpServers.includes(d.name) }));
-  };
   return {
     keepAwake: runtime.keepAwake,
     crashReports: runtime.crashReports,
@@ -115,11 +111,12 @@ function computerExtras(w: NodeSettingsWiring): ComputerExtras {
       setText: async (vars) => runtime.projectEnv.set(GLOBAL_ENV, { ...(await env()), vars }),
     },
     mcp: {
-      switches,
-      set: async (name, on) => {
-        const { mcpServers } = await workspace.defaultSetup();
-        return workspace.patchDefaultSetup({ mcpServers: on ? [...new Set([...mcpServers, name])] : mcpServers.filter((n) => n !== name) });
-      },
+      switches: async (): Promise<McpSwitch[]> => (await runtime.mcpServers?.switches()) ?? [],
+      set: async (name, on) => runtime.mcpServers?.switchHere(name, on),
+    },
+    agentSettings: {
+      loaded: async () => (await workspace.defaultSetup()).loadSettings,
+      setLoaded: (on) => workspace.patchDefaultSetup({ loadSettings: on }),
     },
     sandbox: runtime.sandboxAllow,
     commitSigning: runtime.commitSigning,

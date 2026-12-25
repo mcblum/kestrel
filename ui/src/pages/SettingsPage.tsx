@@ -13,13 +13,14 @@ import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { thisComputer } from '../platform.ts';
 import { SettingHeading, SettingSection } from '../components/SettingHelp.tsx';
-import { Factory, Globe, Compass, Archive, Bot, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Eye, SwatchBook, Ticket, Gauge, FlaskConical } from 'lucide-react';
+import { Factory, Globe, Compass, Archive, GitBranch, ListChecks, Plug, SlidersHorizontal, Workflow as Workflow2, FolderGit2, Keyboard, Layers, Palette, Bell, TerminalSquare, Shield, Server, Eye, SwatchBook, Ticket, Gauge, FlaskConical } from 'lucide-react';
 import { ArchivedSettings } from './ArchivedSettings.tsx';
 import { SetupSetting } from '../onboarding/SetupSetting.tsx';
 import { CreateProjectPage } from './CreateProjectPage.tsx';
 import { ComposerControls } from '../components/ComposerControls.tsx';
-import { McpServersSetting } from '../components/McpServers.tsx';
-import { McpServerPage } from './McpServerPage.tsx';
+import { AgentSettingsSetting } from '../components/AgentSettings.tsx';
+import { McpServersPage } from '../mcp/McpServers.tsx';
+import { McpServerPage } from '../mcp/McpServerPage.tsx';
 import { TagSuggestionSettings } from '../components/TagSuggestionSettings.tsx';
 import { ProjectEditsSetting } from '../components/ProjectEditsSetting.tsx';
 import { PRWorkflowSetting } from '../components/PRWorkflowCard.tsx';
@@ -62,7 +63,7 @@ import { ValuesSentList } from '../components/SetupValueRequests.tsx';
 import { LocalStorage } from '../components/StoragePage.tsx';
 import { ComputerSwitcher } from '../components/ComputerSwitcher.tsx';
 import { ALL_COMPUTERS } from '../components/ScopeMark.tsx';
-import { AtThatComputer, OtherAgentSetup, OtherEnvironment, OtherGeneral, OtherPermissions, OtherStorage, useOtherComputer } from './OtherComputerSettings.tsx';
+import { AtThatComputer, OtherEnvironment, OtherGeneral, OtherPermissions, OtherStorage, useOtherComputer } from './OtherComputerSettings.tsx';
 import { pickSettingsComputer, useSettingsComputers, type SettingsComputer } from '../settingsComputer.ts';
 import { SessionOrderSetting } from '../components/SessionOrderSetting.tsx';
 import { BranchPrefixSetting } from '../components/BranchPrefixSetting.tsx';
@@ -101,20 +102,6 @@ function General() {
       <CrashReportsSetting />
       <UpdateChannelSetting />
       <WhatsNewSetting />
-    </>
-  );
-}
-
-/** The defaults every project follows: set once here, overridden per project only when needed. */
-function AgentSetup() {
-  return (
-    <>
-      <SettingHeading
-        level={1}
-        title="Agent setup"
-        help={<p className="settings-help">What every session gets from your own agent setup, in every project and with no project. Set it once here. A project can be given its own setup on its Settings tab. Changes apply to sessions started from now on.</p>}
-      />
-      <McpServersSetting />
     </>
   );
 }
@@ -196,7 +183,7 @@ const SECTION_NAV: Record<SettingsSection, { label: string; icon: React.ReactNod
   bearings: { label: 'Bearings', icon: <Compass aria-hidden /> },
   'workflow': { label: 'Workflow', icon: <Workflow2 aria-hidden /> },
   'factories': { label: 'Factories', icon: <Factory aria-hidden /> },
-  'agent-setup': { label: 'Agent Setup (MCP)', icon: <Bot aria-hidden /> },
+  'agent-setup': { label: 'MCP servers', icon: <Server aria-hidden /> },
   'usage': { label: 'Usage', icon: <Gauge aria-hidden /> },
   'environment': { label: 'Environment', icon: <TerminalSquare aria-hidden /> },
   'permissions': { label: 'Permissions', icon: <Shield aria-hidden /> },
@@ -216,21 +203,20 @@ const RENAMED: Record<string, string> = { 'tag-suggestions': 'workflow' };
  * Sections that are wholly the account's, the same whichever computer is picked (worker-nodes.md 18.6): marked "All
  * computers" in the list. A section with any row of a computer's own is not.
  */
-const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'git', 'vault']);
+const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['colours', 'presets', 'bearings', 'agent-setup', 'git', 'vault']);
 /**
  * What a worker node has no window for: left out of the list when one is picked. Notifications stays: its account
  * channels are the account's on every computer (design/notify-channels/), and only its switches are a window's.
  */
 const WINDOW_SECTIONS: ReadonlySet<string> = new Set(['appearance', 'shortcuts']);
 /** Sections that follow the computer picked, drawn from its record when it is not this one. */
-const COMPUTER_SECTIONS: ReadonlySet<string> = new Set(['general', 'agent-setup', 'environment', 'permissions', 'worktrees', 'usage', 'notifications', ...WINDOW_SECTIONS]);
+const COMPUTER_SECTIONS: ReadonlySet<string> = new Set(['general', 'environment', 'permissions', 'worktrees', 'usage', 'notifications', ...WINDOW_SECTIONS]);
 
 /** The page of a section for another computer of the account, or null when the section is the same everywhere. */
 function OtherComputerSection({ section, computer }: { section: string; computer: SettingsComputer }) {
   const other = useOtherComputer(computer);
   const page: Record<string, ReactNode> = {
     general: <OtherGeneral other={other} />,
-    'agent-setup': <OtherAgentSetup other={other} />,
     environment: <OtherEnvironment other={other} />,
     permissions: <OtherPermissions other={other} />,
     worktrees: <OtherStorage other={other} />,
@@ -312,9 +298,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
       </nav>
       <div className="settings-main">
       <div className={`settings-body settings-${section.replaceAll('/', '-')}`} key={section}>
-        {other && section.startsWith('agent-setup/mcp/') ? (
-          <McpServerPage name={section.split('/')[2] ?? 'new'} projectId={section.split('/')[3] ?? ''} computer={other} />
-        ) : other && COMPUTER_SECTIONS.has(section) ? (
+        {other && COMPUTER_SECTIONS.has(section) ? (
           <OtherComputerSection section={section} computer={other} />
         ) : section === 'appearance' ? (
           <AppearanceSetting page />
@@ -325,7 +309,10 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         ) : /^(notifications|factories)\/channel\//.test(section) ? (
           <ChannelPage name={section.split('/').slice(2).join('/')} home={section.startsWith('factories') ? 'factories' : 'notifications'} />
         ) : section === 'environment' ? (
-          <GlobalEnvSetting page />
+          <>
+            <GlobalEnvSetting page />
+            <AgentSettingsSetting />
+          </>
         ) : section === 'permissions' ? (
           <>
             <h1>Permissions</h1>
@@ -337,7 +324,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         ) : section === 'shortcuts' ? (
           <ShortcutsSetting />
         ) : section === 'agent-setup' ? (
-          <AgentSetup />
+          <McpServersPage />
         ) : section === 'usage' ? (
           <Usage />
         ) : section.startsWith('agent-setup/mcp/') ? (

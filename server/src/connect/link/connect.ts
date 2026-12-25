@@ -13,6 +13,7 @@ import { JobsSync, keptJobProjects } from './jobs-sync.ts';
 import { AgentsSync } from './agents-sync.ts';
 import { CleanupSync, type CleanupSource } from './cleanup-sync.ts';
 import { SettingsSync, type SettingsSource } from './settings-sync.ts';
+import { McpSync, type McpSource } from './mcp-sync.ts';
 import { ArtifactFoldersSync } from './artifact-folders-sync.ts';
 // Kestrel Connect on the desktop: the sign-in, this computer's device identity, the one switch, and
 // the relay link. It owns `ConnectView` (shared/connect.ts), pushes it whole on every change, and
@@ -182,6 +183,8 @@ export interface ConnectDeps {
   cleanup?: CleanupSource;
   /** How Kestrel behaves (settings/book.ts); with it, those settings are the account's (settings-sync.ts). */
   accountSettings?: SettingsSource;
+  /** The account's MCP servers (mcp-servers/account-book.ts); with it, they are shared (mcp-sync.ts). */
+  mcpServers?: McpSource;
   /** Bearings' book and moments (bearings/book.ts, moments-store.ts); with them, Bearings is the account's (bearings-sync.ts). */
   bearings?: BearingsAcrossSource;
   /** What this computer offers for a new session, where the other computers' records are kept, and what tells of a change (offers-sync.ts). */
@@ -299,7 +302,7 @@ const ATTENTION_LEASE_REFRESH_MS = 30_000;
 
 
 /** The readers of the held lists' change feeds, by the name each asks the feed under (held-feed.ts). */
-type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'artifacts' | 'artifactFolders' | 'cleanup' | 'settings' | 'bearings' | 'offers' | 'replica' | 'projects';
+type HeldReader = 'seen' | 'arrangement' | 'followups' | 'scopes' | 'jobs' | 'agents' | 'factoryStores' | 'artifacts' | 'artifactFolders' | 'cleanup' | 'settings' | 'mcp' | 'bearings' | 'offers' | 'replica' | 'projects';
 
 export class KestrelConnect {
   /** What the `changed` notices on this connection carried, served to the readers in place of their feed reads. */
@@ -420,6 +423,11 @@ export class KestrelConnect {
   private readonly stopFactoryStoresWatch?: () => void;
   readonly cleanup: CleanupSync | null;
   readonly settingsSync: SettingsSync | null;
+  /** Shares the MCP servers with the account's other computers (mcp-sync.ts). */
+  readonly mcpSync: McpSync | null;
+  /** Goes up with every change of the MCP servers, so a window reads its list again. */
+  private mcpRevision = 0;
+  private readonly stopMcpWatch?: () => void;
   /** Shares Bearings with the account's other computers (bearings-sync.ts). */
   readonly bearings: BearingsAcross | null;
   /** Shares what this computer offers for a new session, and reads the other computers' (offers-sync.ts). */
@@ -654,6 +662,21 @@ export class KestrelConnect {
           now: deps.now,
         })
       : null;
+    this.mcpSync = deps.mcpServers
+      ? new McpSync({
+          registry: this.background,
+          source: deps.mcpServers,
+          api: () => (this.link.link.state === 'connected' ? this.api('mcp') : null),
+          key: () => this.isSetupFinished() ? this.keys.ready() : null,
+          keyFor: (generation) => this.keys.keyFor(generation),
+          desk: () => ((device) => device && { id: device.id, name: this.name() })(this.myDevice()),
+          machines,
+          keptOff: () => this.currentKeptOff(),
+          headsRead: () => this.replica?.headsRead() ?? true,
+          now: deps.now,
+        })
+      : null;
+    this.stopMcpWatch = deps.mcpServers?.onChange(() => { this.mcpRevision++; this.changed(); });
     this.factoryStores = deps.factoryStores ? new FactoryStoreSync({
       registry: this.background,
       store: deps.factoryStores.workspace.factoryStore,
@@ -728,6 +751,7 @@ export class KestrelConnect {
     if (this.agents) this.onKeptOff(() => this.agents?.kick());
     if (this.cleanup) this.onKeptOff(() => this.cleanup?.kick());
     if (this.settingsSync) this.onKeptOff(() => this.settingsSync?.kick());
+    if (this.mcpSync) this.onKeptOff(() => this.mcpSync?.kick());
     if (this.bearings) this.onKeptOff(() => this.bearings?.kick());
     const offers = deps.offers;
     this.offers = offers
@@ -971,6 +995,7 @@ export class KestrelConnect {
       artifactFolders: this.artifactFolders,
       cleanup: this.cleanup,
       settings: this.settingsSync,
+      mcp: this.mcpSync,
       bearings: this.bearings,
       offers: this.offers,
       replica: this.replica,
@@ -1209,6 +1234,7 @@ export class KestrelConnect {
     this.artifacts?.kick();
     this.cleanup?.kick();
     this.settingsSync?.kick();
+    this.mcpSync?.kick();
     this.artifactFolders?.kick();
     this.bearings?.kick();
     this.offers?.connected();
@@ -1255,6 +1281,7 @@ export class KestrelConnect {
         this.agents?.kick();
         this.cleanup?.kick();
         this.settingsSync?.kick();
+        this.mcpSync?.kick();
         this.artifactFolders?.kick();
         this.bearings?.kick();
         this.offers?.kick();
@@ -1422,6 +1449,7 @@ export class KestrelConnect {
       enabled: this.enabled,
       account: this.account,
       ...(this.secretSync ? { vaultRevision: this.vaultRevision } : {}),
+      ...(this.mcpSync ? { mcpRevision: this.mcpRevision } : {}),
       ...(this.kind === 'app' ? {
         accountRevision: this.viewRevision,
         accounts: this.accountChoices(),
@@ -2022,6 +2050,7 @@ export class KestrelConnect {
     await this.agents?.forget();
     await this.cleanup?.forget();
     await this.settingsSync?.forget();
+    await this.mcpSync?.forget();
     await this.artifactFolders?.forget();
     await this.bearings?.forget();
     await this.offers?.forget();
@@ -2123,6 +2152,7 @@ export class KestrelConnect {
           await this.agents?.forget();
           await this.cleanup?.forget();
           await this.settingsSync?.forget();
+          await this.mcpSync?.forget();
           await this.artifactFolders?.forget();
           await this.bearings?.forget();
           await this.offers?.forget();
@@ -2387,6 +2417,7 @@ export class KestrelConnect {
       this.agents?.kick();
       this.cleanup?.kick();
       this.settingsSync?.kick();
+      this.mcpSync?.kick();
       this.artifactFolders?.kick();
       this.bearings?.kick();
       this.offers?.kick();
@@ -2429,6 +2460,8 @@ export class KestrelConnect {
     await this.artifacts?.close();
     await this.cleanup?.close();
     await this.settingsSync?.close();
+    this.stopMcpWatch?.();
+    await this.mcpSync?.close();
     await this.artifactFolders?.close();
     await this.bearings?.close();
     await this.offers?.close();
