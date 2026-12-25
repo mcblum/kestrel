@@ -24,8 +24,8 @@ import {
 } from '@kestrel/agent-contract/connect';
 import type { ProjectNames } from '../shared/account-settings.ts';
 import { migrateImportedSwitches } from '../workspace-settings.ts';
-import { areAnothers, asideFor, isAside, keepHere, keptIn, keptFromOlder, McpAccountBook, MCP_SERVERS_KEY, mirrorOf, fitExcept, fitting, forNothing, NOT_FIT, notHere, offHere, ownCopy, shareAgain, type BookContext, type Edit, type TypedFor } from './account-book.ts';
-import { definitionKey } from './definition-key.ts';
+import { areAnothers, asideFor, isAside, keepHere, keptIn, keptFromOlder, McpAccountBook, MCP_SERVERS_KEY, mirrorOf, fitExcept, fitting, forNothing, NOT_FIT, notHere, offHere, ownCopy, projectsHere, shareAgain, type BookContext, type Edit, type TypedFor } from './account-book.ts';
+import { definitionKey, projectsKey } from './definition-key.ts';
 import type { McpSecretStore } from './secrets.ts';
 
 export { MCP_SERVERS_KEY };
@@ -64,13 +64,19 @@ export interface ImportSource {
 /** The account around this computer's list; without one (a test, no Kestrel Connect) the list is this computer's. */
 export interface AccountPorts {
   names(): Promise<ProjectNames>;
-  /** Projects off Kestrel Connect here now, by local id. */
-  keptOff(): Promise<readonly string[]>;
+  /** Projects off Kestrel Connect here now, by local id; null while that is not known yet. */
+  keptOff(): Promise<readonly string[] | null>;
   /** This computer as the account names it; null outside an account. */
   here(): Machine | null;
   /** The account's other computers. */
   computers(): readonly Machine[];
 }
+
+/**
+ * What is known before Kestrel Connect is made: this computer's projects by the account's names. The list can be read and
+ * its first sync pass can run before `join`, and what they take in is the account's from then on.
+ */
+export const portsBeforeAccount = (names: () => Promise<ProjectNames>): AccountPorts => ({ names, keptOff: async () => null, here: () => null, computers: () => [] });
 
 /** The account around the list, over this computer's Kestrel Connect. */
 export function accountPorts(connect: { view(): { account: { state: string }; computerName: string }; device(): { id: string } | null; isSetupFinished(): boolean; otherComputers(): Machine[]; currentKeptOff(): Promise<readonly string[]> }, names: () => Promise<ProjectNames>): AccountPorts {
@@ -183,7 +189,7 @@ export class McpServerStore {
     private readonly clock: () => number = Date.now,
   ) {
     this.ports = ports ?? null;
-    this.book = new McpAccountBook(db, { names: () => this.names(), keptOff: async () => (await this.ports?.keptOff()) ?? [], secrets }, clock);
+    this.book = new McpAccountBook(db, { names: () => this.names(), keptOff: async () => (this.ports ? this.ports.keptOff() : []), secrets }, clock);
   }
 
   /** The account around this list, once Kestrel Connect is made. */
@@ -290,13 +296,24 @@ export class McpServerStore {
     return this.around().me.id;
   }
 
-  /** The servers one computer of the account should be running, and which definition of each, to ask it how they stand. */
-  async askable(computer: string): Promise<{ id: string; name: string; key: string }[]> {
+  /**
+   * Which projects a server that runs here is for (`projectsKey`) and whether this computer has any of them, both from
+   * one reading of the book, so an answer is never about other projects than its key; null when it has no such record.
+   */
+  async projectsOf(ref: string): Promise<{ key: string; here: boolean } | null> {
+    const [book, names] = await Promise.all([this.book.book(), this.names()]);
+    const id = successorOf(book, ref);
+    const record = recordsOf(book).find((r) => r.id === id);
+    return record ? { key: projectsKey(record, this.around().me.id), here: record.everyProject || projectsHere(record, names).length > 0 } : null;
+  }
+
+  /** The servers one computer of the account should be running, and which definition and projects of each, to ask it how they stand. */
+  async askable(computer: string): Promise<{ id: string; name: string; key: string; projects: string }[]> {
     await this.defs();
     const { me, known } = this.around();
     const machine = computer === me.id ? MCP_HERE : computer;
     if (!known.has(machine)) throw new Refused('That computer is not in your Kestrel account any more.');
-    return runningOn(recordsOf(await this.book.book()), machine).map((r) => ({ id: r.id, name: r.def.name, key: definitionKey(r.def) }));
+    return runningOn(recordsOf(await this.book.book()), machine).map((r) => ({ id: r.id, name: r.def.name, key: definitionKey(r.def), projects: projectsKey(r, me.id) }));
   }
 
   /**

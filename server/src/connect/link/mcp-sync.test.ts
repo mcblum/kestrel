@@ -224,6 +224,39 @@ describe('a typed value', () => {
 });
 
 describe('moving separate lists over', () => {
+  it('names a repository as the account does, though the list is read before it knows the account', async () => {
+    const repo = 'git.example.com/team/shop';
+    const ids: Record<string, string> = {};
+    const beforeConnect = async (name: string, workspace: Desk['workspace']) => {
+      const project = await createProject(workspace, { name: 'Shop' });
+      ids[name] = project.id;
+      vi.spyOn(workspace.repos, 'ofProject').mockResolvedValue([repo]);
+      if (name === 'MacBook Pro') await oldList({ [name]: [legacy({ projectId: project.id })] })(name, workspace);
+    };
+    const { laptop, mini } = await start({ beforeConnect, beforeJoin: async (_name: string, mcp: Desk['mcp']) => void (await mcp.defs()) });
+    await sync(laptop, mini);
+    await laptop.mcp.place((await row(laptop, 'search'))!.id, { computers: 'all' });
+    await sync(laptop, mini);
+    expect(Object.keys(await laptop.mcp.book.book()).filter((field) => field.includes('|p|'))).toEqual([expect.stringContaining(`|p|account|${repo}`)]);
+    const given = await mini.mcp.forSession({ loadSettings: true, mcpServers: [] }, ids['Mac mini']!, [], null);
+    expect(Object.keys(given.mcpServers)).toEqual(['search']);
+  });
+
+  it('gives a repository recorded by one computer’s own id its account name, on every computer', async () => {
+    const { laptop, mini } = await start();
+    const shop = await createProject(laptop.workspace, { name: 'Shop' });
+    const clone = await createProject(mini.workspace, { name: 'Shop' });
+    await laptop.mcp.save(null, { ...search, projects: [shop.id] });
+    await sync(laptop, mini);
+    const given = async () => Object.keys((await mini.mcp.forSession({ loadSettings: true, mcpServers: [] }, clone.id, [], null)).mcpServers);
+    expect(await given()).toEqual([]);
+    for (const d of [laptop, mini]) vi.spyOn(d.workspace.repos, 'ofProject').mockResolvedValue(['git.example.com/team/shop']);
+    await sync(laptop, mini);
+    expect(await given()).toEqual(['search']);
+    expect((await row(mini, 'search'))!.versions[0]!.projects).toEqual([clone.id]);
+    expect((await laptop.mcp.defs())[0]).toMatchObject({ projectId: shop.id });
+  });
+
   it('combines matching copies by itself, and a computer where it was off by default is not chosen for it', async () => {
     const off = { '*': { loadSettings: false, mcpServers: ['from-codex'] } };
     const token = [{ key: 'T', secret: true }];

@@ -216,6 +216,37 @@ for (const theme of ['light', 'dark']) {
     }
   });
 
+  test(`One MCP server's page folds by its pane, and a computer's row keeps the inset when hovered (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: WIDE, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=mcp-server&case=worker&server=service-monitor&theme=${theme}`);
+      const rows = tab.locator('.mcp-machine');
+      await rows.first().waitFor();
+      await tab.getByText('Available to sessions on Worker B only').waitFor();
+      const tops = () => tab.locator('.mcp-columns > section').evaluateAll((els: Element[]) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
+      for (const [width, beside] of [[WIDE, true], [NARROW, false]] as const) {
+        await tab.setViewportSize({ width, height: 900 });
+        const [access, connection] = await tops();
+        assert.equal(access === connection, beside, `at ${width}px: ${access}, ${connection}`);
+        await rows.first().locator('.mcp-machine-name').hover();
+        const gaps = await rows.first().evaluate((el: Element) => {
+          const box = el.getBoundingClientRect(), parts = [...el.querySelectorAll('input, .mcp-machine-status, button')].map((e) => e.getBoundingClientRect());
+          return { hovered: getComputedStyle(el).backgroundColor, left: Math.min(...parts.map((p) => p.left)) - box.left, right: box.right - Math.max(...parts.map((p) => p.right)) };
+        });
+        assert.notEqual(gaps.hovered, 'rgba(0, 0, 0, 0)');
+        assert.ok(gaps.left >= INSET - 1 && gaps.right >= INSET - 1, JSON.stringify(gaps));
+      }
+      // The window stays wide while the pane is narrow: still one column.
+      await tab.setViewportSize({ width: WIDE, height: 900 });
+      await tab.locator('.settings-body').evaluate((el: HTMLElement) => { el.style.maxWidth = '700px'; });
+      const [access, connection] = await tops();
+      assert.ok(connection! > access!, 'the pane decides, not the window');
+    } finally {
+      await tab.close();
+    }
+  });
+
   for (const width of [WIDE, NARROW]) {
     const size = width === WIDE ? 'wide' : 'narrow';
 

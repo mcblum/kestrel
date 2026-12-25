@@ -71,6 +71,9 @@ export const NO_PROJECT = '-';
 export const projectsOfDef = (def: Pick<McpServerDef, 'projectId' | 'projectIds'>): string[] | null =>
   (def.projectId === null ? null : (def.projectIds ?? [def.projectId]).filter((id) => id !== NO_PROJECT));
 
+/** Whether a path or argument names a script, rather than a folder or some other file. */
+export const isScriptPath = (path: string): boolean => /\.(?:[cm]?js|[cm]?ts|py|rb|sh|ps1|jar)$/i.test(path);
+
 /** Secret values of one server, by slot (`slotOf`). Held only by the sealed store and at session start. */
 export type McpSecretValues = Record<string, string>;
 /** Every server's secret values, by server name. */

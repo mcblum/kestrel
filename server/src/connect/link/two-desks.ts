@@ -30,7 +30,7 @@ import { cleanupSource } from './cleanup-sync.ts';
 import { settingsSource } from './settings-sync.ts';
 import { mcpSource } from './mcp-sync.ts';
 import { memorySecrets } from '../../mcp-servers/secrets.ts';
-import { accountPorts, McpServerStore } from '../../mcp-servers/store.ts';
+import { accountPorts, McpServerStore, portsBeforeAccount } from '../../mcp-servers/store.ts';
 import { bearingsAcrossSource } from './bearings-sync.ts';
 import { memoryQueueStore } from './held-queue.ts';
 import { pushSource } from './push.ts';
@@ -70,6 +70,8 @@ export interface DeskOptions {
   /** What a desk's store is, by its name (default: a new one in memory), and whose account it signs in to. */
   persistence?: (name: string) => Persistence;
   subject?: string;
+  /** Run once Connect has started and before the MCP servers know the account, where start-server.ts has a gap too. */
+  beforeJoin?: (name: string, mcp: McpServerStore) => Promise<void>;
   /** At most how often the phone's records are written (held.ts), as the app passes `PHONE_RECORDS_MS`. */
   phoneRecordsMs?: number;
 }
@@ -81,7 +83,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const mcpSecrets = memorySecrets();
-  const mcp = opts.mcpServers ? new McpServerStore(persistence, mcpSecrets, (projectId) => desk.secretSync?.credentials(projectId) ?? null) : null;
+  const mcp = opts.mcpServers ? new McpServerStore(persistence, mcpSecrets, (projectId) => desk.secretSync?.credentials(projectId) ?? null, portsBeforeAccount(() => workspace.projectNames())) : null;
   const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'), mcp ? { mcpServers: mcp } : {});
   await opts.beforeConnect?.(name, workspace, runtime);
   const sharePath = opts.accountVault ? join(testTempDir('kestrel-vault-'), 'vault-shares.sealed') : null;
@@ -126,13 +128,15 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     ...(setup ? { setup } : {}),
   };
   const desk: KestrelConnect = new KestrelConnect(connectDeps);
-  if (mcp) {
-    mcp.join(accountPorts(desk, () => workspace.projectNames()));
-    runtime.vault = desk.secretSync;
-  }
   cleanup.push(() => desk.close());
   const count = service.sockets.length;
   await desk.start();
+  // After Connect has started, as start-server.ts does: its first pass may run before the list knows the account.
+  if (mcp) {
+    await opts.beforeJoin?.(name, mcp);
+    mcp.join(accountPorts(desk, () => workspace.projectNames()));
+    runtime.vault = desk.secretSync;
+  }
   await until(() => service.sockets.length > count, `${name} dials`);
   relay.wire();
   await until(() => desk.view().link.state === 'connected', `${name} connects`);

@@ -376,8 +376,9 @@ export interface ConnectOpArgs {
   'mcp.save': { name: string | null; server: Record<string, unknown> };
   'mcp.remove': { name: string };
   'mcp.test': { name: string };
-  /** How the account's MCP servers stand on that computer, from real checks; each by its record's id and which definition is meant. Desk only. */
-  'mcp.status': { servers: { id: string; key: string }[] };
+  /** How the account's MCP servers stand on that computer, from real checks; each by its record's id and which definition is meant, and for which
+   * projects (`projects`; a Kestrel from before it leaves it out, or does not read it). Desk only. */
+  'mcp.status': { servers: { id: string; key: string; projects?: string }[] };
   /** Which of a server's own values that computer has, and the text of those that are not secret; never a secret. Desk only. */
   'mcp.values': { id: string; key: string };
   /**
@@ -624,8 +625,10 @@ const isRecordId = (value: unknown): value is string => typeof value === 'string
 /** An entry of another app's file: its app, its folder and its name there, which that app does not bound. */
 const MCP_SOURCE_KEY_MAX = 6000;
 const MCP_FOUND_NAME_MAX = 1000;
-/** A server by its record, and which definition of it is meant (mcp-servers/definition-key.ts). */
-const mcpMeant = (a: Args): Checked<{ id: string; key: string }> => (isRecordId(a.id) && /^[0-9a-f]{32}$/.test(String(a.key)) ? { ok: true, value: { id: a.id, key: String(a.key) } } : fail('Name the MCP server by its id and definition.'));
+/** Which definition, or which projects, are meant (mcp-servers/definition-key.ts). */
+const MCP_KEY = /^[0-9a-f]{32}$/;
+/** A server by its record, and which definition of it is meant. */
+const mcpMeant = (a: Args): Checked<{ id: string; key: string }> => (isRecordId(a.id) && MCP_KEY.test(String(a.key)) ? { ok: true, value: { id: a.id, key: String(a.key) } } : fail('Name the MCP server by its id and definition.'));
 const mcpName = (a: Args, field: string): Checked<string> => (isServerName(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be an MCP server's name.`));
 const optional = <T>(a: Args, field: string, check: (a: Args, f: string) => Checked<T>): Checked<T | undefined> => (a[field] === undefined ? { ok: true, value: undefined } : check(a, field));
 const text = (max: number, allowEmpty = false) => (a: Args, field: string): Checked<string> =>
@@ -1312,8 +1315,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'mcp.status': {
     mapsTo: 'GET /api/mcp-servers/status for the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['servers'],
     check: (a) => {
-      const ok = Array.isArray(a.servers) && a.servers.length <= 500 && a.servers.every((s) => typeof s === 'object' && s !== null && isRecordId((s as Args).id) && /^[0-9a-f]{32}$/.test(String((s as Args).key)));
-      return ok ? { ok: true, value: { servers: (a.servers as { id: string; key: string }[]).map(({ id, key }) => ({ id, key })) } } : fail('servers must be at most 500 MCP servers by id.');
+      const ok = Array.isArray(a.servers) && a.servers.length <= 500 && a.servers.every((s) => typeof s === 'object' && s !== null && isRecordId((s as Args).id) && MCP_KEY.test(String((s as Args).key)) && ((s as Args).projects === undefined || MCP_KEY.test(String((s as Args).projects))));
+      return ok ? { ok: true, value: { servers: (a.servers as { id: string; key: string; projects?: string }[]).map(({ id, key, projects }) => ({ id, key, ...(projects === undefined ? {} : { projects }) })) } } : fail('servers must be at most 500 MCP servers by id.');
     },
   },
   'mcp.values': { mapsTo: 'GET /api/mcp-servers/:id/values/:computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id', 'key'], check: (a) => mcpMeant(a) },

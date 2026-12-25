@@ -64,7 +64,7 @@ export function ServerValues(props: ValuesProps) {
     onOpen(row.id);
   };
   return (
-    <SettingRow label={header ? 'Headers' : 'Environment variables'}>
+    <SettingRow label={header ? 'Headers' : 'Environment variables'} stacked={rows.length > 0}>
       {rows.length > 0 && <div className="mcp-values" ref={list}>
         {rows.map((row) => {
           const shown = open === row.id;
@@ -192,7 +192,7 @@ function sharedNote(row: ValueRow, item: VaultItem | undefined, name: string, ho
   if (!item) return 'This secret is not in Vault for you now. Choose another, or create a new one.';
   if (rowChanged(row)) return `Will be shared with ${all}.`;
   const having = hosts.filter((h) => item.access.includes(h.id)), lacking = hosts.filter((h) => !item.access.includes(h.id));
-  return [having.length ? `Shared with ${joined(having.map((h) => h.name))}.` : '', lacking.length ? `Not shared with ${joined(lacking.map((h) => h.name))}. Share it under Computers.` : ''].filter(Boolean).join(' ');
+  return [having.length ? `Shared with ${joined(having.map((h) => h.name))}.` : '', lacking.length ? `Not shared with ${joined(lacking.map((h) => h.name))}. Share it under Session access.` : ''].filter(Boolean).join(' ');
 }
 
 const NOT_ASKED: Partial<Record<string, string>> = { offline: 'Offline. Set it when it connects.', older: 'Runs an older Kestrel.', syncing: 'Waiting for it to read the last change.' };

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { McpAccountList, McpAccountServer, McpStatus, McpVersionView } from '@kestrel/agent-contract/connect';
 import { bodyOf, draftOf, shapeOf } from '../src/mcp/draft.ts';
-import { computersCell, everywhere, findServer, foundNotes, foundUse, matchesSearch, namesProblem, refOf, shareable, staysText, statusWords, toggledProjects, versionLines, versionsHelp, versionsQuestion, type FoundThere } from '../src/mcp/rules.ts';
+import { aboutOf, accessText, computersCell, everywhere, filesNote, findServer, foundNotes, foundUse, matchesSearch, namesProblem, refOf, shareable, staysText, statusWords, toggledProjects, versionLines, versionsHelp, versionsQuestion, type FoundThere } from '../src/mcp/rules.ts';
 
 const laptop = { id: 'l', name: 'Laptop', here: true }, worker = { id: 'w', name: 'Worker', here: false }, spare = { id: 's', name: 'Spare', here: false };
 const computers = [laptop, worker, spare];
@@ -54,6 +54,60 @@ test('each status leads to the one thing that helps', () => {
   assert.deepEqual(say({ state: 'no-command', command: 'acme' }), ['Missing acme. Install it there.', 'test']);
   assert.deepEqual([say({ state: 'offline' })[1], say({ state: 'older' })[1], say({ state: 'syncing' })[1]], [null, null, null]);
   assert.deepEqual(shareable({ state: 'needs-vault', values: [{ key: 'A', vaultId: 'v' }, { key: 'B', vaultId: 'v' }] }, 'w', vault), [{ id: 'v', name: 'Deploy key' }]);
+});
+
+test('a missing script and a missing program each keep their own words, with the path where there could be several', () => {
+  const file = '/opt/metrics/collect.py';
+  const say = (status: McpStatus, args: string[] = [file]) => statusWords(status, worker, vault, aboutOf(version('a', {}, { args }), nameOf));
+  assert.deepEqual(say({ state: 'no-file', file }), { tone: 'warn', text: 'Script not found at this path', action: 'test' });
+  assert.equal(say({ state: 'no-file', file }, [file, '--config', '/etc/metrics.toml']).detail, file);
+  assert.equal(say({ state: 'no-file', file: '/etc/metrics.toml' }).text, 'File not found at this path');
+  assert.equal(say({ state: 'no-command', command: '/opt/run.sh' }).text, 'Missing /opt/run.sh. Install it there.');
+  assert.match(filesNote([{ state: 'no-file', file }, undefined, { state: 'no-file', file }])!, /doesn’t copy the script\. Install it at the path in Arguments/);
+  assert.match(filesNote([{ state: 'no-file', file: '/etc/metrics.toml' }])!, /doesn’t copy the file\./);
+  assert.equal(filesNote([{ state: 'no-command', command: 'uvx' }, { state: 'ready', tools: 1 }, undefined]), null);
+});
+
+test('a computer without the server’s projects names them from this window, and keeps Test', () => {
+  const named = (id: string) => ({ web: 'Web', infra: 'Infra' })[id] ?? null;
+  const say = (projects: string[], starts = true, everyProject = false) => statusWords({ state: 'no-project', starts }, worker, vault, aboutOf(version('a', { everyProject, projects }), named));
+  assert.deepEqual(say(['web']), { tone: 'warn', text: 'Web isn’t on this computer', detail: 'Server starts, but no sessions here can use it.', action: 'test' });
+  assert.equal(say(['web'], false).detail, 'No sessions here can use it.');
+  assert.equal(say(['web', 'infra']).text, 'Web and Infra aren’t on this computer');
+  assert.equal(say(['web', 'infra', 'docs']).text, 'None of its three projects is on this computer');
+  assert.equal(say(['gone']).text, 'Its project isn’t on this computer');
+  assert.equal(say(['web', 'gone']).text, 'None of its two projects is on this computer');
+  // Every project now, and the computer not asked again yet.
+  assert.equal(say([], true, true).text, 'Checking…');
+  assert.deepEqual(computersCell(server(), computers, at({ state: 'ready', tools: 1 }, { state: 'no-project', starts: true }, { state: 'ready', tools: 1 })), { warn: true, title: 'Worker', detail: 'Project missing · 2 ready' });
+});
+
+test('the line under the name says where sessions can use the server, and what is not known', () => {
+  const ready: McpStatus = { state: 'ready', tools: 2 }, offline: McpStatus = { state: 'offline' }, checking: McpStatus = { state: 'checking' }, script: McpStatus = { state: 'no-file', file: '/a.py' }, older: McpStatus = { state: 'older' };
+  const say = (statuses: Record<string, McpStatus>, runsOn = ['l', 'w', 's'], of = computers) => accessText(of, runsOn, (id) => statuses[id]);
+  assert.equal(say({ l: ready, w: ready, s: ready }), 'Available to sessions on all 3 computers');
+  assert.equal(say({ l: ready, w: ready }, ['l', 'w'], [laptop, worker]), 'Available to sessions on both computers');
+  assert.equal(say({ l: script, w: ready, s: older }), 'Available to sessions on Worker only');
+  assert.equal(say({ l: { state: 'no-project', starts: true }, w: ready, s: ready }), '2 of 3 selected computers have session access');
+  assert.equal(say({ w: ready }, ['w']), 'Available to sessions on Worker only');
+  // Never "only", or none, while a computer has not answered.
+  assert.equal(say({ l: script, w: ready, s: offline }), 'Available to sessions on Worker · 1 offline');
+  assert.equal(say({ l: ready, w: ready, s: offline }), '2 of 3 selected computers have session access · 1 offline');
+  assert.equal(say({ l: ready }), 'Available to sessions on Laptop · 2 checking');
+  assert.equal(say({}), 'Checking where sessions can use it…');
+  assert.equal(say({ l: script, w: checking, s: offline }), 'No computer found yet where sessions can use it · 1 checking · 1 offline');
+  assert.equal(say({ w: offline }, ['w']), 'Worker is offline, so availability isn’t known');
+  assert.equal(say({ l: offline, w: offline }, ['l', 'w']), 'Its computers are offline, so availability isn’t known');
+  assert.equal(say({ l: script, w: older, s: script }), 'Not available to sessions on any of its 3 computers');
+  assert.equal(say({ w: script }, ['w']), 'Not available to sessions on Worker');
+  // One whose Kestrel cannot tell whether it has the project is no claim either way.
+  const unsure: McpStatus = { state: 'ready', tools: 9, unsure: true };
+  assert.equal(say({ l: ready, w: unsure, s: script }), 'Available to sessions on Laptop · 1 not known');
+  assert.equal(say({ w: unsure }, ['w']), 'No computer found yet where sessions can use it · 1 not known');
+  assert.deepEqual(statusWords(unsure, worker, vault), { tone: 'quiet', text: 'Starts · 9 tools', action: 'test', detail: 'Update Kestrel there to see whether sessions can use it.' });
+  assert.equal(computersCell(server(), computers, at({ state: 'ready', tools: 1 }, unsure, { state: 'ready', tools: 1 })).detail, '2 ready · 1 not known');
+  assert.equal(say({}, []), 'Off on all computers');
+  assert.deepEqual([say({ l: ready }, ['l'], [laptop]), say({ l: script }, ['l'], [laptop]), say({}, [], [laptop])], ['Available to sessions on this computer', 'Not available to sessions on this computer', 'Off']);
 });
 
 test('projects are picked one by one, All projects stands alone, and the last one stays', () => {

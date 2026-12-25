@@ -42,16 +42,32 @@
 .kestrel .mcp-note { font-size: 11px; font-weight: 400; color: var(--s-muted); }
 .kestrel .mcp-kind { min-height: 34px; }
 
-/* One row for each computer. The status column starts at the same place on every row, whatever the row's button says. */
-.kestrel .mcp-machines { display: grid; }
-.kestrel .mcp-machine { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 148px; align-items: center; gap: 12px; min-height: 46px; padding: 6px 0; box-sizing: border-box; border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-ink); }
+/* A server's page and Add a server (design/server-availability): who gets it beside what it is, by the width of the
+   settings pane. Each half is a container of its own, so its rows fold by the room they have, not the window's. */
+.kestrel .settings-body > .mcp-server-page { max-width: 1120px; margin-inline: auto; }
+.kestrel .mcp-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; align-items: start; }
+.kestrel .mcp-columns > .settings-section { container: mcp-column / inline-size; grid-template-columns: minmax(0, 1fr); }
+.kestrel .mcp-columns .page-section-header > h2 { margin: 0; }
+.kestrel .mcp-columns textarea.project-script { min-height: 68px; }
+.kestrel .settings-body .mcp-columns .setting-row { padding: 4px 0; }
+.kestrel .mcp-columns .setting-row:not(.stacked) { grid-template-columns: 108px minmax(0, 1fr); gap: 10px; }
+.kestrel .mcp-columns .setting-row:not(.stacked) > .setting-row-label { padding-top: 8px; }
+.kestrel .mcp-server-remove { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--s-line); }
+.kestrel .mcp-server-remove > .worktree-confirm { margin: 0; }
+
+/* One row for each computer. The row's background is its hover, so its content keeps the listing inset at both ends. */
+.kestrel .mcp-machines { display: grid; border-top: 1px solid var(--s-line); margin-top: 6px; }
+.kestrel .mcp-machine { display: grid; grid-template-columns: minmax(135px, 35%) minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 54px; padding: 10px var(--listing-inset); box-sizing: border-box; border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-ink); }
+.kestrel .mcp-machine:has(> label:hover) { background: var(--s-soft); }
 .kestrel .mcp-machine :is(.mcp-machine-label, .tag-rule-switch) { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .kestrel .mcp-machine :is(.mcp-machine-label, .tag-rule-switch) > svg { width: 15px; height: 15px; flex: none; color: var(--s-label); }
+.kestrel .mcp-machine input { margin: 0; accent-color: var(--s-ink); }
 .kestrel .mcp-machine-name { min-width: 0; overflow-wrap: anywhere; }
 .kestrel .mcp-machine small { flex: none; font-size: 11px; color: var(--s-muted); }
 .kestrel .mcp-machine-status { display: flex; align-items: flex-start; gap: 7px; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .kestrel .mcp-machine-status.quiet { color: var(--s-muted); }
 .kestrel .mcp-machine-status.ready > svg { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--s-label); }
+.kestrel .mcp-machine-status small { display: block; }
 .kestrel .mcp-machine > button { justify-self: end; }
 
 /* Variables and headers (design/account-mcp/variables): one line each, opening to its fields. The line owns the hover and
@@ -99,6 +115,15 @@
   .kestrel .mcp-account-table .mcp-col-projects { display: none; }
   .kestrel .mcp-account-table th:nth-child(2) { width: 45%; }
   .kestrel .mcp-compact-scope { display: inline; }
-  .kestrel .mcp-machine { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-  .kestrel .mcp-machine > :is(.mcp-machine-label, .tag-rule-switch) { grid-column: 1 / -1; }
+}
+@container (max-width: 970px) {
+  .kestrel .settings-body > .mcp-server-page { max-width: 680px; }
+  .kestrel .mcp-columns { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+@container mcp-column (max-width: 490px) {
+  .kestrel .mcp-machine { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; min-height: 72px; }
+  .kestrel .mcp-machine > .mcp-machine-status { grid-column: 1; }
+  .kestrel .mcp-machine > button { grid-column: 2; grid-row: 1 / 3; }
+  .kestrel .mcp-columns .setting-row:not(.stacked) { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .kestrel .mcp-columns .setting-row:not(.stacked) > .setting-row-label { padding-top: 0; }
 }

@@ -104,15 +104,21 @@ async function statusOf({ store, statuses, perform }: McpServersApi, computer: s
   const servers = await store.askable(computer);
   if (!servers.length) return {};
   const all = (state: 'offline' | 'older'): Record<string, McpStatus> => Object.fromEntries(servers.map(({ name }) => [name, { state }]));
-  const asks = servers.map(({ id, key }) => ({ id, key }));
-  let answered: Record<string, unknown>;
+  const asks = servers.map(({ id, key, projects }) => ({ id, key, projects }));
+  let answer: { servers?: Record<string, unknown>; projects?: unknown } | null;
   try {
-    answered = computer === store.me() ? await statuses.of(asks) : ((await perform('mcp.status', { servers: asks }, computer)) as { servers?: Record<string, unknown> } | null)?.servers ?? {};
+    answer = computer === store.me() ? { servers: await statuses.of(asks), projects: true } : ((await perform('mcp.status', { servers: asks }, computer)) as typeof answer);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     return all(unknownThere('mcp.status', error.message) ? 'older' : 'offline');
   }
-  return Object.fromEntries(servers.map(({ id, name }) => [name, asMcpStatus(answered[id])]));
+  // One from before it knew of projects says ready when the server starts, whether or not a session there gets it,
+  // and cannot say that it has not read a change of the projects: put on every project here, it may not be there yet.
+  const knowsProjects = answer?.projects === true;
+  return Object.fromEntries(servers.map(({ id, name }) => {
+    const status = asMcpStatus(answer?.servers?.[id]);
+    return [name, status.state === 'ready' && !knowsProjects ? { ...status, unsure: true as const } : status];
+  }));
 }
 
 /** Which of a server's own values one computer has; one that cannot be asked is not known. */

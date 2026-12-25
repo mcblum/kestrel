@@ -6,7 +6,7 @@ import type { McpAccountList, McpComputer } from '@kestrel/agent-contract/connec
 import { SettingRow } from '../components/SettingRow.tsx';
 import { useSettingsComputers } from '../settingsComputer.ts';
 import { act, call } from '../store.ts';
-import { statusWords, type StatusAction, type StatusesByComputer, type VaultLookup } from './rules.ts';
+import { filesNote, statusWords, type StatusAbout, type StatusAction, type StatusesByComputer, type StatusWords, type VaultLookup } from './rules.ts';
 import { refreshStatus, serverPath } from './useMcp.ts';
 
 export type Chosen = 'all' | readonly string[];
@@ -26,8 +26,10 @@ interface Props {
   name: string;
   /** The saved server's id; absent for one being added. */
   id?: string;
-  /** Something typed is not saved yet, so there is nothing to check. */
+  /** Something typed is not saved yet: how the saved server stands is still said, and nothing is offered for it. */
   waiting: boolean;
+  /** What the statuses are said about; absent for a server being added. */
+  about?: StatusAbout;
   statuses?: StatusesByComputer;
   vault?: VaultLookup;
   /** Why it stays on this computer, or null. */
@@ -37,7 +39,7 @@ interface Props {
   onShare?: (computer: McpComputer) => Promise<void>;
 }
 
-export function ServerComputers({ list, chosen, later = false, onChoose, name, id, waiting, statuses = NO_STATUS, vault = noVault, stays, onValue, onShare }: Props) {
+export function ServerComputers({ list, chosen, later = false, onChoose, name, id, waiting, about, statuses = NO_STATUS, vault = noVault, stays, onValue, onShare }: Props) {
   const kinds = useSettingsComputers().list;
   const me = list.computers.find((c) => c.here)!;
   const several = list.computers.length > 1;
@@ -78,9 +80,9 @@ export function ServerComputers({ list, chosen, later = false, onChoose, name, i
   // One that stays here has nothing to choose, except to run here again when it is off.
   const rows = stays !== null ? [me] : list.computers;
   const switches = stays !== null ? !isOn(me) : several && chosen !== 'all';
+  const note = id ? filesNote(rows.filter(isOn).map((c) => statuses.get(c.id)?.[name])) : null;
   return (
-    <section className="settings-section wide mcp-computers">
-      <h2>Computers</h2>
+    <>
       {stays !== null ? <p className="settings-help">{stays}</p> : several && (
         <SettingRow label="Run on" htmlFor="mcp-run-on">
           <select id="mcp-run-on" className="form-control" value={chosen === 'all' ? 'all' : 'some'} onChange={(e) => onChoose(e.target.value === 'all' ? 'all' : list.computers.map((c) => c.id).filter((c) => chosen === 'all' || chosen.includes(c)))}>
@@ -95,9 +97,9 @@ export function ServerComputers({ list, chosen, later = false, onChoose, name, i
           const Icon = kinds.find((c) => c.id === computer.id)?.kind === 'node' ? Server : Laptop;
           const on = isOn(computer);
           const doing = busy[computer.id];
-          const said = !on ? { tone: 'quiet' as const, text: 'Off', action: null }
-            : waiting ? { tone: 'quiet' as const, text: 'Test after saving', action: null }
-            : statusWords(statuses.get(computer.id)?.[name], computer, vault);
+          const said: StatusWords = !on ? { tone: 'quiet', text: 'Off', action: null }
+            : !id ? { tone: 'quiet', text: 'Test after saving', action: null }
+            : statusWords(statuses.get(computer.id)?.[name], computer, vault, about);
           const label = <>
             <Icon aria-hidden />
             <span className="mcp-machine-name">{computer.name}</span>
@@ -109,15 +111,16 @@ export function ServerComputers({ list, chosen, later = false, onChoose, name, i
               <span className={`mcp-machine-status ${said.tone}`} role="status">
                 {!doing && said.tone === 'ready' && <Check aria-hidden />}
                 {!doing && said.tone === 'warn' && <TriangleAlert aria-hidden />}
-                <span>{doing === 'test' ? 'Testing…' : doing === 'share' ? 'Sharing…' : doing === 'setup' ? 'Starting setup…' : said.text}</span>
+                <span>{doing === 'test' ? 'Testing…' : doing === 'share' ? 'Sharing…' : doing === 'setup' ? 'Starting setup…' : <>{said.text}{said.detail && <small>{said.detail}</small>}</>}</span>
               </span>
-              {said.action && id && <button type="button" className="secondary-button small" disabled={doing !== undefined} aria-label={`${ACTION[said.action]} on ${computer.name}`} onClick={() => void run(computer, said.action!)}>{ACTION[said.action]}</button>}
+              {said.action && id && !waiting && <button type="button" className="secondary-button small" disabled={doing !== undefined} aria-label={`${ACTION[said.action]} on ${computer.name}`} onClick={() => void run(computer, said.action!)}>{ACTION[said.action]}</button>}
             </div>
           );
         })}
       </div>
+      {note && <p className="settings-help">{note}</p>}
       {result && !waiting && <TestResult computer={result.computer} answer={result.answer} />}
-    </section>
+    </>
   );
 }
 

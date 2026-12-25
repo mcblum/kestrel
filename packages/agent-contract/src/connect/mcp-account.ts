@@ -289,6 +289,13 @@ const byKey = (list: readonly McpValueDef[]) => [...list].sort((a, b) => (a.key 
 export const sameServerKey = (record: Pick<McpRecord, 'def' | 'everyProject' | 'projects'>): string =>
   canon({ ...definitionOf(record.def), env: byKey(definitionOf(record.def).env), headers: byKey(definitionOf(record.def).headers), projects: record.everyProject ? '*' : [...record.projects].sort() });
 
+/**
+ * The projects a record is for, spelt the same on every computer: a plain folder by the computer it is on. `desk`: the
+ * computer whose book the record is from.
+ */
+export const projectScopes = (record: Pick<McpRecord, 'everyProject' | 'projects'>, desk: string): string[] =>
+  record.everyProject ? [EVERY] : [...new Set(record.projects.map((scope) => (isAwayProjectId(scope) ? scope : awayIdOfFolder(desk, scope))))].sort();
+
 /** One version of a server: the records that say the same, as one. Its id is the oldest's. */
 export interface McpVersion extends McpRecord {
   ids: string[];
@@ -412,7 +419,8 @@ export interface McpAccountList {
 
 /** What a check on one computer found. Only words of this list travel, never what the server said. */
 export type McpStatus =
-  | { state: 'ready'; tools: number }
+  /** `unsure`: it answers there, and that computer's Kestrel is too old to say whether sessions there get it. */
+  | { state: 'ready'; tools: number; unsure?: true }
   | { state: 'checking' }
   | { state: 'off' }
   /** Bound to Vault items this computer cannot open for the server's project. */
@@ -425,6 +433,8 @@ export type McpStatus =
   | { state: 'setting-up' }
   /** A file its arguments name is not on this computer. */
   | { state: 'no-file'; file: string }
+  /** None of the projects it is for is on this computer, so no session there gets it; `starts`: whether it answers there all the same. */
+  | { state: 'no-project'; starts: boolean }
   | { state: 'failed' }
   /** That computer has not read this change from the account yet. */
   | { state: 'syncing' }
@@ -446,6 +456,7 @@ export function asMcpStatus(raw: unknown): McpStatus {
     case 'needs-secret': return { state: 'needs-secret', values: list.filter((v): v is string => typeof v === 'string').map((v) => TEXT(v, 128)) };
     case 'no-command': return { state: 'no-command', command: TEXT(r.command), ...(typeof r.tool === 'string' ? { tool: TEXT(r.tool, 60) } : {}), ...(r.setupFailed === true ? { setupFailed: true as const } : {}) };
     case 'no-file': return { state: 'no-file', file: TEXT(r.file) };
+    case 'no-project': return { state: 'no-project', starts: r.starts === true };
     default: return { state: 'failed' };
   }
 }

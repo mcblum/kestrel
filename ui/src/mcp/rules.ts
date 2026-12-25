@@ -1,7 +1,7 @@
 // What the MCP server pages say, as pure rules over the account's list (docs/designs/mcp-servers.md, section 18).
 // No React or store here, so tests import it.
 import {
-  KIND_LABEL, type McpAccountList, type McpAccountServer, type McpComputer, type McpDifference, type McpFoundServer, type McpFoundThere, type McpKind, type McpStatus, type McpValueView, type McpVersionView,
+  isScriptPath, KIND_LABEL, type McpAccountList, type McpAccountServer, type McpComputer, type McpDifference, type McpFoundServer, type McpFoundThere, type McpKind, type McpStatus, type McpValueView, type McpVersionView,
 } from '@kestrel/agent-contract/connect';
 
 /** How each server stands on one computer, by the server's name; a computer not read yet has no entry. */
@@ -58,8 +58,36 @@ export type StatusAction = 'test' | 'share' | 'setup' | 'vault' | 'enter';
 export interface StatusWords {
   tone: 'ready' | 'warn' | 'quiet';
   text: string;
+  /** A quiet line under it. */
+  detail?: string;
   action: StatusAction | null;
 }
+
+/** What a status is said about: the server's projects by name (null: one this window does not list), and its arguments. */
+export interface StatusAbout {
+  everyProject: boolean;
+  projects: readonly (string | null)[];
+  args: readonly string[];
+}
+const NOTHING_ABOUT: StatusAbout = { everyProject: true, projects: [], args: [] };
+
+export const aboutOf = (version: Pick<McpVersionView, 'everyProject' | 'projects' | 'server'>, nameOf: (id: string) => string | null): StatusAbout =>
+  ({ everyProject: version.everyProject, projects: version.projects.map(nameOf), args: version.server.args ?? [] });
+
+/** Which projects a computer has none of. The computer says only that it has none: the names are this window's. */
+function projectsMissing(projects: readonly (string | null)[]): string {
+  const names = projects.filter((name): name is string => name !== null);
+  if (projects.length === 1) return `${names[0] ?? 'Its project'} isn’t on this computer`;
+  if (projects.length === 2 && names.length === 2) return `${joined(names)} aren’t on this computer`;
+  return `None of its ${countWord(projects.length)} projects is on this computer`;
+}
+
+/** Arguments that could be the file a computer lacks: with more than one, its row says which. */
+const fileArgs = (args: readonly string[]): number => args.filter((arg) => !arg.startsWith('-') && !arg.includes('://') && (/[/\\]/.test(arg) || isScriptPath(arg))).length;
+
+/** Whether sessions there can use it, as far as its computer could tell. */
+const isUsable = (status: McpStatus | undefined): boolean => status?.state === 'ready' && !status.unsure;
+const isUnsure = (status: McpStatus | undefined): boolean => status?.state === 'ready' && status.unsure === true;
 
 /** What a list row says under the name of a computer with a problem. */
 function shortProblem(status: McpStatus): string | null {
@@ -67,7 +95,8 @@ function shortProblem(status: McpStatus): string | null {
     case 'needs-vault': return 'Needs Vault access';
     case 'needs-secret': return 'Needs a value';
     case 'no-command': return 'Command missing';
-    case 'no-file': return 'Script missing';
+    case 'no-file': return isScriptPath(status.file) ? 'Script missing' : 'File missing';
+    case 'no-project': return 'Project missing';
     case 'failed': return 'Test failed';
     case 'older': return 'Older Kestrel';
     default: return null;
@@ -78,20 +107,27 @@ function shortProblem(status: McpStatus): string | null {
 export type VaultLookup = (id: string) => { name: string; access: readonly string[] } | undefined;
 
 /** A server's status on one computer in full, and the one thing that would help. */
-export function statusWords(status: McpStatus | undefined, computer: McpComputer, vault: VaultLookup): StatusWords {
+export function statusWords(status: McpStatus | undefined, computer: McpComputer, vault: VaultLookup, about: StatusAbout = NOTHING_ABOUT): StatusWords {
   const warn = (text: string, action: StatusAction | null = null): StatusWords => ({ tone: 'warn', text, action });
   const quiet = (text: string, action: StatusAction | null = null): StatusWords => ({ tone: 'quiet', text, action });
   if (!status) return quiet('Checking…');
   switch (status.state) {
-    case 'ready': return { tone: 'ready', text: `Ready · ${status.tools} tool${status.tools === 1 ? '' : 's'}`, action: 'test' };
+    case 'ready': {
+      const tools = `${status.tools} tool${status.tools === 1 ? '' : 's'}`;
+      return status.unsure ? { ...quiet(`Starts · ${tools}`, 'test'), detail: 'Update Kestrel there to see whether sessions can use it.' } : { tone: 'ready', text: `Ready · ${tools}`, action: 'test' };
+    }
     case 'off': return quiet('Off');
     case 'checking': return quiet('Checking…');
     case 'setting-up': return quiet('Setup is running…');
     case 'syncing': return quiet(`Waiting for ${computer.name} to read this change.`);
     case 'offline': return quiet('Offline. Not known until it connects.');
-    case 'older': return warn('Runs an older Kestrel, which keeps its own list until it is updated.');
+    case 'older': return warn('Older Kestrel · update to use this list');
     case 'failed': return warn('The test failed.', 'test');
-    case 'no-file': return warn(`Missing ${status.file}.`, 'test');
+    case 'no-file': return { ...warn(`${isScriptPath(status.file) ? 'Script' : 'File'} not found at this path`, 'test'), ...(fileArgs(about.args) > 1 ? { detail: status.file } : {}) };
+    case 'no-project':
+      // Put on every project a moment ago: that computer is asked again.
+      if (about.everyProject || !about.projects.length) return quiet('Checking…');
+      return { ...warn(projectsMissing(about.projects), 'test'), detail: status.starts ? 'Server starts, but no sessions here can use it.' : 'No sessions here can use it.' };
     case 'no-command':
       if (status.setupFailed) return warn(`Setup could not install ${status.command}.`, status.tool ? 'setup' : 'test');
       return status.tool ? warn(`Missing ${status.command}. Available in setup.`, 'setup') : warn(`Missing ${status.command}. Install it there.`, 'test');
@@ -103,6 +139,15 @@ export function statusWords(status: McpStatus | undefined, computer: McpComputer
       return warn(`${joined(status.values.map((v) => v.key))} can’t be read from Vault there.`, 'vault');
     }
   }
+}
+
+/** The one note under the computers when any of them lacks a file the command names; null when none does. */
+export function filesNote(statuses: readonly (McpStatus | undefined)[]): string | null {
+  const files = statuses.flatMap((status) => (status?.state === 'no-file' ? [status.file] : []));
+  if (!files.length) return null;
+  return files.every(isScriptPath)
+    ? 'Kestrel shares the command, but doesn’t copy the script. Install it at the path in Arguments or select only the computers where it’s installed.'
+    : 'Kestrel shares the command, but doesn’t copy the file. Put it at the path in Arguments or select only the computers that have it.';
 }
 
 /** The Vault secrets a computer lacks that sharing would give it. One it has and still cannot open is another matter. */
@@ -119,6 +164,33 @@ export const isMoving = (status: McpStatus): boolean => status.state === 'checki
 
 /** Whether a version runs on every computer there is: one for all of them may still leave some out. */
 export const everywhere = (version: Pick<McpVersionView, 'everyComputer' | 'runsOn'>, computers: readonly McpComputer[]): boolean => version.everyComputer && computers.every((c) => version.runsOn.includes(c.id));
+
+/**
+ * The line under a server's name: where sessions can use it, from what each computer that runs it last said. A computer
+ * still checking, offline or too old to tell is never counted either way: it is named as such beside what is known.
+ */
+export function accessText(computers: readonly McpComputer[], runsOn: readonly string[], statusOf: (computer: string) => McpStatus | undefined): string {
+  const hosts = computers.filter((c) => runsOn.includes(c.id));
+  const alone = computers.length === 1;
+  if (!hosts.length) return alone ? 'Off' : 'Off on all computers';
+  const states = hosts.map((computer) => ({ computer, status: statusOf(computer.id) }));
+  const able = states.filter(({ status }) => isUsable(status)).map(({ computer }) => computer.name);
+  const offline = states.filter(({ status }) => status?.state === 'offline').length;
+  const moving = states.filter(({ status }) => !status || isMoving(status)).length;
+  const unsure = states.filter(({ status }) => isUnsure(status)).length;
+  const unknown = [moving ? `${moving} checking` : '', offline ? `${offline} offline` : '', unsure ? `${unsure} not known` : ''].filter(Boolean);
+  const say = (text: string) => [text, ...unknown].join(' · ');
+  if (!able.length) {
+    if (moving === hosts.length) return 'Checking where sessions can use it…';
+    if (offline === hosts.length) return hosts.length === 1 ? `${hosts[0]!.name} is offline, so availability isn’t known` : 'Its computers are offline, so availability isn’t known';
+    if (unknown.length) return say('No computer found yet where sessions can use it');
+    return hosts.length === 1 ? `Not available to sessions on ${alone ? 'this computer' : hosts[0]!.name}` : `Not available to sessions on any of its ${hosts.length} computers`;
+  }
+  if (alone) return 'Available to sessions on this computer';
+  if (able.length === computers.length) return `Available to sessions on ${able.length === 2 ? 'both' : `all ${able.length}`} computers`;
+  if (able.length === 1) return unknown.length ? say(`Available to sessions on ${able[0]}`) : `Available to sessions on ${able[0]} only`;
+  return say(`${able.length} of ${hosts.length} selected computers have session access`);
+}
 
 /** The Computers column of the list. */
 export interface ComputersCell {
@@ -137,10 +209,11 @@ export function computersCell(server: McpAccountServer, computers: readonly McpC
   const runs = named(version.runsOn);
   if (!runs.length) return { warn: false, title: 'Off', detail: '' };
   const found = runs.map((computer) => ({ computer, status: statuses.get(computer.id)?.[server.name] }));
-  const ready = found.filter(({ status }) => status?.state === 'ready').length;
+  const ready = found.filter(({ status }) => isUsable(status)).length;
+  const unsure = found.filter(({ status }) => isUnsure(status)).length;
   const offline = found.filter(({ status }) => status?.state === 'offline').length;
   const moving = found.filter(({ status }) => !status || isMoving(status)).length;
-  const counts = [ready ? `${ready} ready` : '', offline ? `${offline} offline` : '', moving ? `${moving} checking` : ''].filter(Boolean);
+  const counts = [ready ? `${ready} ready` : '', offline ? `${offline} offline` : '', moving ? `${moving} checking` : '', unsure ? `${unsure} not known` : ''].filter(Boolean);
   const problems = found.flatMap(({ computer, status }) => {
     const text = status ? shortProblem(status) : null;
     return text ? [{ name: computer.name, text }] : [];

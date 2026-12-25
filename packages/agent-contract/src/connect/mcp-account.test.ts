@@ -146,6 +146,11 @@ it('applies a server to each of its projects, and never reads one with none here
 it('takes only known words of another computer’s status', () => {
   expect(asMcpStatus({ state: 'ready', tools: 3, error: 'secret text' })).toEqual({ state: 'ready', tools: 3 });
   expect(asMcpStatus({ state: 'needs-vault', values: [{ key: 'K', vaultId: 'v', name: 'x' }, 3] })).toEqual({ state: 'needs-vault', values: [{ key: 'K', vaultId: 'v' }] });
+  // Only that none of its projects is there, and whether it starts: never which projects.
+  expect(asMcpStatus({ state: 'no-project', starts: true, projects: ['Shop'] })).toEqual({ state: 'no-project', starts: true });
+  expect(asMcpStatus({ state: 'no-project', starts: 'yes' })).toEqual({ state: 'no-project', starts: false });
+  // One a newer Kestrel has and this one does not: never ready.
+  expect(asMcpStatus({ state: 'from-a-newer-kestrel', tools: 4 })).toEqual({ state: 'failed' });
   expect(asMcpStatus('boom')).toEqual({ state: 'failed' });
 });
 

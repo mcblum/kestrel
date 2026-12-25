@@ -109,8 +109,8 @@ export interface BookContext {
 
 export interface BookPorts {
   names(): Promise<ProjectNames>;
-  /** Projects off Kestrel Connect here, by local id. */
-  keptOff(): Promise<readonly string[]>;
+  /** Projects off Kestrel Connect here, by local id; null while that is not known yet. */
+  keptOff(): Promise<readonly string[] | null>;
   /** Every value typed here, to move one with a renamed server and to read a template saved before templates were shared. */
   secrets: { read(): Promise<McpSecrets>; write(all: McpSecrets): Promise<void> };
 }
@@ -173,7 +173,7 @@ const asOlder = (def: McpServerDef): string => {
 };
 
 /** This computer's projects a record applies to. A plain folder's scope is its own id, and stays so once it has a remote. */
-function projectsHere(record: Pick<McpRecord, 'projects'>, names: ProjectNames): string[] {
+export function projectsHere(record: Pick<McpRecord, 'projects'>, names: ProjectNames): string[] {
   return [...new Set(record.projects.flatMap((scope) => (!isAwayProjectId(scope) && names.scopeOf(scope) !== null ? [scope] : names.idsOf(scope))))];
 }
 
@@ -201,6 +201,8 @@ export class McpAccountBook extends FieldBook {
   /** `given`: the projects off Kestrel Connect as a sync pass was given them. */
   async context(given?: readonly string[]): Promise<BookContext> {
     const [names, off] = await Promise.all([this.ports.names(), given ?? this.ports.keptOff()]);
+    // Not known yet, while Kestrel starts: as last seen, so nothing is taken for switched back on.
+    if (off === null) return { names, keptOff: new Set(strings(await this.db.getSetting(KEPT_OFF_KEY))) };
     return { names, keptOff: new Set(off.flatMap((id) => { const scope = names.scopeOf(id); return scope ? [scope] : []; })) };
   }
 
@@ -234,7 +236,8 @@ export class McpAccountBook extends FieldBook {
     return this.change(async (_book, now, tx) => {
       const before = strictBook(await strictSetting(tx, MCP_BOOK_KEY));
       const { book, list, typed } = await this.takeIn(before, now, tx, context);
-      const settled = await this.followSwitches(await this.followKeptOff(book, now, tx, context), now, tx, context, list);
+      const named = this.followNames(book, now, context.names);
+      const settled = await this.followSwitches(await this.followKeptOff(named, now, tx, context), now, tx, context, list);
       const running = mirrorOf(settled, context.names, list);
       // `work` reads what typed values are for: a removal that arrived meanwhile is in it.
       await put(tx, TYPED_KEY, sorted(typed), '{}');
@@ -320,6 +323,21 @@ export class McpAccountBook extends FieldBook {
       typedHere[def.name] = destinationOf(def);
     }
     return { book: next, list, typed: typedHere };
+  }
+
+  /**
+   * A project the book has under this computer's own id though the account knows it by its repository: a folder that got
+   * a remote since, or one taken in before its repository was known. It gets the account's name, or no other computer
+   * would know the project. Only the computer whose id it is can tell.
+   */
+  private followNames(book: Fields, now: number, names: ProjectNames): Fields {
+    let next = book;
+    for (const record of recordsOf(book)) {
+      const projects = [...new Set(record.projects.map((scope) => (isAwayProjectId(scope) ? scope : names.scopeOf(scope) ?? scope)))];
+      if (record.everyProject || projects.every((scope) => record.projects.includes(scope))) continue;
+      next = stampSet(next, projectChanges(next, record.id, false, projects), now);
+    }
+    return next;
   }
 
   /**

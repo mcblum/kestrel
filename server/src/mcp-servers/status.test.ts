@@ -18,11 +18,11 @@ import { memorySecrets } from './secrets.ts';
 import { McpStatuses, type StatusDeps } from './status.ts';
 import { McpServerStore, type AccountPorts } from './store.ts';
 
-const names = async () => ({ scopeOf: (id: string) => id, idsOf: (scope: string) => [scope] });
+const everyName = async () => ({ scopeOf: (id: string) => id, idsOf: (scope: string) => [scope] });
 const MACHINES = [{ id: 'laptop-1', name: 'Laptop' }, { id: 'node-2', name: 'Worker' }];
 
 /** One computer: its store, checks, funnel and routes. */
-function computer(id: string, deps: Partial<StatusDeps> = {}) {
+function computer(id: string, deps: Partial<StatusDeps> = {}, names: AccountPorts['names'] = everyName) {
   const ports: AccountPorts = { names, keptOff: async () => [], here: () => MACHINES.find((m) => m.id === id)!, computers: () => MACHINES.filter((m) => m.id !== id) };
   const db = memoryPersistence();
   const store = new McpServerStore(db, memorySecrets(), undefined, ports);
@@ -32,7 +32,9 @@ function computer(id: string, deps: Partial<StatusDeps> = {}) {
   let peer: HeldFunnel | null = null;
   let refuse: string | null = null;
   const wire: string[] = [];
+  const asked: Record<string, unknown>[] = [];
   const held: HeldFunnel = new HeldFunnel({ port: () => (peer ? { ask: async (_machine: string, op: ConnectOp, args: Record<string, unknown>): Promise<HeldAnswer> => {
+    asked.push(args);
     if (refuse) return { ok: false, reason: refuse };
     try {
       const result = JSON.stringify(await peer!.receive(op, JSON.parse(JSON.stringify(args)), id) ?? null);
@@ -47,7 +49,7 @@ function computer(id: string, deps: Partial<StatusDeps> = {}) {
   registerMcpServerOps(held, { here: () => id, store: () => store, projects: async () => [], keptOff: () => [], vault: () => null, statuses: () => statuses, found: () => found });
   const call = async (method: string, path: string, body: Record<string, unknown> = {}) => mcpServersRoute(['api', 'mcp-servers', ...path.split('/').filter(Boolean)], method, async () => body, { store, vault: () => null, statuses, found, perform: (op, args, at, timeoutMs) => held.perform(op, args as never, { at, ...(timeoutMs ? { timeoutMs } : {}) }) });
   const status = async (at: string) => ((await call('GET', `status/${at}`))!.body as { servers: Record<string, McpStatus> }).servers;
-  return { id, store, held, call, status, wire, join: (other: HeldFunnel) => { peer = other; }, answerWith: (reason: string | null) => { refuse = reason; } };
+  return { id, store, held, call, status, wire, asked, join: (other: HeldFunnel) => { peer = other; }, answerWith: (reason: string | null) => { refuse = reason; } };
 }
 
 /** What the sync does, in one step: `to` has everything `from` has. */
@@ -168,6 +170,110 @@ describe('from another computer', () => {
     await laptop.store.place('files', { computers: ['laptop-1', 'node-2'] });
     await carry(laptop, node);
     expect(await settled(() => laptop.status('node-2'))).toEqual({ files: { state: 'ready', tools: 4 } });
+  });
+
+  // Two repositories of the account and which computer has them, under ids of its own.
+  const REPO = 'account|git.example.com/team/';
+  const has = (...repos: string[]) => async () => ({
+    scopeOf: (id: string) => (repos.includes(id.split('-')[0]!) ? REPO + id.split('-')[0]! : null),
+    idsOf: (scope: string) => repos.filter((r) => REPO + r === scope).map((r) => `${r}-here`),
+  });
+  const apart = (deps: Partial<StatusDeps> = {}) => {
+    const probe = vi.fn(async () => ok(9));
+    const [laptop, node] = [computer('laptop-1', { probe: async () => ok(9) }, has('shop', 'notes')), computer('node-2', { probe, ...deps }, has('notes'))];
+    laptop.join(node.held);
+    return { laptop, node, probe };
+  };
+  const metrics = { name: 'metrics', kind: 'http', url: 'https://metrics.example.com' };
+
+  it('that has none of the server’s projects says so, never ready, and names no project', async () => {
+    const { laptop, node, probe } = apart();
+    await laptop.store.save(null, { ...metrics, projects: ['shop-here'] });
+    await carry(laptop, node);
+    expect(await settled(() => laptop.status('laptop-1'))).toEqual({ metrics: { state: 'ready', tools: 9 } });
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'no-project', starts: true } });
+    expect(laptop.wire.join('')).not.toContain('shop');
+    // Test still runs there, and does not clear it.
+    expect((await laptop.call('POST', 'metrics/test', { computer: 'node-2' }))!.body).toMatchObject({ ok: true, hidden: 9 });
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(await laptop.status('node-2')).toEqual({ metrics: { state: 'no-project', starts: true } });
+  });
+
+  it('is asked again once it has read which projects the server is for now', async () => {
+    const { laptop, node } = apart();
+    await laptop.store.save(null, { ...metrics, projects: ['shop-here'] });
+    await carry(laptop, node);
+    expect(await settled(() => laptop.status('node-2'))).toMatchObject({ metrics: { state: 'no-project' } });
+    // One of two is enough.
+    await laptop.store.place('metrics', { projects: ['shop-here', 'notes-here'] });
+    expect(await laptop.status('node-2')).toEqual({ metrics: { state: 'syncing' } });
+    await carry(laptop, node);
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'ready', tools: 9 } });
+    await laptop.store.place('metrics', { projects: 'all' });
+    await carry(laptop, node);
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'ready', tools: 9 } });
+  });
+
+  it('knows a folder of the other computer is not its own project', async () => {
+    const folder = async () => ({ scopeOf: (id: string) => (id === 'folder-1' ? id : null), idsOf: (scope: string) => (scope === 'folder-1' ? ['folder-1'] : []) });
+    const laptop = computer('laptop-1', { probe: async () => ok(9) }, folder), node = computer('node-2', { probe: async () => ok(9) }, has('notes'));
+    laptop.join(node.held);
+    await laptop.store.save(null, { ...metrics, projects: ['folder-1'] });
+    await carry(laptop, node);
+    expect([await settled(() => laptop.status('laptop-1')), await settled(() => laptop.status('node-2'))]).toMatchObject([{ metrics: { state: 'ready' } }, { metrics: { state: 'no-project' } }]);
+  });
+
+  it('says it has none of the projects before anything a value or a program would fix, and that it does not start', async () => {
+    const { laptop, node } = apart({ probe: async () => ({ ok: false, error: 'no' }), hasFile: () => false });
+    await laptop.store.save(null, { ...metrics, projects: ['shop-here'], headers: [{ key: 'Authorization', secret: true, value: 'typed-0001' }] });
+    await laptop.store.save(null, { name: 'script', kind: 'stdio', command: process.execPath, args: ['/opt/metrics/collect.py'], projects: ['shop-here'] });
+    await laptop.store.place('script', { computers: ['laptop-1', 'node-2'] });
+    await carry(laptop, node);
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'no-project', starts: false }, script: { state: 'no-project', starts: false } });
+  });
+
+  it('is answered as before when a Kestrel from before it asks without the projects', async () => {
+    const { laptop, node } = apart();
+    await laptop.store.save(null, { ...metrics, projects: ['notes-here'] });
+    await carry(laptop, node);
+    await settled(() => laptop.status('node-2'));
+    const { projects, ...older } = (laptop.asked.at(-1) as { servers: { id: string; key: string; projects?: string }[] }).servers[0]!;
+    expect(projects).toMatch(/^[0-9a-f]{32}$/);
+    expect(await laptop.held.perform('mcp.status', { servers: [older] }, { at: 'node-2' })).toMatchObject({ servers: { [older.id]: { state: 'ready', tools: 9 } } });
+  });
+
+  it('on a Kestrel from before it could tell is not known to give sessions a server, whichever projects it is for', async () => {
+    const { laptop, node } = apart();
+    await laptop.store.save(null, { ...metrics, projects: ['shop-here'] });
+    await laptop.store.save(null, { ...metrics, name: 'docs', projects: 'all' });
+    await carry(laptop, node);
+    // 0.5.0-beta.11: it answers whether the server starts, whatever it is asked about projects.
+    const beforeIt = new HeldFunnel({ port: () => null });
+    beforeIt.handle('mcp.status', async ({ servers }) => ({ servers: Object.fromEntries(servers.map(({ id }) => [id, { state: 'ready', tools: 9 }])) }));
+    laptop.join(beforeIt);
+    expect(await laptop.status('node-2')).toEqual({ metrics: { state: 'ready', tools: 9, unsure: true }, docs: { state: 'ready', tools: 9, unsure: true } });
+    // Put on every project now: that computer may not have read it, and could not say so.
+    await laptop.store.place('metrics', { projects: 'all' });
+    expect(await laptop.status('node-2')).toMatchObject({ metrics: { state: 'ready', unsure: true } });
+    await laptop.store.place('metrics', { projects: ['shop-here'] });
+    await carry(laptop, node);
+    laptop.join(node.held);
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'no-project', starts: true }, docs: { state: 'ready', tools: 9 } });
+  });
+
+  it('answers for the projects it was asked about when they change while it is answering', async () => {
+    const { laptop, node } = apart();
+    await laptop.store.save(null, { ...metrics, projects: ['shop-here'] });
+    await carry(laptop, node);
+    await settled(() => laptop.status('node-2'));
+    await laptop.store.place('metrics', { projects: ['notes-here'] });
+    const running = node.store.running.bind(node.store);
+    vi.spyOn(node.store, 'running').mockImplementationOnce(async (ref) => { const def = await running(ref); await carry(laptop, node); return def; });
+    const readiness = vi.spyOn(node.store, 'readiness');
+    // Never the definition of the projects before, with the values those may use.
+    expect(await laptop.status('node-2')).toEqual({ metrics: { state: 'syncing' } });
+    expect(readiness).not.toHaveBeenCalled();
+    expect(await settled(() => laptop.status('node-2'))).toEqual({ metrics: { state: 'ready', tools: 9 } });
   });
 
   it('is offline or older, never assumed to be ready', async () => {

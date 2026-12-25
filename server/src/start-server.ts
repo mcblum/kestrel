@@ -69,7 +69,7 @@ import { ticketSources } from './tickets/sources/index.ts';
 import { sampleSeenKeys, sampleTicketLinks } from './tickets/sources/fake.ts';
 import { plainCredentials, sealedCredentials } from './tickets/credentials.ts';
 import { PROTECTED_FILES } from '@kestrel/agent-contract/core';
-import { accountPorts, McpServerStore } from './mcp-servers/store.ts';
+import { accountPorts, McpServerStore, portsBeforeAccount } from './mcp-servers/store.ts';
 import { plainSecrets, sealedSecrets } from './mcp-servers/secrets.ts';
 import { JiraConnection, SAMPLE_TRACKERS_REASON } from './tickets/jira-connection.ts';
 import { LinearConnection } from './tickets/linear-connection.ts';
@@ -216,7 +216,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Kestrel's own MCP servers: definitions in the database, secret values sealed like the tracker keys (mcp-servers/).
   let connectNow: KestrelConnect | null = null;
   const mcpServers = new McpServerStore(db, vaultKey ? sealedSecrets(join(dataDir, PROTECTED_FILES.mcpSealed), vaultKey) : plainSecrets(join(dataDir, PROTECTED_FILES.mcpPlain)),
-    (projectId) => connectNow?.secretSync?.credentials(projectId) ?? null);
+    (projectId) => connectNow?.secretSync?.credentials(projectId) ?? null, portsBeforeAccount(() => workspace.projectNames()));
   const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, nodeBrowser: { settings: db }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, artifactsKey: vaultKey, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
   runtime.factoryStoreBin = storeBin(dataDir, env);
   runtime.factoryStoreHost = kind;

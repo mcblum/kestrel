@@ -5,12 +5,13 @@
 // never a value.
 //
 // Why a command server failed is read off this computer afterwards: its program is not on the PATH, or the file its
-// arguments name is not there. Run setup is offered only for a program that a step of Set up this computer installs.
+// arguments name is not there. One that is for projects none of which is here says that instead, whatever came of the
+// check: no session on this computer gets it. Run setup is offered only for a program that a step of Set up this computer installs.
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { Refused } from '@kestrel/agent-contract/core';
-import { type McpConfig, type McpServerDef, type McpStatus } from '@kestrel/agent-contract/connect';
+import { isScriptPath, type McpConfig, type McpServerDef, type McpStatus } from '@kestrel/agent-contract/connect';
 import { findIn } from '@kestrel/agent-host/agents/find-program';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { mcpRunnerTool } from '@kestrel/setup';
@@ -22,7 +23,6 @@ import type { McpServerStore } from './store.ts';
 const FRESH_MS = 10 * 60_000;
 /** Servers started or reached at once: opening Settings must not start twenty programs together. */
 const AT_ONCE = 3;
-const SCRIPT = /\.(?:[cm]?js|[cm]?ts|py|rb|sh|ps1|jar)$/i;
 
 export interface StatusDeps {
   store(): McpServerStore | null;
@@ -41,6 +41,8 @@ export interface StatusDeps {
 export interface StatusAsk {
   id: string;
   key: string;
+  /** Which projects it is for (`projectsKey`); absent from a Kestrel from before it. */
+  projects?: string;
 }
 
 function onPath(command: string): boolean {
@@ -51,7 +53,7 @@ function onPath(command: string): boolean {
 
 /** The first file a command's arguments name that should be on this computer: a full path, or a script (from the home folder, where a server starts). */
 function fileMissing(args: readonly string[], hasFile: (path: string) => boolean): string | null {
-  return args.find((arg) => !arg.startsWith('-') && !arg.includes('://') && (isAbsolute(arg) || SCRIPT.test(arg)) && !hasFile(isAbsolute(arg) ? arg : join(homedir(), arg))) ?? null;
+  return args.find((arg) => !arg.startsWith('-') && !arg.includes('://') && (isAbsolute(arg) || isScriptPath(arg)) && !hasFile(isAbsolute(arg) ? arg : join(homedir(), arg))) ?? null;
 }
 
 interface Checked {
@@ -81,23 +83,31 @@ export class McpStatuses {
     return Object.fromEntries(await Promise.all(asks.map(async (ask) => [ask.id, await this.one(ask)] as const)));
   }
 
-  private async one({ id, key }: StatusAsk): Promise<McpStatus> {
+  private async one({ id, key, projects }: StatusAsk): Promise<McpStatus> {
+    const before = await this.store().projectsOf(id);
     const def = await this.store().running(id);
     // Meant to run here, and this computer has not heard so, or has an earlier definition: it reads the account next.
     if (!def || definitionKey(def) !== key) return { state: 'syncing' };
+    const scope = await this.store().projectsOf(id);
+    // Changed while it was read: the definition may be the one before, with the values its projects could use.
+    if (before?.key !== scope?.key) return { state: 'syncing' };
+    if (projects !== undefined && scope?.key !== projects) return { state: 'syncing' };
+    const nowhere = scope !== null && !scope.here;
     const tool = mcpRunnerTool(def.command ?? null);
     if (tool && this.settingUp.has(tool)) return { state: 'setting-up' };
     const ready = await this.store().readiness(def);
     if ('needs' in ready) {
+      // A value would not help: no session here gets the server.
+      if (nowhere) return { state: 'no-project', starts: false };
       if (ready.needs.state === 'needs-vault') this.deps.vaultAgain?.();
       return ready.needs;
     }
     const config = digest(JSON.stringify(ready.config));
     const held = this.checked.get(def.name);
     const current = held?.config === config ? held : null;
-    if (current && this.now() - current.at < FRESH_MS) return current.result;
-    void this.check(def, ready.config).catch(() => undefined);
-    return current?.result ?? { state: 'checking' };
+    if (!current || this.now() - current.at >= FRESH_MS) void this.check(def, ready.config).catch(() => undefined);
+    if (!current) return { state: 'checking' };
+    return nowhere ? { state: 'no-project', starts: current.result.state === 'ready' } : current.result;
   }
 
   /** Settings' Test: checks now, whatever is known, and keeps what came of it. */

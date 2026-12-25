@@ -129,7 +129,8 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
       const result = await deps.statuses().test(before, config);
       return from === null ? result : remoteProbeResult(result, before, deps.here());
     })
-    .handle('mcp.status', async ({ servers }) => ({ servers: await deps.statuses().of(servers) }))
+    // `projects`: these answers take into account which projects each server is for. A Kestrel from before it does not say so.
+    .handle('mcp.status', async ({ servers }) => ({ servers: await deps.statuses().of(servers), projects: true }))
     .handle('mcp.values', async ({ id, key }, from) => {
       const def = await store().running(id);
       if (def) await reachable(def.name, from);

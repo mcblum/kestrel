@@ -1,24 +1,27 @@
 // A server's own page (`#/settings/agent-setup/mcp/<name>`) and Add a server (`…/new`, or `…/new/<projectId>` from a
 // project's tab), the same on every computer of the account (docs/designs/mcp-servers.md, section 18; drawn in
-// design/account-mcp). Which computers and projects a saved server is for are its own controls, saved at once; what is
+// design/server-availability): who gets it on the left, what it is on the right. Which computers and projects a saved
+// server is for are its own controls, saved at once; what is
 // typed is a draft saved by the screen's one Save bar (`useDraft`). Copies that differ are a page of their own
 // (McpVersions.tsx) until the user chooses.
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Trash2, TriangleAlert } from 'lucide-react';
-import { classOf, KIND_LABEL, type McpAccountList, type McpAccountServer, type McpComputer, type McpSaved, type McpValuesThere } from '@kestrel/agent-contract/connect';
+import { classOf, type McpAccountList, type McpAccountServer, type McpComputer, type McpSaved, type McpValuesThere } from '@kestrel/agent-contract/connect';
 import { NO_KEYSTORE_NOTE } from '@kestrel/agent-contract/core';
 import { PageHeader } from '../pages/PageHeader.tsx';
 import { opener, openView } from '../route.ts';
-import { act, call } from '../store.ts';
+import { act, call, useApp } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { useDraft } from '../unsaved.ts';
 import { bodyOf, draftOf, emptyDraft, forHosts, leftOver, leftText, problemOf, savesOver, shapeOf, withLeft, type Draft, type DraftContext, type Edit } from './draft.ts';
 import { notReadyText, serverSection } from './McpServers.tsx';
 import { McpVersions } from './McpVersions.tsx';
 import { removeServer } from './remove.ts';
-import { everywhere, findServer, joined, refOf, scopeText, shareable, staysText, toggledProjects } from './rules.ts';
+import { aboutOf, accessText, everywhere, findServer, joined, refOf, shareable, staysText, toggledProjects } from './rules.ts';
+import { AppliesTo } from './AppliesTo.tsx';
+import { ServerColumns } from './ServerColumns.tsx';
 import { ServerComputers, type Chosen } from './ServerComputers.tsx';
-import { AppliesTo, ServerFields } from './ServerFields.tsx';
+import { ServerFields } from './ServerFields.tsx';
 import type { ValueFocus, ValuesProps } from './ServerValues.tsx';
 import { movesText, secretNamed, type ValuesByComputer } from './values.ts';
 import { heldAccount, MCP_SERVERS_PATH, placeServer, refreshMcp, serverPath, useMcpAccount, useMcpStatuses, useMcpValues, useProjectNames, useVaultSecrets } from './useMcp.ts';
@@ -49,8 +52,10 @@ export function McpServerPage({ name, projectId = '' }: { name: string; projectI
   const list = useMcpAccount();
   const adding = name === 'new';
   const server = !adding && list.state === 'ready' ? findServer(list.value, name) : null;
+  // Versions to choose from are a page of one column.
+  const columns = !server || server.versions.length === 1;
   return (
-    <>
+    <div className={columns ? 'mcp-server-page' : undefined}>
       <button type="button" className="link-button mcp-back" {...opener((newTab) => openView({ kind: 'settings', section: 'agent-setup' }, newTab))}>
         <ArrowLeft aria-hidden /> MCP servers
       </button>
@@ -59,7 +64,7 @@ export function McpServerPage({ name, projectId = '' }: { name: string; projectI
         : !server ? <p className="settings-help">There is no MCP server named {name}.</p>
         : server.versions.length > 1 ? <McpVersions key={server.id} list={list.value} server={server} />
         : <SavedServer key={server.name} list={list.value} server={server} address={name} />}
-    </>
+    </div>
   );
 }
 
@@ -97,15 +102,17 @@ function NewServer({ list, projectId }: { list: McpAccountList; projectId: strin
   return (
     <>
       <PageHeader title="Add a server" />
-      <ServerComputers list={list} chosen={computers} onChoose={setChosen} name={draft.name || 'the server'} waiting
-        stays={local ? staysText({ stays: 'project', versions: [{ projects }] as McpAccountServer['versions'] }, keptOff, me.name, nameOf) : null} />
-      <section className="settings-section wide">
-        <h2>Server settings</h2>
-        <ServerFields draft={draft} onChange={setDraft} fresh list={list} values={values.props}
-          appliesTo={<AppliesTo projects={projects} keptOff={keptOff} onPick={(id) => setProjects(toggledProjects(projects, id))} />} />
-        {list.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
-        <span ref={anchor} className="draft-anchor" />
-      </section>
+      <ServerColumns
+        access={<>
+          <AppliesTo projects={projects} keptOff={keptOff} onPick={(id) => setProjects(toggledProjects(projects, id))} />
+          <ServerComputers list={list} chosen={computers} onChoose={setChosen} name={draft.name || 'the server'} waiting
+            stays={local ? staysText({ stays: 'project', versions: [{ projects }] as McpAccountServer['versions'] }, keptOff, me.name, nameOf) : null} />
+        </>}
+        connection={<>
+          <ServerFields draft={draft} onChange={setDraft} fresh list={list} values={values.props} />
+          {list.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
+          <span ref={anchor} className="draft-anchor" />
+        </>} />
     </>
   );
 }
@@ -117,6 +124,8 @@ function SavedServer({ list, server, address }: { list: McpAccountList; server: 
   useEffect(() => void carried.delete(server.id), [server.id]);
   const draft = edit?.draft ?? stored;
   const nameOf = useProjectNames();
+  const listed = useApp((s) => s.workspace?.projects);
+  const listedName = (id: string) => listed?.find((p) => p.id === id)?.name ?? null;
   const { inventory, lookup, share } = useVaultSecrets();
   const ids = version.runsOn.length ? version.runsOn : NONE;
   const statuses = useMcpStatuses(ids);
@@ -173,23 +182,25 @@ function SavedServer({ list, server, address }: { list: McpAccountList; server: 
 
   return (
     <>
-      <PageHeader title={server.name} line={`${KIND_LABEL[version.server.kind]} · ${scopeText(version, nameOf)}`} />
-      <ServerComputers list={list} chosen={everywhere(version, list.computers) ? 'all' : version.everyComputer ? version.runsOn : version.computers} later={version.everyComputer} name={server.name} id={server.id} waiting={changed}
-        statuses={statuses} vault={lookup} stays={staysText(server, keptOff, me.name, nameOf)}
-        onChoose={(computers) => void placeServer(server, { computers })}
-        onValue={toValue}
-        onShare={async (computer) => {
-          const items = shareable(statuses.get(computer.id)?.[server.name], computer.id, lookup);
-          if (await act(async () => { await share(items.map((i) => i.id), computer.id); return true; })) toasts.show(`Shared ${joined(items.map((i) => i.name))} with ${computer.name}.`);
-        }} />
-      <section className="settings-section wide">
-        <h2>Server settings</h2>
-        <ServerFields draft={draft} onChange={typed} list={list} values={values.props} storedKind={version.server.kind}
-          appliesTo={<AppliesTo projects={version.everyProject ? 'all' : version.projects} keptOff={keptOff} onPick={(id) => void pick(id)} />} />
-        {left && <small className="mcp-warning" role="alert"><TriangleAlert aria-hidden /><span>{left}</span></small>}
-        {moves && <small className="mcp-warning"><TriangleAlert aria-hidden /><span>{moves}</span></small>}
-        <span ref={anchor} className="draft-anchor" />
-      </section>
+      <PageHeader title={server.name} line={accessText(list.computers, version.runsOn, (id) => statuses.get(id)?.[server.name])} />
+      <ServerColumns
+        access={<>
+          <AppliesTo projects={version.everyProject ? 'all' : version.projects} keptOff={keptOff} onPick={(id) => void pick(id)} />
+          <ServerComputers list={list} chosen={everywhere(version, list.computers) ? 'all' : version.everyComputer ? version.runsOn : version.computers} later={version.everyComputer} name={server.name} id={server.id} waiting={changed}
+            about={aboutOf(version, listedName)} statuses={statuses} vault={lookup} stays={staysText(server, keptOff, me.name, nameOf)}
+            onChoose={(computers) => void placeServer(server, { computers })}
+            onValue={toValue}
+            onShare={async (computer) => {
+              const items = shareable(statuses.get(computer.id)?.[server.name], computer.id, lookup);
+              if (await act(async () => { await share(items.map((i) => i.id), computer.id); return true; })) toasts.show(`Shared ${joined(items.map((i) => i.name))} with ${computer.name}.`);
+            }} />
+        </>}
+        connection={<>
+          <ServerFields draft={draft} onChange={typed} list={list} values={values.props} storedKind={version.server.kind} />
+          {left && <small className="mcp-warning" role="alert"><TriangleAlert aria-hidden /><span>{left}</span></small>}
+          {moves && <small className="mcp-warning"><TriangleAlert aria-hidden /><span>{moves}</span></small>}
+          <span ref={anchor} className="draft-anchor" />
+        </>} />
       <Remove server={server} everywhere={list.computers.length > 1 && server.stays === null} />
     </>
   );
@@ -203,10 +214,9 @@ function Remove({ server, everywhere }: { server: McpAccountServer; everywhere: 
     toList();
   };
   return (
-    <section className="settings-section wide">
-      <h2>Remove</h2>
+    <div className="mcp-server-remove">
       {!confirming ? (
-        <div><button type="button" className="secondary-button small danger" onClick={() => setConfirming(true)}><Trash2 aria-hidden /> Remove {server.name}</button></div>
+        <button type="button" className="secondary-button small" onClick={() => setConfirming(true)}><Trash2 aria-hidden /> Remove server</button>
       ) : (
         <div className="worktree-confirm" role="group" aria-label={`Remove ${server.name}`}>
           <p>This removes {server.name} from {everywhere ? 'every computer of your account' : 'Kestrel'} and deletes its secret values. It cannot be undone. Sessions already running keep it until they end.</p>
@@ -214,6 +224,6 @@ function Remove({ server, everywhere }: { server: McpAccountServer; everywhere: 
           <button type="button" className="link-button" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
-    </section>
+    </div>
   );
 }
