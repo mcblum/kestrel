@@ -21,11 +21,7 @@ import { isPRRun, type PRWorkflowRecord } from './pr-runs.ts';
 
 export interface RequestActionDeps extends PRActionDeps {
   /** The form Create pull request prepares for the session's checkout, and the branch it is on (no draft flag yet). */
-  /**
-   * The form Create pull request prepares for the session's checkout. `ask.base`: the stage's own base (shared/
-   * workflow-release.ts: "develop", "line:newest", "line:{{options.<id>}}" or a branch), resolved with the run's answers.
-   */
-  prepare(session: SessionView, ask?: { base: string; options: Readonly<Record<string, unknown>>; run: string }): Promise<{ form: Omit<PRForm, 'draft'>; branch: string }>;
+  prepare(session: SessionView): Promise<{ form: Omit<PRForm, 'draft'>; branch: string }>;
   /** The request open (or draft) for the session's branch, when there is one. */
   askToCommit?(session: SessionView): Promise<void>;
   branchWorking?(session: SessionView): boolean;
@@ -250,8 +246,7 @@ export class RequestActions implements WorkflowActions {
       },
       ...(opening ? {
         prepare: async () => {
-          const base = (run.def.stages[at.stage]?.does as { base?: unknown } | undefined)?.base;
-          const { form, branch } = await this.deps.prepare(session, typeof base === 'string' ? { base, options: run.options, run: run.id } : undefined);
+          const { form, branch } = await this.deps.prepare(session);
           if (branch === form.base) throw new Error(baseBranchRefusal(branch));
           // Only this run's own review, as its review stage reported it, goes in the description: never another review of the session.
           const body = kept.reviewReport ? `${form.body.trimEnd()}\n\n## Review\n\n${kept.reviewReport}` : form.body;

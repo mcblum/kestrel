@@ -190,6 +190,121 @@ it('chooses a remote followup worker and accepts explicit completion before that
 });
 
 describe('delegate naming another computer', () => {
+  it('wakes the caller for the child\'s report when its agent process went with a restart', async () => {
+    const w = await world();
+    w.mini.fake.hold = true;
+    const parent = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the part.', title: 'Part', machine: 'mac mini' }] });
+    });
+    await quiet(() => w.mini.fake.turns.length > 0, 'the child is at work');
+    w.laptop.runtime.recordOf(parent.id)!.handle = null;
+    w.mini.fake.hold = false;
+    w.mini.fake.turns[0]!.done();
+    await until(() => w.laptop.fake.turns.some((t) => t.text.includes('Your delegated session')), 'the caller hears back');
+    await w.laptop.settle();
+    expect(w.laptop.fake.turns.filter((t) => t.text.includes('Your delegated session'))).toHaveLength(1);
+    expect(w.laptop.fake.resumes).toHaveLength(1);
+  });
+
+  it.each(['wake', 'record'] as const)('a "%s" report is stored with its session before it counts as delivered, and once however often it is sent', async (completion) => {
+    const w = await world();
+    w.mini.fake.hold = true;
+    const parent = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the part.', title: 'Part', machine: 'mac mini', completion }] });
+    });
+    await quiet(() => w.mini.fake.turns.length > 0, 'the child is at work');
+    const id = (await w.laptop.workspace.elsewhere()).children[0]!.childId;
+    const desk = w.laptop.workspace;
+    const told = async () => {
+      const kept = (await desk.storedDetail(parent.id))!;
+      return [...(kept.inbox ?? []), ...(kept.recordedReports ?? [])].filter((n) => JSON.stringify(n).includes('Your delegated session')).length;
+    };
+    const held = async () => (await w.mini.workspace.elsewhere()).outbox;
+    // Starting: nothing wakes, so what is stored is what a stop here would leave.
+    w.laptop.runtime.delegation.holdWakes();
+
+    const update = desk.updateElsewhere.bind(desk);
+    let refused = 0;
+    desk.updateElsewhere = (change, session) => update(change, session && { ...session, detail: () => {
+      refused += 1;
+      throw new Error('disk full');
+    } });
+    w.mini.fake.hold = false;
+    w.mini.fake.turns[0]!.emit({ type: 'message', id: 'said', text: 'Built.', delta: 'Built.', done: true });
+    w.mini.fake.turns[0]!.done();
+    await until(() => refused > 0, 'the laptop could not store it');
+    await w.mini.runtime.elsewhereReports.settled();
+    const report = (await held())[0]!;
+    expect(report).toMatchObject({ fromId: id });
+    expect((await desk.elsewhere()).delivered).toEqual([]);
+
+    // Kept with its session but not marked delivered (as an earlier version could leave it): sent again, once there.
+    await w.laptop.settle();
+    expect(await told()).toBe(0);
+    desk.updateElsewhere = async (_change, session) => {
+      if (session) await desk.setDetail(session.id, {}, undefined, session.detail);
+      throw new Error('disk full');
+    };
+    await w.mini.runtime.elsewhereReports.flush();
+    expect(await held()).toHaveLength(1);
+
+    desk.updateElsewhere = update;
+    await w.mini.runtime.elsewhereReports.flush();
+    expect(await held()).toEqual([]);
+    expect(await told()).toBe(1);
+    await w.laptop.runtime.delegation.releaseWakes();
+    if (completion === 'record') await w.laptop.runtime.reply(parent.id, 'What came back?');
+    await w.laptop.settle();
+    expect(w.laptop.fake.turns.map((t) => t.text).join('\n').split('Your delegated session')).toHaveLength(2);
+    expect(w.laptop.runtime.recordOf(parent.id)!.messages.filter((m) => m.delegationReport)).toHaveLength(1);
+  });
+
+  it('a report wakes nobody before the branch and commit it names are stored', async () => {
+    const w = await world();
+    w.mini.fake.hold = true;
+    const parent = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Build the part.', title: 'Part', role: 'build', machine: 'mac mini', worktree: 'own' }] });
+    });
+    await quiet(() => w.mini.fake.turns.length > 0, 'the child is at work');
+    const child = w.mini.fake.turns[0]!;
+    writeFileSync(join(child.options.directory, 'part.txt'), 'built\n');
+    git(child.options.directory, 'add', '.');
+    git(child.options.directory, 'commit', '-q', '-m', 'feat: the part');
+    const head = git(child.options.directory, 'rev-parse', 'HEAD');
+    const desk = w.laptop.workspace;
+    const part = async () => (await desk.elsewhere()).children[0]!.part as { head?: string } | undefined;
+    const partAtWake: string[] = [];
+    w.laptop.fake.script = async () => void partAtWake.push(JSON.stringify(await part()));
+    const update = desk.updateElsewhere.bind(desk);
+    let writing = false;
+    let write = () => undefined as void;
+    const held = new Promise<void>((resolve) => { write = resolve; });
+    desk.updateElsewhere = async (change, session) => {
+      if (session) {
+        writing = true;
+        await held;
+      }
+      return update(change, session);
+    };
+    w.mini.fake.hold = false;
+    child.done();
+    await until(() => writing, 'the report is being written');
+    // Whatever else looks at it meanwhile finds nothing to wake it for.
+    const turns = w.laptop.fake.turns.length;
+    await w.laptop.runtime.delegation.wakeIfIdle(parent.id);
+    await w.laptop.runtime.keepFeedback(parent.id, 'other', 'Known for later.', false);
+    expect(JSON.stringify(await part())).not.toContain(head);
+    expect(w.laptop.fake.turns).toHaveLength(turns);
+    // That stored the session's record without it: Kestrel starting now would wake nobody for a branch it does not know.
+    const stored = (await desk.storedDetail(parent.id))!;
+    expect(stored.recordedReports).toEqual(['Known for later.']);
+    expect(stored.inbox).toEqual([]);
+    expect(await desk.wakesOwed()).toEqual([]);
+    write();
+    await until(() => partAtWake.length > 0, 'the caller is woken');
+    expect(partAtWake[0]).toContain(head);
+  });
+
   it('commits and pushes the caller\'s work, starts the child there at that commit, and its report comes back with its branch', async () => {
     const w = await world();
     // The child's turn there: it commits its results and says how it went.
@@ -436,6 +551,39 @@ describe('delegate naming another computer', () => {
     expect((await w.mini.workspace.elsewhere()).outbox).toHaveLength(0);
   });
 
+  it('a design whose report could not be stored after its card was raised is told whole on the next try, pictures and all', async () => {
+    const w = await world();
+    w.mini.fake.script = async (turn) => {
+      writeFileSync(join(turn.options.directory, 'checkout-light.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]));
+      await turn.options.tools.sendFile({ path: 'checkout-light.png' });
+      turn.emit({ type: 'message', id: 'd1', text: 'Drawn.', delta: 'Drawn.', done: true });
+    };
+    const desk = w.laptop.workspace;
+    const update = desk.updateElsewhere.bind(desk);
+    let refused = 0;
+    const raised = vi.spyOn(w.laptop.runtime.designs, 'received');
+    desk.updateElsewhere = async (change, session) => {
+      if (refused === 0 && session) {
+        refused += 1;
+        throw new Error('disk full');
+      }
+      return update(change, session);
+    };
+    const session = await caller(w, async (turn) => {
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout.', title: 'Checkout', role: 'design', machine: 'mac mini' }] });
+    });
+    await until(() => refused > 0, 'the report is refused once');
+    await w.mini.runtime.elsewhereReports.settled();
+    await w.mini.runtime.elsewhereReports.flush();
+    await w.laptop.settle();
+    const told = w.laptop.fake.turns.filter((t) => t.text.includes('Your delegated session'));
+    expect(told).toHaveLength(1);
+    expect(told[0]!.text).toContain('The user is being shown them on a card');
+    // Its design was taken once: nothing is raised, or passed further up, a second time.
+    expect(raised).toHaveBeenCalledTimes(1);
+    expect(suggestionsIn(w.laptop.runtime.overlay(session.id)?.messages ?? []).filter((c) => c.kind === 'design')).toHaveLength(1);
+  });
+
   it('a Design part there: its screenshots come back with its report, its card is raised here about it, and the caller looks at its copies', async () => {
     const w = await world();
     w.mini.fake.script = async (turn) => {
@@ -675,15 +823,15 @@ describe('delegate naming another computer', () => {
 
     // Awake, but it could not store it: not counted as delivered, so it stays held.
     await w.laptop.workspace.setArchived('session', parent.id, true);
-    const keep = w.laptop.runtime.keepFeedback.bind(w.laptop.runtime);
-    w.laptop.runtime.keepFeedback = async () => { throw new Error('disk full'); };
+    const update = w.laptop.workspace.updateElsewhere.bind(w.laptop.workspace);
+    w.laptop.workspace.updateElsewhere = (change, session) => update(change, session && { ...session, detail: () => { throw new Error('disk full'); } });
     w.mini.runtime.useElsewhere(port);
     await w.mini.runtime.elsewhereReports.flush();
     expect(await held()).toHaveLength(1);
     expect(await kept()).toEqual([]);
 
     // Stored: taken off, there for the archived parent, and the same report sent again changes nothing.
-    w.laptop.runtime.keepFeedback = keep;
+    w.laptop.workspace.updateElsewhere = update;
     await w.mini.runtime.elsewhereReports.flush();
     expect(await held()).toEqual([]);
     expect(await kept()).toHaveLength(1);

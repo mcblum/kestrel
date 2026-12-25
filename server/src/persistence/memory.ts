@@ -19,6 +19,7 @@ import type { ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 import { needsClassification, type MomentMark, type SessionMoments } from '@kestrel/bearings';
 import type { SpendRow } from '@kestrel/bearings';
 import { createLocalPersistence } from './local.ts';
+import { owesWake } from '../shared/wake-owed.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail } from './types.ts';
 
 interface Data {
@@ -276,6 +277,9 @@ class MemoryDriver implements LocalDriver {
   }
   listFollowups() {
     return [...this.data.details].flatMap(([sessionId, detail]) => indexedFollowups(sessionId, detail.messages));
+  }
+  listWakesOwed() {
+    return [...this.data.details].flatMap(([sessionId, detail]) => (owesWake(detail) ? [sessionId] : []));
   }
   getDetail(sessionId: string) {
     return this.data.details.get(sessionId) ?? null;

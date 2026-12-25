@@ -62,6 +62,7 @@ describe('the Claude SDK tool selection', () => {
       });
     });
     expect(events.find((event) => event.type === 'started')).toMatchObject({ kestrelTools: 'missing', missing: ['browser_read'] });
+    expect(events.filter((event) => event.type === 'prompt-accepted')).toHaveLength(1);
     expect(calls[0].allowedTools).toEqual(expect.arrayContaining(['ToolSearch', kestrelToolName('job_report'), kestrelToolName('browser_read')]));
     expect(calls[0].disallowedTools).toEqual(expect.arrayContaining(READ_ONLY_OMITTED.map(kestrelToolName)));
     const { instance }: ReturnType<typeof kestrelMcpServer> = calls[0].mcpServers.kestrel;

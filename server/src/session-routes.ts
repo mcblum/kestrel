@@ -275,7 +275,6 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
     ...(runtime ? { modelToSend: (agent, id) => runtime.modelToSend(agent, id) } : {}),
     gitDefaults: async (projectId) => (runtime ? runtime.gitDefaults.of(projectId) : AUTOMATIC),
     startWorkflow: runtime ? (session, form, branch, choices, remember) => runtime.startPRWorkflow(session, form, branch, choices, remember) : undefined,
-    pushRefusal: runtime ? (projectId, cwd, branch) => runtime.releaseLines.pushRefusal(projectId, cwd, branch) : undefined,
     onCreated: (sessionId, autopilot, reviewNext) => runtime?.noteFormRequest(sessionId, autopilot, reviewNext),
   });
   /**

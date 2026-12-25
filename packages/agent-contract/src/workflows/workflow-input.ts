@@ -227,7 +227,7 @@ export function whatCameInText(input: { text: string; from?: string | null; data
 // `notify` is left out on purpose, whatever kind of channel it names (the user's decision, 2026-12-23): a channel is approved
 // when it is set up and again with the workflow that names it, and its name is fixed in the definition (never a `{{ref}}`,
 // `stepTexts`), so what arrives cannot send a message elsewhere. wait, store and followup stay in the account.
-const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label', 'backport', 'cut-release']);
+const LEAVING_ACTIONS = new Set(['open-draft', 'open-request', 'mark-ready', 'review', 'merge-when-green', 'propose-ticket-move', 'mark-complete', 'ticket-comment', 'create-ticket', 'request-comment', 'request-label']);
 
 /**
  * Whether a stage leaves the computer in a way the default gate (`withOutsideGate`) holds: an action that pushes, or

@@ -22,8 +22,6 @@ export interface ScriptRun {
   vars: Record<string, string>;
   signal?: AbortSignal;
   onOutput?: (delta: string) => void;
-  /** What it prints to standard output alone, as printed: for a command whose answer is that output. */
-  onStdout?: (delta: string) => void;
   /** Tests pass a short one. */
   timeoutMs?: number;
   /** Values blanked from the kept output, environment variable → value: before it is cut to its tail or trimmed. */
@@ -62,23 +60,18 @@ export const runScript: RunScript = (run) =>
     // between two chunks is decoded whole, and a value is matched where it is contiguous, whatever the other stream
     // printed meanwhile. Nothing of a value ever reaches `output` or `onOutput`.
     const streams = [child.stdout, child.stderr].map((stream) => {
-      const said = stream === child.stdout ? run.onStdout : undefined;
       const decoder = new StringDecoder('utf8');
       const blanker: StreamBlanker | null = run.secrets ? streamBlanker(run.secrets) : null;
       stream?.on('data', (chunk: Buffer) => {
         const text = decoder.write(chunk);
-        const shown = blanker ? blanker.write(text) : text;
-        take(shown);
-        if (shown) said?.(shown);
+        take(blanker ? blanker.write(text) : text);
       });
-      return { decoder, blanker, said };
+      return { decoder, blanker };
     });
     const flush = (): void => {
-      for (const { decoder, blanker, said } of streams) {
+      for (const { decoder, blanker } of streams) {
         const text = decoder.end();
-        const shown = blanker ? blanker.write(text) + blanker.end() : text;
-        take(shown);
-        if (shown) said?.(shown);
+        take(blanker ? blanker.write(text) + blanker.end() : text);
       }
     };
     const withheldBy = (): string | null => {

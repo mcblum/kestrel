@@ -43,6 +43,11 @@ export type AgentEvent =
       warning?: string;
       /** Kestrel's own MCP servers in this session, as the agent reported them (shared/mcp-servers.ts). */
       mcpServers?: McpServerState[] }
+  /**
+   * The agent took the message this turn was started with: it is in its conversation now, whatever becomes of the turn.
+   * After `started`, which says only that the process is up. News Kestrel gave with the message counts as delivered from here.
+   */
+  | { type: 'prompt-accepted' }
   /** Agent text. `text` is everything so far for this message; `delta` is the new piece. */
   | { type: 'message'; id: string; text: string; delta: string; done: boolean }
   /** What the agent is doing right now, in a few words ("Thinking…"). Shown live, never stored. */
@@ -276,9 +281,6 @@ export const KESTREL_TOOLS = [
   'post_review',
   'start_review',
   'offer_pr_workflow',
-  'release_lines',
-  'backport',
-  'cut_release',
   'suggest',
   'ticket_read',
   'ticket_list',
@@ -400,12 +402,6 @@ export interface KestrelToolHost {
   moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
   /** `start`: the user asked in a message they typed since the card was offered to start the waiting workflow. */
   offerPRWorkflow(args: { title?: string | undefined; body?: string | undefined; base?: string | undefined; start?: boolean | undefined }): Promise<ToolResult>;
-  /** Release lines (release-lines-plan.md, B.7): the session's project's lines, versions and unreleased changes. */
-  releaseLines(args: Record<string, never>): Promise<ToolResult>;
-  /** Raises the card that ships a merged request to a release line; the user's press backports it. */
-  backport(args: { request: string | number; to: string; bump?: string | undefined }): Promise<ToolResult>;
-  /** Raises the card that cuts a line's next version; the user's press opens the request. */
-  cutRelease(args: { line: string; version: string }): Promise<ToolResult>;
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */

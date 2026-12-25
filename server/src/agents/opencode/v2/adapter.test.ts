@@ -54,6 +54,7 @@ describe('OpenCode adapter, against a fake OpenCode 2 server', () => {
     const t = setup('reply', 'ask', { model: 'fakeprov/fake-1', effort: 'high' });
     const handle = t.adapter.start(t.options, 'hi', t.emit);
     expect(await t.next('started')).toMatchObject({ agentSessionId: 'ses_fake1', model: 'fakeprov/fake-1', kestrelTools: 'connected', missing: [] });
+    await t.next('prompt-accepted');
     expect(await t.next('done')).toEqual({ type: 'done', reason: 'complete', costUsd: 0.0042, tokens: { input: 2000, output: 30 } });
     expect(t.events.filter((e) => e.type === 'message').map((e) => (e as { text: string }).text)).toEqual(['hel', 'hello', 'hello']);
     expect(await t.next('context')).toMatchObject({ usage: { model: 'fakeprov/fake-1', usedTokens: 2020, windowTokens: 200000 } });
@@ -212,6 +213,9 @@ describe('OpenCode adapter, against a fake OpenCode 2 server', () => {
     const t = setup('reply', 'ask', {}, { FAKE_OPENCODE_DROP: 'prompt-only' });
     const handle = t.adapter.start(t.options, 'hi', t.emit);
     expect(await t.next('failed')).toMatchObject({ reason: expect.stringMatching(/fetch failed/i) });
+    // Up, but the message was never taken: what Kestrel sent with it is given again.
+    expect(t.events.map((e) => e.type)).toContain('started');
+    expect(t.events.map((e) => e.type)).not.toContain('prompt-accepted');
     await handle.close!();
   });
 

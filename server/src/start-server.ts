@@ -252,6 +252,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
     log: (text) => console.error(`[kestrel] ${text}`),
     quiet: kind === 'node',
   });
+  // Reports that arrive from here on are queued until agents can reach this server (`releaseWakes`, below).
+  runtime.delegation.holdWakes();
   const interrupted = await runtime.recoverAfterRestart();
   // Each agent's plan usage, asked once now so Settings → Usage has it before any turn runs. Not waited for.
   if (!fake) void runtime.askPlanUsage();
@@ -506,6 +508,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
   // This computer's workflows picked up where they were (workflows/runner.ts).
   void runtime.workflowRunner.boot().catch((error: unknown) => console.error('[kestrel] could not pick up the workflows under way', error));
+  // Reports queued before this start, or while it was starting, wake the sessions they are for. Not waited for.
+  void runtime.delegation.releaseWakes().catch((error: unknown) => console.error('[kestrel] could not wake the sessions with reports waiting', error));
   // The requests the user was asked to review, asked of each host the projects are on and pushed.
   // With fake data they are samples, and no host is asked.
   const seedSampleReviews = async (): Promise<void> => {

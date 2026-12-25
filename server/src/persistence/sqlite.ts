@@ -25,6 +25,7 @@ import { asArrival, type ArrivalRecord } from '@kestrel/agent-contract/sessions'
 import { asArtifactRecord, type ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
+import { owesWake } from '../shared/wake-owed.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
 
 const SCHEMA = `
@@ -151,6 +152,24 @@ export function moveRunsTable(db: DatabaseSync): void {
       SELECT id, machine, factory_id, state, updated_at, json FROM workflows;
       DROP INDEX IF EXISTS workflows_updated;
       DROP TABLE workflows;`);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** Which sessions have news that should start a turn (shared/wake-owed.ts), asked at every start without reading each conversation. Filled once from what is stored. */
+function addWakeOwedColumn(db: DatabaseSync): void {
+  if (db.prepare('PRAGMA table_info(session_detail)').all().some((column) => column.name === 'wake_owed')) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE session_detail ADD COLUMN wake_owed INTEGER');
+    const update = db.prepare('UPDATE session_detail SET wake_owed = 1 WHERE session_id = ?');
+    const owed = db.prepare(`SELECT session_id, json FROM session_detail WHERE instr(json, '"inbox":[') > 0 AND instr(json, '"inbox":[]') = 0`)
+      .all().filter((row) => owesWake(JSON.parse(String(row.json)) as StoredDetail));
+    for (const row of owed) update.run(row.session_id!);
+    db.exec('CREATE INDEX session_wakes_owed ON session_detail(session_id) WHERE wake_owed = 1');
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -466,6 +485,7 @@ class SqliteDriver implements LocalDriver {
         throw error;
       }
     }
+    addWakeOwedColumn(this.db);
     migrateFolders(this.db);
     // Older stores may have a groups.allow_auto column (a removed per-folder setting): it is left in place and never read or written.
   }
@@ -693,13 +713,16 @@ class SqliteDriver implements LocalDriver {
     const rows = this.sql('SELECT followups FROM session_detail WHERE followups IS NOT NULL').all();
     return rows.flatMap(row => JSON.parse(String(row.followups)) as FollowupEntry[]);
   }
+  listWakesOwed(): string[] {
+    return this.sql('SELECT session_id FROM session_detail WHERE wake_owed = 1').all().map((row) => String(row.session_id));
+  }
   getDetail(sessionId: string): StoredDetail | null {
     const row = this.sql('SELECT json FROM session_detail WHERE session_id = ?').get(sessionId) as { json: string } | undefined;
     return row ? (JSON.parse(row.json) as StoredDetail) : null;
   }
   putDetail(sessionId: string, detail: StoredDetail) {
     const entries = indexedFollowups(sessionId, detail.messages);
-    this.sql('INSERT INTO session_detail (session_id, json, followups) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json, followups = excluded.followups').run(sessionId, JSON.stringify(detail), entries.length ? JSON.stringify(entries) : null);
+    this.sql('INSERT INTO session_detail (session_id, json, followups, wake_owed) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json, followups = excluded.followups, wake_owed = excluded.wake_owed').run(sessionId, JSON.stringify(detail), entries.length ? JSON.stringify(entries) : null, owesWake(detail) ? 1 : null);
     if (typeof detail.agentSessionId === 'string') this.rememberAgentSessionId(detail.agentSessionId);
   }
 

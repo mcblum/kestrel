@@ -143,9 +143,6 @@ importers:
       '@kestrel/git-defaults':
         specifier: workspace:*
         version: link:../git-defaults
-      '@kestrel/release-lines':
-        specifier: workspace:*
-        version: link:../release-lines
       '@kestrel/session-tags':
         specifier: workspace:*
         version: link:../session-tags
@@ -378,8 +375,6 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.0)
 
-  packages/release-lines: {}
-
   packages/session-tags: {}
 
   packages/settings:
@@ -483,9 +478,6 @@ importers:
       '@kestrel/provider-opencode':
         specifier: workspace:*
         version: link:../packages/provider-opencode
-      '@kestrel/release-lines':
-        specifier: workspace:*
-        version: link:../packages/release-lines
       '@kestrel/session-tags':
         specifier: workspace:*
         version: link:../packages/session-tags
@@ -665,9 +657,6 @@ importers:
       '@kestrel/panes':
         specifier: workspace:*
         version: link:../packages/panes
-      '@kestrel/release-lines':
-        specifier: workspace:*
-        version: link:../packages/release-lines
       '@kestrel/session-tags':
         specifier: workspace:*
         version: link:../packages/session-tags

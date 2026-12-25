@@ -120,16 +120,7 @@ import { registerRemoteStartOps, registerStartOps } from './remote-starts/held-o
 import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/held-ops.ts';
 import { registerHookOps } from './workflows/inputs/held-ops.ts';
 import { registerProjectOps } from './projects/held-ops.ts';
-import { registerReleaseOps, releaseOps } from './release-lines/held-ops.ts';
-import { ReleaseActions } from './release-lines/actions.ts';
-import { releaseCardKinds, releaseTools } from './release-lines/tools.ts';
-import { MergeTargets } from './release-lines/targets.ts';
-import { keptBaseFor } from './release-lines/lead-base.ts';
-import { ReleaseLines } from './release-lines/service.ts';
-import { isReleaseLine, releaseLinesHost } from './release-lines/wire.ts';
-import { samplePullRequests, type SamplePullRequests } from './pull-requests/fake.ts';
-import { withReleaseLineWatch } from '@kestrel/agent-contract/projects';
-import { defaultFolder, projectPath } from '@kestrel/agent-contract/projects';
+import { projectPath } from '@kestrel/agent-contract/projects';
 import { userMcpServers } from './claude-config.ts';
 import { publicInfo } from '@kestrel/agent-contract/connect';
 import { switchableServers } from '@kestrel/agent-contract/connect';
@@ -272,8 +263,10 @@ import { SavedActionsPrefs } from './saved-actions/prefs.ts';
 import { ProjectScriptsPrefs } from './project-scripts/prefs.ts';
 import { runArchive, type ScriptsHost } from './runtime/project-scripts.ts';
 import { scriptFailure, type ScriptOutcome } from '@kestrel/setup';
-import type { ReportCard } from '@kestrel/agent-contract/delegation';
-import { clock, isWorking, lastAgentTextOf, noteFromText, type Live } from './runtime/record.ts';
+import type { InboxNews, ReportCard } from '@kestrel/agent-contract/delegation';
+import { moreOwed } from './shared/wake-owed.ts';
+import { claimTurn, clock, isWorking, lastAgentTextOf, noteFromText, settleArrival, waitingNews, type ArrivingReport, type Live } from './runtime/record.ts';
+import type { StoredDetail } from './persistence/types.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
 import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart, seedOpenCards } from './runtime/start-options.ts';
@@ -335,6 +328,26 @@ export { titleFrom, noteFromText };
 
 /** How long a review the Create form asked to start right after its request is waited for before Autopilot stops holding for it. */
 export const REVIEW_COMING_MS = 2 * 60_000;
+
+/** A report on its way to a session (`arrive`), for whoever writes it with something of its own. */
+export interface Arrival {
+  /** The session's record with the report in it, read as it is written. */
+  write: { id: string; detail: (stored: StoredDetail) => Partial<StoredDetail> };
+  /** The write is over: the report is the session's news now, or, when it failed, nothing of it is left. */
+  settle: (kept: boolean) => void;
+}
+
+/** A report to keep with a session (`keepReport`, `arrive`). */
+export interface KeptReport {
+  text: string;
+  card?: ReportCard | undefined;
+  fromId?: string;
+  receipt?: string | undefined;
+  /** News it should be woken for, a workflow's outcome, or one that only goes along with its next turn. */
+  as: 'wake' | 'workflow' | 'record';
+  /** For an archived session: with its next turn once restored, or nobody is told. */
+  archived: 'keep' | 'drop';
+}
 
 export class SessionRuntime implements McpSessions {
   private readonly records = new Map<string, Live>();
@@ -453,12 +466,6 @@ export class SessionRuntime implements McpSessions {
   private prWorkflow?: PRWorkflow;
   private stopPRWorkflowLookup?: () => void;
   private requestStore: PullRequestStore | null = null;
-  /** Release lines (release-lines/service.ts): settings, views, backports, cuts and new lines. */
-  readonly releaseLines: ReleaseLines;
-  /** The sample host while the server runs on fake data (watchRequestAttention). */
-  private releaseSamples: SamplePullRequests | null = null;
-  /** Backport targets ticked on pull request workflows (release-lines/targets.ts). */
-  readonly mergeTargets!: MergeTargets;
   private attentionWatch: AttentionWatch | null = null;
   /** Autopilot for sessions' pull requests (pull-requests/autopilot.ts); made with the PR store. */
   autopilot: Autopilot | null = null;
@@ -903,7 +910,6 @@ export class SessionRuntime implements McpSessions {
         importedProjectKind(this.importedKindDeps(workspace)),
         completeWorkstreamKind(workspace),
         completeSessionsKind(workspace, async () => (await this.completionPrefs.prefs()).unpinOnComplete),
-        ...releaseCardKinds(releaseOps(this.held)),
         archiveSessionKind({
           // A session another computer runs whose archive is the account's (issue 123): its field set, that computer
           // carries it out (arrange-elsewhere.ts); Undo sets it back the same way.
@@ -1110,40 +1116,6 @@ export class SessionRuntime implements McpSessions {
     registerMcpServerOps(this.held, { here: hereName, store: () => this.mcpServers, projects: async () => (await workspace.state()).projects, keptOff: () => this.elsewhere?.keptOff() ?? [], vault: () => this.vault, statuses: () => this.mcpStatuses, found: () => this.mcpFound });
     registerHookOps(this.held, { here: hereName, hooks: () => this.factoryHooks ?? null });
     registerProjectOps(this.held, { workspace, scripts: { set: (projectId, scripts) => this.projectScripts.scripts.set(projectId, scripts), all: () => this.projectScripts.scripts.all() }, setupView: (id) => this.projectSetupView(id), files: this.projectFiles, me: () => this.elsewhere?.here()?.id ?? null, computers: () => this.elsewhere?.computers() ?? [], keptOff: () => this.elsewhere?.keptOff() ?? [] , removed: (id) => this.projectRemovedHere?.(id) });
-    this.releaseLines = new ReleaseLines(releaseLinesHost({
-      runtime: this, workspace, scratchDir: join(dataDir, 'release-scratch'), me: () => this.elsewhere?.here()?.id ?? null, samples: () => this.releaseSamples,
-      // `fresh`: asked of the host now (the store's held answer may be stale until its next ask).
-      requests: (id, fresh) => {
-        if (fresh) this.requestStore?.due(id);
-        return this.requestStore?.current(id) ?? Promise.resolve(undefined);
-      },
-      isLine: async (projectId, branch) => isReleaseLine(await this.releaseLines.configOf(projectId), branch),
-    }));
-    {
-      // Release lines' workflow actions, backport and cut-release (release-lines/actions.ts), through the same funnel.
-      const ops = releaseOps(this.held);
-      this.workflowRunner.useActions(new ReleaseActions({
-        projectOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id)?.startedIn ?? null,
-        config: (projectId) => this.releaseLines.configOf(projectId),
-        views: ops.views, backport: ops.backport, cut: ops.cut,
-        requestOf: (id, branch, opts) => this.releaseLines.requestOf(id, branch, opts),
-        workflowEnded: (id, branch) => this.releaseLines.workflowEnded(id, branch),
-      }));
-    }
-    // Backport targets ticked on a pull request workflow, shipped once it merges (release-lines/targets.ts).
-    const mergeTargets = this.mergeTargets = new MergeTargets({
-      lists: () => workspace.prWorkflowLists(),
-      save: (sessionId, record, expected) => workspace.setPRWorkflow(sessionId, record, expected),
-      projectOf: async (id) => (await workspace.state()).sessions.find((s) => s.id === id)?.startedIn ?? null,
-      linesOf: (projectId) => this.releaseLines.linesNow(projectId),
-      request: async (id, number) => {
-        const lookup = await this.requestStore?.current(id).catch(() => this.requestStore?.peek(id));
-        return lookup?.state === 'ready' ? (lookup.value.pullRequests.find((p) => p.number === number) ?? null) : null;
-      },
-      backport: (req) => releaseOps(this.held).backport(req),
-    });
-    this.releaseLines.alsoPass(async () => (await mergeTargets.pass(), mergeTargets.pending));
-    registerReleaseOps(this.held, { workspace, me: () => this.elsewhere?.here()?.id ?? null, keptOff: () => this.elsewhere?.keptOff() ?? [], lines: () => this.releaseLines, targets: () => mergeTargets });
     registerSessionOps(this.held, { runtime: this, workspace, runsOn: async (id) => (await this.delegation.whereRuns(id))?.machine.id ?? null, route: () => this.sessionRoute, here: () => this.elsewhere?.here()?.name ?? 'this computer' });
     registerAttachmentOps(this.held, () => this.attachments);
     registerFollowupOps(this.held, {
@@ -2042,11 +2014,13 @@ export class SessionRuntime implements McpSessions {
   /**
    * News for a session from one it started. It waits for the session's next turn and is stored
    * with the conversation, so a restart does not lose it; a session not opened in this server
-   * run is loaded for it. Null when the session never got an agent, so there is no one to tell.
+   * run is loaded for it. `wake`: it should start a turn, which the caller asks for (delegation.ts
+   * `wakeIfIdle`), and which the next start of Kestrel asks for again if it could not. Null when the session never got an agent, so there is no one to tell.
    */
-  async queueNews(session: Session, text: string, fromId?: string, card?: ReportCard): Promise<Live | null> {
+  async queueNews(session: Session, text: string, fromId?: string, card?: ReportCard, wake = false): Promise<Live | null> {
     const rec = await this.recordFor(session);
     if (!rec) return null;
+    if (wake) rec.wakeOwed = moreOwed(rec.wakeOwed, true);
     rec.inbox = [...rec.inbox, card ? { text } : text];
     if (fromId) rec.newsFrom.push(fromId);
     if (card) this.showReport(session.id, rec, card);
@@ -2054,54 +2028,71 @@ export class SessionRuntime implements McpSessions {
     return rec;
   }
 
+  /**
+   * Take in a report for a session here, to be written by the caller, who settles it. Until then no turn reads it and
+   * nothing wakes for it. `receipt`: its id, when another computer sent it, which is stored with it, so one sent again is
+   * kept once wherever a stop fell. Null when nobody is there to tell.
+   */
+  async arrive(id: string, { text, card, fromId, receipt, as, archived }: KeptReport): Promise<Arrival | null> {
+    const state = await this.workspace.state();
+    const live = state.sessions.find((s) => s.id === id);
+    const session = live ?? (archived === 'keep' ? state.archived.sessions.find((s) => s.id === id) : undefined);
+    const rec = session ? await this.recordFor(session) : null;
+    if (!rec) return null;
+    const news = !!live && as !== 'record';
+    // A launcher the user marked complete is not started again for a workflow's outcome.
+    const wakeOwed = !news ? false : as === 'wake' ? true : live.markedComplete ? false : 'workflow';
+    const report: ArrivingReport = {
+      receipt: receipt ?? randomUUID(),
+      news: news ? (card || as === 'workflow' ? { text } : text) : null,
+      recorded: news ? null : text,
+      fromId: news ? (fromId ?? null) : null,
+      wakeOwed,
+    };
+    rec.arriving = [...rec.arriving, report];
+    this.showKept(id, rec, text, card, as, receipt);
+    return {
+      write: { id, detail: (stored) => ({ ...this.upkeep.detailOf(id, rec), ...waitingNews(rec, [...(stored.receipts ?? []), report.receipt]) }) },
+      settle: (kept) => settleArrival(rec, report, kept),
+    };
+  }
+
+  /** A report written with the session it is for when this resolves; the caller wakes it. Rejects, keeping nothing, when it could not be stored. False when nobody is there to tell. */
+  async keepReport(id: string, report: KeptReport): Promise<boolean> {
+    const arrival = await this.arrive(id, report);
+    if (!arrival) return false;
+    try {
+      await this.workspace.setDetail(id, {}, undefined, arrival.write.detail);
+    } catch (error) {
+      arrival.settle(false);
+      throw error;
+    }
+    arrival.settle(true);
+    return true;
+  }
+
+  /** A report's card in the conversation, once: one sent again after a failed write is already there. */
+  private showKept(id: string, rec: Live, text: string, card: ReportCard | undefined, as: KeptReport['as'], receipt?: string): void {
+    const shown = card ? { text: card.metadata, delegationReport: card.report } : as === 'workflow' ? { text } : null;
+    if (!shown) return;
+    const noticeId = `notice-${receipt ?? randomUUID()}`;
+    if (!rec.messages.some((m) => m.id === noticeId)) this.apply(id, rec, { type: 'notice', id: noticeId, level: 'info', ...shown });
+  }
+
   /** Show the result even if the launcher cannot take a turn. The structured inbox entry
    * supplies the same text to its next turn without printing it a second time. */
   async deliverWorkflowResult(id: string, text: string, card?: ReportCard): Promise<void> {
-    const state = await this.workspace.state();
-    const live = state.sessions.find(s => s.id === id);
-    const session = live ?? state.archived.sessions.find(s => s.id === id);
-    if (!session) return;
-    const rec = await this.recordFor(session);
-    if (!rec) return;
-    if (card) this.showReport(id, rec, card);
-    else this.notice(id, text, 'info');
-    if (live) rec.inbox.push({ text });
-    else rec.recordedReports.push(text);
-    await this.upkeep.persist(id, rec);
-    // An idle launcher may have lost its agent process while the workflow was running.
-    if (live && !live.stopped && !live.markedComplete && (rec.handle || rec.agentSessionId)) {
-      await this.delegation.drainInbox(id, true);
-    }
+    if (await this.keepReport(id, { text, card, as: 'workflow', archived: 'keep' })) await this.delegation.wakeIfIdle(id);
   }
 
   /**
    * The user's feedback to `fromId`, kept for the session here that started it (Delegation.tellFeedback) and stored when
    * this resolves. `wake`: news for the turn the caller gives it; otherwise, and for an archived session, it goes with the
-   * next turn. False when there is no such conversation. Rejects, keeping nothing, when it could not be stored, so a
-   * delivery made again adds it once; the same words given twice are two.
+   * next turn. False when there is no such conversation. Rejects, keeping nothing, when it could not be stored. The same
+   * words given twice are two.
    */
-  async keepFeedback(id: string, fromId: string, text: string, wake: boolean): Promise<boolean> {
-    const state = await this.workspace.state();
-    const live = state.sessions.find((s) => s.id === id);
-    const session = live ?? state.archived.sessions.find((s) => s.id === id);
-    const rec = session ? await this.recordFor(session) : null;
-    if (!rec) return false;
-    const news = !!live && wake;
-    if (news) {
-      rec.inbox = [...rec.inbox, text];
-      rec.newsFrom.push(fromId);
-    } else rec.recordedReports.push(text);
-    try {
-      await this.upkeep.persist(id, rec);
-    } catch (error) {
-      const without = <T>(list: readonly T[], item: T): T[] => list.filter((_, i) => i !== list.lastIndexOf(item));
-      if (news) {
-        rec.inbox = without(rec.inbox, text);
-        rec.newsFrom = without(rec.newsFrom, fromId);
-      } else rec.recordedReports = without(rec.recordedReports, text);
-      throw error;
-    }
-    return true;
+  keepFeedback(id: string, fromId: string, text: string, wake: boolean): Promise<boolean> {
+    return this.keepReport(id, { text, fromId, as: wake ? 'wake' : 'record', archived: 'keep' });
   }
 
   async recordCompletion(session: Session, text: string, card?: ReportCard): Promise<void> {
@@ -2110,6 +2101,16 @@ export class SessionRuntime implements McpSessions {
     rec.recordedReports.push(text);
     if (card) this.showReport(session.id, rec, card);
     await this.upkeep.persist(session.id, rec);
+  }
+
+  /** Write a session's queued news now. One that cannot be written is still held here, and is tried again on the record's timer. */
+  async storeNews(id: string, rec: Live): Promise<void> {
+    try {
+      await this.upkeep.persist(id, rec);
+    } catch (error) {
+      console.error('[kestrel] could not store a report yet', id, error);
+      this.upkeep.schedulePersist(id, rec);
+    }
   }
 
   private showReport(id: string, rec: Live, card: ReportCard): void {
@@ -2182,9 +2183,11 @@ export class SessionRuntime implements McpSessions {
     const session = await this.host.sessionOrThrow(sessionId);
     const rec = await this.recordFor(session);
     if (!rec) throw new Refused('This session has no conversation to move yet.');
-    if (isWorking(rec)) throw new Refused('The session is still working; it moves when its turn has ended.');
-    const from = (await this.directoryOf(sessionId)) ?? this.host.scratch();
-    return moveToProject(this.host, session, rec, project, source, from, await this.assignmentForMove(session, project, undefined, session.agent));
+    return claimTurn(this.host, sessionId, rec, async () => {
+      if (isWorking(rec)) throw new Refused('The session is still working; it moves when its turn has ended.');
+      const from = (await this.directoryOf(sessionId)) ?? this.host.scratch();
+      return moveToProject(this.host, session, rec, project, source, from, await this.assignmentForMove(session, project, undefined, session.agent));
+    });
   }
 
   /** Kestrel changes a session's model, effort or fast mode while its turn runs; it takes effect with its next turn (runtime/turns.ts). */
@@ -2587,8 +2590,6 @@ export class SessionRuntime implements McpSessions {
   async recoverAfterRestart(): Promise<number> {
     const interrupted = await interruptAfterRestart(this.workspace);
     void this.openCardsSeed.run(undefined);
-    // Backports a restart cut short carry on (release-lines/backport.ts, `advance`).
-    void this.releaseLines.start();
     return interrupted;
   }
 
@@ -2601,7 +2602,6 @@ export class SessionRuntime implements McpSessions {
    */
   watchRequestAttention(store: PullRequestStore, sample = false, watchPipeline?: (sessionId: string, base: string, sha: string) => Promise<void>, workflow = true): AttentionWatch {
     this.requestStore = store;
-    this.releaseSamples = sample ? samplePullRequests() : null;
     this.prWorkflow?.stop();
     this.stopPRWorkflowLookup?.();
     this.prWorkflow = undefined;
@@ -2616,7 +2616,7 @@ export class SessionRuntime implements McpSessions {
           const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
           if (provider.kind === 'none') throw new Refused(provider.reason);
           const commands = provider.kind === 'gitlab' ? gitlabCommands : githubCommands;
-          const { url } = await publishPR(cwd, branch, form, { ...how, commands, refusePush: (b) => this.releaseLines.pushRefusal(session.startedIn, cwd, b) });
+          const { url } = await publishPR(cwd, branch, form, { ...how, commands });
           const number = pullRequestNumberOf(url);
           if (number === null) throw new Refused('The host did not return a pull request number.');
           store.due(session.id);
@@ -2629,7 +2629,7 @@ export class SessionRuntime implements McpSessions {
         askToCommit: async (session) => {
           await this.reply(session.id, `${COMMIT_REQUEST} Include the work done by this workflow on the branch.`, {}, { fromAgent: true });
         },
-        prepare: async (session, ask) => {
+        prepare: async (session) => {
           const cwd = await this.directoryOf(session.id);
           if (!cwd) throw new Refused('The session the run works in has no checkout.');
           const branch = await currentBranch(cwd);
@@ -2641,12 +2641,7 @@ export class SessionRuntime implements McpSessions {
           const model = this.modelToSend(session.agent, detail?.settings?.model ?? '') || undefined;
           const writers = detail?.workflowLead && !detail.agentSessionId ? [] : this.prWriters;
           if (await uncommittedFiles(cwd)) throw new CommitRequired('The run’s branch has uncommitted changes.');
-          // A stage's own base (release-lines-plan.md, B.5) is resolved on this computer, which holds the run's checkout.
-          // A lead cut from the stage's base opens against exactly that branch (`requestBase`); a run led by another session resolves it now.
-          const kept = ask ? (await this.workspace.storedDetail(session.id))?.requestBase : undefined;
-          const cutFrom = ask ? keptBaseFor(kept, ask.run) : undefined;
-          const base = ask ? (cutFrom ?? await this.releaseLines.requestBase(session.startedIn ?? '', ask.base, ask.options)) : (await this.gitDefaults.of(session.startedIn)).baseBranch;
-          const prepared = await preparePR(cwd, branch, true, { commands, writers, agent: session.agent, model, base });
+          const prepared = await preparePR(cwd, branch, true, { commands, writers, agent: session.agent, model, base: (await this.gitDefaults.of(session.startedIn)).baseBranch });
           return { form: { title: prepared.title, body: prepared.body, base: prepared.base }, branch };
         },
         reviewReport: (session, reviewerId) => this.delegation.reviewReportOf(session.id, reviewerId),
@@ -2848,10 +2843,11 @@ export class SessionRuntime implements McpSessions {
   }
 
   async shutdown(): Promise<void> {
+    // A report that arrives from here on is stored, and wakes its session at the next start.
+    this.delegation.holdWakes(true);
     await this.headless?.shutdown();
     this.stopHeadlessWatch?.();
     await this.openCardsSeed.close();
-    await this.releaseLines.close();
     await this.reviewAutopilot.stop();
     this.attentionWatch?.stop();
     this.autopilot?.stop();
@@ -3326,7 +3322,7 @@ export class SessionRuntime implements McpSessions {
     }
     // Queued and written on the session found here, with no second look that an archive in between could miss: archived
     // meanwhile, the written news is there for its next turn after it is restored.
-    const rec = await this.queueNews(session, text);
+    const rec = await this.queueNews(session, text, undefined, undefined, true);
     if (!rec) return false;
     await this.upkeep.persist(sessionId, rec);
     await this.delegation.wakeIfIdle(sessionId);
@@ -3695,7 +3691,7 @@ export class SessionRuntime implements McpSessions {
     const host: KestrelToolHost = { factoriesOn: () => this.agentBook.switch.on, factoryStore: (args) => this.factoryStoreTool(sessionId, args), runNote: (args) => this.runNote(sessionId, args), jobReport: async (report) => {
       if (!await this.jobs?.report(sessionId, report)) throw new Refused('Only an active scheduled job run can report its outcome.');
       return { text: 'The job report was recorded.' };
-    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.releaseToolsFor(sessionId), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given), startElsewhere: (id, w, text, options) => this.startWorkflowElsewhere(id, w, text, options) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, title: args.title ?? null, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
+    }, jobTool: (action, args) => this.jobTool(sessionId, action, args), offerPRWorkflow: args => this.offerPRWorkflow(sessionId, args), ...this.delegation.hostFor(sessionId), verifyReport: (args) => this.verifies.tool(sessionId, args), ...workflowTools(sessionId, { service: this.workflows, runner: this.workflowRunner, suggest: (id, a) => this.suggestions.suggest(id, a), approve: (id, t, l) => this.delegation.approveWorkflow(id, t, l), started: async (id, run) => { const s = (await this.workspace.state()).sessions.find((x) => x.id === id); if (s) await this.foreman.fromSession({ id: s.id, title: s.title }, run); }, factoryNamed: (given) => this.factoryNamed(given), startElsewhere: (id, w, text, options) => this.startWorkflowElsewhere(id, w, text, options) }), ...factoryTools(sessionId, { service: this.factories, known: async () => [...new Set((await this.agentScopes()).flatMap((s) => s.keys))], suggest: (id, a) => this.suggestions.suggest(id, a), foremanSaid: (id) => this.foreman.said(id) }), factoryRequest: (args) => this.workflowRunner.requestFrom(sessionId, { factory: args.factory, words: args.request, title: args.title ?? null, project: args.project ?? null, waits: args.wait === true }).then((sent) => ({ text: factoryRequestReply(sent, args.wait === true) }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), foremanRoute: (args) => this.foreman.route(sessionId, args).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), factoryDraft: (args) => this.workspace.state().then((st) => this.factoryDrafts.handOver(sessionId, st.sessions.find((x) => x.id === sessionId)?.purpose, args)).then((text) => ({ text }), (error: unknown) => ({ isError: true, text: error instanceof Error ? error.message : String(error) })), ...this.display.hostFor(sessionId), ...this.artifactTools.hostFor(sessionId), ...this.reviewReplies.hostFor(sessionId), ...this.suggestions.hostFor(sessionId), ...this.ticketTools(sessionId), ...this.followupTools(sessionId), ...this.knowledgeTools(sessionId), ...this.setupTools(sessionId), ...this.importedTools(sessionId), ...this.browser.hostFor(sessionId), ...this.sim.hostFor(sessionId) };
     host.vaultRead = (name) => this.readVault(sessionId, name);
     return this.asideGuard(sessionId, host);
   }
@@ -3858,24 +3854,6 @@ export class SessionRuntime implements McpSessions {
     if (!onReviewCard) await this.offerAutopilot(id, link, fromForm, formChoice);
   }
 
-  /** Release lines' agent tools (release-lines/tools.ts): a read, and two cards the user's press carries out. */
-  private releaseToolsFor(sessionId: string) {
-    const ops = releaseOps(this.held);
-    return releaseTools(sessionId, {
-      configOf: (projectId) => this.releaseLines.configOf(projectId),
-      projectOf: async (id) => (await this.workspace.state()).sessions.find((x) => x.id === id)?.startedIn ?? null,
-      hostOf: async (projectId) => {
-        const project = (await this.workspace.state()).projects.find((p) => p.id === projectId);
-        const folder = project ? defaultFolder(project) : null;
-        if (!folder) return null;
-        const provider = await resolveProvider(await originUrl(folder.path), sharedGlabSignIn);
-        return provider.kind === 'none' ? null : provider.kind;
-      },
-      ops,
-      raise: async (args) => void (await this.suggestions.raise(sessionId, sessionId, args)),
-    });
-  }
-
   async workflowReviewer(id: string) {
     const candidate = await this.delegation.reviewerFor(id);
     if (this.reviewUnderWay(id)) return { reviewer: null, reason: 'Finish the current review before starting another.' };
@@ -3900,10 +3878,7 @@ export class SessionRuntime implements McpSessions {
     const prefs = await this.completionPrefs.prefs();
     const canReview = !!(await this.workflowReviewer(id)).reviewer;
     const who = await this.whoDoesWhat.current();
-    const planned = workflowPlan(prefs, { canReview, reviewOffered: !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)) });
-    const { asked, startsAlone: auto, route } = planned;
-    // Decision A-6: a request whose base is a release line starts without the target branch's pipeline watch.
-    const choices = withReleaseLineWatch(planned.choices, !!form.base && isReleaseLine(await this.releaseLines.configOf(session.startedIn ?? ''), form.base));
+    const { choices, asked, startsAlone: auto, route } = workflowPlan(prefs, { canReview, reviewOffered: !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)) });
     const saved = await this.workspace.setPRWorkflow(id, {
       form, branch: session.branch, base: form.base, choices, asked, ...(route && !auto ? { route } : {}),
       canReview, awaitingStart: !auto, index: 0, status: 'working', line: auto ? PR_STEPS[workflowSteps(choices)[0]!] : 'Choose how to open the pull request.',

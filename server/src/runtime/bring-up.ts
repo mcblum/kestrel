@@ -1,3 +1,4 @@
+import { owesWake } from '../shared/wake-owed.ts';
 import { DESIGN_HOMES_MAX } from '@kestrel/agent-contract/reviews';
 import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '@kestrel/agent-contract/sessions';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
@@ -485,6 +486,8 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   }
   // News that was waiting for its next turn when the server last stopped still is.
   rec.inbox = [...(stored.inbox ?? [])];
+  rec.wakeOwed = owesWake(stored) && (stored.wakeOwed || true);
+  rec.receipts = [...(stored.receipts ?? [])];
   rec.spawned = stored.spawned === true;
   rec.spawnedBy = typeof stored.spawnedBy === 'string' ? stored.spawnedBy : null;
   rec.guest = sanitizeGuest(stored.guest);

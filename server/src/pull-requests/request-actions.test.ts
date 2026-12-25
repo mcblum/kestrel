@@ -72,8 +72,7 @@ async function world(opts: { branch?: string; open?: number | null } = {}) {
 
 describe('which actions are carried out, and as which step', () => {
   it('maps every request action to its step of the pull request workflow, and leaves out only the pre-made steps', () => {
-    // Backport and cut-release are release lines' own (release-lines/actions.ts), not steps of a request.
-    expect(WORKFLOW_ACTIONS.filter((a) => requestStepOf(a) === null).sort()).toEqual([...STEP_ACTIONS, 'backport', 'cut-release'].sort());
+    expect(WORKFLOW_ACTIONS.filter((a) => requestStepOf(a) === null).sort()).toEqual([...STEP_ACTIONS].sort());
     expect(requestStepOf('open-draft')).toBe('draft');
     expect(requestStepOf('watch-base-pipeline')).toBe('pipeline');
   });
@@ -94,19 +93,6 @@ describe('which actions are carried out, and as which step', () => {
     const parsed = parseWorkflow(def(SHIP), STORED);
     if (!parsed.ok) throw new Error(parsed.problem);
     expect(requestChoicesOf(parsed.workflow, 'ci').unattended).toBe(true);
-  });
-});
-
-describe('a request stage that names a base (release-lines-plan.md, B.5)', () => {
-  it('asks for the form with the stage\'s base and the run\'s answers; a stage with none asks as before', async () => {
-    const w = await world();
-    await w.start({ open: { does: { action: 'open-request', base: 'line:newest' }, to: [{ stage: 'end' }] } }, 'open');
-    await w.settle();
-    expect(w.deps.prepare.mock.calls[0] as unknown[]).toEqual([expect.objectContaining({ id: 'lead' }), { base: 'line:newest', options: {}, run: 'r1' }]);
-    const plain = await world();
-    await plain.start({ open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] } }, 'open');
-    await plain.settle();
-    expect((plain.deps.prepare.mock.calls[0] as unknown[])[1]).toBeUndefined();
   });
 });
 

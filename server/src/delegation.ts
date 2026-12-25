@@ -42,7 +42,7 @@ import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@ke
 import { limitMessage } from './limits.ts';
 import { effortLabel, UNREAD_MODEL } from '@kestrel/agent-contract';
 import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/core';
-import type { SessionRuntime } from './runtime.ts';
+import type { Arrival, SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
 import type { MessageFrom } from '@kestrel/agent-contract/sessions';
 import { expandHome, inspectFolder, projectWithFolder, realDirectory, registerProject, uniqueProjectName } from './runtime/projects.ts';
@@ -114,6 +114,8 @@ const FAILED = 'failed: ';
 const DESIGN_HOLD = 'design';
 /** Why feedback could not be kept for the session that started the one it was given to. */
 const NO_CONVERSATION = 'it has no conversation any more.';
+/** Said in a session whose agent could not be started to hear a report. */
+const wakeFailed = (reason: string): string => `A report arrived for this session, but its agent could not be started: ${reason.replace(/[.\s]+$/, '')}. The report is kept and goes to the agent with your next message.`;
 const endIdOf = (review: Review): string => reviewEndId(review.reviewerId, review.verification ? review.round : undefined);
 const REPEAT_HOLD = 'A requested fix is still open. Automatic merge waits for verification.';
 /**
@@ -128,7 +130,7 @@ const FIX_ELSEWHERE = 'A fix that belongs in another project is not made here an
  * request's id; `asker-untracked` on a computer that names none, where any report of a turn the author asked for has to do).
  */
 interface Given { sessionId: string; how: 'parent' | 'asker' | 'asker-untracked' }
-const removedWorkText = (title: string, id: string): string => `[Kestrel] The user removed the work you asked "${title}" (${id}) to do from its queue before it started: it will not be done there. If it is still needed, ask the user how they want it done.`;
+export const removedWorkText = (title: string, id: string): string => `[Kestrel] The user removed the work you asked "${title}" (${id}) to do from its queue before it started: it will not be done there. If it is still needed, ask the user how they want it done.`;
 /** What the reviewer is told when the author answered a requested fix without a new commit here. */
 const NO_COMMIT_CHECK = 'The author made no new commit here. Where it reports that a requested fix was made in another project by another session, weigh that report on its merits: "withdrawn" when the finding no longer applies to this work, "open" with what is still needed here when it does.';
 const PUSH_REVIEW_FIX = `Commit and push the fix to this request’s branch. Report the commit and tests for the reviewer. ${FIX_ELSEWHERE}`;
@@ -3485,37 +3487,60 @@ export class Delegation {
         this.rt.factoryRequests.kick();
       });
     }, () => this.rt.factoryRequests.accept(factoryCarried, true));
-    const prepare = a.design?.length ? async () => {
-      const design = this.away.designReceived(a, a.toId);
-      return { design, raised: design.length > 0 ? await this.rt.designs.received(design, a.toId) : [] };
-    } : undefined;
-    return this.away.receive(device, a, async (toId, text, fromId, prepared) => {
+    if (a.as === 'factory' || a.as === 'factory-note') return this.away.receive(device, a, async (_toId, text) => {
       // How a request to another factory went (factories/requests.ts): its run or session is told by the requests' rule.
-      if (a.as === 'factory' || a.as === 'factory-note') {
-        const carried = requestCarriedOf(text);
-        if (carried) await this.rt.factoryRequests.received(carried, a.as === 'factory');
-        return;
-      }
-      const raised = prepared?.raised ?? [];
-      // The session a Design part reports to is told to look here, at its copies of the screenshots.
-      const gated = checksDesigns(await this.rt.whoDoesWhat.current());
-      const looks = raised.filter((d) => d.result.designerId === fromId).map((d) => lookText(this.shotsHere(d.result, toId), d.home, gated));
-      // Designs from further down came up with it: their cards are new, so not signed off.
-      const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
-      if (below) looks.push(below);
-      // A part on another computer (shared/own-worktree.ts): its parent is told it comes back by merge_part.
-      if (a.as === 'parent' && a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
-      const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
-      if (a.as === 'parent' && a.reportBody?.workflow) {
-        return this.rt.deliverWorkflowResult(toId, text, card);
-      }
-      if (card && looks.length) card.metadata = [card.metadata, ...looks].join('\n');
-      // A pass carried up that raised no card (signed off, nothing new) is nothing to act on: it wakes nobody.
-      const record = a.completion === 'record' && raised.length === 0;
-      await this.deliver(toId, [text, ...looks].join('\n'), fromId, record, card, { as: a.as, asks: a.asks ?? [] });
+      const carried = requestCarriedOf(text);
+      if (carried) await this.rt.factoryRequests.received(carried, a.as === 'factory');
+    });
+    return this.away.receive(device, a, async (toId, _text, fromId, kept) => {
+      this.designsKept.delete(a.reportId);
+      if (kept?.arrival && !(a.as === 'parent' && a.reportBody?.workflow)) this.heardFrom(toId, fromId, a.as, a.asks ?? []);
+      if (!kept?.record) return this.wakeIfIdle(toId);
       // An answer to review findings waited on this session's fix: with no turn from this report, it is looked at now.
-      if (record && this.heldFor.get(toId)?.endsWith(`:${fromId}`)) await this.heldReleased(toId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', toId, error));
-    }, prepare);
+      if (this.heldFor.get(toId)?.endsWith(`:${fromId}`)) await this.heldReleased(toId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', toId, error));
+    }, () => this.takeFromElsewhere(a), (kept) => kept.arrival);
+  }
+
+  /**
+   * The designs that came with a report not marked delivered yet, by its id: their pictures are taken and their cards
+   * raised once, so a report asked for again says of them what the first try did.
+   */
+  private readonly designsKept = new Map<string, ReturnType<SessionRuntime['designs']['received']>>();
+
+  private designsWith(a: { reportId: string; toId: string; design?: unknown[]; draftId?: string }): ReturnType<SessionRuntime['designs']['received']> {
+    if (!a.design?.length) return Promise.resolve([]);
+    const before = this.designsKept.get(a.reportId);
+    if (before) return before;
+    const results = this.away.designReceived(a, a.toId);
+    const raised = results.length > 0 ? this.rt.designs.received(results, a.toId) : Promise.resolve([]);
+    this.designsKept.set(a.reportId, raised);
+    raised.catch(() => this.designsKept.delete(a.reportId));
+    return raised;
+  }
+
+  /**
+   * A report from another computer, taken in for the session it is for (`SessionRuntime.arrive`), which is written as it is
+   * marked delivered: one that could not be is asked for again.
+   */
+  private async takeFromElsewhere(a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[]; branch?: ReportedBranch }): Promise<{ record: boolean; arrival: Arrival | null }> {
+    const { reportId: receipt, fromId, toId, text } = a;
+    const raised = await this.designsWith(a);
+    const card = a.reportBody ? reportCard(fromId, text, a.reportBody) : legacyReport({ author: 'agent', notice: 'info', text });
+    if (a.as === 'parent' && a.reportBody?.workflow) {
+      return { record: false, arrival: await this.rt.arrive(toId, { text, card, receipt, as: 'workflow', archived: 'keep' }) };
+    }
+    // The session a Design part reports to is told to look here, at its copies of the screenshots.
+    const gated = checksDesigns(await this.rt.whoDoesWhat.current());
+    const looks = raised.filter((d) => d.result.designerId === fromId).map((d) => lookText(this.shotsHere(d.result, toId), d.home, gated));
+    // Designs from further down came up with it: their cards are new, so not signed off.
+    const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
+    if (below) looks.push(below);
+    // A part on another computer (shared/own-worktree.ts): its parent is told it comes back by merge_part.
+    if (a.as === 'parent' && a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
+    const shown = card && looks.length ? { ...card, metadata: [card.metadata, ...looks].join('\n') } : card;
+    // A pass carried up that raised no card (signed off, nothing new) is nothing to act on: it wakes nobody.
+    const record = a.completion === 'record' && raised.length === 0;
+    return { record, arrival: await this.rt.arrive(toId, { text: [text, ...looks].join('\n'), card: shown, fromId, receipt, as: record ? 'record' : 'wake', archived: 'drop' }) };
   }
 
   /** A result whose screenshots were carried into `sessionId`'s attachments, named by where each is on this computer. */
@@ -3561,7 +3586,7 @@ export class Delegation {
     return this.away.receive(device, a, async (toId, _text, _fromId, kept) => {
       if (!kept) throw new Refused(NO_CONVERSATION);
       if (wakes) await this.wakeIfIdle(toId);
-    }, () => this.rt.keepFeedback(a.toId, a.fromId, a.text, wakes));
+    }, () => this.rt.arrive(a.toId, { text: a.text, fromId: a.fromId, receipt: a.reportId, as: wakes ? 'wake' : 'record', archived: 'keep' }), (arrival) => arrival);
   }
 
   /** Whether `starterId` delegated `childId`, here or on another computer. */
@@ -3612,7 +3637,7 @@ export class Delegation {
     // Parts queued behind this design start on their own now (scope-of-work/queue.ts): the orchestrator is told, so it does not ask for them again.
     const queued = (await this.ws.scopes.scope(starterId)).queued.filter((p) => p.design);
     const startsNow = queued.length > 0 ? ` ${queuedStartLine(queued.map((p) => p.title))}` : '';
-    const rec = await this.rt.queueNews(starter, designAnsweredText('approved', designer) + startsNow, designer.id);
+    const rec = await this.rt.queueNews(starter, designAnsweredText('approved', designer) + startsNow, designer.id, undefined, true);
     this.rt.scopeQueue.soon();
     if (!rec) throw new Refused('That session has no conversation to resume.');
     // Approval is an explicit user action. It can resume a stopped orchestrator while its queued messages stay held.
@@ -3643,12 +3668,12 @@ export class Delegation {
       if (fromId && heard) this.heardFrom(parentId, fromId, heard.as, heard.asks);
       return;
     }
-    const rec = await this.rt.queueNews(parent, text, fromId, card);
+    const rec = await this.rt.queueNews(parent, text, fromId, card, true);
     if (fromId && heard) this.heardFrom(parentId, fromId, heard.as, heard.asks);
     if (!rec) return;
-    // No agent process this server run (interrupted, or never opened), or busy: it hears on its next turn.
-    const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
-    if (idle) await this.drainInbox(parentId);
+    // Written now, not on the record's timer: a stop from here on finds it at the next start, and wakes for it then.
+    await this.rt.storeNews(parentId, rec);
+    await this.wakeIfIdle(parentId);
   }
 
   /** A workflow outcome is independent of the turn that launched it. The worker can be
@@ -3672,16 +3697,51 @@ export class Delegation {
     await this.rt.deliverWorkflowResult(parent, text, reportCard(starter, text, body));
   }
 
-  /** Gives a session the news already queued for it when it is idle (the second half of `deliver`); otherwise it hears on its next turn. */
-  async wakeIfIdle(parentId: string): Promise<void> {
-    const rec = this.rt.recordOf(parentId);
-    const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
-    if (!rec || !parent) return;
-    const idle = rec.handle !== null && !rec.handle.busy() && rec.pendingInput.size === 0 && parent.state === 'done' && !rec.stopped;
-    if (idle) await this.drainInbox(parentId);
+  /** Wakes wait: Kestrel is starting (no agent can reach its tools yet) or stopping. What arrives meanwhile is queued. */
+  private wakesHeld = false;
+  private closing = false;
+
+  /** `closing`: Kestrel is stopping, so they are not released again. */
+  holdWakes(closing = false): void {
+    this.wakesHeld = true;
+    this.closing ||= closing;
   }
 
-  private readonly draining = new Set<string>();
+  /** Kestrel is ready for agents: the sessions whose reports were queued before it stopped, or while it started, are woken once each. */
+  async releaseWakes(): Promise<void> {
+    await this.rt.workflowRunner.learnStages().catch((error: unknown) => console.error('[kestrel] could not read which sessions are stages', error));
+    if (this.closing) return;
+    this.wakesHeld = false;
+    const owed = new Set(await this.ws.wakesOwed());
+    for (const session of (await this.ws.state()).sessions) {
+      if (!owed.has(session.id) || session.state !== 'done' || session.stopped) continue;
+      try {
+        if (await this.rt.recordFor(session)) await this.wakeIfIdle(session.id);
+      } catch (error) {
+        console.error('[kestrel] could not wake', session.id, error);
+      }
+    }
+  }
+
+  /**
+   * The one rule of when Kestrel may start a turn in a session for news it was sent: it finished, nothing is running or
+   * about to run in it, and it waits on nobody. An agent process is not needed: after a restart there is none until the
+   * first turn, and the turn starts it. One the user stopped, or whose turn a restart cut off, waits for the user.
+   * `resume`: the user's own approval, which starts a stopped one too. A workflow's stage with no process is its run's
+   * to go on with (WorkflowRunner.boot); only a workflow's outcome (`WakeOwed`) wakes one.
+   */
+  private mayWake(rec: Live, session: Session, { resume = false } = {}): boolean {
+    if (session.state !== 'done' || rec.stopped || rec.waking || rec.claims > 0 || isWorking(rec)) return false;
+    if (rec.pendingInput.size > 0 || rec.keptSteps.size > 0) return false;
+    if (resume) return true;
+    if (this.wakesHeld || session.stopped) return false;
+    return rec.handle !== null || (rec.agentSessionId !== null && (rec.wakeOwed === 'workflow' || !this.rt.workflowRunner.isStage(session.id)));
+  }
+
+  /** Gives a session the reports queued for it when it may be woken (`mayWake`); otherwise it hears on its next turn. */
+  async wakeIfIdle(parentId: string): Promise<void> {
+    if (this.rt.recordOf(parentId)?.wakeOwed) await this.drainInbox(parentId);
+  }
 
   /** Give an idle session the news that queued up while it was busy. One turn for all of it. */
   async drainInbox(parentId: string, resume = false): Promise<string | undefined> {
@@ -3690,27 +3750,39 @@ export class Delegation {
       if (resume) throw new Refused('That session has no conversation to resume.');
       return;
     }
-    if (rec.inbox.length === 0 || (!resume && (!rec.handle || rec.stopped || isWorking(rec)))) return;
+    if (rec.inbox.length === 0) return;
     const parent = (await this.ws.state()).sessions.find((s) => s.id === parentId);
     if (rec.inbox.length === 0) return;
     if (!parent) {
       if (resume) throw new Refused('That session is no longer open.');
       return;
     }
-    if (rec.pendingInput.size > 0 || rec.keptSteps.size > 0) {
-      return resume ? 'The orchestrator is waiting for an answer and will receive the approval on its next turn.' : undefined;
+    if (!this.mayWake(rec, parent, { resume })) {
+      if (!resume) return;
+      return rec.pendingInput.size > 0 || rec.keptSteps.size > 0
+        ? 'The orchestrator is waiting for an answer and will receive the approval on its next turn.'
+        : 'The orchestrator will receive the approval on its next turn.';
     }
-    if (this.draining.has(parentId) || isWorking(rec) || rec.stopped || parent.state !== 'done') {
-      return resume ? 'The orchestrator will receive the approval on its next turn.' : undefined;
-    }
-    this.draining.add(parentId);
     try {
-      await this.rt.reply(parentId, rec.inbox.map(inboxText).join('\n'), {}, { notice: true, inbox: true });
+      await this.wake(parentId, rec);
     } catch (error) {
       if (resume) throw error;
       console.error('[kestrel] could not wake', parentId, error);
+      // Refused because a turn began meanwhile: that turn's end gives it the news.
+      if (isWorking(rec)) return;
+      this.rt.notice(parentId, wakeFailed(error instanceof Error ? error.message : String(error)), 'error');
+      await this.rt.storeNews(parentId, rec);
+    }
+  }
+
+  /** Start the turn, with whatever is in the inbox when it begins. `rec.waking` is set before anything is awaited. */
+  private async wake(sessionId: string, rec: Live): Promise<void> {
+    const turn = this.rt.reply(sessionId, rec.inbox.map(inboxText).join('\n'), {}, { notice: true, inbox: true });
+    rec.waking = turn.then(() => undefined, () => undefined);
+    try {
+      await turn;
     } finally {
-      this.draining.delete(parentId);
+      rec.waking = null;
     }
   }
 
@@ -3820,7 +3892,7 @@ function bodyOf(title: string, envelope: string, answer: string, said: string): 
 
 /** `outcome`: how a review of its work ended, when this is the one report of that (`reviewOutcome`). */
 /** `reviewAsked`: told as the session that asked for the review of its work (`askedBy`). */
-function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string; reviewAsked?: boolean }): string {
+export function reportText(as: ReportRole, child: Session, t: { state: 'done' | 'attention'; detail: string; said: string; where: string; waitReason: string; stopped?: StoppedBy; outcome?: string; reviewAsked?: boolean }): string {
   const name = `"${child.title}" (${child.id})`;
   const last = t.said ? `${REPORT_BODY_PREFIX}${t.said}` : '';
   if (t.stopped) {

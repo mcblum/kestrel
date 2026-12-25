@@ -7,11 +7,6 @@ import type { WorkspaceSide } from '@kestrel/agent-contract/sidebar';
 import { WorkspaceSideContext } from './workspaceSide.ts';
 import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
 
-export interface SaveAction {
-  label: string;
-  busy: string;
-}
-
 export interface Draft {
   /** What it is, for the leave warning: "Models & roles". */
   what: string;
@@ -20,10 +15,6 @@ export interface Draft {
   problem: string | null;
   /** This draft can still be discarded, but its destination cannot take a save right now. */
   blocked?: boolean;
-  /** What saving does besides storing it, as the button reads and while it runs; left out for a plain save. */
-  action?: SaveAction;
-  /** Why the last try did not save it. It can be tried again, so nothing is disabled. */
-  failure?: string | null;
   /** The editor keeps this draft when its page closes. */
   persistent?: boolean;
   /** True when it was stored. */
@@ -87,7 +78,7 @@ export function useDraft(draft: Draft): RefObject<HTMLSpanElement | null> {
     const before = entries.get(key);
     entries.set(key, { ...draft, side, tab, parked, anchor });
     // The functions are new each render; only what the bar draws is news.
-    if (!before || before.side !== side || before.parked !== parked || before.persistent !== draft.persistent || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.action?.label !== draft.action?.label || before.failure !== draft.failure || before.what !== draft.what) emit();
+    if (!before || before.side !== side || before.parked !== parked || before.persistent !== draft.persistent || before.changed !== draft.changed || before.problem !== draft.problem || before.blocked !== draft.blocked || before.what !== draft.what) emit();
   });
   useEffect(() => () => {
     entries.delete(key);

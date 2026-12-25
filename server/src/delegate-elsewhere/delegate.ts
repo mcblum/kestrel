@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { ApprovedDesign } from '../design-reviews.ts';
 import { isSelectableAgent, type Agent, type Project, type Session } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
-import type { SessionRuntime } from '../runtime.ts';
+import type { Arrival, SessionRuntime } from '../runtime.ts';
 import { matchProject } from '../shared/projects.ts';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { childPermission } from '@kestrel/agent-contract/core';
@@ -580,7 +580,7 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('@kestrel/agent-contract/delegation').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>): Promise<{ delivered: boolean; retry?: true }> {
+  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('@kestrel/agent-contract/delegation').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>, arrival?: (prepared: P) => Arrival | null): Promise<{ delivered: boolean; retry?: true }> {
     let refusal: string | null = null;
     let already = false;
     // What must be kept before the report counts as delivered (a design's cards): done first, behind a check that would
@@ -598,13 +598,24 @@ export class ElsewhereDelegation {
         return { delivered: false, retry: true };
       }
     }
-    await this.ws.updateElsewhere((r) => {
-      const verdict = reportVerdict(r, device, a);
-      if (verdict.deliver) return verdict.record;
-      if ('refusal' in verdict) refusal = verdict.refusal;
-      else already = true;
-      return null;
-    });
+    // Written in one step with what the report changes here (the branch a part is at), so nobody is told before that is known.
+    const arriving = prepared === undefined ? null : (arrival?.(prepared) ?? null);
+    try {
+      await this.ws.updateElsewhere((r) => {
+        const verdict = reportVerdict(r, device, a);
+        if (verdict.deliver) return verdict.record;
+        if ('refusal' in verdict) refusal = verdict.refusal;
+        else already = true;
+        return null;
+      }, arriving?.write);
+    } catch (error) {
+      arriving?.settle(false);
+      // What was prepared is kept by the report's id, so asking for it again gives it once.
+      if (!prepare) throw error;
+      console.error('[kestrel] could not mark a report from another computer delivered; it is asked for again', error);
+      return { delivered: false, retry: true };
+    }
+    arriving?.settle(refusal === null && !already);
     if (refusal) throw new Refused(refusal);
     if (already) return { delivered: false };
     await deliver(a.toId, a.text, a.fromId, prepared);

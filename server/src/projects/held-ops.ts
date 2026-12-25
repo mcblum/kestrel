@@ -86,7 +86,7 @@ const str = (value: unknown, what: string, max: number): string => {
  * as the channel authenticated it; null when asked on this computer). A project kept off Kestrel Connect is refused to
  * every other device, whichever of its names it was asked by: `doing` says what was refused.
  */
-export async function ownFor(deps: Pick<ProjectOpsDeps, 'workspace' | 'me' | 'keptOff'>, projectId: string, from: string | null, doing: string): Promise<Project> {
+async function ownFor(deps: ProjectOpsDeps, projectId: string, from: string | null, doing: string): Promise<Project> {
   const project = await ownProjectOf(deps, projectId);
   if (!project) throw new Refused('That project is not on this computer.');
   if (from !== null && deps.keptOff().includes(project.id)) throw new Refused(`${project.name} is kept off Kestrel Connect, so it is ${doing} only on the computer that has it.`);

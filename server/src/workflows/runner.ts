@@ -716,6 +716,15 @@ export class WorkflowRunner {
     throw new Refused(RETRY_WORKSPACE_GONE);
   }
 
+  /** The sessions that are stages of this computer's runs under way, known before anything may wake one (Delegation.releaseWakes). */
+  async learnStages(): Promise<void> {
+    const me = this.host.machine();
+    for (const run of await this.service.runs.list()) {
+      if (!runIsMine(run, me) || (run.state !== 'running' && run.state !== 'waiting' && run.state !== 'paused')) continue;
+      for (const rec of Object.values(run.stages)) if (rec.session) this.stageSessions.add(rec.session);
+    }
+  }
+
   /** After a restart: this computer's running runs picked up where they were. */
   async boot(): Promise<void> {
     await this.prepareCommandScratch();

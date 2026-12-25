@@ -363,6 +363,8 @@ class ClaudeHandle implements AgentHandle {
         this.sessionId = event.agentSessionId;
       }
       this.emit(event);
+      // The CLI reports itself when it takes the message, not when its process is up.
+      if (event.type === 'started') this.emit({ type: 'prompt-accepted' });
     };
     try {
       run.query = this.runQuery({ prompt: run.input, options: this.options(run.abort) });

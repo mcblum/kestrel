@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { RemoteSessions } from './remote-sessions.ts';
 
-const asked = (reply: Record<string, unknown>) => new RemoteSessions({ request: async () => JSON.parse(JSON.stringify(reply)) } as never).ask('mini', 'release.cut.start', {});
+const asked = (reply: Record<string, unknown>) => new RemoteSessions({ request: async () => JSON.parse(JSON.stringify(reply)) } as never).ask('mini', 'project.change', {});
 
 it('keeps the marks of a refusal it can read, and drops the rest', async () => {
   expect(await asked({ ok: false, reason: 'Choose another.', field: 'version', later: 1 })).toEqual({ ok: false, reached: true, reason: 'Choose another.', field: 'version' });

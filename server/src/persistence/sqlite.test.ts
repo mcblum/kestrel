@@ -4,12 +4,39 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { removedWorkText } from '../delegation.ts';
+import { askCutOffNews } from '../runtime/start-options.ts';
 import { sqlitePersistence } from './sqlite.ts';
 import { newRun, runJson } from '@kestrel/agent-contract/workflows';
 import { parseWorkflow } from '@kestrel/agent-contract/workflows';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 
 describe('an older store', () => {
+  it('finds the sessions whose reports still wait for a turn, once, and keeps that current', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
+    await sqlitePersistence(path).close();
+    const old = new DatabaseSync(path);
+    old.exec('DROP INDEX session_wakes_owed; ALTER TABLE session_detail DROP COLUMN wake_owed');
+    const insert = old.prepare('INSERT INTO sessions (id, title, agent, state, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const detail = old.prepare('INSERT INTO session_detail (session_id, json) VALUES (?, ?)');
+    // A report with a card, news that only goes along with a turn, and none.
+    for (const [id, inbox] of [['report', [{ text: 'Part finished' }]], ['ask', [askCutOffNews('Part', 'part-1')]], ['removed', [removedWorkText('Part', 'part-1')]], ['news', ['You were moved']], ['none', []]] as const) {
+      insert.run(id, id, 'codex', 'done', '', 1, 2);
+      detail.run(id, JSON.stringify({ messages: [], files: [], agentOutput: '', kestrelTools: 'unknown', inbox }));
+    }
+    old.close();
+    const db = sqlitePersistence(path);
+    expect(await db.listWakesOwed()).toEqual(expect.arrayContaining(['report', 'ask', 'removed']));
+    expect(await db.listWakesOwed()).toHaveLength(3);
+    const kept = async (id: string) => (await db.getDetail(id))!;
+    await db.putDetail('report', { ...(await kept('report')), inbox: [], wakeOwed: false });
+    await db.putDetail('removed', { ...(await kept('removed')), inbox: [], wakeOwed: false });
+    await db.putDetail('ask', { ...(await kept('ask')), inbox: [], wakeOwed: false });
+    await db.putDetail('none', { ...(await kept('none')), inbox: ['Cut off'], wakeOwed: true });
+    expect(await db.listWakesOwed()).toEqual(['none']);
+    await db.close();
+  });
+
   it('backfills followups once, rolls back checklist and transcript together and reopens from the partial index', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'kestrel-sqlite-')), 'kestrel.db');
     await sqlitePersistence(path).close();

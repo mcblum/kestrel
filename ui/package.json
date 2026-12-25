@@ -21,7 +21,6 @@
     "@kestrel/imported-sessions": "workspace:*",
     "@kestrel/navigation": "workspace:*",
     "@kestrel/panes": "workspace:*",
-    "@kestrel/release-lines": "workspace:*",
     "@kestrel/session-tags": "workspace:*",
     "@kestrel/settings": "workspace:*",
     "@kestrel/setup": "workspace:*",

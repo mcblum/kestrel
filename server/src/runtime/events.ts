@@ -14,6 +14,7 @@ import { UPDATED_REVIEW, VERDICT_LABEL } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { afterTurn, shouldFlush } from '@kestrel/agent-contract/sessions';
 import { appendSubagentOutput, isSubagentTool } from '@kestrel/agent-contract';
+import { moreOwed } from '../shared/wake-owed.ts';
 import { appendOutput, liveStatus } from '../transcript.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { imageCard } from './images.ts';
@@ -21,7 +22,7 @@ import { pickedUp, runEnded, unread } from './mid-turn.ts';
 import { changedFiles, noteFromText, trackSubagent, type Live } from './record.ts';
 
 /** The events `onAgentEvent` deals with before the turn's own (`applyTurnEvent`). */
-type TurnEvent = Exclude<AgentEvent, { type: 'context' | 'limits' | 'picked-up' | 'unread' | 'outside-allowed' | 'slash-commands' | 'tool-output' | 'background-ended' | 'background-tasks' | 'image' | 'mode' | 'subagent-output' }>;
+type TurnEvent = Exclude<AgentEvent, { type: 'prompt-accepted' | 'context' | 'limits' | 'picked-up' | 'unread' | 'outside-allowed' | 'slash-commands' | 'tool-output' | 'background-ended' | 'background-tasks' | 'image' | 'mode' | 'subagent-output' }>;
 
 export type EventHost = Pick<RuntimeHost, 'onEvent' | 'endRunning' | 'notice' | 'workspace' | 'agents' | 'upkeep' | 'background' | 'commands' | 'delegation' | 'display' | 'midTurn' | 'emitLive' | 'apply' | 'queue' | 'setQueue' | 'flushQueue' | 'approveReview' | 'turnComplete' | 'turnOver' | 'agentTurns' | 'planUsage'>;
 
@@ -35,8 +36,27 @@ function agentOf(host: Pick<RuntimeHost, 'agents'>, sessionId: string): Agent {
   return host.agents.get(sessionId) ?? 'claude';
 }
 
+/** Said of an agent, not by its conversation: no sign that it took the message. `started` is only its process being up. */
+const SAYS_NOTHING_OF_THE_TURN: ReadonlySet<AgentEvent['type']> = new Set(['started', 'limits', 'status', 'context', 'slash-commands', 'mode', 'background-tasks']);
+
+/**
+ * News given with a turn's message is the agent's once it took that message (`prompt-accepted`, or anything it says or
+ * does in the turn), and only then leaves what is stored. A turn that ends before puts it back: it goes with the next one.
+ */
+function settleUnheard(host: EventHost, id: string, rec: Live, event: AgentEvent): void {
+  if (!rec.unheard || SAYS_NOTHING_OF_THE_TURN.has(event.type)) return;
+  const { inbox, recorded, wakeOwed } = rec.unheard;
+  rec.unheard = null;
+  if (event.type !== 'failed' && !(event.type === 'done' && event.reason === 'stopped')) return host.queue(rec, () => host.upkeep.persist(id, rec));
+  rec.inbox = [...inbox, ...rec.inbox];
+  rec.recordedReports = [...recorded, ...rec.recordedReports];
+  rec.wakeOwed = moreOwed(rec.wakeOwed, wakeOwed);
+}
+
 /** What the agent reported, applied: live at once, and the slower work chained (`sideEffects`). */
 export function onAgentEvent(host: EventHost, id: string, rec: Live, event: AgentEvent): void {
+  settleUnheard(host, id, rec, event);
+  if (event.type === 'prompt-accepted') return;
   if (event.type === 'done' || event.type === 'failed' || event.type === 'needs-input' || (event.type === 'phase' && event.phase === 'background')) clearTurnWatch(rec);
   else if (event.type === 'phase' && event.phase === 'working') watchTurn(host, id, rec);
   else if (event.type !== 'limits' && event.type !== 'slash-commands') rec.turnWatch?.refresh();

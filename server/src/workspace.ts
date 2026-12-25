@@ -158,10 +158,10 @@ export function withElsewhereWorkflows(view: WorkspaceState, runs: readonly Run[
 
 /** What a window is told of a stored workflow: its progress, without the form, branch and runs the server keeps. */
 function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
-  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision, backportTargets, repair, tried } = record;
+  const { choices, index, status, line, awaitingStart, asked, route, existing, canReview, number, completion, mergedAt, reviewerId, viewRevision, repair, tried } = record;
   const base = record.base ?? record.form?.base;
   const title = record.title ?? record.form?.title;
-  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }), ...(backportTargets ? { backportTargets } : {}), ...(repair?.question ? { repair: { question: repair.question } } : {}), ...(tried?.length ? { tried } : {}) };
+  return { ...(record.id ? { id: record.id } : {}), ...(title ? { title } : {}), choices, index, status, line, awaitingStart, ...(awaitingStart && asked ? { asked } : {}), ...(awaitingStart && route ? { route } : {}), existing, canReview, number, base, completion, ...(reviewerId ? { reviewerId } : {}), ...(mergedAt === undefined ? {} : { mergedAt }), ...(viewRevision === undefined ? {} : { viewRevision }), ...(repair?.question ? { repair: { question: repair.question } } : {}), ...(tried?.length ? { tried } : {}) };
 }
 
 /** The last place given in the order this computer makes sidebars (`AsideOf.order`). This computer's own: never synced. */
@@ -421,8 +421,13 @@ export class Workspace {
     const session = state.sessions.find((s) => s.id === sessionId);
     if (!session) return null;
     // The user's words a child was given are not view data: they stay with the server (shared/user-said.ts).
-    const { userSaid: _words, ...stored } = (await this.db.getDetail(sessionId)) ?? EMPTY_DETAIL;
+    const { userSaid: _words, wakeOwed: _owed, receipts: _receipts, ...stored } = (await this.db.getDetail(sessionId)) ?? EMPTY_DETAIL;
     return { session, ...EMPTY_DETAIL, ...stored, trail: trailFor(sessionId, state) };
+  }
+
+  /** The sessions whose stored news should start a turn in them (shared/wake-owed.ts). */
+  wakesOwed(): Promise<string[]> {
+    return this.db.listWakesOwed();
   }
 
   /** The stored detail as it is, without defaults; null for a session that never had one. */
@@ -1614,12 +1619,17 @@ export class Workspace {
     return n;
   }
 
-  async setDetail(sessionId: string, detail: Partial<StoredDetail>, reviewPostedAt?: number): Promise<void> {
+  /** `late`: what depends on what is stored by the time this write runs, over `detail`. */
+  async setDetail(sessionId: string, detail: Partial<StoredDetail>, reviewPostedAt?: number, late?: (stored: StoredDetail) => Partial<StoredDetail>): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const current = (await tx.getDetail(sessionId)) ?? EMPTY_DETAIL;
-      await tx.putDetail(sessionId, { ...current, ...detail });
+      await this.mergeDetail(tx, sessionId, (stored) => ({ ...detail, ...late?.(stored) }));
       if (reviewPostedAt !== undefined) await tx.noteReviewPost(sessionId, reviewPostedAt);
     });
+  }
+
+  private async mergeDetail(tx: Pick<Persistence, 'getDetail' | 'putDetail'>, sessionId: string, detail: (stored: StoredDetail) => Partial<StoredDetail>): Promise<void> {
+    const stored = (await tx.getDetail(sessionId)) ?? EMPTY_DETAIL;
+    await tx.putDetail(sessionId, { ...stored, ...detail(stored) });
   }
 
   /**
@@ -1779,10 +1789,12 @@ export class Workspace {
   }
 
   /** Changes the record in one write; `change` returns null to leave it as it is. Parents here change links, so the state is recomputed. */
-  async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null): Promise<ElsewhereRecord | null> {
+  // `session`: a session's record written in the same step when there is a change, read when that step runs.
+  async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null, session?: { id: string; detail: (stored: StoredDetail) => Partial<StoredDetail> } | null): Promise<ElsewhereRecord | null> {
     const next = await this.db.transaction(async (tx) => {
       const updated = change(await settings.readElsewhere(tx));
       if (updated) await settings.saveElsewhere(tx, updated);
+      if (updated && session) await this.mergeDetail(tx, session.id, session.detail);
       return updated;
     });
     if (next) this.changed();
@@ -1884,22 +1896,6 @@ export class Workspace {
     });
     this.changed();
     return result;
-  }
-
-  /**
-   * Makes `childId`, a session already here, a delegate child of `parentId` (a backport started from the session the
-   * change was made in: release-lines/wire.ts), so its report lands where the change was made. Nothing when either is
-   * gone or the link is there.
-   */
-  async linkChild(parentId: string, childId: string): Promise<void> {
-    const linked = await this.db.transaction(async (tx) => {
-      const [sessions, links] = await Promise.all([tx.listSessions(), tx.listLinks()]);
-      if (!sessions.some((s) => s.id === parentId) || !sessions.some((s) => s.id === childId)) return false;
-      if (links.some((l) => l.childId === childId)) return false;
-      await tx.insertLink({ id: randomUUID(), parentId, childId, kind: 'delegate' });
-      return true;
-    });
-    if (linked) this.changed();
   }
 
   /** When folding, count existing branches beyond the first remote child as well as the sessions here. */

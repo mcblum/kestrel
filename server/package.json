@@ -30,7 +30,6 @@
     "@kestrel/provider-claude": "workspace:*",
     "@kestrel/provider-codex": "workspace:*",
     "@kestrel/provider-opencode": "workspace:*",
-    "@kestrel/release-lines": "workspace:*",
     "@kestrel/session-tags": "workspace:*",
     "@kestrel/settings": "workspace:*",
     "@kestrel/setup": "workspace:*",

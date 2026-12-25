@@ -13,7 +13,6 @@ import type { Agent } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
 import { branchHead, pushBranch, type PushOptions } from './push.ts';
-import { CheckRefused } from './step-failure.ts';
 import type { CommandRunner, HostCommands, RepoCommand } from './types.ts';
 
 export interface PRForm {
@@ -48,8 +47,6 @@ export interface HostOptions {
   run?: CommandRunner;
   /** The host's commands; GitHub's when absent. */
   commands?: HostCommands;
-  /** Why the branch must not be pushed (a release line, the develop branch: release-lines/push-guard.ts); null when it may. */
-  refusePush?: (branch: string) => Promise<string | null>;
 }
 
 export interface PrepareOptions extends HostOptions {
@@ -130,8 +127,6 @@ const CLOCK_SLACK_MS = 60_000;
 /** Pushes the branch to origin and opens the pull request; an open one for the branch is returned instead. */
 export async function publishPR(cwd: string, branch: string, form: PRForm, options: PublishOptions = {}): Promise<{ url: string }> {
   const commands = options.commands ?? githubCommands;
-  const refusal = options.refusePush ? await options.refusePush(branch) : null;
-  if (refusal) throw new CheckRefused(refusal, { by: 'kestrel', commit: '' });
   const command = repoCommand(cwd, options.run, PUBLISH_TIMEOUT_MS);
   // Recheck before a retry, so a lost HTTP response cannot create a duplicate PR.
   const existing = await commands.openRequestUrl(command, branch);

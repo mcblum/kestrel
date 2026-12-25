@@ -27,8 +27,6 @@ import { ReviewEndDock, WorkflowReviewActivity } from './ReviewEndCard.tsx';
 import { useReview } from '../review.ts';
 import { listTitles } from '../workflowTitles.ts';
 import './pr-workflow.css';
-import { LiveShipChoices, planShip, ReleaseShipChoices, useShipTargets } from '../releases/ReleaseShipChoices.tsx';
-import { TARGETS_PATH } from '../releases/client.ts';
 import { workflowClosedKey } from '@kestrel/agent-contract/sidebar';
 import type { Seen } from '@kestrel/agent-contract/core';
 
@@ -293,8 +291,7 @@ function Mark({ state }: { state: PRStepState }) {
 const ANSWER_HOLD_MS = 20_000;
 
 /** The choices being made on a card that asks how its workflow should run, before Start, and each part's Next time. */
-/** `ship`: the release lines picked under Also ship to, none until the user picks one (releases/ReleaseShipChoices.tsx). */
-interface PlanDraft { edits: WorkflowDraft; remember: WorkflowRemember; ship?: readonly string[] }
+interface PlanDraft { edits: WorkflowDraft; remember: WorkflowRemember }
 
 /** The parts a waiting workflow asks: those `workflowPlan` named when it was offered, or all three for one stored before. */
 const askedOf = (progress: PRWorkflowProgress): readonly PRWorkflowPart[] =>
@@ -304,15 +301,6 @@ const askedOf = (progress: PRWorkflowProgress): readonly PRWorkflowPart[] =>
 function ExistingPlan({ session, progress, draft, change, shell, layout }: { shell: WorkflowShell; layout: (detail: ReactNode) => ReactNode; session: SessionView; progress: PRWorkflowProgress; draft: PlanDraft | undefined; change: (draft: PlanDraft) => void }) {
   const { reviewer, reason, loading } = useReview(session.id);
   const { edits, remember } = draft ?? { edits: NO_WORKFLOW_DRAFT, remember: {} };
-  // Also ship to: the project's release lines, for a request into its develop branch; only lines that still exist are sent.
-  const targets = useShipTargets(session.filing.projectId, progress.base);
-  // Ticks saved on the workflow (on any computer) until the person changes them here.
-  const saved = progress.backportTargets;
-  // `draft.ship` is set only by a tick the person made here; until then the saved ticks stand and nothing is sent,
-  // whatever the project's lines say while they load or cannot be read.
-  const { shown: ship, send: shipToSend } = planShip(draft?.ship, saved, targets);
-  const lookup = useApp(s => s.pullRequests.get(session.id));
-  const requestHost = lookup?.state === 'ready' ? lookup.value.host : undefined;
   const asked = askedOf(progress);
   // Offered while no reviewer could run, it has its meant route back once one can, unless the user picked a route here.
   const choices = draftedWorkflow(progress.choices, edits, { canReview: !!reviewer, route: progress.route });
@@ -320,9 +308,8 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
   const shown = partsShown(asked, choices, !!reviewer);
   // A route picked here is the user's, recorded when the radio changes and kept through edits to the other choices,
   // also those made while it is shown as Skip review because no reviewer can run.
-  const setChoices = (next: PRWorkflowChoices) => change({ edits: draftAfterChange(edits, choices, next), remember, ...(draft?.ship ? { ship: draft.ship } : {}) });
-  const setRemember = (next: WorkflowRemember) => change({ edits, remember: next, ...(draft?.ship ? { ship: draft.ship } : {}) });
-  const setShip = (lines: string[]) => change({ edits, remember, ship: lines });
+  const setChoices = (next: PRWorkflowChoices) => change({ edits: draftAfterChange(edits, choices, next), remember });
+  const setRemember = (next: WorkflowRemember) => change({ edits, remember: next });
   const [busy, setBusy] = useState(false);
   // Answered: held until the workflow's record changes (this card then gives way), which for a session on another
   // computer arrives when that computer shares it, so the plan is not shown open again meanwhile (Matt, 2026-12-17).
@@ -346,8 +333,6 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
           });
         } else {
           const sent = Object.fromEntries(shown.map(part => [part, !!remember[part]]));
-          // The release lines ticked under Also ship to are kept on the workflow first, so a quick merge still ships them.
-          if (shipToSend && progress.id) await call(TARGETS_PATH, { method: 'POST', body: JSON.stringify({ sessionId: session.id, workflowId: progress.id, lines: shipToSend }) });
           await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, remember: sent }) });
         }
         answered = true;
@@ -363,7 +348,6 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
         asked={asked} remember={remember} setRemember={setRemember} />
-      <ReleaseShipChoices targets={targets} saved={saved} value={ship} change={setShip} {...(requestHost ? { host: requestHost } : {})} />
     </fieldset>)}
   </WorkflowCard>;
 }
@@ -387,9 +371,6 @@ function cancelWorkflow(sessionId: string, workflowId: string | undefined) {
 }
 
 /** The request a workflow is about, from the PR store: its title and branches, when the store has it. */
-/** The request host a session's lookup names, for the host's words. */
-const requestHostOf = (lookup: Sourced<PullRequestLookup> | undefined) => (lookup?.state === 'ready' ? lookup.value.host : undefined);
-
 function requestOf(lookup: Sourced<PullRequestLookup> | undefined, number: number | undefined) {
   if (!lookup || lookup.state !== 'ready' || number === undefined) return undefined;
   return lookup.value.pullRequests.find(pr => pr.number === number);
@@ -640,8 +621,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   if (progress.awaitingStart) return <><ExistingPlan key={key} shell={shell} layout={layout} session={session} progress={progress}
     draft={drafts[key]} change={draft => setDrafts(all => ({ ...all, [key]: draft }))} />{dock()}</>;
   return <><WorkflowCard key={sessionId} {...shell} footer={summary(progress)}>
-    {layout(<><WorkflowSteps sessionId={session.id} progress={progress} compact />
-      <LiveShipChoices sessionId={session.id} projectId={session.filing.projectId} progress={progress} {...(requestHostOf(pullRequests.get(session.id)) ? { host: requestHostOf(pullRequests.get(session.id))! } : {})} /></>)}
+    {layout(<WorkflowSteps sessionId={session.id} progress={progress} compact />)}
   </WorkflowCard>{dock()}</>;
 }
 
@@ -740,8 +720,6 @@ export function WorkflowSidebar({ activeId }: { activeId: string | null }) {
         </div>
         {flow.mergedAt !== undefined && <p className="pr-wfs-merged"><GitMerge size={13} aria-hidden />{mergedText(flow, now)}</p>}
         <div className="pr-wfs-steps"><WorkflowSteps sessionId={shown.id} progress={flow} compact open={e => openSession(shown.id, wantsNewTab(e))} /></div>
-        {/* Its release lines, ticked or shipped: still shown once the request merged and the card above the message box went. */}
-        <LiveShipChoices sessionId={shown.id} projectId={shown.filing.projectId} progress={flow} />
       </> : shown ? <>
         {title}
         <small className="rc-sub">No pull request for this session</small>

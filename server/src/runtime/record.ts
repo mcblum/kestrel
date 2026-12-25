@@ -10,6 +10,8 @@ import type { AgentEvent, AgentHandle } from '@kestrel/agent-contract';
 import type { ChangedFile, ChatMessage, LivePatch, SessionDetail, SessionSettings } from '@kestrel/agent-contract/core';
 import { DEFAULT_PERMISSION } from '@kestrel/agent-contract/core';
 import { applySubagent, type SubAgent } from '@kestrel/agent-contract';
+import type { RuntimeHost } from './host.ts';
+import { moreOwed, type WakeOwed } from '../shared/wake-owed.ts';
 import type { Launch } from './workdir.ts';
 import { EMPTY_QUEUE, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/sessions';
 import type { SessionUsage } from '@kestrel/agent-contract/core';
@@ -46,6 +48,21 @@ export interface Live {
   keptSteps: Set<string>;
   /** Messages for this session from other sessions, delivered with its next turn. */
   inbox: InboxNews[];
+  /** Some of `inbox` should start a turn here, not only go along with the next one (shared/wake-owed.ts). Stored. */
+  wakeOwed: WakeOwed;
+  /** The reports from other computers this session was given (`session.report` ids), the last `RECEIPTS_MAX`: one sent again is not kept twice. Stored. */
+  receipts: string[];
+  /**
+   * Reports being written now (`SessionRuntime.arrive`). Each is news only once its own write is done, so one that fails
+   * takes nothing of another with it, and none is read, woken for or stored by any other write before. Live only.
+   */
+  arriving: readonly ArrivingReport[];
+  /** Kestrel is starting a turn here for that news (delegation.ts `wake`): settles, never rejects, once the turn is under way or could not start. */
+  waking: Promise<void> | null;
+  /** Turns, compactions and moves being asked for here and not yet under way (`claimTurn`): no wake starts beside one. */
+  claims: number;
+  /** News sent with a message the agent has not taken yet: back in the inbox if it never does (runtime/events.ts). Stored as still waiting. */
+  unheard: { inbox: InboxNews[]; recorded: string[]; wakeOwed: WakeOwed } | null;
   /** The sessions whose news waits in the inbox, or was sent as a turn of its own (a review's findings). Not stored. */
   newsFrom: string[];
   /** The sessions whose news the turn now running (or last run) was given: what a next step it leaves is about. Not stored. */
@@ -185,6 +202,12 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     kestrelRequests: new Map(),
     keptSteps: new Set(),
     inbox: [],
+    wakeOwed: false,
+    receipts: [],
+    arriving: [],
+    waking: null,
+    claims: 0,
+    unheard: null,
     newsFrom: [],
     turnNewsFrom: [],
     queue: EMPTY_QUEUE,
@@ -267,6 +290,72 @@ export function sameSettings(a: SessionSettings, b: SessionSettings): boolean {
 
 /** Starting (no agent yet) or in a turn: either way a new message waits. */
 export const isWorking = (rec: Live | null | undefined): boolean => !!rec && (rec.launching !== null || !!rec.handle?.busy());
+
+/** A report on its way into a session: news for its inbox, or one that only goes along with its next turn. */
+export interface ArrivingReport {
+  /** Its id: the sender's, or one made here. Stored in the same write, which is how a later write knows it is in. */
+  receipt: string;
+  news: InboxNews | null;
+  recorded: string | null;
+  fromId: string | null;
+  wakeOwed: WakeOwed;
+}
+
+/** How many report ids a session remembers (`Live.receipts`): far more than can be on their way to it at once. */
+const RECEIPTS_MAX = 200;
+
+interface WaitingState { inbox: InboxNews[]; recordedReports: string[]; wakeOwed: WakeOwed; receipts: string[] }
+
+/** The same with one report added; one whose id is there already changes nothing. */
+function withReport(at: WaitingState, r: ArrivingReport): WaitingState {
+  if (at.receipts.includes(r.receipt)) return at;
+  return {
+    inbox: r.news === null ? at.inbox : [...at.inbox, r.news],
+    recordedReports: r.recorded === null ? at.recordedReports : [...at.recordedReports, r.recorded],
+    wakeOwed: moreOwed(at.wakeOwed, r.wakeOwed),
+    receipts: [...at.receipts, r.receipt].slice(-RECEIPTS_MAX),
+  };
+}
+
+/**
+ * The news to store as waiting: what an agent was sent and has not taken (`unheard`), and what is queued. Of what is
+ * arriving only reports whose own write is this one or is done (`stored`: the ids stored by now): a branch a report names
+ * is stored with it, so a start of Kestrel never finds the one without the other.
+ */
+export function waitingNews(rec: Live, stored: readonly string[] = []): WaitingState {
+  const { unheard } = rec;
+  const queued: WaitingState = {
+    inbox: [...(unheard?.inbox ?? []), ...rec.inbox],
+    recordedReports: [...(unheard?.recorded ?? []), ...rec.recordedReports],
+    wakeOwed: moreOwed(rec.wakeOwed, unheard?.wakeOwed ?? false),
+    receipts: rec.receipts,
+  };
+  return rec.arriving.filter((r) => stored.includes(r.receipt)).reduce(withReport, queued);
+}
+
+/** A report's write is over. Kept, it is the session's news from here; otherwise only it is forgotten. */
+export function settleArrival(rec: Live, report: ArrivingReport, kept: boolean): void {
+  rec.arriving = rec.arriving.filter((r) => r !== report);
+  if (!kept || rec.receipts.includes(report.receipt)) return;
+  Object.assign(rec, withReport({ inbox: rec.inbox, recordedReports: rec.recordedReports, wakeOwed: rec.wakeOwed, receipts: rec.receipts }, report));
+  if (report.fromId) rec.newsFrom.push(report.fromId);
+}
+
+/**
+ * Run something that starts a turn (or must have none start meanwhile): a wake under way is let finish first, and none
+ * begins beside it, so a session without an agent process never gets two. News that came meanwhile and was left waiting
+ * is looked at again afterwards.
+ */
+export async function claimTurn<T>(host: Pick<RuntimeHost, 'queue' | 'delegation'>, sessionId: string, rec: Live, run: () => Promise<T>): Promise<T> {
+  rec.claims++;
+  try {
+    while (rec.waking) await rec.waking;
+    return await run();
+  } finally {
+    rec.claims--;
+    if (rec.claims === 0 && rec.wakeOwed && !isWorking(rec)) host.queue(rec, () => host.delegation.wakeIfIdle(sessionId));
+  }
+}
 
 const NOTE_MAX = 120;
 

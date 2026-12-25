@@ -22,16 +22,14 @@ export function SaveBar({ watch, sticky = false, status }: { watch?: string; sti
   const changed = visible.some((d) => d.changed);
   const blocked = visible.some((d) => d.changed && d.blocked);
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
-  const wrong = problem ?? (saving ? null : visible.find((d) => d.changed && d.failure)?.failure ?? null);
-  const action = visible.find((d) => d.changed && d.action)?.action;
   return (
     <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label="Save changes">
-      <span className={`save-bar-status${wrong ? ' problem' : ''}`} role={wrong ? 'alert' : 'status'}>{wrong ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
+      <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
       <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(visible)}>Discard</button>
       <button type="button" className="primary-button" disabled={!changed || blocked || problem !== null || saving} onClick={async () => {
         setSaving(true);
         try { await saveDrafts(side, false, visible); } finally { setSaving(false); }
-      }}>{saving ? (action?.busy ?? 'Saving…') : (action?.label ?? 'Save changes')}</button>
+      }}>{saving ? 'Saving…' : 'Save changes'}</button>
     </footer>
   );
 }
@@ -45,7 +43,6 @@ export function UnsavedDialog() {
   const what = [...new Set(changed.map((d) => d.what))].join(' and ');
   const problem = changed.find((d) => d.problem !== null)?.problem ?? null;
   const blocked = changed.some((d) => d.blocked);
-  const action = changed.find((d) => d.action)?.action;
   return (
     <DialogShell icon={<Save size={18} />} eyebrow="Unsaved changes" title={`Save your changes to ${what}?`} busy={busy} onClose={leave.stay}
       actions={
@@ -54,7 +51,7 @@ export function UnsavedDialog() {
           <button type="button" className="pr-merge-confirm" data-autofocus disabled={busy || blocked || problem !== null} onClick={async () => {
             setBusy(true);
             try { await leave.save(); } finally { setBusy(false); }
-          }}>{busy ? (action?.busy ?? 'Saving…') : (action?.label ?? 'Save')}</button>
+          }}>{busy ? 'Saving…' : 'Save'}</button>
         </>
       }>
       <p>You changed {what} and have not saved. If you leave now without saving, those changes are lost.</p>

@@ -108,7 +108,7 @@ describe('outside work and its default gate', () => {
 
   it('holds exactly these actions, so whether a new one waits is a deliberate choice', () => {
     const held = WORKFLOW_ACTIONS.filter((action) => leavesComputer({ does: { action } as never }));
-    expect([...held].sort()).toEqual(['backport', 'create-ticket', 'cut-release', 'mark-complete', 'mark-ready', 'merge-when-green', 'open-draft', 'open-request', 'propose-ticket-move', 'request-comment', 'request-label', 'review', 'ticket-comment']);
+    expect([...held].sort()).toEqual(['create-ticket', 'mark-complete', 'mark-ready', 'merge-when-green', 'open-draft', 'open-request', 'propose-ticket-move', 'request-comment', 'request-label', 'review', 'ticket-comment']);
     const free = WORKFLOW_ACTIONS.filter((action) => !leavesComputer({ does: { action } as never }));
     expect([...free].sort()).toEqual(['followup', 'notify', 'store', 'wait', 'wait-for-merge', 'watch-base-pipeline', 'watch-ci']);
   });

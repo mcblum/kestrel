@@ -341,6 +341,7 @@ export class CodexHandle implements AgentHandle {
     const id = isObj(started) && isObj(started.turn) ? str(started.turn.id) : '';
     if (!id) throw new Error('Codex started a turn but did not say which.');
     this.turnId = id;
+    this.emit({ type: 'prompt-accepted' });
     if (this.stopping) await rpc.request('turn/interrupt', { threadId: this.threadId, turnId: id }).catch(() => undefined);
     return done;
   }

@@ -303,39 +303,6 @@ for (const theme of ['light', 'dark']) {
       }
     });
 
-    test(`Releases: a branch's changes sit under it with their own bar, indented, separators stopping at the indent (${theme}, ${size})`, { skip }, async () => {
-      const { tab, errors, close } = await open('releases', theme, width);
-      try {
-        const rows = tab.locator('.release-lines-table > .trow, .release-lines-table > .release-changes-bar');
-        const kinds = await rows.evaluateAll((els: Element[]) => els.map((el) => (el.classList.contains('release-changes-bar') ? 'bar' : el.classList.contains('release-change') ? 'change' : el.querySelector('.release-fold')!.textContent)));
-        assert.deepEqual(kinds, ['main', 'bar', 'change', 'change', 'change', 'change', 'release/0.4', 'release/0.3'], 'develop first, its changes directly under it, then the lines newest first');
-        const nestedAll = await tab.locator('.release-changes-bar .listing-bar > .listing-check').boundingBox();
-        const change = tab.locator('.release-lines-table .release-change').first();
-        const nestedCheck = await change.locator('.listing-check').boundingBox();
-        assert.ok(Math.abs(nestedAll.x - nestedCheck.x) <= 1, `the changes' Select all at ${nestedAll.x}, their checkboxes at ${nestedCheck.x}`);
-        const rule = await change.locator('.release-rule').boundingBox();
-        assert.ok(Math.abs(rule.x - nestedCheck.x) <= 1, `the separator starts at ${rule.x}, the indent at ${nestedCheck.x}`);
-        await checkHovered(tab, '.release-lines-table .release-change');
-        // Each list selects on its own: the branches' bar counts branches, the changes' bar counts changes.
-        const checks = tab.locator('.release-lines-table .release-change .listing-check');
-        await checks.nth(0).click();
-        await checks.nth(2).click({ modifiers: ['Shift'] });
-        assert.equal(await tab.locator('.release-changes-bar .listing-count').textContent(), '3 selected · 4 shown');
-        assert.equal(await tab.locator('.listing-count').first().textContent(), 'Select all 3 shown');
-        // Also ship to… opens the target picker; Escape closes it and gives the focus back to the button.
-        const ship = change.getByRole('button', { name: 'Also ship to…' });
-        await ship.click();
-        await tab.getByRole('dialog').waitFor();
-        await tab.keyboard.press('Escape');
-        await tab.getByRole('dialog').waitFor({ state: 'detached' });
-        assert.equal(await ship.evaluate((el: Element) => el === document.activeElement), true, 'the focus is back on Also ship to…');
-        assert.match(await tab.locator('.release-lines-table').innerText(), /release\/0\.4 · Pull request #496 open/);
-        assert.deepEqual(errors, []);
-      } finally {
-        await close();
-      }
-    });
-
     test(`A project of 700 sessions opens a page at a time, families whole, statuses in one column and dots after titles (${theme}, ${size})`, { skip }, async () => {
       const { tab, errors, close } = await open('project-sessions', theme, width);
       try {
@@ -399,50 +366,13 @@ for (const theme of ['light', 'dark']) {
       }
     });
 
-    test(`Start a release line keeps its footer in view while its commits scroll, and Escape closes the list first (${theme}, ${size})`, { skip }, async () => {
-      const { tab, errors, close } = await open('releases&view=many', theme, width);
-      try {
-        // A release branch's history has no controls: its last page puts the focus on its own first new row.
-        await tab.getByRole('button', { name: 'release/0.4', exact: true }).click();
-        const history = tab.getByRole('button', { name: 'Show 5 more changes on release/0.4' });
-        await history.focus();
-        await tab.keyboard.press('Enter');
-        assert.equal(await history.count(), 0);
-        assert.match(await tab.evaluate(() => (document.activeElement as HTMLElement).innerText), /^Earlier change 19\b/);
-        await tab.setViewportSize({ width, height: 600 });
-        await tab.getByRole('button', { name: 'Start release line…' }).click();
-        const dialog = tab.getByRole('dialog');
-        const version = dialog.getByRole('textbox', { name: 'Starting version' });
-        assert.equal(await version.evaluate((el: Element) => el === document.activeElement), true, 'the version takes the focus');
-        await dialog.getByRole('button', { name: 'Choose another commit' }).click();
-        const search = dialog.getByRole('textbox', { name: 'Search by title, SHA or request' });
-        assert.equal(await search.evaluate((el: Element) => el === document.activeElement), true, 'the search takes the focus');
-        await dialog.getByRole('button', { name: 'Show 20 more' }).click();
-        assert.equal(await dialog.locator('.start-commit').count(), 40);
-        assert.equal(await dialog.locator('.start-commit').nth(20).locator('.inbox-open').evaluate((el: Element) => el === document.activeElement), true, 'the first new commit has the focus');
-        const footer = await dialog.locator('.pr-merge-actions').boundingBox();
-        const box = await dialog.boundingBox();
-        assert.ok(bottom(footer) <= bottom(box) && bottom(box) <= 600, 'the footer is inside the dialog, the dialog inside the window');
-        await search.fill('Earlier change 190');
-        assert.equal(await dialog.locator('.start-commit').count(), 1);
-        await tab.keyboard.press('Escape');
-        assert.equal(await dialog.isVisible(), true, 'Escape closes the list, not the dialog');
-        assert.equal(await dialog.locator('.start-commit').count(), 0);
-        await tab.keyboard.press('Escape');
-        await dialog.waitFor({ state: 'detached' });
-        assert.deepEqual(errors, []);
-      } finally {
-        await close();
-      }
-    });
-
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
       ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
-      ['releases', '.release-lines-table .trow.release-branch', true], ['project-sessions', '.stable .trow', true],
+      ['project-sessions', '.stable .trow', true],
     ];
     test(`artifacts tiles keep their checkbox, name and menu inside the tile, hovered or not (${theme}, ${size})`, { skip }, async () => {
       const { tab, errors, close } = await open('artifacts&view=grid', theme, width);

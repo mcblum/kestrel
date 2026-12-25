@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@kestrel/git-defaults": "workspace:*",
-    "@kestrel/release-lines": "workspace:*",
     "@kestrel/session-tags": "workspace:*",
     "rrule": "2.8.1",
     "zod": "4.6.7"

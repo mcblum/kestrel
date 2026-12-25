@@ -58,15 +58,15 @@
   .kestrel .stable.with-group .tcell-group, .kestrel .stable.with-group .tcell-project { display: none; }
 }
 /* A narrow session list: Session, Status, Updated. Titles wrap, and a pull request goes under the row's text. After the
-   column rules above, which it replaces. Overview's compact rows (overview.css) and Releases (release-lines.css) lay
+   column rules above, which it replaces. Overview's compact rows (overview.css) lay
    themselves out. */
 @container session-list (max-width: 640px) {
-  .kestrel .stable[role='table']:not(.compact, .release-lines-table) :is(.thead, .trow) { grid-template-columns: minmax(0, 1fr) 106px 52px; gap: 4px 8px; }
-  .kestrel .stable:not(.compact, .release-lines-table) :is(.thead .tcell-pr, .tcell-pr:empty) { display: none; }
-  .kestrel .stable:not(.compact, .release-lines-table) .tcell-age { grid-column: 3; grid-row: 1; }
-  .kestrel .stable:not(.compact, .release-lines-table) .trow > .tcell-pr { grid-column: 1 / -1; }
-  .kestrel .stable:not(.compact, .release-lines-table) .trow:has(.listing-check) > .tcell-pr { padding-inline-start: calc(var(--listing-check) + var(--listing-inset)); }
-  .kestrel .stable:not(.compact) .trow-title:not(.release-fold) { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .kestrel .stable[role='table']:not(.compact) :is(.thead, .trow) { grid-template-columns: minmax(0, 1fr) 106px 52px; gap: 4px 8px; }
+  .kestrel .stable:not(.compact) :is(.thead .tcell-pr, .tcell-pr:empty) { display: none; }
+  .kestrel .stable:not(.compact) .tcell-age { grid-column: 3; grid-row: 1; }
+  .kestrel .stable:not(.compact) .trow > .tcell-pr { grid-column: 1 / -1; }
+  .kestrel .stable:not(.compact) .trow:has(.listing-check) > .tcell-pr { padding-inline-start: calc(var(--listing-check) + var(--listing-inset)); }
+  .kestrel .stable:not(.compact) .trow-title { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
   .kestrel .stable:not(.compact) :is(.trow-title-text, span.trow-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* A title with a dot runs on instead of being cut, so the dot is always drawn, after its last word. */
   .kestrel .stable:not(.compact) .trow-title-button:has(> .status-dot) { display: block; }

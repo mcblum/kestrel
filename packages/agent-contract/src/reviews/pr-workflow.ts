@@ -46,11 +46,6 @@ export function readPRWorkflow(value: unknown): PRWorkflowChoices | null {
 export { PR_STEPS, type PRStep } from './pr-workflow-definition.ts';
 
 export interface PRWorkflowProgress {
-  /**
-   * The release lines this request ships to once the host says it merged into the develop branch, with what became of
-   * each (release-lines/targets.ts); absent when none were ticked. Set through `POST /api/release-lines/targets`.
-   */
-  backportTargets?: import('../projects/release-lines.ts').BackportTargets;
   /** Monotonic revision of the visible workflow state. Older records start at revision one. */
   viewRevision?: number;
   /**

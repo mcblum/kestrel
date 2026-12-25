@@ -17,6 +17,7 @@ import type { StoredCommands } from '@kestrel/agent-contract';
 import type { WaitingStep } from '@kestrel/settings';
 import type { Agent, Group, Link, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionDetail, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/core';
 import type { PullRequestState } from '@kestrel/agent-contract/core';
+import type { WakeOwed } from '../shared/wake-owed.ts';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import type { PinRef } from '@kestrel/agent-contract/sidebar';
 import type { AccountChunk, AccountHead } from '@kestrel/agent-contract/computers';
@@ -32,13 +33,12 @@ import type { ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutput' | 'kestrelTools' | 'kestrelMissing' | 'projectMissing' | 'mcpServers' | 'agentSessionId' | 'settings' | 'queue' | 'usage' | 'slashCommands'> & {
   /** A prepared workflow lead can take its first turn even after a server restart. */
   workflowLead?: boolean;
-  /**
-   * The branch a workflow lead was cut from for its open stage's base (release-lines-plan.md, B.5), and the run that
-   * chose it: only that run's request opens against it (another run led by the same session resolves its own).
-   */
-  requestBase?: { run: string; branch: string };
   /** News from sessions this one started, waiting for its next turn. Never shown; absent when there is none. */
   inbox?: readonly InboxNews[];
+  /** Some of `inbox` should start a turn, not only go along with the next one (shared/wake-owed.ts). */
+  wakeOwed?: WakeOwed;
+  /** Reports from other computers already given to this session, by id (runtime/record.ts `receipts`). */
+  receipts?: readonly string[];
   /** Started by `spawn`: it has no link to say so, and it is held to its own worktree like any other child. */
   spawned?: boolean;
   /** For a spawned session: the session that spawned it (issue 74). */
@@ -202,6 +202,8 @@ export interface Persistence {
   putSetting(key: string, value: string): Promise<void>;
 
   listFollowups(): Promise<FollowupEntry[]>;
+  /** The sessions whose stored news should start a turn (shared/wake-owed.ts `owesWake`), without reading their conversations. */
+  listWakesOwed(): Promise<string[]>;
   getDetail(sessionId: string): Promise<StoredDetail | null>;
   putDetail(sessionId: string, detail: StoredDetail): Promise<void>;
 
@@ -390,6 +392,7 @@ export interface LocalDriver {
   deleteSetting(key: string): void;
   putSetting(key: string, value: string): void;
   listFollowups(): FollowupEntry[];
+  listWakesOwed(): string[];
   getDetail(sessionId: string): StoredDetail | null;
   putDetail(sessionId: string, detail: StoredDetail): void;
   listRequestLinks(sessionId: string): RequestLink[];

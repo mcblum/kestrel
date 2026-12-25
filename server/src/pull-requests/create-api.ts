@@ -55,8 +55,6 @@ export interface CreateDeps {
   onCreated?: (sessionId: string, autopilot: AutopilotChoice | null, reviewNext: boolean) => void;
   /** The project's Git defaults (git-defaults/prefs.ts): its base branch is the form's base. Automatic when absent. */
   gitDefaults?: (projectId: string | null) => Promise<GitDefaults>;
-  /** Why a branch of the project's checkout must not be pushed (release-lines/push-guard.ts); none refused when absent. */
-  pushRefusal?: (projectId: string | null, cwd: string, branch: string) => Promise<string | null>;
 }
 
 const ACTIONS = new Set(['pr-prepare', 'pr-create']);
@@ -100,13 +98,12 @@ export function createPRRoutes(deps: CreateDeps) {
   const branchOf = deps.branchOf ?? syncBranch;
   const glabSignIn = deps.glabSignIn ?? sharedGlabSignIn;
 
-  async function publish(cwd: string, branch: string, read: Read, commands: HostCommands, projectId: string | null): Promise<CreateAnswer> {
+  async function publish(cwd: string, branch: string, read: Read, commands: HostCommands): Promise<CreateAnswer> {
     const form = validatePRForm(await read());
     if (publishing.has(cwd)) return refused(409, `A ${hostTerms(commands.kind).long} is already being created for this checkout.`);
     publishing.add(cwd);
-    const guard = deps.pushRefusal;
     try {
-      return { status: 200, body: await publishPR(cwd, branch, form, { run: deps.run, commands, ...(guard ? { refusePush: (b: string) => guard(projectId, cwd, b) } : {}) }) };
+      return { status: 200, body: await publishPR(cwd, branch, form, { run: deps.run, commands }) };
     } finally {
       publishing.delete(cwd);
     }
@@ -146,7 +143,7 @@ export function createPRRoutes(deps: CreateDeps) {
             publishing.delete(cwd);
           }
         }
-        const created = await publish(cwd, branch, read, commands, session.startedIn);
+        const created = await publish(cwd, branch, read, commands);
         if (created.status === 200) deps.onCreated?.(session.id, autopilotChoice((await read()).autopilot), (await read()).reviewNext === true);
         return created;
       }

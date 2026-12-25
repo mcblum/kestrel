@@ -146,6 +146,18 @@ it('honours Add and move this session when the registration card is answered aft
   await until(async () => (await w.row(session.id))?.startedIn === project.id, 'move to the newly registered project');
 });
 
+it('a report that arrives while a kept card is open waits for the answer, then wakes the session', async () => {
+  const w = await world('claude');
+  const session = await w.ask(w.home.id, (t) => t.addProject({ path: makeRepo() }));
+  const card = w.openCard(session.id)!;
+  await w.restart();
+  await w.runtime.delegation.deliver(session.id, '[Kestrel] Part finished.');
+  expect(w.fake.turns).toHaveLength(0);
+  await w.runtime.answer(session.id, card.id, { optionId: 'deny' });
+  await until(() => w.fake.turns.length > 0, 'the report wakes it');
+  expect(w.fake.turns[0]!.text).toContain('[Kestrel] Part finished.');
+});
+
 it('uses the model picked on a delegation card after restarting', async () => {
   const w = await world('claude');
   const who = cleanWhoDoesWhat({

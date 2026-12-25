@@ -275,7 +275,7 @@ export async function interruptAfterRestart(workspace: Workspace): Promise<numbe
       const asker = await workspace.storedDetail(askerId);
       if (asker) {
         // Once, though this may run again after a recovery that did not finish.
-        if (!(asker.inbox ?? []).includes(news)) await workspace.setDetail(askerId, { inbox: [...(asker.inbox ?? []), news] });
+        if (!(asker.inbox ?? []).includes(news)) await workspace.setDetail(askerId, { inbox: [...(asker.inbox ?? []), news], wakeOwed: true });
         continue;
       }
       // An asker on another computer: the same words, held for it as a turn's report is, naming the requests of its

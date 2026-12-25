@@ -1,6 +1,7 @@
 // The slow, throttled work around a live session: storing its conversation, recomputing its
 // changed files from git, and writing what it is doing onto its row. Each is a timer per
 // session, so a burst of agent activity becomes one write.
+import type { StoredDetail } from '../persistence/types.ts';
 import { clearTurnWatch } from './turn-watch.ts';
 import type { StoredCommands } from '@kestrel/agent-contract';
 import { nextLandedIn } from '../filing.ts';
@@ -11,6 +12,7 @@ import type { ChangedFile, LivePatch } from '@kestrel/agent-contract/core';
 import { reasonOf } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
+import { waitingNews } from './record.ts';
 
 const PERSIST_MS = 400;
 const REFRESH_MS = 250;
@@ -160,8 +162,14 @@ export class Upkeep {
   // What is written is merged into what is stored (`setDetail`), so a list that can empty again
   // (the inbox, the askers) is always written: leaving it out would keep the old one, and news
   // already delivered would be delivered again after a restart.
+  // News handed to an agent that has not taken it yet is still stored as waiting: a crash from here gives it again.
   persist(id: string, rec: Live, reviewPostedAt?: number): Promise<void> {
-    return this.workspace.setDetail(id, { messages: rec.messages, reviewCards: rec.reviewCards, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, ...(rec.projectMissing.length ? { projectMissing: rec.projectMissing } : {}), ...(rec.mcpServers.length ? { mcpServers: rec.mcpServers } : {}), agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}), inbox: rec.inbox, commands: this.commandsOf(id), ...(rec.slashCommands.length ? { slashCommands: rec.slashCommands } : {}), spawned: rec.spawned, ...(rec.spawnedBy ? { spawnedBy: rec.spawnedBy } : {}), ...(rec.guest ? { guest: rec.guest } : {}), ...(rec.review ? { review: rec.review } : {}), ...(rec.roleRun ? { roleRun: rec.roleRun } : {}), ...(rec.designPass ? { designPass: rec.designPass } : {}), ...(rec.designHomes ? { designHomes: rec.designHomes } : {}), ...(rec.verifies ? { verifies: rec.verifies } : {}), ...(rec.verifyWaits ? { verifyWaits: rec.verifyWaits } : {}), ...(rec.tryFirst ? { tryFirst: rec.tryFirst } : {}), ...(rec.userSaid ? { userSaid: rec.userSaid } : {}), ...(rec.wroteAt !== null ? { wroteAt: rec.wroteAt } : {}), ...(rec.modelChosen ? { modelChosen: true } : {}), askers: rec.askers, recordAskers: rec.recordAskers, asks: rec.asks ?? [], recordedReports: rec.recordedReports, ...(rec.parentCompletion ? { parentCompletion: rec.parentCompletion } : {}), outsideAllowed: rec.outsideAllowed }, reviewPostedAt);
+    return this.workspace.setDetail(id, this.detailOf(id, rec), reviewPostedAt, (stored) => waitingNews(rec, stored.receipts));
+  }
+
+  /** All of a session's record that is stored, as it is now, without what is arriving (`waitingNews`). */
+  detailOf(id: string, rec: Live): Partial<StoredDetail> {
+    return { messages: rec.messages, reviewCards: rec.reviewCards, files: rec.files, agentOutput: rec.agentOutput, kestrelTools: rec.kestrelTools, kestrelMissing: rec.kestrelMissing, ...(rec.projectMissing.length ? { projectMissing: rec.projectMissing } : {}), ...(rec.mcpServers.length ? { mcpServers: rec.mcpServers } : {}), agentSessionId: rec.agentSessionId, settings: rec.settings, queue: rec.queue, ...(rec.usage ? { usage: rec.usage } : {}), ...waitingNews(rec), commands: this.commandsOf(id), ...(rec.slashCommands.length ? { slashCommands: rec.slashCommands } : {}), spawned: rec.spawned, ...(rec.spawnedBy ? { spawnedBy: rec.spawnedBy } : {}), ...(rec.guest ? { guest: rec.guest } : {}), ...(rec.review ? { review: rec.review } : {}), ...(rec.roleRun ? { roleRun: rec.roleRun } : {}), ...(rec.designPass ? { designPass: rec.designPass } : {}), ...(rec.designHomes ? { designHomes: rec.designHomes } : {}), ...(rec.verifies ? { verifies: rec.verifies } : {}), ...(rec.verifyWaits ? { verifyWaits: rec.verifyWaits } : {}), ...(rec.tryFirst ? { tryFirst: rec.tryFirst } : {}), ...(rec.userSaid ? { userSaid: rec.userSaid } : {}), ...(rec.wroteAt !== null ? { wroteAt: rec.wroteAt } : {}), ...(rec.modelChosen ? { modelChosen: true } : {}), askers: rec.askers, recordAskers: rec.recordAskers, asks: rec.asks ?? [], ...(rec.parentCompletion ? { parentCompletion: rec.parentCompletion } : {}), outsideAllowed: rec.outsideAllowed };
   }
 
   /** Stop every timer for a session that is ending or being removed. */

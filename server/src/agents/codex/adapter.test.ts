@@ -76,6 +76,10 @@ describe('Codex adapter, against a fake app-server', () => {
     expect(handle.busy()).toBe(true);
     const started = await t.next('started');
     expect(started).toMatchObject({ agentSessionId: 'thread-1', model: 'fake-1', kestrelTools: 'missing' });
+    // Its process being up is not the message taken: that is said once turn/start is answered.
+    await t.next('prompt-accepted');
+    expect(t.events.filter((e) => e.type === 'prompt-accepted')).toHaveLength(1);
+    expect(t.events.findIndex((e) => e.type === 'prompt-accepted')).toBeGreaterThan(t.events.indexOf(started));
     // The turn's tokens (the fake's one request: 990 in, 10 out) go with how it ended.
     expect(await t.next('done')).toEqual({ type: 'done', reason: 'complete', tokens: { input: 990, output: 10 } });
     expect(handle.busy()).toBe(false);

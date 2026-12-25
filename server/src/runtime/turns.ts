@@ -28,7 +28,7 @@ import { continueImported, continuing } from './continue-import.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { deliverHeld, deliverNote, sendDuringTurn } from './mid-turn.ts';
 import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/sessions';
-import { answersLabel, definedChange, isWorking, sameSettings, type Live } from './record.ts';
+import { answersLabel, claimTurn, definedChange, isWorking, sameSettings, type Live } from './record.ts';
 
 export type TurnHost = BringUpHost & Pick<RuntimeHost, 'onboardingModels' | 'background' | 'sandboxAllow' | 'midTurn' | 'emitLive' | 'setQueue' | 'sessionOrThrow' | 'recordFor' | 'steps'>;
 
@@ -174,7 +174,15 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
     await host.workspace.activateGuide(sessionId, agent);
   }
   if (!host.records.has(sessionId) && (await chatReply(host, sessionId, message, asked, opts, typedByUser))) return 'sent';
-  const { session, rec, carried } = await liveSession(host, sessionId, typedByUser);
+  const live = await liveSession(host, sessionId, typedByUser);
+  const send = () => replyTo(host, live, message, asked, opts, typedByUser);
+  // A wake for the inbox is the one thing that does not wait for a wake (delegation.ts `wake`).
+  return opts.inbox ? send() : claimTurn(host, sessionId, live.rec, send);
+}
+
+/** `reply`, once the session's record is there and no wake is starting a turn in it. */
+async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<ReturnType<typeof liveSession>>, message: string, asked: Partial<SessionSettings>, opts: ReplyOptions, typedByUser: boolean): Promise<'sent' | 'delivered' | 'queued'> {
+  const sessionId = session.id;
   const change = carried ? carriedChange(asked, session) : asked;
   // The card these words may start is the one waiting when the user sent them, whenever they reach the agent.
   const startable = typedByUser && !opts.composed && !opts.autopilot && !opts.held ? rec.startableByWords : undefined;
@@ -267,6 +275,11 @@ export async function note(host: TurnHost, sessionId: string, text: string, from
 /** Send what is queued now, as one turn: "Send now" after a stop, a failure or a restart. */
 export async function sendQueued(host: TurnHost, sessionId: string): Promise<void> {
   const { session, rec } = await liveSession(host, sessionId);
+  await claimTurn(host, sessionId, rec, () => sendQueuedTo(host, session, rec));
+}
+
+async function sendQueuedTo(host: TurnHost, session: Session, rec: Live): Promise<void> {
+  const sessionId = session.id;
   await discardCancelledRepairs(host, sessionId, rec);
   if (rec.queue.items.length === 0) throw new Refused('Nothing is queued.');
   if (isWorking(rec)) throw new Refused('The agent is still working. Queued messages go when this turn ends.');
@@ -351,9 +364,13 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   if (restarting) return restartUnstarted(host, session, rec, parts);
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
   // Recorded completions ride along with a turn that would happen anyway.
-  const recorded = rec.recordedReports.splice(0).join('\n');
+  const recordedReports = rec.recordedReports.splice(0);
+  const recorded = recordedReports.join('\n');
   const wakingForInbox = notice === 'inbox';
   const pendingNews = freshThread ? [...rec.inbox] : rec.inbox.splice(0);
+  // Until the agent takes the message, the news is not known to have reached it (runtime/events.ts `settleUnheard`).
+  rec.unheard = !freshThread && (pendingNews.length > 0 || recordedReports.length > 0) ? { inbox: pendingNews, recorded: recordedReports, wakeOwed: rec.wakeOwed } : null;
+  if (!freshThread) rec.wakeOwed = false;
   const inbox = pendingNews.map(inboxText).join('\n');
   const news = notice ? '' : inbox;
   const text = wakingForInbox ? inbox.trim() : outgoing;
@@ -404,6 +421,11 @@ export async function compactTurn(host: TurnHost, sessionId: string): Promise<vo
 
 async function compactAdmitted(host: TurnHost, sessionId: string): Promise<void> {
   const { session, rec } = await liveSession(host, sessionId);
+  await claimTurn(host, sessionId, rec, () => compactNow(host, session, rec));
+}
+
+async function compactNow(host: TurnHost, session: Session, rec: Live): Promise<void> {
+  const sessionId = session.id;
   // A card first: a turn waiting on one is also working, and the card is what the user can act on.
   if (rec.pendingInput.size > 0) throw new Refused('This session is waiting on your answer to a card. Answer it first, then compact.');
   if (isWorking(rec)) throw new Refused('The agent is working. Compact once this turn ends, or stop it first.');
@@ -514,6 +536,8 @@ async function answerStoredStep(host: TurnHost, sessionId: string, rec: Live, st
   } finally {
     await host.steps.remove(sessionId, requestId);
   }
+  // A report that came while the card was open waited for this answer.
+  await host.delegation.wakeIfIdle(sessionId);
 }
 
 /** The card's closing words when the answer could not be carried out after a restart. */

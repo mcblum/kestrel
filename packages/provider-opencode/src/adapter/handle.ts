@@ -288,6 +288,7 @@ export class OpencodeHandle implements AgentHandle {
     } else {
       await call('take the message', client.session.promptAsync({ sessionID, agent: policy.agent, parts: promptParts(text, attachments), ...(model ? { model } : {}), ...variant }))
         .catch((error: unknown) => requestFailed(error, done));
+      this.emit({ type: 'prompt-accepted' });
     }
     if (this.stopping) await client.session.abort({ sessionID }).catch(() => undefined);
     try {

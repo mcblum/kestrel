@@ -53,6 +53,7 @@ const DATA_METHODS = [
   'setPinOrder',
   'deletePin',
   'listFollowups',
+  'listWakesOwed',
   'getDetail',
   'putDetail',
   'listRequestLinks',

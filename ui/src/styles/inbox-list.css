@@ -177,8 +177,7 @@
   border-color: var(--s-line);
 }
 .kestrel .stable .trow.checked,
-.kestrel .inbox-row.review-select-row.checked,
-.kestrel .inbox-row.start-commit.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
+.kestrel .inbox-row.review-select-row.checked { background: color-mix(in srgb, var(--s-ink) 8%, var(--s-paper)); }
 .kestrel .review-select-row .inbox-title { font-size: 14px; }
 .kestrel .review-select-row .inbox-meta { font-size: 12px; }
 .kestrel .review-select-row .inbox-meta > .inbox-reference { display: inline-block; }

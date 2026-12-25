@@ -11,4 +11,3 @@ export * from './run-lead.ts';
 export * from './job-schedule.ts';
 export * from './command-secrets.ts';
 export * from './command-artifacts.ts';
-export * from './workflow-release.ts';

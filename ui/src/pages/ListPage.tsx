@@ -26,9 +26,7 @@ import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from '.
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
 import { AddFileButton } from '../artifacts/AddFileButton.tsx';
 import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
-import { PROJECT_TABS, projectTabOf } from '@kestrel/navigation';
-import { ReleasesTab } from '../releases/ReleasesTab.tsx';
-import { tracksReleaseLines, useReleaseConfig } from '../releases/client.ts';
+import { projectTabOf } from '@kestrel/navigation';
 import { ProjectElsewhereAdd, ProjectElsewhereLine } from './ProjectElsewhere.tsx';
 import { notHere } from '../awayProjects.ts';
 import '../styles/away-projects.css';
@@ -60,9 +58,6 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
   const tab = projectTabOf(view);
   const sessions = <SessionList view={view} workspace={workspace} sessions={inScope} title={title} elsewhere={elsewhere} onNewSession={newSession} />;
   const projectAgents = useProjectAgents(project?.id);
-  // Releases is a tab only for a project that tracks release lines (its Settings tab turns them on); open by its path, it says so.
-  const releases = tracksReleaseLines(useReleaseConfig(project?.id));
-  const projectTabs = useMemo(() => PROJECT_TABS.filter((t) => t !== 'releases' || releases || tab === 'releases'), [releases, tab]);
   // On the Agents tab's landing page the header's action makes an agent, through the same chooser as the empty tile.
   const agentsLanding = !!project && view.kind === 'project' && tab === 'agents' && !view.agent;
   const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
@@ -87,16 +82,11 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'upd
       />
       {project ? (
         <>
-          <ProjectTabs projectId={project.id} tab={tab} tabs={projectTabs} agentCount={projectAgents.owned.length} />
+          <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
             {elsewhere && <ProjectElsewhereAdd project={elsewhere} />}
             {sessions}
           </ProjectPanel>
-          {tab === 'releases' && (
-            <ProjectPanel projectId={project.id} tab="releases" shown>
-              <ReleasesTab project={project} />
-            </ProjectPanel>
-          )}
           {tab === 'instructions' && (
             <ProjectPanel projectId={project.id} tab="instructions" shown>
               <ProjectInstructionsTab project={project} />
