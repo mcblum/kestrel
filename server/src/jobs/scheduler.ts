@@ -54,6 +54,8 @@ interface SchedulerDeps {
    * is still under way (a reused session being compacted). Asked before the claim, and never waited on inside a pass.
    */
   ready?(job: Job, occ: JobOccurrence): Promise<{ until: number } | null>;
+  /** This computer's turn among a job's computers when load-based routing orders them (load-routing/service.ts); null: the job's own order. */
+  turn?(on: readonly string[], me: string): Promise<number | null>;
   stop(sessionId: string): Promise<void>;
   onSessionsChange(run: () => void): () => void;
   changed?(): void;
@@ -174,9 +176,10 @@ export class JobsScheduler {
       // A newly saved schedule or resumed job starts with its first future occurrence.
       const enabledAt = Math.max(job.head.at, book[`j|${job.id}|paused`]?.[0] ?? 0, book[`j|${job.id}|schedule`]?.[0] ?? 0);
       if (!due || due.at < enabledAt) continue;
-      const stagger = due.at + place * JOB_STAGGER_MS;
+      const turn = local ? place : await this.deps.turn?.(job.on, machine.id) ?? place;
+      const stagger = due.at + turn * JOB_STAGGER_MS;
       if (stagger > now) wake = Math.min(wake, stagger);
-      let step = jobStep(job, due, machine.id, now, !local);
+      let step = jobStep(job, due, machine.id, now, !local, undefined, turn);
       // Before the lock is asked for, so nothing it waits on counts against the service's time limit.
       const hold = step === 'claim' || step === 'run' ? await this.deps.ready?.(job, due) ?? null : null;
       if (hold) {
@@ -184,7 +187,7 @@ export class JobsScheduler {
         wake = Math.min(wake, hold.until);
         continue;
       }
-      if (step === 'claim') step = jobStep(job, due, machine.id, now, true, await jobClaims.claim(due, job));
+      if (step === 'claim') step = jobStep(job, due, machine.id, now, true, await jobClaims.claim(due, job), turn);
       if (step === 'missed' && (local || job.on.length === 1)) {
         await this.finish(job, due, { outcome: 'missed', summary: 'The scheduled run was missed.', at: now }, jobClaims);
       }

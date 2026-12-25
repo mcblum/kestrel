@@ -209,6 +209,8 @@ export const partOfAnother = (title: string, machine: string, starter: string, s
   `"${title}" (on ${machine}) was started by "${starter}" (${starterId}), and it merges back into that session's worktree, by that session. Ask it with ask_session to call merge_part, or tell the user.`;
 export const notYourWorktree = (title: string, into: string): string => `"${title}" branched from the worktree of "${into}", and it is merged back there, by that session. Ask it with ask_session, or tell the user.`;
 export const writerBusy = (guest: string): string => `"${guest}" is writing in this worktree now, and Kestrel will not commit its work in progress to branch a part from it. Delegate this part after it hands back, or leave worktree out.`;
+/** The same rule for a part on another computer, whose branch would be committed and pushed first. */
+export const writerBusyAway = (guest: string): string => `"${guest}" is writing in this worktree now, and Kestrel will not commit its work in progress to send it to another computer. Delegate this part after it hands back.`;
 export const intoUnderWay = (what: string): string => `A ${what} is under way in your worktree. Finish it or abort it, then merge again.`;
 export const intoGuestWriting = (guest: string): string => `"${guest}" is writing in your worktree now, and one session writes there at a time. Merge after it hands back.`;
 export const intoDirtyOverlap = (files: readonly string[]): string =>

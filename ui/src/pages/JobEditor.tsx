@@ -12,6 +12,8 @@ import { applyPreset } from '@kestrel/agent-contract';
 import { ProviderControl } from '../components/controls/ProviderControl.tsx';
 import { PresetControl } from '../components/controls/PresetControl.tsx';
 import { ModelControl } from '../components/controls/ModelControl.tsx';
+import { useLoadRouting } from '../load-routing/loadRouting.ts';
+import { LOAD_ROUTING_ORDER_NOTE } from '@kestrel/settings';
 import { useCapabilities } from '../components/controls/useCapabilities.ts';
 import { startDrag, useReorderTarget } from '../components/sidebarDrag.ts';
 import { PageHeader, PageHeaderTab } from './PageHeader.tsx';
@@ -30,6 +32,7 @@ export function JobEditor({ job }: { job?: Job }) {
   const computers = useApp(s => s.jobComputers);
   const here = useApp(s => s.jobComputerHere);
   const trial = useJobTrial();
+  const routing = useLoadRouting();
   const { presets } = useWhoDoesWhat();
   const tabKey = accountStorageKey(`kestrel.jobs.editor.${job?.id ?? 'new'}`);
   // A new job always starts at its first tab; an existing one reopens where it was left.
@@ -167,7 +170,7 @@ export function JobEditor({ job }: { job?: Job }) {
         </div>
         {tab === 'Execution' && <>
           <h2>Eligible computers</h2>
-          <p className="settings-help">Kestrel Connect offers the run in this order. Only one computer can hold it.</p>
+          <p className="settings-help">{routing.state === 'ready' && routing.value.on ? LOAD_ROUTING_ORDER_NOTE : 'Kestrel Connect offers the run in this order.'} Only one computer can hold it.</p>
           {choices.length ? <ul className="dir-list">{choices.map((id, index) =>
             <JobComputerRow key={id} id={id} name={name(id)} place={on.indexOf(id)} movable={choices.length > 1}
               toggle={checked => arrange(choices, other => other === id ? checked : on.includes(other))}

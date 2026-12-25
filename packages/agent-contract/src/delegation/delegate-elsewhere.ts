@@ -121,6 +121,14 @@ export function commitMessage(title: string, machine: string): string {
 export const pushRefused = (branch: string, machine: string, said: string): string =>
   `Could not push \`${branch}\` to \`origin\` for ${machine}: ${said.trim() || 'git did not say why.'} Nothing was started there. Bring the branch up to date with \`origin/${branch}\` and delegate again, or do this part here.`;
 
+/** The worktree left the branch the start was planned, and perhaps approved, for: nothing was committed, pushed or started. */
+export const branchChanged = (planned: string, now: string | null, machine: string): string =>
+  `This worktree was on \`${planned}\` when this was asked and is on ${now ? `\`${now}\`` : 'no branch'} now, so nothing was committed, pushed or started on ${machine}. Check out the branch you mean, then delegate again.`;
+
+/** Files changed since the start was planned with nothing to commit: committing them was never said, and leaving them out would split the call's parts. */
+export const changedSince = (branch: string): string =>
+  `Files changed in this worktree after this was asked, when \`${branch}\` had nothing to commit, so nothing was committed, pushed or started. Delegate again to send them too, or commit or undo them first.`;
+
 /** A commit git refused: nothing was pushed or started. */
 export const commitRefused = (said: string): string => `Kestrel could not commit this session's changes before sending them: ${said.trim() || 'git did not say why.'} Nothing was pushed or started. Commit them yourself, then delegate again.`;
 

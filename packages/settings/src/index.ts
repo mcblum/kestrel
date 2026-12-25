@@ -5,6 +5,7 @@ export * from './completion-prefs.ts';
 export * from './crash-reports.ts';
 export * from './delegation-limits.ts';
 export * from './keep-awake.ts';
+export * from './load-routing.ts';
 export * from './model-picker.ts';
 export * from './quit-check.ts';
 export * from './sandbox-inherit.ts';

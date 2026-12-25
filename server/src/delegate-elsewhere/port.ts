@@ -30,10 +30,12 @@ export interface ElsewherePort {
    * open: from what Connect holds in memory, never a fetch (machine-status.ts). For choosing where work goes.
    */
   loads(): Map<string, MachineStatus | null>;
+  /** This computer's own last status, as it was measured and sent; null before the first one. */
+  loadHere(): MachineStatus | null;
 }
 
 /** The port over a running Kestrel Connect. */
-export function connectPort(connect: Pick<ElsewherePort, 'claimRun' | 'runClaimedBy' | 'syncRuns' | 'runSent'> & { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[]; loads(): Map<string, MachineStatus | null> }): ElsewherePort {
+export function connectPort(connect: Pick<ElsewherePort, 'claimRun' | 'runClaimedBy' | 'syncRuns' | 'runSent'> & { device(): { id: string } | null; view(): { computerName: string }; otherComputers(): Machine[]; remote: { ask: ElsewherePort['ask'] }; keptOff(): readonly string[]; loads(): Map<string, MachineStatus | null>; loadHere(): MachineStatus | null }): ElsewherePort {
   return {
     here: () => {
       const device = connect.device();
@@ -43,6 +45,7 @@ export function connectPort(connect: Pick<ElsewherePort, 'claimRun' | 'runClaime
     ask: (machine, op, args, opts) => connect.remote.ask(machine, op, args, opts),
     keptOff: () => connect.keptOff(),
     loads: () => connect.loads(),
+    loadHere: () => connect.loadHere(),
     ...(connect.claimRun ? { claimRun: (followup) => connect.claimRun!(followup) } : {}),
     ...(connect.runClaimedBy ? { runClaimedBy: (followup) => connect.runClaimedBy!(followup) } : {}),
     ...(connect.syncRuns ? { syncRuns: () => connect.syncRuns!() } : {}),

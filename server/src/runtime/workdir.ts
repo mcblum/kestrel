@@ -11,6 +11,7 @@ import type { ReviewingComments } from '../review-requests/reviewing.ts';
 import type { ProcessSystem } from './kill-task.ts';
 import type { CommitSigningOptions } from '../commit-signing/prefs.ts';
 import type { CrashReportsOptions } from '../crash-reports/prefs.ts';
+import type { LoadRoutingOptions } from '../load-routing/service.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 import type { KnowledgeOptions } from '../knowledge/service.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
@@ -54,6 +55,8 @@ export interface RuntimeOptions {
   knowledge?: KnowledgeOptions;
   /** Where "Keep each project's edits in its own session" is kept (project-edits/prefs.ts). */
   projectEdits?: { settings?: SettingStore };
+  /** Where load-based routing's switch is kept, and what this computer can do (load-routing/service.ts). */
+  loadRouting?: Pick<LoadRoutingOptions, 'settings' | 'can'>;
   /** Where Settings → Workflow → Completing a session is kept (completion-prefs/prefs.ts). */
   completionPrefs?: { settings?: SettingStore };
   /** Where "Other devices may start sessions on this computer" is kept (remote-starts/prefs.ts). */

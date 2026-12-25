@@ -153,6 +153,7 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
       return [...state.sessions, ...state.archived.sessions];
     },
     ready,
+    turn: (on, me) => runtime.loadRouting.turn(on, me),
     prepare: async (job, occ, id, privateRun) => {
       // A workflow's schedule (workflows/inputs/schedule.ts): its run starts the workflow's run, already claimed here.
       const arrival = scheduleArrival(job, occ);

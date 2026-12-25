@@ -9,7 +9,7 @@ import { setFactoryWork, THIS_COMPUTER, useFactoryComputers } from './computersD
 const HELP = (
   <p className="settings-help">
     Which computers take what arrives for a workflow. A workflow runs on the computers it lists, in order; a computer
-    switched off here leaves its work to the next. Each computer keeps its own switch: a change is made on that computer,
+    switched off here leaves its work to the next. With load-based routing on (Settings → Workflow), the least busy of them goes first. Each computer keeps its own switch: a change is made on that computer,
     so one that cannot be reached cannot be changed until it can.
   </p>
 );

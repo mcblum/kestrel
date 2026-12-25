@@ -168,6 +168,7 @@ import { runsKeepingItOn, switchOffRefusal, toolsOffWhen } from '@kestrel/factor
 import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
 import { AGENT_LABEL, type Agent, type Followup, type LivePatch, type Project, type ProjectFolder, type Session, type SessionDetail, type SessionSettings } from '@kestrel/agent-contract/core';
 import { OpenIn } from './open-in/prefs.ts';
+import { LoadRouting } from './load-routing/service.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
 import { followupTools } from './followups/agent-tools.ts';
@@ -479,6 +480,8 @@ export class SessionRuntime implements McpSessions {
   private readonly baseRefresh: BaseRefresh;
   /** Settings → Workflow: whether an edit to another project's file is refused (project-edits/prefs.ts). */
   readonly projectEdits: ProjectEdits;
+  /** Settings → Workflow: work that names no computer goes to the least busy one (load-routing/service.ts). */
+  readonly loadRouting: LoadRouting;
   readonly completionPrefs: CompletionPrefsStore;
   /**
    * Which projects are kept off Kestrel Connect, set by the link when it is made (connect/link/start.ts); null where
@@ -1035,6 +1038,7 @@ export class SessionRuntime implements McpSessions {
     this.gitPrefs = new GitPrefs(opts.git);
     this.baseRefresh = new BaseRefresh({ enabled: () => this.gitPrefs.startFromLatest(), fetch: opts.baseFetch });
     this.projectEdits = new ProjectEdits(opts.projectEdits);
+    this.loadRouting = new LoadRouting({ ...opts.loadRouting, port: () => this.elsewhere ?? null, now: this.now });
     this.completionPrefs = new CompletionPrefsStore(opts.completionPrefs);
     this.imports = new Imports({ workspace, adapters, dataDirs: kestrelDataDirs(dataDir), now: this.now, attachments: this.attachments, projectFiles: this.projectFiles });
     this.knowledge = new Knowledge(async () => (await workspace.state()).projects, { ...opts.knowledge, proposing: opts.knowledge?.proposing ?? { workDir: join(dataDir, 'knowledge') } });

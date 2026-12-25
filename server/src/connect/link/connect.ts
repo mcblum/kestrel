@@ -2312,10 +2312,16 @@ export class KestrelConnect {
    */
   private hereDevice(d: ServiceDevice, inAccount: boolean, now: number): ConnectDevice {
     const listed = this.statuses.of(d.id, now);
-    const own = this.ownStatus;
-    const beat = own && (!listed || own.at >= listed.at) ? { ...own, live: isLive(own.at, now, this.link.statusMs ?? DEFAULT_STATUS_MS) } : listed;
+    const own = this.loadHere(now);
+    const beat = own && (!listed || own.at >= listed.at) ? own : listed;
     const published = this.offers?.published();
     return { id: d.id, name: d.name, kind: d.kind, inAccount, connected: this.channel.connected(d.id), here: true, beat, ...(published ? { takesWork: takesWorkOf(d.name, published).takesWork === true } : {}) };
+  }
+
+  /** This computer's own last status, as it was measured and sent; null before the first one. */
+  loadHere(now = this.deps.now?.() ?? Date.now()): MachineStatus | null {
+    const own = this.ownStatus;
+    return own ? { ...own, live: isLive(own.at, now, this.link.statusMs ?? DEFAULT_STATUS_MS) } : null;
   }
 
   /** The account's other computers' latest status by id (`{ load, at, live }`, or null), from what is held: no fetch. */

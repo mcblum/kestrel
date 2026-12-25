@@ -81,6 +81,8 @@ export interface IntakeDeps {
   takesWork(): boolean | Promise<boolean>;
   /** The runs started for an arrival record (their `input.arrival`), for one whose start was cut short; absent: none known. */
   runsOf?(arrival: string): Promise<readonly string[]>;
+  /** This computer's turn among a pinned workflow's computers when load-based routing orders them; null or absent: the workflow's own order. */
+  turn?(on: readonly string[]): Promise<number | null>;
   now(): number;
 }
 
@@ -164,7 +166,8 @@ export class Intake {
       const now = this.deps.now();
       const first = this.seen.get(id) ?? now;
       this.seen.set(id, first);
-      const due = first + place * JOB_STAGGER_MS;
+      const turn = on.length > 1 ? (await this.deps.turn?.(on)) ?? place : place;
+      const due = first + turn * JOB_STAGGER_MS;
       if (now < due) return { taken: 'wait', until: due, why: `It is for the computers before this one in "${routeWorkflow?.def.name ?? factory.name}" first.` };
       const answer: ClaimAnswer = claims ? await claims.claimArrival(factory.id, arrival.key, name, START_LIMIT_SECONDS) : 'unreachable';
       if (answer === 'done') return this.forget(id, { taken: 'done', why: 'Another computer of the account took it.', recorded: false });

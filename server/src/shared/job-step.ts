@@ -11,8 +11,10 @@ export interface ClaimRefused {
 }
 export type JobStep = 'run' | 'claim' | 'wait' | 'skip' | 'missed';
 
-export function jobStep(job: Job, occurrence: JobOccurrence, computer: string, now: number, account: boolean, answer?: ClaimAnswer): JobStep {
-  const place = account ? job.on.indexOf(computer) : 0;
+export function jobStep(job: Job, occurrence: JobOccurrence, computer: string, now: number, account: boolean, answer?: ClaimAnswer, turn?: number): JobStep {
+  // `turn`: when load-based routing orders the computers, this one's place among them (load-routing/service.ts).
+  const listed = account ? job.on.indexOf(computer) : 0;
+  const place = listed < 0 ? listed : turn ?? listed;
   if (job.paused || place < 0 || answer === 'done' || job.runs.some((run) =>
     run.occurrence === occurrence.id && ((run.end && (!account || run.claim?.by === computer || !run.claim && run.end.outcome === 'missed')) || run.claim?.by === computer))) return 'skip';
   if (answer === 'held' || job.runs.some((run) => run.claim && !run.end && (!account || run.claim.by === computer || run.occurrence !== occurrence.id))) return 'wait';

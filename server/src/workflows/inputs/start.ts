@@ -48,6 +48,7 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
     // Factories switched off (shared/factories-switch.ts): this computer takes nothing.
     takesWork: async () => runtime.agentBook.switch.on && (await opts.takesWork()),
     runsOf: async (arrival) => (await workspace.runs.list()).filter((run) => run.input.arrival === arrival).map((run) => run.id),
+    turn: (on) => runtime.loadRouting.turn(on.map((name) => computers().find((c) => c.id === name || c.name === name)?.id ?? name), here()),
     now,
   });
   runtime.workflowIntake = intake;

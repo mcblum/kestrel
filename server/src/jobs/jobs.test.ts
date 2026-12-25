@@ -355,6 +355,32 @@ describe('jobs service and scheduler', () => {
     }
   });
 
+  it('offers a run to the least busy computer first when load-based routing says whose turn it is', async () => {
+    // 'one' is second in the job's order; `turn` null keeps that order, 0 puts it first.
+    for (const [turn, claimsAt] of [[null, start + 30_000], [0, start]] as const) {
+      const timers = manualTimers(start - 60_000);
+      const book = new JobsBook(memoryPersistence(), timers.now);
+      await book.saveBook(bookWithNew({}, 'example', { at: start - hour, by: 'one' }, { ...fields, on: ['two', 'one'] }, start - hour), {});
+      const claimed: number[] = [];
+      const background = new Background();
+      const scheduler = new JobsScheduler({
+        book, timers, registry: background, machine: () => ({ id: 'one', account: true }), keptOff: async () => [], turn: async () => turn,
+        claims: { ...localClaims, claim: async () => { claimed.push(timers.now()); return 'yours'; } }, sessions: async () => [],
+        prepare: async () => ({ start: async () => {} }), stop: async () => {}, onSessionsChange: () => () => {},
+      });
+      try {
+        await background.quiesce();
+        for (const at of [start, start + 30_000]) {
+          timers.advance(at - timers.now());
+          await background.quiesce();
+        }
+        expect(claimed[0]).toBe(claimsAt);
+      } finally {
+        await scheduler.close();
+      }
+    }
+  });
+
   it('records a missed occurrence without reporting to the service', async () => {
     const timers = manualTimers(start + 31 * 60_000);
     const book = new JobsBook(memoryPersistence(), timers.now);

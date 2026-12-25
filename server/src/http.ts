@@ -47,6 +47,7 @@ import { organizeRoute } from './organize-api.ts';
 import { isSuggestionAnswer, suggestionRoute } from './suggestions/api.ts';
 import { FORM_ANSWER_BODY_BYTES } from '@kestrel/agent-contract/workflows';
 import { gitSettingsRoute } from './git-settings/api.ts';
+import { loadRoutingRoute } from './load-routing/api.ts';
 import { projectEditsRoute } from './project-edits/api.ts';
 import { completionPrefsRoute } from './completion-prefs/api.ts';
 import { completeSession } from './completion-prefs/complete-session.ts';
@@ -907,6 +908,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Workflow: keeping each project's edits in its own session (project-edits/api.ts).
     const projectEdits = runtime ? await projectEditsRoute(parts, method, () => readJson(req), runtime.projectEdits) : null;
     if (projectEdits) return send(req, res, projectEdits.status, projectEdits.body);
+    // Settings → Workflow: load-based routing (load-routing/api.ts).
+    const loadRouting = runtime ? await loadRoutingRoute(parts, method, () => readJson(req), runtime.loadRouting) : null;
+    if (loadRouting) return send(req, res, loadRouting.status, loadRouting.body);
     // Settings → Workflow: what happens beside marking a session complete (completion-prefs/api.ts).
     const completionPrefs = runtime ? await completionPrefsRoute(parts, method, () => readJson(req), runtime.completionPrefs) : null;
     if (completionPrefs) return send(req, res, completionPrefs.status, completionPrefs.body);

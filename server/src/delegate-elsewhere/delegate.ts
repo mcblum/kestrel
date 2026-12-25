@@ -26,13 +26,14 @@ import type { Link, SessionState } from '@kestrel/agent-contract/core';
 import type { ReportTo } from './reports.ts';
 import { nodePushStep, pushFailedText } from '../shared/node-push.ts';
 import { realPushGit } from '../runtime/node-push.ts';
-import { refusedThere, type Machine } from '@kestrel/agent-contract/computers';
+import { refusedThere, type Ability, type Machine } from '@kestrel/agent-contract/computers';
 import { depthOf, rootOf } from '@kestrel/agent-contract/core';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
-import { carryOut, childBranch, planFor } from './carry.ts';
-import { isBranchName, ownWorktreeRefusal, type PartElsewhere } from '@kestrel/agent-contract/delegation';
+import { carryOut, childBranch, PlanChanged, planFor } from './carry.ts';
+import { isBranchName, ownWorktreeRefusal, writerBusyAway, type PartElsewhere } from '@kestrel/agent-contract/delegation';
 import { kindWrites, partKind } from '@kestrel/agent-contract/core';
+import { checkNeeds, routeTasks, type Routed, type RouteDeps } from './route.ts';
 import { startThere, type StartThere } from './start.ts';
 import { REPORT_MAX } from '@kestrel/agent-contract/delegation';
 import type { UserSaid } from '@kestrel/agent-contract/sessions';
@@ -49,6 +50,8 @@ export interface ElsewhereBrief {
   role?: string;
   title?: string;
   machine?: string;
+  /** What the computer it runs on must have (computers/abilities.ts). */
+  needs?: readonly Ability[];
   /** `own` or `guest`: a part on another computer always works in a worktree of its own there (shared/own-worktree.ts). */
   worktree?: string;
   completion?: import('@kestrel/agent-contract').CompletionMode;
@@ -58,6 +61,8 @@ export interface ElsewhereBrief {
 export interface RemoteTask {
   completion?: ElsewhereBrief['completion'];
   machine: Machine;
+  /** Chosen by load-based routing (route.ts): its CPU then, in whole percent. */
+  routedAt?: number;
   project: Project;
   projectThere: string;
   brief: string;
@@ -103,10 +108,18 @@ export interface RemoteResult {
   note?: string;
 }
 
+/** On an approval card, why a computer nobody named is there; '' for one that was named. Not its CPU: a card is compared after a restart. */
+export const routedWords = (t: Pick<RemoteTask, 'routedAt'>): string => (t.routedAt === undefined ? '' : ' (least busy)');
+
+/** The caller's branches as `send` left them on `origin`: where the work starts, or why it cannot. */
+export type SentBranches = ReadonlyMap<string, { from: ElsewhereFrom } | { refused: string }>;
+
 export class ElsewhereDelegation {
   constructor(
     private readonly rt: SessionRuntime,
     private readonly ws: Workspace,
+    /** The session other than this one that is writing in the worktree it works in, if any. */
+    private readonly otherWriter: (callerId: string, sessions: readonly Session[]) => { title: string } | null,
   ) {}
 
   /**
@@ -126,8 +139,28 @@ export class ElsewhereDelegation {
     return placed;
   }
 
-  /** Every task for another computer resolved, or all their problems refused at once. */
-  async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[], projectId?: string): Promise<RemoteTask[]> {
+  /** The computer load-based routing gives each task that is not `fixed` (route.ts); this one while it is off. `unrelated`: a `spawn`. */
+  route(caller: Session, tasks: readonly ElsewhereBrief[], fixed: readonly boolean[], unrelated = false): Promise<Routed[]> {
+    return routeTasks(this.routeDeps(unrelated), caller, tasks, fixed);
+  }
+
+  /** Refuses a task whose computer lacks what it needs. */
+  checkNeeds(tasks: readonly ElsewhereBrief[], placed: readonly (Machine | null)[]): Promise<void> {
+    return checkNeeds(this.routeDeps(), tasks, placed);
+  }
+
+  private routeDeps(unrelated = false): RouteDeps {
+    return {
+      port: this.rt.elsewhere,
+      routing: this.rt.loadRouting,
+      projects: async () => (await this.ws.view()).projects,
+      offers: () => this.ws.accountOffers.view(),
+      check: (caller, task, machine) => this.resolve(caller, [{ task, machine }], undefined, unrelated),
+    };
+  }
+
+  /** Every task for another computer resolved, or all their problems refused at once. `unrelated`: a `spawn`, which takes nothing of the caller's worktree. */
+  async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[], projectId?: string, unrelated = false): Promise<RemoteTask[]> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused('Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here.');
     const [view, offers, state, book] = await Promise.all([this.ws.view(), this.ws.accountOffers.view(), this.ws.state(), tasks.some(({ task }) => task.role !== undefined) ? this.rt.agentBook.inUse() : null]);
@@ -180,9 +213,17 @@ export class ElsewhereDelegation {
         continue;
       }
       const sameProject = home !== null && found.project.id === home;
-      const plan = await planFor({ sameProject, project: found.project.name, machine: m.name, keptOff: home !== null && port.keptOff().includes(home), plainFolder: homeFolder ? !homeFolder.isGit : false, worktreePath: caller.worktreePath && !caller.worktreeDiscarded ? caller.worktreePath : null });
+      const keptOff = home !== null && port.keptOff().includes(home);
+      // An unrelated start takes no branch, so what the caller's branch allows does not matter; being kept off still does.
+      const plan: CallerPlan = unrelated && !(sameProject && keptOff) ? { kind: 'base' } : await planFor({ sameProject, project: found.project.name, machine: m.name, keptOff, plainFolder: homeFolder ? !homeFolder.isGit : false, worktreePath: caller.worktreePath && !caller.worktreeDiscarded ? caller.worktreePath : null });
       if (plan.kind === 'refused') {
         problems.push(plan.reason);
+        continue;
+      }
+      // Its half-made changes are never committed for it (one writer per worktree).
+      const writer = plan.kind === 'push' && plan.commit ? this.otherWriter(caller.id, state.sessions) : null;
+      if (writer) {
+        problems.push(writerBusyAway(writer.title));
         continue;
       }
       const part = role !== null && sameProject && kindWrites(partKind(role)) && plan.kind === 'push';
@@ -208,15 +249,41 @@ export class ElsewhereDelegation {
   /** The approval card's line for a task sent to another computer. */
   line(t: RemoteTask, title: string | null): string {
     const from = t.plan.kind === 'push' ? ` · from \`${t.plan.branch}\`${t.plan.commit ? ' (changed files committed first)' : ''}` : '';
-    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name} · ${t.role ? `${partLabel(t.role)} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
+    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name}${routedWords(t)} · ${t.role ? `${partLabel(t.role)} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
   }
 
   /**
-   * Starts each task on its computer: the caller's branch pushed once (committed first when files are changed), the
-   * child recorded here under the caller (and in the workstream, `delegateElsewhere`) and started there. A task whose
-   * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead.
+   * The caller's branch pushed once for all the tasks that start from it, its changed files committed first. Done before
+   * any part of the call starts, here too: nothing new writes in the worktree while it is committed, and parts here
+   * branch from the same commit. A worktree that changed since the plan refuses the whole call. `pushed` is told at once, before any other computer is asked for anything.
    */
-  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, started: (childId: string) => void, said: UserSaid | null = null, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+  async send(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], pushed: (branch: string, committed: boolean) => void): Promise<SentBranches> {
+    const sent = new Map<string, { from: ElsewhereFrom } | { refused: string }>();
+    const mayCommit = async (): Promise<void> => {
+      const writer = this.otherWriter(callerId, (await this.ws.state()).sessions);
+      if (writer) throw new Refused(writerBusyAway(writer.title));
+    };
+    for (const [i, t] of tasks.entries()) {
+      if (t.plan.kind !== 'push' || sent.has(t.plan.branch)) continue;
+      try {
+        const { from, committed } = await carryOut(caller.worktreePath!, t.plan, { title: titles[i] ?? titleFrom(t.brief), machine: t.machine.name, project: t.project.name }, { mayCommit, keptOff: () => this.rt.elsewhere?.keptOff().includes(t.project.id) ?? false });
+        sent.set(t.plan.branch, { from });
+        pushed(t.plan.branch, committed);
+      } catch (error) {
+        if (!(error instanceof Refused) || error instanceof PlanChanged) throw error;
+        sent.set(t.plan.branch, { refused: error.message });
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * Starts each task on its computer, from the branch `send` pushed: the
+   * child recorded here under the caller (and in the workstream, `delegateElsewhere`) and started there. A task whose
+   * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead. `outcome` is told
+   * how each went as it is known.
+   */
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, sent: SentBranches, outcome: (task: RemoteTask, result: RemoteResult) => void, said: UserSaid | null = null, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
     const port = this.rt.elsewhere!;
     const state = await this.ws.state();
     const record = await this.ws.elsewhere();
@@ -227,23 +294,23 @@ export class ElsewhereDelegation {
     const timeoutMinutes = await this.ws.sessionTimeoutMinutes();
     const inheritsCommands = await this.rt.delegatesCommandsUnasked(callerId, parentMode);
     const computer = port.here()?.name ?? 'another computer';
-    const pushes = new Map<string, Promise<ElsewhereFrom>>();
     const results: RemoteResult[] = [];
+    const add = (t: RemoteTask, result: RemoteResult): void => {
+      results.push(result);
+      outcome(t, result);
+    };
     let workstream = null as { name: string; created: boolean } | null;
     for (const [i, t] of tasks.entries()) {
       const title = titles[i] ?? titleFrom(t.brief);
       const base = { id: '', title, project: t.project.name, agent: t.agent, on: t.machine.name, ...(t.wasGuest ? { note: notAGuest(t.machine.name) } : {}) };
       let from: ElsewhereFrom | null = null;
       if (t.plan.kind === 'push') {
-        const key = t.plan.branch;
-        if (!pushes.has(key)) pushes.set(key, carryOut(caller.worktreePath!, t.plan, title, t.machine.name));
-        try {
-          from = await pushes.get(key)!;
-        } catch (error) {
-          if (!(error instanceof Refused)) throw error;
-          results.push({ ...base, started: false, error: error.message });
+        const branch = sent.get(t.plan.branch)!;
+        if ('refused' in branch) {
+          add(t, { ...base, started: false, error: branch.refused });
           continue;
         }
+        from = branch.from;
       }
       const startId = assignment?.id ?? randomUUID();
       const link: ElsewhereLink = { parentId: callerId, parentTitle: caller.title, computer, kind: 'delegate', depth, ...(inheritsCommands ? { inheritsCommands } : {}), ...(t.completion === 'record' ? { completion: t.completion } : {}) };
@@ -257,16 +324,16 @@ export class ElsewhereDelegation {
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
+        outcome(t, { ...base, started: false, error: error instanceof Error ? error.message : String(error) });
         throw error;
       });
       if (reason) {
         await this.ws.dropChildElsewhere(startId);
-        results.push({ ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+        add(t, { ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
         continue;
       }
       if (assignment) await assignment.linked(startId);
-      started(startId);
-      results.push({ ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+      add(t, { ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
     }
     return { results, workstream };
   }

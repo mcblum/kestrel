@@ -54,13 +54,13 @@ import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/sessions
 import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, REVIEW_END_NOTE, reviewEndId, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type ReviewEnd, type ReviewedBy, type RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
-import { boundFeedback, defaultComputer, findingsFeedbackText } from '@kestrel/agent-contract/delegation';
+import { boundFeedback, defaultComputer, findingsFeedbackText, type ElsewhereFrom } from '@kestrel/agent-contract/delegation';
 import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/sessions';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/factories';
 import { stoppedLine, stoppedPhrase, stoppedTold, stopRefusal, holdFoldRelease, withExpect, withPartElsewhere, withoutExpect, waitsElsewhere, unknownSession, notYourStatus, movedOnlyByHandoff, type ReportAs } from '@kestrel/agent-contract/delegation';
-import type { Machine } from '@kestrel/agent-contract/computers';
+import type { Ability, Machine } from '@kestrel/agent-contract/computers';
 import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole, type CompletionMode, ASSIGNMENT_GUIDANCE } from '@kestrel/agent-contract';
 import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/core';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
@@ -71,7 +71,8 @@ import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/ag
 import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
 import { ReviewedCommits } from './pull-requests/reviewed-commit.ts';
-import { ElsewhereDelegation, type RemoteResult, type StatusRow } from './delegate-elsewhere/delegate.ts';
+import { ElsewhereDelegation, routedWords, type RemoteResult, type RemoteTask, type StatusRow } from './delegate-elsewhere/delegate.ts';
+import { notStartedNotice, pushedNotice, sentNotice, stayedNotice } from './delegate-elsewhere/route.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
 import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from '@kestrel/settings';
 
@@ -156,7 +157,7 @@ type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief
 const CONTINUE_HERE = 'Nothing was delegated. Continue the requested work in this session. Do not propose another delegation for this work.';
 const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were started. Do not propose it again.';
 
-type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null; /** A run's stage: the Who does what preset its "Runs on" names, used first when it can run (shared/workflow.ts `WorkflowStage.preset`). */ stagePreset?: string };
+type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** What the computer it runs on must have (computers/abilities.ts). */ needs?: readonly Ability[]; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null; /** A run's stage: the Who does what preset its "Runs on" names, used first when it can run (shared/workflow.ts `WorkflowStage.preset`). */ stagePreset?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; /** The role the task was given for (shared/roles.ts), resolved from its name. */ role: RolePart | null; /** The agent of the account's book that fills the role (`whoDoes`), the version of its instructions and its factory. */ agentOf?: PartAgent & { name: string }; /** The factory the part was resolved in (`factoryForPart`); absent with none. */ factory?: string; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved'] };
 /** A stage's "Runs on" preset first, then the runners it would have had, each once: those are what it falls back to. */
@@ -240,7 +241,7 @@ export class Delegation {
   private awayCache: ElsewhereDelegation | null = null;
   /** Work on the account's other computers (delegate-elsewhere/): the tasks that name a `machine`, and reports across. */
   private get away(): ElsewhereDelegation {
-    return (this.awayCache ??= new ElsewhereDelegation(this.rt, this.ws));
+    return (this.awayCache ??= new ElsewhereDelegation(this.rt, this.ws, (callerId, sessions) => this.otherWriterIn(callerId, sessions)));
   }
 
   private partsCache: OwnWorktreeParts | null = null;
@@ -520,11 +521,34 @@ export class Delegation {
     return routedRunners(who, role, this.rt.planUsage.view(), this.rt.availableAgents(), Date.now(), among);
   }
 
-  /** The guest now writing in a host's worktree, if any. */
-  private writerIn(hostId: string, sessions: readonly Session[]): ({ title: string; id: string } & RolePart) | null {
-    const writer = sessions.find((s) => s.state === 'running' && this.rt.recordOf(s.id)?.guest?.hostId === hostId && this.rt.recordOf(s.id)!.guest!.writes);
+  /** The guest that holds a host's worktree, if any: writing now, or part way and waiting there on the user's answer (`asking`). */
+  private writerIn(hostId: string, sessions: readonly Session[]): ({ title: string; id: string; asking: boolean } & RolePart) | null {
+    const writer = sessions.find((s) => {
+      const rec = this.rt.recordOf(s.id);
+      return rec?.guest?.hostId === hostId && rec.guest.writes && (s.state === 'running' || (s.state === 'attention' && rec.pendingInput.size > 0));
+    });
     const guest = writer ? this.rt.recordOf(writer.id)!.guest! : null;
-    return writer && guest ? { title: writer.title, id: writer.id, role: guest.role, ...(guest.kind ? { kind: guest.kind } : {}), ...(guest.name ? { name: guest.name } : {}) } : null;
+    return writer && guest ? { title: writer.title, id: writer.id, asking: writer.state === 'attention', role: guest.role, ...(guest.kind ? { kind: guest.kind } : {}), ...(guest.name ? { name: guest.name } : {}) } : null;
+  }
+
+  /** The session other than `callerId` writing in the worktree `callerId` works in (its own, or its host's), if any. */
+  private otherWriterIn(callerId: string, sessions: readonly Session[]): { title: string } | null {
+    const writer = this.writerIn(this.rt.recordOf(callerId)?.guest?.hostId ?? callerId, sessions);
+    return writer && writer.id !== callerId ? writer : null;
+  }
+
+  /** A start on this computer that its load does not show yet (load-routing/service.ts). */
+  private countHere(): void {
+    const here = this.rt.elsewhere?.here();
+    if (here) this.rt.loadRouting.sent(here.id);
+  }
+
+  /** How work sent to another computer went: a start counts there, and one placed by load is said to the user, who was not asked. */
+  private wentAway(callerId: string, task: RemoteTask, r: RemoteResult): void {
+    if (r.started) this.rt.loadRouting.sent(task.machine.id);
+    if (task.routedAt === undefined) return;
+    if (r.started) this.rt.notice(callerId, sentNotice(r.title, { name: r.on, cpu: task.routedAt }), 'info');
+    else this.rt.notice(callerId, notStartedNotice(r.title, r.on, r.error ?? 'it gave no reason.'), 'warning');
   }
 
   /**
@@ -536,12 +560,8 @@ export class Delegation {
   private async fixUnderWay(hostId: string): Promise<{ key: string; until: string } | null> {
     const sessions = (await this.ws.state()).sessions;
     const writer = this.writerIn(hostId, sessions);
-    if (writer) return { key: `at-work:${writer.id}`, until: `"${writer.title}" has finished in this worktree` };
-    const asking = sessions.find((s) => {
-      const rec = this.rt.recordOf(s.id);
-      return s.state === 'attention' && rec?.guest?.hostId === hostId && rec.guest.writes && rec.pendingInput.size > 0;
-    });
-    if (asking) return { key: `asking:${asking.id}`, until: `"${asking.title}", which waits for your answer, has finished in this worktree` };
+    if (writer && !writer.asking) return { key: `at-work:${writer.id}`, until: `"${writer.title}" has finished in this worktree` };
+    if (writer) return { key: `asking:${writer.id}`, until: `"${writer.title}", which waits for your answer, has finished in this worktree` };
     // A session the author gave part of the fix to on this turn (a fix that belongs in another project is made there)
     // has not reported back: the author hears when it does, and that turn's end is the answer. Owed until its report
     // has been delivered (`heardFrom`), here or on another computer: a session is a session, wherever it runs. Never
@@ -852,7 +872,7 @@ export class Delegation {
   private async handoffAway(callerId: string, caller: Session, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean }, machine: Machine, named: string | null): Promise<ToolResult> {
     const summary = (a.summary ?? '').trim();
     if (!summary) throw new Refused('handoff needs a summary: everything the new session must know, since it sees nothing else of this conversation.');
-    const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent }, machine }]);
+    const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent }, machine }], undefined, true);
     const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
     const where = `${plain.project.name} on ${machine.name}`;
     if (a.archive_self) {
@@ -923,12 +943,21 @@ export class Delegation {
     // what it means where the task is resolved (delegate-elsewhere/delegate.ts; shared/own-worktree.ts).
     for (const t of tasks) if (t.machine?.trim() && t.worktree !== undefined && !WORKTREE_CHOICES.includes(t.worktree as WorktreeChoice)) throw new Refused(worktreeValueRefusal(t.worktree));
     // A task that names another computer goes there (delegate-elsewhere/); the rest start here, as always.
-    const placed = assignment ? [assignment.machine ?? null] : this.away.place(tasks);
+    const byName = assignment ? [assignment.machine ?? null] : this.away.place(tasks);
+    // Load-based routing (Settings → Workflow) places the tasks that name no computer. Not a followup's item or a part
+    // from the queue, whose place the user approved, nor work that is this worktree's or directory's alone.
+    const home = caller.landedIn ?? caller.startedIn;
+    const stays = await Promise.all(tasks.map(async (t, i) => assignment !== undefined || fromQueue !== undefined || byName[i] !== null || !!t.machine?.trim() || !!t.folder?.trim() || t.worktree === 'guest'
+      || (buildHold !== null && kindOf(t.role, roleDefs) === 'build') || (kindOf(t.role, roleDefs) === 'review' && (await this.isProject(t.project, home)))));
+    const routed = await this.away.route(caller, tasks, stays);
+    const placed = byName.map((m, i) => m ?? routed[i]!.machine);
+    await this.away.checkNeeds(tasks, placed);
     const hereAt = tasks.flatMap((_, i) => (placed[i] ? [] : [i]));
     const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
     if (buildHold && (assignment || awayAt.some((i) => kindOf(tasks[i]!.role, roleDefs) === 'build'))) throw new Refused(buildHold.refusal);
     const allResolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true, assignment?.projectId, false);
     const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId) : [];
+    awayAt.forEach((i, n) => { if (routed[i]!.cpu !== undefined) remote[n]!.routedAt = routed[i]!.cpu; });
     const allTitles = hereAt.map((i) => checked.titles[i] ?? null);
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
     // A review of the work in this worktree is the user's to start: it goes to the one question
@@ -991,7 +1020,7 @@ export class Delegation {
         ...remote.map((task, i) => ({
           title: awayTitles[i] || 'New session', brief: task.brief, project: task.project.name,
           routes: routesFor(task.role, { provider: task.role ? 'Set on ' + task.machine.name : AGENT_LABEL[task.agent], model: 'Set on ' + task.machine.name, effort: 'Set on ' + task.machine.name }),
-          location: task.machine.name + (task.plan.kind === 'push' ? ` from ${task.plan.branch}${task.plan.commit ? ' (changed files committed first)' : ''}` : ''),
+          location: task.machine.name + routedWords(task) + (task.plan.kind === 'push' ? ` from ${task.plan.branch}${task.plan.commit ? ' (changed files committed first)' : ''}` : ''),
         })),
       ];
       const choice = await this.rt.requestChoice(callerId, { delegationTasks, id: `delegate-${randomUUID()}`, kind: 'approval', tool: 'delegate', title, detail, options });
@@ -1019,6 +1048,13 @@ export class Delegation {
       for (const task of resolved) Object.assign(task, { agent: preset.agent, preset, passed: null, tried: [preset.id] });
     }
     if (assignment) await assignment.validate();
+    // The caller's branch committed and pushed before anything new can write in its worktree, a queued part included. Said
+    // at once when load sent the work, since nothing asked for it first and the start there may still fail.
+    const sent = await this.away.send(callerId, caller, remote, awayTitles, (branch, committed) => {
+      if (remote.some((t) => t.routedAt !== undefined && t.plan.kind === 'push' && t.plan.branch === branch)) this.rt.notice(callerId, pushedNotice(branch, committed), 'info');
+    });
+    // Parts here start from the commit that went, and nothing more is committed for them.
+    const pushedFrom = [...sent.values()].flatMap((s) => ('from' in s ? [s.from] : []))[0] ?? null;
     // Queued once approved: Kestrel starts each itself when what it waits for clears (scope-of-work/queue.ts).
     const queuedReport: { title: string; id: string; behind: string }[] = [];
     for (const q of queuedTasks) {
@@ -1028,8 +1064,12 @@ export class Delegation {
     }
     // The user's words as the caller has them now: every child of this call is given the same snapshot (shared/user-said.ts).
     const said = await this.userSaidFor(callerId);
-    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named, said, assignment, fromQueue) : { report: [] as object[], workstream: null, guestWrites: false };
-    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, (id) => this.noteStarted(callerId, id, 'delegate'), said, assignment) : { results: [] as RemoteResult[], workstream: null };
+    const here = resolved.length > 0 ? await this.startHere(callerId, caller, resolved, titles, named, said, pushedFrom, assignment, fromQueue) : { report: [] as object[], workstream: null, guestWrites: false };
+    const away = remote.length > 0 ? await this.away.start(callerId, caller, remote, awayTitles, named, sent, (t, r) => { if (r.started) this.noteStarted(callerId, r.id, 'delegate'); this.wentAway(callerId, t, r); }, said, assignment) : { results: [] as RemoteResult[], workstream: null };
+    // One that is queued is said to wait, and behind what; it runs nowhere yet.
+    const waits = new Set(queuedTasks.map((q) => hereAt[q.index]!));
+    const keptHere = tasks.flatMap((t, i) => (routed[i]!.stayed && !waits.has(i) ? [stayedNotice(checked.titles[i] ?? titleFrom(t.brief), routed[i]!.stayed!)] : []));
+    for (const line of keptHere) this.rt.notice(callerId, line, 'info');
     if (!fromQueue) recordScopeChanges(callerId, away.results.filter((r) => r.started).map((r) => addedChange(r.title, r.id)));
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
     if (away.workstream && !here.workstream) this.rt.notice(callerId, workstreamNotice(away.workstream.name, away.workstream.created, away.results.filter((r) => r.started).map((r) => `${r.project} · ${r.title} · on ${r.on}`)), 'info');
@@ -1042,7 +1082,7 @@ export class Delegation {
     const queuedText = queuedReport.length > 0 ? ` ${queuedAnswer(queuedReport)}` : '';
     return {
       ...(count === 0 ? { isError: true } : {}),
-      text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status for progress.${workstream ? '' : ' No workstream is attached to this delegation. Rely on the automatic report and end your turn once you have no independent work left.'}${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''}${queuedText} ${JSON.stringify([...here.report, ...away.results])}`,
+      text: `Started ${count} session${count === 1 ? '' : 's'}; you are their orchestrator. You will receive a message when each finishes, fails or needs the user. Do not make their changes yourself. Use session_status for progress.${workstream ? '' : ' No workstream is attached to this delegation. Rely on the automatic report and end your turn once you have no independent work left.'}${here.guestWrites ? ' One of them is working in THIS worktree: change no file here until it hands back, and end your turn once you have nothing else to do; you are woken when it does.' : ''}${elsewhere}${workstream ? ` ${workstream.created ? 'They and you are now listed together for the user in the workstream' : 'They were added to the workstream'} "${workstream.name}"; no session was moved.` : ''}${queuedText}${keptHere.map((line) => ` ${line}`).join('')} ${JSON.stringify([...here.report, ...away.results])}`,
     };
   }
 
@@ -1160,11 +1200,12 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel; workflow?: true }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
-    // Parts in worktrees of their own: the caller's changed files committed once, on its branch, and all start from that commit.
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, pushedFrom: ElsewhereFrom | null, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel; workflow?: true }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+    // Parts in worktrees of their own: the caller's changed files committed once, on its branch, and all start from that
+    // commit: the one pushed for this call's parts elsewhere (`pushedFrom`), when there are any.
     const ownAt = resolved.findIndex((t) => t.own);
     const ownHost = ownAt >= 0 ? await this.ownHostOf(callerId) : null;
-    const from = ownHost ? await this.parts.branch(ownHost.host, ownHost.project, callerId, titles[ownAt] ?? titleFrom(resolved[ownAt]!.brief)) : null;
+    const from = ownHost ? pushedFrom ?? await this.parts.branch(ownHost.host, ownHost.project, callerId, titles[ownAt] ?? titleFrom(resolved[ownAt]!.brief)) : null;
     const ownOf = (t: { own?: true }): OwnWorktree | null => (t.own && ownHost && from ? { intoId: ownHost.host.id, from } : null);
     const { children, workstream, created } = await this.delegateIn(callerId, resolved.map((t, i) => ({ ...(assignment ? { id: assignment.id } : {}), projectId: t.project.id, folderId: t.folder?.id ?? null, brief: t.brief, agent: t.agent, title: titles[i] ?? titleFrom(t.brief), ...(t.hosted ? { hostId: t.hosted.guest.hostId } : {}), ...(ownOf(t) ? { ownWorktree: ownOf(t)! } : {}), ...ranByOf(t) })), named, assignment?.workflow ? 'workflow' : 'delegate');
     // The user sees, where they are, that the work now has one place to follow it. Nothing moved.
@@ -1188,7 +1229,7 @@ export class Delegation {
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false, this.rt.modelName), 'warning');
     for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved, this.rt.modelName), 'info');
     // One that never started will never report: an answer to findings does not wait for it.
-    children.forEach((c, i) => { if (!results[i]!.ok) this.notGiven(callerId, c.id); });
+    children.forEach((c, i) => { if (results[i]!.ok) this.countHere(); else this.notGiven(callerId, c.id); });
     const report = children.map((c, i) => ({ id: c.id, title: c.title, project: targetName(resolved[i]!), agent: c.agent, ...(ownOf(resolved[i]!) ? { worktree: 'own', from: { branch: from!.branch, commit: from!.sha } } : {}), ...(results[i]!.ok ? { started: true } : { started: false, error: (results[i] as { reason: string }).reason }) }));
     return { report, workstream: workstream ? { name: workstream.name, created } : null, guestWrites: resolved.some((t) => t.hosted?.guest.writes) };
   }
@@ -1303,8 +1344,11 @@ export class Delegation {
     const caller = await this.session(callerId);
     await this.designRefusal(callerId, [a.role], a.role ? (await this.rt.agentBook.inUse()).roles : BUILT_IN_ROLES);
     const named = titleGiven(a.title);
-    const [machine] = this.away.place([a]);
-    if (machine) return this.spawnAway(callerId, caller, a, machine, named);
+    const [byName] = this.away.place([a]);
+    const [routed] = await this.away.route(caller, [a], [!!a.machine?.trim() || !!a.folder?.trim()], true);
+    const machine = byName ?? routed!.machine;
+    await this.away.checkNeeds([a], [machine]);
+    if (machine) return this.spawnAway(callerId, caller, a, machine, named, routed!.cpu);
     const [task] = await this.resolveTasks(caller, [a]);
     await this.ws.checkLimits(callerId, 1, { depth: false });
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!, this.rt.presetWords)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
@@ -1313,18 +1357,20 @@ export class Delegation {
     const said = await this.userSaidFor(callerId);
     const launched = await this.rt.launchChild(child, task!.project, task!.folder, withRoleOpening(task!.role ? partKind(task!.role) : null, task!.brief, said), 'spawn', this.modelOf(callerId, caller, task!), await this.rt.permissionOf(callerId), speedOf(task!), undefined, roleRunOf(task!, task!.brief), callerId, carriedOf(said, callerId, task!.role));
     if (!launched.ok) return { isError: true, text: `The session was created (${child.id}) but could not start: ${launched.reason}` };
+    this.countHere();
     return { text: `Started a separate session "${child.title}" (${child.id}) in ${targetName(task!)}. It is not linked to you and you will not hear back from it.` };
   }
 
   /** A `spawn` naming another computer: an unrelated session there, from its project's base; nothing of this worktree goes with it. */
-  private async spawnAway(callerId: string, caller: Session, a: Brief, machine: NonNullable<ReturnType<ElsewhereDelegation['place']>[number]>, named: string | null): Promise<ToolResult> {
-    const [task] = await this.away.resolve(caller, [{ task: a, machine }]);
+  private async spawnAway(callerId: string, caller: Session, a: Brief, machine: NonNullable<ReturnType<ElsewhereDelegation['place']>[number]>, named: string | null, routedAt?: number): Promise<ToolResult> {
+    const [task] = await this.away.resolve(caller, [{ task: a, machine }], undefined, true);
     // An unrelated task: it starts from the base there, whatever this worktree holds.
-    const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
+    const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false, ...(routedAt === undefined ? {} : { routedAt }) };
     await this.ws.checkLimits(callerId, 1, { depth: false });
     const who = plain.role ? await this.rt.whoDoesWhat.current() : null;
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [this.away.line(plain, named)], 'Start', this.away.asks([plain], who)))) return { text: 'The user declined. Nothing was started.' };
     const r = await this.away.spawn(callerId, caller, plain, named, await this.userSaidFor(callerId));
+    this.wentAway(callerId, plain, r);
     if (!r.started) return { isError: true, text: `${machine.name} did not start it: ${r.error}` };
     return { text: `Started a separate session "${r.title}" (${r.id}) in ${r.project} on ${r.on}. It is not linked to you and you will not hear back from it.` };
   }
@@ -1537,6 +1583,12 @@ export class Delegation {
   }
 
   /** Match every task's project and agent at once, so the agent can fix all its mistakes in one retry. */
+  /** Whether a task's project, as the agent named it, is `id`. */
+  private async isProject(given: string | undefined, id: string | null): Promise<boolean> {
+    const found = matchProject(given ?? '', (await this.ws.state()).projects);
+    return !('error' in found) && found.project.id === id;
+  }
+
   private async resolveTasks(caller: Session, tasks: Brief[], canChooseModel = false, projectId?: string, oneWriter = true) {
     const projects = (await this.ws.state()).projects;
     const problems: string[] = [];
@@ -2132,7 +2184,7 @@ export class Delegation {
     const brief = verifyBrief(rec.roleRun?.brief ?? '', reportOf(this.rt.lastAgentText(child.id)));
     try {
       const resolved = await this.resolveTasks(child, [{ project: project.name, ...(folder ? { folder: folder.path } : {}), brief, role: step.agent.role }], false, project.id);
-      const started = await this.startHere(child.id, child, resolved, [`Try: ${child.title}`], {}, { messages: [], left: 0 });
+      const started = await this.startHere(child.id, child, resolved, [`Try: ${child.title}`], {}, { messages: [], left: 0 }, null);
       const result = started.report[0] as { id: string; started: boolean; error?: string };
       if (!result.started) throw new Refused(result.error ?? 'it could not start.');
       // Its report is about the Build part's work: failed claims go to it, and it is counted against it.
@@ -3380,7 +3432,7 @@ export class Delegation {
     const id = randomUUID();
     started(id);
     const title = checkAgentTitles([stage.title.slice(0, 60)]);
-    const result = await this.startHere(leadId, lead, resolved, ['titles' in title ? (title.titles[0] ?? null) : null], {}, { messages: [], left: 0 }, { id, workflow: true, linked: async () => undefined, ...(stage.auto ? { parentPermission: 'auto' as const } : {}) });
+    const result = await this.startHere(leadId, lead, resolved, ['titles' in title ? (title.titles[0] ?? null) : null], {}, { messages: [], left: 0 }, null, { id, workflow: true, linked: async () => undefined, ...(stage.auto ? { parentPermission: 'auto' as const } : {}) });
     const first = result.report[0] as { id: string; started: boolean; error?: string } | undefined;
     if (!first?.started) throw new Refused(first?.error ?? 'it could not start.');
     return first.id;

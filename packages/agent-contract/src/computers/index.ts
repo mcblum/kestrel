@@ -19,3 +19,4 @@ export * from './node-service.ts';
 export * from './node-status.ts';
 export * from './node-update.ts';
 export * from './cluster.ts';
+export * from './abilities.ts';

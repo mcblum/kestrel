@@ -6,11 +6,11 @@
 // node's key and identity, `gitEnv`), and a commit with the repository's own signing and identity, as any of Kestrel's.
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { baseOf, currentBranch, git, headCommit, isAncestor, uncommittedFiles, type WorktreeStart } from '../git.ts';
+import { baseOf, currentBranch, git, headCommit, isAncestor, oneAtATime, uncommittedFiles, type WorktreeStart } from '../git.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { realPushGit, type PushGit } from '../runtime/node-push.ts';
 import { pushSaid } from '../shared/node-push.ts';
-import { callerPlan, ownBranchPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom, type OwnPlan } from '@kestrel/agent-contract/delegation';
+import { branchChanged, callerPlan, changedSince, ownBranchPlan, commitMessage, commitRefused, fetchFailed, notOnBranch, pushRefused, type CallerFacts, type CallerPlan, type ElsewhereFrom, type OwnPlan } from '@kestrel/agent-contract/delegation';
 
 /** What of a worktree's state the plan needs, read from git. */
 export async function worktreeFacts(worktree: string, g: PushGit = realPushGit): Promise<Pick<CallerFacts, 'branch' | 'bases' | 'origin' | 'underWay' | 'dirty'>> {
@@ -45,15 +45,36 @@ export async function planFor(known: Omit<CallerFacts, 'worktree' | 'branch' | '
   return callerPlan({ ...without, ...(await worktreeFacts(worktreePath, g)) });
 }
 
+/** The worktree is no longer as the call was planned, and perhaps approved: none of its parts may start, here either. */
+export class PlanChanged extends Refused {}
+
 /**
- * Carries a push plan out: the changed files committed on the caller's branch, the branch pushed to `origin`, and the
- * commit read. Throws `Refused` with what to do when git refuses a step; nothing is started then.
+ * Carries a push plan out: the changed files committed on the caller's branch, that branch pushed to `origin`, and the
+ * commit pushed. Throws `Refused` with what to do when git refuses a step; nothing is started then. The worktree is read
+ * again first, in its own queue, since an approval may have waited: on another branch, or in a state `callerPlan` would
+ * refuse now, or with changes no commit was planned for (`PlanChanged`), nothing is committed or pushed; a commit made
+ * since leaves nothing to commit. `keptOff` is asked then too: the project may have been kept off Kestrel Connect
+ * meanwhile. `mayCommit` is asked right before a commit, and throws while another session writes there.
  */
-export async function carryOut(worktree: string, plan: Extract<CallerPlan, { kind: 'push' }>, title: string, machine: string, g: PushGit = realPushGit): Promise<ElsewhereFrom> {
-  if (plan.commit) await commitAll(worktree, commitMessage(title, machine));
-  const pushed = await g.push(worktree, `refs/heads/${plan.branch}:refs/heads/${plan.branch}`);
-  if (!pushed.ok) throw new Refused(pushRefused(plan.branch, machine, pushed.said));
-  return { branch: plan.branch, sha: await headCommit(worktree) };
+export async function carryOut(worktree: string, plan: Extract<CallerPlan, { kind: 'push' }>, task: { title: string; machine: string; project: string }, { g = realPushGit, keptOff = () => false, mayCommit = async () => undefined }: { g?: PushGit; keptOff?: () => boolean; mayCommit?: () => Promise<void> } = {}): Promise<{ from: ElsewhereFrom; committed: boolean }> {
+  return oneAtATime(worktree, async () => {
+    const facts = await worktreeFacts(worktree, g);
+    // Whether the plan still holds comes first: a refusal only the other computer's part meets must not hide it from the parts here.
+    if (facts.branch !== plan.branch) throw new PlanChanged(branchChanged(plan.branch, facts.branch, task.machine));
+    if (facts.dirty && !plan.commit) throw new PlanChanged(changedSince(plan.branch));
+    const now = callerPlan({ sameProject: true, project: task.project, machine: task.machine, keptOff: keptOff(), plainFolder: false, worktree: true, ...facts });
+    if (now.kind === 'refused') throw new Refused(now.reason);
+    const committed = facts.dirty;
+    if (committed) {
+      await mayCommit();
+      await commitAll(worktree, commitMessage(task.title, task.machine));
+    }
+    // The commit of that branch, by name, is what is pushed and what the work starts from.
+    const sha = (await git(worktree, ['rev-parse', '--verify', `refs/heads/${plan.branch}`])).trim();
+    const pushed = await g.push(worktree, `${sha}:refs/heads/${plan.branch}`);
+    if (!pushed.ok) throw new Refused(pushRefused(plan.branch, task.machine, pushed.said));
+    return { from: { branch: plan.branch, sha }, committed };
+  });
 }
 
 /** The caller's changed files committed on its branch, with the repository's own signing and identity. `Refused` when git refuses. */

@@ -180,7 +180,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
     const l = laptop();
     const start = heldStart(l.asked);
     const startId = randomUUID();
-    const port: ElsewherePort = { here: () => ({ id: 'laptop-1', name: 'Laptop' }), computers: () => [MINI], ask: start.ask, keptOff: () => [], loads: () => new Map() };
+    const port: ElsewherePort = { here: () => ({ id: 'laptop-1', name: 'Laptop' }), computers: () => [MINI], ask: start.ask, keptOff: () => [], loads: () => new Map(), loadHere: () => null };
     const project = { id: 'p1', name: 'Shop' } as never;
     const started = startThere(
       { machine: MINI, project, projectThere: 'p-there', repos: [], startId, title: 'Fix the build', text: 'fix the build', agent, role: null, mode: 'auto', link: { parentId: 'parent-1', parentTitle: 'Caller', computer: 'Laptop', kind: 'delegate', depth: 0 }, from: null },

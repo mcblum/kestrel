@@ -7,6 +7,7 @@ import type { Agent, Project } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import { cleanOffers } from '@kestrel/agent-contract/computers';
 import type { NodeUpdateNote } from '@kestrel/agent-contract/computers';
+import type { Ability } from '@kestrel/agent-contract/computers';
 import type { NodePublished } from '@kestrel/agent-contract/computers';
 import type { ComputerPublished } from '@kestrel/agent-contract/computers';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
@@ -29,6 +30,8 @@ export interface OffersSettings {
   /** A worker node's settings and status facts for its page on other screens (node-settings/service.ts); absent elsewhere. */
   node?: NodePublished | null;
   desktopUpdate?: RemoteStartChoices['desktopUpdate'];
+  /** What this computer can do that not every one can (load-routing/abilities.ts). */
+  can?: Ability[];
   /** What Settings on another computer shows of this one (worker-nodes.md section 18); absent when it cannot be read now. */
   computer?: ComputerPublished | null;
 }
@@ -86,8 +89,8 @@ export function offersSource(runtime: SessionRuntime, workspace: Workspace, here
     ...(version ? { version } : {}),
     update: () => runtime.nodeUpdate?.note() ?? null,
     async settings() {
-      const [{ allowed }, { presets }, uiState, state, node, desktopUpdate, computer] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), kind === 'node' ? nodePublished(runtime) : null, runtime.nodeSettings?.desktopUpdate(), computerPublished(runtime)]);
-      return { allowed, presets, uiState, projects: state.projects, ...(desktopUpdate ? { desktopUpdate } : {}), ...(node ? { node } : {}), ...(computer ? { computer } : {}) };
+      const [{ allowed }, { presets }, uiState, state, node, desktopUpdate, computer, can] = await Promise.all([runtime.remoteStarts.prefs(), runtime.whoDoesWhat.current(), workspace.getUiState(), kind === 'node' ? workspace.view() : workspace.state(), kind === 'node' ? nodePublished(runtime) : null, runtime.nodeSettings?.desktopUpdate(), computerPublished(runtime), runtime.loadRouting.can()]);
+      return { allowed, presets, uiState, projects: state.projects, can, ...(desktopUpdate ? { desktopUpdate } : {}), ...(node ? { node } : {}), ...(computer ? { computer } : {}) };
     },
     agents: () => agentModels(runtime),
   };
@@ -183,7 +186,7 @@ export function offersOf(source: Pick<OffersSource, 'here' | 'home' | 'user' | '
   const node = source.kind === 'node' && settings.node ? { node: settings.node } : {};
   // Every computer's settings, worktrees and disk, for Settings with it picked elsewhere (worker-nodes.md section 18).
   const computer = settings.computer ? { computer: settings.computer } : {};
-  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node, ...(settings.desktopUpdate ? { desktopUpdate: settings.desktopUpdate } : {}), ...computer }, { home: source.home, user: source.user });
+  return cleanOffers({ ...offers, ...(source.version ? { version: source.version } : {}), ...(update ? { update } : {}), ...node, ...(settings.can ? { can: settings.can } : {}), ...(settings.desktopUpdate ? { desktopUpdate: settings.desktopUpdate } : {}), ...computer }, { home: source.home, user: source.user });
 }
 
 /** Read now, agents and all. */

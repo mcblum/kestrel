@@ -31,7 +31,7 @@ const parsers = new Map<string, Parse>();
  * The routes of the settings that are the account's (server: settings/book.ts; worker-nodes.md 18.6): asked again,
  * where held, when the server says they changed here or on another computer.
  */
-export const ACCOUNT_SETTINGS_ROUTES: readonly string[] = ['/api/who-does-what', '/api/project-edits', '/api/completion-prefs', '/api/session-timeout', '/api/delegation-limits', '/api/review-rounds', '/api/commands-kept', '/api/suggestion-prefs/tags', '/api/knowledge', '/api/git-settings', '/api/request-attention', '/api/autopilot-settings', '/api/review-settings', '/api/session-presets'];
+export const ACCOUNT_SETTINGS_ROUTES: readonly string[] = ['/api/who-does-what', '/api/project-edits', '/api/completion-prefs', '/api/session-timeout', '/api/delegation-limits', '/api/load-routing', '/api/review-rounds', '/api/commands-kept', '/api/suggestion-prefs/tags', '/api/knowledge', '/api/git-settings', '/api/request-attention', '/api/autopilot-settings', '/api/review-settings', '/api/session-presets'];
 
 /** Asks again for every held route `match` picks; what is held stays until an answer that differs replaces it. */
 export function askHeldAgain(match: (path: string) => boolean): void {

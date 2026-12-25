@@ -18,6 +18,7 @@ import type { ModelPreset } from '../agents/who-does-what.ts';
 import { keyShapeIn } from '../connect/setup-record.ts';
 import { asNodeUpdateNote, isVersion, type NodeUpdateNote } from './node-update.ts';
 import { asComputerPublished, asDesktopUpdateSettings, type ComputerPublished, type DesktopUpdateSettings } from './computer-settings.ts';
+import { asAbilities, type Ability } from './abilities.ts';
 import { asNodePublished, type NodePublished } from './node-facts.ts';
 
 /** The list every computer's record is in, before tagging. */
@@ -72,6 +73,8 @@ export interface RemoteStartChoices {
    */
   node?: NodePublished;
   desktopUpdate?: DesktopUpdateSettings;
+  /** What it can do that not every computer can (abilities.ts). Absent from an older computer's record: not known. */
+  can?: Ability[];
   /**
    * The settings another computer of the account may see and change here, the rows it may only read, this computer's
    * worktrees (no paths, at most PUBLISHED_WORKTREES_MAX) and its disk (worker-nodes.md section 18). Absent from a
@@ -274,6 +277,7 @@ function asOffers(raw: unknown): RemoteStartChoices | null {
     ...(isVersion(o.version) ? { version: o.version } : {}),
     ...((update) => (update ? { update } : {}))(asNodeUpdateNote(o.update)),
     ...((desktopUpdate) => (desktopUpdate ? { desktopUpdate } : {}))(asDesktopUpdateSettings(o.desktopUpdate)),
+    ...((can) => (can ? { can } : {}))(asAbilities(o.can)),
     ...((node) => (node ? { node } : {}))(asNodePublished(o.node)),
     ...((computer) => (computer ? { computer } : {}))(asComputerPublished(o.computer)),
   };

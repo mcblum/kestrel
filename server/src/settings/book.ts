@@ -14,7 +14,7 @@ import { DEFAULT_AUTOPILOT_PREFS } from '@kestrel/agent-contract/reviews';
 import { DEFAULT_BRANCH_PREFIX } from '@kestrel/settings';
 import { DEFAULT_COMMANDS_KEPT } from '@kestrel/agent-contract';
 import { DEFAULT_COMPLETION_PREFS } from '@kestrel/settings';
-import { DEFAULT_LIMITS } from '@kestrel/settings';
+import { DEFAULT_LIMITS, DEFAULT_LOAD_ROUTING } from '@kestrel/settings';
 import { asKnowledgeSettings } from '@kestrel/agent-contract/factories';
 import { DEFAULT_PROJECT_EDIT_PREFS } from '@kestrel/setup';
 import { DEFAULT_REVIEW_SETTINGS } from '@kestrel/agent-contract/reviews';
@@ -26,6 +26,8 @@ import { NOBODY } from '@kestrel/agent-contract';
 import { FieldBook, type FieldBookDb } from '../field-book.ts';
 import type { SettingStore } from '../suggestions/prefs.ts';
 
+/** Load-based routing's key (load-routing/service.ts). */
+export const LOAD_ROUTING_KEY = 'load-routing';
 /** Where the book is kept. */
 export const SETTINGS_BOOK_KEY = 'settings.book';
 /** The inactivity timeout's key, which Workspace reads and writes itself. */
@@ -43,6 +45,7 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
   { key: 'completion-prefs', area: 'workflow', shape: 'object', fallback: DEFAULT_COMPLETION_PREFS },
   { key: SESSION_TIMEOUT_KEY, area: 'workflow', shape: 'value', fallback: DEFAULT_TIMEOUT_MINUTES },
   { key: 'delegation-limits', area: 'workflow', shape: 'object', fallback: DEFAULT_LIMITS },
+  { key: LOAD_ROUTING_KEY, area: 'workflow', shape: 'object', fallback: DEFAULT_LOAD_ROUTING },
   { key: 'review-rounds', area: 'workflow', shape: 'object', fallback: { rounds: DEFAULT_REVIEW_ROUNDS } },
   { key: 'commands-kept', area: 'workflow', shape: 'value', fallback: DEFAULT_COMMANDS_KEPT },
   { key: 'tag-suggestions', area: 'workflow', shape: 'object', fallback: DEFAULT_TAG_PREFS },

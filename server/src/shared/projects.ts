@@ -25,6 +25,9 @@ export function matchFolder(project: Project, given: string | undefined): { fold
   return { error: `${project.name} has no directory "${wanted}". Its directories: ${choices}.` };
 }
 
+/** Whether `given` names a directory of the project by its path: a directory of this computer, which another cannot be told. */
+export const choseByPath = (project: Project, given: string): boolean => project.folders.some((f) => samePath(f, given.trim()));
+
 /** A project by name or by one of its directories' paths (which also chooses that directory unless `folder` names one). */
 export function matchProject<P extends Project>(given: string, projects: readonly P[], folder?: string): Match<P> {
   const wanted = given.trim();

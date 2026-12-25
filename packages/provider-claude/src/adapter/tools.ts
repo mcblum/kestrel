@@ -3,6 +3,7 @@ import { storeListArgs, storeGetArgs, storePutToolArgs, storeDeleteArgs, storePu
 // all the rules (limits, approval, filing) live behind the KestrelToolHost the runtime builds.
 // A failed call returns a plain reason to the agent instead of throwing.
 import { FACTORY_CONTEXT_MAX, FACTORY_NAME_MAX, FACTORY_PURPOSE_MAX, FOREMAN_INSTRUCTIONS_MAX, NEST_NAME } from '@kestrel/agent-contract/factories';
+import { ABILITIES } from '@kestrel/agent-contract/computers';
 import { ROLE_NAME_MAX } from '@kestrel/agent-contract/core';
 import { AGENT_INSTRUCTIONS_MAX, LESSON_MAX, LESSONS_MAX } from '@kestrel/agent-contract/factories';
 import { createSdkMcpServer, tool as sdkTool } from '@anthropic-ai/claude-agent-sdk';
@@ -46,7 +47,12 @@ const folder = z.string().optional().describe("For a project with several direct
 const machineField = z
   .string()
   .optional()
-  .describe("Only when the user or project directs it. Match the requested computer to list_projects. Omit for local work. A remote part commits and pushes the caller’s branch first, then returns a branch for merge_part. If refused, report why. Never silently fall back to local execution.");
+  .describe("Only when the user or project directs it. Match the requested computer to list_projects. Otherwise omit it: work stays here, or with load-based routing on goes to the least busy computer (unless project is a path). A remote part commits and pushes the caller’s branch first, then returns a branch for merge_part. If refused, report why. Never silently fall back to local execution.");
+
+const needsField = z
+  .array(z.enum(ABILITIES))
+  .optional()
+  .describe('Only what the work cannot run without: xcode for iOS builds, tests and simulators; or the system it is tied to.');
 
 const handoffMachineField = z
   .string()
@@ -149,6 +155,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 agent: agentField,
                 role: roleField,
                 machine: machineField,
+                needs: needsField,
                 worktree: z
                   .enum(WORKTREE_CHOICES)
                   .optional()
@@ -168,7 +175,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool(
         'spawn',
         'Start an UNRELATED new session in a project: a separate task, not part of your own work. It is not linked to you. Give it a short title naming the task. Kestrel asks unless in Auto or Bypass.',
-        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, role: roleField, machine: machineField },
+        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, role: roleField, machine: machineField, needs: needsField },
         (args) => guarded(() => host.spawn(args)),
       ),
       tool(

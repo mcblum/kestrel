@@ -48,6 +48,7 @@ import { AccountChannels, ChannelPage } from '../components/AccountChannels.tsx'
 import { GlobalEnvSetting } from '../components/EnvSetting.tsx';
 import { OpenInSetting } from '../components/OpenInSetting.tsx';
 import { SandboxAllowSetting } from '../components/SandboxAllowSetting.tsx';
+import { LoadRoutingSetting } from '../load-routing/LoadRoutingSetting.tsx';
 import { DelegationLimitsSetting } from '../components/DelegationLimitsSetting.tsx';
 import { ReviewRoundsSetting } from '../components/ReviewRoundsSetting.tsx';
 import { DesignReviewSetting } from '../components/DesignReviewSetting.tsx';
@@ -142,6 +143,7 @@ function Workflow() {
       <CompletionSetting />
       <SessionTimeoutSetting />
       <PRWorkflowSetting />
+      <LoadRoutingSetting />
       <DelegationLimitsSetting />
       <ReviewRoundsSetting />
       <DesignReviewSetting />
