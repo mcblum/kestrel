@@ -261,6 +261,7 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     if (setup && setup.status !== 'ok') throw new SetupFailed(setup);
     where = { ...where, setupDone: true };
     reviewStatus('Starting the reviewer…');
+    await host.delegation.beforePrompt(id);
     const options = await host.startOptions(id, where.directory, where.branch, project, source, settings, launch.origin);
     if (signal?.aborted) throw new Abandoned();
     rec.launching = null;

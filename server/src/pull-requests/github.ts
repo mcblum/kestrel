@@ -15,7 +15,7 @@ import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contr
 import type { CommandRunner, HostCommands, PipelineProvider, PullRequestProvider } from './types.ts';
 
 export const GH_TIMEOUT_MS = 10_000;
-export const GH_FIELDS = 'number,title,state,isDraft,url,reviewDecision,statusCheckRollup,body,author,headRefName,baseRefName,mergeStateStatus,mergeable,headRefOid,latestReviews,mergeCommit';
+export const GH_FIELDS = 'number,title,state,isDraft,url,reviewDecision,statusCheckRollup,body,author,headRefName,baseRefName,mergeStateStatus,mergeable,headRefOid,latestReviews,mergeCommit,mergedAt';
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 /** Keeps git, gh and glab from asking anything or checking for updates while Kestrel waits on them, and git's words in English (push.ts reads them). */
 const QUIET_CLI_ENV = { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'en', GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GLAB_NO_PROMPT: 'true', GLAB_CHECK_UPDATE: 'false' };
@@ -83,6 +83,11 @@ export function githubReadiness(mergeState: unknown, mergeable: unknown): MergeR
 }
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+/** A host's timestamp in ms since the epoch; undefined when it gave none that can be read. Pure. */
+export const timeOf = (value: unknown): number | undefined => {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : undefined;
+};
 const loginOf = (who: unknown): string | undefined => (who && typeof who === 'object' ? text((who as { login?: unknown }).login) : undefined);
 
 /**
@@ -117,8 +122,10 @@ export function mapGhItem(p: Record<string, unknown>): PullRequest {
   const review = REVIEW[String(p.reviewDecision ?? '')] ?? 'none';
   const asked = active && review === 'changes-requested' ? changesRequestedOf(p.latestReviews) : null;
   const mergeSha = state === 'merged' && p.mergeCommit && typeof p.mergeCommit === 'object' ? text((p.mergeCommit as { oid?: unknown }).oid) : undefined;
+  const mergedAt = state === 'merged' ? timeOf(p.mergedAt) : undefined;
   return {
     ...(mergeSha ? { mergeSha } : {}),
+    ...(mergedAt !== undefined ? { mergedAt } : {}),
     ...(named ? { failedChecks: failedChecksOf(p.statusCheckRollup) } : {}),
     ...(asked ? { changesRequested: asked } : {}),
     ...(text(p.headRefOid) ? { headSha: text(p.headRefOid) } : {}),

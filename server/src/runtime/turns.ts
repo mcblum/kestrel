@@ -362,6 +362,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   // sent a request is answered only after this (delegation.ts `workFor`).
   if (asked) await host.workspace.setDetail(sessionId, { askers: rec.askers, recordAskers: rec.recordAskers, asks: rec.asks ?? [] });
   if (restarting) return restartUnstarted(host, session, rec, parts);
+  await host.delegation.beforePrompt(sessionId);
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
   // Recorded completions ride along with a turn that would happen anyway.
   const recordedReports = rec.recordedReports.splice(0);

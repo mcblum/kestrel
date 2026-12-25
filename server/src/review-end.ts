@@ -63,7 +63,7 @@ export class ReviewEndActions {
     }
     if (action === 'close') return this.close(sessionId, cardId, end.state === 'open' ? { ...end, continued: true } : end);
     const { continued, ...decision } = end;
-    const next: ReviewEnd = { ...decision, state: 'open' };
+    const next: ReviewEnd = { ...decision, state: 'open', reopened: true };
     this.put(sessionId, cardId, next);
     return next;
   }
@@ -78,7 +78,7 @@ export class ReviewEndActions {
     for (const { id, end } of reviewEndsOf(messages, roundCard)) if (reviewEndDecided(messages, end)) await this.close(sessionId, id, end);
   }
 
-  /** Internal settlement after submission or cancellation must not approve other findings. */
+  /** Internal settlement after submission, cancellation or a merge must not approve other findings. */
   async settleCard(sessionId: string, cardId: string): Promise<void> {
     await this.close(sessionId, cardId, this.endOf(sessionId, cardId));
   }

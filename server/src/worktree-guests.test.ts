@@ -2,7 +2,7 @@
 // the asking session's worktree with one writer at a time, the hand-back, and a review in rounds.
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2475,6 +2475,59 @@ describe('a pull request the agent opened itself', () => {
       expect((await workspace.state()).sessions.find(s => s.id === session.id)?.prWorkflow).toMatchObject({
         id: 'pending-workflow', awaitingStart: true,
       });
+    });
+
+    it('closes the open findings once their commit is merged elsewhere, and keeps them when the user restores them', async () => {
+      const { codex, runtime, workspace, session, card, store } = await withAutopilot();
+      codex.script = async (turn) => {
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One remaining issue.', findings: [{ brief: 'Fix edge case', priority: 'high', blocking: true }] });
+      };
+      const worktree = (await workspace.state()).sessions.find(s => s.id === session.id)!.worktreePath!;
+      const before = await headCommit(worktree);
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'The reviewed work'], { cwd: worktree });
+      const reviewed = await headCommit(worktree);
+      await workspace.reviewRounds.set(1);
+      await runtime.suggestions.answer(session.id, card.id, 'start');
+      const end = () => shownReviewEnd(runtime.overlay(session.id)?.messages);
+      await quiet(() => !!end(), 'the decision card');
+      const row = async () => (await workspace.state()).sessions.find(s => s.id === session.id)!;
+      expect((await row()).openCards?.reviews).toHaveLength(1);
+      const shown = end()!;
+      expect(runtime.overlay(session.id)!.messages.find(m => m.id === shown.end.card)?.roundFindings?.reviewed).toBe(reviewed);
+      const merged = (number: number, headSha: string) => ({ ...failing(), number, headSha, state: 'merged' as const, mergedAt: Date.now() + 1000 });
+      // An earlier request of the session's is merged, without the reviewed commit: the findings still stand.
+      await store.get(session.id, 'k12', async () => ready({ host: 'github' as const, pullRequests: [merged(11, before)] }), true);
+      await runtime.watchRequestAttention(store, false, undefined, false).look();
+      expect(end()?.id).toBe(shown.id);
+      await store.get(session.id, 'k12', async () => ready({ host: 'github' as const, pullRequests: [merged(12, reviewed), merged(11, before)] }), true);
+      await quiet(() => !end(), 'the merge to close the card');
+      expect((await row()).openCards?.reviews).toBeUndefined();
+      expect((await row()).state).toBe('done');
+      await runtime.reviewEnds.act(session.id, shown.id, 'reopen');
+      await quiet(async () => ((await row()).openCards?.reviews?.length ?? 0) === 1, 'the card to come back');
+      await runtime.watchRequestAttention(store, false, undefined, false).look();
+      expect(end()?.id).toBe(shown.id);
+    });
+
+    it('keeps the commit of each round only when the checkout stood still while it was read', async () => {
+      const { codex, runtime, workspace, session, card } = await withAutopilot();
+      const worktree = (await workspace.state()).sessions.find(s => s.id === session.id)!.worktreePath!;
+      const commit = (message: string) => execFileSync('git', ['commit', '-q', '--allow-empty', '-m', message], { cwd: worktree });
+      codex.script = async (turn) => {
+        if (turn.n === 1) commit('Made while the first round was read');
+        if (turn.n === 2) {
+          writeFileSync(join(worktree, 'a.txt'), 'Read by the reviewer, then put back');
+          execFileSync('git', ['checkout', '--', 'a.txt'], { cwd: worktree });
+        }
+        await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One issue.', ...(turn.n === 1
+          ? { findings: [{ brief: 'Fix edge case', priority: 'high', blocking: true }] }
+          : { earlier: [{ id: 'f1', status: 'open', note: 'Still there.' }] }) });
+      };
+      await workspace.reviewRounds.set(3);
+      await runtime.suggestions.answer(session.id, card.id, 'start');
+      await quiet(() => !!shownReviewEnd(runtime.overlay(session.id)?.messages), 'the decision card');
+      const rounds = runtime.overlay(session.id)!.messages.flatMap(m => m.roundFindings ? [m.roundFindings] : []);
+      expect(rounds.map(r => [r.round, r.reviewed])).toEqual([[1, undefined], [2, undefined], [3, await headCommit(worktree)]]);
     });
 
     it('closes the findings decision and keeps the PR workflow at review without releasing an automatic merge', async () => {

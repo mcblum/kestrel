@@ -18,7 +18,7 @@
 // commands for creating one (`gitlabCommands`). The runner is injected: tests never call glab.
 import { clipReviewText, REVIEW_COMMENTS_KEPT, type BasePipeline, type ChangesRequest, type ChecksState, type FailedCheck, type MergeReadiness, type PullRequest, type PullRequestState, type ReviewComment, type ReviewState } from '@kestrel/agent-contract/core';
 import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/core';
-import { execRunner } from './github.ts';
+import { execRunner, timeOf } from './github.ts';
 import { GLAB_TIMEOUT_MS, glabFailureReason } from './glab.ts';
 import type { CommandRunner, HostCommands, PipelineProvider, PullRequestProvider } from './types.ts';
 
@@ -86,8 +86,10 @@ export function mapGlabMergeRequest(mr: Fields): PullRequest {
   const state = stateOf(mr.state, mr.draft);
   // The commit the merge put on the target branch: its merge commit, else its squash commit, else (a fast-forward) the head.
   const mergeSha = state === 'merged' ? (text(mr.merge_commit_sha) || text(mr.squash_commit_sha) || text(mr.sha)) : undefined;
+  const mergedAt = state === 'merged' ? timeOf(mr.merged_at) : undefined;
   return {
     ...(mergeSha ? { mergeSha } : {}),
+    ...(mergedAt !== undefined ? { mergedAt } : {}),
     ...(text(mr.sha) ? { headSha: text(mr.sha) } : {}),
     ...(text(pipeline?.sha) ? { checksSha: text(pipeline?.sha) } : {}),
     ...(pipeline && typeof pipeline.web_url === 'string' && /^https:\/\//.test(pipeline.web_url) ? { checksUrl: pipeline.web_url } : {}),

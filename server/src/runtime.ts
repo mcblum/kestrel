@@ -224,6 +224,7 @@ import { StepPresses, TICKET_KIND, ticketKind } from './suggestions/ticket-kind.
 import { TICKET_WORK_KIND, ticketWorkKind } from './suggestions/ticket-work-kind.ts';
 import { REQUEST_KIND, requestKind } from './suggestions/request-kind.ts';
 import { AttentionWatch } from './pull-requests/attention-watch.ts';
+import { closeMergedFindings, MergedHistory } from './pull-requests/merged-findings.ts';
 import { Autopilot } from './pull-requests/autopilot.ts';
 import { currentAutopilot, mergeContextOf, mergeWhenGreen, type MergeAllowed } from './pull-requests/merge-api.ts';
 import { cancelConflictCI } from './pull-requests/cancel-conflict-ci.ts';
@@ -467,6 +468,7 @@ export class SessionRuntime implements McpSessions {
   private stopPRWorkflowLookup?: () => void;
   private requestStore: PullRequestStore | null = null;
   private attentionWatch: AttentionWatch | null = null;
+  private readonly mergedHistory = new MergedHistory();
   /** Autopilot for sessions' pull requests (pull-requests/autopilot.ts); made with the PR store. */
   autopilot: Autopilot | null = null;
   readonly reviewAutopilot: ReviewAutopilot;
@@ -2788,6 +2790,18 @@ export class SessionRuntime implements McpSessions {
       raise: (id, card) => this.suggestions.suggest(id, { kind: REQUEST_KIND, ...card }),
       withdraw: (id, line) => this.suggestions.settle(id, REQUEST_KIND, (payload) => line(payload) !== null, (payload) => line(payload) ?? ''),
       withdrawGone: (id) => this.suggestions.withdrawGone(id),
+      log: (line) => console.error(line),
+      workMerged: async (id, merged) => {
+        const session = (await this.workspace.state()).sessions.find((s) => s.id === id);
+        const repo = await this.directoryOf(id);
+        if (!session || !repo || !(await this.recordFor(session))) return undefined;
+        return closeMergedFindings({
+          cards: (sessionId) => this.records.get(sessionId)?.reviewCards ?? {},
+          contains: (commit, head) => this.mergedHistory.contains(repo, commit, head),
+          closeEnd: (sessionId, cardId) => this.reviewEnds.settleCard(sessionId, cardId),
+          closeRound: (sessionId, cardId) => this.findingActions.close(sessionId, cardId),
+        }, id, merged);
+      },
       autopilotOn: (id) => this.autopilot?.isOn(id) ?? false,
     });
     this.autopilot?.stop();

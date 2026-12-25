@@ -655,7 +655,7 @@ export interface ChatMessage {
   compacted?: CompactedCard;
   /** Pictures a tool returned (a screenshot, an image it read), by file name under the session's media folder. */
   images?: string[];
-  /** When a picture message first appeared, ms since 1970: close-together pictures are grouped by it (shared/conversation-folds.ts). Older messages have none. */
+  /** When a picture or review card first appeared, ms since 1970: close-together pictures are grouped by it (shared/conversation-folds.ts), and a merge closes the findings from before it. Older messages have none. */
   at?: number;
   /** An optional action the agent dropped in (shared/suggestions.ts). Absent from older servers. */
   suggestion?: Suggestion;

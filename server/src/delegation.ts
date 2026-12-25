@@ -70,6 +70,7 @@ import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
+import { ReviewedCommits } from './pull-requests/reviewed-commit.ts';
 import { ElsewhereDelegation, type RemoteResult, type StatusRow } from './delegate-elsewhere/delegate.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
 import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from '@kestrel/settings';
@@ -207,6 +208,8 @@ export class Delegation {
   private readonly stoppedBy = new Map<string, StoppedBy>();
   /** How many times each session has asked each other session since the user last wrote to it (`asker>target`). */
   private readonly askCount = new Map<string, number>();
+  /** What each review round started on, so its card names the commit it read. Live only. */
+  private readonly reviewedCommits = new ReviewedCommits();
   /** What the user approved for a session that can only be done once its turn has ended: moving it into a project, or archiving it after a handoff. Live only. */
   /** Sessions whose agent has asked the user about moving: Kestrel does not ask them again itself. Live only. */
   private readonly moveAsked = new Set<string>();
@@ -1899,6 +1902,20 @@ export class Delegation {
     this.rt.workflowRunner?.turnStarted(id);
   }
 
+  /** Awaited before a turn's prompt reaches the agent: a reviewer's round is of the checkout as it is now (pull-requests/reviewed-commit.ts). */
+  async beforePrompt(id: string): Promise<void> {
+    const guest = this.rt.recordOf(id)?.guest;
+    if (!guest || partKind(guest) !== 'review') return;
+    const review = this.rt.recordOf(guest.hostId)?.review;
+    // The first round's review is recorded only once its reviewer has started.
+    const round = review?.reviewerId === id ? review.round : 1;
+    await this.reviewedCommits.start(id, round, await this.worktreeOf(guest.hostId));
+  }
+
+  private async worktreeOf(id: string): Promise<string | null | undefined> {
+    return (await this.ws.state()).sessions.find((s) => s.id === id)?.worktreePath;
+  }
+
   /** What the note says when a session finishes a turn. */
   async doneNote(id: string, stopped: boolean): Promise<string> {
     if (stopped) return 'Stopped';
@@ -2938,8 +2955,12 @@ export class Delegation {
   async handOverRound(reviewerId: string, args: { verdict?: unknown; summary?: unknown; findings?: unknown; earlier?: unknown }): Promise<ToolResult | null> {
     const guest = this.rt.recordOf(reviewerId)?.guest;
     if (!guest || partKind(guest) !== 'review') return null;
+    // The commit this round read, asked before the review is read: the review can move on meanwhile, and then it is not this round's.
+    const round = this.rt.recordOf(guest.hostId)?.review?.round;
+    const commit = round === undefined ? undefined : await this.reviewedCommits.of(reviewerId, round, await this.worktreeOf(guest.hostId));
     const author = this.rt.recordOf(guest.hostId);
     if (!author?.review || author.review.reviewerId !== reviewerId) return null;
+    const reviewed = author.review.round === round ? commit : undefined;
     if (author.review.status !== 'reviewing') throw new Refused('This round of the review is over: there is nothing to hand findings over to now.');
     const problem = verdictProblem(args.verdict) ?? summaryProblem(args.summary, true);
     if (problem) throw new Refused(problem);
@@ -2957,7 +2978,7 @@ export class Delegation {
     const history = this.reviewRounds(guest.hostId, reviewerId);
     const fresh = newFindings(history, checked.findings);
     const findings = carryForward(previous, early.earlier, fresh, highestNumber(history));
-    const handed = { verdict: roundVerdict(args.verdict as ReviewVerdict, findings), summary: (args.summary as string).trim(), findings, ...(early.earlier.length > 0 ? { earlier: early.earlier } : {}) };
+    const handed = { verdict: roundVerdict(args.verdict as ReviewVerdict, findings), summary: (args.summary as string).trim(), findings, ...(early.earlier.length > 0 ? { earlier: early.earlier } : {}), ...(reviewed ? { reviewed } : {}) };
     author.review = { ...author.review, handed };
     this.rt.saveRecord(guest.hostId);
     const n = findings.length;
@@ -3126,7 +3147,7 @@ export class Delegation {
     const cardId = `round-findings-${session.id}-${review.round}`;
     const shown = card && (card.findings.length > 0 || card.summary || card.earlier?.length);
     author.review = { ...review, summary: clipSummary(card ? roundFindingsText(card) : said), ...(shown ? { lastCard: cardId } : {}) };
-    if (card && shown) this.rt.showCard(guest.hostId, { type: 'card', id: cardId, roundFindings: { ...card, endedAt: activityAt(session) } });
+    if (card && shown) this.rt.showCard(guest.hostId, { type: 'card', id: cardId, roundFindings: { ...card, endedAt: activityAt(session) }, at: Date.now() });
     const verification = review.verification;
     if (verification?.feedback !== undefined && /^FIX UNAVAILABLE\s*$/im.test(handed?.summary ?? said)) {
       await this.endReview(guest.hostId, 'findings', handed?.summary || said, false);
@@ -3222,7 +3243,7 @@ export class Delegation {
    */
   private roundCard(reviewerId: string, review: Review, handed: Review['handed'], textOnly: string | null): RoundFindings | null {
     const head = { reviewer: review.reviewer, ...(review.reviewedBy ? { reviewedBy: review.reviewedBy } : {}), reviewerId, round: review.round, rounds: review.rounds, ...(this.lastAgentMessage(reviewerId) ? { at: this.lastAgentMessage(reviewerId)! } : {}) };
-    if (handed) return { ...head, verdict: handed.verdict, summary: handed.summary, findings: handed.findings, ...(handed.earlier?.length ? { earlier: handed.earlier } : {}) };
+    if (handed) return { ...head, verdict: handed.verdict, summary: handed.summary, findings: handed.findings, ...(handed.earlier?.length ? { earlier: handed.earlier } : {}), ...(handed.reviewed ? { reviewed: handed.reviewed } : {}) };
     if (textOnly === null) return null;
     const previous = this.lastRound(this.rt.recordOf(reviewerId)!.guest!.hostId);
     const unknown = earlierUnknown(owedFindings(previous, review.verification?.ids));

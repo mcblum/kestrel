@@ -148,6 +148,8 @@ export interface HandedRound {
   findings: Finding[];
   /** What became of the round before's findings (shared/round-findings.ts `checkEarlier`). */
   earlier?: EarlierFinding[];
+  /** The commit the round read (`RoundFindings.reviewed`). */
+  reviewed?: string;
 }
 
 function sanitizeHanded(value: unknown): HandedRound | null {
@@ -156,7 +158,7 @@ function sanitizeHanded(value: unknown): HandedRound | null {
   const checked = checkFindings(v.findings);
   if ('problem' in checked) return null;
   const earlier = Array.isArray(v.earlier) ? (v.earlier as EarlierFinding[]).filter((e) => typeof e?.id === 'string' && typeof e.status === 'string') : [];
-  return { verdict: v.verdict, summary: typeof v.summary === 'string' ? v.summary : '', findings: checked.findings, ...(earlier.length > 0 ? { earlier } : {}) };
+  return { verdict: v.verdict, summary: typeof v.summary === 'string' ? v.summary : '', findings: checked.findings, ...(earlier.length > 0 ? { earlier } : {}), ...(typeof v.reviewed === 'string' ? { reviewed: v.reviewed } : {}) };
 }
 
 function isVerification(value: unknown): value is NonNullable<Review['verification']> {

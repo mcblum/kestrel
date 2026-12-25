@@ -101,6 +101,8 @@ export interface PullRequest {
    * else its squash commit, else the head for a fast-forward). Autopilot watches the pipeline on it.
    */
   mergeSha?: string;
+  /** Once merged: when, as the host says it (ms since the epoch). */
+  mergedAt?: number;
 }
 
 /**

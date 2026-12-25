@@ -14,17 +14,21 @@
 //   restart whose reason then went is caught when its button is pressed (it says it no longer applies).
 // - Every card about the request (this one, the Autopilot offer, the review offer; shared/request-cards.ts)
 //   is withdrawn, wherever it is shown, when the request is seen going from open to merged or closed.
-import type { PullRequestLookup } from '@kestrel/agent-contract/core';
+// - Findings still waiting on the user when the session's work was merged are closed (merged-findings.ts). Read from
+//   what holds now, not from a change seen here, so a merge made on another device or while Kestrel was closed counts.
+//   When it could not be told (the merged commit could not be fetched), a look of its own follows, though nothing changed.
+import type { PullRequestLookup, SessionView } from '@kestrel/agent-contract/core';
 import { occurrenceKey, requestAttention, sessionAttention, settledLine, type AttentionPrefs, type AttentionSession, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import type { Sourced } from '@kestrel/agent-contract/core';
 import type { Background } from '../background/registry.ts';
 import { Runner, type Timers } from '../background/runner.ts';
+import { mergedRequests, type MergedRequest } from './merged-findings.ts';
 
 /** A look runs this long after the change that asked for it, so a burst of writes is one look. */
 export const ATTENTION_LOOK_MS = 300;
 
 export interface AttentionWatchDeps {
-  sessions(): Promise<readonly AttentionSession[]>;
+  sessions(): Promise<readonly (AttentionSession & Partial<Pick<SessionView, 'openCards'>>)[]>;
   lookup(sessionId: string): Sourced<PullRequestLookup> | undefined;
   prefs(): Promise<AttentionPrefs>;
   /** Calls the listener on every change of the sessions, the store or the choices; returns how to stop. */
@@ -34,6 +38,8 @@ export interface AttentionWatchDeps {
   withdraw(sessionId: string, line: (payload: Record<string, unknown>) => string | null): Promise<unknown>;
   /** Withdraw the session's cards about a request that was merged or closed (`Suggestions.withdrawGone`). */
   withdrawGone?(sessionId: string): Promise<unknown>;
+  /** The session has open findings and merged requests: close the findings about work that `merged` contains. Resolves with the ms to wait before asking again when that could not be told yet. */
+  workMerged?(sessionId: string, merged: readonly MergedRequest[]): Promise<number | undefined>;
   /** Whether Autopilot looks after the session's request (pull-requests/autopilot.ts): it raises no card then, it acts. */
   autopilotOn?(sessionId: string): boolean;
   lookMs?: number;
@@ -93,6 +99,18 @@ export class AttentionWatch {
     this.runner.later(this.deps.lookMs ?? ATTENTION_LOOK_MS);
   }
 
+  /** One session's cards that could not be closed never keep the others from being looked at; the next look tries again. */
+  private async closeMerged(sessionId: string, lookup: Sourced<PullRequestLookup>): Promise<number | undefined> {
+    const merged = mergedRequests(lookup);
+    if (!merged.length) return undefined;
+    try {
+      return await this.deps.workMerged?.(sessionId, merged);
+    } catch (error) {
+      this.deps.log?.(`[kestrel] the findings of merged work could not be closed: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }
+
   private async lookOnce(): Promise<void> {
     const [sessions, prefs] = await Promise.all([this.deps.sessions(), this.deps.prefs()]);
     const next = new Map<string, ReadonlySet<string>>();
@@ -109,6 +127,10 @@ export class AttentionWatch {
       }
       if (ended(this.opened.get(session.id), lookup)) await this.deps.withdrawGone?.(session.id);
       opened.set(session.id, openOf(lookup));
+      if (session.openCards?.reviews?.length) {
+        const wait = await this.closeMerged(session.id, lookup);
+        if (wait !== undefined) this.runner.later(wait, undefined, { retry: true });
+      }
       const now = keysOf(requestAttention(lookup, prefs));
       next.set(session.id, now);
       const before = this.held.get(session.id);

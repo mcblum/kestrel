@@ -89,6 +89,11 @@ export interface RoundFindings {
    * stands above the message box anywhere, after a reload or on another device; its findings stay in the conversation.
    */
   closed?: true;
+  /**
+   * The commit this round read, when none of the work was uncommitted: a merge that contains it closes the findings
+   * nobody decided on (pull-requests/merged-findings.ts). Absent on older cards.
+   */
+  reviewed?: string;
   /** When the reviewer's turn with these ended (its activity time): a later one is work this does not show. */
   endedAt?: number;
 }
@@ -306,6 +311,8 @@ export interface ReviewEnd {
   state: 'open' | 'closed';
   /** The user explicitly chose Continue without fixes. Automatic closure is not consent. */
   continued?: true;
+  /** The user brought the card back after it closed: a merge of the work does not close it again. */
+  reopened?: true;
   /** Why it ended early, when it did (the reviewer could not look again). */
   problem?: string;
 }
@@ -325,6 +332,7 @@ export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
     ...(typeof v.at === 'string' ? { at: v.at } : {}),
     state: v.state === 'closed' ? 'closed' : 'open',
     ...(v.state === 'closed' && v.continued === true ? { continued: true as const } : {}),
+    ...(v.reopened === true ? { reopened: true as const } : {}),
     ...(typeof v.problem === 'string' && v.problem ? { problem: v.problem } : {}),
   };
 }
