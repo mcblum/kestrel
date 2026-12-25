@@ -40,14 +40,20 @@ describe('a remote session’s open cards', () => {
 
   it('keeps only valid references and never redirects a placed card to its holder', () => {
     const openCards = {
-      suggestions: [{ id: 'tag', payload: {} }, { id: 'design', about: 'secret' }, { id: 'bad', about: 4 }],
+      suggestions: [{ id: 'tag', payload: {} }, { id: 'gate', kind: 'factory-gate' }, { id: 'odd', kind: 'Not a kind' }, { id: 'design', about: 'secret' }, { id: 'bad', about: 4 }],
       reviews: [{ reviewerId: 'r', cardId: 'round', findings: [] }, { reviewerId: 'secret', cardId: 'other' }, { reviewerId: 'r2', endMark: 7 }],
       next: [], todos: 'tasks',
     };
     expect(asOpenCards(openCards, new Set(['r']))).toEqual({
-      suggestions: [{ id: 'tag' }], reviews: [{ reviewerId: 'r', cardId: 'round' }], todos: 'tasks',
+      suggestions: [{ id: 'tag' }, { id: 'gate', kind: 'factory-gate' }, { id: 'odd' }], reviews: [{ reviewerId: 'r', cardId: 'round' }], todos: 'tasks',
     });
     expect(read({ pendingInputIds: [false, 'ask', ''] }).pendingInputIds).toEqual(['ask']);
+  });
+
+  it('keeps the other sessions of a card, and those it settled, only where they are published', () => {
+    const openCards = { suggestions: [{ id: 's', about: 'a', also: ['b', 'secret', 4] }, { id: 't', also: ['secret'] }], settled: [{ about: 'a', through: 5 }, { about: 'secret', through: 5 }, { about: 'b', through: 'soon' }] };
+    expect(asOpenCards(JSON.parse(JSON.stringify(openCards)), new Set(['a', 'b']))).toEqual({ suggestions: [{ id: 's', about: 'a', also: ['b'] }, { id: 't' }], settled: [{ about: 'a', through: 5 }] });
+    expect(asOpenCards({ settled: [{ about: 'a', through: 5 }] })).toEqual({ settled: [{ about: 'a', through: 5 }] });
   });
 
   it('reads where an import came from, and drops one that does not read as it', () => {

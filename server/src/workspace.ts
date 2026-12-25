@@ -52,6 +52,7 @@ import { visibleWaits } from '@kestrel/agent-contract/sessions';
 import { isOpenWork, afterUserMessage, archiveRefusal, removeRefusal, childGroupId, delegateWorkstream, earlierDelegates, leadOf, shownWorkstreams, visibleWorkstreams, workstreamName, workstreamObjective, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts';
 import { Refused } from '@kestrel/agent-contract/core';
+import { FeedHidden } from './feed/feed-hidden.ts';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, machineCards } from './account-replica.ts';
 import { remoteLinks } from '@kestrel/agent-contract/delegation';
@@ -175,6 +176,10 @@ export class Workspace {
   readonly reviewRounds: ReviewRoundsPrefs;
   /** The one record of what the user has looked at, for every window and a paired phone (seen.ts). */
   readonly seen: SeenStore;
+  /** The posts hidden from Kestrel Feed, for every window and computer (feed/feed-hidden.ts). */
+  readonly feedHidden: FeedHidden;
+  /** Every session's open cards have been read since this start (runtime/start-options.ts `seedOpenCards`). */
+  openCardsRead = false;
   /** What this computer keeps of the account's other machines' sessions (account-replica.ts). */
   readonly account: AccountReplica;
   /** What this computer keeps of the projects the account's other machines have (account-projects.ts). */
@@ -284,6 +289,15 @@ export class Workspace {
         return [...state.sessions, ...state.archived.sessions];
       },
       now: clock,
+    });
+    this.feedHidden = new FeedHidden({
+      settings: db,
+      own: async () => {
+        const state = await this.state();
+        return [...state.sessions, ...state.archived.sessions];
+      },
+      seen: () => this.seen.view(),
+      cardsRead: () => this.openCardsRead,
     });
   }
 

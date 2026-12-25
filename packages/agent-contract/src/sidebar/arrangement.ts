@@ -1,6 +1,7 @@
 // The arrangement, for the whole account (docs/designs/account-sessions.md, 6.2; Matt, 2026-11-29: "one account,
 // one view"). Pure. One mechanism for everything the user arranges: groups and the group each session is in, a
-// session's tags and title, pins, the orders of the sidebar's lists, colours, and the review requests dismissed.
+// session's tags and title, pins, the orders of the sidebar's lists, colours, the review requests
+// dismissed, and the posts hidden from Feed.
 //
 // Everything arranged is a field: a key (`g|<group>|name`, `s|<session>|tags`, `p|session:<id>`, `o|projects`, ...)
 // and a value, stamped with when it was last changed (`at`, ms, by the clock of the computer that changed it, and

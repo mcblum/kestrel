@@ -105,7 +105,7 @@ export const VerifyReport = memo(function VerifyReport({ sessionId, suggestion }
               </div>
               {r.shots[0] && (
                 <button type="button" className="verify-thumb" aria-label={`Enlarge ${r.shots[0].label}`} onClick={() => setViewer({ row: r, before: false })}>
-                  <img src={urls[r.shots[0].picture] ?? ''} alt="" />
+                  <img src={urls[r.shots[0].picture] || undefined} alt="" />
                   <span>{r.before ? '2' : ''}<ZoomIn aria-hidden /></span>
                 </button>
               )}
@@ -120,7 +120,7 @@ export const VerifyReport = memo(function VerifyReport({ sessionId, suggestion }
           <>
             <div className="verify-meta"><GalleryHorizontalEnd aria-hidden /> Round {viewer.before ? shown.round - 1 : shown.round} · Screenshot</div>
             <h2>{picked.label}</h2>
-            <img src={urls[picked.picture] ?? ''} alt={picked.label} />
+            <img src={urls[picked.picture] || undefined} alt={picked.label} />
             {viewer.row.before && (
               <div className="verify-shot-tabs">
                 {[false, true].map((before) => (

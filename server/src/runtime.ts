@@ -620,7 +620,10 @@ export class SessionRuntime implements McpSessions {
       name: 'open session cards',
       failure: 'could not restore open session cards',
       registry: workspace.background,
-      pass: async () => seedOpenCards(workspace, id => this.records.has(id)),
+      pass: async () => {
+        await seedOpenCards(workspace, id => this.records.has(id));
+        workspace.openCardsRead = true;
+      },
     });
     this.reviewPrefs = new ReviewPrefs(opts.reviewPrefs);
     this.colours = new ColourPrefs(opts.colours);

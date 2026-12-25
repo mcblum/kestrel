@@ -132,12 +132,19 @@ describe('the top menu order', () => {
 
   it('puts a dragged row before or after the row it is dropped on', () => {
     const moved = placeMenuItem(EMPTY_SIDEBAR, 'pull-requests', 'overview');
-    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'bearings', 'new-session', 'artifacts', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
-    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'bearings', 'new-session', 'artifacts', 'jobs', 'code-reviews', 'factories', 'tickets', 'overview', 'updates']);
+    expect(menuOrder(moved)).toEqual(['pull-requests', 'overview', 'feed', 'bearings', 'new-session', 'artifacts', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
+    expect(menuOrder(placeMenuItem(moved, 'overview', 'tickets', true))).toEqual(['pull-requests', 'feed', 'bearings', 'new-session', 'artifacts', 'jobs', 'code-reviews', 'factories', 'tickets', 'overview', 'updates']);
   });
 
   it('keeps a row the saved order does not know after the ones it does', () => {
-    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'bearings', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
+    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['new-session', 'overview'] })).toEqual(['new-session', 'overview', 'feed', 'bearings', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates']);
+  });
+
+  it('puts Feed right after the Overview until it is dragged itself, wherever the Overview was dragged to', () => {
+    const before = ['bearings', 'tickets', 'overview', 'new-session', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'updates'];
+    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: before }).slice(0, 5)).toEqual(['bearings', 'tickets', 'overview', 'feed', 'new-session']);
+    expect(menuOrder({ ...EMPTY_SIDEBAR, menuOrder: ['feed', 'overview'] }).slice(0, 2)).toEqual(['feed', 'overview']);
+    expect(MENU_ITEMS.slice(0, 2)).toEqual(['overview', 'feed']);
   });
 
   it('ignores anything that is not a menu row', () => {

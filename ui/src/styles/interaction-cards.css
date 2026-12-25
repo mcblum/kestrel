@@ -183,3 +183,6 @@
 .kestrel .card-cancel-actions:empty { display: none; }
 .kestrel .card-cancel-row > .card-cancel-actions > * { max-width: 100%; flex: none; }
 .kestrel .card-cancel-actions > .interaction-card-actions { justify-content: flex-end; }
+
+/* Inside a full-screen dialog, why the last action was refused (DialogRefusal.tsx). */
+.kestrel .dialog-refusal { margin: 0; padding: 8px 14px; font-size: 12px; line-height: 1.4; color: var(--s-red); }

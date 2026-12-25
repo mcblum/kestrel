@@ -92,7 +92,7 @@ test('the gate kind is drawn by the drawn card, which keeps its draft through th
   const card = readFileSync(new URL('../src/components/WorkflowAskCard.tsx', import.meta.url), 'utf8');
   const drafts = readFileSync(new URL('../src/components/askDrafts.ts', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(dock, /kind === GATE_KIND \? <WorkflowGateCard/);
+  assert.match(dock, /case GATE_KIND: return <WorkflowGateCard/);
   assert.match(card, /useAskDraft\(draftId/);
   assert.match(card, /clearAskDraft\(draftId\)/);
   assert.doesNotMatch(card, /useRemembered\(`gate\./);

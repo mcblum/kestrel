@@ -6,7 +6,7 @@
 // the user started (`fixMessage`); "Dismiss" leaves it; "Don't ask again" stops that reason's card, the
 // same stored choice as Settings → Git → Pull requests that need you. It withdraws itself when its
 // reason no longer holds (`settledLine`). Room is left for an "always" standing answer.
-import { fixMessage, isAttentionReason, reasonLine, type AttentionPrefs, type AttentionReason, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/sessions';
+import { fixMessage, isAttentionReason, REASON_ACTION, reasonLine, type AttentionPrefs, type AttentionReason, type ReasonDetail, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import { hostTerms, isHostKind, requestNumber } from '@kestrel/agent-contract/core';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
@@ -61,11 +61,8 @@ function detailOf(c: AttentionCard): string | undefined {
 }
 
 interface ReasonWords {
-  button: string;
   /** What the main button does, after the request's title. */
   explains: (c: AttentionCard) => string;
-  /** The line a card leaves once it was used: "Asked the agent to …". */
-  asked: string;
   /** "Failed checks", for "… left as they are" and "… will not be offered again". */
   name: string;
   /** Why Fix is refused once the reason has gone: "… on #431". */
@@ -73,15 +70,13 @@ interface ReasonWords {
 }
 
 const WORDS: Record<AttentionReason, ReasonWords> = {
-  'checks-failed': { button: 'Fix them', explains: () => 'Fix them asks the agent to read their logs and fix them', asked: 'fix the failed checks', name: 'Failed checks', gone: 'the checks are no longer failing on that commit' },
+  'checks-failed': { explains: () => 'Fix them asks the agent to read their logs and fix them', name: 'Failed checks', gone: 'the checks are no longer failing on that commit' },
   conflicts: {
-    button: 'Resolve them',
     explains: (c) => `Resolve them asks the agent to merge ${c.reason === 'conflicts' && c.base ? c.base : 'its target'} into this branch here and resolve them, without force-pushing`,
-    asked: 'resolve the merge conflicts',
     name: 'Merge conflicts',
     gone: 'it no longer has those conflicts',
   },
-  'changes-requested': { button: 'Address them', explains: () => 'Address them gives the agent the review and its comments to work through; it replies to nobody on the host', asked: 'address the requested changes', name: 'Requested changes', gone: 'that review no longer asks for changes' },
+  'changes-requested': { explains: () => 'Address them gives the agent the review and its comments to work through; it replies to nobody on the host', name: 'Requested changes', gone: 'that review no longer asks for changes' },
 };
 
 /** Whether a suggestion is this kind's card for that request, reason and occurrence. */
@@ -110,7 +105,7 @@ export function requestKind(deps: RequestKindDeps): SuggestionKind {
           ...(detail ? { detail } : {}),
           payload: { ...c },
           buttons: [
-            { id: 'fix', label: words.button, primary: true },
+            { id: 'fix', label: REASON_ACTION[c.reason].button, primary: true },
             { id: 'dismiss', label: 'Dismiss' },
             { id: 'never', label: 'Don’t ask again' },
           ],
@@ -127,7 +122,7 @@ export function requestKind(deps: RequestKindDeps): SuggestionKind {
         const holds = now === undefined || (now !== null && now.number === c.number && now.reasons.some((d) => d.reason === c.reason && d.occurrence === c.occurrence));
         if (!holds) throw new Error(`${where}: ${words.gone}`);
         await deps.send(ctx.sessionId, fixMessage(c, c));
-        return { state: 'answered', line: `Asked the agent to ${words.asked} on ${where}` };
+        return { state: 'answered', line: `Asked the agent to ${REASON_ACTION[c.reason].asked} on ${where}` };
       }
       if (button === 'dismiss') return { state: 'dismissed', line: `${words.name} on ${where} left as they are` };
       if (button === 'never') {

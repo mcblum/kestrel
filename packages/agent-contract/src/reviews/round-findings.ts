@@ -89,6 +89,8 @@ export interface RoundFindings {
    * stands above the message box anywhere, after a reload or on another device; its findings stay in the conversation.
    */
   closed?: true;
+  /** When the reviewer's turn with these ended (its activity time): a later one is work this does not show. */
+  endedAt?: number;
 }
 
 export const NOTE_MAX = 600;

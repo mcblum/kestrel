@@ -83,6 +83,9 @@ import type { Persistence } from './persistence/types.ts';
 import { sampleBackgroundTasks, sampleCommands, seedFakeWorkspace } from './seed.ts';
 import { makeDemoProjects, makeStoryProjects, seedDemoExtras } from './seed-demo.ts';
 import { seedStory } from './seed-story.ts';
+import { askFeedCards, seedFeed, seedFeedDesign } from './feed/seed-feed.ts';
+import { FEED_REPOSITORY } from './agents/scripted-feed.ts';
+import { seedFeedCards, seedFeedFactory, seedFeedReviews } from './feed/seed-feed-reviews.ts';
 import { seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { seedFactoryRuns } from './workflows/seed-factory-runs.ts';
 import { seedSidebar } from './seed-sidebar.ts';
@@ -167,6 +170,8 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const ticketsDemo = demo && env.KESTREL_DEMO_SCENE === 'tickets';
   // KESTREL_DEMO_SCENE=pr-workflow (`pnpm demo --pr-workflow`): pull request workflows at different steps (seed-pr-workflow.ts).
   const prWorkflowDemo = demo && env.KESTREL_DEMO_SCENE === 'pr-workflow';
+  // KESTREL_DEMO_SCENE=feed (`pnpm demo --feed`): a session for every kind of post Kestrel Feed shows (feed/seed-feed.ts).
+  const feedDemo = demo && env.KESTREL_DEMO_SCENE === 'feed';
   // KESTREL_DEMO_SCENE=design-review (`pnpm demo --design-review`): the demo with one open design card (seed-design-review.ts).
   const designReviewDemo = demo && env.KESTREL_DEMO_SCENE === 'design-review';
   // KESTREL_DEMO_SCENE=factory-runs (`pnpm demo --factory-runs`): a factory's runs at different points (workflows/seed-factory-runs.ts).
@@ -201,6 +206,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   }
   else if (seeded && story) await seedStory(workspace, makeStoryProjects(dataDir));
   else if (seeded && prWorkflowDemo) await seedPRWorkflow(workspace, makeStoryProjects(dataDir));
+  else if (seeded && feedDemo) {
+    await seedFeed(workspace, db, makeStoryProjects(dataDir, { api: `https://${FEED_REPOSITORY}.git` }));
+    await seedFeedReviews(workspace, db, dataDir);
+  }
   else if (seeded) await seedFakeWorkspace(workspace, demo ? makeDemoProjects(dataDir) : {});
   // KESTREL_SCRIPTED_AGENT=1 (with fake data only) puts a scripted stand-in behind "Claude", for
   // trying the UI by hand: turns that last, approvals, failures (agents/scripted.ts).
@@ -220,14 +229,18 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const runtime = new SessionRuntime(workspace, options.adapters ?? (scripted ? { claude: scriptedAdapter() } : { claude: claudeAdapter(), codex: codexAdapter(), opencode: opencodeAdapter({ dataDir }) }), dataDir, { window: { kind, name: here }, nodeBrowser: { settings: db }, titleProviders: titles, suggestions: { settings: workspace.settings, testKinds: scripted }, git: { settings: workspace.settings, username: fake ? sampleUsername : undefined }, projectEdits: { settings: workspace.settings }, completionPrefs: { settings: workspace.settings }, knowledge: { settings: workspace.settings }, remoteStarts: { settings: db }, startBase: { settings: db }, projectScripts: { settings: db }, projectEnv: { settings: db }, mcpServers, artifactsKey: vaultKey, savedActions: { settings: db }, gitDefaults: { settings: db }, notifications: { settings: db }, cleanup: { settings: db }, keepAwake: { settings: db }, commandsKept: { settings: workspace.settings }, planUsage: { settings: db }, openIn: { settings: db }, sandboxAllow: { settings: db }, commitSigning: { settings: db }, crashReports: { settings: db }, reviewPrefs: { settings: workspace.settings }, colours: { settings: db }, reviewing: fake ? null : reviewingComments(), ...(fake ? { reviewRunner: async () => ({ stdout: '' }) } : {}) });
   runtime.factoryStoreBin = storeBin(dataDir, env);
   runtime.factoryStoreHost = kind;
-  if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
+  if (demo && seeded && !story && !sidebarDemo && !releaseDemo && !prWorkflowDemo && !feedDemo) await seedDemoExtras(workspace, runtime.savedActions, db);
   if (artifactsDemo && seeded) {
     const projects = await vaultProjects(workspace, runtime.workflows.machine());
     await seedDemoArtifacts(runtime.artifacts, (localId) => projects.find((p) => p.localId === localId)?.id ?? localId);
   }
+  if (feedDemo && seeded) {
+    await seedFeedDesign(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id), db);
+    await seedFeedCards(workspace, runtime);
+  }
   if (designReviewDemo && seeded) await seedDesignReview(workspace, runtime.suggestions, (id) => runtime.attachments.sessionDir(id));
   // SAMPLE: with fake data, one running session shows background work left running (seed.ts).
-  if (fake && !story && !sidebarDemo && !prWorkflowDemo) {
+  if (fake && !story && !sidebarDemo && !prWorkflowDemo && !feedDemo) {
     const sample = sampleBackgroundTasks(Date.now());
     runtime.background.showSample(sample.sessionId, sample.tasks);
     const commands = sampleCommands(Date.now());
@@ -255,6 +268,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Reports that arrive from here on are queued until agents can reach this server (`releaseWakes`, below).
   runtime.delegation.holdWakes();
   const interrupted = await runtime.recoverAfterRestart();
+  if (feedDemo) void (seeded ? seedFeedFactory(runtime, workspace, dataDir) : Promise.resolve()).then(() => askFeedCards(runtime, workspace)).catch((error) => console.error('[kestrel] could not raise the feed scene’s cards', error));
   // Each agent's plan usage, asked once now so Settings → Usage has it before any turn runs. Not waited for.
   if (!fake) void runtime.askPlanUsage();
   // Worktree folders removed by hand since the last run: their sessions say so, then their
@@ -302,11 +316,12 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   });
   // A request somebody else approved is set aside unless a review of it was started: the store hears which were, before any host answers.
   const stopTrackingReviewed = await trackReviewed(workspace, reviewRequests);
-  // Colours and the review requests dismissed are parts of the account's arrangement (arrangement-store.ts): a change of
-  // either here travels, and the account's are taken here, as groups and tags are.
+  // Colours, the review requests dismissed and the posts hidden from Feed are parts of the account's arrangement (arrangement-store.ts): a change of
+  // any here travels, and the account's are taken here, as groups and tags are.
   workspace.arrangement.attach({
     colours: { current: () => runtime.colours.current(), take: async (next) => void (await runtime.colours.take(next)), onChange: (listener) => runtime.colours.onChange((_c, own) => own && listener()) },
     dismissed: { current: async () => reviewRequests.dismissedNow(), take: async (next) => reviewRequests.takeDismissed(next), onChange: (listener) => reviewRequests.onDismiss(listener) },
+    feedHidden: workspace.feedHidden,
   });
   // A session's archive is the account's (issue 123): when the account archives or restores one of this computer's
   // sessions, it is carried out by the user's own archive (its plan and archive scripts, never skipped) and restore.

@@ -10,6 +10,7 @@
 //   menu|<destination>|hidden                                      each top destination independently
 //   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
 //   d|<request key>          true while a review request is dismissed
+//   f|<session>|<slot>       the occurrence of a post hidden from Kestrel Feed (navigation feed-hidden.ts)
 //   p|<kind>:<id>, o|pins    the pins (shared/account-pins.ts)
 //   pj|<project>|name|<computer>, pj|<project>|archived|<computer>      a project's name and archive, one per computer
 //                            that holds it, and `account` for one set from a computer that does not; the latest
@@ -29,7 +30,7 @@ import type { Group } from '@kestrel/agent-contract/core';
 import { archiveActions, archivedField, ARCHIVES_COMPARED, ownArchiveValue, type ArchiveAction } from '@kestrel/agent-contract/sidebar';
 import { awayIdOfFolder, awayIdOfRepo, isAwayProjectId } from '@kestrel/agent-contract/connect';
 import { BEFORE_THE_ACCOUNT, later, type FieldValue, type Fields, type SetAt, type Stamped } from '@kestrel/agent-contract/sidebar';
-import { sanitizeColours, type ColourSettings } from '@kestrel/navigation';
+import { hiddenSession, sanitizeColours, sanitizeHidden, type ColourSettings, type HiddenPosts, type HideMark } from '@kestrel/navigation';
 import type { PinRef } from '@kestrel/agent-contract/sidebar';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import type { SessionOrder } from '@kestrel/agent-contract/sidebar';
@@ -164,6 +165,8 @@ export interface LocalArrangement {
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: readonly string[] | null;
+  /** The posts hidden from Kestrel Feed; left out where they are not known. */
+  feedHidden?: HiddenPosts | null;
   /** The workstreams this computer holds; left out, none of them is the account's from here (and none is taken). */
   workstreams?: readonly LocalWorkstream[];
 }
@@ -227,6 +230,9 @@ const COLOUR_TAG = 'c|t|';
 const COLOUR_WORKSTREAM = 'c|w|';
 const COLOURS_ON = 'c|ws';
 const DISMISSED = 'd|';
+const FEED_HIDDEN = 'f|';
+/** A post of a session that stays here. */
+const hiddenStays = (id: string, names: AccountNames): boolean => names.sessionStays(hiddenSession(id));
 
 /** The id a `g|` or `s|` field is about. */
 const idOf = (key: string): string => key.split('|')[1] ?? '';
@@ -290,6 +296,7 @@ export function fieldsOfLocal(local: LocalArrangement, names: AccountNames): Rec
     out[COLOURS_ON] = c.workstreamColours;
   }
   if (local.dismissed) for (const key of local.dismissed) if (!names.reviewStays(key)) out[DISMISSED + key] = true;
+  for (const [id, rev] of Object.entries(local.feedHidden ?? {})) if (!hiddenStays(id, names)) out[FEED_HIDDEN + id] = rev;
   return out;
 }
 
@@ -339,6 +346,7 @@ export function ownsField(key: string, local: LocalArrangement, names: AccountNa
   if (key.startsWith(COLOUR_PROJECT)) return local.colours !== null && !stayingProjectName(key.slice(COLOUR_PROJECT.length), names);
   if (key.startsWith('c|')) return local.colours !== null;
   if (key.startsWith(DISMISSED)) return local.dismissed !== null && !names.reviewStays(key.slice(DISMISSED.length));
+  if (key.startsWith(FEED_HIDDEN)) return Boolean(local.feedHidden) && !hiddenStays(key.slice(FEED_HIDDEN.length), names);
   return false;
 }
 
@@ -356,6 +364,7 @@ export function sendable(key: string, stamped: Stamped, names: AccountNames): bo
   if (key.startsWith('s|') && names.sessionStays(idOf(key))) return false;
   if (key.startsWith(COLOUR_PROJECT) && stayingProjectName(key.slice(COLOUR_PROJECT.length), names)) return false;
   if (key.startsWith(DISMISSED) && names.reviewStays(key.slice(DISMISSED.length))) return false;
+  if (key.startsWith(FEED_HIDDEN) && hiddenStays(key.slice(FEED_HIDDEN.length), names)) return false;
   if (key.startsWith('p|session:') && names.sessionStays(key.slice('p|session:'.length))) return false;
   return !texts(stamped[1]).some(holdsKey) && !holdsKey(key);
 }
@@ -371,7 +380,7 @@ export function withoutGone(fields: Fields, sessions: ReadonlySet<string> | null
       const parts = key.split('|');
       return parts.length === 2 || fields[groupField(parts[1]!)]?.[1] !== null;
     }
-    if (key.startsWith('s|') && sessions) return sessions.has(idOf(key));
+    if ((key.startsWith('s|') || key.startsWith(FEED_HIDDEN)) && sessions) return sessions.has(idOf(key));
     return true;
   });
   return kept.length === entries.length ? fields : Object.fromEntries(kept);
@@ -386,6 +395,8 @@ export interface ArrangementPlan {
   orders: SidebarOrders | null;
   colours: ColourSettings | null;
   dismissed: string[] | null;
+  /** The posts to hide and to show in Kestrel Feed, only what differs. */
+  feedHidden?: { put: HideMark[]; drop: HideMark[] } | null;
   /** This computer's projects renamed, archived or restored to hold the account's (`arrangedProject`), with only what changes. */
   projects?: { id: string; name?: string; archived?: boolean }[];
   /** This computer's sessions archived or restored to hold the account's archives, carried out by the runtime (shared/account-archive.ts). */
@@ -551,7 +562,17 @@ export function arrangementPlan(merged: Fields, local: LocalArrangement, names: 
     if (Object.keys(change).length > 1) sessions.push(change);
   }
   const archives = local.takesArchives ? archiveActions(merged, local.sessions, names.sessionStays) : [];
-  return { groups: { put: groups.put, remove: groups.remove }, sessions, projects: projectsPlan(merged, local, names), orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names), archives, workstreams: workstreamsPlan(merged, local.workstreams ?? [], names) };
+  return { groups: { put: groups.put, remove: groups.remove }, sessions, projects: projectsPlan(merged, local, names), orders: ordersPlan(merged, local.orders, names), colours: coloursPlan(merged, local.colours, names), dismissed: dismissedPlan(merged, local.dismissed, names), feedHidden: hiddenPlan(merged, local.feedHidden, names), archives, workstreams: workstreamsPlan(merged, local.workstreams ?? [], names) };
+}
+
+function hiddenPlan(merged: Fields, local: HiddenPosts | null | undefined, names: AccountNames): ArrangementPlan['feedHidden'] {
+  if (!local) return null;
+  const said = Object.entries(merged).filter(([key]) => key.startsWith(FEED_HIDDEN)).map(([key, [, v]]) => [key.slice(FEED_HIDDEN.length), v] as const);
+  const on = sanitizeHidden(Object.fromEntries(said));
+  const marks = (of: HiddenPosts, unlike: HiddenPosts): HideMark[] => Object.entries(of).filter(([id, rev]) => unlike[id] !== rev && !hiddenStays(id, names)).map(([id, rev]) => ({ id, rev }));
+  const put = marks(on, local);
+  const drop = marks(local, on).filter((m) => !(m.id in on));
+  return put.length + drop.length > 0 ? { put, drop } : null;
 }
 
 function projectsPlan(merged: Fields, local: LocalArrangement, names: AccountNames): NonNullable<ArrangementPlan['projects']> {
@@ -602,7 +623,7 @@ export function arrangedWorkstream(fields: Fields, id: string): { name?: string;
   return out;
 }
 
-export const emptyPlan = (plan: ArrangementPlan): boolean => (plan.projects?.length ?? 0) === 0 && plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && plan.archives.length === 0 && !plan.workstreams?.length;
+export const emptyPlan = (plan: ArrangementPlan): boolean => (plan.projects?.length ?? 0) === 0 && plan.groups.put.length === 0 && plan.groups.remove.length === 0 && plan.sessions.length === 0 && !plan.orders && !plan.colours && !plan.dismissed && !plan.feedHidden && plan.archives.length === 0 && !plan.workstreams?.length;
 
 /** How the account arranges a session another computer runs: its group, tags and the title set for it, where it says. */
 export function arrangedElsewhere(fields: Fields, sessionId: string): { groupId?: string | null; tags?: string[]; title?: string; markedComplete?: boolean } {

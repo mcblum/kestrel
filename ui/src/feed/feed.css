@@ -1,0 +1,80 @@
+/* Kestrel Feed: how its posts are laid out. The card, its buttons, fields, links and dots are the shared ones; a post is
+   one card of the conversation with room around its words and no rule above its commands. */
+.kestrel .page.column.feed-page { max-width: calc(710px + 2 * var(--pad)); gap: 16px; }
+.kestrel .feed-page > .page-head { margin-bottom: 4px; }
+.kestrel .feed-counts { font-size: 12px; color: var(--s-muted); }
+.kestrel .feed-post { min-width: 0; }
+.kestrel .feed-post .feed-card { max-width: none; margin-block: 0; }
+.kestrel .feed-post .feed-card > .interaction-card-header { padding: 16px 20px 0; }
+.kestrel .feed-post .feed-card > .interaction-card-header > .interaction-card-title { margin-top: 10px; font-size: 17px; line-height: 24px; }
+.kestrel .feed-post .feed-card > .interaction-card-content > .interaction-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 6px 20px 0; }
+.kestrel .feed-post .feed-card > .interaction-card-content > .interaction-card-body > [hidden] { display: none; }
+.kestrel .feed-post .feed-card > .interaction-card-content > .interaction-card-footer { align-items: center; padding: 14px 20px 16px; border-top: 0; background: transparent; }
+
+.kestrel .feed-source { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--s-ink); }
+.kestrel .feed-project { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+.kestrel .feed-project > svg.feed-folder { width: 14px; height: 14px; color: var(--tint, var(--s-muted)); }
+.kestrel .feed-slash { color: var(--s-muted); }
+.kestrel .feed-session { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; text-align: start; }
+.kestrel .feed-session > svg { width: 13px; height: 13px; flex: none; }
+.kestrel .feed-session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .feed-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--s-muted); white-space: nowrap; }
+.kestrel .feed-meta > .status-dot { margin: 0; }
+.kestrel .feed-meta > svg { width: 14px; height: 14px; }
+
+.kestrel .feed-post .prose { font-size: 13.5px; line-height: 21px; }
+.kestrel .feed-post .prose > :first-child { margin-top: 0; }
+.kestrel .feed-post .prose > :last-child { margin-bottom: 0; }
+.kestrel .feed-details, .kestrel .feed-plan { padding-top: 12px; border-top: 1px solid var(--s-line); overflow-wrap: anywhere; }
+/* A long plan shows its start, clearly cut: Show plan has the rest. */
+.kestrel .feed-plan.folded { max-height: 130px; overflow: hidden; mask-image: linear-gradient(to bottom, #000 45%, transparent); }
+.kestrel .feed-quiet { margin: 0; font-size: 12px; color: var(--s-muted); }
+.kestrel .feed-outcome { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.kestrel .feed-outcome > svg { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+
+.kestrel .feed-pictures { --picture-max: 100%; display: grid; gap: 10px; }
+.kestrel .feed-pictures[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kestrel .feed-pictures[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kestrel .feed-pictures .thumb { display: grid; place-items: center; width: 100%; box-sizing: border-box; }
+.kestrel .feed-pictures .thumb img { width: 100%; max-height: 360px; object-fit: contain; }
+.kestrel .feed-pictures[data-count="2"] .thumb img, .kestrel .feed-pictures[data-count="3"] .thumb img { max-height: 200px; }
+
+.kestrel .feed-parts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.kestrel .feed-parts > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.kestrel .feed-parts .feed-session { align-items: center; max-width: 100%; }
+.kestrel .feed-part-says { min-width: 0; font-size: 13px; line-height: 20px; }
+
+.kestrel .feed-lead { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-inline-end: auto; }
+.kestrel .feed-link { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
+.kestrel .feed-link > svg { width: 13px; height: 13px; flex: none; }
+.kestrel .feed-post .feed-context + .question-block { margin-top: 0; padding-top: 0; }
+.kestrel .feed-reply { display: grid; gap: 12px; }
+.kestrel .feed-reply > textarea { width: 100%; box-sizing: border-box; min-height: 84px; padding: 10px 12px; font-size: 13.5px; line-height: 21px; resize: vertical; }
+.kestrel .feed-reply > .interaction-card-actions { justify-content: flex-start; }
+/* No frame inside a post: the card's words stand in it as the post's own do. */
+.kestrel .feed-post .card-bare > .suggestion-card { margin: 0; padding: 0; border: 0; background: none; }
+.kestrel .feed-post .suggestion-reason { margin: 0; font-size: 13px; line-height: 20px; }
+.kestrel .feed-post .suggestion-detail { margin: 0; padding: 0; max-height: none; border: 0; background: none; font-size: 13px; line-height: 20px; }
+.kestrel .feed-post :is(.verify-meta, .verify-counts) { margin: 0; }
+.kestrel .feed-post .prose a { font-weight: 500; text-decoration: none; }
+.kestrel .feed-post .prose a:hover { opacity: .75; }
+.kestrel .feed-post .next-about-link { font-weight: 500; text-decoration: none; }
+.kestrel .feed-post .card-bare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+.kestrel .feed-results { display: grid; gap: 16px; margin-top: 8px; }
+.kestrel .feed-results > .page-section-header > h2 { font-size: 15px; }
+.kestrel .feed-end, .kestrel .feed-caught-up { display: grid; justify-items: center; gap: 10px; padding: 28px 20px; text-align: center; font-size: 12px; color: var(--s-muted); }
+/* A post's menu, at the edge of its header; the row keeps the height it had without it. */
+.kestrel .feed-menu { display: inline-flex; align-self: center; position: relative; top: 2px; margin: -6px -8px -6px 4px; }
+.kestrel .feed-end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.kestrel :is(.feed-end, .feed-caught-up):focus { outline: none; }
+.kestrel :is(.feed-end, .feed-caught-up) p { margin: 0; }
+.kestrel .feed-caught-up { padding-top: 48px; }
+.kestrel .feed-caught-up > svg { width: 34px; height: 34px; color: var(--s-ink); }
+.kestrel .feed-caught-up > h2 { margin: 4px 0 0; font-family: inherit; font-size: 17px; font-weight: 600; color: var(--s-ink); }
+.kestrel .feed-caught-up > .feed-end-actions { margin-top: 6px; }
+
+@media (max-width: 560px) {
+  .kestrel .feed-post .feed-card > .interaction-card-header,
+  .kestrel .feed-post .feed-card > .interaction-card-content > :is(.interaction-card-body, .interaction-card-footer) { padding-inline: 14px; }
+}

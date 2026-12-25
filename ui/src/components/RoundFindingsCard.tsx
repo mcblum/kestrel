@@ -1,3 +1,4 @@
+import { FINDINGS_CANCEL } from '../cardCancels.ts';
 import { accountStorageKey } from '../account-storage.ts';
 import { useReviewLightbox } from '../reviewLightbox.ts';
 import { FindingFooter, FindingPager } from './FindingPager.tsx';
@@ -72,7 +73,10 @@ interface ReviewDraft {
 }
 const drafts = new Map<string, ReviewDraft>();
 
-export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, decision, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; decision?: ReturnType<typeof shownReviewEnd>; readOnly?: boolean; expanded?: boolean; onSubmitted?: () => void }) {
+/** How much a submitted review asked for. */
+export interface ReviewSent { fixes: number; comments: number; answers: number }
+
+export function FinalRound({ round, sessionId, cardId, readOnly = false, expanded = false, onSubmitted, putAway, exit, decision, minimized, onMinimize, minimizedStatus }: Props & { minimized?: boolean; onMinimize?: (small: boolean) => void; minimizedStatus?: MinimizedStatus; exit?: () => void; putAway?: () => void; decision?: ReturnType<typeof shownReviewEnd>; readOnly?: boolean; expanded?: boolean; onSubmitted?: (sent: ReviewSent) => void }) {
   const { shown, numberOf } = roundNumbered(round.findings);
   const models = useModelsByAgent();
   const key = accountStorageKey('kestrel.review-draft.' + JSON.stringify([sessionId, cardId, round.reviewerId, round.round, round.at ?? '', ...(round.repeated ?? [])]));
@@ -128,7 +132,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
       drafts.delete(key);
       // Optional findings have no ending to close: the card itself is closed at its owner, so it does not come back.
       if (dock?.end.card !== cardId && !readOnly) await closeOptionalFindings(sessionId, cardId);
-      onSubmitted?.();
+      onSubmitted?.({ fixes: picked.length, comments: commentCount, answers: answerCount });
       try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
     } finally {
       setBusy(false);
@@ -198,7 +202,7 @@ export function FinalRound({ round, sessionId, cardId, readOnly = false, expande
             current.since !== undefined ? `Open since round ${current.since}` : round.round > 1 && 'New this round',
           ].filter(Boolean).join(' · ')}</span>
         </div>,
-        cancel: exit && { label: 'Cancel review', effect: 'Ends this review without sending your responses or requesting fixes. Existing findings stay in the conversation.' }, onExit: exit, busy,
+        cancel: exit && FINDINGS_CANCEL, onExit: exit, busy,
         minimizeLabel: 'Minimize findings', restoreLabel: 'Restore findings',
         acknowledge: readOnly, minimized, minimizedStatus, onMinimize: onMinimize ?? (putAway && (() => putAway())),
         expanded, resize: review.onExpand && { label: 'Expand findings', onClick: review.onExpand },

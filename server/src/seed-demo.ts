@@ -85,15 +85,26 @@ export function makeDemoProjects(dataDir: string): Record<string, string> {
 /** The story scene's three projects (seed-story.ts), each with the files of one of the demo's. */
 const STORY_PROJECTS: Readonly<Record<string, string>> = { app: 'bellbird', api: 'platform', docs: 'docs' };
 
-/** Make the story scene's project folders, once. Returns each project's path. */
-export function makeStoryProjects(dataDir: string): Record<string, string> {
+/** Make the story scene's project folders, once. `remotes`: what a project says its repository is. Returns each project's path. */
+export function makeStoryProjects(dataDir: string, remotes: Readonly<Record<string, string>> = {}): Record<string, string> {
   const root = demoProjectsDir(dataDir);
   const paths: Record<string, string> = {};
   for (const [project, source] of Object.entries(STORY_PROJECTS)) {
     paths[project] = join(root, project);
+    const made = !existsSync(paths[project]);
     makeFolder(paths[project], FILES[source]!, true);
+    if (made && remotes[project]) execFileSync('git', ['remote', 'add', 'origin', remotes[project]], { cwd: paths[project], stdio: 'ignore' });
   }
   return paths;
+}
+
+/** A checkout of its own on `branch`, for a session of the story scene's `project`. Returns its path. */
+export function makeStoryCheckout(dataDir: string, name: string, project: string, branch: string): string {
+  const dir = join(dataDir, 'worktrees', name);
+  if (existsSync(dir)) return dir;
+  makeFolder(dir, FILES[STORY_PROJECTS[project]!]!, true);
+  execFileSync('git', ['checkout', '-q', '-b', branch], { cwd: dir, stdio: 'ignore' });
+  return dir;
 }
 
 /** What the demo adds once the fake workspace is seeded (seed.ts `seedFakeWorkspace`). */

@@ -120,6 +120,8 @@ export interface DesignResult {
    * restart so a pass never takes in what earlier passes handed over.
    */
   through?: string;
+  /** When that turn ended by the designer's own computer (its activity time): a later one is work this does not show. */
+  endedAt?: number;
 }
 
 const AGENTS: readonly Agent[] = ['claude', 'codex', 'opencode'];
@@ -170,6 +172,7 @@ export function sanitizeDesignResult(value: unknown): DesignResult | null {
     spend: v.spend ? { pass: count(spend.pass), total: count(spend.total) } : null,
     ...(v.own === true ? { own: true as const } : {}),
     ...(str(v.through, 200) ? { through: str(v.through, 200) } : {}),
+    ...(count(v.endedAt) ? { endedAt: count(v.endedAt) } : {}),
   };
 }
 

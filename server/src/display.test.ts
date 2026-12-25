@@ -136,6 +136,22 @@ describe('next_step', () => {
     expect(results[2]).toMatchObject({ isError: true, text: expect.stringMatching(/40 characters/) });
     expect(messages().filter((m) => m.next).map((m) => m.next)).toEqual([{ recap: 'Tests pass.', ask: 'Ship it?', replies: ['Yes, ship', 'Not yet'] }]);
   });
+
+  it('takes a headline and details for the feed, on one line and trimmed, and refuses either when it is too long', async () => {
+    const results: unknown[] = [];
+    const { messages } = await setup(async (o) => {
+      results.push(await o.tools.nextStep({ recap: 'Two were not tried.', headline: ' All stops\n are named ', details: ' Measured twice. ' }));
+      results.push(await o.tools.nextStep({ recap: 'x', headline: 'h'.repeat(121) }));
+      results.push(await o.tools.nextStep({ recap: 'x', details: 'd'.repeat(6001) }));
+      results.push(await o.tools.nextStep({ recap: 'x', headline: '  ', details: '' }));
+    });
+    expect(results[1]).toMatchObject({ isError: true, text: expect.stringMatching(/120 characters/) });
+    expect(results[2]).toMatchObject({ isError: true, text: expect.stringMatching(/6000 characters/) });
+    expect(messages().filter((m) => m.next).map((m) => m.next)).toEqual([
+      { recap: 'Two were not tried.', headline: 'All stops are named', details: 'Measured twice.', replies: [] },
+      { recap: 'x', replies: [] },
+    ]);
+  });
 });
 
 describe('pictures from tool results', () => {

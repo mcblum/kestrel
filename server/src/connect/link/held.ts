@@ -27,7 +27,7 @@ import { sniffImage } from '../../attachments/naming.ts';
 import type { ConnectHeld } from '@kestrel/agent-contract/connect';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
-import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
+import { lacksCardKinds, namesOthers, openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
 import { asOpenCards, HEAD_MARKS_MAX, headKindOf, heldImportOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
 import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/delegation';
 import type { Workspace } from '../../workspace.ts';
@@ -35,7 +35,7 @@ import { withoutKeyedFollowups } from '../../shared/account-followups.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldUsage } from './held-api.ts';
-import { EMPTY_QUEUE, HELD_REDACTION, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
+import { EMPTY_QUEUE, HELD_CARDS, HELD_REDACTION, type Delivery, type HeldSession, type QueueState, type QueueStore } from './held-queue.ts';
 import type { ProjectMaterialNow, ProjectUploader } from './project-sync.ts';
 import { ServiceRefusal } from './service.ts';
 import type { Background } from '../../background/registry.ts';
@@ -588,6 +588,9 @@ export class HeldConversations {
     const settingsKnown = before?.settings !== undefined || !this.deps.source.settings;
     // Upgrade only conversations that have a card to show, once, using the same filtering as their chunks.
     if (session.openCards && before?.openCards === undefined) return true;
+    // Sent before a card's reference said its kind: sent once more, so another computer knows which cards wait.
+    if (lacksCardKinds(session.openCards, before?.openCards)) return true;
+    if (namesOthers(session.openCards) && (before?.cards ?? 0) < HELD_CARDS) return true;
     return !(before && before.stamp === activity(session) && !this.dirty.has(session.id) && settingsKnown);
   }
 
@@ -735,7 +738,7 @@ export class HeldConversations {
     const dropped = (before?.files ?? []).filter((f) => !files.includes(f));
     for (const id of dropped) await api.deleteRecord(id).catch(() => undefined);
     const settings = this.deps.source.settings ? await this.deps.source.settings(session.id) : undefined;
-    return { project, chunks, files, stamp: activity(session), count: messages.length, openCards: openCardsOf(messages) ?? null, ...(settings !== undefined ? { settings } : {}) };
+    return { project, chunks, files, stamp: activity(session), count: messages.length, openCards: openCardsOf(messages) ?? null, cards: HELD_CARDS, ...(settings !== undefined ? { settings } : {}) };
   }
 
   /** Read an attachment published by another desk. Its upload settings govern which records exist. */

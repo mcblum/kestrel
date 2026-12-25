@@ -36,7 +36,7 @@ import { asMachineOffersView, type MachineOffersView } from '@kestrel/agent-cont
 import type { WhatsNewView } from '@kestrel/whats-new';
 import { asReviewRequestsView, NO_REVIEW_REQUESTS, type ReviewRequestsView } from '@kestrel/agent-contract/reviews';
 import { asTicketsView, NO_TICKETS, type TicketsView } from '@kestrel/agent-contract/tickets';
-import { counted } from '@kestrel/navigation';
+import { counted, sanitizeHidden, type HiddenPosts } from '@kestrel/navigation';
 import { underCount, withUnder } from '@kestrel/navigation';
 import { subtreeIds } from '@kestrel/agent-contract/core';
 import { archivePush, withArchiving, completionVisibility, createCompletionProjection } from '@kestrel/navigation';
@@ -181,6 +181,8 @@ export interface AppState {
   resources: ReadonlyMap<string, Sourced<unknown>>;
   /** When each session was last looked at, as the server pushes it (server/src/seen.ts); null until the first push. */
   seen: Seen | null;
+  /** The posts hidden from Kestrel Feed, by mark (feed/hiddenPosts.ts). */
+  feedHidden: HiddenPosts;
   /** Each agent account's plan usage as the server holds it (server/src/plan-usage.ts); empty until a report. */
   planUsage: PlanUsageView;
   /** What each of the account's other computers offers for a new session, by machine id, as read from its record on Kestrel Connect (server/src/account-offers.ts); empty until the first push. */
@@ -322,7 +324,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, connectLastSeen: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, feedHidden: {}, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, connectLastSeen: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -954,6 +956,13 @@ function sendWatch(type: 'watch' | 'unwatch', sessionId: string) {
 
 let retry = 500;
 /** The record of what was looked at, whole, as pushed: kept as it was when nothing in it changed. */
+/** The posts hidden from the feed, whole, from the push or a change's answer. */
+export function applyFeedHidden(next: HiddenPosts): void {
+  const prev = current().feedHidden;
+  if (Object.keys(prev).length === Object.keys(next).length && Object.entries(next).every(([id, rev]) => prev[id] === rev)) return;
+  set({ feedHidden: next });
+}
+
 function applySeen(raw: unknown) {
   const next = sanitizeSeen(raw);
   const prev = current().seen;
@@ -1114,6 +1123,7 @@ function connect() {
     else if (message.type === 'review-requests') applyReviewRequests(message.view);
     else if (message.type === 'tickets') applyTickets(message.view);
     else if (message.type === 'seen') applySeen(message.seen);
+    else if (message.type === 'feed-hidden') applyFeedHidden(sanitizeHidden(message.hidden));
     else if (message.type === 'plan-usage') applyPlanUsage(message.usage);
     else if (message.type === 'account-settings-changed') void import('./data/resources.ts').then(({ askHeldAgain, ACCOUNT_SETTINGS_ROUTES }) => askHeldAgain((path) => ACCOUNT_SETTINGS_ROUTES.some((route) => path === route || path.startsWith(`${route}?`))));
     else if (message.type === 'artifacts-changed') void import('./artifacts/library.ts').then(({ artifactsChanged }) => artifactsChanged());
@@ -1286,6 +1296,17 @@ async function submitStart(input: { projectId: string | null }, askLocalWork?: A
   }
 }
 
+/** Mark sessions read or unread, as many as one request takes at a time. When one fails the rest are not sent: `done` is falsy, and `marked` has those that were marked before it. */
+export async function markSeen(sessionIds: readonly string[], seen: boolean): Promise<{ done: unknown; marked: string[] }> {
+  const marked: string[] = [];
+  for (const batch of seenBatches(sessionIds)) {
+    const done = await act(() => call('/api/seen', { method: 'POST', body: JSON.stringify(seen ? { sessionIds: batch } : { sessionIds: batch, unread: true }) }));
+    if (!done) return { done, marked };
+    marked.push(...batch);
+  }
+  return { done: true, marked };
+}
+
 export const actions = {
   async resumePRWorkflow(sessionId: string, index: number, number?: number, workflowId?: string): Promise<void> {
     await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
@@ -1370,14 +1391,16 @@ export const actions = {
   sendQueued: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/queue/send`, { method: 'POST', body: '{}' })),
   /** Drop one held message. True when it was still held and is gone now. */
   removeQueued: async (id: string, messageId: string) => (await act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(messageId)}`, { method: 'DELETE' }), true))) === true,
+  /** True when it was closed; undefined when it was refused, with the reason in the error line. */
   cancelNextStep: (id: string, requestId: string) => act(() => submitCard(id, 'next', requestId, undefined,
-    () => call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, cancelled: true }) }))),
+    async () => (await call(`/api/sessions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ requestId, cancelled: true }) }), true as const))),
   /** Answer a card, reporting refusal in the conversation's error stack. */
   answer: (id: string, requestId: string, answer: CardAnswer) => act(() => answerCard(id, requestId, answer)),
   /** The same, for a caller that shows the refusal itself (a Needs you row). */
   answerHere: (id: string, requestId: string, answer: CardAnswer): Promise<string | null> =>
     answerCard(id, requestId, answer).then(() => null, messageFor),
-  stop: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' })),
+  /** True when it was asked to stop; undefined when it was refused, with the reason in the error line. */
+  stop: (id: string) => act(async () => (await call(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' }), true as const)),
   /** Compact the conversation (the context popup's button; a phone's `session.compact` calls the same). A refusal shows as any error. */
   compact: (id: string) => act(() => call(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: 'POST', body: '{}' })),
   /** Stop one piece of background work; the row shows the refusal itself: the reason, or null when it was asked. */
@@ -1471,14 +1494,8 @@ export const actions = {
    * toast whose Undo marks exactly those unread again (a session row's Mark as read, which takes along what is under it).
    */
   markSessionsSeen: async (sessionIds: readonly string[], seen: boolean, announce = false) => {
-    // As many as one request takes at a time. When one fails the rest are not sent, and the toast and its Undo are for those that were marked.
-    const marked: string[] = [];
-    let done: unknown = true;
-    for (const batch of seenBatches(sessionIds)) {
-      done = await act(() => call('/api/seen', { method: 'POST', body: JSON.stringify(seen ? { sessionIds: batch } : { sessionIds: batch, unread: true }) }));
-      if (!done) break;
-      marked.push(...batch);
-    }
+    const { done, marked } = await markSeen(sessionIds, seen);
+    // The toast and its Undo are for those that were marked.
     if (announce && marked.length > 1) toasts.show(`Marked ${counted(marked.length, 'session')} as ${seen ? 'read' : 'unread'}`, () => actions.markSessionsSeen(marked, !seen));
     return done;
   },

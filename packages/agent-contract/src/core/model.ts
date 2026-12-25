@@ -511,6 +511,10 @@ export interface FileCard {
 /** What the agent left the user at the end of a turn: where things stand, and replies to pick from. */
 export interface NextStep {
   recap: string;
+  /** What it comes to, in one line the agent wrote: the headline of its post in the feed. Added 2026-12-24; absent from older servers. */
+  headline?: string;
+  /** What only some readers need (how it was tested, where things are), as Markdown: behind More context in the feed. Added 2026-12-24. */
+  details?: string;
   ask?: string;
   replies: string[];
   /** Cancel closes the question without sending a message. */

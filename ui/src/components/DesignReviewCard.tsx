@@ -1,3 +1,4 @@
+import { DESIGN_CANCEL } from '../cardCancels.ts';
 import { InteractionCard } from './InteractionCard.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDockedCardRoom } from '../dockedCardRoom.ts';
@@ -65,6 +66,14 @@ interface Props {
   /** The screen picked and full screen open, as a card without `stateKey` starts (the preview page and tests). */
   initialScreen?: string;
   initialLarge?: boolean;
+  /**
+   * Only the full-screen review, over whatever page this is drawn on, with no docked card behind it (a post of the
+   * feed). Everything done in it is the card's own state; only its being open is the page's, so opening it here never
+   * opens it in the conversation too.
+   */
+  overlay?: { close: () => void };
+  /** Says in the full-screen review why an answer given there was not taken: the page's own line is behind it. */
+  refusal?: ReactNode;
   /** The appearance shown until one is picked on the card (Settings → Workflow → Design review). */
   first?: 'light' | 'dark';
   /**
@@ -124,8 +133,8 @@ export function DesignReviewCard(p: Props) {
   const [chosen, choose] = useKept(p.stateKey && `${p.stateKey}.appearance`, p.screens[0]?.variants[p.initialVariant ?? -1]?.label ?? '');
   // Full screen is kept with the card's other choices, so a newer pass of the design arriving while it is open keeps it open.
   const [largeKept, keepLarge] = useKept(p.stateKey && `${p.stateKey}.large`, p.initialLarge ? '1' : '');
-  const large = largeKept === '1';
-  const enlarge = (open: boolean) => keepLarge(open ? '1' : '');
+  const large = p.overlay ? true : largeKept === '1';
+  const enlarge = (open: boolean) => (p.overlay ? !open && p.overlay.close() : keepLarge(open ? '1' : ''));
   // The comments and the one being written: a typed draft of this card's, one copy read and written docked and in full
   // screen alike, kept across switching between them, navigation and reloads.
   const [savedComments, keepComments] = useKept(p.stateKey && `${p.stateKey}.comments`, JSON.stringify(p.initialComments ?? []));
@@ -214,6 +223,16 @@ export function DesignReviewCard(p: Props) {
   }) : null;
   if (m && screen) return <RoundsCard p={p} m={m} index={index} select={(i) => { keepScreen(p.screens[i]?.name ?? ''); keepVersion(null); }} chosen={chosen} choose={choose}
     large={large} enlarge={enlarge} ratio={ratio} decisions={decisions} />;
+  // With no picture there is nothing to enlarge on a docked card; drawn alone, the review says why and is still answered.
+  const lightbox = large && ((screen && image) || p.overlay) && <DesignLightbox title={p.title} screens={p.screens} index={index} select={(i)=>select(String(i))}
+      shotOf={(s)=>variantShown(s.variants, image?.label ?? null, p.first ?? 'light')} choose={choose}
+      previewHref={previewUrl && previewWithTheme(previewUrl, image?.label ?? p.first)}
+      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
+      {...(image ? {} : { missing: p.unavailable ?? '' })}
+      {...lightboxNotes(p, image?.label)}
+      comments={comments} setComments={setComments} editor={editor} setEditor={setEditor}
+      decisions={decisions} close={()=>enlarge(false)}/>;
+  if (p.overlay) return lightbox;
   // Docked, Cancel design review is the shell's one Cancel at the footer's bottom left, and the red × the same.
   const { cancel: _inShell, ...dockedDecisions } = decisions;
   return <InteractionCard cardRef={docked} compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} busy={busy} foldKey="design-review"
@@ -232,12 +251,7 @@ export function DesignReviewCard(p: Props) {
     <Credit {...credit(p, design)} />
     {screen && image && <figure><button type="button" className="dr-shot" title="View full screen" style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined} onClick={()=>enlarge(true)}><img src={image.url} alt={shownName(screen) + ' in ' + image.label}/></button>
       <figcaption>{controls}{preview}</figcaption></figure>}
-    {screen && image && large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={(i)=>select(String(i))}
-      shotOf={(s)=>variantShown(s.variants, image.label, p.first ?? 'light')} choose={choose}
-      previewHref={previewUrl && previewWithTheme(previewUrl, image.label)}
-      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
-      comments={comments} setComments={setComments} editor={editor} setEditor={setEditor}
-      decisions={decisions} close={()=>enlarge(false)}/>}
+    {lightbox}
     {commenting && <CommentsRow screens={p.screens} screen={screen} comments={comments} editor={editor} busy={busy}
       open={listOpen === '1'} setOpen={(open) => openList(open ? '1' : '')} openEditor={openEditor} />}
     {!image && <div className="dr-missing"><strong className="interaction-outcome">No screenshot available</strong><p>{p.unavailable}</p>
@@ -276,6 +290,13 @@ function PreviewsWithoutScreens({ p, label }: { p: Pick<Props, 'designs' | 'draw
     ? <a href={previewWithTheme(d.previewUrl, label)} target="_blank" rel="noreferrer">Live preview of {d.title} <ExternalLink/></a>
     : <button type="button" className="link-button" title={`Open the designer’s conversation, where it drew “${d.widget}”`} onClick={() => p.openDesigner(d.id)}>Open {d.title}</button>}</span>)}</p>;
 }
+
+/** What the full-screen review says besides the drawing: why it is open again, why an answer was not taken, and the designs with no screen. */
+const lightboxNotes = (p: Props, label: string | undefined) => ({
+  ...(!p.answer && p.notice ? { notice: p.notice } : {}),
+  ...(p.refusal ? { refusal: p.refusal } : {}),
+  otherPreviews: <PreviewsWithoutScreens p={p} label={label} />,
+});
 
 /** The credit line: who drew the screen on show, its model and spend. */
 function credit(p: Pick<Props, 'designer' | 'model' | 'spend' | 'tokens'>, design: CardDesign | undefined) {
@@ -349,7 +370,7 @@ function Outcome({ answer, approvalLabel }: { answer: DesignAnswer; approvalLabe
  */
 function cancelShell(cancel: (() => void) | undefined, close: (() => void) | undefined) {
   return cancel
-    ? { cancel: { label: 'Cancel design review', effect: 'Withdraws the review and tells the requesting session. A workflow waiting for design approval pauses. Nothing is approved.' }, onExit: cancel }
+    ? { cancel: DESIGN_CANCEL, onExit: cancel }
     : { exitLabel: 'Close design review', onExit: close };
 }
 
@@ -493,6 +514,17 @@ function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio
   const approvalLabel = decisions.approvalLabel;
   const { cancel, ...dockedRounds } = m;
   const single = m.drawings.length <= 1;
+  const lightbox = large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={select}
+      shotOf={(s) => (s.name === screen.name ? image : variantShown(s.variants, image?.label ?? null, first))} choose={choose}
+      previewHref={previewOf(p, screen.name) && previewWithTheme(previewOf(p, screen.name)!, image?.label)}
+      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
+      {...(!image && m.version?.unavailable ? { missing: m.version.unavailable } : {})}
+      {...lightboxNotes(p, image?.label)}
+      caption={`${shownName(screen)} · ${m.version?.label ?? ''}`} rounds={m}
+      // Screen by screen, the sidebar reads the comments from `rounds`; the plain sidebar's list and editor are not drawn.
+      comments={[]} setComments={() => {}} editor={null} setEditor={() => {}}
+      decisions={decisions} close={() => enlarge(false)} />;
+  if (p.overlay) return lightbox;
   return <InteractionCard cardRef={docked} compact="wrap" title={p.title} icon={<ImageIcon />} className="design-review dr-rounds" label={<span className="dr-kicker"><ImageIcon/>Design review</span>} busy={busy} foldKey="design-review"
     status={p.answer ? { text: p.answer.kind === 'approved' ? approvalLabel : p.answer.kind === 'returned' ? 'Sent back' : 'Talking it through' } : { text: p.submissionStatus ?? 'Awaiting review', waiting: !p.submissionStatus }}
     acknowledge={!!p.answer} {...cancelShell(p.answer ? undefined : cancel, p.answer ? undefined : p.onClose)}
@@ -515,14 +547,7 @@ function RoundsCard({ p, m, index, select, chosen, choose, large, enlarge, ratio
     {!single && <section className="dr-pair-list" aria-label="Screens"><ScreenList m={m} /></section>}
     </div>
     <ScreenHistory m={m} />
-    {large && <DesignLightbox title={p.title} screens={p.screens} index={index} select={select}
-      shotOf={(s) => (s.name === screen.name ? image : variantShown(s.variants, image?.label ?? null, first))} choose={choose}
-      previewHref={previewOf(p, screen.name) && previewWithTheme(previewOf(p, screen.name)!, image?.label)}
-      {...(p.stateKey ? { zoomKey: `${p.stateKey}.zoom` } : {})}
-      caption={`${shownName(screen)} · ${m.version?.label ?? ''}`} rounds={m}
-      // Screen by screen, the sidebar reads the comments from `rounds`; the plain sidebar's list and editor are not drawn.
-      comments={[]} setComments={() => {}} editor={null} setEditor={() => {}}
-      decisions={decisions} close={() => enlarge(false)} />}
+    {lightbox}
   </InteractionCard>;
 }
 

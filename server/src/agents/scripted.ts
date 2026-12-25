@@ -11,6 +11,8 @@
 //   choices a Claude child's card offers (scripted-sandbox.ts), and finishes once answered;
 // - one containing "/questions" asks two questions on one card ("/question" one), and finishes once answered
 //   (scripted-questions.ts);
+// - one containing "/ask permission" (question, questions, plan) raises that card of the feed's demo scene
+//   (scripted-feed.ts), and finishes once answered;
 // - a stage of a workflow's run works for six seconds and calls `stage_report` with its first choice ("/stagefail"
 //   in the stage's prompt fails its first try in each run instead); "/workflow Ship a fix" starts that workflow;
 //   a design stage whose prompt says "/drawings" hands over three drawings in light and dark instead and waits on its
@@ -57,6 +59,7 @@ import { shotsScript } from './scripted-shots.ts';
 import { runApprovals } from './scripted-approvals.ts';
 import { scriptedRefusals } from './scripted-refusals.ts';
 import { scriptedSandboxCard } from './scripted-sandbox.ts';
+import { feedAskAnswered, feedAskIn, foremanTurn, stagePlanCard } from './scripted-feed.ts';
 import { scriptedQuestionsCard } from './scripted-questions.ts';
 import { CODE_SAMPLE, STREAMED_CODE_CHARS_PER_TICK, STREAMED_CODE_REPLY } from './scripted-code.ts';
 import { drawingsAsked, writeDrawings } from './scripted-drawings.ts';
@@ -88,7 +91,7 @@ const COMMAND = [
 function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHost, cwd: string): AgentHandle {
   let busy = false;
   let timers: NodeJS.Timeout[] = [];
-  let pending: { requestId: string; then: (optionId: string) => void } | null = null;
+  let pending: { requestId: string; then: (optionId: string, answer: InputAnswer) => void } | null = null;
   /** The turn running is a plain "/hold" one, which takes messages mid-turn. */
   let holding = false;
   /** Messages sent into the turn and not read yet, by id. */
@@ -145,14 +148,16 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       // SCRIPTED: a stage of a workflow's run works a few seconds and reports to its first choice, so a run can
       // be watched moving; a stage whose prompt says "/stagefail" fails its first try in each run, so Retry can be tried.
       if (/call stage_report as your last action/i.test(text)) {
-        const choices = [...text.matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!);
+        // A stage with a card lists the card's slots above its choices.
+        const choices = [...text.slice(text.indexOf('Your choices:')).matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!);
         const at = /the stage "[^"]*" \(([^)]+)\) of the workflow "[^"]*", in run ([^.,\s]+)/.exec(text);
         const key = at ? `${at[2]}|${at[1]}` : null;
         const failing = text.includes('/stagefail') && key !== null && !failedStages.has(key);
         if (failing) failedStages.add(key);
+        const card = stagePlanCard(text);
         say(failing ? 'Working on the stage, and this try will fail.' : `Working on the stage, then on to "${choices[0]}".`);
         timers.push(setTimeout(() => {
-          void tools.stageReport(failing ? { outcome: 'failed', headline: 'Asked to fail', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], headline: 'Scripted work done', summary: `Scripted work done; on to "${choices[0]}".` })
+          void tools.stageReport(failing ? { outcome: 'failed', headline: 'Asked to fail', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], headline: 'Scripted work done', summary: `Scripted work done; on to "${choices[0]}".`, ...(card ? { card } : {}) })
             .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
         }, 6000));
         return;
@@ -166,6 +171,14 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
             .then((result) => say(result.isError ? result.text : 'I drafted the factory: its workflow, an agent and the foreman’s routing. What I left out, and why, is in the draft.'), (error: unknown) => say(String(error)))
             .then(() => finish({ type: 'done', reason: 'complete' }));
         }, 5000));
+        return;
+      }
+      // SCRIPTED: a factory's foreman asks where what came in goes, and starts a workflow once answered (scripted-feed.ts).
+      const route = foremanTurn(text);
+      if (route) {
+        void tools.foremanRoute(route)
+          .then((result) => say(result.text), (error: unknown) => say(String(error)))
+          .then(() => timers.push(setTimeout(() => finish({ type: 'done', reason: 'complete' }), 300)));
         return;
       }
       // SCRIPTED: "/workflow Ship it" starts a run of that workflow from this session.
@@ -184,6 +197,17 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
           finish({ type: 'done', reason: 'complete' });
         } };
         emit({ type: 'needs-input', request });
+        return;
+      }
+      const feedAsk = feedAskIn(text);
+      if (feedAsk) {
+        const id = `req-${randomUUID()}`;
+        pending = { requestId: id, then: (_optionId, answer) => {
+          say(feedAskAnswered(feedAsk, answer));
+          finish({ type: 'done', reason: 'complete' });
+        } };
+        if (feedAsk.says) say(feedAsk.says);
+        emit({ type: 'needs-input', request: { ...feedAsk.request, id } });
         return;
       }
       if (/\/questions?\b/.test(text)) {
@@ -353,7 +377,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       // SCRIPTED: starts a session in another project, so the row that marks it can be seen where it happened.
       if (text.includes('/delegate')) {
         void tools
-          .delegate({ tasks: [{ project: 'Docs', brief: 'Check the README for outdated claims /hold 2' }] })
+          .delegate({ tasks: [{ project: /\/delegate\s+(\w+)/.exec(text)?.[1] ?? 'Docs', brief: 'Check the README for outdated claims /hold 2' }] })
           .then((result) => say(result.text), (error: unknown) => say(String(error)))
           .then(() => timers.push(setTimeout(() => finish({ type: 'done', reason: 'complete' }), 300)));
         return;
@@ -423,7 +447,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       if (!pending || pending.requestId !== requestId) throw new Error('Nothing is waiting for that answer.');
       const { then } = pending;
       pending = null;
-      then(answer.optionId ?? '');
+      then(answer.optionId ?? '', answer);
     },
     async stop() {
       if (busy) finish({ type: 'done', reason: 'stopped' });

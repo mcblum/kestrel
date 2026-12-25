@@ -1,6 +1,7 @@
 // A Design part's result seen before it is built on (issue 145, parts 3 to 6; design-reviews.ts): the card on the top of
 // the tree, the gate on Build and what releases it, the stop after the send-backs allowed, the note as the user's own
 // words, the spend, and the line a report carries while a design below is not signed off.
+import { feedOf } from '@kestrel/navigation';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,6 +155,27 @@ describe('a Design part’s result, seen before it is built on', () => {
     await quiet(() => w.cards(hostId).some((c) => c.state === 'open'), 'the new pass’s card');
     expect(card().id).not.toBe(signed);
     expect((card().payload.shots as { name: string }[]).map((s) => s.name)).toContain('checkout-4-light.png');
+  });
+
+  it('is no result of Kestrel Feed once approved, and the designer’s next turn is one', async () => {
+    const w = await world();
+    const { hostId, designer, card } = await withDesign(w);
+    const results = async () => {
+      const state = await w.workspace.state();
+      const seen = Object.fromEntries(state.sessions.filter((s) => s.id !== designer.id).map((s) => [s.id, Number.MAX_SAFE_INTEGER]));
+      return feedOf({ sessions: state.sessions, seen, attention: new Map(), links: state.links, workstreams: [] }).results.flatMap((r) => r.sessionIds);
+    };
+    expect(await results()).toEqual([]);
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.opencode.starts.length === 1, 'the queued Build part starts');
+    expect((await w.workspace.state()).sessions.find((s) => s.id === hostId)!.openCards!.settled!.map((s) => s.about)).toEqual([designer.id]);
+    expect(await results()).toEqual([]);
+    w.codex.script = (turn) => draws(turn, false);
+    await w.runtime.reply(designer.id, 'Write down why you chose that.', {}, {});
+    await quiet(() => w.codex.turns.length === 2 && w.runtime.recordOf(designer.id)?.queue.items.length === 0, 'the designer’s next turn');
+    await whenQuiet(() => true, 'settled', ...quiets);
+    expect(await results()).toEqual([designer.id]);
   });
 
   it('resumes the orchestrator and starts Build after approving a stored card following a restart', async () => {

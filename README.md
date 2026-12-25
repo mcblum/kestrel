@@ -56,6 +56,7 @@ To work with pull requests, sign in with `gh` for GitHub or `glab` for GitLab. T
 ## From ticket to merge
 
 - **Start with a ticket.** Open assigned issues from GitHub, GitLab, Jira Cloud, or Linear, or pick up an earlier conversation imported from Claude Code, Claude Desktop, Codex, OpenCode, or a claude.ai export.
+- **Answer everything from one page.** **Feed** collects what your sessions need from you, longest waiting first, then what they finished. Read each post and approve, answer, reply or review a design right there, whichever agent asked and whichever of your computers it runs on. Hide a post to come back to it later: it stays hidden on every computer until something new needs you.
 - **Keep track of parallel work.** View two sessions side by side or see how they connect in **Overview → Visualizer**. When you return, **Bearings** summarizes what changed and what needs your attention.
 - **Review and ship.** Check diffs, run commands in the terminal, or test the app in a browser beside the conversation. Review findings before posting them. Autopilot can monitor CI and merge a pull request under the rules you approve.
 - **Work across devices.** With optional Kestrel Connect, follow sessions and answer prompts from another computer or your phone. A Linux worker can keep tasks running while your laptop is closed.

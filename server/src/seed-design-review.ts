@@ -43,14 +43,14 @@ const talk = (task: string, answer: string) => ({
   agentOutput: '',
 });
 
-/** `shotsDir` is the designer's attachments folder: the only place outside its folder the picture route serves from. */
-export async function seedDesignReview(ws: Workspace, suggestions: Pick<Suggestions, 'raise'>, shotsDir: (sessionId: string) => string): Promise<void> {
-  await ws.addSession({ id: DESIGN_REVIEW_STARTER, title: 'Redesign the tide journal', agent: 'claude', startedIn: 'platform', landedIn: 'platform', state: 'attention', note: 'Needs you · Look at the design' });
+/** `shotsDir` is the designer's attachments folder: the only place outside its folder the picture route serves from. `projectId`: the scene's project it is in. */
+export async function seedDesignReview(ws: Workspace, suggestions: Pick<Suggestions, 'raise'>, shotsDir: (sessionId: string) => string, projectId = 'platform'): Promise<void> {
+  await ws.addSession({ id: DESIGN_REVIEW_STARTER, title: 'Redesign the tide journal', agent: 'claude', startedIn: projectId, landedIn: projectId, state: 'attention', note: 'Needs you · Look at the design' });
   // An agent conversation of its own, so it has a live record the card can be shown in (runtime/bring-up.ts).
   await ws.setDetail(DESIGN_REVIEW_STARTER, { ...talk('Redesign the tide journal’s station pages.', 'I asked Design for a pass; its screenshots are on the card below. Sample data for the design review demo.'), agentSessionId: 'demo-design-review' });
   const made = await ws.delegate(DESIGN_REVIEW_STARTER, [
-    { projectId: 'platform', brief: 'Draw the tide journal’s station pages', title: 'Design: tide journal stations', agent: 'codex' },
-    { projectId: 'platform', brief: 'Draw the tide journal’s alerts', title: 'Design: tide alerts', agent: 'claude' },
+    { projectId, brief: 'Draw the tide journal’s station pages', title: 'Design: tide journal stations', agent: 'codex' },
+    { projectId, brief: 'Draw the tide journal’s alerts', title: 'Design: tide alerts', agent: 'claude' },
   ]);
   const designerId = made.children[0]!.id;
   const alertsId = made.children[1]!.id;

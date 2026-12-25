@@ -3,26 +3,41 @@
 // card's commands in a footer, the owner's cancel first and the affirmative last. No stoplights: what the
 // window shell's red × did is a labelled action here, and its yellow − is the fold, remembered per session
 // and message. A docked or floating copy of the same card keeps the window shell (InteractionCard.tsx).
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useCardMinimized } from '../cardMinimized.ts';
 import { CardCancelRow, CardSourceLink, cancelOf, type InteractionCardProps } from './InteractionCard.tsx';
 import '../styles/interaction-cards.css';
 import '../styles/transcript-cards.css';
 
+/** What ends a card: its own cancel's words and handler, for a page that offers it once more (a post's menu). */
+export interface CardEnd { label: string; effect?: string; busy?: boolean; run: () => void }
+
 interface Host {
   inline: boolean;
   page?: boolean;
+  /** A page's card inside a surface that already names it (a post of the feed): its content and commands, no heading. */
+  bare?: boolean;
+  /** Bare: where the card drawn here leaves its cancel, null while it has none. */
+  end?: { current: CardEnd | null };
   /** Where in which conversation the card is drawn (`<session>:<message or row>`): its fold is remembered by it. */
   scope?: string;
 }
 
-export const CardHost = createContext<Host>({ inline: false });
+const windowHost: Host = { inline: false };
+export const CardHost = createContext<Host>(windowHost);
 
 const pageHost: Host = { inline: false, page: true };
+const bareHost: Host = { inline: false, page: true, bare: true };
 
-export function PageCards({ children }: { children: ReactNode }) {
-  return <CardHost.Provider value={pageHost}>{children}</CardHost.Provider>;
+export function PageCards({ bare = false, end, children }: { bare?: boolean; end?: Host['end']; children: ReactNode }) {
+  const host = useMemo<Host>(() => (!bare ? pageHost : end ? { ...bareHost, end } : bareHost), [bare, end]);
+  return <CardHost.Provider value={host}>{children}</CardHost.Provider>;
+}
+
+/** Draw the cards under it in the window shell, whatever the page that opened the window draws its own in. */
+export function WindowCards({ children }: { children: ReactNode }) {
+  return <CardHost.Provider value={windowHost}>{children}</CardHost.Provider>;
 }
 
 /** Draw the cards under it in the transcript's inline shell, remembering their folds under `scope`. */

@@ -7,7 +7,7 @@
 //   session by; this computer's own sessions and groups are in their tables, and the book says when each field of
 //   them last changed. With no account it is never written.
 // - This computer's arrangement now (`local`), read from the tables, the sidebar's orders in the window's stored
-//   state, and the parts the runtime owns (colours, review requests dismissed), attached when it starts.
+//   state, and the parts the runtime owns (colours, review requests dismissed, posts hidden from Feed), attached when it starts.
 // - Taking the account's arrangement (`take`): one write of the tables, then the orders, colours and dismissals; a
 //   window is pushed what changed. Not a change made here, so the sync does not stamp it again.
 // - Archives (issue 123): a session's archive is the account's too, but carrying it out is the runtime's (its plan, each
@@ -23,7 +23,8 @@ import { archivedWithOf, type ArchiveAction, type ArchiveRefusal } from '@kestre
 import { archivedInOwnRight, setArchived } from './shared/archive.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { SCRIPT_TIMEOUT_MS } from '@kestrel/setup';
-import type { ColourSettings } from '@kestrel/navigation';
+import type { ColourSettings, HiddenPosts } from '@kestrel/navigation';
+import type { HiddenChange } from './feed/feed-hidden.ts';
 import { sanitizeSidebar, type SidebarPrefs } from '@kestrel/agent-contract/sidebar';
 import { readArchived, saveArchived } from './workspace-settings.ts';
 import { nameTakenBy } from './project-record.ts';
@@ -33,9 +34,9 @@ export const ARRANGEMENT_KEY = 'arrangement';
 const UI_STATE_KEY = 'ui-state';
 
 /** A part of the arrangement the runtime owns: what it is now, taking the account's, and being told it changed here. */
-export interface ArrangementPart<T> {
+export interface ArrangementPart<T, Taken = T> {
   current(): Promise<T>;
-  take(next: T): Promise<void>;
+  take(next: Taken): Promise<void>;
   onChange(listener: () => void): () => void;
 }
 
@@ -108,6 +109,7 @@ const realTimer: ArchiveTimer = (ms) => {
 export class ArrangementStore {
   private colours: ArrangementPart<ColourSettings> | null = null;
   private dismissed: ArrangementPart<readonly string[]> | null = null;
+  private feedHidden: ArrangementPart<HiddenPosts, HiddenChange> | null = null;
   private readonly ownListeners = new Set<() => void>();
   private readonly orderListeners = new Set<(orders: SidebarOrders) => void>();
   private archives: ArchiveCarrier | null = null;
@@ -125,11 +127,12 @@ export class ArrangementStore {
   ) {}
 
   /** The parts the runtime owns, once it has them. A change of either here is a change of the arrangement. */
-  attach(parts: { colours?: ArrangementPart<ColourSettings>; dismissed?: ArrangementPart<readonly string[]> }): void {
+  attach(parts: { colours?: ArrangementPart<ColourSettings>; dismissed?: ArrangementPart<readonly string[]>; feedHidden?: ArrangementPart<HiddenPosts, HiddenChange> }): void {
     for (const off of this.detach.splice(0)) off();
     this.colours = parts.colours ?? null;
     this.dismissed = parts.dismissed ?? null;
-    for (const part of [this.colours, this.dismissed]) if (part) this.detach.push(part.onChange(() => this.ownChange()));
+    this.feedHidden = parts.feedHidden ?? null;
+    for (const part of [this.colours, this.dismissed, this.feedHidden]) if (part) this.detach.push(part.onChange(() => this.ownChange()));
   }
 
   /** The runtime's archive and restore, once it has them; null takes them away. `timer`: a test's own wait. */
@@ -295,7 +298,7 @@ export class ArrangementStore {
 
   /** This computer's arrangement now. */
   async local(): Promise<LocalArrangement> {
-    const [groups, sessions, tags, archived, raw, colours, dismissed, workstreams, projects] = await Promise.all([this.db.listGroups(), this.db.listSessions(), this.db.listTags(), readArchived(this.db), this.db.getSetting(UI_STATE_KEY), this.colours?.current() ?? null, this.dismissed?.current() ?? null, this.db.listWorkstreams(), this.db.listProjects()]);
+    const [groups, sessions, tags, archived, raw, colours, dismissed, feedHidden, workstreams, projects] = await Promise.all([this.db.listGroups(), this.db.listSessions(), this.db.listTags(), readArchived(this.db), this.db.getSetting(UI_STATE_KEY), this.colours?.current() ?? null, this.dismissed?.current() ?? null, this.feedHidden?.current() ?? null, this.db.listWorkstreams(), this.db.listProjects()]);
     const tagsOf = new Map<string, string[]>();
     for (const { sessionId, tag } of tags) tagsOf.set(sessionId, [...(tagsOf.get(sessionId) ?? []), tag]);
     const archivedGroups = new Set(archived.groups);
@@ -314,6 +317,7 @@ export class ArrangementStore {
       orders: ordersOf(sanitizeSidebar(state.sidebar)),
       colours,
       dismissed,
+      feedHidden,
       workstreams: workstreams.map((w) => ({ id: w.id, name: w.name, objective: w.objective, createdAt: w.createdAt, archived: w.archivedAt != null, sessionIds: w.sessionIds })),
     };
   }
@@ -324,6 +328,7 @@ export class ArrangementStore {
     if (plan.orders) await this.takeOrders(plan.orders);
     if (plan.colours && this.colours) await this.colours.take(plan.colours);
     if (plan.dismissed && this.dismissed) await this.dismissed.take(plan.dismissed);
+    if (plan.feedHidden && this.feedHidden) await this.feedHidden.take(plan.feedHidden);
   }
 
   private async takeTables(plan: ArrangementPlan): Promise<void> {

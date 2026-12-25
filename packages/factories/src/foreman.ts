@@ -16,7 +16,7 @@ import type { ModelPreset } from '@kestrel/agent-contract';
 /** A session's purpose when it is a factory's foreman (Session.purpose, Session.foremanOf). */
 export const FOREMAN_PURPOSE = 'foreman';
 /** The foreman's question card (factories/foreman-kind.ts). */
-export const FOREMAN_KIND = 'foreman-question';
+export { FOREMAN_KIND } from '@kestrel/agent-contract/sessions';
 
 // ---- bounds (changed only with the doc) -------------------------------------------------------------------------------
 

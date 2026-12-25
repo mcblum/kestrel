@@ -13,6 +13,7 @@ import { ApprovalRun } from './ApprovalRun.tsx';
 import { Markdown } from './Markdown.tsx';
 import { SandboxOfferNote } from './SandboxAllowSetting.tsx';
 import { actions, useCardSubmission, type CardAnswer } from '../store.ts';
+import { CANCEL_REQUEST, CANCELLED, choiceAnswer, draftedAnswer, EMPTY_DRAFT, offersCancel, typedAnswer, type Draft } from './cardAnswers.ts';
 
 type Decision = {
   send: (answer: CardAnswer) => void;
@@ -91,10 +92,10 @@ function ChoiceRow({ label, description, picked, disabled, onClick }: { label: s
 /** One question with one answer: a click on a row answers it. Typing another answer is still possible. */
 function SingleQuestion({ card, question, send, submission }: { card: InputCard; question: CardQuestion } & Decision) {
   const [text, setText] = useState('');
-  const typed = () => text.trim() && send({ text: text.trim(), answers: { [question.question]: text.trim() } });
+  const typed = () => text.trim() && send(typedAnswer(question, text));
   return (
     <InteractionCard compact="wrap" title={question.question} heading={<QuestionText text={question.question} />} icon={<CircleHelp />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
-      status={{ text: 'Awaiting answer', waiting: true }} cancel={{ label: 'Cancel request', effect: 'Declines the agent’s request without answering it.' }} busy={!!submission} onExit={() => send({ cancelled: true })}
+      status={{ text: 'Awaiting answer', waiting: true }} cancel={CANCEL_REQUEST} busy={!!submission} onExit={() => send(CANCELLED)}
       // The typed answer, then the shell's Cancel, then Submit: Submit stays last when the footer wraps.
       footerLead={<div className="interaction-card-reply">
         <input aria-label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
@@ -105,8 +106,8 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
       <div className="decision-box" role="group" aria-label={card.title} data-pending-card>
         {question.header && <div className="question-header">{question.header}</div>}
         {question.options.length > 0 && <div className="choice-list">
-          {question.options.map((o, i) => (
-            <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={!!submission} onClick={() => send({ optionId: String(i), answers: { [question.question]: o.label } })} />
+          {question.options.map((o) => (
+            <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={!!submission} onClick={() => send(choiceAnswer(question, o.label))} />
           ))}
         </div>}
         <SubmissionStatus submission={submission} />
@@ -115,58 +116,43 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
   );
 }
 
-/** What one question has so far: the picked labels and a typed answer. */
-interface Draft {
-  picked: readonly string[];
-  other: string;
-}
-const EMPTY: Draft = { picked: [], other: '' };
-
-/** The answer a draft gives: the labels joined, with a typed answer taking the place of a single choice. */
-function answerOf(q: CardQuestion, d: Draft): string {
-  const other = d.other.trim();
-  if (!q.multi) return other || d.picked[0] || '';
-  return [...d.picked, ...(other ? [other] : [])].join(', ');
-}
-
 function pick(q: CardQuestion, d: Draft, label: string): Draft {
   if (!q.multi) return { picked: [label], other: '' };
   return { ...d, picked: d.picked.includes(label) ? d.picked.filter((l) => l !== label) : [...d.picked, label] };
 }
 
 /** One question inside a form: its rows behave like radio buttons or check boxes. */
-function QuestionBlock({ q, draft, disabled, onChange, onEnter }: { q: CardQuestion; draft: Draft; disabled: boolean; onChange: (d: Draft) => void; onEnter: () => void }) {
+export function QuestionBlock({ q, draft, disabled, onChange, onEnter, alone = false }: { q: CardQuestion; draft: Draft; disabled: boolean; onChange: (d: Draft) => void; onEnter: () => void; /** The one question of a surface that already says it and takes words of the user's own itself (a post of the feed); picking several, they are typed here, beside the picks. */ alone?: boolean }) {
   return (
     <div className="question-block" role="group" aria-label={q.question}>
-      {q.header && <div className="question-header">{q.header}</div>}
-      <QuestionText text={q.question} />
+      {!alone && q.header && <div className="question-header">{q.header}</div>}
+      {!alone && <QuestionText text={q.question} />}
       {q.multi && <div className="question-hint">Pick any that apply</div>}
       {q.options.length > 0 && <div className={`choice-list ${q.multi ? 'multi' : 'single'}`}>
         {q.options.map((o) => (
           <ChoiceRow key={o.label} label={o.label} description={o.description} disabled={disabled} picked={draft.picked.includes(o.label)} onClick={() => onChange(pick(q, draft, o.label))} />
         ))}
       </div>}
-      <input className="question-other" aria-label={`Other answer to: ${q.question}`} placeholder="Other…" value={draft.other} disabled={disabled} onChange={(e) => onChange(q.multi ? { ...draft, other: e.target.value } : { picked: [], other: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onEnter()} />
+      {(!alone || q.multi) && <input className="question-other" aria-label={`Other answer to: ${q.question}`} placeholder="Other…" value={draft.other} disabled={disabled} onChange={(e) => onChange(q.multi ? { ...draft, other: e.target.value } : { picked: [], other: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onEnter()} />}
     </div>
   );
 }
 
 /** Several questions, or any with several answers: pick, then submit once. */
 function QuestionForm({ card, questions, send, submission, shell }: { card: InputCard; questions: readonly CardQuestion[]; shell: InteractionCardProps } & Decision) {
-  const [drafts, setDrafts] = useState<readonly Draft[]>(() => questions.map(() => EMPTY));
-  const answers = questions.map((q, i) => answerOf(q, drafts[i] ?? EMPTY));
-  const complete = answers.every((a) => a !== '');
-  const submit = () => complete && send({ answers: Object.fromEntries(questions.map((q, i) => [q.question, answers[i]!])) });
+  const [drafts, setDrafts] = useState<readonly Draft[]>(() => questions.map(() => EMPTY_DRAFT));
+  const answer = draftedAnswer(questions, drafts);
+  const submit = () => answer && send(answer);
   const change = (i: number, d: Draft) => setDrafts(drafts.map((old, j) => (j === i ? d : old)));
   // The questions are the body; the submit is the card's affirmative command, after its cancel.
   return (
     <InteractionCard {...shell}
       footer={<div className="interaction-card-actions">
-        <button type="button" className="primary-button" disabled={!!submission || !complete} onClick={submit}>Submit</button>
+        <button type="button" className="primary-button" disabled={!!submission || !answer} onClick={submit}>Submit</button>
       </div>}>
       <div className="decision-box question-form" role="group" aria-label={card.title} data-pending-card>
         {questions.map((q, i) => (
-          <QuestionBlock key={q.question} q={q} draft={drafts[i] ?? EMPTY} disabled={!!submission} onChange={(d) => change(i, d)} onEnter={submit} />
+          <QuestionBlock key={q.question} q={q} draft={drafts[i] ?? EMPTY_DRAFT} disabled={!!submission} onChange={(d) => change(i, d)} onEnter={submit} />
         ))}
         <SubmissionStatus submission={submission} />
       </div>
@@ -183,7 +169,7 @@ function PlainCard({ card, send, submission }: { card: InputCard } & Decision) {
       {card.sandboxOffer && <SandboxOfferNote />}
       {card.kind === 'question' && (
         <div className="decision-free">
-          <input aria-label="Type another answer" placeholder="Or type another answer" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && text.trim() && send({ text: text.trim() })} />
+          <input aria-label="Type another answer" placeholder="Or type another answer" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && text.trim() && send(typedAnswer(undefined, text))} />
         </div>
       )}
       <SubmissionStatus submission={submission} />
@@ -215,11 +201,11 @@ export function InputCardView({ card, sessionId }: { card: InputCard; sessionId:
   const open = card.options.length > 0 || questions.length > 0 || card.kind === 'question';
   const shell: InteractionCardProps = {
     compact: 'wrap', title: card.title || PLAN_KICKER, foldKey: card.id, icon: <Icon />, label: kind && (inline ? <><Icon aria-hidden />{kind}</> : kind),
-    busy: !!submission, onExit: () => send({ cancelled: true }),
+    busy: !!submission, onExit: () => send(CANCELLED),
     // Waiting on an answer, the red × is the card's one Cancel at the footer's bottom left too (design/card-cancel/).
-    ...(open && card.tool !== 'start_review' ? { cancel: { label: 'Cancel request', effect: 'Declines the agent’s request without answering it.' } } : { exitLabel: 'Cancel request' }),
+    ...(open && offersCancel(card) ? { cancel: CANCEL_REQUEST } : { exitLabel: CANCEL_REQUEST.label }),
     // Making a session a review: its Decline is the cancel, so the footer offers it once.
-    exitButton: card.tool !== 'start_review',
+    exitButton: offersCancel(card),
     acknowledge: card.options.length === 0 && (!!card.markdown || (questions.length === 0 && card.kind !== 'question')),
     status: open ? { text: submission ? (submission.sent ? 'Sent' : 'Sending…') : card.markdown ? 'Awaiting review' : 'Awaiting answer', waiting: !submission } : undefined,
   };

@@ -195,7 +195,7 @@ describe('an orchestrator starts a review of its own session’s work by naming 
   });
 
   it('runs its rounds with that session as the author, and tells the asker once, after the user decided, what was left open', async () => {
-    const { runtime, sub, told, author, ask, setWho } = await ledWorld({
+    const { workspace, runtime, sub, told, author, ask, setWho } = await ledWorld({
       reviewer: async (turn) => {
         if (turn.n === 1) await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'One problem.', findings: [{ brief: 'Divides by zero.', priority: 'high', blocking: true }] });
         else await turn.options.tools.postReview({ verdict: 'request_changes', summary: 'Still there.', earlier: [{ id: 'f1', status: 'open', note: 'The empty input path still divides by zero.' }] });
@@ -213,6 +213,10 @@ describe('an orchestrator starts a review of its own session’s work by naming 
     await until(() => reviewOver(told).length === 1, 'the one report of how the review ended');
     expect(reviewOver(told)[0]).toContain('You asked for a review of the work of the session "Build the page"');
     expect(reviewOver(told)[0]).toContain('is over (2 rounds) with findings: 1 left open: Finding 1 (Divides by zero.).');
+    // The author's row says the reviewer's work was decided, up to the turn that ended with these findings (Kestrel Feed).
+    const { sessions } = await workspace.state();
+    const reviewerId = runtime.delegation.reviewOf(sub.id)!.reviewerId;
+    expect(sessions.find((s) => s.id === sub.id)!.openCards!.settled).toEqual([{ about: reviewerId, through: sessions.find((s) => s.id === reviewerId)!.lastActivityAt }]);
   });
 
   it('tells a workstream lead that asked, and the session’s own parent, once each', async () => {

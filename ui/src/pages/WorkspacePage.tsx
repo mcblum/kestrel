@@ -10,6 +10,7 @@ import { ListPage } from './ListPage.tsx';
 import { WorkstreamPage } from './WorkstreamPage.tsx';
 import { ReviewRequestPage } from './ReviewRequestPage.tsx';
 import { ImportRoute } from './ImportRoute.tsx';
+import { FeedPage } from '../feed/FeedPage.tsx';
 import { BearingsPage } from './BearingsPage.tsx';
 import { ArtifactAddPage, ArtifactRenamePage, ArtifactsPage } from '../artifacts/ArtifactsPage.tsx';
 import { ArtifactTabPage } from '../artifacts/ArtifactTabPage.tsx';
@@ -34,6 +35,7 @@ export function WorkspacePage({ view }: { view: View }) {
   if (view.kind === 'updates') return <UpdatesPage />;
   if (view.kind === 'jobs') return <JobsPage key={`${view.id ?? ''}:${!!view.edit}`} view={view} />;
   if (view.kind === 'factories') return <FactoriesGate view={view} />;
+  if (view.kind === 'feed') return <FeedPage workspace={workspace} />;
   if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;
   if (view.kind === 'artifacts') return view.add ? <ArtifactAddPage key={`${view.owner?.kind ?? ''}:${view.owner?.id ?? ''}`} owner={view.owner} /> : <ArtifactsPage filter={view.filter} />;
   if (view.kind === 'artifact') return view.rename ? <ArtifactRenamePage key={view.id} id={view.id} /> : <ArtifactTabPage key={view.id} id={view.id} />;

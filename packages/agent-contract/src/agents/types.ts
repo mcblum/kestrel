@@ -449,7 +449,7 @@ export interface KestrelToolHost {
   artifactRead?(args: { name: string; scope?: string; version?: string | number }): Promise<ToolResult>;
   artifactRemove?(args: { name: string; scope?: string }): Promise<ToolResult>;
   /** End the turn with where things stand and replies the user can pick. */
-  nextStep(args: { recap: string; ask?: string; replies?: string[] }): Promise<ToolResult>;
+  nextStep(args: { recap: string; headline?: string; details?: string; ask?: string; replies?: string[] }): Promise<ToolResult>;
   /** Hand over a finished review of somebody else's pull request; the user posts it (review-requests/reply.ts). */
   postReview(args: { verdict?: unknown; summary?: unknown; findings?: unknown; earlier?: unknown }): Promise<ToolResult>;
   /** Drop an optional action into the conversation (suggestions/service.ts). Never waits for the user. */

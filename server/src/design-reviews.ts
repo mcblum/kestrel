@@ -13,6 +13,7 @@
 // and the answers fan out to each designer and its starter.
 import type { Agent, Session, WorkspaceState } from '@kestrel/agent-contract/core';
 import { AGENT_LABEL } from '@kestrel/agent-contract/core';
+import { activityAt } from '@kestrel/agent-contract/sidebar';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from '@kestrel/agent-contract/core';
@@ -163,6 +164,7 @@ export class DesignReviews {
       spend: spendOf(total, start.tokens),
       ...(own ? { own: true as const } : {}),
       ...(rec.messages.findLast((m) => m.id)?.id ? { through: rec.messages.findLast((m) => m.id)!.id! } : {}),
+      endedAt: activityAt(session),
     };
   }
 

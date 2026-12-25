@@ -65,7 +65,7 @@ import { parentHears, reviewOverReports, turnReports, waitsEnd, type ReportRole,
 import { depthOf, foldIdOf, isWorkflowLink, rootOf, isFoldLink, startLinkOf, subtreeIds } from '@kestrel/agent-contract/core';
 import { changesUnknown, namedSession, namedTaskProblem, notThatSessionsProject, nothingToReview, notTheirSessionToReview, notYourSessionToReview, reviewAlreadyUnderWay, reviewAskedReport, reviewStartedTold, writerAtWork } from './shared/review-of-session.ts';
 import { archivesOnAccount } from './arrange-elsewhere.ts';
-import { archivedOnAccountTold, notOnAccount } from '@kestrel/agent-contract/sidebar';
+import { activityAt, archivedOnAccountTold, notOnAccount } from '@kestrel/agent-contract/sidebar';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
 import { Refused, type Workspace } from './workspace.ts';
@@ -3126,7 +3126,7 @@ export class Delegation {
     const cardId = `round-findings-${session.id}-${review.round}`;
     const shown = card && (card.findings.length > 0 || card.summary || card.earlier?.length);
     author.review = { ...review, summary: clipSummary(card ? roundFindingsText(card) : said), ...(shown ? { lastCard: cardId } : {}) };
-    if (card && shown) this.rt.showCard(guest.hostId, { type: 'card', id: cardId, roundFindings: card });
+    if (card && shown) this.rt.showCard(guest.hostId, { type: 'card', id: cardId, roundFindings: { ...card, endedAt: activityAt(session) } });
     const verification = review.verification;
     if (verification?.feedback !== undefined && /^FIX UNAVAILABLE\s*$/im.test(handed?.summary ?? said)) {
       await this.endReview(guest.hostId, 'findings', handed?.summary || said, false);

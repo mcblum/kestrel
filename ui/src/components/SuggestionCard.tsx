@@ -27,6 +27,7 @@ import { WorkflowProposalCard, LessonCard, ProposalCard, ForemanQuestionCard, Wo
 import { GATE_KIND } from '@kestrel/factories';
 import { CARD_KIND } from '@kestrel/agent-contract/factories';
 import { FactoryCardView } from './FactoryCardView.tsx';
+import { VerifyReport } from './VerifyReport.tsx';
 import { FOREMAN_KIND } from '@kestrel/factories';
 import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/factories';
 import { ARTIFACT_PROPOSAL_KIND } from '@kestrel/artifacts';
@@ -237,6 +238,22 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
   );
 }
 
+/** One open suggestion as its kind is drawn: the Factories cards as Design drew them, a verify card its report. */
+export function KindCard({ sessionId, suggestion, waiting }: { sessionId: string; suggestion: Suggestion; waiting: number }) {
+  const props = { sessionId, suggestion };
+  switch (suggestion.kind) {
+    case LESSON_KIND: return <LessonCard {...props} />;
+    case AGENT_PROPOSAL_KIND: return <ProposalCard {...props} />;
+    case FOREMAN_KIND: return <ForemanQuestionCard {...props} />;
+    case GATE_KIND: return <WorkflowGateCard {...props} />;
+    case CARD_KIND: return <FactoryCardView {...props} />;
+    case WORKFLOW_PROPOSAL_KIND: return <WorkflowProposalCard {...props} />;
+    case ARTIFACT_PROPOSAL_KIND: return <ArtifactProposalCard {...props} />;
+    case VERIFY_KIND: return <VerifyReport {...props} />;
+    default: return <SuggestionCard {...props} waiting={waiting} />;
+  }
+}
+
 /** The open suggestion of a session, above the message box; nothing when there is none (or the server is older). */
 export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages }: { sessionId: string; messages: readonly ChatMessage[] | undefined }) {
   const pullRequests = useApp((s) => s.pullRequests);
@@ -246,16 +263,7 @@ export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages
   const about = shown?.suggestion.about;
   const aboutTitle = useApp((s) => (about && about !== sessionId ? s.sessionsById.get(about)?.title : undefined));
   if (!shown) return null;
-  // The Factories cards are drawn as Design drew them (WorkflowCards.tsx).
-  const kind = shown.suggestion.kind;
-  const card = kind === LESSON_KIND ? <LessonCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === AGENT_PROPOSAL_KIND ? <ProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === FOREMAN_KIND ? <ForemanQuestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === GATE_KIND ? <WorkflowGateCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === CARD_KIND ? <FactoryCardView key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === WORKFLOW_PROPOSAL_KIND ? <WorkflowProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : kind === ARTIFACT_PROPOSAL_KIND ? <ArtifactProposalCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} />
-    : <SuggestionCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
+  const card = <KindCard key={shown.suggestion.id} sessionId={sessionId} suggestion={shown.suggestion} waiting={shown.waiting} />;
   // A card placed here about a session under this one names that session, as a mirrored card does.
   return about && aboutTitle
     ? <CardSourceContext.Provider value={{ title: aboutTitle, open: (e) => openSession(about, wantsNewTab(e)) }}>{card}</CardSourceContext.Provider>

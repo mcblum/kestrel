@@ -178,6 +178,13 @@ projects (Platform's Findings holds many reports and a nested December), picture
 zip for the previews, long names, and expiry dates a few hours, a day and weeks away (`KESTREL_DEMO_SCENE=artifacts`,
 `server/src/artifacts/demo-seed.ts`, data in `~/.kestrel-demo-artifacts`).
 
+`pnpm demo --feed` seeds one session for every kind of post Kestrel Feed shows, for trying the feed by hand
+(`KESTREL_DEMO_SCENE=feed`, `server/src/feed/seed-feed.ts`, data in `~/.kestrel-demo-feed`). The scripted
+agent asks its permission, questions, plan and delegation, so an answer goes the whole way. The reviews and
+cards other parts of Kestrel raise come from `seed-feed-reviews.ts`: a design of one screen and one of several, the
+findings a review ended with, a verify report, a pull request with its card and one without, and a factory with a gate,
+a stage's card and a foreman's question. The factory's posts appear about half a minute after the start.
+
 `pnpm demo --release` is the demo with 0.0.34's sidebar changes laid out to try by hand
 (`KESTREL_DEMO_SCENE=release`, `server/src/seed-release.ts`, data in `~/.kestrel-demo-release`; add
 `--fresh` to make it again). The server log prints the same list when it makes the scene:

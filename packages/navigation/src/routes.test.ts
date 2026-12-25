@@ -3,6 +3,7 @@ import { containerOf, parseViewPath, PROJECT_TABS, projectTab, projectTabOf, sel
 
 const every: View[] = [
   { kind: 'overview' },
+  { kind: 'feed' },
   { kind: 'attention' },
   { kind: 'all' },
   { kind: 'all', filter: 'done' },

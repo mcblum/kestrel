@@ -722,6 +722,59 @@ describe('what is sent, and when', () => {
     expect(closed.pendingInputIds).toBeUndefined();
   });
 
+  it('sends a head again once when it was sent before cards said their kind, and not again after', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const design = { id: 'approval', sessionId: 'child', kind: 'design', state: 'open' as const, title: 'Sign off', buttons: [], payload: {}, createdAt: 1 };
+    const messages: ChatMessage[] = [...msgs(1), { id: 'design', author: 'agent', time: '', text: '', suggestion: design }];
+    const source = stubSource({ sessions: [{ id: 'child', project: 'p1', messages, extra: { openCards: openCardsOf(messages) } }] });
+    const queue = memoryQueueStore();
+    const first = uploader(service, keys, source.source, { queue });
+    await first.run();
+    await first.close();
+    expect(JSON.stringify(opened(service, keys, 'head|child'))).toContain('"kind":"design"');
+    // As an earlier version left it: the card is named, its kind is not.
+    const stored = JSON.stringify(queue.current());
+    const older = stored.replaceAll('"kind":"design"', '"was":"design"');
+    expect(older).not.toBe(stored);
+    const before = JSON.parse(older);
+    await queue.write({ ...before, heads: { child: 'the head without it' } });
+    const again = uploader(service, keys, source.source, { queue });
+    await again.run();
+    expect(JSON.stringify(queue.current())).toContain('"kind":"design"');
+    expect(JSON.stringify(opened(service, keys, 'head|child'))).toContain('"kind":"design"');
+    const after = service.seq;
+    await again.run();
+    expect(service.seq).toBe(after);
+  });
+
+  it('sends a head again once when it was sent before cards named the sessions they settled, and not again after', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const settled = { id: 'approval', sessionId: 'lead', kind: 'design', about: 'child', state: 'answered' as const, answer: 'approve', title: 'Sign off', buttons: [], createdAt: 7,
+      payload: { designerId: 'child', starterId: 'lead', shots: [{ name: 'a.png', sessionId: 'child', kind: 'raw', ref: '/a.png' }] } };
+    const messages: ChatMessage[] = [...msgs(1), { id: 'design', author: 'agent', time: '', text: '', suggestion: settled }];
+    const source = stubSource({ sessions: [{ id: 'lead', project: 'p1', messages, extra: { openCards: openCardsOf(messages) } }, { id: 'child', project: 'p1', messages: msgs(1) }] });
+    const queue = memoryQueueStore();
+    const first = uploader(service, keys, source.source, { queue });
+    await first.run();
+    await first.close();
+    const names = () => asHeadRecord(opened(service, keys, 'head|lead'))!.head.openCards?.settled;
+    expect(names()).toEqual([{ about: 'child', through: 7 }]);
+    // As an earlier version left it: the settled card is not named, and no version is kept.
+    const before = JSON.parse(JSON.stringify(queue.current()));
+    before.held.lead = { ...before.held.lead, openCards: null };
+    delete before.held.lead.cards;
+    await queue.write({ ...before, heads: { ...before.heads, lead: 'the head without it' } });
+    const again = uploader(service, keys, source.source, { queue });
+    await again.run();
+    expect(queue.current().held.lead).toMatchObject({ openCards: { settled: [{ about: 'child', through: 7 }] } });
+    expect(names()).toEqual([{ about: 'child', through: 7 }]);
+    const after = service.seq;
+    await again.run();
+    expect(service.seq).toBe(after);
+  });
+
   it('says in each head how the session was started and its workstream, naming only sessions whose heads are published (issue 83)', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

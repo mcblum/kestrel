@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { cardSession, isPlacedCard, isRequestCard } from '@kestrel/code-review';
-import { choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
+import { aboutLine, choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
@@ -276,7 +276,7 @@ export class Suggestions {
     const suggestion: Suggestion = { id: this.newId(), sessionId: home, kind: kind.kind, ...draft, dismiss: kind.dismiss, state: 'open', createdAt: this.now() };
     if (ctx.sessionId === home) return suggestion;
     const title = (await ctx.workspace.state()).sessions.find((s) => s.id === ctx.sessionId)?.title ?? 'another session';
-    const about = `For “${title}”, a session this one started.`;
+    const about = aboutLine(title);
     return { ...suggestion, about: ctx.sessionId, reason: draft.reason ? `${about} ${draft.reason}` : about };
   }
 

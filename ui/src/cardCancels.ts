@@ -24,6 +24,18 @@ export const DECLINE_ARRIVAL: CardCancelProps = {
   effect: 'Declines it: no run starts, the arrival is recorded as declined and the foreman is told.',
 };
 
+/** A design waiting for the user's look. */
+export const DESIGN_CANCEL: CardCancelProps = {
+  label: 'Cancel design review',
+  effect: 'Withdraws the review and tells the requesting session. A workflow waiting for design approval pauses. Nothing is approved.',
+};
+
+/** The findings a review of a session's work ended with. */
+export const FINDINGS_CANCEL: CardCancelProps = {
+  label: 'Cancel review',
+  effect: 'Ends this review without sending your responses or requesting fixes. Existing findings stay in the conversation.',
+};
+
 /** What a suggestion card's Cancel ends, by its kind (the server's suggestion kinds); any other kind is a suggestion. */
 const SUGGESTION_CANCELS: Readonly<Record<string, CardCancelProps>> = {
   review: { label: 'Cancel review', effect: 'Declines this offer without starting a review or changing future review preferences.' },

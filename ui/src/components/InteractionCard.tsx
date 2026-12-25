@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from 'react';
 import { ArrowUpRight, ChevronUp, PanelTop } from 'lucide-react';
 import { PageSection } from './PageSection.tsx';
 import { CardStoplights } from './CardStoplights.tsx';
@@ -172,16 +172,21 @@ function PageInteraction({
   title, heading, headingId, headerAction, className, context, children, footerLead, footer,
   onExit, exitButton, exitLabel, busy, acknowledge, status, cancel: cancelling,
 }: InteractionCardProps) {
+  const { bare, end } = useContext(CardHost);
   const [dismissed, setDismissed] = useState(false);
+  // Left for the page while it is drawn, so its menu ends the card by this same handler (postMenu.tsx).
+  useEffect(() => {
+    if (!end || !onExit || (!cancelling && exitButton === false)) return;
+    const mine = { label: cancelling?.label ?? exitLabel ?? 'Cancel', ...(cancelling ? { effect: cancelling.effect } : {}), ...(busy ? { busy } : {}), run: onExit };
+    end.current = mine;
+    return () => { if (end.current === mine) end.current = null; };
+  });
   if (dismissed) return null;
   const link = cancelOf({ cancel: cancelling, onExit, busy });
   const cancel = !link && onExit && exitButton !== false && (
     <button type="button" className="secondary-button" disabled={busy} onClick={onExit}>{exitLabel ?? 'Cancel'}</button>
   );
-  return <PageSection title={heading ?? title} titleId={headingId} className={className} headingAction={<>
-    {status && <span className="settings-status" role="status">{status.text}</span>}
-    {headerAction}
-  </>}>
+  const body = <>
     {context}
     {children}
     {link && <>{footerLead}<CardCancelRow cancel={link}>{footer}</CardCancelRow></>}
@@ -192,6 +197,14 @@ function PageInteraction({
         if (typeof acknowledge === 'function') acknowledge();
       }}>Done</button>}
     </div>}
+  </>;
+  // Its surface says what waits; the card's own mark is only news while an answer is on its way.
+  if (bare) return <div className={['card-bare', className].filter(Boolean).join(' ')} role="group" aria-label={title}>{busy && headerAction}{body}</div>;
+  return <PageSection title={heading ?? title} titleId={headingId} className={className} headingAction={<>
+    {status && <span className="settings-status" role="status">{status.text}</span>}
+    {headerAction}
+  </>}>
+    {body}
   </PageSection>;
 }
 

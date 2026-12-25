@@ -16,6 +16,8 @@ const MAX_REPLIES = 3;
 const REPLY_MAX = 40;
 const RECAP_MAX = 2000;
 const ASK_MAX = 300;
+const HEADLINE_MAX = 120;
+const DETAILS_MAX = 6000;
 const TITLE_MAX = 120;
 
 /** Picture types a tool may return, and the extension each is stored under. */
@@ -133,7 +135,7 @@ export class Display {
     throw new Refused(`${target} is outside this session's folder, its attachments folder and the registered projects. Save it in your working folder first.`);
   }
 
-  private nextStep(sessionId: string, args: { recap?: string; ask?: string; replies?: string[] }): ToolResult {
+  private nextStep(sessionId: string, args: { recap?: string; headline?: string; details?: string; ask?: string; replies?: string[] }): ToolResult {
     const recap = typeof args.recap === 'string' ? args.recap.trim() : '';
     if (!recap) throw new Refused('recap is empty. Say in a sentence or two where things stand.');
     if (recap.length > RECAP_MAX) throw new Refused(`recap is longer than ${RECAP_MAX} characters. Keep it to two or three sentences.`);
@@ -142,7 +144,11 @@ export class Display {
     const long = replies.find((r) => r.length > REPLY_MAX);
     if (long) throw new Refused(`"${long}" is longer than ${REPLY_MAX} characters. Each reply is a button label: a few words.`);
     const ask = typeof args.ask === 'string' && args.ask.trim() ? args.ask.trim().slice(0, ASK_MAX) : undefined;
-    this.host.showCard(sessionId, { type: 'card', id: `next-${randomUUID()}`, next: { recap, ...(ask ? { ask } : {}), replies, ...(this.host.newsFrom(sessionId).length ? { about: [...this.host.newsFrom(sessionId)] } : {}) } });
+    const headline = typeof args.headline === 'string' ? args.headline.replace(/\s+/g, ' ').trim() : '';
+    if (headline.length > HEADLINE_MAX) throw new Refused(`headline is longer than ${HEADLINE_MAX} characters. Say the outcome in one line and put the rest in recap.`);
+    const details = typeof args.details === 'string' ? args.details.trim() : '';
+    if (details.length > DETAILS_MAX) throw new Refused(`details is longer than ${DETAILS_MAX} characters. Keep what the user may ask for, and use send_file for a longer document.`);
+    this.host.showCard(sessionId, { type: 'card', id: `next-${randomUUID()}`, next: { recap, ...(headline ? { headline } : {}), ...(details ? { details } : {}), ...(ask ? { ask } : {}), replies, ...(this.host.newsFrom(sessionId).length ? { about: [...this.host.newsFrom(sessionId)] } : {}) } });
     return { text: 'Shown to the user.' };
   }
 

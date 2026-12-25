@@ -17,6 +17,8 @@ export const SETTINGS_PAGES = ['connections/recovery', 'connections/setup', 'age
 
 export type View =
   | { kind: 'updates' }
+  /** Kestrel Feed: what waits on the user, then what finished, one post at a time (feed.ts). */
+  | { kind: 'feed' }
   | { kind: 'bearings'; threadId?: string }
   /**
    * The Artifacts page (kestrel-artifacts.md, section 10): All (`#/artifacts`) and Removed (`…/removed`), and Add file
@@ -146,6 +148,7 @@ export function parseViewPath(path: string): View {
   const [, a, b, c, d, e, f] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d, e);
+  if (a === 'feed') return { kind: 'feed' };
   if (a === 'updates') return { kind: 'updates' };
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
   if (a === 'artifacts') {

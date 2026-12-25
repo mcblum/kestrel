@@ -4,6 +4,10 @@
 // settlement wherever it is answered. The row carries only ids; the cards themselves are read from the owner's
 // conversation, and only by a view that will draw them. Pure and browser-safe.
 import type { ChatMessage, SessionView } from '../core/model.ts';
+import type { Suggestion } from '../core/suggestions.ts';
+import { DESIGN_KIND } from '../reviews/design-review.ts';
+import { partsOfPayload, shows, slicesOf } from '../reviews/design-review-parts.ts';
+import { latestRound, sanitizeVerifyReport, VERIFY_KIND } from '../reviews/verify-report.ts';
 import { latestReviewCards, markRepeatedFixes, reviewEndMark, type RoundFindings } from '../reviews/round-findings.ts';
 import { nextStepAtEnd } from './conversation-ends.ts';
 
@@ -11,7 +15,19 @@ import { nextStepAtEnd } from './conversation-ends.ts';
 export interface OpenSuggestionRef {
   id: string;
   about?: string;
+  /** Which kind of card it is, so a view knows whether it waits on the user. Added 2026-12-24; absent from older computers. */
+  kind?: string;
+  /** A review of several designs: the other designers in it, `about` being the first. */
+  also?: readonly string[];
 }
+
+/** What a card the user has decided showed of another session: its work up to `through` (its activity time then). */
+export interface SettledRef {
+  about: string;
+  through: number;
+}
+/** As many of these as a row carries, the newest. */
+export const SETTLED_MAX = 50;
 
 export interface OpenCards {
   /** Open suggestions in its conversation, oldest first. */
@@ -22,6 +38,8 @@ export interface OpenCards {
   todos?: string;
   /** Latest actionable internal review result by reviewer. */
   reviews?: readonly { reviewerId: string; cardId?: string; endMark?: string }[];
+  /** The sessions whose work the user decided on a card here, one entry each: until they work again, that was all of it. */
+  settled?: readonly SettledRef[];
 }
 
 /** Persisted internal review records, keyed by their stable card id within the owning session. */
@@ -71,9 +89,47 @@ export function recoverFindingRelays(messages: ChatMessage[]): ChatMessage[] {
 
 type Held = Partial<Pick<ChatMessage, 'author'>> & Pick<ChatMessage, 'id' | 'suggestion' | 'next' | 'todos' | 'reviewEnd' | 'roundFindings'>;
 
+/** The other designers of an open review of several designs. */
+function alsoOf(s: Suggestion): readonly string[] {
+  if (s.kind !== DESIGN_KIND) return [];
+  return partsOfPayload(s.payload).filter((p) => !p.withdrawn && p.designerId !== (s.about ?? s.sessionId) && p.designerId !== s.sessionId).map((p) => p.designerId);
+}
+
+/**
+ * What a card the user answered or put away showed of the sessions it is about. A card that expired, or was settled by
+ * Kestrel, was not decided by the user; a design it could not show was not seen; and one from another computer that did
+ * not say when its turn ended cannot be compared with that computer's clock. None of those counts.
+ */
+function decidedOn(s: Suggestion): SettledRef[] {
+  if ((s.state !== 'answered' && s.state !== 'dismissed') || s.answer === undefined || s.auto) return [];
+  if (s.kind === VERIFY_KIND) {
+    const report = sanitizeVerifyReport(s.payload);
+    const round = report && latestRound(report);
+    return round ? [{ about: report.verifierId, through: round.at }] : [];
+  }
+  if (s.kind !== DESIGN_KIND) return [];
+  return slicesOf(s.payload).flatMap(({ part, shots }) => {
+    const through = part.endedAt ?? (part.machine ? undefined : part.raisedAt ?? s.createdAt);
+    return through !== undefined && !part.withdrawn && (part.signed || shows({ part, shots })) ? [{ about: part.designerId, through }] : [];
+  });
+}
+
+/** One entry a session, its latest, the newest `SETTLED_MAX`; `undefined` when there is none. */
+function settledRefs(refs: readonly SettledRef[]): SettledRef[] | undefined {
+  const latest = new Map<string, number>();
+  for (const { about, through } of refs) latest.set(about, Math.max(through, latest.get(about) ?? 0));
+  if (latest.size === 0) return undefined;
+  return [...latest].map(([about, through]) => ({ about, through })).sort((a, b) => b.through - a.through || (a.about < b.about ? -1 : 1)).slice(0, SETTLED_MAX);
+}
+
 /** What `messages` holds open; undefined when nothing is. */
 export function openCardsOf(messages: readonly Held[], reviewsById = reviewCardsOf(messages)): OpenCards | undefined {
-  const suggestions = messages.flatMap((m) => (m.suggestion?.state === 'open' ? [{ id: m.suggestion.id, ...(m.suggestion.about && m.suggestion.about !== m.suggestion.sessionId ? { about: m.suggestion.about } : {}) }] : []));
+  const suggestions = messages.flatMap(({ suggestion: s }) => {
+    if (s?.state !== 'open') return [];
+    const also = alsoOf(s);
+    return [{ id: s.id, ...(s.about && s.about !== s.sessionId ? { about: s.about } : {}), kind: s.kind, ...(also.length ? { also } : {}) }];
+  });
+  const decided: SettledRef[] = messages.flatMap((m) => (m.suggestion ? decidedOn(m.suggestion) : []));
   const at = nextStepAtEnd(messages, false);
   const next = at === null ? undefined : messages[at]?.id;
   const list = messages.findLast((m) => m.todos?.length);
@@ -86,10 +142,15 @@ export function openCardsOf(messages: readonly Held[], reviewsById = reviewCards
     if (end?.state === 'open') reviews.push({ reviewerId: end.reviewerId, cardId: end.card, endMark: reviewEndMark(m.id, end) });
     else if (round?.final && !round.submitted && !round.closed && round.findings.some((f) => !f.dismissed && !f.fixAsked)) {
       reviews.push({ reviewerId: round.reviewerId, cardId: m.id });
+    } else {
+      // Findings the user has decided: what its reviewer had to say. A round with none, or one cut short, was never put to them.
+      const said = end ? (end.card ? reviewsById[end.card]?.roundFindings : undefined) : round;
+      if (said?.final && said.endedAt !== undefined && said.findings.length > 0) decided.push({ about: said.reviewerId, through: said.endedAt });
     }
   }
-  if (!suggestions.length && !next && !todos && !reviews.length) return undefined;
-  return { ...(suggestions.length ? { suggestions } : {}), ...(next ? { next } : {}), ...(todos ? { todos } : {}), ...(reviews.length ? { reviews } : {}) };
+  const settled = settledRefs(decided);
+  if (!suggestions.length && !next && !todos && !reviews.length && !settled) return undefined;
+  return { ...(suggestions.length ? { suggestions } : {}), ...(next ? { next } : {}), ...(todos ? { todos } : {}), ...(reviews.length ? { reviews } : {}), ...(settled ? { settled } : {}) };
 }
 
 /** Whether two projections say the same, so an unchanged one keeps its identity and nothing is pushed. */
@@ -97,7 +158,16 @@ export function sameOpenCards(a: OpenCards | undefined, b: OpenCards | undefined
   if (!a || !b) return a === b;
   const as = a.suggestions ?? [];
   const bs = b.suggestions ?? [];
-  return JSON.stringify(a.reviews) === JSON.stringify(b.reviews) && a.next === b.next && a.todos === b.todos && as.length === bs.length && as.every((s, i) => s.id === bs[i]!.id && s.about === bs[i]!.about);
+  return JSON.stringify([a.reviews, a.settled]) === JSON.stringify([b.reviews, b.settled]) && a.next === b.next && a.todos === b.todos && as.length === bs.length && as.every((s, i) => s.id === bs[i]!.id && s.about === bs[i]!.about && s.kind === bs[i]!.kind && String(s.also ?? '') === String(bs[i]!.also ?? ''));
+}
+
+/** Whether a row says something of other sessions that a projection from before 2026-12-24 left out. */
+export const namesOthers = (cards: OpenCards | undefined): boolean => !!cards && (!!cards.settled || (cards.suggestions ?? []).some((s) => s.also));
+
+/** Whether `sent` names a card `now` still holds without its kind: it was projected before cards carried one. */
+export function lacksCardKinds(now: OpenCards | undefined, sent: OpenCards | null | undefined): boolean {
+  const kinds = new Map((now?.suggestions ?? []).map((s) => [s.id, s.kind]));
+  return (sent?.suggestions ?? []).some((s) => s.kind === undefined && kinds.get(s.id) !== undefined);
 }
 
 /** A card shown in a view other than its owner's, and where it is held. */

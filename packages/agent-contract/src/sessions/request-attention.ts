@@ -28,6 +28,13 @@ export const ATTENTION_REASONS: readonly AttentionReason[] = ['checks-failed', '
 
 export const REASON_LABEL: Record<AttentionReason, string> = { 'checks-failed': 'Its checks fail', conflicts: 'It has merge conflicts', 'changes-requested': 'A reviewer asks for changes' };
 
+/** What the button that hands a reason to the agent says, and what the agent was then asked to do. */
+export const REASON_ACTION: Record<AttentionReason, { button: string; asked: string }> = {
+  'checks-failed': { button: 'Fix them', asked: 'fix the failed checks' },
+  conflicts: { button: 'Resolve them', asked: 'resolve the merge conflicts' },
+  'changes-requested': { button: 'Address them', asked: 'address the requested changes' },
+};
+
 // ---- the user's choices (Settings → Git) ------------------------------------------------------
 
 /** For each reason: whether it is watched at all, and whether its card is offered ("Don't ask again" sets never). */

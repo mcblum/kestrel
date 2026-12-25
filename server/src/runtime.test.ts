@@ -451,7 +451,7 @@ describe('open cards on a session\'s row', () => {
     await runtime.shutdown();
   });
 
-  it('reads the cards already open after a restart, for the sessions in a tree only', async () => {
+  it('reads the cards already open after a restart, for the sessions in a tree first', async () => {
     const stored: Record<string, ChatMessage[]> = {
       lead: [],
       child: [{ id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
@@ -464,7 +464,7 @@ describe('open cards on a session\'s row', () => {
       setOpenCards: set,
     } as unknown as Workspace;
     await seedOpenCards(workspace);
-    expect(set.mock.calls).toEqual([['lead', undefined], ['child', { next: 'n' }]]);
+    expect(set.mock.calls).toEqual([['lead', undefined], ['child', { next: 'n' }], ['alone', { next: 'n' }]]);
   });
 });
 

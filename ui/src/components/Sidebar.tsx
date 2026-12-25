@@ -8,6 +8,7 @@ import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { inCompletedSessions } from '@kestrel/navigation';
 import { SidebarAccount } from './SidebarAccount.tsx';
+import { FeedLink } from '../feed/FeedLink.tsx';
 import { PullRequestsLink } from './PullRequestsLink.tsx';
 import { bindingFor, formatBinding } from '@kestrel/navigation';
 import { TicketsLink } from './TicketsLink.tsx';
@@ -970,6 +971,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
   // The top menu's rows by id; the user's order decides where each is drawn (`menuOrder`).
   const menuRows: Record<MenuItem, React.ReactNode> = {
     overview: nav({ kind: 'overview' }, 'Overview', <LayoutDashboard aria-hidden />),
+    feed: <FeedLink active={isView(route, { kind: 'feed' })} />,
     bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />, <FollowupCount />),
     'new-session': (
       <button className="side-link" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>

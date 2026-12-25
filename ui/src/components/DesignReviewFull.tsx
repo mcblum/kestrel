@@ -3,6 +3,7 @@
 // written and the card's own decisions. Writing a comment takes the bottom pane in place of the decisions (Matt,
 // 2026-12-12). The line between screenshot and sidebar and the line above Comments are dragged
 // to size them, kept for the account. Escape or Close puts it away; the decisions are the docked card's, not a copy.
+import { DESIGN_CANCEL } from '../cardCancels.ts';
 import { useLayoutEffect, useRef, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ExternalLink, MessageSquare, Pencil, Send } from 'lucide-react';
@@ -59,6 +60,12 @@ export interface DesignReviewSidebarProps {
   /** The screens list's height once its line has been dragged; null until then. */
   screensHeight?: number | null;
   onScreensHeight?: (px: number | null) => void;
+  /** Why the card is open again. */
+  notice?: string;
+  /** Why an answer given before this opened was not taken. */
+  refusal?: ReactNode;
+  /** The live previews of designs with no screen on the card. */
+  otherPreviews?: ReactNode;
   /** Reviewed screen by screen (design/design-review-rounds): the screens grouped, the history, and its decisions. */
   rounds?: RoundsModel;
 }
@@ -91,7 +98,7 @@ const onWindowResize = (listener: () => void) => {
 const windowWidth = () => window.innerWidth;
 
 /** The whole-window review: the dialog, the screenshot and the line beside the sidebar. */
-export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight' | 'onScreensHeight'> & { zoomKey?: string; caption?: string }) {
+export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight' | 'onScreensHeight'> & { zoomKey?: string; caption?: string; /** Why there is no picture to show. */ missing?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const width = sidebarWidth(kept(useCardSetting(WIDTH_KEY, '')), useSyncExternalStore(onWindowResize, windowWidth, windowWidth));
   const screensHeight = kept(useCardSetting(SCREENS_KEY, ''));
@@ -106,7 +113,8 @@ export function DesignLightbox(p: Omit<DesignReviewSidebarProps, 'screensHeight'
   return createPortal(
     <dialog ref={dialog} className="kestrel dr-lightbox" style={{ gridTemplateColumns: `minmax(0,1fr) auto ${width}px` }}
       aria-label={`${p.title}, full screen`} onCancel={(event) => { event.preventDefault(); p.close(); }}>
-      <DesignCanvas shot={shot} name={screen && shownName(screen)} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
+      {p.missing === undefined ? <DesignCanvas shot={shot} name={screen && shownName(screen)} zoomKey={p.zoomKey} {...(p.caption ? { caption: p.caption } : {})} />
+        : <div className="dr-full-missing"><div className="dr-missing" role="status"><strong className="interaction-outcome">No screenshot available</strong><p>{p.missing}</p></div></div>}
       <DragDivider orientation="vertical" label="Resize the screenshot and the review sidebar" value={width} nudge={NUDGE_PX}
         onDragStart={() => (moved) => resize(width - moved)} onNudge={(by) => resize(width - by)}
         onReset={() => saveCardSetting(WIDTH_KEY, '')} />
@@ -146,6 +154,7 @@ function RoundsSidebar(p: DesignReviewSidebarProps & { rounds: RoundsModel }) {
         <span className="dr-rail-muted">Design review</span>
         <h2>{p.title}</h2>
         {p.previewHref && <a href={p.previewHref} target="_blank" rel="noreferrer">Live preview <ExternalLink /></a>}
+        {p.otherPreviews}
       </div>
       <section ref={screensBox} className="dr-rail-screens" style={p.screensHeight ? { flex: `0 1 ${p.screensHeight}px`, maxHeight: 'none' } : undefined} aria-label="Screens">
         <ScreenList m={m} />
@@ -155,9 +164,17 @@ function RoundsSidebar(p: DesignReviewSidebarProps & { rounds: RoundsModel }) {
         onNudge={(by) => { const at = measure(); if (at) sizeScreens(at.now + by, at.room); }}
         onReset={() => p.onScreensHeight?.(null)} />
       <div ref={historyBox} className="dr-rail-history"><ScreenHistory m={m} /></div>
-      <footer className="dr-rail-foot"><div className="dr-footer"><RoundsFooter m={m} actionsClass="dr-rail-actions" withBox /></div></footer>
+      <footer className="dr-rail-foot"><FootNotes notice={p.notice} refusal={p.refusal} /><div className="dr-footer"><RoundsFooter m={m} actionsClass="dr-rail-actions" withBox /></div></footer>
     </aside>
   );
+}
+
+/** Above the decisions, as on the docked card: why the review is open again, and why an answer was not taken. */
+function FootNotes({ notice, refusal }: Pick<DesignReviewSidebarProps, 'notice' | 'refusal'>) {
+  return <>
+    {notice && <p className="dr-too-long" role="alert">{notice}</p>}
+    {refusal}
+  </>;
 }
 
 function PlainSidebar(p: DesignReviewSidebarProps) {
@@ -191,9 +208,10 @@ function PlainSidebar(p: DesignReviewSidebarProps) {
         <span className="dr-rail-muted">Design review</span>
         <h2>{p.title}</h2>
         {p.previewHref && <a href={p.previewHref} target="_blank" rel="noreferrer">Live preview <ExternalLink /></a>}
+        {p.otherPreviews}
       </div>
       <section ref={screensBox} className={`dr-rail-screens${commenting ? '' : ' alone'}`} style={screensStyle} aria-label={many ? 'Screens' : 'Screen'}>
-        <h3>{many ? 'Screens' : 'Screen'}</h3>
+        {p.screens.length > 0 && <h3>{many ? 'Screens' : 'Screen'}</h3>}
         {p.screens.map((s, i) => {
           const thumb = p.shotOf(s);
           const inner = <>{thumb && <img src={thumb.url} alt="" />}<span>{shownName(s)}</span>{many && i === p.index && <Check aria-hidden />}</>;
@@ -223,6 +241,7 @@ function PlainSidebar(p: DesignReviewSidebarProps) {
         </section>
       </>}
       <footer className="dr-rail-foot">
+        <FootNotes notice={p.notice} refusal={p.refusal} />
         {d.outcome ?? (p.editor && commenting ? <CommentForm screens={p.screens} comments={p.comments} setComments={p.setComments} editor={p.editor} setEditor={p.setEditor} openEditor={openEditor} scopeId="dr-comment-scope" /> : <>
           <div className="dr-rail-status" role="status">{d.status.waiting && <span className="status-dot amber" aria-hidden />}{d.status.text}</div>
           {d.paused && <p>{d.paused}</p>}
@@ -266,7 +285,7 @@ export function DecisionButtons({ decisions: d, comments, className }: { decisio
  * card's Cancel (`CardCancel`), at the left of the action row. Docked, the card's shell draws it instead.
  */
 export function CancelReview({ cancel, busy }: { cancel: () => void; busy: boolean }) {
-  return <CardCancel label="Cancel design review" effect="Withdraws the review and tells the requesting session. A workflow waiting for design approval pauses. Nothing is approved." busy={busy} onClick={cancel} />;
+  return <CardCancel {...DESIGN_CANCEL} busy={busy} onClick={cancel} />;
 }
 
 export interface CommentFormProps {

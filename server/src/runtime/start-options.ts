@@ -222,15 +222,17 @@ export const askCutOffNews = (title: string, id: string): string =>
   `[Kestrel] The session "${title}" (${id}) that you asked was cut off when Kestrel restarted, before it finished the turn you asked it for. The user has to reply to it to resume it; you cannot answer for it. Check its work before relying on it.`;
 
 /**
- * The cards already open when Kestrel starts (2026-12-10): read once from the stored conversations of the sessions in a
- * tree (those with a link), since only those are drawn in another session's view. A session that is not loaded later
- * keeps what was read here until its conversation changes.
+ * The cards already open when Kestrel starts (2026-12-10): read once from the stored conversations, those of the sessions
+ * in a tree first (another session's view draws them), then every other session on the lists: the feed posts what each
+ * holds open (2026-12-24), and a restart must not turn an open question into a finished result. One conversation at a
+ * time, in the background. A session that is not loaded later keeps what was read here until its conversation changes.
  */
 export async function seedOpenCards(workspace: Workspace, loaded: (id: string) => boolean = () => false): Promise<void> {
   const state = await workspace.state();
   const linked = new Set(state.links.flatMap((l) => [l.parentId, l.childId]));
-  for (const s of state.sessions) {
-    if (!linked.has(s.id)) continue;
+  const inTree = state.sessions.filter((s) => linked.has(s.id));
+  for (const s of [...inTree, ...state.sessions.filter((x) => !linked.has(x.id))]) {
+    if (loaded(s.id)) continue;
     const stored = await workspace.storedDetail(s.id);
     if (stored && !loaded(s.id)) workspace.setOpenCards(s.id, openCardsOf(recoverFindingRelays(stored.messages)));
   }

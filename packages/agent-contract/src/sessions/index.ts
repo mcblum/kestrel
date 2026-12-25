@@ -10,6 +10,7 @@ export * from './request-title.ts';
 export * from './request-receipts.ts';
 export * from './request-attention.ts';
 export * from './open-cards.ts';
+export * from './decision-cards.ts';
 export * from './fork.ts';
 export * from './notes.ts';
 export * from './agent-notes.ts';

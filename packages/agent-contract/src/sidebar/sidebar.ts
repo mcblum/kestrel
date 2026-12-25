@@ -54,7 +54,7 @@ export interface SidebarPrefs {
 }
 
 /** The rows of the sidebar's top menu, in the order Kestrel ships them (Matt, 2026-11-22: they can be dragged into another). */
-export const MENU_ITEMS = ['overview', 'bearings', 'new-session', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates'] as const;
+export const MENU_ITEMS = ['overview', 'feed', 'bearings', 'new-session', 'artifacts', 'pull-requests', 'jobs', 'code-reviews', 'factories', 'tickets', 'updates'] as const;
 export type MenuItem = (typeof MENU_ITEMS)[number];
 export type MenuHidden = Partial<Record<MenuItem, boolean>>;
 export const isMenuItem = (id: string): id is MenuItem => (MENU_ITEMS as readonly string[]).includes(id);
@@ -138,11 +138,16 @@ export function place(order: readonly string[], present: readonly string[], movi
 
 /**
  * Every top menu row, in the user's order. A row the saved order does not know (one added to Kestrel
- * since it was dragged) goes after the ones it does, in the shipped order, so it never jumps to the top.
+ * since it was dragged) goes after the ones it does, in the shipped order, so it never jumps to the top. The Feed is a
+ * second way to read the Overview's work, so until it is dragged it stays right after the Overview.
  */
 export function menuOrder(prefs: SidebarPrefs): MenuItem[] {
   const saved = (prefs.menuOrder ?? []).filter(isMenuItem);
-  return [...saved, ...MENU_ITEMS.filter((id) => !saved.includes(id))];
+  const order = [...saved, ...MENU_ITEMS.filter((id) => !saved.includes(id))];
+  if (saved.includes('feed')) return order;
+  const rest = order.filter((id) => id !== 'feed');
+  const after = rest.indexOf('overview') + 1;
+  return [...rest.slice(0, after), 'feed', ...rest.slice(after)];
 }
 
 /** The prefs after top menu row `moving` is dropped beside row `target`. */

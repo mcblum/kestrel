@@ -28,6 +28,8 @@ export interface HeldSession {
   settings?: SessionSettings | null;
   /** IDs from the shared messages only. Null for none, absent in older queues. */
   openCards?: OpenCards | null;
+  /** The `HELD_CARDS` its `openCards` were read under; absent before there was one (0). */
+  cards?: number;
 }
 
 export interface Delivery {
@@ -43,6 +45,9 @@ export interface Delivery {
  * every held conversation read again once (`HeldConversations`).
  */
 export const HELD_REDACTION = 2;
+
+/** What a head says of open cards, as a version (1: the other sessions a card is, or was, about). `HeldConversations` reads a conversation that has such a card once more when it was held under a lower one. */
+export const HELD_CARDS = 1;
 
 export interface QueueState {
   v: 1;
@@ -100,7 +105,7 @@ function asQueue(raw: unknown): QueueState {
   }
   const held: Record<string, HeldSession> = {};
   for (const [id, h] of Object.entries(q.held ?? {})) {
-    if (typeof h?.project === 'string') held[id] = { project: h.project, chunks: strings(h.chunks), files: strings(h.files), stamp: typeof h.stamp === 'number' ? h.stamp : 0, count: typeof h.count === 'number' ? h.count : 0, ...(h.openCards !== undefined ? { openCards: asOpenCards(h.openCards) ?? null } : {}), ...(h.settings === null ? { settings: null } : asSessionSettings(h.settings) ? { settings: asSessionSettings(h.settings) } : {}) };
+    if (typeof h?.project === 'string') held[id] = { project: h.project, chunks: strings(h.chunks), files: strings(h.files), stamp: typeof h.stamp === 'number' ? h.stamp : 0, count: typeof h.count === 'number' ? h.count : 0, ...(h.openCards !== undefined ? { openCards: asOpenCards(h.openCards) ?? null } : {}), ...(typeof h.cards === 'number' ? { cards: h.cards } : {}), ...(h.settings === null ? { settings: null } : asSessionSettings(h.settings) ? { settings: asSessionSettings(h.settings) } : {}) };
   }
   return {
     v: 1,

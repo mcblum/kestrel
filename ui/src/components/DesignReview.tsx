@@ -12,10 +12,13 @@ import { cardKey, DRAFT_PARTS, draftToKeys, reviewIdOf, draftAction, hasOwnDraft
 import { DESIGN_KIND, designDraftId, draftDesignerOf } from '@kestrel/agent-contract/reviews';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/agent-contract/reviews';
-import { decisionsText, designCardView, PICTURE_GONE } from '../designCard.ts';
+import { decisionsText, designCardView, PICTURE_GONE, type DesignCardView } from '../designCard.ts';
+import { stampKept } from '../designRounds.ts';
+import { excerpt } from '../waitingAsk.ts';
 import { openSession } from '../route.ts';
 import { focusSessionComposer } from '../focusSessionComposer.ts';
 import { useApp, useCardSubmission } from '../store.ts';
+import { DialogRefusal } from './DialogRefusal.tsx';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { DesignReviewCard, type CardDrawing, type DesignAnswer } from './DesignReviewCard.tsx';
 import { SuggestionLine } from './SuggestionCard.tsx';
@@ -31,7 +34,38 @@ export function screenDecision(key: string, decision: 'approve' | 'reopen', comm
   return screenDecisionText(decision === 'approve' ? { approve: key, ...kept } : { reopen: key, ...kept });
 }
 
-export const DesignReview = memo(function DesignReview({ sessionId, suggestion }: { sessionId: string; suggestion: Suggestion; docked?: boolean }) {
+/** What a cancelled review came to, and its one cancel: the card's own, and the menu's of a post about it. */
+export const DESIGN_CANCELLED = 'Design review cancelled';
+export const cancelDesign = (sessionId: string, id: string) => suggestionActions.answer(sessionId, id, DESIGN_ANSWER.cancel);
+
+/** The review drawn alone, full screen over a page that is not the conversation (feed/PostReview.tsx). */
+export interface DesignOverlay {
+  close: () => void;
+  /** An answer that ends the review: what it was, in words, and the work, which gives nothing back when refused. */
+  settle: (text: string, work: () => Promise<unknown>) => void;
+  /** The designer's session is about to open in place of the page. */
+  leave: () => void;
+  refusal?: string | null;
+}
+
+/** A screen's identity in the window: a card from before drawings were items goes by name. */
+const screenName = (view: DesignCardView, screen: DesignCardView['screens'][number]): string => (view.legacy ? screen.name : screen.id);
+
+/** Shows this screen, in this appearance, wherever the open card is drawn next. */
+export function pickDesignScreen(suggestion: Suggestion, view: DesignCardView, screen: DesignCardView['screens'][number], appearance: string): void {
+  const key = openDesignKey(designDraftId(suggestion));
+  saveCardSetting(`${key}.screen`, stampKept(reviewIdOf(suggestion), screenName(view, screen)));
+  saveCardSetting(`${key}.appearance`, appearance);
+  saveCardSetting(`${key}.version`, '');
+}
+
+/** What a send-back came to, for the post it was answered from: the screens, else the note. */
+const returnedText = (a: Extract<DesignAnswer, { kind: 'returned' }>): string => {
+  const names = [...new Set((a.comments ?? []).flatMap((c) => (c.screen === null ? [] : [c.label ?? c.screen])))];
+  return `Sent back for revision · ${names.length > 0 && names.length < 4 ? names.join(', ') : names.length > 0 ? `${names.length} screens` : excerpt(a.note, 120)}`;
+};
+
+export const DesignReview = memo(function DesignReview({ sessionId, suggestion, overlay }: { sessionId: string; suggestion: Suggestion; docked?: boolean; overlay?: DesignOverlay }) {
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => designCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
@@ -39,11 +73,11 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   const prefs = useCompletionPrefs();
   const closed = useApp((s) => s.putAway.has(suggestion.id));
   useDesignDraft(sessionId, suggestion, view?.designerId ?? null, view && !view.legacy ? view.screens : NO_SCREENS);
-  if (!view || (closed && suggestion.state === 'open')) return <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
+  if (!view || (closed && suggestion.state === 'open')) return overlay ? null : <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   // A screen's identity on the card is its drawing's key (two designs may share a name); its name is only shown
   // (`label`). A card from before drawings were items has no keys and goes by name.
   // Its identity is `id` (its own key and designer, whatever the card's order); the card's key is only for answers.
-  const screens = view.screens.map((s) => ({ name: view.legacy ? s.name : s.id, label: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
+  const screens = view.screens.map((s) => ({ name: screenName(view, s), label: s.name, variants: s.variants.map((v) => ({ label: v.label, url: urls[v.picture] ?? '' })) }));
   // Each drawing's history, its older pictures fetched with the rest; one that could not be had ('') says so and stays readable.
   const drawings: CardDrawing[] = view.legacy ? [] : view.drawings.map((d) => ({
     key: d.id, name: d.id, label: d.name, state: d.state, ...(d.approved ? { approved: d.approved } : {}), ...(d.comments ? { comments: d.comments } : {}), ...(d.design ? { design: d.design } : {}),
@@ -58,14 +92,17 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
   // drawing over (server design-reviews.ts), and the work goes on on it. Answered, the card is the record of its own pass.
   // Cleared when the card that owns the draft is answered, wherever it was answered (designDraft.ts).
   const stateKey = suggestion.state === 'open' ? openDesignKey(designDraftId(suggestion)) : cardKey(suggestion.id);
+  const settle = overlay?.settle ?? ((_text: string, work: () => Promise<unknown>) => void work());
   const answer = (a: DesignAnswer) => {
-    if (a.kind === 'approved') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve);
-    else if (a.kind === 'returned') void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, decisionsText(view, a.comments) ?? a.note);
+    if (a.kind === 'approved') settle(view.finalPass ? 'Looks good' : 'Looks right', () => suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.approve));
+    else if (a.kind === 'returned') settle(returnedText(a), () => suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.sendBack, undefined, undefined, decisionsText(view, a.comments) ?? a.note));
   };
   return (
     <DesignReviewCard
       title={view.title}
       stateKey={stateKey}
+      {...(overlay ? { overlay: { close: overlay.close } } : {})}
+      refusal={<DialogRefusal {...(overlay?.refusal ? { given: overlay.refusal } : {})} />}
       // The screen and version on show are the person's place in this review: kept across renewals, new after an answer.
       reviewId={reviewIdOf(suggestion)}
       first={prefs.state === 'ready' ? prefs.value.designFirst : 'light'}
@@ -88,11 +125,11 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion }
       onAnswer={answer}
       {...(drawings.length ? { drawings, onScreen: (id: string, decision: 'approve' | 'reopen', comments?: readonly string[]) => suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecision(view.drawings.find((d) => d.id === id)?.key ?? id, decision, comments)).then((r) => r !== undefined) } : {})}
       onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
-      onCancel={() => void suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.cancel)}
+      onCancel={() => settle(DESIGN_CANCELLED, () => cancelDesign(sessionId, suggestion.id))}
       // The card is drawn in the designer's own session too (MirroredCards.tsx): there opening it changes nothing, so the
       // cursor goes to its message box, which is where talking to the designer happens.
       // On a review of several designs, the designer of the screen on show.
-      openDesigner={(id?: string) => { const to = id ?? view.designerId; openSession(to); focusSessionComposer(to); }}
+      openDesigner={(id?: string) => { const to = id ?? view.designerId; overlay?.leave(); openSession(to); focusSessionComposer(to); }}
     />
   );
 });

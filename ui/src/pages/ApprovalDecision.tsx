@@ -14,7 +14,8 @@ import { actions, useCardSubmission, type CardAnswer } from '../store.ts';
 const FOLD_LINES = 6;
 const FOLD_CHARS = 480;
 
-function CommandDetail({ text }: { text: string }) {
+/** A command in full, or its first lines clearly faded with a control to show all of it. */
+export function CommandDetail({ text, more = 'qrow-more' }: { text: string; /** The control's class, where a text link is the shared one. */ more?: string }) {
   const [open, setOpen] = useState(false);
   const long = text.split('\n').length > FOLD_LINES || text.length > FOLD_CHARS;
   if (!text.trim()) return null;
@@ -22,7 +23,7 @@ function CommandDetail({ text }: { text: string }) {
     <div className="qrow-command-wrap">
       <pre className={`qrow-command${long && !open ? ' folded' : ''}`}>{text}</pre>
       {long && (
-        <button type="button" className="qrow-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className={more} aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show all'}
         </button>
       )}

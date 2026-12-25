@@ -1,4 +1,5 @@
 import { ANSWER_TEXT_MAX, QUESTION_MAX, QUESTIONS_MAX } from '@kestrel/agent-contract/core';
+import { HIDE_BATCH } from '@kestrel/navigation';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { request } from 'node:http';
@@ -115,6 +116,40 @@ describe('what the user has looked at', () => {
     expect(JSON.parse((await ws.getUiState())!).seen).toBeUndefined();
     // What the older window kept was moved into the record before the write, not lost.
     expect((await ws.seen.view()).s1).toBe(7);
+  });
+});
+
+describe('posts hidden from Kestrel Feed', () => {
+  const put = (body: unknown) => fetch(`${base}/api/feed/hidden`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
+  const rev = 'a'.repeat(16);
+
+  test('one record, pushed to every window as it opens and as it changes', async () => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${TOKEN}`, { origin: ORIGIN });
+    const pushed: any[] = [];
+    socket.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.type === 'feed-hidden') pushed.push(m.hidden);
+    });
+    await new Promise((resolve) => socket.once('open', resolve));
+    try {
+      await expect.poll(() => pushed.length).toBe(1);
+      const seen = await ws.seen.view();
+      const answer = await put({ marks: [{ id: 'away|result', rev }], hidden: true });
+      expect([answer.status, await answer.json()]).toEqual([200, { hidden: { 'away|result': rev } }]);
+      await expect.poll(() => pushed.at(-1)).toEqual({ 'away|result': rev });
+      expect(await ws.seen.view(), 'hiding reads nothing').toEqual(seen);
+      await put({ marks: [{ id: 'away|result', rev }], hidden: false });
+      await expect.poll(() => pushed.at(-1)).toEqual({});
+    } finally {
+      socket.close();
+    }
+  });
+
+  test('refuses what is no mark, and takes as many of the longest as it says it does', async () => {
+    const longest = (i: number) => ({ id: `s|${String(i).padStart(298, 'x')}`, rev });
+    expect((await put({ marks: Array.from({ length: HIDE_BATCH }, (_, i) => longest(i)), hidden: true })).status).toBe(200);
+    expect((await put({ marks: Array.from({ length: HIDE_BATCH + 1 }, (_, i) => longest(i)), hidden: true })).status).toBe(400);
+    for (const body of [{}, { marks: [{ id: 'a|b', rev }] }, { marks: [{ id: 'a', rev }], hidden: true }, { marks: [{ id: 'a|b', rev: 'x' }], hidden: true }, { marks: [], hidden: true }]) expect((await put(body)).status).toBe(400);
   });
 });
 

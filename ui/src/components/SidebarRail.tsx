@@ -10,6 +10,7 @@ import { ScopeButton } from '../scope/ScopeButton.tsx';
 import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { destinationOf, openDestinationMenu } from '../splitNavigation.ts';
 import { SidebarAccount } from './SidebarAccount.tsx';
+import { FeedLink, FeedRailButton } from '../feed/FeedLink.tsx';
 import { PullRequestsLink, PullRequestsRailButton } from './PullRequestsLink.tsx';
 // The sidebar as a narrow icon rail, drawn instead of the full sidebar when the window is too narrow
 // for it (sidebarRail.ts). Icons only, each doing what its row in the full sidebar does: Overview,
@@ -87,6 +88,7 @@ function RailSessionButton({ entry, selected }: { entry: RailSession; selected: 
 export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null; activeId: string | null; onSwitch: () => void }) {
   const sessions = useRailSessions();
   const overview = selectsRow(route?.view ?? null, { kind: 'overview' });
+  const feed = selectsRow(route?.view ?? null, { kind: 'feed' });
   const requests = selectsRow(route?.view ?? null, { kind: 'pull-requests' });
   const settings = route?.view.kind === 'settings';
   const reviews = selectsRow(route?.view ?? null, { kind: 'code-reviews' });
@@ -115,6 +117,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
         <LayoutDashboard aria-hidden />
       </button>
     ),
+    feed: <FeedRailButton active={feed} />,
     bearings: <button className={`rail-button${route?.view.kind === 'bearings' ? ' active' : ''}`} title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-label="Bearings" role="img" /><FollowupCount /></button>,
     'new-session': (
       <button className="rail-button" aria-label="New session" title="New session ⌘N" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
@@ -136,6 +139,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
   };
   const { menu, hidden, pinned } = useSidebarMenu(order, railRows);
   const flyoutRows = { ...railRows,
+    feed: <FeedLink active={feed} />,
     'pull-requests': <PullRequestsLink active={requests} />,
     'code-reviews': <ReviewsLink active={reviews} />,
     factories: factoriesOn && <FactoriesLink active={factoriesActive} />,

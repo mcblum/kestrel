@@ -1,4 +1,5 @@
 import { channelsRoute } from './notify-channels/routes.ts';
+import { asHideMarks } from '@kestrel/navigation';
 import { attachJobs, jobsRoute } from './jobs/routes.ts';
 import { agentsRoute, attachAgents } from './agent-book/routes.ts';
 import { FACTORIES_OFF } from '@kestrel/factories';
@@ -1341,6 +1342,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       }
     }
 
+    // Posts hidden from Kestrel Feed, or shown again (feed/feed-hidden.ts): nothing they wait for is answered or read.
+    if (parts[1] === 'feed' && parts[2] === 'hidden' && parts.length === 3 && method === 'PUT') {
+      const body = await readJson(req);
+      const marks = asHideMarks(body.marks);
+      if (!marks || typeof body.hidden !== 'boolean') return send(req, res, 400, { error: 'Give marks, a list of posts by id and rev, and hidden, true or false.' });
+      return send(req, res, 200, { hidden: await workspace.feedHidden.set(marks, body.hidden) });
+    }
+
     // What the user has looked at: one record, changed here by every window and by a paired phone, pushed to every window.
     if (parts[1] === 'seen' && parts.length === 2) {
       if (method === 'GET') return send(req, res, 200, { seen: await workspace.seen.view() });
@@ -1617,6 +1626,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
     if (runtime && runtime.imports.runs().length > 0 && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'import-runs', runs: runtime.imports.runs() }));
     if (options.connect?.values && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'setup-value-requests', requests: options.connect.values.view() }));
     workspace.seen.view().then((seen) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'seen', seen })), (error) => console.error('[kestrel] could not send what was seen', error));
+    workspace.feedHidden.view().then((hidden) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'feed-hidden', hidden })), (error) => console.error('[kestrel] could not send what is hidden from Feed', error));
     workspace.accountOffers.view().then((offers) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'machine-offers', offers })), (error) => console.error('[kestrel] could not send what the other computers offer', error));
     options.whatsNew?.store.view().then((view) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ type: 'whats-new', view })), (error) => console.error('[kestrel] could not send what is new', error));
     if (runtime && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'plan-usage', usage: runtime.planUsage.view() }));
@@ -1657,6 +1667,12 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   // What was looked at, whole, whenever it changes: from this window, another, or a phone.
   const unsubscribeSeen = workspace.seen.onChange((seen) => {
     const json = JSON.stringify({ type: 'seen', seen });
+    for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  });
+
+  // The posts hidden from Feed, whole, whenever they change: here, in another window, or on another computer.
+  const unsubscribeHidden = workspace.feedHidden.onShown((hidden) => {
+    const json = JSON.stringify({ type: 'feed-hidden', hidden });
     for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
   });
 
@@ -1827,6 +1843,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeDeleted();
         unsubscribeRemoteRequests?.();
         unsubscribeSeen();
+        unsubscribeHidden();
         unsubscribeOrders();
         unsubscribeColours?.();
         unsubscribeOffers();

@@ -23,6 +23,8 @@
 #                             view (its own data, ~/.kestrel-demo-design-review)
 #   pnpm demo --artifacts     the demo with a library of artifacts in folders, previews and expiry dates to try
 #                             (its own data, ~/.kestrel-demo-artifacts): open Artifacts in the top menu
+#   pnpm demo --feed          a session for every kind of post Kestrel Feed shows: open Feed in the top menu
+#                             (its own data, ~/.kestrel-demo-feed)
 #   pnpm demo --light|--dark  force the theme
 #
 # KESTREL_DEMO_DIR puts the data somewhere else.
@@ -51,6 +53,7 @@ prworkflow=0
 designreview=0
 factoryruns=0
 artifacts=0
+feed=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) fresh=1 ;;
@@ -63,14 +66,18 @@ for arg in "$@"; do
     --design-review) designreview=1 ;;
     --factory-runs) factoryruns=1 ;;
     --artifacts) artifacts=1 ;;
+    --feed) feed=1 ;;
     --light) export KESTREL_APP_THEME=light ;;
     --dark) export KESTREL_APP_THEME=dark ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
 
-if [ "$artifacts" = 1 ]; then
+if [ "$feed" = 1 ]; then
+  export KESTREL_DEMO_SCENE=feed
+  DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-feed}"
+elif [ "$artifacts" = 1 ]; then
   export KESTREL_DEMO_SCENE=artifacts
   DIR="${KESTREL_DEMO_DIR:-$HOME/.kestrel-demo-artifacts}"
 elif [ "$factoryruns" = 1 ]; then

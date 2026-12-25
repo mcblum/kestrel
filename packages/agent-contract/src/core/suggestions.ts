@@ -201,3 +201,12 @@ export function isCancelButton(suggestion: Pick<Suggestion, 'kind' | 'dismiss'>,
   if (suggestion.dismiss !== undefined) return button.id === suggestion.dismiss;
   return (suggestion.kind === 'tag' && button.id === 'not-now') || button.label === 'Not now';
 }
+
+/** The sentence a card about another session starts its reason with. */
+export const aboutLine = (title: string): string => `For “${title}”, a session this one started.`;
+
+/** A card's reason without that sentence, where `headline` names the session already. */
+export function reasonBeside(reason: string, headline: string): string {
+  const title = /^For “(.+?)”, a session this one started\.(?:\s|$)/s.exec(reason)?.[1];
+  return title !== undefined && headline.includes(title) ? reason.slice(aboutLine(title).length).trim() : reason;
+}

@@ -10,7 +10,7 @@ import { holds, passThrough } from '@kestrel/agent-contract/workflows';
 import type { SuggestionButton } from '@kestrel/agent-contract/core';
 
 // The gate card itself (server workflows/gate-kind.ts): its kind, its buttons and its payload, read by the window too.
-export const GATE_KIND = 'factory-gate';
+export { GATE_KIND } from '@kestrel/agent-contract/sessions';
 /** The one button of a card whose way is picked from its answers, or that has one way, or asks for options. */
 export const CONTINUE = 'continue';
 export const choiceId = (stage: string): string => `to:${stage}`;

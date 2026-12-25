@@ -96,6 +96,7 @@ describe('a workstream on another computer of the account', () => {
     const sync = async () => {
       for (const desk of [laptop, mini, laptop]) {
         await desk.desk.arrangement!.run();
+        desk.desk.arrangement!.flush();
         await desk.desk.arrangement!.settled();
       }
     };

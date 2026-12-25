@@ -7,7 +7,7 @@ import { asHeadLink, asHeadWorkstream, type HeadLink, type HeadWorkstream } from
 import { asReviewMark, type ReviewMark } from '../reviews/review-requests.ts';
 import { isPermissionLevel } from '../core/permissions.ts';
 import type { PullRequestState } from '../core/details.ts';
-import type { OpenCards } from '../sessions/open-cards.ts';
+import { SETTLED_MAX, type OpenCards } from '../sessions/open-cards.ts';
 import { ASIDE_KEY_MAX, sanitizeAside, SUBJECT_NAME_MAX, SUBJECT_SUMMARY_MAX, type AsideOf } from '../sessions/asides.ts';
 
 const AGENTS: readonly Agent[] = ['claude', 'codex', 'opencode'];
@@ -134,16 +134,26 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 const headId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 200;
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
 
+const CARD_KIND_NAME = /^[a-z][a-z-]{0,39}$/;
+
 /** Keep only card references. A placed suggestion must never fall back to acting on the holder. */
 export function asOpenCards(raw: unknown, published?: ReadonlySet<string>): OpenCards | undefined {
   const cards = obj(raw);
   if (!cards) return;
   const visible = (id: unknown): id is string => headId(id) && (!published || published.has(id));
+  const idsIn = (raw: unknown) => {
+    const also = Array.isArray(raw) ? raw.filter(visible) : [];
+    return also.length ? { also } : {};
+  };
   const suggestions = Array.isArray(cards.suggestions) ? cards.suggestions.flatMap(value => {
     const s = obj(value);
     if (!s || !headId(s.id) || (s.about !== undefined && !visible(s.about))) return [];
-    return [{ id: s.id, ...(s.about ? { about: s.about } : {}) }];
+    return [{ id: s.id, ...(s.about ? { about: s.about } : {}), ...(typeof s.kind === 'string' && CARD_KIND_NAME.test(s.kind) ? { kind: s.kind } : {}), ...idsIn(s.also) }];
   }) : [];
+  const settled = Array.isArray(cards.settled) ? cards.settled.flatMap(value => {
+    const s = obj(value);
+    return s && visible(s.about) && count(s.through) !== null ? [{ about: s.about, through: s.through as number }] : [];
+  }).slice(0, SETTLED_MAX) : [];
   const reviews = Array.isArray(cards.reviews) ? cards.reviews.flatMap(value => {
     const r = obj(value);
     if (!r || !visible(r.reviewerId) || (r.cardId !== undefined && !headId(r.cardId))) return [];
@@ -153,10 +163,10 @@ export function asOpenCards(raw: unknown, published?: ReadonlySet<string>): Open
   }) : [];
   const next = headId(cards.next) ? cards.next : undefined;
   const todos = headId(cards.todos) ? cards.todos : undefined;
-  if (!suggestions.length && !reviews.length && !next && !todos) return;
+  if (!suggestions.length && !reviews.length && !next && !todos && !settled.length) return;
   return {
     ...(suggestions.length ? { suggestions } : {}), ...(reviews.length ? { reviews } : {}),
-    ...(next ? { next } : {}), ...(todos ? { todos } : {}),
+    ...(next ? { next } : {}), ...(todos ? { todos } : {}), ...(settled.length ? { settled } : {}),
   };
 }
 

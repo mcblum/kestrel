@@ -6,6 +6,7 @@ import { projectField, SET_ELSEWHERE } from '../../shared/account-arrangement.ts
 // nothing asked of it; what is kept off stays where it is and nothing of it is sent; a change made offline is sent when
 // the link comes back; a burst is one write; a record from outside the keyring is refused; with no account nothing is
 // read, stamped or written.
+import { feedOf, hideMarks } from '@kestrel/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, type Fields } from '@kestrel/agent-contract/sidebar';
@@ -87,7 +88,7 @@ async function computer(service: FakeHeldService, keys: AccountKeys, me: Machine
   await ws.tagSession('hidden', 'classified');
   const colours = part<ColourSettings>({ ...DEFAULT_COLOURS, projects: { secret: 'pink' } });
   const dismissed = part<readonly string[]>([]);
-  ws.arrangement.attach({ colours, dismissed });
+  ws.arrangement.attach({ colours, dismissed, feedHidden: ws.feedHidden });
   let online = true;
   const source = arrangementSource(ws);
   const sync = new ArrangementSync({
@@ -404,6 +405,38 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     expect(pushed).toHaveLength(1);
     expect(laptop.colours.value().projects).toEqual({ 'shop-laptop': 'blue', secret: 'pink' });
     expect(laptop.dismissed.value()).toEqual(['github.com/acme/shop/7']);
+  });
+
+  it('a post hidden on one computer is hidden on the other, shown again there too, and dropped where its session runs once it is over', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'mine' });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
+    await mini.ws.setState('mine', 'done');
+    await mini.ws.setState('hidden', 'done');
+    await mini.ws.seen.markUnread(['mine', 'hidden']);
+    await both(mini, laptop);
+    const pushed: unknown[] = [];
+    laptop.ws.feedHidden.onShown((h) => pushed.push(h));
+    const marks = async (id: string) => feedOf({ sessions: [await mini.session(id)], seen: {}, attention: new Map(), links: [], workstreams: [] }).results.flatMap(hideMarks);
+    const mine = await marks('mine');
+    await mini.ws.feedHidden.set([...mine, ...(await marks('hidden'))], true);
+    await both(mini, laptop);
+    expect(await laptop.ws.feedHidden.view()).toEqual({ [mine[0]!.id]: mine[0]!.rev });
+    expect(pushed).toHaveLength(1);
+    expect(Object.keys(await mini.ws.feedHidden.view())).toHaveLength(2);
+
+    // Shown again from the computer that does not run it.
+    await laptop.ws.feedHidden.set(mine, false);
+    await both(laptop, mini);
+    expect(Object.keys(await mini.ws.feedHidden.view())).toEqual(['hidden|result']);
+
+    // Hidden from there, and over once its session is at work again: the computer that runs it drops the mark for both.
+    await laptop.ws.feedHidden.set(mine, true);
+    await both(laptop, mini);
+    expect(Object.keys(await mini.ws.feedHidden.view())).toHaveLength(2);
+    await mini.ws.setState('mine', 'running');
+    await both(mini, laptop);
+    expect(await laptop.ws.feedHidden.view()).toEqual({});
   });
 
   it('syncs independently changed sidebar pins and keeps them through a stale window save', async () => {
@@ -905,6 +938,7 @@ describe('a session’s archive, across the account (issue 123)', () => {
     const { service, keys, mini, at } = await setUp();
     at(3000);
     await mini.ws.setState('hidden', 'done');
+    await mini.ws.seen.markUnread(['mine', 'hidden']);
     await mini.ws.setArchived('session', 'hidden', true);
     await mini.sync.run();
     expect(JSON.stringify(opened(service, keys))).not.toContain('hidden');

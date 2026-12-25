@@ -55,6 +55,30 @@ describe('names on the account', () => {
   });
 });
 
+describe('posts hidden from Kestrel Feed', () => {
+  const rev = (c: string) => c.repeat(16);
+  const here = local({ feedHidden: { 's1|result': rev('a'), 'hidden|result': rev('b') } });
+
+  it('travel by their session, and those of a session kept off stay here', () => {
+    const fields = JSON.parse(JSON.stringify(fieldsOfLocal(here, names)));
+    expect(Object.entries(fields).filter(([k]) => k.startsWith('f|'))).toEqual([['f|s1|result', rev('a')]]);
+    expect([ownsField('f|s1|result', here, names), ownsField('f|hidden|result', here, names), ownsField('f|s1|result', local(), names)]).toEqual([true, false, false]);
+    expect([sendable('f|s1|result', [1, rev('a')], names), sendable('f|hidden|result', [1, rev('a')], names), sendable('f|hidden|result', [1, null], names)]).toEqual([true, false, false]);
+  });
+
+  it('come back as only what differs, and leave this computer’s own alone', () => {
+    const plan = arrangementPlan({ 'f|s1|result': [5, null], 'f|away|next': [5, rev('c')], 'f|away|odd': [5, 'not a mark'], 'f|hidden|next': [5, rev('d')] }, here, names);
+    expect(plan.feedHidden).toEqual({ put: [{ id: 'away|next', rev: rev('c') }], drop: [{ id: 's1|result', rev: rev('a') }] });
+    expect(emptyPlan(plan)).toBe(false);
+    expect(arrangementPlan({ 'f|s1|result': [5, rev('a')] }, here, names).feedHidden).toBeNull();
+    expect(arrangementPlan({ 'f|s1|result': [5, rev('e')] }, here, names).feedHidden).toEqual({ put: [{ id: 's1|result', rev: rev('e') }], drop: [] });
+  });
+
+  it('go with a session that is nowhere', () => {
+    expect(Object.keys(withoutGone({ 'f|s1|result': [1, rev('a')], 'f|gone|next': [1, rev('a')] }, new Set(['s1'])))).toEqual(['f|s1|result']);
+  });
+});
+
 describe('this computer’s fields', () => {
   it('carry groups, memberships, tags, titles, orders, colours and dismissals, and nothing kept off', () => {
     const fields = fieldsOfLocal(local(), names);

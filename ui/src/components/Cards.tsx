@@ -1,7 +1,7 @@
 import { InteractionCard } from './InteractionCard.tsx';
 // What the agent leaves in the conversation besides text: its task list, a file it made for
 // you, and the next-step box at the end of a turn.
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { showInManager } from '../platform.ts';
 import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-react';
 import { CardRow, SummaryCard, useInlineCards } from './InlineCard.tsx';
@@ -192,15 +192,54 @@ function AboutLink({ id }: { id: string }) {
   );
 }
 
+/** The sessions a question follows from, each a press away. */
+export function NextAbout({ about }: { about: readonly string[] | undefined }) {
+  if (!about?.length) return null;
+  return (
+    <div className="next-about">
+      <span>This follows from</span>
+      {about.map((id) => <AboutLink key={id} id={id} />)}
+    </div>
+  );
+}
+
+/** Closes a next step's question. */
+export const DISMISS_NEXT = { label: 'Dismiss', effect: 'Dismiss this question without sending a reply.' } as const;
+
+/** Whether a reply to this next step is on its way, or held in the session's queue: the card and the feed's post alike. */
+export function useNextStepReply(sessionId: string, messageId: string | undefined, next: Pick<NextStep, 'done'> | undefined) {
+  const submission = useCardSubmission(sessionId, 'next', messageId ?? '');
+  // The queue owns a held answer. Removing it makes both views actionable again.
+  const held = useApp(s => messageId && next && !next.done
+    ? (s.live.get(sessionId)?.queue ?? s.details.get(sessionId)?.queue)?.items.find(m => m.nextStepId === messageId)?.text
+    : undefined);
+  return { submission, held, busy: !!submission || !!held };
+}
+
+/** The replies the agent suggests, its recommendation last. */
+export function NextReplies({ next, state, onReply }: { next: NextStep; state: ReturnType<typeof useNextStepReply>; onReply: (text: string) => void }) {
+  return <>{[...next.replies.slice(1), ...next.replies.slice(0, 1)].map((reply, i) => (
+    <button type="button" key={reply} className={i === next.replies.length - 1 ? 'primary-button' : 'secondary-button'} disabled={state.busy} onClick={() => onReply(reply)}>
+      {state.held === reply ? 'Queued' : state.submission?.optionId === reply ? 'Sending…' : reply}
+    </button>
+  ))}</>;
+}
+
+/** What the agent kept behind its recap, one press away: the same words the feed's post has. */
+function NextDetails({ text, sessionId }: { text: string; sessionId: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'More context'}</button>
+    {open && <div className="next-recap prose"><Markdown text={text} sessionId={sessionId} /></div>}
+  </>;
+}
+
 /** Where the turn left things, and the replies the agent suggests. Spent once you have replied. */
 export function NextStepBox({ next, messageId, sessionId, onReply }: {
   next: NextStep; messageId?: string; sessionId: string; onReply: (text: string) => Promise<ReplyResult> | void;
 }) {
-  const submission = useCardSubmission(sessionId, 'next', messageId ?? '');
-  // The queue owns a held answer. Removing it makes both views actionable again.
-  const held = useApp(s => messageId && !next.done
-    ? (s.live.get(sessionId)?.queue ?? s.details.get(sessionId)?.queue)?.items.find(m => m.nextStepId === messageId)?.text
-    : undefined);
+  const state = useNextStepReply(sessionId, messageId, next);
+  const { submission, held } = state;
   const replyToStep = (text: string) => {
     if (!messageId) return void onReply(text);
     void submitCard(sessionId, 'next', messageId, text, async () => onReply(text), accepted => accepted === true);
@@ -209,27 +248,22 @@ export function NextStepBox({ next, messageId, sessionId, onReply }: {
   const inline = useInlineCards();
   if (next.cancelled || (live && submission?.sent)) return null;
   const cancelId = live && messageId;
+  // The question while it is open, else the one line the agent wrote. A headline the title does not say leads the recap.
+  const title = next.done ? undefined : next.ask ?? next.headline;
+  const lead = next.headline && next.headline !== title ? next.headline : undefined;
   return (
-    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={(!next.done && next.ask) || 'Next step'} label={(!next.done && next.ask) ? 'Next step' : undefined} foldKey="next" busy={!!submission || !!held}
+    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={title ?? 'Next step'} label={title ? 'Next step' : undefined} foldKey="next" busy={state.busy}
       status={live && held ? { text: 'Reply queued' } : inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
       defaultFolded={next.done}
-      cancel={cancelId ? { label: 'Dismiss', effect: 'Dismiss this question without sending a reply.' } : undefined}
+      cancel={cancelId ? DISMISS_NEXT : undefined}
       onExit={cancelId ? () => void actions.cancelNextStep(sessionId, cancelId) : undefined}
       acknowledge={!live}
       footer={live && <div className="interaction-card-actions">
-        {[...next.replies.slice(1), ...next.replies.slice(0, 1)].map((reply, i) => (
-          <button type="button" key={reply} className={i === next.replies.length - 1 ? 'primary-button' : 'secondary-button'} disabled={!!submission || !!held} onClick={() => replyToStep(reply)}>
-            {held === reply ? 'Queued' : submission?.optionId === reply ? 'Sending…' : reply}
-          </button>
-        ))}
+        <NextReplies next={next} state={state} onReply={replyToStep} />
       </div>}>
-      <div className="next-recap prose"><Markdown text={next.recap} sessionId={sessionId} /></div>
-      {live && next.about && next.about.length > 0 && (
-        <div className="next-about">
-          <span>This follows from</span>
-          {next.about.map((id) => <AboutLink key={id} id={id} />)}
-        </div>
-      )}
+      <div className="next-recap prose">{lead && <p><strong>{lead}</strong></p>}<Markdown text={next.recap} sessionId={sessionId} /></div>
+      {next.details && <NextDetails text={next.details} sessionId={sessionId} />}
+      {live && <NextAbout about={next.about} />}
     </InteractionCard>
   );
 }

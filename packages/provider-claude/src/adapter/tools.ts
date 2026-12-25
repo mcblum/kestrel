@@ -364,9 +364,11 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'next_step',
-        'End a turn that leaves the user a decision: say where things stand and offer one or two replies they can pick with a click. Do not use it when nothing is waiting on them.',
+        'End a turn that leaves the user a decision: say where things stand and offer one or two replies they can pick with a click. When nothing waits on them, use it only to report finished work, with a headline and no ask or replies.',
         {
-          recap: z.string().describe('Two or three sentences: what is now true, and what is not done.'),
+          headline: z.string().optional().describe('The outcome in one plain line (120 characters at most), for the user who reads only that: "Checkout now takes 1.3 seconds instead of 3.8".'),
+          recap: z.string().describe('Two or three sentences: what is now true, and what is not done. Anything risky, untested or relied on goes here, not in details.'),
+          details: z.string().optional().describe('What only some readers need, as Markdown: how it was tested, numbers, where things are. Shown when they ask for more.'),
           ask: z.string().optional().describe('The one question the user has to answer.'),
           replies: z.array(z.string()).max(3).optional().describe("Up to 3 button labels, a few words each (40 characters at most), your recommendation first. A click sends the label as the user's reply."),
         },
