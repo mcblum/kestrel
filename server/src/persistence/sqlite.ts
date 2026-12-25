@@ -28,6 +28,9 @@ import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } fr
 import { owesWake } from '../shared/wake-owed.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
 
+/** Sorts after every character a key holds: the end of a prefix's range. */
+const LAST_CHARACTER = '\u{10FFFF}';
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, is_git INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -742,17 +745,38 @@ class SqliteDriver implements LocalDriver {
   }
 
   // The replica's rows hold what the sync already checked (shared/machines.ts), as JSON.
+  /**
+   * The heads, parsed once and kept until one of them is written: every account update reads them, and there can be
+   * thousands. Only this driver writes the table. A rollback forgets them, as what was kept may hold what it undid.
+   */
+  private heads: Map<string, AccountHead> | null = null;
+  private keptHeads(): Map<string, AccountHead> {
+    this.heads ??= new Map((this.sql('SELECT id, json FROM account_sessions ORDER BY created_at, rowid').all() as { id: string; json: string }[]).map((r) => [r.id, JSON.parse(r.json) as AccountHead]));
+    return this.heads;
+  }
   listAccountSessions(): AccountHead[] {
-    return (this.sql('SELECT json FROM account_sessions ORDER BY created_at, rowid').all() as { json: string }[]).map((r) => JSON.parse(r.json) as AccountHead);
+    return [...this.keptHeads().values()];
+  }
+  getAccountSession(id: string): AccountHead | null {
+    return this.keptHeads().get(id) ?? null;
   }
   putAccountSessions(heads: readonly AccountHead[]) {
     const put = this.sql('INSERT INTO account_sessions (id, machine_id, created_at, json) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET machine_id = excluded.machine_id, created_at = excluded.created_at, json = excluded.json');
-    for (const head of heads) put.run(head.id, head.runsOn, head.createdAt, JSON.stringify(head));
+    for (const head of heads) {
+      const json = JSON.stringify(head);
+      put.run(head.id, head.runsOn, head.createdAt, json);
+      // One already listed keeps its place, so it is replaced where it is; a new or re-dated one is ordered by the next read.
+      if (this.heads?.get(head.id)?.createdAt === head.createdAt) this.heads.set(head.id, JSON.parse(json) as AccountHead);
+      else this.heads = null;
+    }
   }
   /** Their chunks go with them (ON DELETE CASCADE). */
   deleteAccountSessions(ids: readonly string[]) {
     const gone = this.sql('DELETE FROM account_sessions WHERE id = ?');
-    for (const id of ids) gone.run(id);
+    for (const id of ids) {
+      gone.run(id);
+      this.heads?.delete(id);
+    }
   }
   listAccountDetails(sessionId: string, from: number, to: number): AccountChunk[] {
     const rows = this.sql('SELECT n, json FROM account_details WHERE session_id = ? AND n >= ? AND n < ? ORDER BY n').all(sessionId, from, to) as { n: number; json: string }[];
@@ -765,8 +789,13 @@ class SqliteDriver implements LocalDriver {
   deleteAccountDetails(sessionId: string, from: number) {
     this.sql('DELETE FROM account_details WHERE session_id = ? AND n >= ?').run(sessionId, from);
   }
-  listAccountRecords() {
-    return this.sql('SELECT key, value FROM account_records ORDER BY key').all() as { key: string; value: string }[];
+  listAccountRecords(prefix = '') {
+    // A range on the primary key, so only the rows asked for are read.
+    return this.sql('SELECT key, value FROM account_records WHERE key >= ? AND key < ? ORDER BY key').all(prefix, prefix + LAST_CHARACTER) as { key: string; value: string }[];
+  }
+  getAccountRecord(key: string) {
+    const row = this.sql('SELECT value FROM account_records WHERE key = ?').get(key) as { value: string } | undefined;
+    return row?.value ?? null;
   }
   putAccountRecord(key: string, value: string) {
     this.sql('INSERT INTO account_records (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
@@ -1028,6 +1057,7 @@ class SqliteDriver implements LocalDriver {
     this.db.exec('COMMIT');
   }
   rollback() {
+    this.heads = null;
     this.db.exec('ROLLBACK');
   }
   close() {

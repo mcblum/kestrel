@@ -28,6 +28,8 @@ function fakeSystem(platform: Platform, over: Partial<SamplerSystem> = {}) {
   const system: SamplerSystem = {
     platform,
     cpus: () => state.cpus,
+    cgroup: () => null,
+    clockUs: () => 0,
     loadavg: () => [1.5, 1, 0.5],
     totalmem: () => 16 * GB,
     freemem: () => 1 * GB,
@@ -66,6 +68,52 @@ describe('LoadSampler', () => {
     // Then idle only.
     state.cpus = [core(400, 1400), core(200, 1600)];
     expect((await sampler.sample())?.cpu).toBe(0);
+  });
+
+  it('Linux in a container: its own CPU over the cores it may use, not its neighbours’ on them, and no load average', async () => {
+    const group = { usedUs: 0, cores: 2, contained: true };
+    let clock = 0;
+    const { system, state } = fakeSystem('linux', { cgroup: () => ({ ...group }), clockUs: () => clock });
+    const sampler = new LoadSampler(system);
+    // The cores run flat out for others; the container used half a second of its two cores' ten.
+    state.cpus = [core(1100, 900), core(1100, 900)];
+    clock = 5_000_000;
+    group.usedUs = 500_000;
+    expect(await sampler.sample()).toMatchObject({ cpu: 0.05, cores: 2, load1: null });
+  });
+
+  it('Linux on a computer of its own: the cgroup root is the whole computer, and the load average is its own', async () => {
+    let clock = 0;
+    let usedUs = 0;
+    const { system } = fakeSystem('linux', { cgroup: () => ({ usedUs, cores: null, contained: false }), clockUs: () => clock });
+    const sampler = new LoadSampler(system);
+    clock = 1_000_000;
+    usedUs = 1_000_000;
+    expect(await sampler.sample()).toMatchObject({ cpu: 0.5, cores: 2, load1: 1.5 });
+  });
+
+  it('measures over a short interval when the cores it may use changed since the last beat', async () => {
+    const group = { usedUs: 0, cores: 4, contained: true };
+    let clock = 1_000_000;
+    const { system } = fakeSystem('linux', { cgroup: () => ({ ...group }), clockUs: () => clock, sleep: async () => { clock += 1_000_000; group.usedUs += 1_000_000; } });
+    const sampler = new LoadSampler(system);
+    group.cores = 2;
+    clock = 2_000_000;
+    expect((await sampler.sample())?.cpu).toBeCloseTo(0.5);
+  });
+
+  it('skips a beat whose source changes back during the short wait, and measures the next from there', async () => {
+    let clock = 1_000_000;
+    let usedUs = 0;
+    let readable = true;
+    const { system } = fakeSystem('linux', { cgroup: () => (readable ? { usedUs, cores: 2, contained: true } : null), clockUs: () => clock, sleep: async () => void (readable = true) });
+    const sampler = new LoadSampler(system);
+    readable = false;
+    clock = 2_000_000;
+    expect(await sampler.sample()).toBeNull();
+    clock = 3_000_000;
+    usedUs = 500_000;
+    expect((await sampler.sample())?.cpu).toBeCloseTo(0.25);
   });
 
   it('macOS: available memory from vm_stat (free + inactive + speculative), not os.freemem', async () => {

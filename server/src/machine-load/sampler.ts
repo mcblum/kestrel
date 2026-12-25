@@ -3,6 +3,10 @@
 //
 // - CPU: the busy share of `os.cpus()` times between two samples, across every core. Never `os.loadavg()` alone, which
 //   is always zero on Windows; `load1` is sent alongside, null on Windows.
+//   - Linux: the CPU time the root of the cgroup tree in sight has used, over the cores it may use (cgroup.ts). On a
+//     computer of its own that is everything it runs; in a container it is the container's. `os.cpus()` there counts
+//     what every other container and the host do on the same cores. It is used only without cgroup v2.
+//   - In a container the load average is the host's too, so `load1` is null there.
 // - Memory available, not free pages:
 //   - macOS: `os.freemem()` counts only free pages and badly overstates use, so `vm_stat` is read (once per sample) and
 //     free + inactive + speculative pages count as available (the reclaimable cache). Falls back to `os.freemem()`
@@ -13,6 +17,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
+import { cgroupCpu, type CgroupCpu } from './cgroup.ts';
 import type { Platform } from '@kestrel/agent-contract/core';
 import { MACHINE_LOAD_VERSION, asMachineLoad, type MachineLoad } from '@kestrel/agent-contract/connect';
 
@@ -36,6 +41,10 @@ export interface CpuTimes {
 export interface SamplerSystem {
   platform: Platform;
   cpus(): { times: CpuTimes }[];
+  /** What the cgroup in sight has used (Linux with cgroup v2), else null. */
+  cgroup(): CgroupCpu | null;
+  /** A steady clock, in microseconds. */
+  clockUs(): number;
   loadavg(): number[];
   totalmem(): number;
   freemem(): number;
@@ -50,6 +59,8 @@ export interface SamplerSystem {
 export const realSystem = (): SamplerSystem => ({
   platform: hostPlatform(),
   cpus: () => os.cpus(),
+  cgroup: () => cgroupCpu(),
+  clockUs: () => performance.now() * 1_000,
   loadavg: () => os.loadavg(),
   totalmem: () => os.totalmem(),
   freemem: () => os.freemem(),
@@ -64,7 +75,15 @@ export const realSystem = (): SamplerSystem => ({
 interface Totals {
   busy: number;
   total: number;
+  /** How many cores `total` counts. */
+  cores: number;
+  /** Read from a container's cgroup. */
+  contained: boolean;
+  source: 'cgroup' | 'cpus';
 }
+
+/** Two readings count the same thing: the same source over the same cores. */
+const alike = (a: Totals, b: Totals): boolean => a.source === b.source && a.cores === b.cores;
 
 function totalsOf(cpus: readonly { times: CpuTimes }[]): Totals {
   let busy = 0;
@@ -74,7 +93,7 @@ function totalsOf(cpus: readonly { times: CpuTimes }[]): Totals {
     busy += all - times.idle;
     total += all;
   }
-  return { busy, total };
+  return { busy, total, cores: cpus.length, contained: false, source: 'cpus' };
 }
 
 /** Available bytes from `vm_stat`'s output: free + inactive + speculative pages; null when it does not parse. */
@@ -107,7 +126,11 @@ export class LoadSampler {
 
   private cpuTotals(): Totals | null {
     const cpus = this.system.cpus();
-    return cpus.length > 0 ? totalsOf(cpus) : null;
+    if (cpus.length === 0) return null;
+    const group = this.system.platform === 'linux' ? this.system.cgroup() : null;
+    if (!group) return totalsOf(cpus);
+    const cores = group.cores ?? cpus.length;
+    return { busy: group.usedUs, total: this.system.clockUs() * cores, cores, contained: group.contained, source: 'cgroup' };
   }
 
   private async available(): Promise<number> {
@@ -123,24 +146,23 @@ export class LoadSampler {
 
   /** The load since the last sample, or null when the system gave nothing usable. Never throws. */
   async sample(): Promise<MachineLoad | null> {
-    let cpus = this.system.cpus();
-    let now = cpus.length > 0 ? totalsOf(cpus) : null;
+    let now = this.cpuTotals();
     let before = this.last;
-    if (now && (!before || now.total - before.total <= 0)) {
+    if (now && (!before || !alike(before, now) || now.total <= before.total)) {
       // No interval to measure over: take this reading as the baseline and measure over a short one instead.
       before = now;
       await this.system.sleep(CPU_SETTLE_MS);
-      cpus = this.system.cpus();
-      now = cpus.length > 0 ? totalsOf(cpus) : null;
+      now = this.cpuTotals();
     }
     this.last = now;
-    if (!now || !before) return null;
+    // Its source or cores changed again during that wait: this beat is skipped, and the next measures from here.
+    if (!now || !before || !alike(before, now)) return null;
     const busy = now.busy - before.busy;
     const total = now.total - before.total;
     const cpu = total > 0 ? Math.min(1, Math.max(0, busy / total)) : 0;
     const memTotal = Math.round(this.system.totalmem());
     const memAvailable = Math.min(memTotal, Math.max(0, Math.round(await this.available())));
-    const load1 = this.system.platform === 'windows' ? null : (this.system.loadavg()[0] ?? null);
-    return asMachineLoad({ v: MACHINE_LOAD_VERSION, cpu, cores: cpus.length, load1, memTotal, memAvailable });
+    const load1 = this.system.platform === 'windows' || now.contained ? null : (this.system.loadavg()[0] ?? null);
+    return asMachineLoad({ v: MACHINE_LOAD_VERSION, cpu, cores: Math.max(1, Math.ceil(now.cores)), load1, memTotal, memAvailable });
   }
 }

@@ -9,7 +9,8 @@ import type { ChatMessage } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import type { AccountChunk, AccountHead, HeadRecord, Machine } from '@kestrel/agent-contract/computers';
 
-const MACHINE = 'machine|';
+/** Where the machines' cards are among the replica's records: what to ask for before `machineCards`. */
+export const MACHINE = 'machine|';
 const DETAIL = 'detail|';
 const FEED = 'feed|heads';
 /** How many sessions seen to go are remembered (`AccountReplica.gone`). */
@@ -113,7 +114,7 @@ export class AccountReplica {
 
   /** The other machines this computer holds sessions of. */
   async machines(): Promise<MachineCard[]> {
-    return machineCards(await this.db.listAccountRecords());
+    return machineCards(await this.db.listAccountRecords(MACHINE));
   }
 
   /** Every head held. */
@@ -122,13 +123,13 @@ export class AccountReplica {
   }
 
   async head(sessionId: string): Promise<AccountHead | null> {
-    return (await this.db.listAccountSessions()).find((h) => h.id === sessionId) ?? null;
+    return this.db.getAccountSession(sessionId);
   }
 
   /** Where this computer's reading of the change feed stands, or null when it has not read it. */
   async feedMark(): Promise<FeedMark | null> {
-    const record = (await this.db.listAccountRecords()).find((r) => r.key === FEED);
-    return record ? parsed<FeedMark>(record.value) : null;
+    const value = await this.db.getAccountRecord(FEED);
+    return value ? parsed<FeedMark>(value) : null;
   }
 
   /**
@@ -151,7 +152,7 @@ export class AccountReplica {
     };
     const differs = await this.db.transaction(async (tx) => {
      try {
-      const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords()]);
+      const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords(MACHINE)]);
       const before = new Map(stored.map((h) => [h.id, h]));
       const cards = new Map(machineCards(records).map((c) => [c.id, c]));
       const keep = new Set(batch.members);
@@ -245,7 +246,7 @@ export class AccountReplica {
   async started(machine: MachineCard, head: AccountHead): Promise<void> {
     const differs = await this.db.transaction(async (tx) => {
       if (this.gone.has(head.id)) return false;
-      const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords()]);
+      const [stored, records] = await Promise.all([tx.listAccountSessions(), tx.listAccountRecords(MACHINE)]);
       // A late answer for a sidebar a newer one of the same parent and key has replaced there: not listed again.
       if (stored.some((other) => supersededBy(head, other))) return false;
       const held = stored.find((h) => h.id === head.id);
@@ -358,15 +359,15 @@ export class AccountReplica {
   }
 
   async detailMark(sessionId: string): Promise<DetailMark | null> {
-    const record = (await this.db.listAccountRecords()).find((r) => r.key === DETAIL + sessionId);
-    return record ? parsed<DetailMark>(record.value) : null;
+    const value = await this.db.getAccountRecord(DETAIL + sessionId);
+    return value ? parsed<DetailMark>(value) : null;
   }
 
   /** Every conversation's detail mark, by session id: one read, for deciding which are behind. */
   async detailMarks(): Promise<Map<string, DetailMark>> {
     const marks = new Map<string, DetailMark>();
-    for (const r of await this.db.listAccountRecords()) {
-      const mark = r.key.startsWith(DETAIL) ? parsed<DetailMark>(r.value) : null;
+    for (const r of await this.db.listAccountRecords(DETAIL)) {
+      const mark = parsed<DetailMark>(r.value);
       if (mark) marks.set(r.key.slice(DETAIL.length), mark);
     }
     return marks;
@@ -378,9 +379,9 @@ export class AccountReplica {
    */
   async putChunks(sessionId: string, chunks: readonly AccountChunk[], total: number, stamp: string, at?: number): Promise<void> {
     await this.db.transaction(async (tx) => {
-      if (!(await tx.listAccountSessions()).some((h) => h.id === sessionId)) return;
-      const before = (await tx.listAccountRecords()).find((r) => r.key === DETAIL + sessionId);
-      const readAt = stamp && at !== undefined ? at : (before && parsed<DetailMark>(before.value)?.readAt);
+      if (!(await tx.getAccountSession(sessionId))) return;
+      const before = await tx.getAccountRecord(DETAIL + sessionId);
+      const readAt = stamp && at !== undefined ? at : (before ? parsed<DetailMark>(before)?.readAt : undefined);
       await tx.putAccountDetails(sessionId, chunks);
       await tx.deleteAccountDetails(sessionId, total);
       await tx.putAccountRecord(DETAIL + sessionId, JSON.stringify({ stamp, chunks: stamp ? total : 0, ...(readAt !== undefined ? { readAt } : {}) } satisfies DetailMark));

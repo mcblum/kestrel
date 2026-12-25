@@ -49,8 +49,10 @@ export interface BearingsSource {
   state(): Promise<WorkspaceState>;
   messages(sessionId: string): Promise<readonly ChatMessage[] | null>;
   onChange(listener: () => void): () => void;
-  /** The agents that can run on this computer now. */
+  /** The agents that can run on this computer now, asked afresh: what a pass or a choice of the lead acts on. */
   available(): Promise<Agent[]>;
+  /** The same for the view, which is worked out on every change: a recent answer will do. Absent: `available`. */
+  recentlyAvailable?(): Promise<Agent[]>;
   presets(): Promise<readonly ModelPreset[]>;
   /** The id an agent lists a saved model under now (runtime/agent-info.ts). */
   modelToSend?(agent: Agent, id: string): string;
@@ -204,7 +206,11 @@ export class BearingsService implements Settles {
     const before = this.lastPushed;
     queueMicrotask(() => {
       this.pushQueued = false;
-      if (this.listeners.size === 0) return;
+      if (this.listeners.size === 0) {
+        // Nobody is told of this change: what was pushed last is no longer what a window has.
+        this.lastPushed = null;
+        return;
+      }
       void this.viewJson().then(
         (json) => {
           if (json === before || json === this.lastPushed) return;
@@ -437,10 +443,11 @@ export class BearingsService implements Settles {
     const owed = settings.on && settings.since !== null ? owedSessions({ sessions: [...state.sessions, ...state.archived.sessions], links: state.links, marks, since: settings.since, includeImported: settings.includeImported, keptOff, now: this.deps.now(), quietMs: settings.limits.quietMinutes * 60_000 }) : { due: [], pending: [] };
     const onAt = settings.onAt ?? Infinity;
     const lead = await this.leadCheck(settings);
+    const reader = await this.reader(settings, () => this.deps.source.recentlyAvailable?.() ?? this.deps.source.available());
     return {
       lead: lead.lead && { ...lead.lead, here: lead.here },
       leadNote: settings.on ? lead.note : null,
-      computers: await this.choices(settings, lead.facts),
+      computers: this.choices(reader, lead.facts),
       on: settings.on,
       since: settings.since,
       includeImported: settings.includeImported,
@@ -452,21 +459,20 @@ export class BearingsService implements Settles {
       lastChecked: this.lastChecked,
       paused: settings.on && (owed.pending.length > 0 || this.historyHeld) ? this.paused : null,
       lastFailure: this.lastFailure,
-      reader: await this.reader(settings),
+      reader,
       keptOffNote: keptOff.length > 0 ? KEPT_OFF_NOTE : null,
       settings: { customModel: settings.customModel, reading: settings.reading, placing: settings.placing, limits: settings.limits },
     };
   }
 
   /** The Computer menu: every computer that could create the bearings, this one first. */
-  private async choices(settings: BearingsSettings, facts: LeadFacts): Promise<LeadChoice[]> {
-    const reader = await this.reader(settings);
+  private choices(reader: SideAskChoice, facts: LeadFacts): LeadChoice[] {
     return leadChoices(facts, reader.agent === null ? reader.reason : null);
   }
 
-  /** Who reads, and on what; or why nobody can. */
-  private async reader(settings: BearingsSettings): Promise<SideAskChoice> {
-    const [available, presets] = await Promise.all([this.deps.source.available(), this.deps.source.presets()]);
+  /** Who reads, and on what; or why nobody can. Asks the agents afresh unless told where to ask. */
+  private async reader(settings: BearingsSettings, ask = () => this.deps.source.available()): Promise<SideAskChoice> {
+    const [available, presets] = await Promise.all([ask(), this.deps.source.presets()]);
     const custom = settings.customModel;
     if (custom) {
       if (!available.includes(custom.agent) || !this.deps.sideAsks[custom.agent]) return { agent: null, reason: AGENT_LABEL[custom.agent] + ' is unavailable for Bearings on this computer.' };
@@ -824,7 +830,7 @@ export class BearingsService implements Settles {
     let lead = before.lead;
     if (change.lead !== undefined) {
       const facts = (await this.deps.source.lead?.()) ?? NO_ACCOUNT;
-      const choices = await this.choices(before, facts);
+      const choices = this.choices(await this.reader(before), facts);
       if (typeof change.lead !== 'string' || !choices.some((c) => c.id === change.lead)) throw new BearingsRefused('Choose a computer of the account to create the bearings.');
       const picked = choices.find((c) => c.id === change.lead)!;
       if (!mayLead(picked.id, choices)) throw new BearingsRefused(`${picked.name} cannot create the bearings: ${picked.cannot}`);

@@ -4,7 +4,7 @@ import { unarchive } from '../workspace-settings.ts';
 import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { insertSession, EMPTY_DETAIL } from '../workspace-records.ts';
 import { nameTakenBy, projectRecord } from '../project-record.ts';
-import { heldProjects } from '../account-projects.ts';
+import { heldProjects, PROJECT } from '../account-projects.ts';
 import type { Persistence } from '../persistence/types.ts';
 
 const KEY = 'onboarding-project-v1';
@@ -95,7 +95,7 @@ export async function seedGuide(tx: Persistence, now: number): Promise<string | 
   if (nameTakenBy(await tx.listProjects(), NAME)) return undefined;
   // The project and session feeds can arrive in either order. A renamed or archived guide still counts.
   if ((await tx.listAccountSessions()).some(h => h.guide)) return undefined;
-  if (heldProjects(await tx.listAccountRecords()).some(({ project }) => project.name.toLowerCase() === NAME.toLowerCase())) return undefined;
+  if (heldProjects(await tx.listAccountRecords(PROJECT)).some(({ project }) => project.name.toLowerCase() === NAME.toLowerCase())) return undefined;
   const project = projectRecord({ name: NAME });
   await tx.insertProject(project);
   for (const [i, example] of examples.entries()) {

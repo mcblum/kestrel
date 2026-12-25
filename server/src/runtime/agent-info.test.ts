@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { modelLabel, modelNotListed, offeredModels, rowIdFor, type ModelList, type ModelOption } from '@kestrel/agent-contract';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { SessionRuntime } from '../runtime.ts';
-import { MODELS_TTL_MS } from './agent-info.ts';
+import { AVAILABILITY_TTL_MS, MODELS_TTL_MS } from './agent-info.ts';
 import { FakeAgents, quiesce } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 
@@ -178,5 +178,25 @@ describe('a model the agent no longer lists', () => {
     const { models, fromSdk } = await start(db, [{ models: DEFAULT_ONLY, fromSdk: false }]).runtime.capabilities('claude');
     expect(fromSdk).toBe(false);
     expect(modelLabel(models, 'fable', fromSdk)).toBe('Fable 5.2');
+  });
+});
+
+describe('an availability asked for on every change', () => {
+  it('asks each agent once a minute, and follows a newer answer at once', async () => {
+    let asked = 0;
+    let signedIn = false;
+    const codex = { ...new FakeAgents().adapter(), availability: async () => (asked++, signedIn ? { available: true as const } : { available: false as const, reason: 'Not signed in.' }) };
+    const clock = { at: 1_000_000 };
+    const runtime = new SessionRuntime(new Workspace(memoryPersistence()), { codex }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-agent-info-'))), { now: () => clock.at });
+    const [one, two] = await Promise.all([runtime.recentAgentAvailability(), runtime.recentAgentAvailability()]);
+    expect([one.available, two.available, asked]).toEqual([[], [], 1]);
+    // Signed in, and the sign-in page asked: the kept answer is that one from now on.
+    signedIn = true;
+    await runtime.agentAvailability();
+    expect((await runtime.recentAgentAvailability()).available).toEqual(['codex']);
+    expect(asked).toBe(2);
+    clock.at += AVAILABILITY_TTL_MS;
+    await runtime.recentAgentAvailability();
+    expect(asked).toBe(3);
   });
 });

@@ -345,6 +345,9 @@ class MemoryDriver implements LocalDriver {
   listAccountSessions() {
     return [...this.data.accountSessions.values()].sort((a, b) => a.createdAt - b.createdAt);
   }
+  getAccountSession(id: string) {
+    return this.data.accountSessions.get(id) ?? null;
+  }
   putAccountSessions(heads: readonly AccountHead[]) {
     const next = new Map(this.data.accountSessions);
     for (const head of heads) next.set(head.id, { ...head });
@@ -372,8 +375,11 @@ class MemoryDriver implements LocalDriver {
     const kept = (this.data.accountDetails.get(sessionId) ?? []).filter((c) => c.n < from);
     this.data.accountDetails = new Map(this.data.accountDetails).set(sessionId, kept);
   }
-  listAccountRecords() {
-    return [...this.data.accountRecords].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => ({ key, value }));
+  listAccountRecords(prefix = '') {
+    return [...this.data.accountRecords].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => ({ key, value }));
+  }
+  getAccountRecord(key: string) {
+    return this.data.accountRecords.get(key) ?? null;
   }
   putAccountRecord(key: string, value: string) {
     this.data.accountRecords = new Map(this.data.accountRecords).set(key, value);

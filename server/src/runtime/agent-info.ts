@@ -56,6 +56,9 @@ export type AgentInfoHost = Pick<RuntimeHost, 'workspace' | 'adapters' | 'emitLi
  */
 export const MODELS_TTL_MS = 5 * 60_000;
 
+/** How long `recentAvailability` reuses an answer: asking starts each agent's program to see whether it is signed in. */
+export const AVAILABILITY_TTL_MS = 60_000;
+
 export class AgentInfo {
   /** The models an agent offers, and when it said so. Kept for `MODELS_TTL_MS` once it has answered from the SDK. */
   private readonly modelCache = new Map<Agent, { at: number; list: ModelList }>();
@@ -169,7 +172,25 @@ export class AgentInfo {
    */
   private readonly previousAvailability = new Map<Agent, AvailabilityAnswer>();
 
-  async availability(): Promise<AgentAvailability> {
+  availability(): Promise<AgentAvailability> {
+    const asked = { at: this.host.now(), answer: this.askAvailability() };
+    this.lastAvailability = asked;
+    // A failed ask is not kept: the next one asks again.
+    asked.answer.catch(() => this.lastAvailability === asked && (this.lastAvailability = null));
+    return asked.answer;
+  }
+  private lastAvailability: { at: number; answer: Promise<AgentAvailability> } | null = null;
+
+  /**
+   * The last answer while it is under a minute old, whoever asked for it, else a new one. For a view worked out again on
+   * every change; what is about to start an agent, or shows its sign-in, asks `availability`.
+   */
+  recentAvailability(): Promise<AgentAvailability> {
+    const last = this.lastAvailability;
+    return last && this.host.now() - last.at < AVAILABILITY_TTL_MS ? last.answer : this.availability();
+  }
+
+  private async askAvailability(): Promise<AgentAvailability> {
     const checked = await Promise.all(
       this.agents().map(async (agent) => {
         const adapter = this.host.adapters[agent]!;

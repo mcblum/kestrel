@@ -1442,6 +1442,11 @@ export class SessionRuntime implements McpSessions {
     return this.info.availability();
   }
 
+  /** The same, as answered within the last minute: for what is worked out again on every change. */
+  recentAgentAvailability(): Promise<AgentAvailability> {
+    return this.info.recentAvailability();
+  }
+
   /** A worker node's `kestrel node agents` changed these agents: forget what was known of them and ask again (runtime/agent-info.ts). */
   recheckAgents(agents: readonly Agent[]): Promise<AgentAvailability> {
     return this.info.recheck(agents);

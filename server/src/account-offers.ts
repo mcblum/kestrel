@@ -46,13 +46,13 @@ export class AccountOffers {
   constructor(private readonly db: Persistence) {}
 
   async view(): Promise<MachineOffersView> {
-    const records = (await this.db.listAccountRecords()).filter((r) => r.key.startsWith(OFFERS));
+    const records = await this.db.listAccountRecords(OFFERS);
     return Object.fromEntries(records.flatMap((r) => ((held) => (held ? [[held.machine.id, held] as const] : []))(parsed<HeldOffers>(r.value))));
   }
 
   async feedMark(): Promise<OffersFeedMark | null> {
-    const record = (await this.db.listAccountRecords()).find((r) => r.key === FEED);
-    return record ? parsed<OffersFeedMark>(record.value) : null;
+    const value = await this.db.getAccountRecord(FEED);
+    return value ? parsed<OffersFeedMark>(value) : null;
   }
 
   /** Told with the whole view each time it changes. Returns the undo. */
@@ -64,7 +64,7 @@ export class AccountOffers {
   /** Takes one reading of the feed, in one transaction; tells the listeners only when something differs. */
   async apply(batch: OffersBatch): Promise<boolean> {
     const differs = await this.db.transaction(async (tx) => {
-      const before = new Map((await tx.listAccountRecords()).filter((r) => r.key.startsWith(OFFERS)).map((r) => [r.key.slice(OFFERS.length), r.value]));
+      const before = new Map((await tx.listAccountRecords(OFFERS)).map((r) => [r.key.slice(OFFERS.length), r.value]));
       const keep = new Set(batch.members);
       const given = new Set<string>();
       let any = false;

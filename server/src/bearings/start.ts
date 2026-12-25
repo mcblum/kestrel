@@ -75,6 +75,7 @@ export function startBearings({ workspace, runtime, connect, dataDir, noAsks, si
       lead: () => leadFacts(workspace, connect),
       onChange: (listener) => workspace.onChange(listener),
       available: async () => (await runtime.agentAvailability()).available,
+      recentlyAvailable: async () => (await runtime.recentAgentAvailability()).available,
       presets: async () => (await runtime.whoDoesWhat.current()).presets,
       modelToSend: (agent, id) => runtime.modelToSend(agent, id),
       planUsage: () => runtime.planUsage.view(),

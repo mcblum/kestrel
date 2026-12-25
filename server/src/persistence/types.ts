@@ -219,8 +219,10 @@ export interface Persistence {
   // The replica: what this computer keeps of the account's other machines (shared/machines.ts). These
   // tables are apart from `sessions`: nothing that lists, runs or interrupts a session reads them.
 
-  /** Every other machine's session heads, oldest first. */
+  /** Every other machine's session heads, oldest first. The heads are shared between callers: never change one. */
   listAccountSessions(): Promise<AccountHead[]>;
+  /** One of those heads, or null. */
+  getAccountSession(id: string): Promise<AccountHead | null>;
   /** Stores each head, replacing the one already there for its session. */
   putAccountSessions(heads: readonly AccountHead[]): Promise<void>;
   /** Removes these heads, each with its stored chunks. */
@@ -231,8 +233,13 @@ export interface Persistence {
   putAccountDetails(sessionId: string, chunks: readonly AccountChunk[]): Promise<void>;
   /** Removes the session's chunks from `from` on. */
   deleteAccountDetails(sessionId: string, from: number): Promise<void>;
-  /** Small named values of the replica (a machine's card, what was fetched), by key. The caller owns the format. */
-  listAccountRecords(): Promise<{ key: string; value: string }[]>;
+  /**
+   * Small named values of the replica (a machine's card, what was fetched), by key: those whose key starts with
+   * `prefix`, or all of them. The caller owns the format. Name the prefix: together the values are megabytes.
+   */
+  listAccountRecords(prefix?: string): Promise<{ key: string; value: string }[]>;
+  /** One of those values, or null. */
+  getAccountRecord(key: string): Promise<string | null>;
   putAccountRecord(key: string, value: string): Promise<void>;
   deleteAccountRecord(key: string): Promise<void>;
 
@@ -400,12 +407,14 @@ export interface LocalDriver {
   insertRequestLink(sessionId: string, link: RequestLink): boolean;
   setRequestState(sessionId: string, host: HostKind, number: number, state: PullRequestState): boolean;
   listAccountSessions(): AccountHead[];
+  getAccountSession(id: string): AccountHead | null;
   putAccountSessions(heads: readonly AccountHead[]): void;
   deleteAccountSessions(ids: readonly string[]): void;
   listAccountDetails(sessionId: string, from: number, to: number): AccountChunk[];
   putAccountDetails(sessionId: string, chunks: readonly AccountChunk[]): void;
   deleteAccountDetails(sessionId: string, from: number): void;
-  listAccountRecords(): { key: string; value: string }[];
+  listAccountRecords(prefix?: string): { key: string; value: string }[];
+  getAccountRecord(key: string): string | null;
   putAccountRecord(key: string, value: string): void;
   deleteAccountRecord(key: string): void;
   getMoments(sessionId: string): SessionMoments | null;

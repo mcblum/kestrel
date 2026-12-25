@@ -83,7 +83,7 @@ function harness() {
   const links: Link[] = [];
   const messages = new Map<string, ChatMessage[]>();
   const wakes: { when: number; run: () => void; cancelled: boolean; fired: boolean }[] = [];
-  const source = { available: ['claude'] as Agent[], presets: [] as ModelPreset[], planUsage: {} as PlanUsageView, keptOff: [] as string[], failMessages: null as string | null };
+  const source = { available: ['claude'] as Agent[], presets: [] as ModelPreset[], planUsage: {} as PlanUsageView, keptOff: [] as string[], failMessages: null as string | null, recent: null as Agent[] | null };
   const byId = () => new Map([...messages.values()].flat().map((m) => [m.id!, m]));
 
   /** Answers with one decision on the span's last agent message, quoting its first words. */
@@ -111,6 +111,7 @@ function harness() {
         },
         onChange: () => () => undefined,
         available: async () => source.available,
+        recentlyAvailable: async () => source.recent ?? source.available,
         presets: async () => source.presets,
         planUsage: () => source.planUsage,
         keptOff: () => source.keptOff,
@@ -186,6 +187,24 @@ function harness() {
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('Bearings: when a session is read', () => {
+  test('a pass asks which agents can run afresh, whatever the view was last shown', async () => {
+    const h = harness();
+    await h.add(sessionOf('s1', T0), turn('s1', 1, T0 - MINUTE));
+    await h.service.setOn(true);
+    await h.service.settled();
+    const before = h.claude.requests.length;
+    // The view was worked out while Claude was signed out; it was signed in since, and nothing has asked.
+    h.source.recent = [];
+    h.ended('s1', turn('s1', 2, T0 + MINUTE), T0 + 2 * MINUTE);
+    h.clock.now = T0 + 60 * MINUTE;
+    expect((await h.view()).status.reader.agent).toBeNull();
+    await h.service.refresh();
+    await h.service.settled();
+    expect(h.claude.requests.length).toBeGreaterThan(before);
+    await h.service.regenerate();
+    await h.service.settled();
+  });
+
   test('off, nothing is read and a turn end wakes nothing', async () => {
     const h = harness();
     await h.add(sessionOf('s1', T0), turn('s1', 1, T0 - MINUTE));

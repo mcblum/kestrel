@@ -8,7 +8,8 @@
 import type { Persistence } from './persistence/types.ts';
 import type { AccountProject } from '@kestrel/agent-contract/connect';
 
-const PROJECT = 'aproject|';
+/** Where the projects are among the replica's records: what to ask for before `heldProjects`. */
+export const PROJECT = 'aproject|';
 const FEED = 'feed|projects';
 
 /** A project another computer holds, under the (tagged) record id it was read from. */
@@ -71,12 +72,12 @@ export class AccountProjects {
   }
 
   async list(): Promise<HeldProject[]> {
-    return heldProjects(await this.db.listAccountRecords());
+    return heldProjects(await this.db.listAccountRecords(PROJECT));
   }
 
   async feedMark(): Promise<ProjectFeedMark | null> {
-    const record = (await this.db.listAccountRecords()).find((r) => r.key === FEED);
-    return record ? parsed<ProjectFeedMark>(record.value) : null;
+    const value = await this.db.getAccountRecord(FEED);
+    return value ? parsed<ProjectFeedMark>(value) : null;
   }
 
   /**
@@ -88,7 +89,7 @@ export class AccountProjects {
   async apply(batch: ProjectBatch): Promise<boolean> {
     let material = false;
     const differs = await this.db.transaction(async (tx) => {
-      const before = new Map(heldProjects(await tx.listAccountRecords()).map((h) => [h.record, h]));
+      const before = new Map(heldProjects(await tx.listAccountRecords(PROJECT)).map((h) => [h.record, h]));
       const keep = new Set(batch.members);
       const given = new Set<string>();
       let any = false;

@@ -100,16 +100,28 @@ export async function bearingsRoute(parts: readonly string[], method: string, re
   return null;
 }
 
-/** Bearings' own channel: the view to each window as it connects, and again whenever it changes. */
+/**
+ * Bearings' own channel: the view to each window as it connects, and again whenever it changes. It listens only while a
+ * window is connected: a computer nobody is looking at (a worker node) never works the view out.
+ */
 export function attachBearings(sockets: WebSocketServer, service: BearingsService): () => void {
   const sendTo = (ws: WebSocket, json: string) => ws.readyState === ws.OPEN && ws.send(`{"type":"bearings","view":${json}}`);
-  const connected = (ws: WebSocket) => void service.viewJson().then((json) => sendTo(ws, json), (error: unknown) => console.error('[kestrel] could not send Bearings', error instanceof Error ? error.message : 'unknown error'));
-  sockets.on('connection', connected);
-  const unsubscribe = service.onChange((json) => {
+  let unsubscribe: (() => void) | null = null;
+  const push = (json: string) => {
     for (const ws of sockets.clients) sendTo(ws, json);
-  });
+  };
+  const connected = (ws: WebSocket) => {
+    unsubscribe ??= service.onChange(push);
+    ws.once('close', () => {
+      if ([...sockets.clients].some((other) => other !== ws && other.readyState === other.OPEN)) return;
+      unsubscribe?.();
+      unsubscribe = null;
+    });
+    void service.viewJson().then((json) => sendTo(ws, json), (error: unknown) => console.error('[kestrel] could not send Bearings', error instanceof Error ? error.message : 'unknown error'));
+  };
+  sockets.on('connection', connected);
   return () => {
     sockets.off('connection', connected);
-    unsubscribe();
+    unsubscribe?.();
   };
 }

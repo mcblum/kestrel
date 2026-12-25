@@ -59,10 +59,9 @@ export class MomentsStore implements MomentsDb {
 
   private async loaded(): Promise<Map<string, SessionMoments>> {
     if (this.others) return this.others;
-    this.loading ??= this.db.listAccountRecords().then((rows) => {
+    this.loading ??= this.db.listAccountRecords(PREFIX).then((rows) => {
       const out = new Map<string, SessionMoments>();
       for (const { key, value } of rows) {
-        if (!key.startsWith(PREFIX)) continue;
         try {
           out.set(key.slice(PREFIX.length), JSON.parse(value) as SessionMoments);
         } catch {

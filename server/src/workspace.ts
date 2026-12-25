@@ -54,13 +54,13 @@ import { nameTakenBy, projectRecord, type NewProject } from './project-record.ts
 import { Refused } from '@kestrel/agent-contract/core';
 import { FeedHidden } from './feed/feed-hidden.ts';
 import { SeenStore } from './seen.ts';
-import { AccountReplica, machineCards } from './account-replica.ts';
+import { AccountReplica, MACHINE, machineCards } from './account-replica.ts';
 import { remoteLinks } from '@kestrel/agent-contract/delegation';
 import { archivedOnAccountOf, takenOnAccount, withRemote } from './account-view.ts';
 import { archiveScope, MORE_UNDER_IT } from '@kestrel/navigation';
 import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
 import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
-import { AccountProjects, heldProjects } from './account-projects.ts';
+import { AccountProjects, heldProjects, PROJECT } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
 import { FollowupBook } from './followups/book.ts';
@@ -385,8 +385,8 @@ export class Workspace {
     if (this.viewCache) return Promise.resolve(this.viewCache);
     if (this.viewLoading) return this.viewLoading;
     const version = this.version;
-    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(), this.arrangement.book(), this.elsewhere(), this.runs.list()]).then(async ([state, heads, records, arranged, elsewhere, runs]) => {
-      const projects = heldProjects(records).map((h) => h.project);
+    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(MACHINE), this.db.listAccountRecords(PROJECT), this.arrangement.book(), this.elsewhere(), this.runs.list()]).then(async ([state, heads, machines, projectRecords, arranged, elsewhere, runs]) => {
+      const projects = heldProjects(projectRecords).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
       // An archive the account asked for and a session's computer set back carries why, on every device (issue 123).
       // The two owners already confirmed this fold. A replica head may still show the preceding relationship.
@@ -403,7 +403,7 @@ export class Workspace {
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
         return head;
       });
-      const remoteView = withRemote(state, currentHeads, machineCards(records), keys, projects, arranged);
+      const remoteView = withRemote(state, currentHeads, machineCards(machines), keys, projects, arranged);
       // A part on another computer is drawn with where it stands, from this computer's record of it (shared/own-worktree.ts).
       const partsShown = withPartsElsewhere(remoteView.sessions, elsewhere);
       const withParts = partsShown === remoteView.sessions ? remoteView : { ...remoteView, sessions: [...partsShown] };
@@ -1255,7 +1255,7 @@ export class Workspace {
       // One row for a session; there is no single-row read for a project or a group.
       // A review request is not the workspace's to check (review-requests/store.ts holds them): its key is taken as given.
       // A session another computer of the account runs (the replica's head) is pinned here like this computer's own.
-      const exists = kind === 'review' || (kind === 'session' ? (await tx.getSession(id)) !== null || (await tx.listAccountSessions()).some((h) => h.id === id) : (await (kind === 'project' ? tx.listProjects() : tx.listGroups())).some((x) => x.id === id));
+      const exists = kind === 'review' || (kind === 'session' ? (await tx.getSession(id)) !== null || (await tx.getAccountSession(id)) !== null : (await (kind === 'project' ? tx.listProjects() : tx.listGroups())).some((x) => x.id === id));
       if (!exists) throw new Refused(`No such ${kind}.`);
       const pins = await tx.listPins();
       const existing = pins.find((p) => p.kind === kind && p.id === id);
