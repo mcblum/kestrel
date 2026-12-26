@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { NO_FIELDS } from '@kestrel/agent-contract/sidebar';
+import type { AccountComputers } from '@kestrel/agent-contract/computers';
+import { mergeFields, NO_FIELDS } from '@kestrel/agent-contract/sidebar';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/workflows';
-import { arrivingWorkflows, bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, WORKFLOW_VERSIONS_KEPT, keptWorkflows, travellingWorkflows } from './account-workflows.ts';
+import { arrivingWorkflows, bookWithComputersById, bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, WORKFLOW_VERSIONS_KEPT, keptWorkflows, travellingWorkflows } from './account-workflows.ts';
 
 const TOKEN = `glpat-${'ABCDEFGHIJK'.repeat(2)}`;
 const make = (prompt: string, project = 'all'): Workflow => {
@@ -60,5 +61,42 @@ describe('the workflows book', () => {
   it('adopts one made before there was an account as this computer\'s', () => {
     const book = bookWithWorkflow(NO_FIELDS, 'f1', { at: 1, by: 'local' }, make('Do it.'), 1);
     expect(workflowOf(keptWorkflows(book, { keptOff: [], me: 'm9' }, 3), 'f1')!.head.by).toBe('m9');
+  });
+});
+
+describe('the move of computers saved by name to their ids', () => {
+  const account: AccountComputers = { state: 'read', here: 'dev-1', computers: [{ id: 'dev-1', name: 'Studio' }, { id: 'dev-2', name: 'Worker' }, { id: 'dev-3', name: 'Twin' }, { id: 'dev-4', name: 'twin' }] };
+  const on = (names: string[], prompt = 'Do it.'): Workflow => ({ ...make(prompt), on: names });
+  const book = bookWithWorkflow(bookWithWorkflow(NO_FIELDS, 'f1', head, on(['Worker'], 'First.'), 10), 'f1', head, on(['worker', 'Studio', 'Attic', 'Twin']), 20);
+
+  it('moves the definition and its earlier versions at the same versions, and leaves what no one computer is called', () => {
+    const f = workflowOf(bookWithComputersById(book, account), 'f1')!;
+    expect(f.version).toBe(2);
+    expect(f.def).toEqual({ ...on([]), on: ['dev-2', 'dev-1', 'Attic', 'Twin'] });
+    expect(f.versions.map((v) => [v.version, v.workflow.on, v.workflow.stages.a!.prompt])).toEqual([[1, ['dev-2'], 'First.']]);
+  });
+
+  it('changes nothing the second time, before the list is read, or with no account', () => {
+    const moved = bookWithComputersById(book, account);
+    expect(bookWithComputersById(moved, account)).toBe(moved);
+    expect(bookWithComputersById(book, { ...account, state: 'unread' })).toBe(book);
+    expect(bookWithComputersById(book, { state: 'none', here: null, computers: [] })).toBe(book);
+    // One renamed since keeps its id.
+    expect(bookWithComputersById(moved, { ...account, computers: account.computers.map((c) => ({ ...c, name: `${c.name} 2` })) })).toBe(moved);
+  });
+
+  it('writes the same on two computers, and loses to an edit made meanwhile', () => {
+    expect(mergeFields([bookWithComputersById(book, account), bookWithComputersById(book, { ...account, here: 'dev-2' })])).toEqual(bookWithComputersById(book, account));
+    const edited = bookWithWorkflow(book, 'f1', head, on(['dev-1'], 'Edited.'), 30);
+    const merged = workflowOf(mergeFields([edited, bookWithComputersById(book, account)]), 'f1')!;
+    expect([merged.version, merged.def.on, merged.def.stages.a!.prompt]).toEqual([3, ['dev-1'], 'Edited.']);
+  });
+
+  it('touches nothing else of a stored text, what this version does not read included', () => {
+    const text = JSON.stringify({ later: { kept: true }, ...on(['Worker']), inputs: [{ kind: 'session' }] });
+    const odd = { ...book, 'x|f1|def': [20, { version: 2, text }] as const, 'x|f1|v|1': [20, { version: 1, text: 'not json' }] as const };
+    const [, value] = bookWithComputersById(odd as never, account)['x|f1|def']!;
+    expect(JSON.parse((value as { text: string }).text)).toEqual({ ...JSON.parse(text), on: ['dev-2'] });
+    expect(bookWithComputersById(odd as never, account)['x|f1|v|1']).toBe(odd['x|f1|v|1']);
   });
 });

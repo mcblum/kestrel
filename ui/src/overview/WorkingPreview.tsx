@@ -11,15 +11,18 @@ import { useApp } from '../store.ts';
 import '../connectStore.ts';
 import { sessionLink } from './previewParts.ts';
 
-/** The branches are drawn in units of one row, and stretched to the rows' height by the stylesheet. */
+/** The branches are drawn in pixels down the rows, and stretched across to the dots by the stylesheet. */
 const ROW = 46;
 const REACH = 60;
+/** How far above the middle of its own box a computer's icon has its centre, over its name, and a session's dot, beside the title. */
+const RISE = 8;
 
 function Branches({ count }: { count: number }) {
-  const from = (count * ROW) / 2;
-  const to = (i: number) => i * ROW + ROW / 2;
+  const height = count * ROW;
+  const from = height / 2 - RISE;
+  const to = (i: number) => i * ROW + ROW / 2 - RISE;
   return (
-    <svg className="overview-branches" viewBox={`0 0 ${REACH} ${count * ROW}`} preserveAspectRatio="none" aria-hidden>
+    <svg className="overview-branches" style={{ height }} viewBox={`0 0 ${REACH} ${height}`} preserveAspectRatio="none" aria-hidden>
       {Array.from({ length: count }, (_, i) => <path key={i} d={`M 0 ${from} C ${REACH / 2} ${from} ${REACH / 2} ${to(i)} ${REACH} ${to(i)}`} />)}
     </svg>
   );

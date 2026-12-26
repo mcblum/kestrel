@@ -5,7 +5,8 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import { instructionsDiff } from '../agent-book/propose.ts';
 import { WORKFLOW_PROPOSAL_KIND, type AccountWorkflow } from '@kestrel/factories';
-import { workflowText, isSessionStage, stageKind, type Workflow } from '@kestrel/agent-contract/workflows';
+import { computerWords, NO_ACCOUNT_COMPUTERS, type AccountComputers } from '@kestrel/agent-contract/computers';
+import { shownWorkflowText, isSessionStage, stageKind, type Workflow } from '@kestrel/agent-contract/workflows';
 import { answerWords, checkAnswers, type Field } from '@kestrel/agent-contract/workflows';
 import { runGroup, type Run } from '@kestrel/agent-contract/workflows';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
@@ -38,20 +39,20 @@ const doesText = (f: Workflow, id: string): string => {
 };
 
 /** `workflow_list`: one line per workflow. */
-export function workflowListText(workflows: readonly { id: string; def: Workflow; version: number; factory?: string; builtIn?: true }[], runs: readonly Run[]): string {
+export function workflowListText(workflows: readonly { id: string; def: Workflow; version: number; factory?: string; builtIn?: true }[], runs: readonly Run[], computers: AccountComputers = NO_ACCOUNT_COMPUTERS): string {
   const own = workflows.filter((f) => !f.builtIn);
   const lines = workflows
     .map((f) => {
       if (f.builtIn) return `- ${f.def.name} (id ${f.id}): built into Kestrel, in the factory ${NEST_NAME}; it cannot be changed, and it starts from a session's pull request card, not with workflow_start.`;
       const mine = runs.filter((w) => w.workflow.id === f.id);
       const open = mine.filter((w) => ['running', 'waiting'].includes(runGroup(w))).length;
-      return `- ${f.def.name} (id ${f.id}, version ${f.version}${f.factory ? `, factory ${f.factory}` : ''}): ${Object.keys(f.def.stages).length} stages from "${f.def.start}"; for ${f.def.project === 'all' ? 'every project of its factory' : f.def.project}${f.def.on.length ? `; runs on ${f.def.on.join(', ')}` : ''}; ${open} run${open === 1 ? '' : 's'} in progress.`;
+      return `- ${f.def.name} (id ${f.id}, version ${f.version}${f.factory ? `, factory ${f.factory}` : ''}): ${Object.keys(f.def.stages).length} stages from "${f.def.start}"; for ${f.def.project === 'all' ? 'every project of its factory' : f.def.project}${f.def.on.length ? `; runs on ${computerWords(f.def.on, computers)}` : ''}; ${open} run${open === 1 ? '' : 's'} in progress.`;
     });
   return own.length === 0 ? [...lines, 'The account has no workflows of its own yet. workflow_propose proposes one.'].join('\n') : lines.join('\n');
 }
 
 /** `workflow_read`: the definition as its canonical text, and its newest runs. */
-export function workflowReadText(f: AccountWorkflow, runs: readonly Run[]): string {
+export function workflowReadText(f: AccountWorkflow, runs: readonly Run[], computers: AccountComputers = NO_ACCOUNT_COMPUTERS): string {
   const mine = runs.filter((w) => w.workflow.id === f.id).slice(0, RUNS_READ);
   const lines = mine.map((w) => `- ${w.id} (version ${w.workflow.version}): ${w.state}${w.at ? ` at "${w.at}"` : ''}${w.reason ? ` — ${w.reason}` : ''}`);
   return [
@@ -60,7 +61,7 @@ export function workflowReadText(f: AccountWorkflow, runs: readonly Run[]): stri
     ...optionsText(f.def.options),
     '',
     'The definition (what you would change with workflow_propose):',
-    workflowText(f.def),
+    shownWorkflowText(f.def, computers),
     '',
     mine.length ? `Its runs, newest first:\n${lines.join('\n')}` : 'It has no runs yet.',
   ].join('\n');
@@ -83,7 +84,10 @@ export interface WorkflowProposal {
   /** The factory it goes in, by id; absent: the one it is in, else the only factory of the user's. */
   factory?: string;
   name: string;
+  /** The definition as the card shows it, its computers by name. */
   text: string;
+  /** The computers it names, by id, as they were read when it was proposed: a rename since then changes nothing. Absent from one proposed before. */
+  on?: string[];
   base: number | null;
   version: number;
   why: string;
@@ -128,7 +132,7 @@ export function workflowProposalKind(deps: { save(id: string | null, raw: unknow
       const p = suggestion.payload.proposal as WorkflowProposal;
       if (button === BUTTON_NOT_NOW) return { state: 'dismissed', line: p.workflowId ? `Did not change the workflow ${p.name}` : `Did not make the workflow ${p.name}` };
       if (button !== BUTTON_SAVE) throw new Error(`A workflow proposal has no button "${button}".`);
-      const saved = await deps.save(p.workflowId, p.text, p.factory);
+      const saved = await deps.save(p.workflowId, p.on ? { ...(JSON.parse(p.text) as object), on: p.on } : p.text, p.factory);
       return { state: 'answered', line: `Saved the workflow ${p.name} as version ${saved.version}`, payload: { workflowId: saved.id } };
     },
   };
@@ -166,21 +170,21 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
   return {
     workflowList: () => answer(async () => {
       const view = await deps.service.view();
-      return workflowListText(view.workflows, view.runs);
+      return workflowListText(view.workflows, view.runs, deps.service.computers());
     }),
-    workflowRead: (args) => answer(async () => workflowReadText(await deps.service.named(args.workflow), (await deps.service.view()).runs)),
+    workflowRead: (args) => answer(async () => workflowReadText(await deps.service.named(args.workflow), (await deps.service.view()).runs, deps.service.computers())),
     workflowPropose: (args) => answer(async () => {
       const current = args.workflow?.trim() ? await deps.service.named(args.workflow) : null;
       if (current?.id === PR_WORKFLOW_ID) throw new Refused(BUILT_IN_REFUSAL);
       // Checked before any card: a definition that does not parse is refused with the place and the reason.
-      const def = await deps.service.parse(args.definition);
-      const text = workflowText(def);
-      if (current && workflowText(current.def) === text) throw new Refused(`That is version ${current.version} of ${current.def.name} as it is: nothing changed.`);
+      const def = await deps.service.parse(args.definition, undefined, current?.id ?? null);
+      const text = shownWorkflowText(def, deps.service.computers());
+      if (current && deps.service.unchanged(current.def, def)) throw new Refused(`That is version ${current.version} of ${current.def.name} as it is: nothing changed.`);
       const taken = (await deps.service.view()).workflows.find((f) => f.id !== current?.id && f.def.name.toLowerCase() === def.name.toLowerCase());
       if (taken) throw new Refused(`There is already a workflow called "${taken.def.name}". Name this one differently, or name that workflow to change it.`);
       const factory = args.factory?.trim() && deps.factoryNamed ? await deps.factoryNamed(args.factory) : undefined;
-      const proposal: WorkflowProposal = { workflowId: current?.id ?? null, ...(factory ? { factory } : {}), name: def.name, text, base: current?.version ?? null, version: (current?.version ?? 0) + 1, why: (args.why ?? '').trim().slice(0, WHY_MAX) };
-      const diff = current ? await instructionsDiff(workflowText(current.def), text, current.version, proposal.version) : '';
+      const proposal: WorkflowProposal = { workflowId: current?.id ?? null, ...(factory ? { factory } : {}), name: def.name, text, on: def.on, base: current?.version ?? null, version: (current?.version ?? 0) + 1, why: (args.why ?? '').trim().slice(0, WHY_MAX) };
+      const diff = current ? await instructionsDiff(shownWorkflowText(current.def, deps.service.computers()), text, current.version, proposal.version) : '';
       const shown = await deps.suggest(sessionId, { kind: WORKFLOW_PROPOSAL_KIND, proposal, ...(diff ? { diff } : {}) });
       if (shown.isError) throw new Refused(shown.text);
       return shown.text === SHOWN_TEXT ? `Proposed ${current ? `version ${proposal.version} of ${proposal.name}` : `the workflow ${proposal.name}`}: the user saves it or not on a card. ${SHOWN_TEXT}` : shown.text;

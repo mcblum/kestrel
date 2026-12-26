@@ -74,7 +74,8 @@ function FollowupPicker({ current }: { current: FollowupRow }) {
     const done = row.items.filter(item => item.checked).length;
     return { value: row.id, label: row.title || 'Untitled followup', detail: <small>{[project, `${done} of ${row.items.length} done`].filter(Boolean).join(' · ')}</small> };
   });
-  return <div className="rc-select"><ProjectChoicePicker label="Followup" dialogLabel="Choose a followup" noun="followup" value={current.id} choices={choices} onSelect={id => void pinFollowup(id)} /></div>;
+  return <div className="rc-select"><ProjectChoicePicker label="Followup" dialogLabel="Choose a followup" noun="followup" value={current.id} choices={choices} onSelect={id => void pinFollowup(id)}
+    create={{ label: 'New followup', run: openNewFollowup }} /></div>;
 }
 
 function PinnedHeader({ onClose, busy = false, editing }: { onClose: () => void; busy?: boolean; editing?: string }) {

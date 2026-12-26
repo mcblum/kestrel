@@ -9,12 +9,12 @@
 .kestrel .factory-page .project-chip { display:inline-flex; align-items:center; gap:4px; background:var(--s-soft); color:var(--s-muted); border-radius:4px; padding:1px 6px }
 .kestrel .factory-page .local-tabs { margin:0; gap:26px }
 .kestrel .factory-page .local-tab { font-size:13px }
-.kestrel .factory-page .agent-columns { display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:32px; padding-top:28px }
+.kestrel .factory-page .agent-columns { display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:32px }
 .kestrel .factory-page .agent-work { min-width:0 }
 .kestrel .factory-page .agent-work section+section { margin-top:30px }
 .kestrel .factory-page .agent-section { margin-bottom:12px; min-height:28px }
-.kestrel .factory-page .agent-section h2 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.45px; display:flex; align-items:center; gap:8px }
-.kestrel .factory-page .agent-section h2 svg { width:17px; color:var(--s-muted) }
+.kestrel .factory-page .agent-section h2 { margin:0; font-family:inherit; font-size:12px; font-weight:600; letter-spacing:normal; display:flex; align-items:center; gap:8px }
+.kestrel .factory-page .agent-section h2 svg { width:15px; height:15px; color:var(--s-muted) }
 .kestrel .factory-page .version-tag { font:11px ui-monospace,monospace; color:var(--s-muted); border:1px solid var(--s-line); padding:2px 5px; border-radius:4px }
 .kestrel .factory-page .instruction-paper { padding:17px 20px; background:var(--s-paper); border:1px solid var(--s-line); border-radius:8px; line-height:1.65; font-size:14px }
 .kestrel .factory-page p { margin:0 0 10px }
@@ -63,7 +63,6 @@
 .kestrel .factory-page .agent-criterion { display:grid; gap:6px; margin-top:16px }
 .kestrel .factory-page .agent-criterion b { font-size:13px; font-weight:550 }
 .kestrel .factory-page .agent-criterion textarea { min-height:54px; padding:9px 12px; font-size:13px; line-height:1.5 }
-.kestrel .factory-page .agent-history-page { padding-block:28px }
 .kestrel .factory-page .agent-run-list { border:1px solid var(--s-line); border-radius:8px; overflow:hidden; background:var(--s-paper) }
 .kestrel .factory-page .agent-run-columns { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(8rem,.38fr) 64px 64px 16px; align-items:center; gap:16px; padding-inline:var(--listing-inset) }
 .kestrel .factory-page .agent-run-labels { padding-block:10px; color:var(--s-muted); font-size:12px }

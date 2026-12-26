@@ -141,7 +141,9 @@ export const NEST: AccountFactory = {
 
 const ID = /^[\w-]{1,80}$/;
 export const isFactoryId = (id: unknown): id is string => typeof id === 'string' && ID.test(id);
-const headKey = (id: string): string => `fh|${id}`;
+/** Where a factory's head is kept in the book: null once deleted. */
+export const factoryHeadKey = (id: string): string => `fh|${id}`;
+const headKey = factoryHeadKey;
 export const factoryWithdrawalKey = (id: string): string => `fw|${id}`;
 const prefix = (id: string): string => `f|${id}|`;
 const key = (id: string, part: string): string => `${prefix(id)}${part}`;

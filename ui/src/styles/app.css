@@ -763,15 +763,20 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .conversation { --transcript-reserve: min(160px, 30%); }
 /* The session never scrolls as a whole, so the dock is never taller than the conversation (less the transcript's reserve): everything above the message
    box (workflow and review cards, background tasks, suggestions, held messages, Needs you) shares one box that gives way
-   and scrolls on its own, and the message box and its controls stay in sight. The box reaches out by a card shadow's
+   and scrolls, the only scroll there (interaction-cards.css, "One scroll above the message box"), and the message box and its controls stay in sight. The box reaches out by a card shadow's
    width so its clipping does not cut the shadows, and lets clicks through its own edges. */
 .kestrel .composer-dock > .composer-wrap { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .kestrel .composer-dock > .composer-wrap > * { flex: none; }
 .kestrel .composer-dock > .composer-wrap > .composer-above {
+  --dock-reach: 24px;
   flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: 24px 24px 0; margin: -24px -24px 0; pointer-events: none;
+  padding: var(--dock-reach) var(--dock-reach) 0; margin: calc(-1 * var(--dock-reach)) calc(-1 * var(--dock-reach)) 0; pointer-events: none;
+  /* A control brought into view by the keyboard stops clear of its card's kept header and footer. */
+  scroll-padding-block: min(84px, 25%) min(60px, 20%);
 }
 .kestrel .composer-above > * { pointer-events: auto; }
+/* With more than fits it takes the pointer itself, or its scroll bar could not be dragged (dockScroll.ts). */
+.kestrel .composer-dock > .composer-wrap > .composer-above[data-scrolls] { pointer-events: auto; }
 .kestrel .composer-dock .composer-wrap { pointer-events: auto; position: relative; padding-top: 0; background: var(--s-paper); }
 .kestrel .composer-dock .composer-wrap::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; background: linear-gradient(to bottom, transparent, var(--s-paper)); pointer-events: none; }
 .kestrel .to-bottom-anchor { position: absolute; left: 0; right: 0; height: 0; }
@@ -1076,7 +1081,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .toast-stack { position: fixed; bottom: 16px; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
 /* Above the Save bar while one is shown (save-bar.css names it), so a toast never covers Save. Where the browser has no
    anchors the line is dropped and the stack stays at the bottom. */
-.kestrel .toast-stack { bottom: clamp(16px, calc(anchor(--save-bar top, 0px) + 10px), 160px); }
+.kestrel .toast-stack { bottom: clamp(16px, calc(max(anchor(--save-bar top, 0px), anchor(--followup-foot top, 0px)) + 10px), 160px); }
 .kestrel .toast-stack .toast { position: static; transform: none; max-width: 100%; pointer-events: auto; }
 /* Raised a clear step off the page in both themes (the page's own colour vanished into it): the ink
    mixed into the background, a firmer border and a real shadow. Still grey. */

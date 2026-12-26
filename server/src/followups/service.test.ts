@@ -5,6 +5,7 @@ import { followupForMoment, followupId, followupsView, itemPrompt, type Followup
 import { FollowupsService, type FollowupSaved } from './service.ts';
 import { FollowupBook } from './book.ts';
 import { followupsRoute } from './routes.ts';
+import { followupTools } from './agent-tools.ts';
 import { changeChecklist } from './edit.ts';
 
 const session = (id: string, title: string, landedIn: string | null = 'p1') => ({ id, title, landedIn, startedIn: null });
@@ -60,12 +61,36 @@ describe('FollowupsService', () => {
       const reloaded = new FollowupsService(deps);
       const view = await reloaded.view();
       expect(archived).toEqual({ status: 200, body: view });
-      expect(view.pinned).toBeNull();
+      expect(view.pinned).toBe([source, manual].find((other) => other !== id));
       expect(view.rows.filter(row => row.followupArchived).map(row => row.id)).toEqual([id]);
       await route(reloaded, false);
       expect((await reloaded.view()).rows.every(row => !row.followupArchived)).toBe(true);
       reloaded.close();
     }
+  });
+
+  it('passes the pin of an archived followup to the next one listed, and leaves a pin on another alone', async () => {
+    const { service } = setup();
+    for (const title of ['Oldest', 'Middle', 'Newest']) {
+      await service.saveManual(null, { ...merge, title });
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const id = async (title: string) => (await service.view()).rows.find((row) => row.title === title)!.id;
+    const archive = async (title: string, followupArchived = true) => service.patch({ id: await id(title) }, { followupArchived }, false);
+    const pinned = async () => { const { rows, pinned: at } = await service.view(); return rows.find((row) => row.id === at)?.title ?? null; };
+    await service.setPinned(await id('Middle'));
+    await archive('Newest');
+    expect(await pinned()).toBe('Middle');
+    await archive('Newest', false);
+    await archive('Middle');
+    expect(await pinned()).toBe('Oldest');
+    await archive('Oldest');
+    expect(await pinned()).toBe('Newest');
+    // With none left nothing is shown; restoring the last one shows it again.
+    await archive('Newest');
+    expect(await pinned()).toBeNull();
+    await archive('Newest', false);
+    expect(await pinned()).toBe('Newest');
   });
 
   it('keeps an archived list out of active results when an older refresh finishes late', async () => {
@@ -178,6 +203,46 @@ describe('FollowupsService', () => {
     await service.saveManual(null, { ...merge, projectId: 'p1' });
     await expect(service.saveManual(null, { ...merge, projectId: 'missing' })).rejects.toThrow('no longer available');
     expect((await new FollowupsService(deps).view()).rows).toMatchObject([{ projectId: 'p1' }]);
+  });
+
+  it('changes the project of a followup written by hand in an edit, and leaves it when the edit does not name one', async () => {
+    const { service, deps } = setup();
+    const id = (await service.saveManual(null, merge)).pinned!;
+    const edit = (body: Record<string, unknown>) => service.saveManual(id, { original: merge, edit: merge, itemOrigins: [0, 1], ...body });
+    expect((await edit({ projectId: 'p1' })).rows[0]).toMatchObject({ projectId: 'p1', items: merge.items });
+    expect((await edit({})).rows[0]!.projectId).toBe('p1');
+    await expect(edit({ projectId: 'missing' })).rejects.toThrow('no longer available');
+    expect((await new FollowupsService(deps).view()).rows[0]!.projectId).toBe('p1');
+    expect((await edit({ projectId: null })).rows[0]!.projectId).toBeNull();
+    // What a run has started is in the project it began with.
+    const { title, items } = await service.patch({ id }, { runSessionId: 's1' });
+    await expect(edit({ original: { title, items }, projectId: 'p1' })).rejects.toThrow('already has a run');
+  });
+
+  it('refuses an agent’s archive when the list was reopened, or its item given away, after the agent read it', async () => {
+    const { service } = setup();
+    const id = (await service.saveManual(null, { title: 'Shared', items: [{ text: 'Mine', checked: false }] })).pinned!;
+    await service.saveManual(null, merge);
+    await service.setPinned(id);
+    const outline = [['Mine', 0]];
+    await service.patch({ id }, { item: 0, launchKey: 'k1', outline });
+    await service.patch({ id }, { launchKey: 'k1', launchedSessionId: 's1' });
+    await service.patch({ id }, { item: 0, checked: true, outline });
+    let between = async (): Promise<unknown> => undefined;
+    const tools = followupTools('s1', {
+      view: async () => { const read = await service.view(); await between(); return read; },
+      patch: (row, body, allowed) => service.patch(row, body, true, allowed),
+      titleOf: async () => 'Mine',
+    });
+    between = () => service.patch({ id }, { item: 0, checked: false, outline });
+    expect(await tools.followupArchive({ followup: id })).toMatchObject({ isError: true, text: expect.stringContaining('still has 1 open item') });
+    const view = await service.view();
+    expect(view.pinned).toBe(id);
+    expect(view.rows.find((row) => row.id === id)!.followupArchived).toBeFalsy();
+    await service.patch({ id }, { item: 0, checked: true, outline });
+    const read = (await service.view()).rows.find((row) => row.id === id)!;
+    between = () => service.saveManual(id, { original: { title: read.title, items: read.items }, edit: { title: read.title, items: [{ text: 'Another', checked: true }] }, itemOrigins: [null] });
+    expect(await tools.followupArchive({ followup: id })).toMatchObject({ isError: true, text: expect.stringContaining('not this session’s any more') });
   });
 
   it('recovers the committed checklist when an interruption left an empty index', async () => {

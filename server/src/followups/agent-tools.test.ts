@@ -1,4 +1,4 @@
-// followup_read and followup_check (followups/agent-tools.ts): which followups are a session's, how they read, and
+// followup_read, followup_check and followup_archive (followups/agent-tools.ts): which followups are a session's, how they read, and
 // how a check is written (the started-from item as the agent's completion, any other as a plain check).
 import { describe, expect, it } from 'vitest';
 import type { FollowupRow } from '@kestrel/factories';
@@ -10,6 +10,7 @@ const rows: FollowupRow[] = [
   row({ id: 'offered', sessionId: 'me', title: 'Mine', items: [{ text: 'A', checked: false }, { text: 'B', checked: true, depth: 1 }] }),
   row({ id: 'launched', title: 'Theirs', items: [{ text: 'X', checked: false, launchKey: 'k1', launchedSessionId: 'me' }, { text: 'Y', checked: false, launchKey: 'k2', launchedSessionId: 'other' }] }),
   row({ id: 'unrelated', title: 'Nope', items: [{ text: 'Z', checked: false }] }),
+  row({ id: 'finished', title: 'All done', items: [{ text: 'P', checked: true, launchedSessionId: 'me' }, { text: 'R', checked: true, launchedSessionId: 'other' }] }),
   row({ id: 'archived', sessionId: 'me', followupArchived: true, title: 'Old', items: [{ text: 'Q', checked: false }] }),
 ];
 
@@ -25,7 +26,7 @@ function harness() {
 
 describe('a session’s own followups', () => {
   it('are those it offered and the one holding the item it was started from, never an archived one', () => {
-    expect(ownFollowups(rows, 'me').map((r) => r.id)).toEqual(['offered', 'launched']);
+    expect(ownFollowups(rows, 'me').map((r) => r.id)).toEqual(['offered', 'launched', 'finished']);
   });
 
   it('read with each item numbered, its check, and the started-from item marked', () => {
@@ -63,5 +64,29 @@ describe('followup_check', () => {
     const { tools, patches } = harness();
     expect((await tools.followupCheck({ followup: 'offered', item: 1 })).text).toMatch(/already checked/);
     expect(patches).toEqual([]);
+  });
+});
+
+describe('followup_archive', () => {
+  it('archives a followup the session offered, and one it was started from once every item is checked', async () => {
+    const { tools, patches } = harness();
+    expect((await tools.followupArchive({ followup: 'offered' })).text).toMatch(/^Archived “Mine”/);
+    await tools.followupArchive({ followup: 'finished' });
+    expect(patches).toEqual([{ id: 'offered', body: { followupArchived: true } }, { id: 'finished', body: { followupArchived: true } }]);
+  });
+
+  it('refuses one it was started from while items are open, and a followup that is not its own', async () => {
+    const { tools, patches } = harness();
+    expect((await tools.followupArchive({ followup: 'launched' })).text).toMatch(/still has 2 open items/);
+    expect((await tools.followupArchive({ followup: 'unrelated' })).isError).toBe(true);
+    expect(patches).toEqual([]);
+  });
+
+  it('restores one archived by mistake, and says so when nothing changes', async () => {
+    const { tools, patches } = harness();
+    expect((await tools.followupArchive({ followup: 'archived' })).text).toMatch(/already archived/);
+    expect(patches).toEqual([]);
+    await tools.followupArchive({ followup: 'archived', archived: false });
+    expect(patches).toEqual([{ id: 'archived', body: { followupArchived: false } }]);
   });
 });

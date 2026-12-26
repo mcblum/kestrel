@@ -26,7 +26,7 @@ import { inputDestination, inputMatches, inputSource, mainSwitchAction, switchWo
 import { removeInput, setInputOn, useFactoryInputList, useFactoryInputs, useInputSwitches } from './inputsData.ts';
 import { selectionKey, useRemembered } from './remembered.ts';
 import { runnerLabel } from './runners.ts';
-import { useWorkflows } from './workflowsData.ts';
+import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import './factory-context.css';
 
 /** What the foreman does before it starts work, as the factory's setting says. */
@@ -45,6 +45,7 @@ function InputsListing({ f }: { f: FactorySummary }) {
   const switches = useInputSwitches();
   const workflows = useWorkflows();
   const scopes = useScopes();
+  const computers = useAccountComputers();
   const list = useFactoryInputList(f.id);
   const { state } = useFactoryInputs(f.id, list);
   const [query, setQuery] = useRemembered(`context.${f.id}.search`, '');
@@ -53,9 +54,9 @@ function InputsListing({ f }: { f: FactorySummary }) {
     const status = state?.inputs.find((x) => x.id === input.id);
     const hook = state?.hooks.find((h) => h.input === input.id);
     const source = inputSource(input, status, hook?.waiting);
-    const where = inputDestination(input, workflows, (key) => projectNameOf(key, scopes));
+    const where = inputDestination(input, workflows, (key) => projectNameOf(key, scopes), computers);
     return { input, source, where, words: [input.name, source, where.name, where.kind] };
-  }), [list, state, workflows, scopes]);
+  }), [list, state, workflows, scopes, computers]);
   const shown = useMemo(() => rows.filter((r) => inputMatches(r.words, query)), [rows, query]);
   const ids = useMemo(() => shown.map((r) => r.input.id), [shown]);
   const selection = useListingSelection(ids, selectionKey(`context.${f.id}.inputs`));

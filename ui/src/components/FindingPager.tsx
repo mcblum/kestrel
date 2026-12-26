@@ -1,6 +1,7 @@
 import { InteractionCard } from './InteractionCard.tsx';
 import { useLayoutEffect, useRef, type ReactNode, type ComponentProps } from 'react';
 
+import { showCardTop } from './dockScroll.ts';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 
 export function FindingFooter({ index, count, progress, disabled, onStep, finish, secondary }: {
@@ -36,12 +37,12 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
     const pane = element?.closest('.conversation')?.querySelector('.conversation-body');
     if (!element || !pane) return;
     const dock = pane.parentElement?.querySelector('.composer-dock');
+    // Docked it has no height of its own to keep to: the dock scrolls (dockScroll.ts).
+    if (dock?.contains(element)) return;
     const measure = () => {
       const bounds = pane.getBoundingClientRect();
       const bottom = Math.min(bounds.bottom, dock?.getBoundingClientRect().top ?? bounds.bottom);
-      // The dock includes this card in its measured height so the transcript can scroll clear of it.
-      const cardHeight = dock?.contains(element) ? element.getBoundingClientRect().height : 0;
-      const room = bottom + cardHeight - bounds.top - 20;
+      const room = bottom - bounds.top - 20;
       element.style.setProperty('--finding-room', Math.max(0, room) + 'px');
     };
     measure();
@@ -51,6 +52,13 @@ export function FindingPager({ cardId, page, summary, editorial = true, onStep, 
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, []);
+  // Another finding is read from its start: docked, the scroll is the dock's and would stay where the last one left it.
+  const shown = useRef(page);
+  useLayoutEffect(() => {
+    if (shown.current === page) return;
+    shown.current = page;
+    if (card.current) showCardTop(card.current);
+  }, [page]);
   return (
     <InteractionCard icon={<Eye />} {...shell} cardRef={card} cardId={cardId} className={`review-reply finding-pager${editorial ? ' finding-editorial' : ''}${shell.className ? ` ${shell.className}` : ''}`}
       footer={controls && <div className="finding-page-controls">{controls}</div>}>

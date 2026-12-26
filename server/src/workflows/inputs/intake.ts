@@ -18,7 +18,7 @@ import type { Answers } from '@kestrel/agent-contract/workflows';
 import { arrivalId, arrivalIsMine, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/sessions';
 import { boundedArrival, type Arrival, type InputSwitches } from '@kestrel/agent-contract/workflows';
 import type { Run } from '@kestrel/agent-contract/workflows';
-import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows';
+import { workflowPlace, workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows';
 import type { Arrivals } from '../arrivals.ts';
 
 /** How long the computer that claimed an arrival has to take it and say so, before the next may. */
@@ -73,6 +73,8 @@ export interface IntakeDeps {
   runner: { startFromInput(arrival: Arrival, route: { workflow: string; project: string; options?: Answers }, arrivalId: string, source: { name: string; at: number }): Promise<Run> };
   /** This computer: its id on the account (or `local`), whether it has an account, and every name `on` may call it by. */
   machine(): { id: string; account: boolean; names: readonly string[] };
+  /** The computers a workflow's `on` names, in words. */
+  computerWords?(on: readonly string[]): string;
   /** The service's claims, or null when Kestrel Connect cannot be reached now. */
   claims(): ArrivalClaims | null;
   /** Project ids and repository keys kept off Kestrel Connect. */
@@ -157,8 +159,8 @@ export class Intake {
         return { taken: 'elsewhere', why: `No workflow of ${factory.name} runs on this computer.` };
       }
     }
-    const place = on.length === 0 ? 0 : on.findIndex((name) => me.names.includes(name) || name === me.id);
-    if (place < 0) return { taken: 'elsewhere', why: `"${routeWorkflow!.def.name}" runs on ${on.join(', ')}.` };
+    const place = workflowPlace(on, me.id, me.names);
+    if (place < 0) return { taken: 'elsewhere', why: `"${routeWorkflow!.def.name}" runs on ${this.deps.computerWords?.(on) ?? on.join(', ')}.` };
     const local = opts.claimed === true || !me.account || keptOffHere;
     const name = `${factory.name}: ${arrival.from.label}`;
     const claims = local ? null : this.deps.claims();
@@ -283,6 +285,28 @@ export class Intake {
       await this.deps.arrivals.change(base.id, (held) => ({ write: { ...(held ?? base), decision: 'failed', by: 'input', routes, reason: messageOf(error).slice(0, 1000), updatedAt: this.deps.now() }, answer: undefined }));
       return null;
     }
+  }
+
+  /**
+   * An arrival no computer of the account could take (a schedule whose computers are gone): kept in the factory's history
+   * as one that could not start, with why. Its caller tells the user.
+   */
+  async couldNotStart(given: Arrival, why: string): Promise<void> {
+    const arrival = boundedArrival(given);
+    const found = await this.deps.factory(arrival.factory);
+    const input = found?.inputs.find((i) => i.id === arrival.input);
+    if (!found || !input) return;
+    const now = this.deps.now();
+    const record = arrivalId(found.factory.id, arrival.key);
+    await this.deps.arrivals.change(record, (held) => ({
+      write: held ? null : {
+        id: record, factory: found.factory.id, key: arrival.key,
+        source: { kind: arrival.from.kind, name: input.name, input: input.id, label: arrival.from.label },
+        text: arrival.text, data: arrival.data, repository: arrival.from.repository, at: now, updatedAt: now, machine: this.deps.machine().id,
+        decision: 'failed', by: 'input', reason: why.slice(0, 1000), routes: [], runs: [],
+      },
+      answer: undefined,
+    }));
   }
 
   /** What this computer saw arrive and announced, newest last; those older than a frame is kept are let go. */

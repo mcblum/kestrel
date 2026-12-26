@@ -1,6 +1,6 @@
 /* Approved workflow card and footer designs live in design/pr-workflow-card/ and design/pr-workflow-switcher/. */
 .kestrel .pr-wf {
-  overflow: hidden;
+  overflow: clip; /* Never a scroll box: its header and footer stay in view as the dock scrolls. */
   font-size: 13px;
   line-height: 1.5;
 }
@@ -67,7 +67,7 @@
 
 
 /* Above the message box, never in the conversation: waiting for the user's choices, or under way. */
-.kestrel .composer-wrap > .pr-wf, .kestrel .composer-above > .pr-wf { margin: 0 0 10px; --workflow-cap: min(62vh, 560px); max-height: var(--workflow-cap); overflow: auto; }
+.kestrel .composer-wrap > .pr-wf, .kestrel .composer-above > .pr-wf { margin: 0 0 10px; --workflow-cap: min(62vh, 560px); }
 /* The footer controls from design/pr-workflow-switcher. */
 .kestrel .pr-wf-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .kestrel .pr-wf-switcher > :not(:first-child).roles-pick-host { margin-inline-start: auto; }
@@ -140,13 +140,11 @@
    beside the workflow in front; on a narrow card the list is a step of its own (Choose request). Blue marks only what
    the user has not seen of a workflow as it stands now. */
 .kestrel .pr-wf .interaction-card-body { container-type: inline-size; }
-/* The band and actions stay in view while the form or workflow steps scroll. */
 .kestrel .composer-wrap > .pr-wfd-card:not(.interaction-card-minimized),
 .kestrel .composer-above > .pr-wfd-card:not(.interaction-card-minimized) {
   min-height: min(var(--workflow-cap), var(--workflow-height, 0px));
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 .kestrel .pr-wfd-card > .interaction-card-content:not([hidden]) {
   flex: auto;
@@ -154,8 +152,11 @@
   flex-direction: column;
   min-height: 0;
 }
-.kestrel .pr-wfd-card { --workflow-header-cap: min(25vh, 180px); }
-.kestrel .pr-wfd-card .interaction-card-header { flex: none; max-height: var(--workflow-header-cap); overflow: auto; }
+.kestrel .pr-wfd-card .interaction-card-header { flex: none; }
+/* One line, however long the request's title is; the whole of it is its tooltip. The number always shows. */
+.kestrel .pr-wfd-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.kestrel .pr-wfd-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .pr-wfd-title > small { flex: none; }
 .kestrel .pr-wfd-card .interaction-card-footer { flex: none; }
 .kestrel .pr-wfd-card .interaction-card-title small { color: var(--s-muted); font-size: 13px; font-weight: 450; }
 .kestrel .pr-wfd-card .interaction-card-body { display: flex; flex: auto; min-height: 0; padding: 0; }
@@ -164,7 +165,6 @@
 .kestrel .pr-wfd-measure { position: absolute; inset: 0 0 auto; height: 0; overflow: hidden; visibility: hidden; }
 .kestrel .pr-wfd-sizes { display: grid; grid-template-columns: minmax(0, 1fr); }
 .kestrel .pr-wfd-sizes > div { grid-area: 1 / 1; }
-.kestrel .pr-wfd-sizes .interaction-card-title { max-height: calc(var(--workflow-header-cap) - var(--workflow-band, 0px)); overflow: hidden; }
 @container pr-wfd-card (width > 600px) {
   .kestrel .pr-wfd-sizes .pr-wfd-detail { margin-inline-start: var(--workflow-list-width); }
   .kestrel .pr-wfd-rows { contain: size; }

@@ -1,3 +1,4 @@
+import { noComputerWhy } from '@kestrel/agent-contract/computers';
 import { matchProject } from '../shared/projects.ts';
 import { noSuchPreset, presetNamed } from '@kestrel/agent-contract';
 import { ServiceRefusal } from '../connect/link/service.ts';
@@ -8,7 +9,7 @@ import { Runner, realTimers, type Timers } from '../background/runner.ts';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { keptJobProjects } from '../connect/link/jobs-sync.ts';
 import { Refused } from '@kestrel/agent-contract/core';
-import { catchUpWindow, type JobOccurrence } from '@kestrel/agent-contract/workflows';
+import { catchUpWindow, startedByHand, type JobOccurrence } from '@kestrel/agent-contract/workflows';
 import { isFailureNote } from '@kestrel/agent-contract/core';
 import type { SessionRuntime } from '../runtime.ts';
 import { chosenFolder } from '../runtime/projects.ts';
@@ -31,7 +32,7 @@ const COMPACT_WAIT_MS = 5 * 60_000;
 /** How long before a run's catch-up window ends its hold is given up, so the run still starts inside the window. */
 const HOLD_MARGIN_MS = 30_000;
 
-type ConnectForJobs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'onChange' | 'jobExpectations' | 'onJobNotice' | 'jobComputerName'> & Partial<Pick<KestrelConnect, 'otherComputers'>>;
+type ConnectForJobs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'onChange' | 'jobExpectations' | 'onJobNotice' | 'jobComputerName'> & Partial<Pick<KestrelConnect, 'otherComputers' | 'namedComputers'>>;
 
 export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect: ConnectForJobs, enabled: boolean, host: Pick<PreflightOptions, 'hostKind' | 'hostPlatform' | 'clones'>, timers: Timers = realTimers) {
   const service = new JobsService(workspace.jobs, () => connect.deviceIdHere() ?? LOCAL_JOB_MACHINE, () => timers.now(), async (key) => {
@@ -67,6 +68,10 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     const here = connect.deviceIdHere() ?? LOCAL_JOB_MACHINE;
     return [{ id: here, name: connect.jobComputerName(here) }, ...(connect.otherComputers?.() ?? [])];
   };
+  service.accountComputers = () => {
+    const named = connect.namedComputers?.();
+    return named && named.state !== 'none' ? named : { state: 'read', here: service.here(), computers: service.computers() };
+  };
   runtime.jobActions = service;
   const keptOff = async () => keptJobProjects(workspace, await connect.currentKeptOff());
   service.privateJob = async (job) => jobStays(job, { keptOff: await keptOff(), me: connect.deviceIdHere() ?? LOCAL_JOB_MACHINE });
@@ -89,8 +94,8 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     const here = connect.deviceIdHere() ?? LOCAL_JOB_MACHINE;
     const live = new Map((await workspace.state()).sessions.map((session) => [session.id, session]));
     for (const run of job.runs) {
-      // Runs that never had a session of their own here do not count: a test, another computer's, a skip, a failed pre-flight.
-      if (run.occurrence.startsWith('t-') || !run.claim || (run.claim.by !== here && run.claim.by !== LOCAL_JOB_MACHINE) ||
+      // Runs that never had a session of their own here do not count: one started by hand, another computer's, a skip, a failed pre-flight.
+      if (startedByHand(run.occurrence) || !run.claim || (run.claim.by !== here && run.claim.by !== LOCAL_JOB_MACHINE) ||
           run.end?.outcome === 'skipped' || run.end?.outcome === 'preflight') continue;
       // The newest one decides: when its session is gone (archived), at work or another agent's, the run starts fresh; an older run's session is never gone back to.
       const session = live.get(run.claim.session);
@@ -154,6 +159,13 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     },
     ready,
     turn: (on, me) => runtime.loadRouting.turn(on, me),
+    nobody: {
+      why: (on) => noComputerWhy(on, service.accountComputers()),
+      told: async (job, occ, why) => {
+        const arrival = scheduleArrival(job, occ);
+        if (arrival) await runtime.workflowIntake?.couldNotStart(arrival, why);
+      },
+    },
     prepare: async (job, occ, id, privateRun) => {
       // A workflow's schedule (workflows/inputs/schedule.ts): its run starts the workflow's run, already claimed here.
       const arrival = scheduleArrival(job, occ);
@@ -164,8 +176,8 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
         } };
       }
       let checked = await inspect(job);
-      // A test run is the user asking for it now: it never skips, and starts in a session of its own.
-      const scheduled = !occ.id.startsWith('t-');
+      // Run now and a test are the user asking for it now: they never skip, and start in a session of their own.
+      const scheduled = !startedByHand(occ.id);
       const decides = scheduled ? job.def.skipUnless ?? null : null;
       if (checked.clone && (job.def.check || decides) && checked.lines.every((line) => line.ok)) {
         await checked.clone.project();
@@ -225,7 +237,7 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
             const verdict = verdicts.get(job.id, run.occurrence);
             const occ = { id: run.occurrence, at: run.claim.at };
             const heldHere = verdict?.state === 'held' && verdict.holder === link.device;
-            const mayFile = !verdict && job.on.length === 1 && !run.occurrence.startsWith('t-') &&
+            const mayFile = !verdict && job.on.length === 1 && !startedByHand(run.occurrence) &&
               run.end.at >= timers.now() - 30 * 86_400_000;
             if (heldHere || (mayFile && await claims.claim(occ, job) === 'yours')) {
               await claims.report(occ, run.end.outcome, run.end.summary, job);

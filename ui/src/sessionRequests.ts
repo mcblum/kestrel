@@ -15,6 +15,21 @@ export interface SessionRequestNode {
   children: SessionRequestNode[];
 }
 
+const finished = (pr: PullRequest) => pr.state === 'merged' || pr.state === 'closed';
+
+/** How many requests of the tree are merged or closed. */
+export const finishedCount = (node: SessionRequestNode): number =>
+  node.requests.filter(finished).length + node.children.reduce((sum, child) => sum + finishedCount(child), 0);
+
+/**
+ * The tree without its merged and closed requests, and without the branches that then lead to nothing. A session on
+ * the way to an open request stays, as its heading.
+ */
+export function openRequestTree(node: SessionRequestNode): SessionRequestNode {
+  const children = node.children.map(openRequestTree).filter((child) => child.requests.length > 0 || child.children.length > 0);
+  return { ...node, requests: node.requests.filter((pr) => !finished(pr)), children };
+}
+
 export function sessionRequestTree(
   selected: Pick<SessionView, 'id' | 'title' | 'hostId'>,
   links: BroughtInState['links'],

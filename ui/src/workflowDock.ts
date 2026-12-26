@@ -48,7 +48,6 @@ export function useWorkflowHeight(sessionId: string, minimized: boolean, selecte
     const measure = () => {
       if (!card.clientWidth) return;
       const border = card.offsetHeight - card.clientHeight;
-      if (sizes && band) sizes.style.setProperty('--workflow-band', band.offsetHeight + 'px');
       const other = sizes && band ? sizes.offsetHeight + band.offsetHeight + border : 0;
       peak.current = Math.max(peak.current, card.offsetHeight, other);
       card.style.setProperty('--workflow-height', peak.current + 'px');

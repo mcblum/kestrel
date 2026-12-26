@@ -1,5 +1,5 @@
 import { boundFields, fieldFits, keepFields, sameValue, stampSet, type Fields, type FieldValue } from '@kestrel/agent-contract/sidebar';
-import { scheduleProblem, type JobSchedule } from '@kestrel/agent-contract/workflows';
+import { isTestRun, scheduleProblem, startedByHand, type JobSchedule } from '@kestrel/agent-contract/workflows';
 import { repositoryKey } from '@kestrel/agent-contract/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 
@@ -48,6 +48,9 @@ const isJobFactoryInput = (value: unknown): value is JobFactoryInput => {
   return typeof v === 'object' && v !== null && typeof v.factory === 'string' && /^[\w-]{1,80}$/.test(v.factory) && typeof v.input === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(v.input);
 };
 
+/** What a factory schedule's run is unique by at its factory: the arrival's key, which the run it starts keeps (`input.key`). */
+export const scheduleArrivalKey = (input: string, occurrence: string): string => `schedule|${input}|${occurrence}`;
+
 /** Which workflow, and which of its inputs, a job's runs start. */
 export interface JobWorkflow { id: string; input: number }
 const isJobWorkflow = (value: unknown): value is JobWorkflow => {
@@ -80,10 +83,10 @@ const OUTCOME_WORDS: Record<JobRunStatus, string> = {
 };
 /** What a run's result is called, from its recorded outcome alone: never read from what the agent wrote. */
 export const jobOutcomeWords = (outcome: JobRunStatus): string => OUTCOME_WORDS[outcome];
-/** A scheduled run that did its work and came to a result: what Last run reports, and what history always keeps one of. */
+/** A run, scheduled or by Run now, that did its work and came to a result: what Last run reports, and what history always keeps one of. */
 export const isExecutedRun = (run: { test: boolean; outcome: JobRunStatus }): boolean =>
   !run.test && (run.outcome === 'ok' || run.outcome === 'failed' || run.outcome === 'no-report' || run.outcome === 'timed-out');
-/** A scheduled outcome someone may need telling about or that settles whether the job needs attention (failure notices). */
+/** An outcome of a run that counts (never a test's) someone may need telling about or that settles whether the job needs attention (failure notices). */
 export const isScheduledResult = (run: { test: boolean; outcome: JobRunStatus }): boolean =>
   !run.test && run.outcome !== 'running' && run.outcome !== 'skipped' && run.outcome !== 'checked';
 /** An outcome nobody needs telling about: the run worked, or its own check said there was nothing to do. */
@@ -95,11 +98,14 @@ export const JOB_SUMMARY_MAX = 2000;
 export const clipJobSummary = (text: string): string => text.length > JOB_SUMMARY_MAX ? `${text.slice(0, JOB_SUMMARY_MAX - 1)}…` : text;
 export interface JobEnd { outcome: JobOutcome; summary: string; at: number }
 export interface JobRun { occurrence: string; claim?: JobClaim; end?: JobEnd }
-export interface Job extends JobFields { id: string; head: JobHead; runs: JobRun[] }
+/** The failure the user cleared: that occurrence as the computer named had it, and every result before `at`. */
+export interface JobCleared { occurrence: string; computer: string | null; at: number }
+export interface Job extends JobFields { id: string; head: JobHead; runs: JobRun[]; cleared?: JobCleared }
 
 const headKey = (id: string) => `jh|${id}`;
 export const jobWithdrawalKey = (id: string) => `jw|${id}`;
 const prefix = (id: string) => `j|${id}|`;
+const clearedKey = (id: string) => `${prefix(id)}cleared`;
 const parts = ['def', 'schedule', 'on', 'paused'] as const;
 const outcomes: readonly JobOutcome[] = ['ok', 'failed', 'no-report', 'timed-out', 'preflight', 'missed', 'skipped'];
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -159,9 +165,9 @@ function runsOf(book: Fields, id: string): JobRun[] {
     }
     if (run.claim || run.end) runs.set(occurrence, run);
   }
-  const when = (run: JobRun) => run.occurrence.startsWith('t-') ? (run.claim?.at ?? run.end!.at) : Number(run.occurrence) * 60_000;
+  const when = (run: JobRun) => startedByHand(run.occurrence) ? (run.claim?.at ?? run.end!.at) : Number(run.occurrence) * 60_000;
   const ordered = [...runs.values()].sort((a, b) => when(b) - when(a) || a.occurrence.localeCompare(b.occurrence));
-  return recentJobRuns(ordered, run => !!run.end && isExecutedRun({ test: run.occurrence.startsWith('t-'), outcome: run.end.outcome }));
+  return recentJobRuns(ordered, run => !!run.end && isExecutedRun({ test: isTestRun(run.occurrence), outcome: run.end.outcome }));
 }
 
 /** Pull just the job fields from validated data before storing or displaying them. */
@@ -193,12 +199,27 @@ const defOffWire = (def: unknown): unknown => {
 };
 const onWire = (part: (typeof parts)[number], value: unknown): unknown => (part === 'def' ? defOnWire(value) : value);
 
+function clearedOf(book: Fields, id: string): JobCleared | null {
+  const value = book[clearedKey(id)]?.[1] as unknown as JobCleared | null | undefined;
+  if (!value || !nonempty(value.occurrence) || !finite(value.at) || (value.computer !== null && !nonempty(value.computer))) return null;
+  return { occurrence: value.occurrence, computer: value.computer, at: value.at };
+}
+
+/** Whether a failed run was cleared. The same occurrence failing again on another computer is a new failure. */
+export const isCleared = (cleared: JobCleared | undefined, run: { occurrence: string; computer: string | null; at: number }): boolean =>
+  !!cleared && (run.occurrence === cleared.occurrence ? run.computer === cleared.computer : run.at < cleared.at);
+
+/** The book with a job's failure cleared, or with that taken back (null). */
+export const bookWithCleared = (book: Fields, id: string, cleared: JobCleared | null, now: number): Fields =>
+  stampSet(book, { [clearedKey(id)]: cleared && jsonValue(cleared) }, now);
+
 export function jobOf(book: Fields, id: string): Job | null {
   const head = book[headKey(id)]?.[1] as unknown as JobHead | null;
   if (!head || !finite(head.at) || !nonempty(head.by)) return null;
   const fields = Object.fromEntries(parts.map((part) => [part, part === 'def' ? defOffWire(book[prefix(id) + part]?.[1]) : book[prefix(id) + part]?.[1]])) as unknown as JobFields;
   if (jobProblem(fields)) return null;
-  return { id, head: { at: head.at, by: head.by }, ...jobFieldsOf(fields), runs: runsOf(book, id) };
+  const cleared = clearedOf(book, id);
+  return { id, head: { at: head.at, by: head.by }, ...jobFieldsOf(fields), runs: runsOf(book, id), ...(cleared ? { cleared } : {}) };
 }
 
 export function jobsOf(book: Fields): Job[] {
@@ -263,7 +284,7 @@ export function kept(book: Fields, _known?: ReadonlySet<string> | null, privacy?
     if (key === headKey(id) && stamped[1] === null) return true;
     if (!runs.has(id)) return false;
     const run = /^j\|[^|]+\|r\|([^|]+)\|(claim|end)$/.exec(key);
-    return run ? runs.get(id)!.has(run[1]!) : key === headKey(id) || parts.some((part) => key === prefix(id) + part);
+    return run ? runs.get(id)!.has(run[1]!) : key === headKey(id) || key === clearedKey(id) || parts.some((part) => key === prefix(id) + part);
   });
   if (!privacy) return bounded;
   const adopted = Object.fromEntries(Object.entries(marks).filter(([key, value]) => book[key]?.[1] !== value));
@@ -273,6 +294,7 @@ export function kept(book: Fields, _known?: ReadonlySet<string> | null, privacy?
     if (job.on.includes(LOCAL_JOB_MACHINE)) {
       adopted[`${prefix(job.id)}on`] = [...new Set(job.on.map((id) => id === LOCAL_JOB_MACHINE ? privacy.me : id))];
     }
+    if (job.cleared?.computer === LOCAL_JOB_MACHINE) adopted[clearedKey(job.id)] = jsonValue({ ...job.cleared, computer: privacy.me });
     for (const run of job.runs) {
       if (run.claim?.by === LOCAL_JOB_MACHINE) adopted[`${prefix(job.id)}r|${run.occurrence}|claim`] = { ...run.claim, by: privacy.me };
     }

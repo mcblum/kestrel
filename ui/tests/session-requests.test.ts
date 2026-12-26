@@ -4,7 +4,7 @@ import { broughtInRequests } from '@kestrel/code-review';
 import type { PullRequestLookup } from '@kestrel/agent-contract/core';
 import type { Link } from '@kestrel/agent-contract/core';
 import { ready } from '@kestrel/agent-contract/core';
-import { sessionRequestTree } from '../src/sessionRequests.ts';
+import { finishedCount, openRequestTree, sessionRequestTree } from '../src/sessionRequests.ts';
 
 const session = (id: string) => ({ id, title: id });
 const link = (parentId: string, childId: string, kind: Link['kind'] = 'delegate'): Link => ({
@@ -76,4 +76,17 @@ test('a lead includes independent workstream branches, orders sibling branches b
   const open = broughtInRequests('root', { sessions: [...members.values()], links: mixedLinks, workstreams }, (id) => lookups.get(id));
   assert.deepEqual(open?.requests.map(({ pr }) => pr.number), [7, 4]);
   assert.equal(open?.needsYou, 1);
+});
+
+test('the open requests alone: finished branches go, a session on the way to an open request stays', () => {
+  const lookups = new Map([['root', lookup(1, 'merged')], ['child', lookup(2, 'closed')], ['leaf', lookup(3)], ['sibling', lookup(4, 'merged')]]);
+  const root = sessionRequestTree(session('root'), links, sessions, lookups);
+  assert.equal(finishedCount(root), 3);
+  const open = openRequestTree(root);
+  assert.equal(finishedCount(open), 0);
+  assert.deepEqual(open.requests, []);
+  assert.deepEqual(open.children.map((node) => node.sessionId), ['child']);
+  assert.deepEqual(open.children[0]!.requests, []);
+  assert.deepEqual(open.children[0]!.children.map((node) => node.requests[0]!.number), [3]);
+  assert.equal(root.children.length, 2, 'the whole tree is left as it was');
 });

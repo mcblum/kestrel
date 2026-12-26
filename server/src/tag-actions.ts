@@ -11,9 +11,9 @@
 //   DELETE /api/tags/:tag                                    takes it off every session; 200 TagRemoval
 //   POST   /api/tags/:tag   { sessionIds, colour?, place? }  puts it back on those sessions (Undo); 200 { sessionIds }
 import type { ColourPrefs } from './colours/prefs.ts';
-import { Refused } from '@kestrel/agent-contract/core';
+import { Refused, subtreeIds } from '@kestrel/agent-contract/core';
 import { decodedSegment } from './request-fields.ts';
-import { sessionField } from './shared/account-arrangement.ts';
+import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
 import type { FieldValue } from '@kestrel/agent-contract/sidebar';
 import { isPaletteColour } from '@kestrel/navigation';
 import { addTag, hasTag, orderWithTag, parseTag, removeTag, renamedOrder, renameTag, tagKey, type TagRemoval } from '@kestrel/session-tags';
@@ -118,6 +118,36 @@ export async function putTagBack(deps: TagDeps, back: { tag: unknown; sessionIds
   const place = typeof back.place === 'number' && Number.isInteger(back.place) ? back.place : null;
   if (place !== null) await workspace.arrangement.setOrders((orders) => ({ tagOrder: orderWithTag(orders.tagOrder ?? [], tag, place) }));
   return { sessionIds: [...here, ...there] };
+}
+
+/**
+ * A yes to a tag card covers the sessions under it too (suggestions/tag-kind.ts): puts `tag` on every session below `id`
+ * in its delegate tree that lacks it, on whichever computer each runs. Returns the ones it was put on, for Undo.
+ */
+export async function tagSessionsUnder(workspace: Workspace, id: string, tag: string): Promise<string[]> {
+  const below = subtreeIds(id, (await workspace.view()).links).filter((each) => each !== id);
+  if (below.length === 0) return [];
+  const here = await workspace.retagSessions((_id, tags) => addTag(tags, tag), below);
+  const there = await retagElsewhere(workspace, (tags) => addTag(tags, tag), new Set(below));
+  return [...here, ...there];
+}
+
+/**
+ * Undo of `tagSessionsUnder`: takes `tag` off exactly `ids`. One another computer runs is read from the account's book,
+ * where its tag was put, not from the view: it may have been archived since, itself or with its project.
+ */
+export async function untagSessions(workspace: Workspace, ids: readonly string[], tag: string): Promise<void> {
+  await workspace.retagSessions((_id, tags) => removeTag(tags, tag), ids);
+  const state = await workspace.state();
+  const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
+  await workspace.arrangement.fieldTransaction(async (_tx, book, fields) => {
+    for (const id of ids) {
+      const tags = own.has(id) ? undefined : arrangedElsewhere(book, id).tags;
+      if (!tags || !hasTag(tags, tag)) continue;
+      const after = removeTag(tags, tag);
+      fields[sessionField(id, 'tags')] = after.length > 0 ? [...after] : null;
+    }
+  });
 }
 
 type ReadBody = () => Promise<Record<string, unknown>>;

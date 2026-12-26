@@ -15,7 +15,7 @@ interface ListingMoreProps {
 
 const FOCUSABLE = ':is(button, input, select, a[href]):not(:disabled, [tabindex="-1"])';
 
-const ROW = ':is([role="row"], .inbox-row, .feed-post)';
+const ROW = ':is([role="row"], .inbox-row, .feed-post, .listing-table > tbody > tr)';
 
 /**
  * Draws the next page, then puts the focus on the first row it brought: on that row's first control, or on the row

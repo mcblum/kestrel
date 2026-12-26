@@ -3,7 +3,7 @@
 // already a project selects that project, a new one is registered and selected. Typing a path
 // is an alternative, not a step on the way.
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FolderOpen } from 'lucide-react';
+import { ChevronDown, FolderOpen, Plus } from 'lucide-react';
 import { ProjectChoices, type ProjectChoice } from './ProjectChoices.tsx';
 import { defaultFolder, NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 import type { Project } from '@kestrel/agent-contract/core';
@@ -69,7 +69,7 @@ export function ProjectPicker({ value, onSelect, projects: offered, computer, cl
     directory={computer ? undefined : useDirectory} computer={computer} busy={busy} />;
 }
 
-export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun, selectedLabel, searchLabel, listLabel }: ChoiceProps & {
+export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project', id, describedBy, selectedValues, directory, computer, busy, dialogLabel = 'Choose a project', noun, selectedLabel, searchLabel, listLabel, create }: ChoiceProps & {
   dialogLabel?: string;
   selectedLabel?: string;
   /** What is listed ("followup"), for the finder's search box; projects unless said. */
@@ -77,6 +77,8 @@ export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project
   /** The search box's and the list's accessible names (ProjectChoices). */
   searchLabel?: string;
   listLabel?: string;
+  /** Makes a new one of what is listed: a row under the list, as Browse for project is. */
+  create?: { label: string; run: () => void };
   directory?: (path: string) => Promise<string | undefined>;
   computer?: string;
   busy?: boolean;
@@ -140,6 +142,9 @@ export function ProjectChoicePicker({ choices, value, onSelect, label = 'Project
             ) : (
               <p className="picker-none">Type a full path above to add a project from this browser.</p>
             )}
+          </div>}
+          {create && <div className="picker-foot">
+            <button type="button" className="picker-row browse" onClick={() => { close(); create.run(); }}><Plus aria-hidden /> <span>{create.label}</span></button>
           </div>}
         </Popup>
       )}

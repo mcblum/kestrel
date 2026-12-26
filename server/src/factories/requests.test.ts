@@ -59,6 +59,7 @@ function computer(me: string, opts: { keysHere?: string[]; targets?: string[][];
     takesWork: async () => opts.takesWork ?? true,
     scopesHere: async () => (opts.keysHere ?? [APP, CONFIG]).map(key => ({ projectId: key, keys: [key] })),
     workflowTargets: async () => opts.targets ?? [],
+    computerWords: (on) => on.join(', '),
     keptOff: () => opts.keptOff ?? [],
     others: () => opts.others ?? [],
     offers: async () => ({}),

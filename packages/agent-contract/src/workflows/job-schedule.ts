@@ -233,7 +233,17 @@ export function upcoming(schedule: JobSchedule, now: number, n: number): JobOccu
   });
 }
 
+/** The occurrence of a run a person started, by the run's id: a test, or one that counts (`nowRunId`). */
 export const testOccurrence = (id: string, at: number): JobOccurrence => ({ id: `t-${id}`, at });
+/**
+ * The run id of a Run now: a run the user starts that counts as the job's latest, where a test does not. The id itself
+ * says so, so every computer that has the record reads it alike, and one from before Run now runs it as it runs a test.
+ */
+export const nowRunId = (id: string): string => `now-${id}`;
+/** Whether a person started this occurrence (Run now or a test), rather than the schedule. */
+export const startedByHand = (occurrence: string): boolean => occurrence.startsWith('t-');
+/** Whether this occurrence is a test, which never stands for how the job is doing. */
+export const isTestRun = (occurrence: string): boolean => startedByHand(occurrence) && !occurrence.startsWith('t-now-');
 export const catchUpWindow = (schedule: JobSchedule, at: number): number => Math.min(DAY, (nextOccurrence(schedule, at).at - at) / 2);
 
 const join = (values: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(values);

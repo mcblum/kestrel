@@ -44,6 +44,7 @@ export async function checkItem(where: { sessionId: string | null; turn: string;
 export async function archiveFollowup(row: Pick<FollowupRow, 'id' | 'title'>, archived: boolean, announce = true): Promise<void> {
   try {
     const before = held();
+    const wasShown = archived && appStore.get().followupShown === row.id;
     const saved = await call<FollowupsView>('/api/followups/archive', { method: 'PUT', body: JSON.stringify({ id: row.id, archived }) });
     // The push may already have arrived. Keep any newer changes to other lists.
     const current = held();
@@ -52,14 +53,19 @@ export async function archiveFollowup(row: Pick<FollowupRow, 'id' | 'title'>, ar
       const latest = await call<FollowupsView>('/api/followups');
       if (held() === current) applyFollowups(latest);
     }
-    if (announce) toasts.show(`“${row.title}” ${archived ? 'archived' : 'restored'}`, () => archiveFollowup(row, !archived, false));
+    if (announce) toasts.show(`“${row.title}” ${archived ? 'archived' : 'restored'}`, async () => {
+      await archiveFollowup(row, !archived, false);
+      // Archived from the sidebar, which has moved on to the next: back to this one, unless the sidebar was closed since.
+      if (wasShown && held()?.pinned) await pinFollowup(row.id);
+    });
   } catch (error) {
     reportRefusal(messageFor(error));
   }
 }
 
-export async function editFollowup(sessionId: string | null, turn: string, original: Followup, edit: Followup, itemOrigins: (number | null)[]): Promise<void> {
-  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins }) });
+/** `projectId`: the project chosen for a followup written by hand, only when it was changed; one from a reply has its session's. */
+export async function editFollowup(sessionId: string | null, turn: string, original: Followup, edit: Followup, itemOrigins: (number | null)[], projectId?: string | null): Promise<void> {
+  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins, ...(projectId === undefined ? {} : { projectId }) }) });
 }
 
 /** Make a followup from a finished reply; null when the reply has none. */

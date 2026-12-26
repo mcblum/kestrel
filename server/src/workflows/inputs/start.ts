@@ -8,12 +8,14 @@ import { LOCAL_RUN_MACHINE } from '../../shared/account-runs.ts';
 import type { Workspace } from '../../workspace.ts';
 import { Runner } from '../../background/runner.ts';
 import { factoryWorkOf, type ArrivalVerdict, type FactoryComputer } from '@kestrel/factories';
+import { computersById, computerWords, type AccountComputers } from '@kestrel/agent-contract/computers';
+import { onComputersChange, WorkflowComputers } from '../computers.ts';
 import { Intake } from './intake.ts';
 import { missedArrivals } from './missed.ts';
 import { FactorySchedules } from './schedule.ts';
 import { InputSources, type InputSource } from './sources.ts';
 
-type ConnectForInputs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'jobExpectations' | 'jobComputerName'> & Partial<Pick<KestrelConnect, 'otherComputers'>>;
+type ConnectForInputs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' | 'jobExpectations' | 'jobComputerName' | 'otherComputers' | 'namedComputers' | 'onChange'>;
 
 export interface WorkflowInputsHere {
   intake: Intake;
@@ -34,7 +36,18 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
   const here = () => connect.deviceIdHere() ?? LOCAL_RUN_MACHINE;
   const claims = connect.jobExpectations(now);
   const keptOff = async () => keptJobProjects(workspace, await connect.currentKeptOff());
-  const computers = () => [{ id: here(), name: connect.jobComputerName(here()) }, ...(connect.otherComputers?.() ?? [])];
+  const others = () => connect.otherComputers();
+  const computers = (): AccountComputers => connect.namedComputers();
+  const listeners = new Set<() => void>();
+  const onComputers = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const offComputers = onComputersChange(computers, (listener) => connect.onChange(listener), () => listeners.forEach((listener) => listener()));
+  runtime.workflows.computers = computers;
+  onComputers(() => runtime.workflows.computersChanged());
+  runtime.workflows.computersChanged();
+  const byId = new WorkflowComputers({ workflows: workspace.workflows, computers, onComputers, registry: workspace.background });
   const intake = new Intake({
     factory: (id) => runtime.factories.withInputs(id),
     workflows: runtime.workflows,
@@ -48,11 +61,12 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
     // Factories switched off (shared/factories-switch.ts): this computer takes nothing.
     takesWork: async () => runtime.agentBook.switch.on && (await opts.takesWork()),
     runsOf: async (arrival) => (await workspace.runs.list()).filter((run) => run.input.arrival === arrival).map((run) => run.id),
-    turn: (on) => runtime.loadRouting.turn(on.map((name) => computers().find((c) => c.id === name || c.name === name)?.id ?? name), here()),
+    turn: (on) => runtime.loadRouting.turn(computersById(on, computers()), here()),
+    computerWords: (on) => computerWords(on, computers()),
     now,
   });
   runtime.workflowIntake = intake;
-  const schedules = new FactorySchedules({ factories: workspace.factories, workflows: workspace.workflows, jobs: workspace.jobs, registry: workspace.background, computers, here, switches: async () => { await runtime.agentBook.switch.whenRead(); return runtime.workflows.switches(); }, onSwitch: (listener) => runtime.agentBook.switch.onChange(listener) });
+  const schedules = new FactorySchedules({ factories: workspace.factories, workflows: workspace.workflows, jobs: workspace.jobs, registry: workspace.background, computers, onComputers, switches: async () => { await runtime.agentBook.switch.whenRead(); return runtime.workflows.switches(); }, onSwitch: (listener) => runtime.agentBook.switch.onChange(listener) });
   const reader = {
     inputs: () => runtime.factories.allInputs(),
     switches: () => runtime.workflows.switches(),
@@ -66,7 +80,7 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
   const verdicts = opts.verdicts;
   const accountComputers = async (): Promise<FactoryComputer[]> => {
     const offers = await workspace.accountOffers.view();
-    return [{ id: here(), name: connect.jobComputerName(here()), takes: await opts.takesWork() }, ...(connect.otherComputers?.() ?? []).map((c) => ({ ...c, takes: factoryWorkOf(offers[c.id]?.offers) }))];
+    return [{ id: here(), name: connect.jobComputerName(here()), takes: await opts.takesWork() }, ...others().map((c) => ({ ...c, takes: factoryWorkOf(offers[c.id]?.offers) }))];
   };
   const missed = verdicts
     ? new Runner({
@@ -84,7 +98,9 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
     sources: watched,
     close: async () => {
       offVerdicts();
+      offComputers();
       await missed?.close();
+      await byId.close();
       await schedules.close();
       await watched.close();
       runtime.workflowIntake = null;

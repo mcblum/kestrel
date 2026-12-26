@@ -15,7 +15,7 @@ import { COMPACTION, FakeAgents, until, whenQuiet } from '../test-agent.ts';
 import { startJobs } from './start.ts';
 import { bookWithChange, bookWithNew, bookWithRun, jobOf, kept, travelling, type JobFields } from '@kestrel/factories';
 import { mergeFields } from '@kestrel/agent-contract/sidebar';
-import { nextOccurrence, occurrencesOf, scheduleProblem } from '@kestrel/agent-contract/workflows';
+import { nextOccurrence, nowRunId, occurrencesOf, scheduleProblem } from '@kestrel/agent-contract/workflows';
 import { jobStep } from '../shared/job-step.ts';
 import { JobsBook } from './book.ts';
 import { jobsRoute } from './routes.ts';
@@ -181,6 +181,76 @@ describe('jobs service and scheduler', () => {
       });
       expect(view?.scheduleText).toContain('Every ');
       expect(view?.failure).toBeNull();
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('counts Run now as the latest run, so its success settles an earlier failure where a test does not', async () => {
+    const f = fixture();
+    try {
+      const { id } = await f.service.createJob({ ...fields, paused: true });
+      await f.storage.change((book, now) => ({
+        book: bookWithRun(book, id, String(start / 60_000 - 60), 'end', { outcome: 'failed', at: start - hour, summary: 'Suite failed' }, now), answer: undefined,
+      }));
+      const run = async (runId: string, outcome: 'ok' | 'failed') => {
+        const { sessionId } = await f.scheduler.testRun(id, runId);
+        expect((await f.service.read(id)).runRows[0]).toMatchObject({ outcome: 'running' });
+        await f.scheduler.report(sessionId, { outcome, summary: `${runId} ${outcome}` });
+        f.sessions.find((session) => session.id === sessionId)!.state = 'done';
+        f.timers.advance(1000);
+        f.scheduler.kick();
+        await f.background.quiesce();
+        return f.service.read(id);
+      };
+      const tested = await run('one', 'ok');
+      expect(tested.runRows[0]).toMatchObject({ outcome: 'ok', test: true });
+      expect(tested.failure).toContain('Suite failed');
+      const ran = await run(nowRunId('two'), 'ok');
+      expect(ran.runRows[0]).toMatchObject({ occurrence: 't-now-two', outcome: 'ok', test: false });
+      expect(ran.failure).toBeNull();
+      expect(f.service.describe(ran).lastRun).toMatchObject({ occurrence: 't-now-two' });
+      expect((await run(nowRunId('three'), 'failed')).failure).toContain('three failed');
+    } finally {
+      await f.scheduler.close();
+    }
+  });
+
+  it('clears a failure until the next one, keeps the run, and takes the clear back', async () => {
+    const f = fixture();
+    try {
+      const { id } = await f.service.createJob({ ...fields, paused: true });
+      const occ = (h: number) => String(start / 60_000 - 60 * h);
+      const fail = (h: number, by = 'one') => f.storage.change((book, now) => ({ answer: undefined, book: bookWithRun(
+        bookWithRun(book, id, occ(h), 'claim', { by, session: 's', at: start - h * hour }, now),
+        id, occ(h), 'end', { outcome: 'failed', at: start - h * hour, summary: `Failure ${h}` }, now) }));
+      const clear = (occurrence: string, cleared = true, computer = 'one') => jobsRoute(['api', 'jobs', id, 'clear'], 'POST', async () => ({ occurrence, computer, cleared }), f.service);
+      await fail(4);
+      await fail(3);
+      expect(await f.service.read(id)).toMatchObject({ failedRun: occ(3), failure: expect.stringContaining('Failure 3') });
+      await clear(occ(3));
+      expect(await f.service.read(id)).toMatchObject({ failedRun: null, failure: null, runRows: [{ outcome: 'failed', cleared: true }, { outcome: 'failed', cleared: true }] });
+      await clear(occ(3), false);
+      expect((await f.service.read(id)).failedRun).toBe(occ(3));
+      await clear(occ(3));
+      // The same occurrence failing on the computer that took it over is a new failure.
+      await fail(3, 'two');
+      expect(await f.service.read(id)).toMatchObject({ failedRun: occ(3), failedOn: 'two' });
+      // A click on the first computer's failure, sent before the page showed the second's, clears neither.
+      await expect(clear(occ(3))).rejects.toThrow('This job failed again since.');
+      expect(await f.service.read(id)).toMatchObject({ failedRun: occ(3), failedOn: 'two' });
+      await clear(occ(3), true, 'two');
+      await expect(clear(occ(3), false)).rejects.toThrow('A later error');
+      expect((await f.service.read(id)).failedRun).toBeNull();
+      await fail(2);
+      expect((await f.service.read(id)).failedRun).toBe(occ(2));
+      await expect(clear(occ(3))).rejects.toThrow('This job failed again since.');
+      // Editing the job leaves what was cleared, and the account's other computers get it.
+      await clear(occ(2));
+      await f.service.edit(id, { paused: false });
+      const book = await f.storage.book();
+      expect(jobOf(travelling(book, { me: 'one', keptOff: [] }), id)?.cleared).toEqual({ occurrence: occ(2), computer: 'one', at: start - 2 * hour });
+      expect((await f.service.read(id)).failedRun).toBeNull();
     } finally {
       await f.scheduler.close();
     }
@@ -400,6 +470,94 @@ describe('jobs service and scheduler', () => {
     } finally {
       await scheduler.close();
     }
+  });
+
+  /** Computers of one account on one service, each with its own copy of a job for `on`; `known` false: the account's list is not read. */
+  function without(on: string[], ids: string[], known: () => boolean = () => true) {
+    const timers = manualTimers(start - 60_000);
+    const records = new Map<string, { holder: string; state: string }>();
+    const reports: { by: string; occ: string; outcome: string; summary: string }[] = [];
+    const desks = ids.map((id) => {
+      const background = new Background();
+      const storage = new JobsBook(memoryPersistence(), timers.now);
+      const told: string[] = [];
+      const prepare = vi.fn(async (): Promise<PreparedRun> => ({ start: async () => {} }));
+      const open = async () => {
+        await storage.change((_, now) => ({ book: bookWithNew({}, 'example', { at: now, by: 'one' }, { ...fields, on }, now), answer: undefined }));
+        return new JobsScheduler({
+          book: storage, timers, registry: background, machine: () => ({ id, account: true }), keptOff: async () => [],
+          claims: {
+            ...localClaims,
+            claim: async (occ, job) => {
+              expect(job.def.retryElsewhere).toBe(false);
+              const held = records.get(occ.id);
+              if (held) return held.state === 'held' ? 'held' : 'done';
+              records.set(occ.id, { holder: id, state: 'held' });
+              return 'yours';
+            },
+            report: async (occ, outcome, summary) => {
+              records.get(occ.id)!.state = outcome;
+              reports.push({ by: id, occ: occ.id, outcome, summary });
+            },
+          },
+          nobody: { why: (named) => (known() && !named.some((n) => ids.includes(n)) ? `"${named.join()}" is not in your account.` : null), told: async (_job, _occ, why) => void told.push(why) },
+          sessions: async () => [], prepare, stop: async () => {}, onSessionsChange: () => () => {},
+        });
+      };
+      return { background, storage, prepare, told, open };
+    });
+    const settle = async () => { for (const d of desks) await d.background.quiesce(); };
+    return { timers, desks, reports, settle, async open() {
+      const schedulers: JobsScheduler[] = [];
+      for (const d of desks) schedulers.push(await d.open());
+      await settle();
+      return async () => { for (const s of schedulers) await s.close(); };
+    } };
+  }
+
+  it('fails a due run none of whose computers is in the account, once for the account, and tries the next as usual', async () => {
+    const f = without(['Attic'], ['one', 'two']);
+    const close = await f.open();
+    try {
+      f.timers.advance(60_000);
+      await f.settle();
+      // The computers it names go first, should one of them be there after all.
+      expect(f.reports).toEqual([]);
+      f.timers.advance(30_000);
+      await f.settle();
+      expect(f.reports).toEqual([{ by: 'one', occ: String(start / 60_000), outcome: 'failed', summary: '"Attic" is not in your account.' }]);
+      const runs = await Promise.all(f.desks.map(async (d) => jobOf(await d.storage.book(), 'example')!.runs));
+      expect(runs[0]).toMatchObject([{ occurrence: String(start / 60_000), claim: { by: 'one' }, end: { outcome: 'failed', summary: '"Attic" is not in your account.' } }]);
+      expect(runs[1]).toEqual([]);
+      expect(f.desks.map((d) => d.told.length)).toEqual([1, 0]);
+      f.timers.advance(hour - 30_000);
+      await f.settle();
+      f.timers.advance(30_000);
+      await f.settle();
+      expect(f.reports.map((r) => r.occ)).toEqual([String(start / 60_000), String((start + hour) / 60_000)]);
+      for (const d of f.desks) expect(d.prepare).not.toHaveBeenCalled();
+    } finally { await close(); }
+  });
+
+  it('says nothing of a run while the account\'s computers are not known, and fails it once they are, within its window', async () => {
+    let known = false;
+    const f = without(['Attic'], ['one'], () => known);
+    const close = await f.open();
+    const look = async () => { await f.desks[0]!.storage.change((b, now) => ({ book: bookWithRun(b, 'example', '1', 'end', { outcome: 'ok', summary: String(now), at: 1 }, now), answer: undefined })); await f.settle(); };
+    try {
+      f.timers.advance(10 * 60_000);
+      await look();
+      expect(f.reports).toEqual([]);
+      known = true;
+      await look();
+      expect(f.reports).toHaveLength(1);
+      // Known only after the next one's window: the service has said that one was missed.
+      known = false;
+      f.timers.advance(hour + 40 * 60_000);
+      known = true;
+      await look();
+      expect(f.reports).toHaveLength(1);
+    } finally { await close(); }
   });
 
   it('settles a workflow schedule\'s run as soon as its run started, with no session waited on', async () => {

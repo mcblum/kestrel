@@ -10,6 +10,7 @@ import { agentDefinitionProblem, instructionsProblem, roleProblem, startingRunne
 import { cleanInput, factoryInputProblem, type FactoryInput, type InputContext, type InputPin } from '@kestrel/agent-contract/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { roleNamed, type RoleDef } from '@kestrel/agent-contract/core';
+import type { AccountComputers } from '@kestrel/agent-contract/computers';
 import { parseWorkflow, type Workflow } from '@kestrel/agent-contract/workflows';
 import type { Field } from '@kestrel/agent-contract/workflows';
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
@@ -24,7 +25,9 @@ export interface DraftWorld {
   roles: readonly RoleDef[];
   agents: readonly AccountAgent[];
   /** Every workflow of the account's book, with its factory, and the built-in workflows' names (never twinned). */
-  workflows: readonly { id: string; name: string; factory: string; project: string; options?: readonly Field[] }[];
+  workflows: readonly { id: string; name: string; factory: string; project: string; options?: readonly Field[]; on?: readonly string[] }[];
+  /** The account's computers, which a workflow's `on` names. */
+  computers?: AccountComputers;
   builtInNames: readonly string[];
   /** The inputs of the factory being changed. */
   inputs: readonly FactoryInput[];
@@ -198,11 +201,12 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
     // A stage's "Runs on" names one of Who does what's presets.
     presets: world.who.presets.map((p) => ({ id: p.id, name: p.name })),
     ...(world.channels ? { channels: world.channels } : {}),
+    ...(world.computers ? { computers: world.computers } : {}),
   };
   const out: DraftPlan['workflows'] = [];
   for (const w of draft.workflows) {
     const at = `Workflow "${w.name}"`;
-    const parsed = parseWorkflow(w.text, known);
+    const parsed = parseWorkflow(w.text, { ...known, keptComputers: mine.find((m) => same(m.name, w.name))?.on ?? [] });
     if (!parsed.ok) return refuse(`${at}: ${parsed.problem}`);
     const def = parsed.workflow;
     if (def.project !== 'all' && !home.projects.includes(def.project)) refuse(`${at}: ${def.project} is not a project of the factory. Leave "project" out to work in every project of it, or name one of ${listed(home.projects)}.`);

@@ -43,6 +43,7 @@ import { notHeldHere } from '@kestrel/agent-contract/core';
 import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, checkHeadline, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { computerWords } from '@kestrel/agent-contract/computers';
 import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/workflows';
 import { stageNotRunningRefusal } from '@kestrel/agent-contract/factories';
 import type { FactoryRequests } from '../factories/requests.ts';
@@ -389,7 +390,7 @@ export class WorkflowRunner {
       // here is a route of an arrival this computer took, which the foreman offers only from workflows that run here.
       const advice = source === 'session' ? 'Start it with workflow_start or from the factory, which start it on one of those computers.'
         : 'Choose a workflow that runs on this computer for it.';
-      throw new Refused(`"${def.name}" runs on ${def.on.join(', ')}, and this is not one of them. ${advice}`);
+      throw new Refused(`"${def.name}" runs on ${computerWords(def.on, this.service.computers())}, and this is not one of them. ${advice}`);
     }
     return machine;
   }

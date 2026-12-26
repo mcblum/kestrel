@@ -17,6 +17,7 @@
 // shown by. With no account the same book is used and nothing is sent. Pure and browser-safe.
 import { keepFields, stampSet, boundFields, fieldFits, type Fields, type FieldValue } from '@kestrel/agent-contract/sidebar';
 import { workflowText, parseWorkflow, STORED, type Workflow, type WorkflowInput } from '@kestrel/agent-contract/workflows';
+import { computersById, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { MY_FACTORY_ID } from '@kestrel/agent-contract/factories';
 import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
@@ -144,6 +145,35 @@ export function bookWithoutLegacyInputs(book: Fields, id: string, now: number): 
   const v = obj(book[defKey(id)]?.[1]);
   if (!w || !v || v.text === workflowText(w.def)) return book;
   return stampSet(book, { [defKey(id)]: { version: w.version, text: workflowText(w.def) } }, now);
+}
+
+/**
+ * The book with every definition that names a computer by its display name, the kept earlier versions too, naming it by
+ * its id: at the same version, nothing else of the text touched. Only from the account's list as really read, and a name
+ * that means no computer, or more than one, stays. The stamp is one after the write it carries on, not the time now, so
+ * several computers doing it write the same and any real edit made since wins. The same book when there is nothing to move.
+ */
+export function bookWithComputersById(book: Fields, account: AccountComputers): Fields {
+  if (account.state !== 'read') return book;
+  const moved = Object.entries(book).flatMap(([key, [, value]]): [string, FieldValue][] => {
+    const v = /^x\|[^|]+\|(?:def|v\|\d+)$/.test(key) ? obj(value) : null;
+    const text = typeof v?.text === 'string' ? textWithComputersById(v.text, account) : null;
+    return v && text !== null ? [[key, { version: v.version as number, text }]] : [];
+  });
+  return moved.length > 0 ? stampSet(book, Object.fromEntries(moved), 0) : book;
+}
+
+function textWithComputersById(text: string, account: AccountComputers): string | null {
+  let def: Record<string, unknown> | null;
+  try {
+    def = obj(JSON.parse(text));
+  } catch {
+    return null;
+  }
+  if (!def || !Array.isArray(def.on) || !def.on.every((ref) => typeof ref === 'string')) return null;
+  const on = def.on as string[];
+  const ids = computersById(on, account);
+  return ids.length === on.length && ids.every((id, n) => id === on[n]) ? null : JSON.stringify({ ...def, on: ids }, null, 2);
 }
 
 export function bookWithoutWorkflow(book: Fields, id: string, now: number): Fields {

@@ -2,6 +2,7 @@
 // store's `workflows` slice, pushed whole by the server; the pages read them through these selectors.
 import type { WorkflowSummary } from '@kestrel/factories';
 import { firstLine, type Run } from '@kestrel/agent-contract/workflows';
+import { NO_ACCOUNT_COMPUTERS, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { useApp } from '../store.ts';
 import { tabActions } from '../tabsStore.ts';
 
@@ -10,6 +11,8 @@ const NO_RUNS: readonly Run[] = [];
 
 export const useWorkflows = (): readonly WorkflowSummary[] => useApp((s) => s.workflows?.workflows ?? NO_WORKFLOWS);
 export const useRuns = (): readonly Run[] => useApp((s) => s.workflows?.runs ?? NO_RUNS);
+/** The account's computers, which a workflow names by id: every place that shows or reads one goes by these. */
+export const useAccountComputers = (): AccountComputers => useApp((s) => s.workflows?.computers ?? NO_ACCOUNT_COMPUTERS);
 /** The lead session's title, which names a run on its row; the workflow's name until the session is here. */
 
 /** What a run's row says under its title: what it waits on, why it stopped, or what it is doing. */

@@ -455,16 +455,11 @@
 .kestrel.review-lightbox .finding-pager { margin: 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; max-height: calc(94dvh - 48px); }
 .kestrel .composer-dock .finding-pager {
   width: 100%;
-  max-height: min(75dvh, calc(var(--finding-room, 100dvh) * .8));
   margin: 0 0 8px;
   pointer-events: auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
-.kestrel .composer-dock .finding-page-content {
-  min-height: 5rem;
-  scrollbar-gutter: stable;
-}
+.kestrel .composer-dock .finding-page-content { min-height: 5rem; overflow: visible; }
+.kestrel .composer-dock .finding-toolbar > .finding-comment { max-height: none; }
 .kestrel .composer-dock .composer-wrap:has(.finding-pager)::before { display: none; }
 .kestrel.pr-merge-dialog:has(.review-permission-choice) { width: min(var(--form-width), calc(100vw - 40px)); }
 .kestrel .review-link-field { text-align: left; }

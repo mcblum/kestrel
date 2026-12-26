@@ -8,7 +8,7 @@ import { changeChecklist, readChecklist } from './edit.ts';
 import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
-import { type FollowupRunner, type LetGo, letGoOf, bookWithChange, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
+import { type FollowupRunner, type LetGo, factoryOfFollowup, letGoOf, bookWithChange, bookWithHead, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
 import { bookWithByHand, bookWithPlan, byHandsOf, planOf, plansOf } from '../shared/followup-plan-fields.ts';
 import { byHandStands, heldBy, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
 import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan } from '@kestrel/agent-contract/core';
@@ -45,6 +45,11 @@ function checkPlanLetsGo(book: Fields, id: string, item: Followup['items'][numbe
   if (held.some((w) => w.id !== session && (w.state === 'starting' || (w.state === 'started' && (w.kind === 'request' || availability(w.id) !== 'archived'))))) throw new Refused(PLAN_HAS_ITEM);
 }
 
+export const RUN_KEEPS_PROJECT = 'This followup already has a run, and its work goes to the project it started with. The project can’t be changed.';
+
+/** A workflow writes its results into the list it keeps, so the project decides which computers may have them (`staysPrivate`). */
+export const WORKFLOW_KEEPS_PROJECT = 'A workflow keeps this followup up to date, in the project its results come from. The project can’t be changed.';
+
 const stands = (hold: ByHand, availability: Availability, now: number): boolean =>
   byHandStands(hold, hold.session ? availability(hold.session) : 'missing', now);
 
@@ -63,6 +68,30 @@ function bookLinkedByHand(book: Fields, id: string, items: Followup['items'], bo
   // An attempt that still has its hold was let through; another's beside it is on its way to be refused.
   if (standing.length && !standing.some((hold) => hold.id === attempt)) throw new Refused('That item now belongs to another session.');
   return bookWithByHand(book, id, entry.key, attempt, planOf(book, id) ? { id: attempt, at: now, session: body.launchedSessionId } : null, now);
+}
+
+/** The project a followup written by hand is given: none, the one it has, or one of this computer's. Throws for any other. */
+function projectNamed(state: Pick<WorkspaceState, 'projects'>, asked: unknown, current: string | null = null): string | null {
+  if (asked === null || asked === current) return asked as string | null;
+  const project = state.projects.find((p) => p.id === asked && !p.away);
+  if (!project) throw new Refused('This project is no longer available.');
+  return project.id;
+}
+
+/** The followup listed after this one of those not archived, else the one before it; null when it is the only one. */
+function nextActive(rows: readonly FollowupRow[], id: string): string | null {
+  const at = rows.findIndex((row) => row.id === id);
+  const active = (row: FollowupRow) => !row.followupArchived && row.id !== id;
+  return (rows.slice(at + 1).find(active) ?? rows.slice(0, Math.max(at, 0)).findLast(active))?.id ?? null;
+}
+
+/**
+ * The book once `id` is archived: the pin on it goes to the next followup, in the same write, so the sidebar stays open
+ * for the next one in every window. The last one keeps the pin, which no view shows while it is archived.
+ */
+function bookPinPassedOn(book: Fields, id: string, state: Pick<WorkspaceState, 'sessions' | 'archived'>, now: number): Fields {
+  const next = pinnedOf(book) === id ? nextActive(viewOfBook(book, state).rows, id) : null;
+  return next ? stampSet(book, { [PIN_FIELD]: next }, now) : book;
 }
 
 /** The book's followups as every view draws them. Pure. */
@@ -126,22 +155,25 @@ export class FollowupsService {
     await this.taken();
     if (id !== null) {
       // The account's view: an archived session on another computer frees its item as one here does.
-      const availability = sessionAvailability(await this.deps.workspace.view());
+      const state = await this.deps.workspace.view();
+      const availability = sessionAvailability(state);
       await this.deps.book.change((book, now) => {
         const current = followupOf(book, id);
         if (!current || current.head.session !== null) throw new Refused('That followup is no longer listed.');
         const linked = bookLinkedByHand(book, id, current.followup.items, body, availability, now);
-        return { book: bookWithChange(linked, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, availability), mint), now), answer: undefined };
+        const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
+        const changed = bookWithChange(linked, id, current.followup, next, now);
+        const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(changed, id, state, now) : changed;
+        // The editor names the project only when it was changed there, so an edit never puts back one chosen elsewhere.
+        const project = body.projectId === undefined ? current.head.project : projectNamed(state, body.projectId, current.head.project);
+        if (project === current.head.project) return { book: saved, answer: undefined };
+        if (factoryOfFollowup(id) !== null || current.followup.source) throw new Refused(WORKFLOW_KEEPS_PROJECT);
+        if (current.followup.runSessionId) throw new Refused(RUN_KEEPS_PROJECT);
+        return { book: bookWithHead(saved, id, { ...current.head, project }, now), answer: undefined };
       });
       return this.view();
     }
-    let projectId: string | null = null;
-    if (body.projectId != null) {
-      const { projects } = await this.deps.workspace.view();
-      const project = projects.find(p => p.id === body.projectId && !p.away);
-      if (!project) throw new Refused('This project is no longer available.');
-      projectId = project.id;
-    }
+    const projectId = body.projectId == null ? null : projectNamed(await this.deps.workspace.view(), body.projectId);
     const checklist = withKeys(readChecklist(body), mint);
     const key = randomUUID();
     await this.deps.book.change((book, now) => ({
@@ -151,15 +183,21 @@ export class FollowupsService {
     return this.view();
   }
 
-  /** The one write of a change to a followup: a check, an edit, an archive, a run's assignment or completion. */
-  async patch(row: Pick<FollowupRow, 'id'> & Partial<FollowupRow>, body: Record<string, unknown>, internal = true): Promise<FollowupRow> {
+  /**
+   * The one write of a change to a followup: a check, an edit, an archive, a run's assignment or completion. `allowed`
+   * throws when the followup as the book has it in this very step is not one the caller may change so.
+   */
+  async patch(row: Pick<FollowupRow, 'id'> & Partial<FollowupRow>, body: Record<string, unknown>, internal = true, allowed?: (now: Followup & { sessionId: string | null }) => void): Promise<FollowupRow> {
     await this.taken();
-    const availability = sessionAvailability(await this.deps.workspace.view());
+    const state = await this.deps.workspace.view();
+    const availability = sessionAvailability(state);
     const changed = await this.deps.book.change((book, now) => {
       const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
+      allowed?.({ ...current.followup, sessionId: current.head.session });
       const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
-      const saved = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
+      const written = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
+      const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(written, row.id, state, now) : written;
       // A run begins with the review of its list, in the very write that names its session: never a run with no plan.
       const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now }, now) : saved;
       return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(begun, row.id, { session: next.runSessionId, machine: body.runner }, now) : begun, answer: next };

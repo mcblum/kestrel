@@ -110,17 +110,19 @@
 .kestrel .overview-section:has(.overview-pager) .overview-result > strong { -webkit-line-clamp: 1; }
 .kestrel .overview-section:has(.overview-pager) .overview-result > .overview-excerpt { -webkit-line-clamp: 2; }
 
-/* ---- working ---- */
-.kestrel .overview-map { --overview-task: 46px; display: grid; gap: 4px; padding: 7px 12px; border: 1px solid var(--s-line); border-radius: 10px; background: radial-gradient(color-mix(in srgb, var(--s-muted) 14%, transparent) .7px, transparent .9px) 0 0 / 12px 12px, color-mix(in srgb, var(--s-side) 48%, var(--s-bg)); }
-.kestrel .overview-computer { display: grid; grid-template-columns: 78px 36px minmax(0, 1fr); align-items: center; min-width: 0; }
-.kestrel .overview-device { display: grid; justify-items: center; gap: 4px; min-width: 0; font-size: 11px; font-weight: 500; }
+/* ---- working ----
+   A branch runs from the icon's edge to the dot, over the row's inset, so the dot keeps clear of the hover background.
+   Its heights (the 46px row, the icon over its name, the title over its line) are WorkingPreview.tsx's too. */
+.kestrel .overview-map { --overview-task: 46px; --overview-task-inset: 9px; --overview-icon-gap: 20px; display: grid; gap: 4px; padding: 7px 12px; border: 1px solid var(--s-line); border-radius: 10px; background: radial-gradient(color-mix(in srgb, var(--s-muted) 14%, transparent) .7px, transparent .9px) 0 0 / 12px 12px, color-mix(in srgb, var(--s-side) 48%, var(--s-bg)); }
+.kestrel .overview-computer { display: grid; grid-template-columns: 78px 27px minmax(0, 1fr); align-items: center; min-width: 0; }
+.kestrel .overview-device { display: grid; justify-items: center; gap: 2px; min-width: 0; font-size: 11px; font-weight: 500; line-height: 14px; }
 .kestrel .overview-device-icon { display: grid; place-items: center; box-sizing: border-box; width: 38px; height: 34px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-paper); }
 .kestrel .overview-device-icon svg { width: 17px; height: 17px; }
 .kestrel .overview-device-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kestrel .overview-branches { width: calc(100% + 20px); height: 100%; margin-inline-start: -20px; overflow: visible; pointer-events: none; transform: translateY(-10px); }
+.kestrel .overview-branches { position: relative; width: calc(100% + var(--overview-icon-gap) + var(--overview-task-inset)); margin-inline-start: calc(-1 * var(--overview-icon-gap)); overflow: visible; pointer-events: none; }
 .kestrel .overview-branches path { fill: none; stroke: color-mix(in srgb, var(--s-muted) 64%, var(--s-line)); stroke-width: 1.15; vector-effect: non-scaling-stroke; }
 .kestrel .overview-tasks { display: grid; min-width: 0; }
-.kestrel .overview-task { box-sizing: border-box; display: grid; grid-template-columns: 6px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 9px; min-width: 0; height: var(--overview-task); padding: 0 9px 0 0; border: 0; border-radius: 6px; background: none; color: var(--s-ink); font: inherit; text-align: left; cursor: pointer; }
+.kestrel .overview-task { box-sizing: border-box; display: grid; grid-template-columns: 6px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 9px; min-width: 0; height: var(--overview-task); padding: 0 var(--overview-task-inset); border: 0; border-radius: 6px; background: none; color: var(--s-ink); font: inherit; text-align: left; cursor: pointer; }
 .kestrel .overview-task:is(:hover, :focus-visible) { background: var(--s-soft); }
 .kestrel .overview-task > :is(strong, .overview-meta) { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .overview-task > strong { font-size: 13px; font-weight: 600; line-height: 19px; }
@@ -149,7 +151,8 @@
   .kestrel .overview-reviews .overview-row-end { grid-column: 2; padding: 0 var(--inbox-open-padding) 4px; }
 }
 @container overview-section (max-width: 360px) {
-  .kestrel .overview-computer { grid-template-columns: 68px 24px minmax(0, 1fr); }
+  .kestrel .overview-map { --overview-icon-gap: 15px; }
+  .kestrel .overview-computer { grid-template-columns: 68px 15px minmax(0, 1fr); }
 }
 @container overview-content (max-width: 660px) {
   .kestrel .overview-columns, .kestrel .overview-columns[data-single] > .overview-column:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr); }

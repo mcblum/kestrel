@@ -86,8 +86,16 @@ const movable = (picked: readonly Run[]): Run | null => {
   return picked.length === 1 && only?.inFactory && listingControl(only) === 'retry' ? only : null;
 };
 
+interface RunsBarProps {
+  picked: readonly Run[];
+  selection: ReturnType<typeof useListingSelection>;
+  onAction?: () => void;
+  /** An overview's own actions on the chosen failures, Clear first; null while none is chosen that takes it. */
+  failures?: { clear: (() => void) | null; acknowledge: (() => void) | null };
+}
+
 /** The selection bar over a runs listing: copy the titles, and the one control every chosen run takes, wherever it runs. */
-export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[]; selection: ReturnType<typeof useListingSelection>; onAction?: () => void }) {
+export function RunsBar({ picked, selection, onAction, failures }: RunsBarProps) {
   const titleOf = useRunTitle();
   const [receipt, setReceipt] = useState('');
   const pickedKey = JSON.stringify(picked.map((run) => run.id));
@@ -95,22 +103,29 @@ export function RunsBar({ picked, selection, onAction }: { picked: readonly Run[
   const batch = control && picked.every((run) => listingControl(run) === control) ? control : undefined;
   const stoppable = picked.length > 0 && picked.every(canStopRun);
   const move = movable(picked);
+  const copy = () => void act(async () => {
+    await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
+    setReceipt(pickedKey);
+    onAction?.();
+  });
   return <ListingControls selection={selection}>
     <span className="runs-receipt" aria-live="polite">{receipt === pickedKey && 'Copied run titles'}</span>
-    <ListingActionButton label="Copy run titles" disabled={!picked.length} onClick={() => void act(async () => {
-      await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
-      setReceipt(pickedKey);
-      onAction?.();
-    })} menu={{
+    <ListingActionButton label={failures ? 'Clear' : 'Copy run titles'} disabled={failures ? !failures.clear : !picked.length} onClick={failures ? () => failures.clear?.() : copy} menu={{
       label: 'More actions for selected runs',
       disabled: !picked.length,
       items: [
+        ...(failures ? [
+          { id: 'acknowledge', label: 'Acknowledge', disabled: !failures.acknowledge, ...(failures.acknowledge ? {} : { hint: 'Choose a new failure.' }) },
+          { id: 'copy', label: 'Copy run titles' },
+        ] : []),
         { id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) },
         { id: 'stop', label: picked.length === 1 ? 'Stop run' : 'Stop runs', disabled: !stoppable, ...(stoppable ? {} : { hint: 'Choose runs that are still under way.' }) },
         // Its request started again in another workflow or project of the factory (the factory's Move run page).
         { id: 'move', label: 'Move to another workflow', disabled: !move, ...(move ? {} : { hint: 'Choose one stopped run.' }) },
       ],
       onPick: (item) => {
+        if (item.id === 'acknowledge') { failures?.acknowledge?.(); return; }
+        if (item.id === 'copy') { copy(); return; }
         if (item.id === 'move') { if (move?.inFactory) openView({ kind: 'factories', factory: move.inFactory.id, section: 'move', item: move.id }); return; }
         if (item.id === 'stop') { if (stoppable) void Promise.all(picked.map((run) => controlRun(run.id, 'stop'))).then(() => onAction?.()); return; }
         if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch)));

@@ -1,5 +1,6 @@
 // What every window holds of the workflows (the store's `workflows` slice) and what `workflow_list` reads.
 import type { InputSwitches } from '@kestrel/agent-contract/workflows';
+import type { AccountComputers } from '@kestrel/agent-contract/computers';
 import type { Workflow } from '@kestrel/agent-contract/workflows';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import type { MissedArrival } from './factory-computers.ts';
@@ -13,6 +14,11 @@ export interface WorkflowsView {
   runs: Run[];
   /** Which input kinds start workflows (Settings → Factories → Inputs), the account's. */
   inputs: InputSwitches;
+  /**
+   * The account's computers, which a definition's `on` names by id: how the window writes them by name and reads a name
+   * typed back to its id. Absent in a view from before it.
+   */
+  computers?: AccountComputers;
   /** What arrived and no computer took in time (workflows/inputs/missed.ts), newest last, bounded. */
   missed: MissedArrival[];
 }

@@ -4,7 +4,8 @@
 // and only while that occurrence had not ended. Never the newest report, never the session alone. Pure.
 import type { JobRun } from '@kestrel/factories';
 import type { JobRunRow, JobsView } from '@kestrel/factories';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { scheduleArrivalKey } from '@kestrel/factories';
+import { isRunningNow, type Run } from '@kestrel/agent-contract/workflows';
 
 type Job = JobsView[number];
 type RunLike = Pick<Run, 'id' | 'lead' | 'startedAt' | 'workflow'> & { input: Pick<Run['input'], 'session'> };
@@ -42,6 +43,24 @@ export function runOfOccurrence<R extends RunLike>(job: Pick<Job, 'runs'>, occur
   if (!session) return null;
   const mine = runs.filter((run) => leadOf(run) === session && occurrenceOfRun(job, run)?.occurrence === occurrence);
   return mine.sort((a, b) => a.startedAt - b.startedAt)[0] ?? null;
+}
+
+type UnderWayRun = RunLike & Pick<Run, 'state' | 'wait'> & { input: Pick<Run['input'], 'session' | 'key'> };
+
+/**
+ * The run of a job under way now, on whichever computer: its own run, a test included, or one whose workflow run still
+ * works. A factory's schedule is over as a job run once its workflow run started, and a job's session may end before the
+ * workflow it started does; the job is running until that is done. Null when nothing is.
+ */
+export function jobUnderWay(job: Pick<Job, 'def' | 'runs' | 'runRows'>, runs: readonly UnderWayRun[]): JobRunRow | null {
+  const own = job.runRows.find((row) => row.outcome === 'running');
+  if (own) return own;
+  const input = job.def.factoryInput?.input;
+  const working = runs.filter((run) => isRunningNow(run));
+  if (!working.length) return null;
+  const started = new Set(working.map((run) => occurrenceOfRun(job, run)?.occurrence));
+  const keys = new Set(working.map((run) => run.input.key));
+  return job.runRows.find((row) => started.has(row.occurrence) || (input !== undefined && keys.has(scheduleArrivalKey(input, row.occurrence)))) ?? null;
 }
 
 /** The workflow a job's occurrences start, read from the runs they started (newest first); null when none did. */

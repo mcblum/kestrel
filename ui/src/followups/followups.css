@@ -100,6 +100,8 @@
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
 .kestrel .fu-origin { flex: none; }
+/* At the bottom of the window, its Edit and ··· stay clear of a toast (app.css), so several can be archived in a row. */
+.kestrel .fu-pinned:not(:has(> .fu-split-lower)) > .fu-origin { anchor-name: --followup-foot; }
 .kestrel .fu-edit-footer { display: block; }
 .kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 
@@ -177,6 +179,8 @@
    border reach out past it. */
 .kestrel .fu-edit-project { margin: 0 auto 0 -9px; padding: 0; border: 0; min-width: 0; max-width: 60%; }
 .kestrel .fu-edit-project .picker-button { padding-block: 5px; }
+/* An existing followup's project, under its title. */
+.kestrel .fu-railbody .fu-edit-project { margin-block: 0 10px; max-width: none; }
 
 .kestrel.fu-composer-dialog { width: min(820px, 95vw); }
 .kestrel.fu-composer-dialog .composer-wrap { max-width: none; margin: 0; padding: 0; }
@@ -209,6 +213,7 @@
 .kestrel .rc-select .picker-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .rc-select .picker-button svg { flex: none; width: 14px; height: 14px; color: var(--s-muted); }
 .kestrel .rc-select .picker-button:hover svg, .kestrel .rc-select .picker-button[aria-expanded="true"] svg { color: var(--s-ink); }
+.kestrel .rc-select .picker-foot { font-weight: 400; }
 .kestrel .rc-sub { display: block; color: var(--s-muted); }
 
 

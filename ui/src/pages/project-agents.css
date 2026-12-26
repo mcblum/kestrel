@@ -1,7 +1,5 @@
 .project-agents { padding-block: 1.25rem; }
-.project-agents h2 { margin: 0 0 .4rem; font: 500 1.65rem/1.2 Georgia, serif; letter-spacing: -.035em; }
 .project-agents p { margin: 0 0 1rem; color: var(--s-muted); }
-.project-agents-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
 .project-repository-notes { border-top: 1px solid var(--s-line); margin-top: 1.25rem; padding-top: 1rem; min-width: 0; }
 .project-repository-notes h3 { margin: 0 0 .5rem; }
 .project-repository-notes input { width: 100%; }
@@ -34,33 +32,23 @@
 @container (max-width: 520px) { .agent-creation .creation-pair { grid-template-columns: 1fr; } }
 @media (max-width: 660px) { .agent-creation .creation-pair { grid-template-columns: 1fr; } }
 
-.project-agent-detail { padding-top: 2rem; container-type: inline-size; }
-.project-agents-heading { align-items: center; flex-wrap: wrap; }
-.project-agents-heading .team-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+.project-agent-detail { padding-block: 0; container-type: inline-size; }
+.project-agent-head { display: grid; gap: var(--space-label); justify-items: start; min-width: 0; }
+.project-agent-head > .page-head { width: 100%; }
 .project-agent-session small {
   display: block;
   color: var(--s-muted);
   font-size: 12px;
   margin-top: .25rem;
 }
-.project-agents .text-button {
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  text-align: start;
-}
-.project-agents .text-button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .project-agents .agent-name { font-weight: 650; }
-.project-agents .agent-row-action, .project-agent-activity {
+.agent-row-action, .project-agent-activity {
   display: inline-flex;
   align-items: center;
   gap: .45rem;
 }
 /* A session's state: its dot then its words, spaced as the sessions table's Status column. */
 .project-agent-activity { gap: 7px; }
-.project-agents .agent-row-action { color: var(--s-muted); }
 .agent-row-action svg { width: 14px; height: 14px; flex: none; }
 
 /* The directory: the project's own agents, as Code Reviews lists its requests (ListingControls and inbox rows). */
@@ -94,21 +82,16 @@
 .kestrel .project-agents-empty strong { color: var(--s-ink); font-size: 14px; }
 .kestrel .project-agents-empty:hover .secondary-button { border-color: var(--s-muted); }
 
-.kestrel .project-agent-detail .project-agents-heading { margin-top: .8rem; }
-.kestrel .project-agent-detail .project-agents-heading h2 { font: 650 32px/1.2 Georgia, serif; }
-.project-agent-detail .project-agents-heading p { margin-bottom: 0; }
-.kestrel .project-agent-detail > .local-tabs { margin-top: .9rem; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
 .project-agent-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(190px, 29%);
   gap: 36px;
-  padding-top: 1.65rem;
   font-size: 13px;
 }
 .project-agent-overview aside { border-inline-start: 1px solid var(--s-line); padding-inline-start: 24px; min-width: 0; }
-.kestrel .project-agent-overview h3 { margin: 0 0 .75rem; font-size: 16px; letter-spacing: -.02em; }
-.project-agent-overview p { color: inherit; line-height: 1.65; margin: 0 0 .55rem; max-width: 65ch; overflow-wrap: anywhere; }
-.project-agent-overview section + section, .project-agent-overview aside section { margin-top: 1.85rem; }
+.project-agent-overview .link-button:not(.agent-row-action) { font-size: inherit; }
+.project-agent-overview p { color: inherit; line-height: 1.65; margin: 0; max-width: 65ch; overflow-wrap: anywhere; }
+.project-agent-overview > :is(div, aside) { display: grid; gap: var(--space-section); align-content: start; }
 .project-agent-overview dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem 1rem; margin: 0; }
 .project-agent-overview dt, .project-agent-overview aside small { color: var(--s-muted); }
 .project-agent-overview dd { margin: 0; overflow-wrap: anywhere; }
@@ -136,7 +119,7 @@
 }
 
 .kestrel .project-agent-overview .project-agent-notes-file { display: flex; margin-bottom: .25rem; }
-.project-agent-detail .local-tab-count {
+.project-agent-detail .local-tab-count, .project-agent-head .local-tab-count {
   display: inline-block;
   padding: 0 .3rem;
   border: 1px solid var(--s-line);

@@ -6,7 +6,7 @@
 .jobs-page th, .jobs-page td { padding: 10px 12px; border-bottom: 1px solid var(--s-line); }
 .jobs-page td { height: 50px; }
 /* A job's facts: one outlined panel, a column per fact, the label above what it says. */
-.job-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); min-height: max-content; margin: 0; border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
+.job-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); margin: 0; border: 1px solid var(--s-line); border-radius: 8px; overflow: clip; }
 .job-facts > div { padding: 14px 16px; min-width: 0; box-shadow: -1px -1px 0 var(--s-line); }
 .job-facts dt { display: flex; align-items: center; gap: 6px; color: var(--s-muted); font-size: 12px; font-weight: 550; }
 .job-facts dt svg { width: 14px; height: 14px; }
@@ -75,6 +75,9 @@
 .job-settings-body .job-weekdays label { margin: 3px 0 0; }
 
 .job-alert { display: flex; align-items: center; gap: 16px; }
+.job-alert > svg, .job-alert > button { flex: none; }
+.kestrel .job-alert > button { color: var(--s-ink); }
+.job-alert > p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* An empty list is the outline of one row: what is missing at its left, what to do about it at its right. */
 .kestrel .jobs-page .job-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; box-sizing: border-box; margin: 0; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; text-align: left; color: var(--s-muted); font-size: 13px; }
 .jobs-page .job-computer > svg, .jobs-page .job-computer button svg, .jobs-page .link-button svg { width: 14px; height: 14px; }
@@ -117,8 +120,17 @@
 /* A job's row says three short things under its name; the last gives way first. */
 .kestrel .jobs-page .inbox-meta > span:not(:last-child) { flex: none; }
 .kestrel .jobs-page .inbox-status-note { white-space: nowrap; }
+.kestrel .jobs-page .job-now { color: var(--s-ink); font-weight: 550; }
 
 .kestrel .jobs-page .inbox-status { flex-direction: column; align-items: flex-end; max-width: none; }
+/* In a narrow pane its runs go under its name, which keeps the row's width. */
+@container (max-width: 620px) {
+  .kestrel .jobs-page .inbox-row { row-gap: 2px; }
+  .kestrel .jobs-page .inbox-row > .inbox-open { grid-area: 1 / 3 / auto / 5; }
+  .kestrel .jobs-page .inbox-row > .inbox-status { grid-area: 2 / 3 / auto / 5; align-items: flex-start; padding: var(--inbox-open-padding); padding-top: 0; }
+  .kestrel .jobs-page .inbox-row > :is(.listing-check, .inbox-indicator, .inbox-row-menu) { grid-row: 1 / span 2; }
+  .kestrel .jobs-page .inbox-status-note { white-space: normal; }
+}
 
 /* What Try job started, from the editor: a line of words and its Open session. */
 .kestrel .job-trial-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; color: var(--s-muted); font-size: 12px; }

@@ -147,6 +147,8 @@ export interface FactoryRequestsDeps {
   scopesHere(): Promise<{ projectId: string; keys: string[] }[]>;
   /** Computer lists from the target factory's workflow definitions, never the request text. */
   workflowTargets(factory: string, project: string | null): Promise<string[][]>;
+  /** The computers those name, in words for a refusal. */
+  computerWords(on: readonly string[]): string;
   /** Repository keys and project ids kept off Kestrel Connect. */
   keptOff(): readonly string[];
   /** The account's other computers this one can ask, what they published, and the account's projects. */
@@ -457,8 +459,8 @@ export class FactoryRequests {
       if (factoryWorkOf(held) === false) continue;
       if (ofFactory.some((p) => projectOn(p, m.id) !== undefined || cloneOn(p, held) !== undefined)) return { machine: m };
     }
-    const named = targets.length && targets.every(on => on.length) ? [...new Set(targets.flat())] : [];
-    throw new Refused(noComputerRefusal(f.name) + (named.length ? ` Eligible computers: ${named.join(', ')}.` : ''));
+    const named = targets.length && targets.every(on => on.length) ? this.deps.computerWords([...new Set(targets.flat())]) : '';
+    throw new Refused(noComputerRefusal(f.name) + (named ? ` Eligible computers: ${named}.` : ''));
   }
 
   // ---- taking -----------------------------------------------------------------------------------------------------------

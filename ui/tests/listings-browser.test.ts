@@ -99,18 +99,85 @@ async function checkTextEnds(tab: any, rowSelector: string) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`Factories' overview has its runs in one table, its status tabs choosing which, kept over a reload (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: 1440, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=failures&theme=${theme}`);
+      const rows = tab.locator('.overview-runs tbody tr');
+      const view = (name: string) => tab.getByRole('group', { name: 'Filter runs by status' }).getByRole('button', { name });
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 18, 'eleven failed, two running, the last five completed');
+      await checkInsets(tab, '.overview-runs tbody tr');
+      await checkHovered(tab, '.overview-runs tbody tr');
+      for (const [name, count] of [['Failed', 11], ['Running', 2], ['Completed', 5]] as const) {
+        await view(name).click();
+        assert.equal(await rows.count(), count, name);
+      }
+      await tab.reload();
+      await rows.first().waitFor();
+      assert.equal(await view('Completed').getAttribute('aria-pressed'), 'true');
+      assert.equal(await rows.count(), 5);
+      // Clear takes failures only, so a completed run alone offers none.
+      await rows.first().getByRole('checkbox').check();
+      assert.equal(await tab.getByRole('button', { name: 'Clear', exact: true }).isDisabled(), true);
+    } finally {
+      await tab.close();
+    }
+  });
+
+  test(`A factory's overview has the same table over its own runs, inside the inset in its narrower column (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: WIDE, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      await tab.goto(`${url}?page=factory-overview&theme=${theme}`);
+      const rows = tab.locator('.overview-runs tbody tr');
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 18);
+      await checkInsets(tab, '.overview-runs tbody tr');
+      await checkHovered(tab, '.overview-runs tbody tr');
+      assert.equal(await rows.first().getByText('National Machine Software').count(), 0, 'its own name is not repeated on every row');
+      assert.equal(await tab.locator('.overview-runs').evaluate((el: Element) => el.scrollWidth > el.clientWidth), false, 'nothing scrolls sideways');
+      assert.equal(await rows.last().locator('time').isVisible(), true, 'each row says when');
+      await tab.getByRole('link', { name: 'View runs' }).waitFor();
+    } finally {
+      await tab.close();
+    }
+  });
+
+  test(`A project agent's page has the app's page header alone: one title, one row of tabs, one type (${theme})`, { skip }, async () => {
+    const tab = await browser!.newPage({ viewport: { width: WIDE, height: 900 } });
+    tab.setDefaultTimeout(8000);
+    try {
+      const type = (selector: string) => tab.locator(selector).first().evaluate((el: Element) => { const { fontFamily, fontSize, fontWeight } = getComputedStyle(el); return { fontFamily, fontSize, fontWeight }; });
+      await tab.goto(`${url}?page=project-sessions&theme=${theme}`);
+      await tab.locator('.page-head h1').waitFor();
+      const project = await type('.page-head h1');
+      await tab.goto(`${url}?page=project-agent&theme=${theme}`);
+      await tab.getByRole('heading', { level: 1, name: 'Kestrel Design' }).waitFor();
+      assert.deepEqual(await type('.page-head h1'), project);
+      assert.equal(await tab.locator('h1').count(), 1);
+      assert.equal(await tab.locator('.local-tabs:visible').count(), 1);
+      const section = await type('.project-agent-overview h2');
+      await tab.getByRole('button', { name: 'Configuration' }).click();
+      assert.deepEqual(await type('.agent-section h2'), section, 'every tab heads its sections alike');
+      await tab.getByRole('button', { name: 'Agents', exact: true }).waitFor();
+    } finally {
+      await tab.close();
+    }
+  });
+
   test(`Factories keeps 11 failures until acknowledged individually or together (${theme})`, { skip }, async () => {
     const tab = await browser!.newPage({ viewport: { width: 1440, height: 900 } });
     tab.setDefaultTimeout(8000);
     try {
       await tab.goto(`${url}?page=failures&theme=${theme}`);
       const badge = tab.locator('.side-link.active .pr-count');
-      const rows = tab.locator('.failed-run');
-      await rows.first().locator('a').hover();
+      const rows = tab.locator('.overview-runs tbody tr');
+      await tab.getByRole('button', { name: 'Failed 11' }).click();
       assert.equal(await badge.innerText(), '11');
-      assert.equal(await rows.count(), 10);
-      await tab.getByRole('button', { name: 'Show more' }).click();
       assert.equal(await rows.count(), 11);
+      await rows.last().hover();
       await rows.last().getByRole('button').click();
       await tab.getByRole('button', { name: 'Acknowledge all (10)' }).waitFor();
       assert.equal(await badge.innerText(), '10');
@@ -128,7 +195,7 @@ for (const theme of ['light', 'dark']) {
     tab.setDefaultTimeout(8000);
     try {
       await tab.goto(`${url}?page=failures&theme=${theme}`);
-      const rows = tab.locator('.failed-run');
+      const rows = tab.locator('.overview-runs tbody tr');
       await rows.first().waitFor();
       assert.equal(await tab.evaluate(() => matchMedia('(hover: none)').matches), true);
       const button = rows.first().getByRole('button');
@@ -314,7 +381,7 @@ for (const theme of ['light', 'dark']) {
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
-      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true], ['jobs', '.inbox-row'],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
       ['project-sessions', '.stable .trow', true], ['overview-section', '.stable .trow', true],

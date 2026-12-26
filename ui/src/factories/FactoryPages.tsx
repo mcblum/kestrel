@@ -29,7 +29,7 @@ import { InputPage } from './InputPage.tsx';
 import { KIND_NAME } from './inputWords.ts';
 import { CHANGE_SECTIONS, type ChangeSection, changeTitle, isSection, useChangeSection } from './changeSections.ts';
 import { isRunningNow } from '@kestrel/agent-contract/workflows';
-import { RunningRow } from './FactoryHome.tsx';
+import { OverviewRuns } from './OverviewRuns.tsx';
 import { useRunTitle } from './runTitles.ts';
 
 type FactoryView = Extract<View, { kind: 'factories' }>;
@@ -75,20 +75,18 @@ function FactoryOverview({ f }: { f: FactorySummary }) {
   const { runs, workflows, all } = useFactoryWork(f.id);
   const titleOf = useRunTitle();
   const waiting = useMemo(() => waitingItems(arrivals, runs, all, f.id, titleOf), [arrivals, runs, all, f.id, titleOf]);
-  const running = useMemo(() => runs.filter(isRunningNow).sort((a, b) => b.updatedAt - a.updatedAt), [runs]);
+  const running = useMemo(() => runs.filter(isRunningNow).length, [runs]);
   const latest = arrivals.find((a) => a.factory === f.id);
   const at = (section?: FactoryView['section']): FactoryView => ({ kind: 'factories', factory: f.id, ...(section ? { section } : {}) });
   const more = (section: FactoryView['section'], label: string) => <To view={at(section)}>{label} <ArrowRight aria-hidden /></To>;
-  const strip: [typeof Folders, number, string, FactoryView['section']][] = [[Folders, f.projects.length, f.projects.length === 1 ? 'project' : 'projects', 'teams'], [WorkflowIcon, workflows.length, workflows.length === 1 ? 'workflow' : 'workflows', 'workflows'], [Rows3, running.length, 'running', 'runs'], [Hand, waiting.length, 'waiting on you', 'runs']];
+  const strip: [typeof Folders, number, string, FactoryView['section']][] = [[Folders, f.projects.length, f.projects.length === 1 ? 'project' : 'projects', 'teams'], [WorkflowIcon, workflows.length, workflows.length === 1 ? 'workflow' : 'workflows', 'workflows'], [Rows3, running, 'running', 'runs'], [Hand, waiting.length, 'waiting on you', 'runs']];
   return <>
     {!f.builtIn && <DraftLink factory={f.id} />}
     <div className="strip">{strip.map(([Icon, n, label, section]) => <To key={label} view={at(section)}><Icon aria-hidden /><strong>{n}</strong>{label}</To>)}</div>
     <div className="overview-grid">
       <div>
         {waiting.length > 0 && <Section title="Waiting on you" count={waiting.length}><Queue items={waiting} names={null} now={now} /></Section>}
-        <Section title="Running now" count={running.length} action={more('runs', 'View runs')}>
-          {running.length ? running.map((run) => <RunningRow key={run.id} run={run} />) : <p className="note">No runs are active.</p>}
-        </Section>
+        <OverviewRuns page={`factory.${f.id}`} runs={runs} names={null} builtIn={f.builtIn === true} more={more('runs', 'View runs')} />
         <Section title="Workflows" count={workflows.length} action={more('workflows', 'View all')}>
           {!workflows.length && <p className="note">Give your foreman a workflow for incoming requests. <AddWorkflow f={f} /></p>}
           {workflows.map((w) => {

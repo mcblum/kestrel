@@ -2,8 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { JobRunRow } from '@kestrel/factories';
 import { openFrom } from '../components/controls/anchor.ts';
-import { act, call } from '../store.ts';
-import { jobPath, jsonBody } from './jobActions.ts';
+import { newRunId, startJob, type StartKind } from './jobActions.ts';
 
 export function useJobTrial() {
   const [pending, setPending] = useState(false);
@@ -13,17 +12,17 @@ export function useJobTrial() {
   return {
     pending,
     rows: (saved: JobRunRow[]) => [...optimistic.filter(row => !saved.some(run => run.occurrence === row.occurrence)), ...saved],
-    run: async (machine: string, savedJob: () => Promise<string | null>) => {
+    run: async (machine: string, savedJob: () => Promise<string | null>, kind: StartKind = 'test') => {
       if (running.current) return;
       running.current = true;
       setPending(true);
       try {
         const id = await savedJob();
         if (!id) return;
-        const runId = crypto.randomUUID();
-        const row: JobRunRow = { occurrence: `t-${runId}`, at: Date.now(), outcome: 'running', computer: machine, sessionId: null, test: true };
+        const runId = newRunId(kind);
+        const row: JobRunRow = { occurrence: `t-${runId}`, at: Date.now(), outcome: 'running', computer: machine, sessionId: null, test: kind === 'test' };
         setOptimistic(rows => [row, ...rows]);
-        const result = await act(() => call<{ sessionId: string }>(`${jobPath(id)}/run`, jsonBody('POST', { machine, runId })));
+        const result = await startJob(id, machine, runId);
         setOptimistic(rows => rows.flatMap(run => run === row ? result ? [{ ...row, sessionId: result.sessionId }] : [] : [run]));
         return id;
       } finally {
@@ -34,17 +33,24 @@ export function useJobTrial() {
   };
 }
 
-export function JobTryButton({ computers, name, disabled, changed, run }: {
+/** Starts the job by hand on one of its computers: a menu of them when it has several. */
+export function JobStartButton({ label, title, computers, name, disabled, run }: {
+  label: string;
+  title: string;
   computers: string[];
   name: (id: string) => string;
   disabled?: boolean;
-  changed?: boolean;
   run: (machine: string) => Promise<void>;
 }) {
   const menu = computers.length > 1;
-  return <button type="button" className="secondary-button small" disabled={disabled || !computers.length}
+  return <button type="button" className="secondary-button small" title={title} disabled={disabled || !computers.length}
     aria-haspopup={menu ? 'menu' : undefined} onClick={event => {
       if (menu) openFrom(event.currentTarget, computers.map(id => ({ id, label: name(id) })), item => void run(item.id));
       else if (computers[0]) void run(computers[0]);
-    }}>{changed ? 'Save and try' : 'Try job'}{menu && <ChevronDown aria-hidden />}</button>;
+    }}>{label}{menu && <ChevronDown aria-hidden />}</button>;
+}
+
+/** Try job: a test run. */
+export function JobTryButton({ changed, ...props }: Omit<Parameters<typeof JobStartButton>[0], 'label' | 'title'> & { changed?: boolean }) {
+  return <JobStartButton {...props} label={changed ? 'Save and try' : 'Try job'} title="Starts a test run. It does not change the job’s status." />;
 }

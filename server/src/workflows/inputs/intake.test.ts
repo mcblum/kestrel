@@ -44,6 +44,16 @@ describe('one computer takes what arrived at a factory', () => {
     return { a, b, id };
   }
 
+  it('keeps in the factory\'s history a schedule no computer could run, once, and starts nothing', async () => {
+    const { a } = await two();
+    a.factory.inputs = [inputOf('hourly', { kind: 'schedule', schedule: { rule: 'FREQ=HOURLY', zone: 'UTC', from: '2026-01-01T00:00' }, text: 'Look.' }, null, 'Hourly')];
+    const due = { ...arrival('hourly', 'schedule|hourly|1'), from: { kind: 'schedule' as const, label: 'its schedule', repository: null } };
+    await a.intake.couldNotStart(due, '"Attic" is not in your account.');
+    await a.intake.couldNotStart(due, 'Again.');
+    expect(await a.arrivals.list()).toMatchObject([{ decision: 'failed', reason: '"Attic" is not in your account.', source: { name: 'Hourly' }, runs: [] }]);
+    expect(await a.service.runs.list()).toEqual([]);
+  });
+
   const collecting: FactoryInputSpec[] = [
     { kind: 'hook', id: 'hook-1', signature: null, dedupe: null },
     { kind: 'schedule', schedule: { rule: 'FREQ=DAILY', zone: 'UTC', from: '2026-12-13T09:00' }, text: 'Check the queue' },

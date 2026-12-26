@@ -3,6 +3,7 @@
 // desktop's `desktopUpdate`), never from a copy kept elsewhere; this computer's from its own settings. Pure and
 // browser-safe: Settings → Factories → Computers, the workflow's page and the "nobody took it" words all read it here.
 import type { RemoteStartChoices } from '@kestrel/agent-contract/computers';
+import { workflowRunsOn } from '@kestrel/agent-contract/workflows';
 
 /** One computer of the account as the rule reads it. `takes`: null when it published nothing to say. */
 export interface FactoryComputer {
@@ -20,9 +21,9 @@ export function factoryWorkOf(offers: Pick<RemoteStartChoices, 'node' | 'desktop
   return offers.node?.settings.factoryWork ?? offers.desktopUpdate?.factoryWork ?? true;
 }
 
-/** The computers a workflow may run on: those its `on` names (by name or id), or every one when it names none. */
+/** The computers a workflow may run on: those its `on` means (`workflowRunsOn`), or every one when it names none. */
 export function factoryComputersOf(on: readonly string[], computers: readonly FactoryComputer[]): FactoryComputer[] {
-  return on.length === 0 ? [...computers] : computers.filter((c) => on.includes(c.name) || on.includes(c.id));
+  return computers.filter((c) => workflowRunsOn(on, c.id, [c.name]));
 }
 
 /** Where a computer's "Takes factory work" is switched on, as every sentence says it. */

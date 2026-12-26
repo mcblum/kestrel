@@ -4,7 +4,8 @@ import type { Background } from '../background/registry.ts';
 import { realTimers, Runner, type PassContext, type Timers } from '../background/runner.ts';
 import type { Session } from '@kestrel/agent-contract/core';
 import { bookWithRun, clipJobSummary, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '@kestrel/factories';
-import { dueOccurrence, nextOccurrence, testOccurrence, type JobOccurrence } from '@kestrel/agent-contract/workflows';
+import type { Fields } from '@kestrel/agent-contract/sidebar';
+import { catchUpWindow, dueOccurrence, nextOccurrence, startedByHand, testOccurrence, type JobOccurrence } from '@kestrel/agent-contract/workflows';
 import { JOB_STAGGER_MS, jobStep, type ClaimAnswer } from '../shared/job-step.ts';
 import { isFailureNote, TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
 import type { JobAnnouncement, JobsBook } from './book.ts';
@@ -56,10 +57,18 @@ interface SchedulerDeps {
   ready?(job: Job, occ: JobOccurrence): Promise<{ until: number } | null>;
   /** This computer's turn among a job's computers when load-based routing orders them (load-routing/service.ts); null: the job's own order. */
   turn?(on: readonly string[], me: string): Promise<number | null>;
+  /**
+   * Why no computer of the account can run a job with these computers, or null when one can or that is not known yet; and
+   * what else is told once such a run was recorded as failed here.
+   */
+  nobody?: { why(on: readonly string[]): string | null; told?(job: Job, occ: JobOccurrence, why: string): Promise<void> };
   stop(sessionId: string): Promise<void>;
   onSessionsChange(run: () => void): () => void;
   changed?(): void;
 }
+
+/** A newly saved schedule or resumed job starts with its first future occurrence. */
+const enabledAt = (book: Fields, job: Job): number => Math.max(job.head.at, book[`j|${job.id}|paused`]?.[0] ?? 0, book[`j|${job.id}|schedule`]?.[0] ?? 0);
 
 export class JobsScheduler {
   private readonly runner: Runner;
@@ -171,11 +180,12 @@ export class JobsScheduler {
         }
       }
       wake = Math.min(wake, next.at);
-      if (place < 0) continue;
+      if (place < 0) {
+        wake = Math.min(wake, await this.failWithoutComputer(job, machine.id, jobClaims, now));
+        continue;
+      }
       const due = dueOccurrence(job.schedule, now);
-      // A newly saved schedule or resumed job starts with its first future occurrence.
-      const enabledAt = Math.max(job.head.at, book[`j|${job.id}|paused`]?.[0] ?? 0, book[`j|${job.id}|schedule`]?.[0] ?? 0);
-      if (!due || due.at < enabledAt) continue;
+      if (!due || due.at < enabledAt(book, job)) continue;
       const turn = local ? place : await this.deps.turn?.(job.on, machine.id) ?? place;
       const stagger = due.at + turn * JOB_STAGGER_MS;
       if (stagger > now) wake = Math.min(wake, stagger);
@@ -207,6 +217,29 @@ export class JobsScheduler {
     }, Math.min(2_147_483_647, Math.max(1, wake - this.timers.now())));
   }
 
+  /**
+   * An occurrence no computer of the account can run: failed, saying why, instead of passing in silence. None of the
+   * job's own computers is there to say it, so any other one does, by the claim every run is taken by: one computer gets
+   * it, and the service tells of its failure once. Those the job names go first, should one be back meanwhile. Nothing
+   * is said while the account's computers are not known, or the claim cannot be had: a later pass looks again, and past
+   * its window the service says the run was missed. Returns when to look again.
+   */
+  private async failWithoutComputer(job: Job, machine: string, claims: JobClaims, now: number): Promise<number> {
+    const due = dueOccurrence(job.schedule, now);
+    const why = this.deps.nobody?.why(job.on);
+    if (!due || !why || due.at < enabledAt(await this.deps.book.book(), job) || job.runs.some((run) => run.occurrence === due.id)) return Infinity;
+    if (now > due.at + catchUpWindow(job.schedule, due.at)) return Infinity;
+    const at = due.at + job.on.length * JOB_STAGGER_MS;
+    if (now < at) return at;
+    const answer = await claims.claim(due, { ...job, def: { ...job.def, retryElsewhere: false } });
+    if (answer === 'unreachable') return now + JOB_STAGGER_MS;
+    if (answer !== 'yours') return Infinity;
+    await this.record(job, due.id, { by: machine, session: randomUUID(), at: now });
+    await this.finish({ ...job, def: { ...job.def, retryElsewhere: false } }, due, { outcome: 'failed', summary: why, at: now }, claims);
+    await this.deps.nobody?.told?.(job, due, why);
+    return Infinity;
+  }
+
   private async settleRuns(sessions: ReadonlyMap<string, Session>, now: number): Promise<number> {
     let wake = Infinity;
     for (const [id, run] of this.active) {
@@ -227,7 +260,7 @@ export class JobsScheduler {
       const summary = outcome === 'timed-out' ? 'The run reached its time limit.'
         : outcome === 'failed' && report?.outcome !== 'failed' ? session?.note || 'The run was interrupted.'
         : report?.summary ?? 'The run ended without reporting.';
-      const at = run.occurrence.startsWith('t-') ? run.claim.at : Number(run.occurrence) * 60_000;
+      const at = startedByHand(run.occurrence) ? run.claim.at : Number(run.occurrence) * 60_000;
       await this.finish(run.job, { id: run.occurrence, at }, { outcome, summary, at: now }, run.claims);
       this.reports.delete(id);
       this.active.delete(id);
@@ -235,10 +268,11 @@ export class JobsScheduler {
     return wake;
   }
 
+  /** Runs a person started that are starting now: Run now and tests alike. */
   private readonly tests = new Map<string, Promise<{ sessionId: string }>>();
 
   testRun(id: string, runId: string): Promise<{ sessionId: string }> {
-    if (!/^[\w-]{1,128}$/.test(runId)) return Promise.reject(new Refused('Give the test run a valid id.'));
+    if (!/^[\w-]{1,128}$/.test(runId)) return Promise.reject(new Refused('Give the run a valid id.'));
     const key = `${id}|${runId}`;
     const pending = this.tests.get(key);
     if (pending) return pending;
@@ -258,12 +292,12 @@ export class JobsScheduler {
       session.jobRun?.job === job.id && session.jobRun.occurrence === occ.id);
     if (alreadyStarted) return { sessionId: alreadyStarted.id };
     const existing = job.runs.find((run) => run.occurrence === occ.id);
-    if (existing) throw new Refused(existing.end?.summary || 'This test was already picked up.');
+    if (existing) throw new Refused(existing.end?.summary || 'This run was already picked up.');
     if (job.runs.some((run) => run.claim && !run.end)) throw new Refused('A run of this job is already in progress.');
     const claims = privateRun || !machine.account ? localClaims : this.deps.claims ?? unavailableClaims;
-    if (await claims.claim(occ, job) !== 'yours') throw new Refused('This computer could not claim the test run.');
+    if (await claims.claim(occ, job) !== 'yours') throw new Refused('This computer could not claim the run.');
     const sessionId = await this.launch(job, occ, machine.id, claims, privateRun, true);
-    if (!sessionId) throw new Refused('This computer could not start the test run.');
+    if (!sessionId) throw new Refused('This computer could not start the run.');
     return { sessionId };
   }
 

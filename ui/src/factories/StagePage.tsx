@@ -13,6 +13,7 @@ import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/core
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import { opener, openView } from '../route.ts';
 import { useWhoDoesWhat } from '../whoDoesWhat.ts';
+import { useAccountComputers } from './workflowsData.ts';
 import { useAgents, useRoles } from './agentsData.ts';
 import { useRunTitle } from './runTitles.ts';
 import { useFactoryWork } from './workflowPageData.ts';
@@ -46,6 +47,7 @@ export function StagePage({ workflow, stageId }: { workflow: WorkflowSummary; st
   const agents = useAgents();
   const roles = useRoles();
   const who = useWhoDoesWhat();
+  const computers = useAccountComputers();
   const work = useFactoryWork(workflow.id);
   const here = work.byStage[stageId] ?? [];
   const runner = runnerOf(stage, workflow.def.project, agents, roles, who, workflow.factory ?? null);
@@ -55,7 +57,7 @@ export function StagePage({ workflow, stageId }: { workflow: WorkflowSummary; st
   const runBy = runner === null ? (('gate' in stage.does) ? 'You' : 'Kestrel')
     : 'agent' in runner ? <button type="button" {...opener((newTab) => openView({ kind: 'factories', agent: runner.agent.id }, newTab))}>{runner.agent.def.name} ↗</button>
     : runner.preset;
-  const execution: [string, React.ReactNode][] = [['Run by', runBy], ['Retries', stage.retries], ['Time limit', `${stage.timeoutMinutes} min`], ['Session', session], ['Computer', runsOn(workflow.def.on)]];
+  const execution: [string, React.ReactNode][] = [['Run by', runBy], ['Retries', stage.retries], ['Time limit', `${stage.timeoutMinutes} min`], ['Session', session], ['Computer', runsOn(workflow.def.on, computers)]];
   return <div className="ff-detailgrid">
     <section>
       <h2>Stage instructions</h2><p className="instruction-paper">{instructions}</p>

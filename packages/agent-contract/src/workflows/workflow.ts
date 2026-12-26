@@ -8,6 +8,7 @@
 // WORKFLOW_ACTIONS, which Kestrel itself carries out), `command` (a shell command whose exit says pass or fail), or
 // `gate` (a card the user answers with the stage's `to` as its choices). Loops are allowed; the workflow's `limits` and
 // each stage's `retries` bound them (shared/workflow-run.ts).
+import { computerIdOf, computerLabel, isComputerRef, type AccountComputers } from '../computers/account-computers.ts';
 import { holdsKey } from '../projects/project-material-record.ts';
 import { CHAIN_DEPTH_MAX } from './workflow-chain.ts';
 import { NEST_ID, NEST_NAME } from '../factories/factory-ids.ts';
@@ -46,6 +47,9 @@ export const DEFAULT_SESSION_MINUTES = 60;
 export const DEFAULT_COMMAND_MINUTES = 10;
 /** Computers a workflow names, in order. */
 export const FACTORY_COMPUTERS_MAX = 8;
+/** A computer's id or name in `on`, and one written as its name with its id behind it. */
+const COMPUTER_REF_MAX = 80;
+const COMPUTER_LABEL_MAX = 200;
 export const WORKFLOW_INPUTS_MAX = 8;
 /** The workflow's limits: stage runs in one run (a loop counts each time round) and its minutes. */
 export const LIMIT_STAGES_MAX = 200;
@@ -75,7 +79,7 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on, quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on (the computers that may run it, in order, each by its name; Kestrel keeps which computer it is, so renaming it later changes nothing), quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
@@ -228,11 +232,17 @@ export interface WorkflowLimits {
   minutes: number;
 }
 
-/** A standalone installation has only one computer. Account workflows may name a computer by id or display name. */
+/**
+ * Whether a workflow runs on a computer: the one rule every place that asks goes by. A standalone installation has only
+ * one computer. `on` holds ids; one saved before that, and not read yet by a computer that could, still names its own.
+ */
 export function workflowRunsOn(on: readonly string[], id: string, names: readonly string[]): boolean {
-  return id === 'local' || !on.length || on.some(target => target === id ||
-    names.some(name => name.trim().toLowerCase() === target.trim().toLowerCase()));
+  return id === 'local' || !on.length || on.some(target => isComputerRef(target, id, names));
 }
+
+/** This computer's place in a workflow's order, by the same rule; -1 when it is not one of its computers. */
+export const workflowPlace = (on: readonly string[], id: string, names: readonly string[]): number =>
+  id === 'local' || !on.length ? 0 : on.findIndex(target => isComputerRef(target, id, names));
 
 export interface Workflow {
   name: string;
@@ -242,7 +252,7 @@ export interface Workflow {
   quiet?: boolean;
   /** Archive sessions the run created after a successful finish. */
   archiveOnSuccess?: boolean;
-  /** The computers that may run it, in order; none means whichever computer it is started on. */
+  /** The computers that may run it, by id and in order (computers/account-computers.ts); none means whichever computer it is started on. */
   on: string[];
   start: string;
   /** What whoever starts a run answers (the person, an agent, the foreman, a pinned input's saved answers). */
@@ -299,6 +309,10 @@ export interface WorkflowKnown {
    * not known, where a stage's preset is taken as written and run time looks for it.
    */
   presets?: readonly { id: string; name: string }[];
+  /** The account's computers, which `on` names and is kept by the id of; absent where they are not known, where it is taken as written. */
+  computers?: AccountComputers;
+  /** What the version it replaces names in `on`, which may stay though it means no computer now. */
+  keptComputers?: readonly string[];
   /** The account's channels, which a notify stage names; absent where they are not known, where sending checks it. */
   channels?: readonly { name: string; kind: string }[];
 }
@@ -804,7 +818,7 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
   if (value.on !== undefined && !Array.isArray(value.on)) fail('on', 'list the computers that may run it, in order.');
   if (value.quiet !== undefined && typeof value.quiet !== 'boolean') fail('quiet', 'use true or false.');
   if (value.archiveOnSuccess !== undefined && typeof value.archiveOnSuccess !== 'boolean') fail('archiveOnSuccess', 'use true or false.');
-  const on = ((value.on as unknown[] | undefined) ?? []).map((c, i) => boundedText(c, `on[${i}]`, 80, true));
+  const on = ((value.on as unknown[] | undefined) ?? []).map((c, i) => readComputer(c, `on[${i}]`, known));
   if (on.length > FACTORY_COMPUTERS_MAX) fail('on', `at most ${FACTORY_COMPUTERS_MAX} computers.`);
   if (new Set(on).size !== on.length) fail('on', 'a computer is named twice.');
   const legacyInputs = readInputs(value.inputs, known.lenient === true);
@@ -841,6 +855,14 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
     },
   };
   return { workflow, legacyInputs };
+}
+
+/** A computer in `on`, kept by its id: as written where the account's computers are not known (a stored definition read back). */
+function readComputer(value: unknown, where: string, known: WorkflowKnown): string {
+  if (!known.computers) return boundedText(value, where, known.lenient ? COMPUTER_LABEL_MAX : COMPUTER_REF_MAX, true);
+  const found = computerIdOf(boundedText(value, where, COMPUTER_LABEL_MAX, true), known.computers, known.keptComputers);
+  if ('problem' in found) return fail(where, found.problem);
+  return found.id.length > COMPUTER_REF_MAX ? fail(where, `at most ${COMPUTER_REF_MAX} characters.`) : found.id;
 }
 
 function formRead(value: unknown, where: string): Field[] {
@@ -994,6 +1016,10 @@ export function workflowText(f: Workflow): string {
     2,
   );
 }
+
+/** The workflow as people and agents read and edit it: its computers by name, which a save reads back to the same ids. */
+export const shownWorkflow = (f: Workflow, account: AccountComputers): Workflow => ({ ...f, on: f.on.map((ref) => computerLabel(ref, account)) });
+export const shownWorkflowText = (f: Workflow, account: AccountComputers): string => workflowText(shownWorkflow(f, account));
 
 /** Every piece of text in a workflow, for the key-shape rule where a stored one is read back. */
 export const workflowHoldsKey = (f: Workflow): boolean => holdsKey(workflowText(f));

@@ -6,7 +6,8 @@ import { Refused } from '@kestrel/agent-contract/core';
 import { bookWithInputSwitch, inputSwitchesOf } from '@kestrel/factories';
 import { INPUTS_OFF, isSwitchedKind, SWITCHED_INPUT_KINDS, type InputSwitches, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import { bookWithWorkflow, bookWithoutWorkflow, workflowsOf, workflowOf, workflowVersion, isWorkflowId, LOCAL_WORKFLOW_MACHINE, MAX_WORKFLOWS, type AccountWorkflow } from '@kestrel/factories';
-import { workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/workflows';
+import { computersById, NO_ACCOUNT_COMPUTERS, type AccountComputers } from '@kestrel/agent-contract/computers';
+import { shownWorkflowText, workflowText, parseWorkflow, startsOf, type KnownFactory, type KnownWorkflow, type Workflow, type WorkflowKnown } from '@kestrel/agent-contract/workflows';
 import type { CardTemplate } from '@kestrel/agent-contract/factories';
 import { checkAnswers } from '@kestrel/agent-contract/workflows';
 import { startedByRefusal } from '@kestrel/agent-contract/workflows';
@@ -57,6 +58,8 @@ export class WorkflowsService {
   private missed: MissedArrival[] = [];
   /** This computer's id on the account, or `local` before it has one. Set where Kestrel Connect starts. */
   machine: () => string = () => LOCAL_WORKFLOW_MACHINE;
+  /** The account's computers as they are known now, which a definition names by id. Set where Kestrel Connect starts. */
+  computers: () => AccountComputers = () => NO_ACCOUNT_COMPUTERS;
   /** The clock the view's last 30 days are counted by. */
   now: () => number = () => Date.now();
   /**
@@ -81,6 +84,11 @@ export class WorkflowsService {
     for (const listener of this.listeners) listener();
   }
 
+  /** A computer of the account joined, left or was renamed (workflows/computers.ts): the view names them. */
+  computersChanged(): void {
+    this.changed();
+  }
+
   /** What nobody took, as the "nobody took it" pass worked it out; the view changes only when the list did. */
   setMissed(missed: readonly MissedArrival[]): void {
     if (missed.length === this.missed.length && missed.every((m, n) => m.key === this.missed[n]!.key)) return;
@@ -94,6 +102,7 @@ export class WorkflowsService {
       runs,
       inputs: inputSwitchesOf(book),
       missed: this.missed,
+      computers: this.computers(),
     }));
     return this.cached;
   }
@@ -118,9 +127,14 @@ export class WorkflowsService {
     return found;
   }
 
-  /** A definition read and checked against the account's roles and agents: the workflow, or `Refused` with the place and the reason. */
-  async parse(raw: unknown, chain?: { factory: string; self: string | null }): Promise<Workflow> {
-    const known = await this.known();
+  /**
+   * A definition read and checked against the account's roles, agents and computers: the workflow, or `Refused` with the
+   * place and the reason. `replaces`: the workflow it is a new version of, whose computers (its earlier versions' too, so
+   * one can be restored) stay allowed when one of them is gone from the account.
+   */
+  async parse(raw: unknown, chain?: { factory: string; self: string | null }, replaces: string | null = chain?.self ?? null): Promise<Workflow> {
+    const before = replaces && isWorkflowId(replaces) ? workflowOf(await this.book.book(), replaces) : null;
+    const known: WorkflowKnown = { ...(await this.known()), computers: this.computers(), ...(before ? { keptComputers: [before.def, ...before.versions.map((v) => v.workflow)].flatMap((f) => f.on) } : {}) };
     const factories = await this.knownFactories();
     const home = chain ? factories.find((f) => f.id === chain.factory) : undefined;
     const cards = await this.cardLibrary(chain?.factory ?? null);
@@ -136,7 +150,7 @@ export class WorkflowsService {
    */
   async save(id: string | null, raw: unknown, factory?: string): Promise<{ id: string; version: number }> {
     if (id && builtIn(id)) throw new Refused(BUILT_IN_REFUSAL);
-    const home = await this.homeFor(id, await this.parse(raw), factory);
+    const home = await this.homeFor(id, await this.parse(raw, undefined, id), factory);
     // Read again against the other workflows of its factory: the ones its stages start (shared/workflow-chain.ts).
     const def = await this.parse(raw, { factory: home, self: id });
     const target = id ?? this.newId();
@@ -147,7 +161,7 @@ export class WorkflowsService {
       if (!existing && all.length >= MAX_WORKFLOWS) throw new Refused(`There can be at most ${MAX_WORKFLOWS} workflows.`);
       const twin = [...all, ...BUILT_IN].find((f) => f.id !== target && f.def.name.toLowerCase() === def.name.toLowerCase());
       if (twin) throw new Refused(`There is already a workflow called "${twin.def.name}". Give this one another name.`);
-      if (existing && workflowText(existing.def) === workflowText(def)) throw new Refused(`That is version ${existing.version} as it is: nothing changed.`);
+      if (existing && this.unchanged(existing.def, def)) throw new Refused(`That is version ${existing.version} as it is: nothing changed.`);
       if (existing) {
         const problem = startersProblem(book, existing.factory, target, def);
         if (problem) throw new Refused(problem, 'options');
@@ -158,6 +172,11 @@ export class WorkflowsService {
     // Naming an artifact holds it from this save on (docs/designs/kestrel-artifacts.md, section 8).
     await this.saved?.(home, def).catch((error: unknown) => console.error('[kestrel] could not hold the artifacts a workflow names', error instanceof Error ? error.message : String(error)));
     return saved;
+  }
+
+  /** Whether a definition is the one saved already, one saved by its computers' names included. */
+  unchanged(saved: Workflow, def: Workflow): boolean {
+    return workflowText({ ...saved, on: computersById(saved.on, this.computers()) }) === workflowText(def);
   }
 
   /** Told after a definition is saved by the user here, with its factory: the runtime holds the artifacts it names. */
@@ -192,13 +211,13 @@ export class WorkflowsService {
     return (await this.homes()).some((f) => f.id === factory && f.projects.some((p) => keys.includes(p)));
   }
 
-  /** What changed between two kept versions of a workflow, as a unified diff of their canonical texts. */
+  /** What changed between two kept versions of a workflow, as a unified diff of their texts as they are shown. */
   async diff(id: string, from: number, to: number): Promise<{ diff: string }> {
     const f = await this.workflow(id);
     const a = workflowVersion(f, from);
     const b = workflowVersion(f, to);
     if (!a || !b) throw new Refused(`Version ${!a ? from : to} of "${f.def.name}" is not kept.`);
-    return { diff: await instructionsDiff(workflowText(a), workflowText(b), from, to) };
+    return { diff: await instructionsDiff(shownWorkflowText(a, this.computers()), shownWorkflowText(b, this.computers()), from, to) };
   }
 
   delete(id: string): Promise<{ deleted: string }> {

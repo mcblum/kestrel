@@ -892,7 +892,7 @@ interface OpSpec {
 export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'job.pause': { mapsTo: 'PATCH /api/jobs/:id', held: { kind: 'job', by: 'jobId' }, fields: ['jobId', 'paused'],
     check: (a) => all({ jobId: id(a, 'jobId'), paused: flag(a, 'paused') }) },
-  // Asked of each computer in the job's list the caller chooses (`perform(..., { at })`), as Try job is.
+  // Asked of each computer in the job's list the caller chooses (`perform(..., { at })`), as Try job and Run now are.
   'job.preflight': { mapsTo: 'POST /api/jobs/:id/preflight', who: 'desk', never: 'job.preflight', held: { kind: 'computer', by: AT },
     fields: ['jobId'], check: (a) => all({ jobId: id(a, 'jobId') }) },
   'job.run': { mapsTo: 'POST /api/jobs/:id/run', who: 'desk', never: 'job.run', held: { kind: 'computer', by: AT },

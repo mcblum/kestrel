@@ -13,14 +13,15 @@ import { StageKindIcon } from './FlowAtoms.tsx';
 import { useRoles, useAgents } from './agentsData.ts';
 import { useInputSwitches } from './inputsData.ts';
 import { useFactories } from './factoryData.ts';
-import { useWorkflows } from './workflowsData.ts';
+import { computerWords, type AccountComputers } from '@kestrel/agent-contract/computers';
+import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import { useRunTitle } from './runTitles.ts';
 import { flowStatus, openRunsLabel } from '@kestrel/factories';
 import { To } from './Floor.tsx';
 import { insertStage, removeStage } from './workflowEdits.ts';
 import { isSecretsPath, SECRETS_CHECK, secretRowsOf } from './stageSecrets.ts';
 
-export const runsOn = (on: readonly string[]): string => on.length ? on.join(', ') : 'Any computer';
+export const runsOn = (on: readonly string[], account: AccountComputers): string => on.length ? computerWords(on, account) : 'Any computer';
 const routeLabel = (way: WorkflowStage['to'][number]) =>
   way.when || (way.on === 'fail' ? 'On failure' : way.on === 'pass' ? 'On success' : '');
 const NONE: readonly Run[] = [];
@@ -111,6 +112,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
   const agents = useAgents();
   const factories = useFactories();
   const workflows = useWorkflows();
+  const computers = useAccountComputers();
   const work = useFactoryWork(workflow.id);
   const runTitle = useRunTitle();
   const [setup, setSetup] = useRemembered(`workflow.${workflow.id}.setup`, '');
@@ -195,7 +197,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
         <dt>Started by</dt><dd>{workflow.builtIn ? 'A session' : 'You or a session'}
           {inputs.map(input => <div key={input.id}>{input.spec?.kind === 'schedule'
             ? `${scheduleWords(input.spec.schedule)} · ${input.spec.schedule.zone}` : input.name}{!switches[input.kind] && ' · off in Settings'}</div>)}</dd>
-        <dt>Runs on</dt><dd>{runsOn(def.on)}</dd>
+        <dt>Runs on</dt><dd>{runsOn(def.on, computers)}</dd>
         {(!setup || locked) && <>
           <dt>First stage</dt><dd>{name(def.start)}</dd>
           <dt>Questions</dt><dd>{def.options?.length ? def.options.map(field => <div key={field.id}>{field.label}</div>) : 'None before the first stage'}</dd>

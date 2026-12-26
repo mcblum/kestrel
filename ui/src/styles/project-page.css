@@ -5,6 +5,7 @@
 .kestrel .page.column.collection { max-width: calc(var(--col-collection) + 2 * var(--pad)); }
 
 .kestrel .local-tabs { display: flex; flex-wrap: wrap; gap: 2px 20px; border-bottom: 1px solid var(--s-line); margin-top: calc(var(--space-section) * -0.5); }
+.kestrel .local-tabs[hidden] { display: none; }
 .kestrel .local-tab { position: relative; white-space: nowrap; background: none; border: 0; padding: 6px 0 8px; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .local-tab:hover { color: var(--s-ink); }
 .kestrel .local-tab.selected { color: var(--s-ink); font-weight: 500; }

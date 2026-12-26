@@ -4,16 +4,17 @@ import type { JobPreflightLine } from '@kestrel/factories';
 import type { JobRunRow, JobsView, JobVerdict } from '@kestrel/factories';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
+import { computerIdOf, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { Refused } from '@kestrel/agent-contract/core';
-import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '@kestrel/factories';
-import { occurrencesOf, nextOccurrence, scheduleWords, upcoming } from '@kestrel/agent-contract/workflows';
+import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithCleared, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isCleared, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '@kestrel/factories';
+import { isTestRun, startedByHand, occurrencesOf, nextOccurrence, scheduleWords, upcoming } from '@kestrel/agent-contract/workflows';
 import type { JobsBook } from './book.ts';
 
 export class JobsService {
   privateJob?: (job: Job) => Promise<boolean>;
   preflightHere?: (id: string, remote?: boolean) => Promise<JobPreflightLine[]>;
   runHere?: (id: string, runId: string, remote?: boolean) => Promise<{ sessionId: string }>;
-  /** A pre-flight or test run on another computer of the job's list, through the funnel (`held.perform(op, args, { at })`). */
+  /** A pre-flight, Run now or test run on another computer of the job's list, through the funnel (`held.perform(op, args, { at })`). */
   perform?: (machine: string, op: 'job.preflight' | 'job.run', args: { jobId: string; runId?: string }) => Promise<unknown>;
 
   /** Whether this computer has the job (the funnel's `job`). */
@@ -26,7 +27,7 @@ export class JobsService {
     if (!job) throw new Refused('This job no longer exists.');
     if (input.machine !== undefined && typeof input.machine !== 'string') throw new Refused('Choose a computer.');
     const runId = input.runId;
-    if (op === 'job.run' && (typeof runId !== 'string' || !/^[\w-]{1,128}$/.test(runId))) throw new Refused('Give the test run a valid id.');
+    if (op === 'job.run' && (typeof runId !== 'string' || !/^[\w-]{1,128}$/.test(runId))) throw new Refused('Give the run a valid id.');
     const machines = typeof input.machine === 'string' ? [input.machine] : op === 'job.preflight' && !(await this.privateJob?.(job)) ? job.on : [this.machine()];
     const onMachine = async (machine: string) => {
       if (!job.on.includes(machine) && machine !== this.machine()) throw new Refused('This computer is not in the job’s computer list.');
@@ -56,6 +57,8 @@ export class JobsService {
   }
 
   computers: () => { id: string; name: string }[] = () => [{ id: this.here(), name: 'This computer' }];
+  /** The account's computers with what is known of the list, by which a name is read; the plain list when not set. */
+  accountComputers: () => AccountComputers = () => ({ state: 'read', here: this.here(), computers: this.computers() });
   projectNames?: () => Promise<ReadonlyMap<string, string>>;
   resolveProject?: (given: string) => Promise<string>;
   /** A preset named by id or name, as the job stores it: its id (shared/who-does-what.ts `presetNamed`). Refused when there is none. */
@@ -68,9 +71,9 @@ export class JobsService {
   }
 
   resolveComputer(name: string): string {
-    const matches = this.computers().filter((computer) => computer.name.toLowerCase() === name.trim().toLowerCase());
-    if (matches.length !== 1) throw new Refused(matches.length ? 'More than one computer has that name.' : 'That computer is not in your account.');
-    return matches[0]!.id;
+    const found = computerIdOf(name, this.accountComputers());
+    if ('problem' in found) throw new Refused(found.problem);
+    return found.id;
   }
 
   requireKnownComputers(on: readonly string[]): void {
@@ -193,29 +196,32 @@ export class JobsService {
       const ordered = [...occurrences].flatMap((occurrence): JobRunRow[] => {
         const run = byOccurrence.get(occurrence);
         const verdict = verdicts[occurrence];
-        const test = occurrence.startsWith('t-');
+        const test = isTestRun(occurrence);
         const holder = verdict?.holder ?? run?.claim?.by ?? null;
-        const outcome = runStatusOf(run, verdict, holder, test);
+        const outcome = runStatusOf(run, verdict, holder, startedByHand(occurrence));
         if (!outcome) return [];
+        const at = run?.claim?.at ?? run?.end?.at ?? Number(occurrence) * 60_000;
         return [{
-          occurrence, at: run?.claim?.at ?? run?.end?.at ?? Number(occurrence) * 60_000,
+          occurrence, at,
           outcome, computer: holder,
           sessionId: outcome !== 'preflight' && outcome !== 'skipped' && run?.claim?.by === holder ? run?.claim?.session ?? null : null,
           test,
+          ...(!test && !quietOutcome(outcome) && isCleared(job.cleared, { occurrence, computer: holder, at }) ? { cleared: true as const } : {}),
         }];
       }).sort((a, b) => b.at - a.at);
       // History keeps the latest run that did its work, as Last run reads it; the failure notice is read from every
       // occurrence, so what history leaves out never hides one.
       const runRows = recentJobRuns(ordered, isExecutedRun);
       const last = ordered.find(isScheduledResult);
-      const failure = last && !quietOutcome(last.outcome)
-        ? jobEvents.find(({ key }) => key.startsWith(`${job.id}|${last.occurrence}|`))?.body
+      const failed = last && !quietOutcome(last.outcome) && !last.cleared ? last : null;
+      const failure = failed
+        ? jobEvents.find(({ key }) => key.startsWith(`${job.id}|${failed.occurrence}|`))?.body
           ?? jobNotice(job.def.name,
-            last.outcome === 'missed' ? 'unclaimed' : last.outcome === 'timed-out' || last.outcome === 'no-report' ? 'expired' : 'failed',
-            last.computer ? this.nameOf(last.computer) : 'this computer', byOccurrence.get(last.occurrence)?.end?.summary)
+            failed.outcome === 'missed' ? 'unclaimed' : failed.outcome === 'timed-out' || failed.outcome === 'no-report' ? 'expired' : 'failed',
+            failed.computer ? this.nameOf(failed.computer) : 'this computer', byOccurrence.get(failed.occurrence)?.end?.summary)
         : null;
       return { ...job, effectiveComputers: staysHere ? [machine] : job.on, zone: job.schedule.zone, projectName: projects?.get(job.def.project) ?? job.def.project,
-        nextRun, scheduleText: scheduleWords(job.schedule), staysHere, runRows, failure, localFailures, verdicts, jobEvents };
+        nextRun, scheduleText: scheduleWords(job.schedule), staysHere, runRows, failure, failedRun: failed?.occurrence ?? null, failedOn: failed?.computer ?? null, localFailures, verdicts, jobEvents };
     }));
   }
 
@@ -280,6 +286,28 @@ export class JobsService {
   pause(id: string): Promise<JobsView> { return this.edit(id, { paused: true }); }
   resume(id: string): Promise<JobsView> { return this.edit(id, { paused: false }); }
 
+  /**
+   * Clears a job's failure, or takes that back: the run stays in the history and the job no longer needs attention, on
+   * every computer. `occurrence` and `computer` are the failure the user saw; a newer one, or the same occurrence failing on
+   * the computer that took it over, is not cleared with it, nor does Undo take back a later clear.
+   */
+  async clearFailure(id: string, occurrence: unknown, computer: unknown, cleared = true): Promise<JobsView> {
+    const job = await this.read(id);
+    if (cleared && job.failedRun === null) return this.view();
+    if (cleared && (job.failedRun !== occurrence || job.failedOn !== computer)) throw new Refused('This job failed again since. Look at the newer error first.');
+    const row = job.runRows.find((run) => run.occurrence === occurrence);
+    // A failure older than the history kept still clears: by its occurrence, whose moment its id says.
+    const value = { occurrence: String(occurrence), computer: job.failedOn, at: row?.at ?? Number(occurrence) * 60_000 };
+    await this.book.change((book, at) => {
+      const current = jobOf(book, id);
+      if (!current) throw new Refused('This job no longer exists.');
+      if (!cleared && !current.cleared) return { book, answer: undefined };
+      if (!cleared && (current.cleared!.occurrence !== occurrence || current.cleared!.computer !== computer)) throw new Refused('A later error of this job was cleared since, so this one stays cleared.');
+      return { book: bookWithCleared(book, id, cleared ? value : null, at), answer: undefined };
+    });
+    return this.view();
+  }
+
   async delete(id: string): Promise<JobsView> {
     await this.book.change((book, at) => {
       const job = jobOf(book, id);
@@ -299,14 +327,14 @@ function reportedStateOf(outcome: JobOutcome) {
 /**
  * One occurrence's status. The holder's own record wins when it agrees with the service's terminal verdict; otherwise a
  * finished verdict says skipped or not only through its `skipped` field. Without one (a service or computer from before
- * it) a scheduled run is `checked`: finished, its detail unknown. Never read from the job's current definition.
+ * it) a scheduled run is `checked`: finished, its detail unknown; one started by hand never skips, so it is `ok`. Never read from the job's current definition.
  */
-export function runStatusOf(run: JobRun | undefined, verdict: JobVerdict | undefined, holder: string | null, test: boolean): JobRunStatus | null {
+export function runStatusOf(run: JobRun | undefined, verdict: JobVerdict | undefined, holder: string | null, byHand: boolean): JobRunStatus | null {
   const end = run?.claim?.by === holder ? run?.end : undefined;
   if (end && reportedStateOf(end.outcome) === verdict?.state) return end.outcome;
   if (verdict?.state === 'held') return 'running';
   if (verdict?.state === 'expired') return holder ? 'timed-out' : 'missed';
-  if (verdict?.state === 'ok') return verdict.skipped === true ? 'skipped' : verdict.skipped === false || test ? 'ok' : 'checked';
+  if (verdict?.state === 'ok') return verdict.skipped === true ? 'skipped' : verdict.skipped === false || byHand ? 'ok' : 'checked';
   if (verdict?.state === 'failed') return 'failed';
   return run?.end?.outcome ?? (run?.claim ? 'running' : null);
 }

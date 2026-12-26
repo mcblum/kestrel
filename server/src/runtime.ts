@@ -97,7 +97,7 @@ import { BrowserTools } from './browser-tools.ts';
 import { shotsDirOf } from './browser-shots.ts';
 import { HeadlessBrowser } from './headless-browser/headless.ts';
 import { browserPin, locateNodeBrowser, NodeBrowserSetting } from './headless-browser/locate.ts';
-import { noBrowserRefusal, type NodeBrowser } from '@kestrel/agent-contract/computers';
+import { computerWords, noBrowserRefusal, type NodeBrowser } from '@kestrel/agent-contract/computers';
 import type { Platform } from '@kestrel/agent-contract/core';
 import { needsWindow, type WindowRefusals } from './shared/no-window.ts';
 import { CommitSigning } from './commit-signing/prefs.ts';
@@ -362,7 +362,7 @@ export class SessionRuntime implements McpSessions {
   /** Starts the queued parts of every Scope of Work whose orchestrator runs here (scope-of-work/queue.ts). */
   readonly scopeQueue: ScopeQueue;
   followupRuns?: import('./followups/runs.ts').FollowupRuns;
-  /** The followups (start-server.ts), for `followup_read` and `followup_check`. */
+  /** The followups (start-server.ts), for `followup_read`, `followup_check` and `followup_archive`. */
   followups?: import('./followups/service.ts').FollowupsService;
   /** A Design part's result shown on one card before it is built on, the gate and the stop (issue 145). */
   readonly designs: DesignReviews;
@@ -1211,6 +1211,7 @@ export class SessionRuntime implements McpSessions {
       workflowTargets: async (factory, project) => (await this.workflows.view()).workflows
         .filter(w => !w.builtIn && w.factory === factory && (!project || w.def.project === 'all' || w.def.project === project))
         .map(w => w.def.on),
+      computerWords: (on) => computerWords(on, this.workflows.computers()),
       keptOff: () => this.elsewhere?.keptOff() ?? [],
       others: () => this.elsewhere?.computers() ?? [],
       offers: async () => workspace.accountOffers.view(),
@@ -3087,8 +3088,8 @@ export class SessionRuntime implements McpSessions {
     };
   }
 
-  /** `followup_read` and `followup_check`: the followups this session offered or was started from (followups/agent-tools.ts). */
-  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck' | 'followupPlan'> {
+  /** `followup_read`, `followup_check` and `followup_archive`: the followups this session offered or was started from (followups/agent-tools.ts). */
+  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck' | 'followupArchive' | 'followupPlan'> {
     const service = () => {
       if (!this.followups) throw new Refused('Followups are not available here.');
       return this.followups;
@@ -3097,7 +3098,7 @@ export class SessionRuntime implements McpSessions {
       followupPlan: async (args) => this.followupRuns?.plans.propose(sessionId, args) ?? { isError: true, text: PLAN_NOT_ASKED },
       ...followupTools(sessionId, {
       view: () => service().view(),
-      patch: (row, body) => service().patch(row, body),
+      patch: (row, body, allowed) => service().patch(row, body, true, allowed),
       titleOf: async (id) => (await this.workspace.state()).sessions.find((s) => s.id === id)?.title ?? 'This session',
       }),
     };

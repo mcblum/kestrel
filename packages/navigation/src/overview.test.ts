@@ -63,6 +63,39 @@ describe('the Overview sections', () => {
   });
 });
 
+describe('unread parts of a delegation', () => {
+  const delegate = (parentId: string, childId: string) => ({ parentId, childId, kind: 'delegate' as const });
+  const unread = (sessions: Row[], links: Parameters<typeof overviewSections>[3], seen = {}) => {
+    const { rows, counts } = overviewSections(sessions, seen, undefined, links);
+    expect(counts.unread).toBe(rows.unread.length);
+    return rows.unread.map((s) => s.id);
+  };
+
+  it('lists only the session at the top when it is unread too, however deep the parts are', () => {
+    expect(unread([row('lead', { updatedAt: 12 }), row('part'), row('deep'), row('other')], [delegate('lead', 'part'), delegate('part', 'deep')])).toEqual(['lead', 'other']);
+    expect(unread([row('lead'), row('part'), row('deep')], [delegate('lead', 'part'), delegate('part', 'deep')])).toEqual(['lead']);
+    expect(unread([row('lead'), row('part', { state: 'running' }), row('deep')], [delegate('lead', 'part'), delegate('part', 'deep')])).toEqual(['lead']);
+  });
+
+  it('lists an unread part whose lead is read, at work, waiting or not listed', () => {
+    const links = [delegate('lead', 'part')];
+    expect(unread([row('lead'), row('part')], links, { lead: 10 })).toEqual(['part']);
+    expect(unread([row('lead', { state: 'running' }), row('part')], links)).toEqual(['part']);
+    expect(unread([row('lead', { state: 'attention' }), row('part')], links)).toEqual(['part']);
+    expect(unread([row('part')], links)).toEqual(['part']);
+  });
+
+  it('keeps a part that waits on the user under Needs you', () => {
+    const { rows } = overviewSections([row('lead'), row('part', { state: 'attention' })], {}, undefined, [delegate('lead', 'part')]);
+    expect(rows['needs-you'].map((s) => s.id)).toEqual(['part']);
+  });
+
+  it('goes by delegations alone, and loses nothing to links that lead in a circle', () => {
+    expect(unread([row('a'), row('b')], [{ parentId: 'a', childId: 'b', kind: 'handoff' }])).toHaveLength(2);
+    expect(unread([row('a'), row('b')], [delegate('a', 'b'), delegate('b', 'a')])).toHaveLength(2);
+  });
+});
+
 describe('activity garden', () => {
   it('keeps exactly thirty local days ending today, including empty days', () => {
     const now = new Date(2026, 10, 18, 12);

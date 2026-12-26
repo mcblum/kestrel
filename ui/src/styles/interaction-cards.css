@@ -186,3 +186,32 @@
 
 /* Inside a full-screen dialog, why the last action was refused (DialogRefusal.tsx). */
 .kestrel .dialog-refusal { margin: 0; padding: 8px 14px; font-size: 12px; line-height: 1.4; color: var(--s-red); }
+
+/* One scroll above the message box (dockScroll.ts). Docked, a card is as tall as what it holds and the box the cards
+   share is what scrolls: a card with a scroll of its own inside that box had two scroll bars side by side, and took its
+   stoplights out of sight with its content. Its header and footer stay in view while its content passes under them. */
+.kestrel .composer-dock .composer-above .interaction-card:not(.interaction-card-minimized) { max-height: none; }
+.kestrel .composer-dock .composer-above .interaction-card > .interaction-card-content > .interaction-card-body { max-height: none; overflow: visible; }
+.kestrel .composer-dock .composer-above .interaction-card-body :is(.decision-detail, .approval-detail, .plan-body, .suggestion-detail, .suggested-followup-items, .needs-you-list, .verify-rows, .fc-table-wrap, .fc-diff, .factory-diff) { max-height: none; }
+.kestrel .composer-above .interaction-card-content > .interaction-card-header,
+.kestrel .composer-above .interaction-card-content[data-dock-header="band"] > .interaction-card-header > .interaction-card-controls {
+  position: sticky; top: calc(-1 * var(--dock-reach)); z-index: 3; background: var(--s-paper);
+  border-radius: calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px) 0 0;
+}
+.kestrel .composer-above .interaction-card-content[data-dock-header="band"] > .interaction-card-header > .interaction-card-controls { background: var(--s-soft); }
+.kestrel .composer-above .interaction-card.interaction-card-banded .interaction-card-content[data-dock-header="band"] > .interaction-card-header { display: contents; }
+.kestrel .composer-above .interaction-card-content[data-dock-header="band"] > .with-context > .interaction-card-header-context { padding-bottom: 8px; border-bottom: 1px solid var(--s-line); }
+.kestrel .composer-above .interaction-card-content:not([data-dock-footer="scrolls"]) > .interaction-card-footer {
+  position: sticky; bottom: 0; z-index: 3; background: var(--s-paper);
+  border-radius: 0 0 calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px);
+}
+/* Coming into view from below, a card shows its title and the start of its content before its actions: the footer never
+   rises over them. A kept footer stays within its card, margin included, and the body gives the same margin back. */
+.kestrel .composer-above .interaction-card-content { --dock-lead: calc(var(--dock-header, 80px) + 64px); }
+.kestrel .composer-above .interaction-card-content:not([data-dock-footer="scrolls"]) > .interaction-card-footer { margin-top: var(--dock-lead); }
+.kestrel .composer-above .interaction-card-content:not([data-dock-footer="scrolls"]):has(> .interaction-card-footer) > .interaction-card-body { margin-bottom: calc(-1 * var(--dock-lead)); }
+/* Leaving at the top, the header goes out with its card and never over the actions, in the same way. */
+.kestrel .composer-above .interaction-card-content[data-dock-header="whole"] > .interaction-card-header { margin-bottom: var(--dock-foot, 0px); }
+.kestrel .composer-above .interaction-card-content[data-dock-header="whole"] > .interaction-card-header + .interaction-card-body { margin-top: calc(-1 * var(--dock-foot, 0px)); }
+/* A menu opened from a kept header or footer is drawn over the next card's. */
+.kestrel .composer-above .interaction-card-content > :is(.interaction-card-header, .interaction-card-footer):has([aria-haspopup][aria-expanded="true"]) { z-index: 4; }

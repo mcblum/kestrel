@@ -26,6 +26,10 @@ export async function jobsRoute(parts: readonly string[], method: string, body: 
   if (parts.length === 3 && method === 'DELETE') return { status: 200, body: await service.delete(id) };
   if (parts.length === 4 && method === 'POST' && parts[3] === 'pause') return { status: 200, body: await service.pause(id) };
   if (parts.length === 4 && method === 'POST' && parts[3] === 'resume') return { status: 200, body: await service.resume(id) };
+  if (parts.length === 4 && method === 'POST' && parts[3] === 'clear') {
+    const { occurrence, computer, cleared } = await body();
+    return { status: 200, body: await service.clearFailure(id, occurrence, computer, cleared !== false) };
+  }
   return null;
 }
 

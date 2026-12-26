@@ -51,6 +51,7 @@ import { BlockingCards } from '../blockingCards.tsx';
 import { MessageList, type MessageListHandle } from './MessageList.tsx';
 import { useShownDetail } from '../data/shownDetail.ts';
 import { useFollowEnd } from '../conversationFollow.ts';
+import { watchDock } from './dockScroll.ts';
 import { ToBottom } from './ToBottom.tsx';
 import { ComposerFoot } from './ComposerFoot.tsx';
 import { act, actions, focusRequests, messageFocus, setSentThere, useApp, type AttachmentRefs } from '../store.ts';
@@ -415,7 +416,7 @@ export function SessionWorkspace({ id }: { id: string }) {
             inject={inject}
             onStop={() => void actions.stop(id)}
             onSend={send}
-            above={<div className="composer-above">
+            above={<div className="composer-above" ref={watchDock}>
               {guide && <div className="remote-as-of" role="status">
                 {disabledReason ? <span>{disabledReason} {!holder && <button type="button" className="link-button" onClick={() => openView({ kind: 'settings', section: 'connections' }, true)}>Open Connections</button>}</span>
                   : sample ? 'Reading is free. Sending starts a live agent and uses your plan.' : 'Live conversation · Provider usage applies.'}

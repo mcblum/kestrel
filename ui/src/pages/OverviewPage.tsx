@@ -45,7 +45,7 @@ export function OverviewPage({ workspace, section }: { workspace: WorkspaceState
   // Idle sessions whose pull request needs the user (its checks failed): listed under Needs you.
   const attentionPrefs = useAttentionPrefs();
   const attention = useMemo(() => attentionBySession(listed, (id) => pullRequests.get(id), attentionPrefs), [listed, pullRequests, attentionPrefs]);
-  const sections = useMemo(() => overviewSections(listed, seen, attention), [listed, seen, attention]);
+  const sections = useMemo(() => overviewSections(listed, seen, attention, workspace.links), [listed, seen, attention, workspace.links]);
 
   const empty = emptyState({ view: 'overview', shown: listed.length, unfiltered: listed.length, projects: workspace.projects.length, sessions: work.length });
   const newSession = (newTab: boolean) => void runMenuAction(item.newSession().action!, newTab);

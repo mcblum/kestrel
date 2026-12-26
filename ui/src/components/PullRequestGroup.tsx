@@ -4,7 +4,9 @@
 // (PullRequestParts.tsx). Hover opens it, with a short close delay so the pointer can reach it; a
 // click on the pill pins it until Escape, a press outside, or a second click. Enter or Space opens
 // and pins it and moves focus in; Escape closes it and returns focus to the pill. While a Merge
-// now confirmation is open the popover stays. Kept inside the window by usePopupPlacement.
+// now confirmation is open the popover stays. Kept inside the window by usePopupPlacement, and no taller than
+// its stylesheet allows: a long list scrolls in it. The tree of a session that brought many others in shows its
+// open requests; the merged and closed ones are a count at its foot that shows them, remembered per session.
 // `compact` is the pill's smaller size (pull-request-group.css), used for the requests of the sessions a
 // session brought in (BroughtInRequests.tsx); `sessionOf` then names each request's session in its row.
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
@@ -15,7 +17,8 @@ import { groupDescription, groupLabel, groupOrder, stripSegments } from '@kestre
 import { requestParts, useRequestMerge } from './PullRequestParts.tsx';
 import { rectOf, usePopupPlacement } from './usePopupPlacement.ts';
 import '../styles/pull-request-group.css';
-import type { SessionRequestNode } from '../sessionRequests.ts';
+import { finishedCount, openRequestTree, type SessionRequestNode } from '../sessionRequests.ts';
+import { useCardSetting, saveCardSetting } from '../cardMinimized.ts';
 import { DialogShell } from './DialogShell.tsx';
 import { contextMenu } from '../menuState.ts';
 import { refreshPullRequests } from './details/sources.ts';
@@ -110,6 +113,12 @@ export function PullRequestGroup({ pullRequests = NO_REQUESTS, terms, onOpen, se
     return { segments, mixedHosts: hosts.size > 1 };
   }, [tree, terms, pullRequests]);
   const isOpen = mode !== 'closed' || modalOpen;
+  const finishedKey = `pr-group.finished.${tree?.sessionId ?? ''}`;
+  const showsFinished = useCardSetting(finishedKey, '') === '1';
+  const finished = tree ? finishedCount(tree) : 0;
+  // With nothing open there is nothing to fold them behind.
+  const folds = finished > 0 && finished < segments.length;
+  const shownTree = useMemo(() => (tree && folds && !showsFinished ? openRequestTree(tree) : tree), [tree, folds, showsFinished]);
 
   usePopupPlacement(box, () => (pill.current ? { anchor: rectOf(pill.current), side: 'below', align: 'end', gap: POPOVER_GAP } : null), [isOpen]);
 
@@ -164,7 +173,7 @@ export function PullRequestGroup({ pullRequests = NO_REQUESTS, terms, onOpen, se
     merge.start(id, pr, label, refresh);
   } : undefined;
   const renderNode = (node: SessionRequestNode) => {
-    const own = node === tree;
+    const own = node === shownTree;
     const open = own ? openRequest : (pr: PullRequest) => {
       close(false);
       onOpenSessionRequest?.(node.sessionId, pr);
@@ -217,8 +226,12 @@ export function PullRequestGroup({ pullRequests = NO_REQUESTS, terms, onOpen, se
       {isOpen && (
         <div ref={box} id={popId} className={`pr-group-popover${tree ? ' pr-group-tree' : ''}`} role="dialog" aria-label={popoverLabel ?? (mixedHosts ? 'Requests for this session' : `${terms.longTitle}s for this session`)}>
           <ul className="pr-group-list">
-            {tree ? renderNode(tree) : ordered.map((pr, i) => <GroupRow key={`${i}:${pr.number}`} pr={pr} terms={terms} onOpen={openRequest} onMerge={mergeFor(sessionId, onRefresh)} session={sessionOf?.(pr)} />)}
+            {shownTree ? renderNode(shownTree) : ordered.map((pr, i) => <GroupRow key={`${i}:${pr.number}`} pr={pr} terms={terms} onOpen={openRequest} onMerge={mergeFor(sessionId, onRefresh)} session={sessionOf?.(pr)} />)}
           </ul>
+          {folds && <button type="button" className="link-button pr-group-finished" aria-expanded={showsFinished}
+            onClick={() => { popover.cancelClose(); setMode('pinned'); saveCardSetting(finishedKey, showsFinished ? '' : '1'); }}>
+            {showsFinished ? `Hide ${finished} merged or closed` : `Show ${finished} merged or closed`}
+          </button>}
         </div>
       )}
       {merge.confirmation}

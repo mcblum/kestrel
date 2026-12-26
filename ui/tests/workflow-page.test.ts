@@ -61,7 +61,7 @@ test('the controls are the runner\'s routes, for runs on any computer; a gate is
   assert.match(page, /\{!onCard && w\.state === 'paused' && <button.*>Resume workflow</);
   assert.doesNotMatch(page, /Retry stage|Skip stage/);
   assert.match(source('WorkflowPage.tsx'), /<PageHeader title=\{title\} line=\{line\} actions=\{<RunControls run=\{run\} \/>\} \/>/);
-  assert.match(source('DefinitionTab.tsx'), /setRaw\(workflowText\(def\)\)/);
+  assert.match(source('DefinitionTab.tsx'), /setDef\(def\)/);
   // Every control works on a run another computer holds (Matt, 2026-12-20): the route carries it there (`run.control`).
   const split = source('StageSplit.tsx');
   const ask = source('RunAsk.tsx');

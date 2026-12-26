@@ -3,9 +3,10 @@
 // knowledge, its versions, the sessions it ran and its configuration. Everything typed (the instructions, what done
 // means, the configuration) is one draft under the page's one Save bar; the tab in front and the version read are the
 // user's, remembered for this agent.
-import { PageHeaderTab } from '../pages/PageHeader.tsx';
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, MessageSquare, Trash2 } from 'lucide-react';
+import { PageHeader, PageHeaderTab } from '../pages/PageHeader.tsx';
+import { PageSection } from '../components/PageSection.tsx';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { ArrowLeft, ChevronRight, FileText, MessageSquare, Trash2 } from 'lucide-react';
 import type { AccountAgent, AgentText } from '@kestrel/agent-contract/factories';
 import type { Project } from '@kestrel/agent-contract/core';
 import { localAgentProject } from '@kestrel/agent-contract/factories';
@@ -90,6 +91,14 @@ function readAgentDraft(key: string): Partial<StoredAgentDraft> {
   }
 }
 
+/** The heading of an agent's page under its project: the app's page header, with the way back to the project's agents. */
+export function AgentPageHeader({ onBack, ...header }: Pick<ComponentProps<typeof PageHeader>, 'title' | 'line' | 'actions' | 'views'> & { onBack?: () => void }) {
+  return <div className="project-agent-head">
+    <button type="button" className="link-button agent-row-action" onClick={onBack}><ArrowLeft aria-hidden />Agents</button>
+    <PageHeader {...header} />
+  </div>;
+}
+
 export function AgentEditor({ agent, owner, project, projectContext = project, onBack }: { agent: AccountAgent; owner: { id: string; name: string }; project?: Project; projectContext?: Project; onBack?: () => void }) {
   const storageKey = project ? `project-agent:${agent.id}` : null;
   const [initialDraft] = useState(() => storageKey ? readAgentDraft(storageKey) : {});
@@ -170,25 +179,23 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
   const excerpt = instructions.trim().replace(/\s+/g, ' ');
   const overview = <div className="project-agent-overview">
     <div>
-      <section>
-        <h3>Instructions</h3>
+      <PageSection title="Instructions" headingAction={<button type="button" className="link-button agent-row-action" onClick={() => setTab('Knowledge')}>Read instructions <ChevronRight aria-hidden /></button>}>
         <p>{excerpt.length > 300 ? `${excerpt.slice(0, 300).trimEnd()}…` : excerpt || 'No instructions yet.'}</p>
-        <button className="text-button agent-row-action" onClick={() => setTab('Knowledge')}>Read instructions <ChevronRight aria-hidden /></button>
-      </section>
-      {form.done.trim() && <section><h3>What done means</h3><p>{form.done}</p></section>}
-      <section>
-        <h3>Running sessions {running.length > 0 && <span className="local-tab-count">{running.length}</span>}</h3>
-        {running.length ? running.map((session) => <button key={session.id} className="project-agent-session" {...opener((newTab) => openSession(session.id, newTab))}>
+      </PageSection>
+      {form.done.trim() && <PageSection title="What done means"><p>{form.done}</p></PageSection>}
+      <PageSection title={<>Running sessions{running.length > 0 && <> <span className="local-tab-count">{running.length}</span></>}</>}>
+        {running.length ? <div>{running.map((session) => <button key={session.id} className="project-agent-session" {...opener((newTab) => openSession(session.id, newTab))}>
           <MessageSquare size={16} aria-hidden />
           <span><strong>{session.title}</strong><small>{projectName(session, projects ?? [])} · v{session.ranBy?.version}</small></span>
           <span className="project-agent-activity"><span className={`status-dot ${dotClass(session)}`} aria-hidden />{statusText(session)}</span><ChevronRight size={14} aria-hidden />
-        </button>) : <p>No running sessions.</p>}
-      </section>
+        </button>)}</div> : <p>No running sessions.</p>}
+      </PageSection>
     </div>
     <aside>
-      <h3>Assignment</h3>
-      <dl><dt>Role</dt><dd>{roleName}</dd><dt>Runner</dt><dd>{runner}</dd><dt>Instructions</dt><dd><button className="text-button" onClick={() => setTab('Versions')}>Version {agent.text.version}</button></dd></dl>
-      {repositoryNotes && <section><h3>Repository notes</h3><p className="project-agent-activity project-agent-notes-file"><FileText size={16} aria-hidden /><code>{notesPath}</code></p><small>{notesStatus}</small></section>}
+      <PageSection title="Assignment">
+        <dl><dt>Role</dt><dd>{roleName}</dd><dt>Runner</dt><dd>{runner}</dd><dt>Instructions</dt><dd><button type="button" className="link-button" onClick={() => setTab('Versions')}>Version {agent.text.version}</button></dd></dl>
+      </PageSection>
+      {repositoryNotes && <PageSection title="Repository notes"><p className="project-agent-activity project-agent-notes-file"><FileText size={16} aria-hidden /><code>{notesPath}</code></p><small>{notesStatus}</small></PageSection>}
     </aside>
   </div>;
   const teach = <button type="button" className={project ? 'secondary-button small' : 'primary-button small'} onClick={() => project ? tabActions.openTeach(teachPrompt(agent.def.name, 'teach'), project.id, agent.id) : teachAgent(agent, scopes, 'teach')}><MessageSquare aria-hidden />{project ? 'Describe a change' : 'Teach this agent'}</button>;
@@ -199,7 +206,6 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
   </nav>;
   const content = <>
     <span ref={anchor} className="draft-anchor" />
-    {projectContext && sections}
     {tab === 'Overview' ? (projectContext ? overview : <AgentOverview agent={agent} factory={owner} roleName={roleName} scopes={scopes} />)
       : tab === 'Results' ? <AgentResultsTab agentId={agent.id} />
       : <div className="factory-page agent-tab"><div className={tab === 'Sessions' ? 'agent-history-page' : 'agent-columns'}><div className="agent-work">
@@ -213,6 +219,9 @@ export function AgentEditor({ agent, owner, project, projectContext = project, o
       </div>{tab !== 'Sessions' && <div><AgentAside showFiles={!project || agent.files.length > 0} agentId={agent.id} version={agent.text.version} files={agent.files} showSessions={() => setTab('Sessions')} />{tab === 'Knowledge' && repositoryNotes}</div>}</div></div>}
     {(editing || changed || lessonDrafts.size > 0 || tab === 'Configuration') && <SaveBar watch={tab} />}
   </>;
-  return projectContext ? <div className="project-agents project-agent-detail"><button className="text-button agent-row-action" onClick={onBack}><ChevronLeft aria-hidden />Agents</button><div className="project-agents-heading"><div><h2>{agent.def.name}</h2><p>{roleName} agent · {project ? 'This project' : owner.name}</p></div>{teach}</div>{content}</div>
+  return projectContext ? <>
+    <AgentPageHeader title={agent.def.name} line={`${roleName} agent · ${project ? project.name : `${owner.name} factory`}`} actions={teach} views={sections} onBack={onBack} />
+    <div className="project-agents project-agent-detail">{content}</div>
+  </>
     : <Floor factory={owner} section="teams" crumb={agent.def.name} title={agent.def.name} line={`Agent · ${owner.name} factory`} actions={teach} views={sections}>{content}</Floor>;
 }

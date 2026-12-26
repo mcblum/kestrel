@@ -92,3 +92,22 @@ test('several selected runs’ reports are one report route', () => {
   assert.deepEqual(view, { kind: 'jobs', id: 'j', run: '29123,29122' });
   assert.equal(viewPath(view), '#/jobs/j/runs/29123%2C29122');
 });
+
+test('Run now counts and Try job is a test, from the page, a row and a selection', () => {
+  const source = (file: string) => readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8');
+  const page = source('JobsPage.tsx');
+  assert.match(page, /label="Run now"[\s\S]{0,320}job\.id, 'now'\)/);
+  assert.match(page, /\{ id: 'now', label: 'Run now', disabled: !canRun\(job\)/);
+  assert.match(page, /label: 'Run selected now'/);
+  assert.match(source('jobActions.ts'), /kind === 'now' \? nowRunId\(crypto\.randomUUID\(\)\)/);
+  assert.match(source('JobTrial.tsx'), /kind: StartKind = 'test'/);
+});
+
+test('a job’s error is cleared from its page, a row and a selection, with Undo by the same action', () => {
+  const source = (file: string) => readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8');
+  const page = source('JobsPage.tsx');
+  assert.match(page, />Clear error<\/button>/);
+  assert.match(page, /failed \? \[\{ id: 'clear', label: 'Clear error' \}\]/);
+  assert.match(page, /label: 'Clear errors', disabled: !selected\.some\(job => job\.failedRun !== null\)/);
+  assert.match(source('jobActions.ts'), /\(\) => clearFailures\(done, false\)/);
+});

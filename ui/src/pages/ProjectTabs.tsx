@@ -15,7 +15,7 @@ export const panelId = (projectId: string, tab: ProjectTab) => `project-${projec
 /** The element the page scrolls in (the project page's main pane). */
 const scroller = (el: HTMLElement | null) => el?.closest<HTMLElement>('.pane-main') ?? null;
 
-export function ProjectTabs({ projectId, tab, tabs = TABS, agentCount }: { projectId: string; tab: ProjectTab; tabs?: readonly ProjectTab[]; agentCount?: number }) {
+export function ProjectTabs({ projectId, tab, tabs = TABS, agentCount, hidden = false }: { projectId: string; tab: ProjectTab; tabs?: readonly ProjectTab[]; agentCount?: number; /** Off the page while one of a tab's items has it, keeping where each tab was scrolled. */ hidden?: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const memory = useRef<ScrollMemory>({});
   const shown = useRef(tab);
@@ -49,7 +49,7 @@ export function ProjectTabs({ projectId, tab, tabs = TABS, agentCount }: { proje
   };
 
   return (
-    <div className="local-tabs" role="tablist" aria-label="Project" ref={list} onKeyDown={onKeyDown}>
+    <div className="local-tabs" role="tablist" aria-label="Project" hidden={hidden} ref={list} onKeyDown={onKeyDown}>
       {tabs.map((t) => (
         <button
           key={t}

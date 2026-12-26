@@ -1,5 +1,5 @@
-// Scheduled jobs in the one funnel (@kestrel/held; Matt, 2026-12-20): Pause and resume of a job, and a pre-flight or a
-// test run on a computer of its list the person chooses, carried out on that computer by the same handler wherever it
+// Scheduled jobs in the one funnel (@kestrel/held; Matt, 2026-12-20): Pause and resume of a job, and a pre-flight,
+// Run now or a test run on a computer of its list the person chooses, carried out on that computer by the same handler wherever it
 // was asked. A private job (its project kept off Kestrel Connect) stays on its own computer: a security rule.
 import { Refused } from '@kestrel/agent-contract/core';
 import type { HeldFunnel } from '@kestrel/held';
@@ -37,7 +37,7 @@ export function registerJobOps(held: HeldFunnel, deps: JobOpsDeps): void {
     })
     .handle('job.run', async (args, from) => {
       const run = jobs().runHere;
-      if (!run) throw new Refused('Job test runs are unavailable on this computer.');
+      if (!run) throw new Refused('Scheduled job runs are unavailable on this computer.');
       if (from !== null) await deps.mayStart();
       return run(args.jobId, args.runId, from !== null);
     });

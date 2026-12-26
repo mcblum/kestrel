@@ -30,6 +30,7 @@ import { refusedThere, type Ability, type Machine } from '@kestrel/agent-contrac
 import { depthOf, rootOf } from '@kestrel/agent-contract/core';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
+import { sessionField } from '../shared/account-arrangement.ts';
 import { carryOut, childBranch, PlanChanged, planFor } from './carry.ts';
 import { isBranchName, ownWorktreeRefusal, writerBusyAway, type PartElsewhere } from '@kestrel/agent-contract/delegation';
 import { kindWrites, partKind } from '@kestrel/agent-contract/core';
@@ -336,6 +337,10 @@ export class ElsewhereDelegation {
         add(t, { ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
         continue;
       }
+      // It starts with the caller's tags, as a child here does (`copyTags`): its tags are the account's arrangement, set
+      // once that computer has made it. Read now, since a tag card may have been answered while it started.
+      const tags = (await this.ws.state()).sessions.find((s) => s.id === callerId)?.tags ?? [];
+      if (tags.length > 0) await this.ws.arrangement.setElsewhere({ [sessionField(startId, 'tags')]: [...tags] });
       if (assignment) await assignment.linked(startId);
       add(t, { ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
     }

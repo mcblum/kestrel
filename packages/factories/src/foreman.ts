@@ -61,8 +61,8 @@ export interface ForemanChoices {
   factory: { id: string; name: string };
   projects: ForemanProject[];
   workflows: ForemanWorkflow[];
-  /** For refusals on stale choices only. These never appear in the prompt or on a card. */
-  elsewhere?: { id: string; name: string; on: string[] }[];
+  /** The others, with the computers each runs on in words (`runsOn`). For refusals on stale choices only. These never appear in the prompt or on a card. */
+  elsewhere?: { id: string; name: string; on: string[]; runsOn: string }[];
 }
 
 const clip = (s: string, max: number): string => {
@@ -118,7 +118,7 @@ export function routeChoice(starts: unknown, choices: ForemanChoices): { routes:
     const workflow = choices.workflows.find((x) => x.id === w) ?? choices.workflows.find((x) => x.name.toLowerCase() === w.toLowerCase());
     if (!workflow) {
       const remote = choices.elsewhere?.find(x => x.id === w || x.name.toLowerCase() === w.toLowerCase());
-      if (remote) return { refusal: `"${remote.name}" runs on ${remote.on.join(', ')} and cannot start here. ${allowedText(choices)}` };
+      if (remote) return { refusal: `"${remote.name}" runs on ${remote.runsOn} and cannot start here. ${allowedText(choices)}` };
       return { refusal: `"${w || '(none)'}" is not a workflow of ${choices.factory.name}. ${allowedText(choices)}` };
     }
     if (workflow.project !== 'all' && workflow.project !== project.key) return { refusal: `"${workflow.name}" works only in ${workflow.project}, not in "${project.name}". ${allowedText(choices)}` };

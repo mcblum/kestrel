@@ -64,7 +64,7 @@ it('shows the exact definition, saves only on approval, and pauses or resumes wi
 it('refuses invalid fields before showing a card and shows which computer keeps private text', async () => {
   const { propose } = setup();
   await expect(propose({ ...args, project: 'Missing' })).rejects.toThrow('Choose a registered project.');
-  await expect(propose({ ...args, on: ['Missing'] })).rejects.toThrow('That computer is not in your account.');
+  await expect(propose({ ...args, on: ['Missing'] })).rejects.toThrow('There is no computer "Missing" in your account.');
   await expect(propose({ ...args, schedule: { ...args.schedule, from: '2026-02-30T01:00' } })).rejects.toThrow('Enter a valid start date and time');
   const card = await propose({ ...args, prompt: KEY_SHAPED });
   expect(card.detail).toContain('This job will stay on this computer.');

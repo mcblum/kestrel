@@ -5,7 +5,8 @@
 //    title or its branch name (`texts`; linked pull requests are not read yet).
 // 2. Not annoying: never for a tag the session (or the session it came from) already has; never
 //    again for a tag already suggested in this session; one open tag suggestion at a time; at most
-//    MAX_TAG_SUGGESTIONS asked per session.
+//    MAX_TAG_SUGGESTIONS asked per session; never asked in a session another one delegated to, since
+//    the tags of the session at the top of the tree reach the ones under it (tag-kind.ts).
 // 3. Policy: the user's rule for this kind of tag (shared/tag-rules.ts) says ask, apply, or stay quiet.
 import { closestExistingTag } from '@kestrel/navigation';
 import { hasTag, parseTag, sameTag, tagKey } from '@kestrel/session-tags';
@@ -57,6 +58,8 @@ export interface TagSituation {
   sessionTags: readonly string[];
   /** Tags of the session it was handed off, delegated or spawned from. */
   parentTags: readonly string[];
+  /** Whether it is a delegate child: the user is asked about the session at the top of its tree only. */
+  isChild: boolean;
   /** The tag suggestions already in this session's conversation, oldest first. */
   earlier: readonly Suggestion[];
 }
@@ -75,6 +78,7 @@ export function tagVerdict(p: TagProposal, at: TagSituation): TagVerdict {
   const rule = ruleFor(at.prefs, p.category, p.source);
   if (rule === 'never') return { type: 'skip', text: `Not shown: the user turned off suggestions for ${kindLabel(p.category, p.source).toLowerCase()}. Do not suggest these again.` };
   if (rule === 'always') return { type: 'auto' };
+  if (at.isChild) return { type: 'skip', text: 'Not shown: the user is asked about tags only in the session that started this one, and its tags are given to this session too. Do not suggest tags here.' };
   if (at.earlier.filter((s) => !s.auto).length >= MAX_TAG_SUGGESTIONS) return { type: 'skip', text: `Not shown: this session has had ${MAX_TAG_SUGGESTIONS} tag suggestions already. Do not suggest more.` };
   return { type: 'ask' };
 }

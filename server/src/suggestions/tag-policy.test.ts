@@ -4,7 +4,7 @@ import { DEFAULT_TAG_PREFS, ruleKey, withRule } from '@kestrel/navigation';
 import { groundTag, MAX_TAG_SUGGESTIONS, parseTagProposal, tagVerdict, type TagProposal, type TagSituation } from './tag-policy.ts';
 
 const proposal: TagProposal = { tag: 'PROJ-482', category: 'ticket', source: 'Jira', reason: 'named' };
-const situation = (over: Partial<TagSituation> = {}): TagSituation => ({ prefs: DEFAULT_TAG_PREFS, sessionTags: [], parentTags: [], earlier: [], ...over });
+const situation = (over: Partial<TagSituation> = {}): TagSituation => ({ prefs: DEFAULT_TAG_PREFS, sessionTags: [], parentTags: [], isChild: false, earlier: [], ...over });
 const earlier = (tag: string, over: Partial<Suggestion> = {}): Suggestion => ({ id: tag, sessionId: 's', kind: 'tag', title: '', payload: { tag, category: 'ticket' }, buttons: [], state: 'answered', createdAt: 0, ...over });
 
 describe('parseTagProposal', () => {
@@ -67,6 +67,12 @@ describe('tagVerdict', () => {
   it('never suggests a tag the session, or the session it came from, already has', () => {
     expect(tagVerdict(proposal, situation({ sessionTags: ['proj-482'] }))).toMatchObject({ type: 'skip' });
     expect(tagVerdict(proposal, situation({ parentTags: ['PROJ-482'] }))).toMatchObject({ type: 'skip' });
+  });
+
+  it('never asks in a delegate child, where a standing rule still applies', () => {
+    expect(tagVerdict(proposal, situation({ isChild: true }))).toMatchObject({ type: 'skip', text: expect.stringContaining('session that started this one') });
+    const always = withRule(DEFAULT_TAG_PREFS, ruleKey(proposal.category, proposal.source), 'always', proposal.source);
+    expect(tagVerdict(proposal, situation({ isChild: true, prefs: always }))).toEqual({ type: 'auto' });
   });
 
   it('never suggests a tag again in the same session, even after Not right now', () => {

@@ -28,7 +28,11 @@ export interface JobRunRow {
   outcome: JobRunStatus;
   computer: string | null;
   sessionId: string | null;
+  /** A test, which never stands for how the job is doing; a Run now is no test. */
   test: boolean;
+  /** A failure the user cleared: still in the history, and no longer something the job needs attention for. */
+  cleared?: true;
 }
 
-export type JobsView = (Job & { projectName: string; scheduleText: string; zone: string; effectiveComputers: string[]; staysHere: boolean; runRows: JobRunRow[]; failure: string | null; nextRun: JobOccurrence | null; localFailures: string[]; verdicts?: Record<string, JobVerdict>; jobEvents?: { key: string; sessionId: string; body: string }[] })[];
+/** `failure`: what went wrong in the latest result, until it is cleared; `failedRun` and `failedOn`: the occurrence it is about and the computer that had it. */
+export type JobsView = (Job & { projectName: string; scheduleText: string; zone: string; effectiveComputers: string[]; staysHere: boolean; runRows: JobRunRow[]; failure: string | null; failedRun: string | null; failedOn: string | null; nextRun: JobOccurrence | null; localFailures: string[]; verdicts?: Record<string, JobVerdict>; jobEvents?: { key: string; sessionId: string; body: string }[] })[];

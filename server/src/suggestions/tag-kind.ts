@@ -2,9 +2,10 @@
 // about. Grounding and the not-annoying rules are in tag-policy.ts; the user's standing answers in
 // shared/tag-rules.ts. Buttons: Tag · Always tag sessions with {Source} tickets · Not right now ·
 // Don't ask again. The card also offers a few existing tags and takes typed ones (`picks`): Tag and
-// Always add whatever the user chose, and with no choice sent (a phone) the suggested tag.
+// Always add whatever the user chose, and with no choice sent (a phone) the suggested tag. Only the session
+// at the top of a delegate tree is asked about; what is added to it is added to the sessions under it too.
 import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
-import { suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
+import { childLinkOf, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
 import { alwaysLabel, cleanSource, isRuleValue, isTagCategory, kindLabel, ruleFor, ruleKey, type RuleValue, type TagCategory } from '@kestrel/navigation';
 import { offeredTags, pickedTags, sessionTexts } from '@kestrel/navigation';
 import { hasTag, mostUsedTags } from '@kestrel/session-tags';
@@ -61,7 +62,7 @@ async function propose(ctx: KindContext, raw: Record<string, unknown>): Promise<
   if ('refused' in grounded) return { type: 'refuse', reason: grounded.refused };
   const tagged = { ...p, tag: grounded.tag };
   const earlier = suggestionsIn(ctx.messages).filter((s) => s.kind === 'tag');
-  const verdict = tagVerdict(tagged, { prefs: await ctx.prefs.tags(), sessionTags: session.tags, parentTags: parentTags(state, ctx.sessionId), earlier });
+  const verdict = tagVerdict(tagged, { prefs: await ctx.prefs.tags(), sessionTags: session.tags, parentTags: parentTags(state, ctx.sessionId), isChild: childLinkOf(ctx.sessionId, state.links) !== undefined, earlier });
   if (verdict.type === 'refuse' || verdict.type === 'skip') return verdict;
   const offered = offeredTags({ suggested: grounded.tag, sessionTags: session.tags, sessions: state.sessions, texts });
   return { type: 'show', draft: draftFor(tagged, grounded.tag, offered), ...(verdict.type === 'auto' ? { apply: TAG_BUTTONS.tag } : {}) };
@@ -69,15 +70,25 @@ async function propose(ctx: KindContext, raw: Record<string, unknown>): Promise<
 
 /**
  * Adds the tags the user chose on the card, or the suggested one when the answer chose none (a phone,
- * a standing rule). What was asked for and which of them the session did not have yet (Undo's part).
+ * a standing rule), to the session and the sessions under it. What was asked for, and Undo's part: which of them the
+ * session did not have yet, and per tag the sessions under it that did not.
  */
-async function addTags(ctx: KindContext, p: TagPayload, picks: readonly string[] | undefined): Promise<{ tags: string[]; added: string[] }> {
+async function addTags(ctx: KindContext, p: TagPayload, picks: readonly string[] | undefined): Promise<{ line: string; undo: { tags: string[]; under?: Record<string, string[]> } }> {
   const sessions = (await ctx.workspace.state()).sessions;
   const picked = picks ? pickedTags(picks, mostUsedTags(sessions)) : { tags: [p.tag] };
   if ('reason' in picked) throw new Refused(picked.reason);
   const before = sessions.find((s) => s.id === ctx.sessionId)?.tags ?? [];
   for (const tag of picked.tags) await ctx.workspace.tagSession(ctx.sessionId, tag);
-  return { tags: picked.tags, added: picked.tags.filter((tag) => !hasTag(before, tag)) };
+  const under: Record<string, string[]> = {};
+  for (const tag of picked.tags) {
+    const ids = await ctx.workspace.tagSessionsUnder(ctx.sessionId, tag);
+    if (ids.length > 0) under[tag] = ids;
+  }
+  const count = new Set(Object.values(under).flat()).size;
+  return {
+    line: `Tagged ${picked.tags.join(', ')}${count > 0 ? `, with ${count} ${count === 1 ? 'session' : 'sessions'} under it` : ''}`,
+    undo: { tags: picked.tags.filter((tag) => !hasTag(before, tag)), ...(count > 0 ? { under } : {}) },
+  };
 }
 
 async function setRule(ctx: KindContext, p: TagPayload, value: RuleValue): Promise<RuleValue> {
@@ -91,14 +102,13 @@ async function press(ctx: KindContext, s: Suggestion, button: string, picks?: re
   const kind = kindLabel(p.category, p.source).toLowerCase();
   switch (button) {
     case TAG_BUTTONS.tag: {
-      const { tags, added } = await addTags(ctx, p, picks);
-      return { state: 'answered', line: `Tagged ${tags.join(', ')}`, undo: { tags: added } };
+      return { state: 'answered', ...(await addTags(ctx, p, picks)) };
     }
     case TAG_BUTTONS.always: {
       // The tags first: a refused choice must not leave the rule changed.
-      const { tags, added } = await addTags(ctx, p, picks);
+      const { line, undo } = await addTags(ctx, p, picks);
       const rule = await setRule(ctx, p, 'always');
-      return { state: 'answered', line: `Tagged ${tags.join(', ')} · always for ${kind}`, undo: { tags: added, rule } };
+      return { state: 'answered', line: `${line} · always for ${kind}`, undo: { ...undo, rule } };
     }
     case TAG_BUTTONS.never:
       return { state: 'answered', line: `Tag suggestions for ${kind} turned off`, undo: { rule: await setRule(ctx, p, 'never') } };
@@ -115,7 +125,10 @@ async function undo(ctx: KindContext, s: Suggestion): Promise<string> {
   // `removeTag` is how an answer stored before the card took several tags says it added the suggested one.
   const added = Array.isArray(s.undo?.tags) ? s.undo.tags.filter((t): t is string => typeof t === 'string') : s.undo?.removeTag === true ? [p.tag] : [];
   for (const tag of added) await ctx.workspace.untagSession(ctx.sessionId, tag);
-  if (added.length) parts.push(`Untagged ${added.join(', ')}`);
+  const under = Object.entries((s.undo?.under ?? {}) as Record<string, string[]>);
+  for (const [tag, ids] of under) await ctx.workspace.untagSessions(ids, tag);
+  const off = [...new Set([...added, ...under.map(([tag]) => tag)])];
+  if (off.length) parts.push(`Untagged ${off.join(', ')}`);
   if (isRuleValue(s.undo?.rule)) {
     await ctx.prefs.setTagRule(ruleKey(p.category, p.source), s.undo.rule, p.source);
     parts.push(`${kindLabel(p.category, p.source)} back to ${s.undo.rule === 'ask' ? 'asking' : s.undo.rule}`);

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
 import { FOLLOWUP_DESCRIPTION_MAX, type FollowupRow } from '@kestrel/factories';
-import { messageFor, NEW_FOLLOWUP, setEditingFollowup } from '../store.ts';
+import { messageFor, NEW_FOLLOWUP, setEditingFollowup, useApp } from '../store.ts';
+import { useHereProjects } from '../awayProjects.ts';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { Undo2 } from 'lucide-react';
@@ -10,9 +11,20 @@ import { editFollowup, saveNewFollowup } from './actions.ts';
 /** `slot`: the line's place in this editor, for focus and for the item it came from; not the item's own `key`. */
 type DraftItem = { slot: number; text: string; checked: boolean; depth: number };
 
+/** The project of a followup written by hand. One it has from another computer, or archived, is listed too, so it is named. */
+function ProjectField({ value, current, busy, onSelect }: { value: string | null; current: string | null; busy: boolean; onSelect: (id: string | null) => void }) {
+  const here = useHereProjects();
+  const kept = useApp(s => current ? s.workspace?.projects.find(p => p.id === current) ?? s.workspace?.archived.projects.find(p => p.id === current) : undefined);
+  const projects = kept && !here.includes(kept) ? [...here, kept] : here;
+  return <fieldset className="fu-edit-project" title="Project" disabled={busy}><ProjectPicker value={value} onSelect={onSelect} projects={projects} /></fieldset>;
+}
+
 export function Editor({ row: latest, header }: { row: FollowupRow; header: (close: () => void, busy: boolean) => ReactNode }) {
   const [row] = useState(latest);
   const creating = row.id === NEW_FOLLOWUP;
+  // A reply's followup is its session's project's, a run keeps the project it started with, and one a workflow keeps is
+  // in the project its results come from (followups/service.ts).
+  const choosesProject = row.sessionId === null && !row.runSessionId && !row.source;
   const close = () => setEditingFollowup(null);
   const [projectId, setProjectId] = useState(row.projectId);
   const [title, setTitle] = useState(row.title);
@@ -58,7 +70,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     try {
       const checklist = { title, description, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
       if (creating) await saveNewFollowup(checklist, projectId);
-      else await editFollowup(row.sessionId, row.turn, { title: row.title, description: row.description, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null));
+      else await editFollowup(row.sessionId, row.turn, { title: row.title, description: row.description, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null), projectId === row.projectId ? undefined : projectId);
       close();
     } catch (failure) {
       setError(messageFor(failure));
@@ -125,6 +137,9 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     }}>
     <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" placeholder="Followup title" autoFocus={creating} value={title} maxLength={100}
       onChange={e => setTitle(e.target.value)} /></h2>
+    {/* Where the followup shows its project when it is not being edited. A new one's is in the foot (Matt, 2026-12-06). */}
+    {!creating && (choosesProject ? <ProjectField value={projectId} current={row.projectId} busy={busy} onSelect={setProjectId} />
+      : <small className="rc-sub"><ProjectName projectId={row.projectId} /></small>)}
     <label className="fu-description-editor">Description
       <textarea rows={2} value={description} maxLength={FOLLOWUP_DESCRIPTION_MAX}
         placeholder="What is this checklist for?" onChange={e => setDescription(e.target.value)} />
@@ -139,11 +154,10 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
           onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
           onKeyDown={e => keys(e, index)} />,
       }} /></div>
-    {!creating && <div className="fu-meta"><span><ProjectName projectId={row.projectId} /></span></div>}
     </fieldset></section>
     <footer className="fu-origin fu-edit-footer">
       {error && <p role="alert" className="field-error">{error}</p>}
-      <div>{creating && <fieldset className="fu-edit-project" title="Project" disabled={busy}><ProjectPicker value={projectId} onSelect={setProjectId} /></fieldset>}
+      <div>{creating && <ProjectField value={projectId} current={null} busy={busy} onSelect={setProjectId} />}
         <button type="button" className="secondary-button small" disabled={busy} onClick={cancel}>Cancel</button>
         <button type="button" className="primary-button small" disabled={busy} onClick={() => void save()}>Save</button></div>
     </footer>

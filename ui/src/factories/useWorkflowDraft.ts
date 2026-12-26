@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { computerLabel, computersById, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { parseWorkflow, startsOf, STORED, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
 import type { WorkflowSummary } from '@kestrel/factories';
 import { drafts, messageFor } from '../store.ts';
@@ -6,9 +7,25 @@ import { useDraft } from '../unsaved.ts';
 import { jumpToStage } from './FlowTab.tsx';
 import { useAgents, useNotifyChannels, useRoles } from './agentsData.ts';
 import { useFactories } from './factoryData.ts';
-import { useWorkflows } from './workflowsData.ts';
+import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import { useWhoDoesWhatResource } from '../whoDoesWhat.ts';
 import { writeWorkflowVersion } from './workflowPageData.ts';
+
+/**
+ * A definition's text with its computers by name, as it is shown and typed; the draft keeps their ids. Only `on` changes:
+ * a visual draft can have fields that are not finished.
+ */
+function shownText(text: string, account: AccountComputers): string {
+  const def = JSON.parse(text) as Partial<Workflow>;
+  const on = def.on?.map((ref) => computerLabel(ref, account));
+  return !on || on.every((label, n) => label === def.on![n]) ? text : JSON.stringify({ ...def, on }, null, 2);
+}
+
+/** What it said back, with those names read to the ids again; one that says no computer stays as it is typed. */
+function readShown(text: string, account: AccountComputers, kept: readonly string[]) {
+  const read = parseWorkflow(text, STORED);
+  return read.ok ? { ...read, workflow: { ...read.workflow, on: computersById(read.workflow.on, account, kept) } } : read;
+}
 
 export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: string) => void, onSaved?: () => void) {
   const draftId = `workflow:${workflow.id}:${workflow.version}`;
@@ -23,7 +40,11 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
   const who = useWhoDoesWhatResource();
   // A stage's Runs on is checked against the presets once they are loaded; until then it is taken as written.
   const presets = who.state === 'ready' ? who.value.presets : null;
+  const computers = useAccountComputers();
+  // A visual draft came from this workflow's own versions, so what it names stays though the computer is gone.
+  const kept = useMemo(() => [...(workflow.def.on ?? []), ...(stored.startsWith('v') ? (JSON.parse(stored.slice(1)) as Partial<Workflow>).on ?? [] : [])], [workflow.def, stored]);
   const known = useMemo(() => ({
+    computers, keptComputers: kept,
     roles,
     agents: agents.map(agent => ({ id: agent.id, name: agent.def.name })),
     factories: factories.filter(factory => factory.id !== workflow.factory && !factory.builtIn),
@@ -35,22 +56,22 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
     builtIn: (id: string) => workflows.some(target => target.id === id && target.builtIn),
     ...(presets ? { presets: presets.map(preset => ({ id: preset.id, name: preset.name })) } : {}),
     ...(channels ? { channels } : {}),
-  }), [roles, agents, factories, workflows, workflow.factory, workflow.id, presets, channels]);
+  }), [roles, agents, factories, workflows, workflow.factory, workflow.id, presets, channels, computers, kept]);
   const visual = useRef<{ text: string; def: Workflow }>(null);
   const [saving, setSaving] = useState(false);
   const [savedText, setSavedText] = useState<string>();
   const [refusal, setRefusal] = useState<{ problem: string; path?: string }>();
   const baseline = useMemo(() => workflowText(workflow.def), [workflow.def]);
-  const saved = savedText ?? baseline;
-  const raw = stored ? stored.slice(1) : saved;
-  const parsed = useMemo(() => parseWorkflow(raw, !workflow.builtIn && stored ? known : STORED), [known, raw, stored, workflow.builtIn]);
-  const shape = useMemo(() => !parsed.ok && stored.startsWith('r') ? parseWorkflow(raw, STORED) : parsed, [parsed, raw, stored]);
+  const saved = useMemo(() => shownText(savedText ?? baseline, computers), [savedText, baseline, computers]);
+  const raw = useMemo(() => !stored ? saved : stored.startsWith('v') ? shownText(stored.slice(1), computers) : stored.slice(1), [stored, saved, computers]);
+  const parsed = useMemo(() => !workflow.builtIn && stored ? parseWorkflow(raw, known) : readShown(raw, computers, kept), [known, raw, stored, workflow.builtIn, computers, kept]);
+  const shape = useMemo(() => !parsed.ok && stored.startsWith('r') ? readShown(raw, computers, kept) : parsed, [parsed, raw, stored, computers, kept]);
   const editable = useMemo(() => {
     if (visual.current?.text === stored) return visual.current.def;
     if (shape.ok) return shape.workflow;
     if (stored.startsWith('v')) {
       // A visual draft is written by workflowText and can have unfinished references or fields.
-      return JSON.parse(raw) as Workflow;
+      return JSON.parse(stored.slice(1)) as Workflow;
     }
     return workflow.def;
   }, [shape, raw, stored, workflow.def]);

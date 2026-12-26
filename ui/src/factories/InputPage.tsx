@@ -24,7 +24,8 @@ import { InputDestination } from './InputDestination.tsx';
 import { KIND_NAME } from './inputWords.ts';
 import { inputProblem, routeOf, type InputForm } from './inputForm.ts';
 import { makeHook, removeInput, rotateHook, setHookOptions, setInputSwitch, useFactoryInputList, useFactoryInputs, useInputSwitches } from './inputsData.ts';
-import { useWorkflows } from './workflowsData.ts';
+import { noComputerWhy } from '@kestrel/agent-contract/computers';
+import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import '../styles/jobs.css';
 import './factory-context.css';
 
@@ -79,6 +80,7 @@ function InputEditor({ f, input }: { f: FactorySummary; input: FactoryInputSumma
   const modeKey = `factory.${f.id}.${input?.id ?? NEW}.schedule-mode`;
   const scheduled = form.kind === 'schedule';
   const projectName = (key: string) => projectNameOf(key, scopes);
+  const nowhere = noComputerWhy(workflows.find((w) => w.id === form.workflow)?.def.on ?? [], useAccountComputers());
   const hook = input?.kind === 'hook' ? state?.hooks.find((h) => h.input === input.id) : undefined;
   // The computer that holds its secrets, when it is another one: named, and its options are changed there through the funnel.
   const heldOn = useMachineName(hook && !hook.address ? hook.heldOn : undefined);
@@ -163,6 +165,7 @@ function InputEditor({ f, input }: { f: FactorySummary; input: FactoryInputSumma
           </select>
         </label>}
       </div>
+      {nowhere && <p className="note" role="status">{nowhere} Until one is back, or the workflow runs on another, this input can’t start a run.</p>}
       {!switches[form.kind] && <p className="note" role="status">
         {input ? `${SOURCE_NAMES[form.kind]} are off for all factories. This input won’t run until you turn on “${INPUT_KIND_LABEL[form.kind]}” in Settings → Factories → Inputs.`
           : `${SOURCE_NAMES[form.kind]} are off. Adding this input will turn them on for all factories.`}

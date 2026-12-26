@@ -14,7 +14,8 @@ import { WorkflowsBook } from '../book.ts';
 import { WorkflowsService } from '../service.ts';
 import { Runs } from '../runs.ts';
 import { factoryTakes, factoryTakesWords, pullRequestInputSource, reviewRequestArrival } from './pull-requests.ts';
-import { factoryJobId, factoryJobsWanted, workflowJobsStep, scheduleArrival } from './schedule.ts';
+import type { AccountComputers } from '@kestrel/agent-contract/computers';
+import { factoryJobId, factoryJobsWanted, workflowJobsStep, scheduleArrival, type ScheduleWorld } from './schedule.ts';
 import type { InputRef } from './sources.ts';
 import { ticketArrival, ticketInputSource } from './tickets.ts';
 import { inputOf } from './test-support.ts';
@@ -32,39 +33,40 @@ async function workflows(...defs: object[]) {
 const factory = (inputs: FactoryInput[], projects = [APP]) => ({ id: 'my-factory', name: 'Shop', projects, inputs });
 const refOf = (input: FactoryInput, projects = [APP]): InputRef => ({ factory: { id: 'my-factory', name: 'Shop', projects }, input });
 
+const ON = { ...INPUTS_OFF, schedule: true };
+const studio: AccountComputers = { state: 'read', here: 'dev-a', computers: [{ id: 'dev-a', name: 'Studio' }] };
+const world = (over: Partial<ScheduleWorld>): ScheduleWorld => ({ factories: [], workflows: [], switches: ON, account: studio, jobs: new Map(), ...over });
+const over = () => true;
+
 describe('a schedule input', () => {
   it('is one job of the jobs book, paused while schedules are switched off, removed with its input', async () => {
     const [f] = await workflows({ name: 'Nightly', project: APP, on: ['Studio'], ...stages });
-    const computers = [{ id: 'dev-a', name: 'Studio' }];
     const nightly = inputOf('nightly', schedule, { workflow: f!.id, project: null }, 'Nightly');
-    const off = factoryJobsWanted([factory([nightly])], [f!], INPUTS_OFF, computers, 'dev-a');
+    const off = factoryJobsWanted(world({ factories: [factory([nightly])], workflows: [f!], switches: INPUTS_OFF }));
     const id = factoryJobId('my-factory', 'nightly');
     expect(off.get(id)).toMatchObject({ def: { name: 'Shop: Nightly', project: APP, factoryInput: { factory: 'my-factory', input: 'nightly' } }, on: ['dev-a'], paused: true });
-    const on = factoryJobsWanted([factory([nightly])], [f!], { ...INPUTS_OFF, schedule: true }, computers, 'dev-a');
-    let book = workflowJobsStep({}, on, 'dev-a', 1);
+    const on = factoryJobsWanted(world({ factories: [factory([nightly])], workflows: [f!] }));
+    let book = workflowJobsStep({}, on, over, 'dev-a', 1);
     expect(jobsOf(book).map((j) => [j.id, j.paused])).toEqual([[id, false]]);
-    expect(workflowJobsStep(book, on, 'dev-a', 2)).toBe(book);
-    book = workflowJobsStep(book, new Map(), 'dev-a', 3);
+    expect(workflowJobsStep(book, on, over, 'dev-a', 2)).toBe(book);
+    book = workflowJobsStep(book, new Map(), over, 'dev-a', 3);
     expect(jobsOf(book)).toEqual([]);
   });
 
-  it('with no pin is kept in the factory\'s first project on this computer; none where its computers are not in the account', async () => {
-    const [f] = await workflows({ name: 'Elsewhere', project: APP, on: ['Nowhere'], ...stages });
-    const unpinned = factoryJobsWanted([factory([inputOf('daily', schedule)])], [], { ...INPUTS_OFF, schedule: true }, [{ id: 'dev-a', name: 'Studio' }], 'dev-a');
+  it('with no pin is kept in the factory\'s first project on this computer; none with no project', () => {
+    const unpinned = factoryJobsWanted(world({ factories: [factory([inputOf('daily', schedule)])] }));
     expect([...unpinned.values()][0]).toMatchObject({ def: { project: APP }, on: ['dev-a'] });
-    const nowhere = factoryJobsWanted([factory([inputOf('daily', schedule, { workflow: f!.id, project: null })])], [f!], { ...INPUTS_OFF, schedule: true }, [{ id: 'dev-a', name: 'Studio' }], 'dev-a');
-    expect(nowhere.size).toBe(0);
-    expect(factoryJobsWanted([factory([inputOf('daily', schedule)], [])], [], { ...INPUTS_OFF, schedule: true }, [], 'dev-a').size).toBe(0);
+    expect(factoryJobsWanted(world({ factories: [factory([inputOf('daily', schedule)], [])] })).size).toBe(0);
   });
 
   it('removes a job a workflow\'s own input kept before inputs moved to the factory', () => {
-    const old = workflowJobsStep({}, new Map([['wi-old', { ...[...factoryJobsWanted([factory([inputOf('daily', schedule)])], [], INPUTS_OFF, [], 'dev-a').values()][0]!, def: { name: 'Old', project: APP, prompt: 'x', timeoutMinutes: 5, needs: [], check: null, workflow: { id: 'w1', input: 0 } } } as never]]), 'dev-a', 1);
+    const old = workflowJobsStep({}, new Map([['wi-old', { ...[...factoryJobsWanted(world({ factories: [factory([inputOf('daily', schedule)])] })).values()][0]!, def: { name: 'Old', project: APP, prompt: 'x', timeoutMinutes: 5, needs: [], check: null, workflow: { id: 'w1', input: 0 } } } as never]]), over, 'dev-a', 1);
     expect(jobsOf(old)).toHaveLength(1);
-    expect(jobsOf(workflowJobsStep(old, new Map(), 'dev-a', 2))).toEqual([]);
+    expect(jobsOf(workflowJobsStep(old, new Map(), () => false, 'dev-a', 2))).toEqual([]);
   });
 
   it('arrives once per occurrence, at its factory and input', () => {
-    const [job] = jobsOf(workflowJobsStep({}, factoryJobsWanted([factory([inputOf('daily', schedule)])], [], { ...INPUTS_OFF, schedule: true }, [], 'dev-a'), 'dev-a', 1));
+    const [job] = jobsOf(workflowJobsStep({}, factoryJobsWanted(world({ factories: [factory([inputOf('daily', schedule)])] })), over, 'dev-a', 1));
     const a = scheduleArrival(job!, { id: 'occ-1', at: Date.UTC(2026, 11, 11, 9) });
     expect(a).toMatchObject({ factory: 'my-factory', input: 'daily', text: 'Look at the overnight errors.', key: 'schedule|daily|occ-1', from: { kind: 'schedule' } });
     expect(scheduleArrival(job!, { id: 'occ-1', at: 0 })!.key).toBe(a!.key);

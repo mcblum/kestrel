@@ -3,6 +3,7 @@
 // `nextStageOf` with the answers so far, so an option that leaves the start stage out moves this line with it.
 import type { AccountAgent } from '@kestrel/agent-contract/factories';
 import type { RoleDef } from '@kestrel/agent-contract/core';
+import { computerWord } from '@kestrel/agent-contract/computers';
 import { actionLabel } from '@kestrel/code-review';
 import { stepOf } from '@kestrel/agent-contract/workflows';
 import { stageKind, type Workflow } from '@kestrel/agent-contract/workflows';
@@ -33,8 +34,7 @@ const orJoin = (names: readonly string[]): string =>
 
 /** Where a command runs: the workflow's computers in order, or the one it is started on. */
 function whereWords(def: Pick<Workflow, 'on'>, ctx: FirstStageContext): string {
-  const nameOf = (id: string) => ctx.computers.find((c) => c.id === id || c.name === id)?.name ?? id;
-  if (def.on.length) return orJoin(def.on.map(nameOf));
+  if (def.on.length) return orJoin(def.on.map((ref) => computerWord(ref, { state: 'read', here: ctx.here, computers: ctx.computers })));
   return ctx.computers.find((c) => c.id === ctx.here)?.name ?? 'this computer';
 }
 

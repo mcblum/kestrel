@@ -2,6 +2,7 @@
 // its name (kind, then its details), where it goes (the destination's name, then what kind of destination it is), the
 // switch's words, and each workflow as the Edit input page's picker names it (name; project · version · first stage), so
 // workflows with similar names can be told apart. One place for these words, read by the list, the search and the page.
+import { NO_ACCOUNT_COMPUTERS, noComputerWhy, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { scheduleWords } from '@kestrel/agent-contract/workflows';
 import type { FactoryInputSummary, FactoryInputsState } from '@kestrel/factories';
 import type { InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/workflows';
@@ -35,11 +36,12 @@ export function inputSource(input: FactoryInputSummary, status?: InputStatus, wa
 }
 
 /** Where an input goes, as its row says it: the destination's name, then what kind of destination that is. */
-export function inputDestination(input: Pick<FactoryInputSummary, 'pin' | 'collect' | 'kind'>, workflows: readonly WorkflowSummary[], projectName: (key: string) => string): { name: string; kind: string } {
+export function inputDestination(input: Pick<FactoryInputSummary, 'pin' | 'collect' | 'kind'>, workflows: readonly WorkflowSummary[], projectName: (key: string) => string, computers: AccountComputers = NO_ACCOUNT_COMPUTERS): { name: string; kind: string } {
   if (input.collect) return { name: input.collect, kind: 'Store collection' };
   if (!input.pin) return { name: 'Foreman', kind: 'Chooses a workflow' };
   const workflow = workflows.find((w) => w.id === input.pin?.workflow);
   if (!workflow) return { name: 'Missing workflow', kind: 'Workflow · Choose another in Edit' };
+  if (noComputerWhy(workflow.def.on, computers)) return { name: workflow.def.name, kind: 'Workflow · Its computers are not in your account' };
   const project = input.pin.project ? projectName(input.pin.project)
     : workflow.def.project !== 'all' ? projectName(workflow.def.project)
       : input.kind === 'pull-request' ? FROM_PULL_REQUEST : 'No project';

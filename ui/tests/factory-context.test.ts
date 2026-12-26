@@ -31,6 +31,14 @@ test('a row says the kind and its details, then where the input goes and what ki
   assert.equal(inputDestination(input({ pin: { workflow: 'gone', project: null } }), workflows, projectName).name, 'Missing workflow');
 });
 
+test('a row says when none of the computers its workflow runs on is in the account, once the account was read', () => {
+  const away = [{ ...(workflows[0] as object), def: { ...(workflows[0] as { def: object }).def, on: ['Attic'] } }] as never;
+  const at = (state: 'read' | 'unread', name: string) => inputDestination(input({ pin: { workflow: 'compat', project: null } }), away, projectName, { state, here: 'a', computers: [{ id: 'a', name }] }).kind;
+  assert.equal(at('read', 'Studio'), 'Workflow · Its computers are not in your account');
+  assert.equal(at('unread', 'Studio'), 'Workflow · Kestrel');
+  assert.equal(at('read', 'attic'), 'Workflow · Kestrel');
+});
+
 test('the switch says Off, On, or On with Off in Settings when its kind is switched off', () => {
   const on = { ...INPUTS_OFF, schedule: true };
   assert.deepEqual(switchWords(input({}), on), { on: true, state: 'On', note: null });

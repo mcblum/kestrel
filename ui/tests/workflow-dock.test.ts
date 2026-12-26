@@ -95,6 +95,18 @@ test('the followup sidebar follows the active session until pinned and restores 
     assert.equal(appStore.get().followupShown, 'one');
     applyFollowups({ ...view, rows: [{ id: 'new', sessionId: 'b' }, ...view.rows] });
     assert.equal(appStore.get().followupShown, 'new');
+    // Archiving the pinned followup passes the pin on: the column shows the next, and one shown instead of it stays.
+    const archivedOne = view.rows.map(row => row.id === 'one' ? { ...row, followupArchived: true } : row);
+    applyFollowups(view, false, 'manual');
+    applyFollowups({ pinned: 'older', rows: archivedOne });
+    assert.equal(appStore.get().followupShown, 'older');
+    applyFollowups(view, false, 'manual');
+    setApp(front('a'));
+    setApp(front('b'));
+    assert.equal(appStore.get().followupShown, 'two');
+    applyFollowups({ pinned: 'older', rows: archivedOne });
+    assert.equal(appStore.get().followupShown, 'two');
+    applyFollowups(view, false, 'manual');
     toggleFollowupLock();
     applyFollowups({ ...view, pinned: null });
     setApp(front('a'));

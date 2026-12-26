@@ -1,7 +1,7 @@
 // How tall a card docked above the message box may be, so it never runs past what the dock can show (app.css,
 // `.composer-dock`): the dock is never taller than the conversation less its transcript reserve, and everything above
-// the message box shares one box that scrolls. A card taller than its share would scroll its own stoplights and its
-// actions out of sight, so it is held to its share and its body scrolls instead (design-review.css).
+// the message box shares one box that scrolls (dockScroll.ts). A design review sizes its screenshot to its share, so the
+// picture and the decisions are seen together (design-review.css).
 import { useLayoutEffect, type RefObject } from 'react';
 
 /** The custom property the room is written to, in pixels. */

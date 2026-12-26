@@ -44,7 +44,7 @@ function world(kind: SuggestionKind, stored: ChatMessage[] = []) {
       conversations.set(id, at >= 0 ? messages.map((m, i) => (i === at ? message : m)) : [...messages, message]);
     },
   };
-  const workspace = { state: async () => ({ sessions: [] }) as never, tagSession: async () => [], untagSession: async () => [] };
+  const workspace = { state: async () => ({ sessions: [] }) as never, tagSession: async () => [], untagSession: async () => [], tagSessionsUnder: async () => [], untagSessions: async () => undefined };
   const service = new Suggestions(host, { registry: new SuggestionRegistry([kind]), workspace, prefs: new SuggestionPrefs(memorySettings()), log: (line) => logs.push(line) });
   const card = (id: string) => suggestionsIn(conversations.get('s1') ?? []).find((s) => s.id === id)!;
   const raise = async (title = 'Do it?') => {

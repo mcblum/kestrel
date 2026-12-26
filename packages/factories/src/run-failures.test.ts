@@ -128,4 +128,12 @@ describe('the runs Factory overview lists as recently completed', () => {
     const many = Array.from({ length: 8 }, (_, i) => run({ id: `r${i}`, endedAt: 100 + i }));
     expect(recentlyCompleted(many).map((r) => r.id)).toEqual(['r7', 'r6', 'r5', 'r4', 'r3']);
   });
+
+  it("lists the pull request workflow's own runs only where asked, for The Nest's page", () => {
+    const workflow = { id: PR_WORKFLOW_ID, version: 1, name: 'Pull request' };
+    const [finished, broken] = [run({ id: 'p', endedAt: 300, workflow }), { ...failedEnd, id: 'q', workflow }];
+    expect(recentlyCompleted([finished, broken], undefined, true).map((r) => r.id)).toEqual(['p']);
+    expect(recentFailures([finished, broken], 300, new Set(), null, true).map((r) => r.id)).toEqual(['q']);
+    expect([...recentlyCompleted([finished]), ...recentFailures([broken], 300)]).toEqual([]);
+  });
 });

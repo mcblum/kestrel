@@ -489,6 +489,24 @@ describe('delegate naming another computer', () => {
     expect(JSON.parse(status.text)).toContainEqual(expect.objectContaining({ id: child.id, runsOn: 'Mac mini' }));
   });
 
+  it('a child there starts with the caller\'s tags, and that computer takes them', async () => {
+    const w = await world();
+    let id = '';
+    await caller(w, async (turn) => {
+      const [top] = (await w.laptop.workspace.state()).sessions;
+      await w.laptop.workspace.tagSession(top!.id, 'PROJ-482');
+      const { text } = await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the checks.', machine: 'mac mini' }] });
+      id = (JSON.parse(text.slice(text.indexOf('['))) as { id: string }[])[0]!.id;
+    });
+    await quiet(async () => (await childThere(w.mini, id)) !== undefined, 'the child starts on the Mac mini');
+    expect((await w.laptop.workspace.view()).sessions.find((s) => s.id === id)?.tags).toEqual(['PROJ-482']);
+    for (const desk of [w.laptop.desk, w.mini.desk]) {
+      await desk.arrangement!.run();
+      await desk.arrangement!.settled();
+    }
+    expect((await childThere(w.mini, id))?.tags).toEqual(['PROJ-482']);
+  });
+
   it.each([
     { reason: 'the sender disables inheritance', permission: 'auto', inherit: false },
     { reason: 'the caller is in Manual', permission: 'ask', inherit: true },

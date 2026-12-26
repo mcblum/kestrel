@@ -573,7 +573,8 @@ function shareWorkflows(prev: WorkflowsView | null, next: WorkflowsView): Workfl
   const inputs = prev && JSON.stringify(prev.inputs) === JSON.stringify(next.inputs) ? prev.inputs : next.inputs;
   const incoming = next.missed ?? [];
   const missed = prev && prev.missed.length === incoming.length && prev.missed.every((m, n) => m.key === incoming[n]!.key) ? prev.missed : incoming;
-  return prev && workflows === prev.workflows && runs === prev.runs && inputs === prev.inputs && missed === prev.missed ? prev : { workflows, runs, inputs, missed };
+  const computers = prev && JSON.stringify(prev.computers) === JSON.stringify(next.computers) ? prev.computers : next.computers;
+  return prev && workflows === prev.workflows && runs === prev.runs && inputs === prev.inputs && missed === prev.missed && computers === prev.computers ? prev : { workflows, runs, inputs, missed, ...(computers ? { computers } : {}) };
 }
 
 /** The factories' view with each unchanged factory kept as it was, so a row draws again only for its own change. */
@@ -1037,16 +1038,18 @@ export function applyFollowups(view: FollowupsView, announce = false, selection?
     const saved = prev ? null : savedFollowupLock();
     let shown = view.pinned;
     let locked = followupLocked;
+    // Archiving the pinned followup passes the pin on (server followups/service.ts): nobody chose the next one here.
+    const passedOn = !!prev?.pinned && prev.pinned !== view.pinned && rows.some(r => r.id === prev.pinned && r.followupArchived);
     if (!shown) locked = false;
     else if (!prev) {
       locked = valid(saved);
       shown = locked ? saved : sessionFollowup(view) ?? shown;
-    } else if (!selection && view.pinned === prev.pinned) {
+    } else if (!selection && (view.pinned === prev.pinned || passedOn)) {
       // Keep a manual selection through ordinary checklist updates. Follow a newly created list.
       const latest = sessionFollowup(view);
       if (!valid(followupShown)) {
         locked = false;
-        shown = latest ?? shown;
+        shown = passedOn ? shown : latest ?? shown;
       } else {
         shown = !locked && latest && latest !== sessionFollowup(prev) ? latest : followupShown;
       }

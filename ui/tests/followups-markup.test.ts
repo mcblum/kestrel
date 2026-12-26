@@ -44,6 +44,12 @@ test('the pinned followup is a column of the window grid beside every page, clos
   assert.doesNotMatch(source('followups/followups.css'), /position: fixed/);
 });
 
+test('a followup is added from the sidebar: + in its bar, and New followup under the list its title opens', () => {
+  const pinned = source('followups/PinnedFollowup.tsx');
+  assert.match(pinned, /aria-label="New followup" title="New followup" onClick=\{openNewFollowup\}/);
+  assert.match(pinned, /create=\{\{ label: 'New followup', run: openNewFollowup \}\}/);
+});
+
 test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {
   const card = source('followups/FollowupCard.tsx');
   // Only a session still in sight: an archived one cannot be opened, and its item may be started again.

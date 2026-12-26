@@ -556,3 +556,105 @@ test('a long screen title in a design review keeps to one line, whole in a toolt
     await tab.close();
   }
 });
+
+for (const theme of ['light', 'dark']) test(`long cards above the message box share one scroll, each keeping its header and footer in view (${theme})`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?view=Composer&theme=${theme}`);
+    const above = tab.locator('#long-cards-together .composer-above[data-scrolls]');
+    await above.waitFor({ timeout: 5000 });
+    // The box can be grabbed and wheeled anywhere: it takes the pointer, and nothing the cards hold scrolls up and down.
+    // (Only the list of screens beside a design's picture does, and at its end the wheel goes on to the box.)
+    const found = await above.evaluate((box: HTMLElement) => ({
+      pointer: getComputedStyle(box).pointerEvents,
+      nested: [...box.querySelectorAll<HTMLElement>('*')].filter((el) => !el.closest('[inert]') && !(el.matches('.dr-screen-rows') && getComputedStyle(el).overscrollBehaviorY === 'auto') && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1).map((el) => el.className),
+      cards: box.querySelectorAll('.interaction-card').length,
+    }));
+    assert.deepEqual(found, { pointer: 'auto', nested: [], cards: 5 });
+    // With each card's middle scrolled to, its stoplights and title are at the box's top and its actions at the foot.
+    const kept = await above.evaluate((box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('.interaction-card')].flatMap((card) => {
+      const view = () => box.getBoundingClientRect();
+      const name = card.querySelector('.interaction-card-title')!.textContent;
+      if (card.offsetHeight <= box.clientHeight + 40) return [];
+      box.scrollTop += card.getBoundingClientRect().top - view().top + 20;
+      const at = (part: string) => card.querySelector(part)!.getBoundingClientRect();
+      return [{ name, header: Math.round(at('.card-stoplights').top - view().top) < 12 && at('.card-stoplights').top >= view().top, title: card.querySelector<HTMLElement>('.interaction-card-content')!.dataset.dockHeader === 'band' || at('.interaction-card-title').bottom < view().bottom && at('.interaction-card-title').top >= view().top, footer: Math.abs(at('.interaction-card-footer').bottom - view().bottom) <= 1 }];
+    }));
+    assert.ok(kept.length >= 2, 'the long command and the design review are taller than the box');
+    for (const { name, ...parts } of kept) assert.deepEqual(parts, { header: true, title: true, footer: true }, name);
+    // Wherever the box is scrolled to, no card's actions are drawn over its title: Allow once is never seen without its command.
+    const over = await above.evaluate((box: HTMLElement) => {
+      const names = new Set<string>();
+      for (box.scrollTop = 0; ;) {
+        for (const card of box.querySelectorAll<HTMLElement>('.interaction-card')) {
+          const footer = card.querySelector('.interaction-card-footer')!.getBoundingClientRect();
+          const title = card.querySelector('.interaction-card-title')!;
+          if (footer.top < title.getBoundingClientRect().bottom) names.add(title.textContent!);
+        }
+        const before = box.scrollTop;
+        box.scrollTop += 24;
+        if (box.scrollTop === before) return [...names];
+      }
+    });
+    assert.deepEqual(over, []);
+  } finally {
+    await tab.close();
+  }
+});
+
+for (const width of [1280, 420]) test(`a pull request workflow's title keeps to one line, whole in its tooltip (${width}px)`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?view=Composer`);
+    const title = tab.locator('#long-cards-together .pr-wfd-card .interaction-card-title .pr-wfd-title').first();
+    await title.waitFor({ timeout: 5000 });
+    const { height, cut, number } = await title.evaluate((el: HTMLElement) => {
+      const [text, small] = el.children as unknown as HTMLElement[];
+      return { height: el.offsetHeight, cut: text!.scrollWidth > text!.clientWidth, number: small!.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1 };
+    });
+    assert.ok(height < 30, `the title is ${height}px tall: one line`);
+    assert.ok(cut && number, 'the title is cut short and its number still shows');
+    // Scrolled into view first: a scroll puts a tooltip away.
+    await title.scrollIntoViewIfNeeded();
+    await tab.mouse.move(1, 1);
+    await tab.waitForTimeout(200);
+    await title.hover();
+    const tip = tab.locator('[role="tooltip"]');
+    await tip.waitFor({ timeout: 5000 });
+    assert.match(await tip.textContent(), /^Keep the release checklist.* before it is published #418$/);
+  } finally {
+    await tab.close();
+  }
+});
+
+for (const theme of ['light', 'dark']) test(`the request dropdown of a session that brought many in stays short: open first, the finished ones on asking (${theme})`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await tab.goto(`${origin}/design/nested-prs/built.html?theme=${theme}`);
+    await tab.getByRole('button', { name: /^27 MRs/ }).click();
+    const popover = tab.getByRole('dialog');
+    const cards = popover.locator('.pr-group-card');
+    assert.equal(await cards.count(), 3);
+    await popover.getByRole('button', { name: 'Show 24 merged or closed' }).click();
+    assert.equal(await cards.count(), 27);
+    assert.ok((await popover.boundingBox()).height <= 420, 'it is no taller with all of them');
+    const list = popover.locator(':scope > .pr-group-list');
+    assert.ok(await list.evaluate((el: HTMLElement) => el.scrollHeight > el.clientHeight), 'the list scrolls');
+    assert.ok(await popover.evaluate((el: HTMLElement) => el.scrollHeight <= el.clientHeight + 1), 'and nothing else does');
+    const hide = popover.getByRole('button', { name: 'Hide 24 merged or closed' });
+    assert.ok(await hide.isVisible());
+    // Remembered.
+    await tab.reload();
+    await tab.getByRole('button', { name: /^27 MRs/ }).click();
+    assert.equal(await cards.count(), 27);
+    await hide.click();
+    assert.equal(await cards.count(), 3);
+    // With nothing open they are the list.
+    await tab.goto(`${origin}/design/nested-prs/built.html?open=0&done=2&theme=${theme}`);
+    await tab.getByRole('button', { name: /^2 MRs/ }).click();
+    assert.equal(await cards.count(), 2);
+    assert.equal(await popover.getByRole('button', { name: /merged or closed$/ }).count(), 0);
+  } finally {
+    await tab.close();
+  }
+});

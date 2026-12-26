@@ -28,6 +28,9 @@ export interface KindContext {
     state(): Promise<WorkspaceState>;
     tagSession(id: string, tag: string): Promise<readonly string[]>;
     untagSession(id: string, tag: string): Promise<readonly string[]>;
+    /** Tags the sessions under `id`, on any computer; the ones that did not have the tag yet (tag-actions.ts). */
+    tagSessionsUnder(id: string, tag: string): Promise<string[]>;
+    untagSessions(ids: readonly string[], tag: string): Promise<void>;
   };
   prefs: SuggestionPrefs;
 }

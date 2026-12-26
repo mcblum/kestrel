@@ -366,3 +366,39 @@ test('nothing on the dashboard or its lists is underlined, at rest or hovered, a
     await page.close();
   }
 });
+
+for (const [name, query, viewport] of [
+  ['many sessions', 'day=busy', WIDE],
+  ['one session', 'day=small', WIDE],
+  ['a narrow column', 'day=busy&followups=1', { width: 1180, height: 900 }],
+] as const) {
+  test(`a Working branch ends at the middle of its session's dot, clear of the row's hover background, with ${name}`, options, async () => {
+    const page = await open(query, viewport);
+    try {
+      const computers = await section(page, 'working').locator('.overview-computer').evaluateAll((all: HTMLElement[]) => all.map((computer) => {
+        const icon = computer.querySelector('.overview-device-icon')!.getBoundingClientRect();
+        const ends = [...computer.querySelectorAll<SVGPathElement>('.overview-branches path')].map((path) => {
+          const at = (length: number) => path.getPointAtLength(length).matrixTransform(path.getScreenCTM()!);
+          return { start: at(0), end: at(path.getTotalLength()) };
+        });
+        return [...computer.querySelectorAll<HTMLElement>('.overview-task')].map((task, i) => {
+          const row = task.getBoundingClientRect();
+          const dot = task.firstElementChild!.getBoundingClientRect();
+          const { start, end } = ends[i]!;
+          return {
+            inset: dot.left - row.left,
+            across: end.x - dot.left, down: end.y - (dot.top + dot.height / 2),
+            leaves: start.x - icon.right, level: start.y - (icon.top + icon.height / 2),
+          };
+        });
+      }));
+      assert.ok(computers.flat().length > 0);
+      for (const at of computers.flat()) {
+        assert.ok(at.inset >= 8, `the dot is ${at.inset}px inside the hover background`);
+        for (const off of [at.across, at.down, at.leaves, at.level]) assert.ok(Math.abs(off) <= 0.6, JSON.stringify(at));
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}

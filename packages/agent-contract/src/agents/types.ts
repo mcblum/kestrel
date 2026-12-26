@@ -287,6 +287,7 @@ export const KESTREL_TOOLS = [
   'ticket_update',
   'followup_read',
   'followup_check',
+  'followup_archive',
   'followup_plan',
   'knowledge_search',
   'knowledge_read',
@@ -464,6 +465,8 @@ export interface KestrelToolHost {
   followupRead(): Promise<ToolResult>;
   /** Check (or uncheck) one item of such a followup: the item it was started from, or any item of one it offered. */
   followupCheck(args: { followup: string; item: number; checked?: boolean }): Promise<ToolResult>;
+  /** Archive (or restore) a followup it offered, or the one it was started from once nothing on it is open. */
+  followupArchive(args: { followup: string; archived?: boolean }): Promise<ToolResult>;
   /** The plan a session that reviews a followup's list proposes; refused, with everything to mend, when it cannot be used. */
   followupPlan(args: Record<string, unknown>): Promise<ToolResult>;
   /** The entries of the knowledge base in use that match a query, as index lines. Read only. */

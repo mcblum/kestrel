@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { ArrivalAnswerArgs, ConnectOpArgs, RunStartArgs, RunStartLead } from '@kestrel/agent-contract/connect';
 import type { RunLedBy } from '../workflows/runner.ts';
+import { computerWords } from '@kestrel/agent-contract/computers';
 import { workflowRunsOn } from '@kestrel/agent-contract/workflows';
 import { Runner } from '../background/runner.ts';
 import type { Background } from '../background/registry.ts';
@@ -135,7 +136,7 @@ export class Foreman {
       if (this.rt.workflowRunner.canRunHere(def.on)) {
         here.push({ id, name: def.name, line: workflowLine(def), project: def.project, ...(def.options ? { options: def.options } : {}) });
       } else {
-        elsewhere.push({ id, name: def.name, on: def.on });
+        elsewhere.push({ id, name: def.name, on: def.on, runsOn: computerWords(def.on, this.rt.workflows.computers()) });
       }
     }
     return { factory: { id: f.id, name: f.name }, projects, workflows: here, elsewhere };
@@ -513,7 +514,7 @@ export class Foreman {
     const away = (await this.choices(f.id)).elsewhere?.find((w) => w.id === body.workflow || w.name === body.workflow);
     if (!away) return this.fromYou(f.id, body);
     const at = (this.rt.elsewhere?.computers() ?? []).find((c) => workflowRunsOn(away.on, c.id, [c.name]))?.id;
-    if (!at) throw new Refused(`"${away.name}" runs on ${away.on.join(', ')}, and no computer of the account by that name has been heard from. Change the workflow's computers on its Definition tab, or connect one of them.`);
+    if (!at) throw new Refused(`"${away.name}" runs on ${away.runsOn}, and no such computer of the account has been heard from. Change the workflow's computers on its Definition tab, or connect one of them.`);
     const options = obj(body.options);
     // By name, which is unique in the account, as a person names it.
     const args: RunStartArgs = { factory: f.id, workflow: away.name, ...(str(body.project) ? { project: str(body.project) } : {}), ...(typeof body.text === 'string' ? { text: body.text } : {}), ...(options ? { options } : {}), ...(lead ? { lead } : {}) };

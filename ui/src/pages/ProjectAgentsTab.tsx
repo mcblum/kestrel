@@ -1,5 +1,5 @@
 import { Listing } from '../components/Listing.tsx';
-import { ArrowUpRight, Bot, ChevronLeft, ChevronRight, Layers, MessageSquareText, Plus, ScanEye, SquarePen } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Bot, ChevronRight, Layers, MessageSquareText, Plus, ScanEye, SquarePen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '@kestrel/agent-contract/core';
 import type { ProjectView } from '@kestrel/navigation';
@@ -10,7 +10,7 @@ import { defaultNotesPath } from '@kestrel/agent-contract/sessions';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { useChosenFolder } from '../components/FolderPicker.tsx';
-import { AgentEditor } from '../factories/AgentPage.tsx';
+import { AgentEditor, AgentPageHeader } from '../factories/AgentPage.tsx';
 import { createAgent, useAgentsView, useScopes } from '../factories/agentsData.ts';
 import { rememberChoice, selectionKey } from '../factories/remembered.ts';
 import { runnerChoices, runnerLabel, runnerValue, startingRunner } from '../factories/runners.ts';
@@ -38,6 +38,9 @@ type ProjectAgentsData = ReturnType<typeof useProjectAgents>;
 const ROLE_ICONS = { design: SquarePen, build: Layers, review: ScanEye };
 /** The header's New agent button, which Cancel in creation gives focus back to. */
 export const NEW_AGENT_ID = 'project-new-agent';
+const CREATION_PAGES: readonly string[] = ['choose', 'new', 'describe'];
+/** Whether the view is one agent's own page, which has its own heading in place of the project's, as a ticket's has. */
+export const isAgentPage = (view: ProjectView): boolean => view.tab === 'agents' && !!view.agent && !CREATION_PAGES.includes(view.agent);
 export const projectView = (id: string, agent?: string, role?: string): ProjectView => ({ kind: 'project', id, tab: 'agents', agent, role });
 
 export function ProjectAgentsTab({ project, view, data }: { project: Project; view: ProjectView; data: ProjectAgentsData }) {
@@ -101,7 +104,7 @@ export function ProjectAgentsTab({ project, view, data }: { project: Project; vi
     const owner = agent?.def.factory ? factories?.factories.find(({ id }) => id === agent.def.factory) : project;
     return agent && owner
       ? <AgentEditor key={agent.id} agent={agent} owner={owner} project={projectAgent ? project : undefined} projectContext={project} onBack={() => go()} />
-      : <><button className="secondary-button small" onClick={() => go()}>Agents</button><p>This agent is unavailable in this project.</p></>;
+      : <><AgentPageHeader title="Agent" onBack={() => go()} /><p className="note">This agent is unavailable in this project.</p></>;
   }
 
   const selected = selection.selected.length;
@@ -134,7 +137,7 @@ export function ProjectAgentsTab({ project, view, data }: { project: Project; vi
             <span className="inbox-meta"><span>{role?.name ?? agent.def.role}</span><span>{runnerLabel(who, agent.def.runner, nameOf)}</span></span>
           </div>
           <span className="inbox-status">
-            {count ? <button type="button" className="project-agent-activity text-button" onClick={() => openAgent(agent.id, true)}>
+            {count ? <button type="button" className="project-agent-activity link-button" onClick={() => openAgent(agent.id, true)}>
               <span className="status-dot working" aria-hidden="true" />{count} running
             </button> : <span className="inbox-status-note">Idle</span>}
           </span>
@@ -163,7 +166,7 @@ function CreationHeading({ children }: { children: string }) {
 }
 
 function BackToMethods({ creation }: { creation: Creation }) {
-  return <button type="button" className="text-button agent-row-action creation-back" onClick={creation.methods}><ChevronLeft aria-hidden />Creation methods</button>;
+  return <button type="button" className="link-button agent-row-action creation-back" onClick={creation.methods}><ArrowLeft aria-hidden />Creation methods</button>;
 }
 
 function ChooseCreation({ go, cancel }: { go: (agent: string) => void; cancel: () => void }) {

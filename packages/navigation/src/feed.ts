@@ -1,7 +1,8 @@
 // Which posts Kestrel Feed shows, and in what order. Pure, shared with the UI, and worked out from the sessions' rows
 // alone: no conversation is read to know what waits, so a long feed costs what the Overview does. Nothing here decides
 // what "waiting", "unread" or "working" means: `overviewSections` does, for the Overview and the feed alike, and the
-// feed adds only the cards a finished session still holds for the user (a decision card, an open next step).
+// feed adds only the cards a finished session still holds for the user (a decision card, an open next step). Unread parts
+// of one delegation are one post with all of them here, where the Overview lists the session above them alone.
 //
 // Order: what waits on the user, longest waiting first, then results, oldest first. Work still running is a count.
 //
@@ -11,7 +12,8 @@
 import { DESIGN_KIND, VERIFY_KIND } from '@kestrel/agent-contract/reviews';
 import { isDecisionKind, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
-import { sessionDot, statusOf, type Link, type Seen, type SessionView, type Workstream } from '@kestrel/agent-contract/core';
+import { sessionDot, statusOf, type Seen, type SessionView, type Workstream } from '@kestrel/agent-contract/core';
+import { ancestorsOf, delegateParents, type DelegateLink } from './delegation.ts';
 import { activityRev, isHidden, isKept, type HiddenPosts } from './feed-hidden.ts';
 import { overviewSections } from './overview.ts';
 
@@ -63,7 +65,7 @@ export interface FeedInput<T extends FeedSession> {
   seen: Seen | null;
   /** The sessions whose pull request needs the user (`attentionBySession`). */
   attention: ReadonlyMap<string, RequestAttention>;
-  links: readonly Pick<Link, 'parentId' | 'childId' | 'kind'>[];
+  links: readonly DelegateLink[];
   workstreams: readonly Pick<Workstream, 'id' | 'sessionIds'>[];
   /** Sessions listed on no page that hold a card for the user (a factory's foreman): their cards are posts, they are not. */
   unlisted?: readonly T[];
@@ -140,19 +142,11 @@ function requestPosts(rows: readonly FeedSession[], attention: ReadonlyMap<strin
 }
 
 /** The top of the delegation a session is part of, by the recorded links only. */
-function rootOf(id: string, parents: ReadonlyMap<string, string>): string {
-  const walked = new Set([id]);
-  let at = id;
-  for (let up = parents.get(at); up !== undefined && !walked.has(up); up = parents.get(at)) {
-    walked.add(up);
-    at = up;
-  }
-  return at;
-}
+const rootOf = (id: string, parents: ReadonlyMap<string, string>): string => ancestorsOf(id, parents).at(-1) ?? id;
 
 /** Finished sessions as results: the parts of one workstream, or of one delegation, together. */
 function resultPosts(rows: readonly FeedSession[], input: Pick<FeedInput<FeedSession>, 'links' | 'workstreams'>): ResultPost[] {
-  const parents = new Map(input.links.filter((l) => l.kind === 'delegate').map((l) => [l.childId, l.parentId]));
+  const parents = delegateParents(input.links);
   const streams = new Map(input.workstreams.flatMap((w) => w.sessionIds.map((id) => [id, w.id] as const)));
   const groups = new Map<string, { sessions: FeedSession[]; root: string; workstreamId?: string }>();
   for (const s of rows) {

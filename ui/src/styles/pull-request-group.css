@@ -18,6 +18,10 @@
 .kestrel .pr-group-strip > span { flex: 1 1 0; background: currentColor; }
 
 .kestrel .pr-group-popover { position: fixed; z-index: 40; box-sizing: border-box; width: min(440px, calc(100vw - 16px)); padding: 4px; background: var(--s-paper); color: var(--s-ink); border: 1px solid var(--s-line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .28); font-size: 11px; white-space: normal; cursor: default; }
+/* A long list scrolls in the popover, which stops well short of the window's height; what is under the list stays put. */
+.kestrel .pr-group-popover { display: flex; flex-direction: column; max-height: min(420px, 60vh); }
+.kestrel .pr-group-popover > .pr-group-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.kestrel .pr-group-finished { flex: none; align-self: flex-start; margin: 8px 6px 0; padding: 2px 0; font-size: 12px; }
 .kestrel .pr-group-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .kestrel .pr-group-row { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px; border-radius: 5px; }
 .kestrel .pr-group-row:hover, .kestrel .pr-group-row:focus-within { background: var(--s-soft); }

@@ -227,6 +227,45 @@ describe('answering a tag suggestion', () => {
   });
 });
 
+describe('a session and the ones it delegated to', () => {
+  it('only the top session is asked; Tag reaches every session under it, here and elsewhere, and Undo takes off only what it added', async () => {
+    const w = world();
+    const top = await w.start();
+    // A child with a conversation of its own, so only the rule can hold its card back.
+    w.setCalls([]);
+    const child = { id: await w.start('Part one of PROJ-482') };
+    await w.db.insertLink({ id: 'l', parentId: top, childId: child.id, kind: 'delegate' });
+    const { children: [grandchild] } = await w.workspace.delegate(child.id, [{ projectId: null, brief: 'Part two' }]);
+    await w.workspace.addProject({ id: 'p', name: 'p', path: '/repos/p', isGit: true });
+    const other = await w.workspace.spawn(top, { projectId: 'p', title: 'Unrelated' });
+    await w.workspace.tagSession(grandchild!.id, 'proj-482');
+    await w.db.putAccountSessions([{ id: 'far', runsOn: 'mini', title: 'far', agent: 'claude', state: 'done', note: '', project: null, repos: [], filing: 'unscoped', branch: null, request: null, createdAt: 1, updatedAt: 1, lastActivityAt: 1, messages: 0, chunks: 0, link: { parentId: child.id, kind: 'delegate' } }]);
+    await w.workspace.arrangement.setElsewhere({ 's|far|tags': ['kept'] });
+    const tagsOf = async (id: string) => (await w.workspace.view()).sessions.find((s) => s.id === id)!.tags;
+
+    const asked = await w.runtime.suggestions.suggest(child.id, TAG);
+    expect(asked).toMatchObject({ text: expect.stringContaining('only in the session that started this one') });
+    expect(w.suggestions(child.id)).toEqual([]);
+
+    const card = w.suggestions(top)[0]!;
+    expect(await w.runtime.suggestions.answer(top, card.id, 'tag')).toMatchObject({ line: 'Tagged PROJ-482, with 2 sessions under it' });
+    expect(await tagsOf(top)).toEqual(['PROJ-482']);
+    expect(await tagsOf(child.id)).toEqual(['PROJ-482']);
+    expect(await tagsOf('far')).toEqual(['kept', 'PROJ-482']);
+    expect(await tagsOf(other.id)).toEqual([]);
+
+    // Archived since on the other computer: Undo reaches it there too, so restoring it does not bring the tag back.
+    await w.workspace.arrangement.setElsewhere({ 's|far|archived': true });
+    expect((await w.workspace.view()).archived.sessions.map((s) => s.id)).toContain('far');
+    expect((await w.runtime.suggestions.undo(top, card.id)).line).toBe('Untagged PROJ-482');
+    await w.workspace.arrangement.setElsewhere({ 's|far|archived': null });
+    expect(await tagsOf(top)).toEqual([]);
+    expect(await tagsOf(child.id)).toEqual([]);
+    expect(await tagsOf('far')).toEqual(['kept']);
+    expect(await tagsOf(grandchild!.id)).toEqual(['proj-482']);
+  });
+});
+
 describe('across a restart', () => {
   const backends: [string, () => Persistence][] = [
     ['memory', () => memoryPersistence()],

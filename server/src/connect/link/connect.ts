@@ -55,7 +55,7 @@ import type { AccountSharing, StoredDevice, StoredTokens, Vault, VaultData } fro
 import { RemoteStarts } from '../../remote-starts/prefs.ts';
 import type { SetupPermissions } from '@kestrel/agent-contract/connect';
 import { SetupRecords } from './setup-records.ts';
-import type { PublishedGit } from '@kestrel/agent-contract/computers';
+import { NO_ACCOUNT_COMPUTERS, type AccountComputers, type PublishedGit } from '@kestrel/agent-contract/computers';
 import type { DeskOps } from '../dispatcher.ts';
 import { copyValues, type CopyDeps, type CopyReport } from '../../setup-values/copy.ts';
 import { readValues, sourceText, type ValueSources } from '../../setup-values/read.ts';
@@ -2264,6 +2264,21 @@ export class KestrelConnect {
   otherComputers(): { id: string; name: string }[] {
     const me = this.myDevice()?.id;
     return this.trustedComputers().filter((d) => d.id !== me);
+  }
+
+  /**
+   * The account's computers as something saved names them (agent-contract computers/account-computers.ts): `read` only
+   * once the service's list was, for the names in the keyring are from when each computer joined, and one renamed since
+   * is still called by its old name there.
+   */
+  namedComputers(): AccountComputers {
+    const me = this.myDevice()?.id;
+    // The account is being switched or signed out of: whose computers these are is not known now.
+    if (this.blocked) return { state: 'unread', here: null, computers: [] };
+    if (!me) return NO_ACCOUNT_COMPUTERS;
+    const trusted = this.trustedComputers();
+    const others = trusted.filter((c) => c.id !== me);
+    return { state: this.devicesRead && others.length < trusted.length ? 'read' : 'unread', here: me, computers: [{ id: me, name: this.name() }, ...others] };
   }
 
   /**

@@ -9,7 +9,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { bookKept, bookWithNew, factoryOfFollowup, keptFollowupId, travelling, withdrawnField, type FollowupNames } from '../shared/account-followups.ts';
 import { FollowupBook } from './book.ts';
 import { bookWithKept, FINISHED_KEPT, PRIVATE_ELSEWHERE, reportedItems, RUN_STAYS_HERE, type KeptFollowup, type ReportedItem } from './from-run.ts';
-import { FollowupsService } from './service.ts';
+import { FollowupsService, WORKFLOW_KEEPS_PROJECT } from './service.ts';
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 11, 1, 12);
@@ -230,6 +230,18 @@ describe('across computers', () => {
     const staysHere = (p: string | null) => p === 'secret';
     expect(() => bookWithKept(book, { ...asked([item('b')]), project: 'secret', staysHere }, START + 1)).toThrow(RUN_STAYS_HERE);
     expect(() => bookWithKept(stampSet({}, { [withdrawnField(ID)]: 'm2' }, START), asked([item('a')]), START + 1)).toThrow(PRIVATE_ELSEWHERE);
+  });
+
+  it('keeps its project when it is edited, so a private run’s results never travel', async () => {
+    const t = setup();
+    await t.run([item('a')], { project: 'secret' });
+    const { title, description, items } = await t.row();
+    const list = { title, description, items };
+    await expect(t.service.saveManual(ID, { original: list, edit: { ...list, title: 'Mine' }, itemOrigins: [0], projectId: 'p1' })).rejects.toThrow(WORKFLOW_KEEPS_PROJECT);
+    await expect(t.service.saveManual(ID, { original: list, edit: list, itemOrigins: [0], projectId: null })).rejects.toThrow(WORKFLOW_KEEPS_PROJECT);
+    expect(await t.row()).toMatchObject({ title, projectId: 'secret' });
+    const sent = travelling(await t.book.book(), names({ project: (id) => (id === 'secret' ? null : id) }));
+    expect(Object.keys(sent).filter((key) => key.includes(ID))).toEqual([]);
   });
 
   it('is made again after this computer let go of it, its own withdrawal not in the way', () => {

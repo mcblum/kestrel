@@ -22,7 +22,7 @@ import { ProjectFolderLine } from './ProjectFolderLine.tsx';
 import { ProjectPanel, ProjectTabs } from './ProjectTabs.tsx';
 import { ProjectSettingsTab } from './ProjectSettingsTab.tsx';
 import { ProjectInstructionsTab } from './ProjectInstructionsTab.tsx';
-import { NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
+import { isAgentPage, NEW_AGENT_ID, ProjectAgentsTab, projectView, useProjectAgents } from './ProjectAgentsTab.tsx';
 import { ProjectFilesTab } from './ProjectFilesTab.tsx';
 import { AddFileButton } from '../artifacts/AddFileButton.tsx';
 import { ArtifactsLibrary, ArtifactViewSwitch } from '../artifacts/ArtifactsLibrary.tsx';
@@ -63,9 +63,11 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'fee
   const newAgent = (newTab: boolean) => project && (newTab ? openView(projectView(project.id, 'choose'), true) : showLocal(projectView(project.id, 'choose')));
   // A project's Artifacts tab: the library with this project fixed, Add file (and New folder) at the head in place of New session.
   const artifactsTab = !!project && tab === 'artifacts';
+  // One agent's page has its own heading in place of the project's and its tabs; the bar still names the project.
+  const agentPage = !!project && view.kind === 'project' && isAgentPage(view);
   const page = (
     <div className={`page column${menu ? ' collection' : ''}`}>
-      <PageHeader
+      {!agentPage && <PageHeader
         views={(view.kind === 'all' || view.kind === 'unscoped') && <div className="local-tabs" role="group" aria-label="Sessions view">
           <PageHeaderTab label="All sessions" selected={view.kind === 'all'} aria-pressed={view.kind === 'all'} {...localOpener({ kind: 'all' })} />
           <PageHeaderTab label="Sessions" selected={view.kind === 'unscoped'} aria-pressed={view.kind === 'unscoped'} {...localOpener({ kind: 'unscoped' })} />
@@ -79,10 +81,11 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'fee
         menu={menu}
         // A project's, group's or tag's colour, as one circle in the corner (Settings → Colours has the same).
         mark={project ? <ProjectColourPicker projectId={project.id} name={project.name} /> : tagged ? <TagColourPicker tag={view.id} /> : undefined}
-      />
+      />}
+      {agentPage && view.kind === 'project' && <ProjectAgentsTab project={project} view={view} data={projectAgents} />}
       {project ? (
         <>
-          <ProjectTabs projectId={project.id} tab={tab} agentCount={projectAgents.owned.length} />
+          <ProjectTabs projectId={project.id} tab={tab} hidden={agentPage} agentCount={projectAgents.owned.length} />
           <ProjectPanel projectId={project.id} tab="sessions" shown={tab === 'sessions'}>
             {elsewhere && <ProjectElsewhereAdd project={elsewhere} />}
             {sessions}
@@ -102,7 +105,7 @@ export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'fee
               <ArtifactsLibrary list="all" owner={{ kind: 'project', id: project.id }} />
             </ProjectPanel>
           )}
-          {tab === 'agents' && view.kind === 'project' && <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>}
+          {tab === 'agents' && view.kind === 'project' && !agentPage && <ProjectPanel projectId={project.id} tab="agents" shown><ProjectAgentsTab project={project} view={view} data={projectAgents} /></ProjectPanel>}
           {tab === 'settings' && (
             <ProjectPanel projectId={project.id} tab="settings" shown>
               <ProjectSettingsTab project={project} section={view.kind === 'project' ? view.section : undefined} />

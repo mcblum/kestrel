@@ -3,6 +3,7 @@
 import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { suggestionMessageId, type Suggestion } from '@kestrel/agent-contract/core';
 import type { TranscriptAction } from '../transcript.ts';
+import { tagSessionsUnder, untagSessions } from '../tag-actions.ts';
 import type { Workspace } from '../workspace.ts';
 import { noteKind } from './note-kind.ts';
 import { memorySettings, SuggestionPrefs, type SettingStore } from './prefs.ts';
@@ -45,6 +46,16 @@ export function createSuggestions(runtime: SuggestionRuntime, workspace: Workspa
       },
       show: (id, suggestion: Suggestion) => runtime.showCard(id, { type: 'card', id: suggestionMessageId(suggestion.id), suggestion }),
     },
-    { registry: suggestionKinds(opts.testKinds, opts.kinds), workspace, prefs: new SuggestionPrefs(opts.settings ?? memorySettings()), ...(opts.homeOf ? { homeOf: opts.homeOf } : {}), ...(opts.gone ? { gone: opts.gone } : {}) },
+    {
+      registry: suggestionKinds(opts.testKinds, opts.kinds),
+      workspace: {
+        state: () => workspace.state(),
+        tagSession: (id, tag) => workspace.tagSession(id, tag),
+        untagSession: (id, tag) => workspace.untagSession(id, tag),
+        tagSessionsUnder: (id, tag) => tagSessionsUnder(workspace, id, tag),
+        untagSessions: (ids, tag) => untagSessions(workspace, ids, tag),
+      },
+      prefs: new SuggestionPrefs(opts.settings ?? memorySettings()), ...(opts.homeOf ? { homeOf: opts.homeOf } : {}), ...(opts.gone ? { gone: opts.gone } : {}),
+    },
   );
 }

@@ -1,4 +1,5 @@
-.design-review{background:var(--s-paper);border:1px solid var(--s-line);border-radius:12px;overflow:hidden;color:var(--s-ink)}
+/* Clipped, never a scroll box: docked, its header and footer stay in view as the dock scrolls (interaction-cards.css). */
+.design-review{background:var(--s-paper);border:1px solid var(--s-line);border-radius:12px;overflow:clip;color:var(--s-ink)}
 .dr-kicker,.dr-credit,.design-review figcaption,.dr-actions,.design-review figcaption a{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dr-kicker,.dr-credit,.design-review figcaption{font-size:12px;color:var(--s-muted)}
 .dr-cost,.design-review figcaption a{margin-left:auto}
@@ -133,12 +134,8 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
   .dr-rail-screens:has(.dr-screen-list){max-height:365px}
   .dr-rail-history .dr-timeline{overflow:visible}
 }
-/* Docked above the message box the card is held to the room the dock has for it (dockedCardRoom.ts): its stoplights and
-   its actions stay in sight, and its body scrolls on its own, as one scroll, with the screenshot sized to fit. */
-.kestrel .composer-dock .design-review:not(.interaction-card-minimized){display:flex;flex-direction:column;max-height:var(--docked-card-room,none)}
-.kestrel .composer-dock .design-review>.interaction-card-content{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-.kestrel .composer-dock .design-review>.interaction-card-content>:is(.interaction-card-header,.interaction-card-footer){flex:none}
-.kestrel .composer-dock .design-review>.interaction-card-content>.interaction-card-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+/* Docked above the message box the screenshot is sized to the room the dock has for the card (dockedCardRoom.ts), so the
+   card fits there where it can; what does not fit scrolls as every docked card does (interaction-cards.css). */
 .kestrel .composer-dock .design-review .dr-shot{--preview-max-height:clamp(120px,calc(var(--docked-card-room,100dvh) - 340px),min(480px,50vh))}
 .kestrel .composer-dock .design-review .dr-timeline{max-height:none;overflow:visible}
 /* Full screen has no card shell: its Cancel design review (CancelReview, the shared `card-cancel` link) closes the stacked actions, at their left. */
@@ -177,6 +174,7 @@ button.dr-screen{cursor:pointer}button.dr-screen:hover{background:var(--s-soft)}
 .dr-screen-jumps .dr-fold span:first-of-type{flex:1;min-width:0;color:var(--s-ink);overflow-wrap:anywhere}
 .dr-screen-jumps .dr-fold span:last-child{white-space:nowrap}
 .dr-screen-rows{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.kestrel .composer-dock .dr-screen-rows{overscroll-behavior:auto}
 .kestrel .dr-screen-list h3{position:sticky;top:0;z-index:1;margin:0;padding:10px 8px 5px;background:var(--s-paper);font-size:13px;font-weight:600;line-height:18px;overflow-wrap:anywhere}
 .dr-screen-list .dr-screen{margin:1px 0;gap:8px;padding:6px 8px;line-height:18px}
 .dr-screen-list .dr-screen[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--s-line)}

@@ -118,7 +118,7 @@ function WorkflowTabs({ workflow, tab: initialTab }: { workflow: WorkflowSummary
       <span className="draft-anchor" ref={draft.anchor} />
       {draft.error && !localProblem && <p className="wf-error" role="alert" tabIndex={-1}>{draft.error.problem}</p>}
       <div className="factory-flow workflow-editor" inert={draft.saving}>{tab === 'definition'
-        ? <DefinitionTab workflow={workflow} raw={draft.raw} setRaw={draft.setRaw} />
+        ? <DefinitionTab workflow={workflow} raw={draft.raw} setRaw={draft.setRaw} setDef={draft.set} />
         : <FlowTab workflow={workflow} def={draft.editable} set={draft.set} opened={opened} toggle={toggle}
           problem={draft.error?.problem} field={draft.error?.path} locked={draft.locked} />}</div>
     </>}

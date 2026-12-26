@@ -5,7 +5,7 @@
 .kestrel .queued { display: grid; gap: 4px; margin-bottom: 8px; }
 /* The session never scrolls as a whole (app.css, .session-workspace), so a long queue scrolls in a box of its own and
    its oldest rows' Edit and Take back stay reachable, with the message box (itself at most 40vh) still in sight. */
-.kestrel .composer-dock .queued { max-height: 25vh; overflow-y: auto; overscroll-behavior: contain; }
+.kestrel .composer-dock .queued { max-height: 25vh; overflow-y: auto; }
 /* Each held message is a compact dock row (dock-row.css), dashed because it is not sent yet: the Held label
    (and who sent it) over its text in the title column, Edit and Take back at the trailing edge. */
 .kestrel .queued-item.dock-row { align-items: start; border-style: dashed; }

@@ -3,7 +3,7 @@ import type { JobClaims } from '../../jobs/scheduler.ts';
 import type { ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
-import { catchUpWindow } from '@kestrel/agent-contract/workflows';
+import { catchUpWindow, startedByHand } from '@kestrel/agent-contract/workflows';
 import { sealRecord, tagOf } from '../account-key.ts';
 import type { ServiceCall } from './held-api.ts';
 import { JoinApi } from './join-api.ts';
@@ -69,7 +69,7 @@ export class JobExpectations implements JobClaims {
     const link = this.link();
     if (!link) return 'unreachable' as const;
     const id = expectationId(link.key.idKey, job.id, occ.id);
-    return settled(await this.take(link, id, 'a scheduled job', job.def.name, Math.min(86_400, job.def.timeoutMinutes * 60 + 15), !occ.id.startsWith('t-') && job.def.retryElsewhere === true));
+    return settled(await this.take(link, id, 'a scheduled job', job.def.name, Math.min(86_400, job.def.timeoutMinutes * 60 + 15), !startedByHand(occ.id) && job.def.retryElsewhere === true));
   }
 
   /**
@@ -151,7 +151,7 @@ export class JobExpectations implements JobClaims {
       return;
     }
     await link.call('POST', path, {
-      outcome: 'failed', retry: !occ.id.startsWith('t-') && (outcome === 'preflight' || job.def.retryElsewhere === true),
+      outcome: 'failed', retry: !startedByHand(occ.id) && (outcome === 'preflight' || job.def.retryElsewhere === true),
       // The service takes a failure only with the key generation its notice is sealed under; without it the report was
       // refused and the run read as timed out once its limit passed.
       generation: link.key.generation, notice: this.notice(link, id, job.def.name, 'failed', summary),

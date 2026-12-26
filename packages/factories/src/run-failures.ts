@@ -82,19 +82,18 @@ export function failureMarks(runs: readonly FailedRun[], ids: readonly string[],
 
 /** How far back Factory overview lists failed runs. */
 export const RECENT_FAILURES_MS = 7 * 24 * 60 * 60 * 1000;
-/** Number of failed runs shown at a time on Factory overview. */
-export const RECENT_FAILURES_MAX = 10;
 
 /**
  * The failed runs Factory overview lists (Matt, 2026-12-18: "when I click on factories the failed workflows should be
  * listed on the overview page"): the account's own workflows' runs that failed within `RECENT_FAILURES_MS`, and any in
  * `kept` (those still awaiting acknowledgement) however old; newest first. A failure cleared from the list (Matt,
- * 2026-12-20; `failureCleared`) is left out until the run fails again.
+ * 2026-12-20; `failureCleared`) is left out until the run fails again. `builtIn` lists the pull request workflow's too,
+ * for The Nest's own page.
  */
-export function recentFailures<R extends FailedRun>(runs: readonly R[], now: number, kept: ReadonlySet<string> = new Set(), seen: Seen | null = null): R[] {
+export function recentFailures<R extends FailedRun>(runs: readonly R[], now: number, kept: ReadonlySet<string> = new Set(), seen: Seen | null = null, builtIn = false): R[] {
   return runs
     .flatMap((run) => {
-      if (isBuiltInWorkflow(run.workflow.id) || failureCleared(run, seen)) return [];
+      if ((!builtIn && isBuiltInWorkflow(run.workflow.id)) || failureCleared(run, seen)) return [];
       const at = failedAt(run);
       return at !== null && (kept.has(run.id) || now - at <= RECENT_FAILURES_MS) ? [{ run, at }] : [];
     })
@@ -108,11 +107,11 @@ export const RECENTLY_COMPLETED_MAX = 5;
 /**
  * The runs Factory overview's Recently completed lists (Matt, 2026-12-20): the account's own workflows' runs that ended
  * done, the latest `RECENTLY_COMPLETED_MAX`, newest first. Failed runs have their own list; the pull request workflow's
- * card says how it went.
+ * card says how it went, so only The Nest's own page (`builtIn`) lists it.
  */
-export function recentlyCompleted<R extends FailedRun>(runs: readonly R[], max = RECENTLY_COMPLETED_MAX): R[] {
+export function recentlyCompleted<R extends FailedRun>(runs: readonly R[], max = RECENTLY_COMPLETED_MAX, builtIn = false): R[] {
   return runs
-    .filter((run) => !isBuiltInWorkflow(run.workflow.id) && endingOf(run) === 'done')
+    .filter((run) => (builtIn || !isBuiltInWorkflow(run.workflow.id)) && endingOf(run) === 'done')
     .map((run) => ({ run, at: endedAtOf(run) }))
     .sort((a, b) => b.at - a.at || a.run.id.localeCompare(b.run.id))
     .slice(0, max)

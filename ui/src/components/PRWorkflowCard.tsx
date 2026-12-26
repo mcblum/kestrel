@@ -554,7 +554,9 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
       </div>)}
     </div>
   </nav>;
-  const heading = (entry: DockWorkflow) => <>{titleOf(entry)} {entry.progress.number !== undefined && <small>{numberText(entry.progress)}</small>}</>;
+  const heading = (entry: DockWorkflow) => <span className="pr-wfd-title" title={`${titleOf(entry)} ${numberText(entry.progress)}`.trim()}>
+    <span>{titleOf(entry)}</span>{entry.progress.number !== undefined && <small>{numberText(entry.progress)}</small>}
+  </span>;
   const subject = (entry: DockWorkflow, n: number, measuring = false) => {
     const pr = requestOf(pullRequests.get(entry.sessionId), entry.progress.number);
     const base = entry.progress.base ?? pr?.baseBranch;

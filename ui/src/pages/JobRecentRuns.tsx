@@ -29,8 +29,9 @@ export { jobRunEnd };
 const toneOf = (outcome: JobRunRow['outcome']): ReportTone =>
   outcome === 'ok' ? 'done' : outcome === 'running' ? 'live' : quietOutcome(outcome) ? 'quiet' : 'failed';
 
+/** A run's result in one line of a job's row, whose label says when it is a test. */
 export function RunStatus({ run }: { run: JobRunRow }) {
-  return <><span aria-hidden className={run.outcome === 'ok' ? 'job-ok' : quietOutcome(run.outcome) ? 'job-running' : 'job-error'}>● </span>{jobOutcomeWords(run.outcome)}{run.test && <small>Test</small>}</>;
+  return <><span aria-hidden className={run.outcome === 'ok' ? 'job-ok' : run.cleared || quietOutcome(run.outcome) ? 'job-running' : 'job-error'}>● </span>{jobOutcomeWords(run.outcome)}{run.cleared && ' (cleared)'}</>;
 }
 
 function ResultMark({ run }: { run: JobRunRow }) {

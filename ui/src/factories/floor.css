@@ -285,7 +285,7 @@
   display: grid;
   place-items: center;
 }
-.floor :is(.queue-item, .line, .person, .home-run, .home-decision, .desk, .nf-projects) b,
+.floor :is(.queue-item, .line, .person, .home-decision, .desk, .nf-projects) b,
 .floor .listing-table td b {
   font-weight: 500;
 }
@@ -336,7 +336,7 @@
   grid-template-columns: 29px 1fr 119px 12px;
   gap: 9px;
 }
-.floor .overview-grid time {
+.floor .overview-grid .queue-item time {
   display: none;
 }
 .floor .line,
@@ -681,75 +681,29 @@
 .floor .overview-desk .block {
   margin-bottom: 26px;
 }
-.floor .home-decision,
-.floor .home-run{
+.floor .home-decision {
   display: grid;
   align-items: center;
   gap: 12px;
   padding: 10px var(--listing-inset);
   border-bottom: 1px solid var(--s-line);
 }
-/* A failed run's Acknowledge shows over the row's end, in place of its time and arrow, on hover or focus, as the
-   sidebar's row actions do: the row keeps its width. */
-.floor .failed-run {
-  position: relative;
-}
-.floor .failed-run > button {
-  position: absolute;
-  top: 50%;
-  right: var(--listing-inset);
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
-}
-.floor .failed-run:is(:hover, :focus-within) > button {
-  opacity: 1;
-  pointer-events: auto;
-}
-.floor .failed-run:has(> button):is(:hover, :focus-within) .home-run > :is(.state, svg:last-child) {
-  visibility: hidden;
-}
-.floor .failed-run:hover .home-run {
-  background: var(--s-soft);
-}
-/* Where nothing hovers (touch), it always stands there: a tap on the row opens the run. */
-@media (hover: none) {
-  .floor .failed-run > button {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .floor .failed-run:has(> button) .home-run > :is(.state, svg:last-child) {
-    visibility: hidden;
-  }
-}
-/* Show more sits apart from the last row's line, lined up with the rows' text. */
-.floor .block-more {
-  padding: 12px var(--listing-inset) 0;
-}
 .floor .home-decision {
   grid-template-columns: 7px minmax(0, 1fr) auto 12px;
 }
-.floor .home-run {
-  grid-template-columns: 15px minmax(0, 1fr) auto 12px;
-}
-.floor .overview-desk a:not(.primary-button, .directory-row):hover {
+.floor .overview-desk a:not(.primary-button, .directory-row, td a):hover {
   background: var(--s-soft);
   text-decoration: none;
 }
 .floor .overview-desk small {
   margin-top: 3px;
 }
-.floor .home-decision span,
-.floor .home-run > small {
+.floor .home-decision span {
   font-size: 12px;
   color: var(--s-muted);
 }
 .floor .overview-desk a > svg:last-child {
   width: 12px;
-  color: var(--s-muted);
-}
-.floor .home-run > svg:first-child {
-  width: 15px;
   color: var(--s-muted);
 }
 .floor .project.tinted > svg {
@@ -893,11 +847,6 @@
   border-radius: 50%;
   background: var(--s-amber);
 }
-.floor .home-run .state {
-  white-space: nowrap;
-}
-.floor .home-run b,
-.floor .home-run small,
 .floor .queue-subject b,
 .floor .queue-subject small {
   display: block;
@@ -1067,3 +1016,66 @@
   line-height: 18px;
 }
 .floor .overview-grid .page-section-header > .end > a svg { width: 14px; height: 14px; }
+
+/* An overview's runs: their tabs, bar and table, narrow in a factory's own column. */
+.floor .overview-runs {
+  grid-template-columns: minmax(0, 1fr);
+  container: overview-runs / inline-size;
+}
+.floor .overview-runs .table-wrap {
+  overflow: hidden;
+}
+.floor .overview-runs > .note {
+  margin: 0;
+}
+.floor .overview-runs td:nth-child(2) .run-where {
+  display: none;
+}
+.floor .overview-runs td:last-child {
+  position: relative;
+}
+/* A new failure's Acknowledge shows over the row's end, in place of its time, on hover or focus, as the sidebar's row
+   actions do: the row keeps its width. */
+.floor .overview-runs td:last-child > button {
+  position: absolute;
+  top: 50%;
+  right: var(--listing-inset);
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.floor .overview-runs .new-failure:is(:hover, :focus-within) td:last-child > button {
+  opacity: 1;
+  pointer-events: auto;
+}
+.floor .overview-runs .new-failure:is(:hover, :focus-within) time {
+  visibility: hidden;
+}
+/* Where nothing hovers (touch), it always stands there: a tap on the title opens the run. */
+@media (hover: none) {
+  .floor .overview-runs td:last-child > button {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .floor .overview-runs .new-failure time {
+    visibility: hidden;
+  }
+}
+/* Narrow, the run, its status and when stay; titles wrap, and the project and stage go under them. */
+@container overview-runs (max-width: 640px) {
+  .floor .overview-runs:not(.workflow-runs) table {
+    min-width: 0;
+  }
+  .floor .overview-runs :is(th, td):is(:nth-child(3), :nth-child(4)) {
+    display: none;
+  }
+  .floor .overview-runs td:nth-child(2) .run-where {
+    display: block;
+  }
+  .floor .overview-runs td:nth-child(2) b {
+    white-space: normal;
+  }
+  .floor .overview-runs th:last-child {
+    width: calc(96px + var(--listing-inset));
+  }
+}

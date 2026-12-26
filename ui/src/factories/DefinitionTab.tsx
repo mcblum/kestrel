@@ -7,9 +7,10 @@ import { Diff, Hunk, parseDiff } from 'react-diff-view';
 import 'react-diff-view/style/index.css';
 import { workflowVersion } from '@kestrel/factories';
 import type { WorkflowSummary } from '@kestrel/factories';
-import { workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
+import { shownWorkflowText, type Workflow } from '@kestrel/agent-contract/workflows';
 import { versionChange } from '@kestrel/factories';
 import { useVersionDiff, useWholeWorkflow } from './workflowPageData.ts';
+import { useAccountComputers } from './workflowsData.ts';
 import { useRemembered } from './remembered.ts';
 
 function Changes({ id, from, to }: { id: string; from: number; to: number }) {
@@ -20,7 +21,8 @@ function Changes({ id, from, to }: { id: string; from: number; to: number }) {
   return <><h2>What changed from v{from}</h2><div className="ff-changes diff-wrap diff-unified">{files.map((f, i) => <Diff key={i} viewType="unified" diffType={f.type} hunks={f.hunks}>{(hunks) => hunks.map((h) => <Hunk key={h.content} hunk={h} />)}</Diff>)}</div></>;
 }
 
-export function DefinitionTab({ workflow, raw, setRaw }: { workflow: WorkflowSummary; raw: string; setRaw: (value: string) => void }) {
+export function DefinitionTab({ workflow, raw, setRaw, setDef }: { workflow: WorkflowSummary; raw: string; setRaw: (value: string) => void; setDef: (def: Workflow) => void }) {
+  const computers = useAccountComputers();
   const whole = useWholeWorkflow(workflow.id, workflow.version);
   const [chosenText, choose] = useRemembered(`factory.${workflow.id}.version`, String(workflow.version));
   const kept = useMemo(() => [workflow.version, ...workflow.versions].sort((a, b) => b - a), [workflow.version, workflow.versions]);
@@ -30,7 +32,7 @@ export function DefinitionTab({ workflow, raw, setRaw }: { workflow: WorkflowSum
   const before = kept.find((v) => v < chosen) ?? null;
   const restore = () => {
     if (!def) return;
-    setRaw(workflowText(def));
+    setDef(def);
     choose(String(workflow.version));
   };
   return <div className="wf-versions">
@@ -38,7 +40,7 @@ export function DefinitionTab({ workflow, raw, setRaw }: { workflow: WorkflowSum
       <h2>Definition <em>v{chosen}</em></h2>
       {chosen !== workflow.version && def && !workflow.builtIn && <div className="ff-version-actions"><button type="button" className="secondary-button small" onClick={restore}>Use version {chosen} as draft</button></div>}
       {chosen !== workflow.version && before !== null && <Changes id={workflow.id} from={before} to={chosen} />}
-      {def ? <WorkflowDefinitionEditor value={chosen === workflow.version ? raw : workflowText(def)} version={chosen} locked={!!workflow.builtIn || chosen !== workflow.version} onChange={setRaw} /> : <p className="muted">Reading version {chosen}…</p>}
+      {def ? <WorkflowDefinitionEditor value={chosen === workflow.version ? raw : shownWorkflowText(def, computers)} version={chosen} locked={!!workflow.builtIn || chosen !== workflow.version} onChange={setRaw} /> : <p className="muted">Reading version {chosen}…</p>}
     </section>
     <aside>
       <h2>Versions</h2>
