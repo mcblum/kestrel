@@ -11,7 +11,7 @@ import { ArtifactStore } from '../../artifacts/store.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { ARTIFACT_SYNC_WORDS, artifactPlaceLine, keptOffWords } from '@kestrel/artifacts';
 import { ARTIFACT_CHUNK_BYTES, artifactName, currentVersion, isRemoved, keptVersions, scopeKey, versionNumber, type ArtifactMaker, type ArtifactScope } from '@kestrel/agent-contract/artifacts';
-import { resealRecord } from './account-keys.ts';
+import { resealAll } from './reseal.ts';
 import { ArtifactsSync, BLOCKED_RETRY_MS } from './artifacts-sync.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { HeldApi } from './held-api.ts';
@@ -229,10 +229,10 @@ describe('artifacts across computers', () => {
     const pieces = new Map([...held.objects].map(([id, o]) => [id, Buffer.from(o.bytes)]));
     const objectCalls = held.objectCalls.length;
 
-    // What account-keys.ts `reseal` does to every held record below the new generation, through its own function.
+    // What account-keys.ts `reseal` does to every held record below the new generation.
     held.generation = 2;
     const api = new HeldApi((method, path, body) => held.call('left', method, path, body));
-    for (const record of await api.recordsBelow(2, 50)) await resealRecord(api, record, { generation: 2, adk: keys.get(2)! }, (g) => keys.get(g)!);
+    await resealAll({ api, key: () => ({ generation: 2, adk: keys.get(2)! }), keyFor: (g) => keys.get(g)!, goOn: () => true, rest: async () => undefined, versionsNeverReused: async () => held.versionsNeverReused });
     expect([...held.records.values()].every((r) => r.generation === 2 && r.list)).toBe(true);
     expect(held.objectCalls.length).toBe(objectCalls);
     expect([...held.objects.keys()]).toEqual([...pieces.keys()]);

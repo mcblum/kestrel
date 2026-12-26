@@ -13,8 +13,8 @@
 //   computer made to it since wins. Only a change
 //   found sends the record; reading runs when the link comes up, when the service says `changed`, and when the
 //   account's devices change. With no account nothing is read, stamped or written.
-// - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
-//   the writer the service names. Opening it at all proves the key.
+// - Only a computer in the keyring this one accepted counts, and only under the record id its own id makes
+//   (account-records.ts). Opening it at all proves the key.
 // - What is kept off Kestrel Connect never travels (`sendable`, `accountNames`), and a field of a session that is
 //   nowhere is dropped once the other computers' sessions have been read in this run.
 // - A session's archive is a field too (issue 123, shared/account-archive.ts). The account's archives and restores of
@@ -32,8 +32,9 @@ import { projectOfSession } from '@kestrel/agent-contract/projects';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import type { Workspace } from '../../workspace.ts';
-import { openRecord, tagOf } from '../account-key.ts';
+import { tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { readAccountRecords } from './account-records.ts';
 import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
@@ -246,7 +247,10 @@ export class ArrangementSync {
     try {
       // A restore not written last time is still the account's: every record is read again, so it is tried again.
       if (this.rereadOwed) this.mark = null;
-      const records = mustRead ? await this.read(api, desk, scope, list, tag, stored === null) : [];
+      const { records, waiting } = mustRead ? await this.read(api, key, desk, scope, list, tag, stored === null) : { records: [], waiting: false };
+      // This computer has no book, and the account's (its own old record among them) is not all readable yet: it starts
+      // none from what it has here, which would count as its book from then on. Read again once the key is here.
+      if (waiting && stored === null) return;
       // Only once the account was read: a read that failed leaves the restore owed.
       this.rereadOwed = false;
       const known = this.deps.headsRead() ? await this.deps.source.sessions() : null;
@@ -304,8 +308,8 @@ export class ArrangementSync {
     return this.deps.now?.() ?? Date.now();
   }
 
-  /** The other computers' records changed since the last read (every one on a whole read), as opened. */
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string, includeOwn: boolean): Promise<Fields[]> {
+  /** The other computers' records changed since the last read (every one on a whole read), as opened; `waiting`: some need a newer key. */
+  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, includeOwn: boolean): Promise<{ records: Fields[]; waiting: boolean }> {
     const now = this.now();
     const members = this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id);
     if (includeOwn) members.push(desk.id);
@@ -315,20 +319,17 @@ export class ArrangementSync {
     const feed = await api.changes(list, since);
     const last = new Map(feed.changes.map((c) => [c.id, c]));
     const byRecord = new Map(members.map((id) => [tag(arrangementLabel(id)), id]));
-    const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer);
-    const out: Fields[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
-      if (!record.body) continue;
-      try {
-        const opened = asArrangementRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-        // Only a computer of the keyring, under its own record.
-        if (opened && byRecord.get(record.id) === opened.machineId) out.push(opened.fields);
-      } catch {
-        // Not something this account's key opens: left out.
-      }
-    }
-    this.mark = { scope, seq: feed.next, at: now, members: members.filter((id) => id !== desk.id) };
-    return out;
+    const written = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id));
+    const { accepted, waiting } = await readAccountRecords(api, written, {
+      key, keyFor: (generation) => this.deps.keyFor(generation), members: new Set(members),
+      read: (opened) => {
+        const record = asArrangementRecord(opened);
+        return record && { machine: record.machineId, label: arrangementLabel(record.machineId), value: record.fields };
+      },
+    });
+    // One sealed under a newer key than this computer has is read again once the key is here.
+    if (!waiting) this.mark = { scope, seq: feed.next, at: now, members: members.filter((id) => id !== desk.id) };
+    return { records: accepted.map((r) => r.value), waiting };
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, fields: Fields): Promise<void> {

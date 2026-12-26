@@ -98,6 +98,15 @@ export const JOB_SUMMARY_MAX = 2000;
 export const clipJobSummary = (text: string): string => text.length > JOB_SUMMARY_MAX ? `${text.slice(0, JOB_SUMMARY_MAX - 1)}…` : text;
 export interface JobEnd { outcome: JobOutcome; summary: string; at: number }
 export interface JobRun { occurrence: string; claim?: JobClaim; end?: JobEnd }
+/**
+ * Why a scheduled run was missed when Kestrel Connect had no room for it on the account until its window passed. The
+ * words are the mark (`missedForRoom`): every computer that saw it writes the same end, and one from before the words
+ * carries them on as any other summary.
+ */
+export const NO_ROOM_SUMMARY = 'Kestrel Connect had no room for another run on your account until its time had passed.';
+/** A run missed for lack of room: the service never had it, so no notice of the service tells of it. */
+export const missedForRoom = (run: Pick<JobRun, 'claim' | 'end'>): boolean =>
+  !run.claim && run.end?.outcome === 'missed' && run.end.summary === NO_ROOM_SUMMARY;
 /** The failure the user cleared: that occurrence as the computer named had it, and every result before `at`. */
 export interface JobCleared { occurrence: string; computer: string | null; at: number }
 export interface Job extends JobFields { id: string; head: JobHead; runs: JobRun[]; cleared?: JobCleared }

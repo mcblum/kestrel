@@ -6,16 +6,18 @@
 // The payloads are made up: no sender is named.
 import { pinnedProject } from '@kestrel/agent-contract/factories';
 import { createHmac, randomBytes } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentsBook } from '../../agent-book/book.ts';
 import { AgentsService } from '../../agent-book/service.ts';
 import { Background } from '../../background/registry.ts';
+import { manualTimers } from '../../background/runner.ts';
 import { FakeHeldService } from '../../connect/link/connect-fakes.ts';
 import { HookLink } from '../../connect/link/hooks.ts';
 import { FactoriesBook } from '../../factories/book.ts';
 import { factoriesRoute } from '../../factories/routes.ts';
 import { FactoriesService } from '../../factories/service.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
+import { DEFAULT_NOTIFY, NOTHING_SEEN, notificationsOf } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import { JOB_STAGGER_MS } from '../../shared/job-step.ts';
 import { OUTSIDE_GATE_NAME } from '@kestrel/agent-contract/workflows';
@@ -30,7 +32,8 @@ import { HeldFunnel, registerComputers } from '@kestrel/held';
 import { registerHookOps } from './held-ops.ts';
 import { hookInputSource, hookNotices } from './hook.ts';
 import { ALL_KEPT_OFF, FactoryHooks, HELD_ON_BACKFILL, hookKeptOffRefusal, hooksFullRefusal } from './hooks-service.ts';
-import { Intake } from './intake.ts';
+import { claimWindowMs, Intake } from './intake.ts';
+import { missedArrivals } from './missed.ts';
 import { InputSources } from './sources.ts';
 import { FakeExpectations } from './test-support.ts';
 
@@ -72,12 +75,12 @@ describe('an incoming hook', () => {
    * One computer of the account: its own store, workflows, factories (one factory, Shop, made with id `shop`), arrivals,
    * intake, hook source and sealed store.
    */
-  function desk(id: string, name: string, secrets: HookSecretStore = memoryHookSecrets(), keptOff: string[] = []) {
-    const db = memoryPersistence();
+  function desk(id: string, name: string, secrets: HookSecretStore = memoryHookSecrets(), keptOff: string[] = [], db = memoryPersistence(), takesWork: () => boolean = () => true) {
     const host = new FakeHost();
     host.machine = () => id;
     host.now = () => clock.t;
     const background = new Background();
+    const timers = manualTimers();
     let n = 0;
     let made = 0;
     const agents = new AgentsService(new AgentsBook(db), () => `${id}-a${++n}`);
@@ -94,7 +97,8 @@ describe('an incoming hook', () => {
       machine: () => ({ id, account: true, names: [name] }),
       claims: () => expectations.for(id),
       keptOff: async () => keptOff,
-      takesWork: () => true,
+      takesWork,
+      kept: db,
       now: () => clock.t,
     });
     const link = linkFor(id);
@@ -103,14 +107,26 @@ describe('an incoming hook', () => {
     const notices = hookNotices(() => () => undefined);
     const source = hookInputSource({ link, connected: () => true, secrets, keptOff: async (ref) => { const project = ref.input.pin ? pinnedProject(ref.input.pin, await workflowProject(ref.input.pin.workflow)) : null; return project !== null && keptOff.includes(project); }, onNotice: notices.onNotice });
     const reader = { inputs: () => factories.allInputs(), switches: () => service.switches(), onChange: () => () => undefined };
-    const sources = new InputSources({ reader, intake, sources: [source], registry: background, now: () => clock.t });
+    const sources = new InputSources({ reader, intake, sources: [source], registry: background, now: () => clock.t, looked: (noRoom) => service.setNoRoom(noRoom), timers });
+    const missed = async () => missedArrivals({
+      watched: () => intake.watched(), verdict: () => undefined, factories: async () => (await factories.own()).map((f) => ({ id: f.id, name: f.name })), arrivals: () => arrivals.list(),
+      computers: async () => [], nameOf: (d) => d, now: () => clock.t,
+    });
+    // This computer's window, open since it started: what it tells of the arrivals nobody took.
+    const told: string[] = [];
+    let seen = NOTHING_SEEN;
+    const window = async () => {
+      const next = notificationsOf(seen, { sessions: [], links: [], pullRequests: new Map(), reviewRequests: { requests: [], unread: [], alreadyWaiting: [] }, tickets: { tickets: [], unread: [], sources: [], settings: {} }, missedArrivals: await missed() } as never, DEFAULT_NOTIFY, { focused: false, openSessionId: null });
+      seen = next.seen;
+      told.push(...next.events.map((e) => e.body));
+    };
     const hooks = new FactoryHooks({ factories, link, secrets, address: async (hook, secret) => `https://connect.example.test/h/${hook}/${secret}`, limit: async () => held.hooksPerAccount ?? null, keptOff: async (repo) => (keptOff.includes(repo) ? 'App' : null), workflowProject, secretsChanged: notices.secretsChanged });
     /** One pass; a pass that is told to wait sets a debounce, which a test leaves rather than flushing round after round. */
     const pass = async (debounces: 'flush' | 'leave' = 'flush') => {
       sources.kick();
       await background.quiesce({ debounces });
     };
-    return { host, service, factories, arrivals, background, link, source, sources, hooks, secrets, pass };
+    return { db, timers, intake, missed, told, window, close: () => sources.close(), host, service, factories, arrivals, background, link, source, sources, hooks, secrets, pass };
   }
 
   /** Two computers holding one factory and workflow, with an address pinned to it made on the first. */
@@ -184,6 +200,217 @@ describe('an incoming hook', () => {
     expect(await b.arrivals.list()).toEqual([]);
     expect(held.frames.size).toBe(1);
     void a;
+  });
+
+  // The account is at Kestrel Connect's limit when a frame arrives, and stays so past the time it may be taken in.
+  const WAIT = 5 * 60_000;
+  /** The service tells every computer once that a frame came, and nothing after: what follows is the runner's own. */
+  const arrives = async (computers: ReturnType<typeof desk>[], hook: string, secret: string, issue: string) => {
+    held.receive(hook, secret, json, body(issue), clock.t);
+    for (const c of computers) await c.pass('leave');
+  };
+  /** Time goes by, a minute at a time: the passes are those the runner woke for, each computer's window looking after. */
+  async function passes(computers: ReturnType<typeof desk>[], ms: number) {
+    for (const end = clock.t + ms; clock.t < end; clock.t += 60_000) {
+      expectations.t = clock.t;
+      for (const c of computers) {
+        c.timers.advance(60_000);
+        await c.background.quiesce({ debounces: 'leave' });
+        await c.window();
+      }
+    }
+  }
+
+  it('with no room past its window a frame goes on waiting, is told of once, and is taken once when room returns, with no restart', async () => {
+    const { a, hook, secret } = await two();
+    await a.window();
+    expectations.room = false;
+    await arrives([a], hook, secret, 'i-20');
+    await passes([a], claimWindowMs(2) + 60 * 60_000);
+    expect(await a.arrivals.list()).toEqual([]);
+    expect(held.frames.size).toBe(1);
+    expect(await a.missed()).toEqual([expect.objectContaining({ label: 'the address Errors', why: expect.stringMatching(/still waiting/) })]);
+    expect(a.sources.notesOf('shop')).toEqual([]);
+    expect(a.told).toHaveLength(1);
+    expectations.room = true;
+    await passes([a], 2 * WAIT);
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect(await a.arrivals.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+    expect(await a.missed()).toEqual([]);
+    expect((await a.service.view()).noRoom).toBeUndefined();
+    expect(a.told).toHaveLength(1);
+  });
+
+  it('past its window it is asked for at a slower pace, however often a pass runs', async () => {
+    const { a, hook, secret } = await two();
+    expectations.room = false;
+    await arrives([a], hook, secret, 'i-21');
+    await passes([a], claimWindowMs(2) + WAIT);
+    const before = expectations.asked;
+    for (let n = 0; n < 60; n++) {
+      await a.pass('leave');
+      await passes([a], 60_000);
+    }
+    expect(expectations.asked - before).toBeLessThanOrEqual(2 * 12);
+    expect(expectations.asked - before).toBeGreaterThanOrEqual(12);
+  });
+
+  it('on two computers it is taken by one of them once, which alone deletes the frame, and each tells of it once', async () => {
+    const { a, b, hook, secret } = await two();
+    const deleted: string[] = [];
+    for (const [name, c] of [['a', a], ['b', b]] as const) {
+      await c.window();
+      const real = c.link.deleteFrame.bind(c.link);
+      c.link.deleteFrame = async (h, f) => { deleted.push(name); await real(h, f); };
+    }
+    expectations.room = false;
+    await arrives([a, b], hook, secret, 'i-22');
+    await passes([a, b], claimWindowMs(2) + 60 * 60_000);
+    expect([a.told.length, b.told.length]).toEqual([1, 1]);
+    expect(held.frames.size).toBe(1);
+    expectations.room = true;
+    await passes([a, b], 3 * WAIT);
+    const taken = [...await a.arrivals.list(), ...await b.arrivals.list()];
+    expect(taken).toHaveLength(1);
+    expect(deleted).toEqual([taken[0]!.machine === 'dev-a' ? 'a' : 'b']);
+    expect((await a.service.runs.list()).length + (await b.service.runs.list()).length).toBe(1);
+    expect(held.frames.size).toBe(0);
+    // The account's sync brings the record to the other computer, whose list and kept wait then let it go.
+    const [taker, other] = taken[0]!.machine === 'dev-a' ? [a, b] : [b, a];
+    await other.arrivals.saveBook(await taker.arrivals.book(), await other.arrivals.book());
+    expect([await a.missed(), await b.missed()]).toEqual([[], []]);
+    expect(await other.db.getSetting('arrivals.waiting')).toBe('[]');
+    expect([a.told.length, b.told.length]).toEqual([1, 1]);
+  });
+
+  it.each([['after it was told of', claimWindowMs(2) + 10 * 60_000], ['before its window ended', 10 * 60_000]])('over a restart %s it is told of once, and taken once when room returns', async (_when, before) => {
+    const { a, hook, secret } = await two();
+    await a.window();
+    expectations.room = false;
+    await arrives([a], hook, secret, 'i-23');
+    await passes([a], before);
+    await a.close();
+    // Longer than the window with the computer off: its time ended with nobody there to be told.
+    clock.t += 2 * claimWindowMs(2);
+    const again = desk('dev-a', 'Studio', a.secrets, [], a.db);
+    await again.window();
+    await passes([again], claimWindowMs(2) + 60 * 60_000);
+    expect(await again.missed()).toHaveLength(1);
+    expect(held.frames.size).toBe(1);
+    expect([...a.told, ...again.told]).toHaveLength(1);
+    expectations.room = true;
+    await passes([again], 2 * WAIT);
+    expect(await again.service.runs.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+    expect(await again.missed()).toEqual([]);
+    // And nothing of it is kept for the next start.
+    const last = desk('dev-a', 'Studio', a.secrets, [], a.db);
+    expect(await last.missed()).toEqual([]);
+    expect([...a.told, ...again.told]).toHaveLength(1);
+  });
+
+  it('a computer that takes no factory work keeps a frame whose announcement is owed, and takes it once it may', async () => {
+    const { a, hook, secret } = await two();
+    let takes = false;
+    const off = desk('dev-a', 'Studio', a.secrets, [], a.db, () => takes);
+    await off.window();
+    expectations.room = false;
+    await arrives([off], hook, secret, 'i-24');
+    await passes([off], claimWindowMs(2) + 60 * 60_000);
+    expect(off.told).toHaveLength(1);
+    expect((await off.service.view()).noRoom).toEqual(['shop']);
+    takes = true;
+    await passes([off], WAIT);
+    expect(await off.arrivals.list()).toEqual([]);
+    expectations.room = true;
+    await passes([off], 2 * WAIT);
+    expect(await off.arrivals.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+    expect(off.told).toHaveLength(1);
+  });
+
+  it('a first announcement the service never answered is still owed: the frame is taken once this computer may, with no restart', async () => {
+    const { a, hook, secret } = await two();
+    let takes = false;
+    const off = desk('dev-a', 'Studio', a.secrets, [], a.db, () => takes);
+    await off.window();
+    expectations.down = true;
+    await arrives([off], hook, secret, 'i-26');
+    await passes([off], claimWindowMs(2) + 20 * 60_000);
+    // Not for lack of room, so nothing says so.
+    expect((await off.service.view()).noRoom).toBeUndefined();
+    expect(off.told).toEqual([]);
+    expectations.down = false;
+    takes = true;
+    await passes([off], 2 * WAIT);
+    expect(await off.arrivals.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+  });
+
+  it('once the service answers, a frame another computer is to take is left to it', async () => {
+    const { a, hook, secret } = await two();
+    const off = desk('dev-a', 'Studio', a.secrets, [], a.db, () => false);
+    expectations.down = true;
+    await arrives([off], hook, secret, 'i-27');
+    await passes([off], 2 * 60_000);
+    expectations.down = false;
+    await passes([off], 2 * 60_000);
+    expect(expectations.announced.size).toBe(1);
+    const asked = expectations.asked;
+    await passes([off], 60 * 60_000);
+    expect(expectations.asked).toBe(asked);
+    expect(held.frames.size).toBe(1);
+  });
+
+  it('more than 200 frames waiting for room on a computer that may take none yet: every one is told of as late, and taken once it may', async () => {
+    const { a, hook, secret } = await two();
+    const more = await a.hooks.create('shop', { name: 'More', pin: { workflow: (await a.factories.inputs('shop'))[0]!.pin!.workflow, project: null }, dedupe: '/issue/id' });
+    const second = (await a.hooks.state('shop')).find((h) => h.input === more.input)!.id;
+    let takes = false;
+    const off = desk('dev-a', 'Studio', a.secrets, [], a.db, () => takes);
+    expectations.room = false;
+    for (let n = 0; n < 201; n++) {
+      const [to, by] = n < 150 ? [hook, secret] : [second, secretOf(more.address)];
+      expect(held.receive(to, by, json, body(`n-${n}`), clock.t)).toBe(202);
+    }
+    await off.pass('leave');
+    await passes([off], 60_000);
+    clock.t += claimWindowMs(2);
+    await passes([off], 2 * 60_000);
+    expect((await off.intake.watched()).filter((w) => w.late)).toHaveLength(201);
+    takes = true;
+    expectations.room = true;
+    for (let n = 0; n < 2; n++) {
+      clock.t += WAIT;
+      off.timers.advance(WAIT);
+      await off.background.quiesce({ debounces: 'leave' });
+    }
+    expect(held.frames.size).toBe(0);
+  }, 30_000); // it opens 201 sealed frames at every look, slow on a busy machine
+
+  it('goes on waiting over a look that failed and a while without Kestrel Connect', async () => {
+    const { a, hook, secret } = await two();
+    await a.window();
+    expectations.room = false;
+    await arrives([a], hook, secret, 'i-25');
+    await passes([a], claimWindowMs(2) + 10 * 60_000);
+    const real = a.link.frames.bind(a.link);
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    a.link.frames = async () => { throw new Error('no answer'); };
+    await passes([a], 10 * 60_000);
+    expect(said).toHaveBeenCalled();
+    a.link.frames = real;
+    said.mockRestore();
+    expectations.down = true;
+    await passes([a], 20 * 60_000);
+    expectations.down = false;
+    expect(await a.missed()).toHaveLength(1);
+    expectations.room = true;
+    await passes([a], 2 * WAIT);
+    expect(await a.arrivals.list()).toHaveLength(1);
+    expect(held.frames.size).toBe(0);
+    expect(a.told).toHaveLength(1);
   });
 
   it('a wrong address secret is refused by the service and nothing arrives', async () => {

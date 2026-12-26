@@ -10,16 +10,17 @@
 //   is sent when the link is up. With no account nothing is read or written.
 // - Reading runs when the link comes up, when the service says `changed`, and when the account's devices change; a
 //   change here schedules a pass after `settleMs`, so a burst of changes is one write.
-// - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only as
-//   the writer the service names. Opening it at all proves the key.
+// - Only a computer in the keyring this one accepted counts, and only under the record id its own id makes
+//   (account-records.ts). Opening it at all proves the key.
 import { asFields, mergeFields, sameFields, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
 import { Passes } from '../../background/passes.ts';
 import type { FieldBook } from '../../field-book.ts';
-import { openRecord, tagOf } from '../account-key.ts';
+import { tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { readAccountRecords } from './account-records.ts';
 import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
@@ -159,7 +160,7 @@ export class BookSync<C> {
     const stored = await part.book.book();
     try {
       const mustRead = read || this.sent?.scope !== scope;
-      const { records, mark, complete } = mustRead ? await this.read(api, desk, scope, list, tag) : { records: [], mark: null, complete: true };
+      const { records, mark, complete } = mustRead ? await this.read(api, key, desk, scope, list, tag) : { records: [], mark: null, complete: true };
       const known = this.deps.headsRead() ? await part.sessions() : null;
       const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now(), mustRead && complete);
       if (!sameFields(merged, stored)) await part.book.saveBook(merged, stored);
@@ -184,7 +185,7 @@ export class BookSync<C> {
    * Every computer's record changed since the last read (every one on a whole read, this computer's own too), as opened,
    * with where the feed then stood and whether every record could be opened. The caller keeps the mark.
    */
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<{ records: Fields[]; mark: NonNullable<BookSync<C>['mark']>; complete: boolean }> {
+  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<{ records: Fields[]; mark: NonNullable<BookSync<C>['mark']>; complete: boolean }> {
     const now = this.deps.now?.() ?? Date.now();
     const members = [...this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id), desk.id];
     const known = new Set(this.mark?.members ?? []);
@@ -194,21 +195,17 @@ export class BookSync<C> {
     const last = new Map(feed.changes.map((c) => [c.id, c]));
     const byRecord = new Map(members.map((id) => [tag(this.part.label(id)), id]));
     // This computer's own record is read on a whole read only: after a reinstall it is how its book comes back.
-    const written = [...last.values()].filter((c) => !c.deleted && byRecord.get(c.id) === c.writer && (since === 0 || c.writer !== desk.id));
-    const out: Fields[] = [];
-    let complete = true;
-    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
-      if (!record.body) continue;
-      try {
-        const opened = asFieldRecord(this.part.kind, openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-        // Only a computer of the keyring, under its own record.
-        if (opened && byRecord.get(record.id) === opened.machineId) out.push(opened.fields);
-      } catch {
-        // Not something this computer's key opens (yet: the key may have just changed). Left out, and read again.
-        complete = false;
-      }
-    }
-    return { records: out, mark: { scope, seq: feed.next, at: now, members }, complete };
+    const written = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id) && (since === 0 || byRecord.get(c.id) !== desk.id));
+    const { accepted, unopened } = await readAccountRecords(api, written, {
+      key, keyFor: (generation) => this.deps.keyFor(generation), members: new Set(members),
+      read: (opened) => {
+        const record = asFieldRecord(this.part.kind, opened);
+        return record && { machine: record.machineId, label: this.part.label(record.machineId), value: record.fields };
+      },
+    });
+    // One this computer's key does not open (yet: the key may have just changed) is left out, and read again.
+    const complete = unopened.length === 0;
+    return { records: accepted.map((r) => r.value), mark: { scope, seq: feed.next, at: now, members }, complete };
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, fields: Fields): Promise<void> {

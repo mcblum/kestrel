@@ -21,12 +21,13 @@ import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { Runner } from '../../background/runner.ts';
 import type { BearingsBook } from '../../bearings/book.ts';
 import type { MomentsStore } from '../../bearings/moments-store.ts';
-import { openRecord, tagOf } from '../account-key.ts';
+import { tagOf } from '../account-key.ts';
 import { BookSync, type BookPart, type BookSyncDeps } from './book-sync.ts';
 import { NO_PROJECT, SETTLE_MS } from './held.ts';
 import type { HeldApi } from './held-api.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { isOwnWrite, readAccountRecords } from './account-records.ts';
 import { ServiceRefusal } from './service.ts';
 
 /** The list every moments record is in, before tagging; a session's record, before tagging. */
@@ -171,7 +172,7 @@ export class MomentsSync {
       const places = await this.source.places(await this.deps.keptOff());
       // Another computer's session that is no longer the account's: its moments go too.
       if (this.deps.headsRead()) await this.source.moments.keepOnly(new Set(places.keys()));
-      if (read || this.mark?.scope !== scope) await this.read(api, desk, scope, list, tag, places);
+      if (read || this.mark?.scope !== scope) await this.read(api, key, desk, scope, list, tag, places);
       // Only the lead writes.
       if (settingsOfBook(await this.source.book.book()).lead === desk.id) await this.write(api, key, desk, scope, list, tag, places);
     } catch (error) {
@@ -181,7 +182,7 @@ export class MomentsSync {
     }
   }
 
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string, places: Map<string, SessionPlace>): Promise<void> {
+  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string, places: Map<string, SessionPlace>): Promise<void> {
     const now = this.deps.now?.() ?? Date.now();
     const members = [...this.deps.machines().filter((m) => m.id !== desk.id).map((m) => m.id), desk.id];
     const known = new Set(this.mark?.members ?? []);
@@ -191,21 +192,22 @@ export class MomentsSync {
     const byRecord = new Map([...places.keys()].map((id) => [tag(momentsLabel(id)), id]));
     const memberSet = new Set(members);
     const last = new Map(feed.changes.map((c) => [c.id, c]));
-    // Only a computer of the keyring, about a session this computer knows; its own writes only on a whole read (after a reinstall).
-    const wanted = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id) && c.writer !== null && memberSet.has(c.writer) && (since === 0 || c.writer !== desk.id));
+    // Only about a session this computer knows; what it put there itself only on a whole read (after a reinstall).
+    const wanted = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id) && (since === 0 || !isOwnWrite(api, c, desk.id)));
+    let whole = true;
     for (let i = 0; i < wanted.length; i += 50) {
-      for (const record of await api.readRecords(wanted.slice(i, i + 50))) {
-        if (!record.body) continue;
-        try {
-          const opened = asMomentsRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-          const writer = last.get(record.id)?.writer;
-          if (!opened || opened.machine.id !== writer || byRecord.get(record.id) !== opened.session) continue;
-          await this.source.moments.takeIn(opened.session, opened.record);
-        } catch {
-          // Not something this account's key opens: left out.
-        }
-      }
+      const { accepted, waiting } = await readAccountRecords(api, wanted.slice(i, i + 50), {
+        key, keyFor: (generation) => this.deps.keyFor(generation), members: memberSet,
+        read: (opened) => {
+          const moments = asMomentsRecord(opened);
+          return moments && { machine: moments.machine.id, label: momentsLabel(moments.session), value: moments };
+        },
+      });
+      for (const { value } of accepted) await this.source.moments.takeIn(value.session, value.record);
+      if (waiting) whole = false;
     }
+    // One sealed under a newer key than this computer has is read again once the key is here.
+    if (!whole) return;
     this.mark = { scope, seq: feed.next, at: now, members };
   }
 

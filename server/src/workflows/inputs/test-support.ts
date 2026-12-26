@@ -26,21 +26,33 @@ export class FakeExpectations {
   /** Arrivals announced, by workflow and key, with when they must be claimed by. */
   announced = new Map<string, number>();
   t = 0;
+  /** False: the account is at the service's limit, so a new claim or announcement is refused. */
+  room = true;
+  /** True: the service does not answer. */
+  down = false;
+  /** How often it was asked for a claim or told of an arrival. */
+  asked = 0;
   for(device: string): ArrivalClaims {
     return {
       claimArrival: async (workflow, key, _name, limit): Promise<ClaimAnswer> => {
+        this.asked++;
+        if (this.down) return 'unreachable';
         const id = `${workflow}|${key}`;
         const r = this.records.get(id);
         if (r?.state === 'ok') return 'done';
         const expired = r && r.state === 'held' && this.t > r.until;
         if (r && r.state === 'held' && !expired) return 'held';
         if (r && r.holder === device && (expired || r.state === 'failed')) return 'held';
+        if (!this.room && !r && !this.announced.has(id)) return 'no-room';
         this.records.set(id, { holder: device, state: 'held', until: this.t + limit * 1000 });
         return 'yours';
       },
       announceArrival: async (workflow, key, _name, claimBy) => {
+        this.asked++;
+        if (this.down) return 'unreachable';
         const id = `${workflow}|${key}`;
         if (this.announced.has(id) || this.records.has(id)) return false;
+        if (!this.room) return 'no-room';
         this.announced.set(id, claimBy);
         return true;
       },

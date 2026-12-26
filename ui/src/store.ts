@@ -573,8 +573,9 @@ function shareWorkflows(prev: WorkflowsView | null, next: WorkflowsView): Workfl
   const inputs = prev && JSON.stringify(prev.inputs) === JSON.stringify(next.inputs) ? prev.inputs : next.inputs;
   const incoming = next.missed ?? [];
   const missed = prev && prev.missed.length === incoming.length && prev.missed.every((m, n) => m.key === incoming[n]!.key) ? prev.missed : incoming;
+  const noRoom = prev && JSON.stringify(prev.noRoom) === JSON.stringify(next.noRoom) ? prev.noRoom : next.noRoom;
   const computers = prev && JSON.stringify(prev.computers) === JSON.stringify(next.computers) ? prev.computers : next.computers;
-  return prev && workflows === prev.workflows && runs === prev.runs && inputs === prev.inputs && missed === prev.missed && computers === prev.computers ? prev : { workflows, runs, inputs, missed, ...(computers ? { computers } : {}) };
+  return prev && workflows === prev.workflows && runs === prev.runs && inputs === prev.inputs && missed === prev.missed && noRoom === prev.noRoom && computers === prev.computers ? prev : { workflows, runs, inputs, missed, ...(noRoom ? { noRoom } : {}), ...(computers ? { computers } : {}) };
 }
 
 /** The factories' view with each unchanged factory kept as it was, so a row draws again only for its own change. */

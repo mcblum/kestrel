@@ -184,3 +184,31 @@ export function asSeenRecord(raw: unknown): { machineId: string; marks: SeenMark
   if (r.kind !== 'seen' || !machineId) return null;
   return { machineId, marks: asMarks(r.marks), split: r.split === true };
 }
+
+const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/**
+ * A record of what was seen, noted (`at`) with the account's number of the write that said it, before it is sealed again
+ * under a new account key: the re-seal gives it a new number, and the order a computer's records were written in is what
+ * says which of them counts. One noted before keeps its first number.
+ *
+ * Never longer than it was, so an account that is full can still change its key: the computer's name goes, and `v` when
+ * that is not enough, neither of which any reader takes. Null when it is no such record, is noted already, or would
+ * still be longer.
+ */
+export function withSaidAt(raw: unknown, seq: number): Record<string, unknown> | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const machine = machineIdOf(r);
+  if ((r.kind !== 'seen' && r.kind !== 'seen-session') || !machine || r.at !== undefined) return null;
+  const noted: Record<string, unknown> = { ...r, machine: { id: machine }, at: seq };
+  const { v: _v, ...shorter } = noted;
+  const room = bytesOf(raw);
+  return [noted, shorter].find((record) => bytesOf(record) <= room) ?? null;
+}
+
+/** The number noted by `withSaidAt`; null when the record is as its computer wrote it. */
+export function saidAtOf(raw: unknown): number | null {
+  const at = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).at : null;
+  return typeof at === 'number' && Number.isSafeInteger(at) && at > 0 ? at : null;
+}

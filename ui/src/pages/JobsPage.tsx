@@ -18,6 +18,7 @@ import { formatJobTime } from './JobScheduleFields.tsx';
 import { JobEditor } from './JobEditor.tsx';
 import { JobPreflightResults } from './JobPreflightResults.tsx';
 import { changeJobs, clearFailures, newRunId, preflightJob, startJob, type PreflightResults } from './jobActions.ts';
+import { JobsRoomNotice } from '../components/RoomNotice.tsx';
 import { PageHeader } from './PageHeader.tsx';
 import { PageSection } from '../components/PageSection.tsx';
 import { JobStartButton, JobTryButton, useJobTrial } from './JobTrial.tsx';
@@ -81,6 +82,7 @@ function JobsList({ jobs }: { jobs: JobsView }) {
   return <>
     <PageHeader title="Scheduled jobs" line={jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} across ${projects} ${projects === 1 ? 'project' : 'projects'}${underWay.size ? ` · ${underWay.size} running` : ''}` : undefined}
       actions={<button className="primary-button small" {...newJob}><Plus aria-hidden /> New job</button>} />
+    <JobsRoomNotice jobs={jobs} />
     {jobs.length === 0 ? <div className="empty job-empty">No scheduled jobs yet.</div> : <>
       <div className="inbox-controls"><div className="inbox-toolbar" role="group" aria-label="Search and sort jobs">
         <InboxSearch label="Search jobs" value={text} onChange={setText} />
@@ -184,6 +186,7 @@ function JobDetail({ job }: { job: Job }) {
       </div>
     </dl>
     {job.staysHere && computers.length > 1 && <p className="settings-help">This job stays on and runs only on this computer.</p>}
+    <JobsRoomNotice jobs={[job]} />
     {/* What went wrong, said once: the rows below carry only the outcome, so the explanation (and a takeover's holders) stays here. */}
     {job.failure && <div className="job-alert"><CircleAlert aria-hidden /><p>{job.failure}</p>
       <button type="button" className="secondary-button small" onClick={() => void clearFailures(failedJob(job))}>Clear error</button></div>}

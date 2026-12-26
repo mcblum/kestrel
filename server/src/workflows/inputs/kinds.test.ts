@@ -2,6 +2,7 @@
 // the jobs' scheduler, never twice for one occurrence; a ticket assigned or labelled, from Jira or Linear only, attached
 // to the run's lead and never moved; a review request taken by a workflow, which Code reviews then leaves alone.
 import { describe, expect, it } from 'vitest';
+import { manualTimers } from '../../background/runner.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { workflowsOf } from '@kestrel/factories';
 import { jobsOf } from '@kestrel/factories';
@@ -16,9 +17,10 @@ import { Runs } from '../runs.ts';
 import { factoryTakes, factoryTakesWords, pullRequestInputSource, reviewRequestArrival } from './pull-requests.ts';
 import type { AccountComputers } from '@kestrel/agent-contract/computers';
 import { factoryJobId, factoryJobsWanted, workflowJobsStep, scheduleArrival, type ScheduleWorld } from './schedule.ts';
-import type { InputRef } from './sources.ts';
+import { claimWindowMs, LATE_RETRY_MS } from './intake.ts';
+import { InputSources, type InputRef } from './sources.ts';
 import { ticketArrival, ticketInputSource } from './tickets.ts';
-import { inputOf } from './test-support.ts';
+import { computer, FakeExpectations, inputOf } from './test-support.ts';
 
 const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [] });
 const stages = { start: 'look', stages: { look: { does: { role: 'build' }, prompt: 'Look.', to: [{ stage: 'end' }] } } };
@@ -119,5 +121,44 @@ describe('a pull request input', () => {
     const source = pullRequestInputSource({ view: () => ({ requests: [request()] }) as never, onChange: () => () => undefined });
     expect((await source.look(refs)).map((a) => a.key)).toEqual(['pr|review|github:example.com/acme/app#7']);
     expect(reviewRequestArrival(refs[0]!, request())).toMatchObject({ factory: 'my-factory', input: 'reviews', from: { kind: 'pull-request', label: 'acme/app !7', repository: 'example.com/acme/app' } });
+  });
+});
+
+describe('no room at the service past an arrival\'s time', () => {
+  const triage = { name: 'Triage', project: 'example.com/app', on: ['Studio'], start: 'look', stages: { look: { does: { role: 'build' }, prompt: 'Look into it.', readOnly: true, to: [{ stage: 'end' }] } } };
+  const never = () => () => undefined;
+  const linked: string[] = [];
+  it.each([
+    ['ticket', { kind: 'ticket', source: null, assigned: true, label: null }, () => ticketInputSource({ store: { view: () => ({ tickets: [ticket()], settings: { on: true, sources: {} } }), onChange: never, attach: (l: { ticketKey: string }) => void linked.push(l.ticketKey) } as never, sources: async () => [], run: async () => ({ lead: 'lead1' }) as never, now: () => 0 })],
+    ['pull-request', { kind: 'pull-request', on: 'review-request', label: null }, () => pullRequestInputSource({ view: () => ({ requests: [request({ repository: 'app' })] }) as never, onChange: never })],
+  ] as const)('a %s goes on waiting and is taken once when room returns, with nothing else changing', async (kind, spec, make) => {
+    const clock = { t: 1_000_000 };
+    const expectations = new FakeExpectations();
+    const a = computer('dev-a', ['Studio'], expectations, clock);
+    const { id } = await a.service.save(null, triage);
+    await a.service.setSwitch(kind, true);
+    a.factory.inputs = [inputOf('main', spec as FactoryInput['spec'], { workflow: id, project: null })];
+    expectations.room = false;
+    const timers = manualTimers();
+    const sources = new InputSources({ reader: { inputs: async () => [{ factory: a.factory, input: a.factory.inputs[0]! }], switches: () => a.service.switches(), onChange: never }, intake: a.intake, sources: [make()], registry: a.background, now: () => clock.t, timers });
+    const pass = async (ms: number) => {
+      for (const end = clock.t + ms; clock.t < end;) {
+        clock.t += 60_000;
+        expectations.t = clock.t;
+        timers.advance(60_000);
+        await a.background.quiesce({ debounces: 'leave' });
+      }
+    };
+    await a.background.quiesce({ debounces: 'leave' });
+    await pass(claimWindowMs(1) + 3_600_000);
+    expect(await a.arrivals.list()).toEqual([]);
+    expect(await a.intake.watched()).toMatchObject([{ noRoom: true, late: true }]);
+    expectations.room = true;
+    await pass(2 * LATE_RETRY_MS);
+    expect(await a.arrivals.list()).toHaveLength(1);
+    expect(await a.service.runs.list()).toHaveLength(1);
+    expect((await a.intake.watched()).filter((w) => w.noRoom)).toEqual([]);
+    if (kind === 'ticket') expect(linked).toEqual([ticket().key]);
+    await sources.close();
   });
 });

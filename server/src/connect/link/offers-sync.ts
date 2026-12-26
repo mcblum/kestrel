@@ -13,15 +13,16 @@
 // - The agents are asked only when the link comes up and when one of them answered differently: every other
 //   pass reuses their last answer, so a burst of workspace changes never runs an agent's probe.
 // - Reading runs when the link comes up, when the service says `changed`, and when the account's devices change.
-//   Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only
-//   as the writer the service names. Opening it at all proves the key.
+//   Only a computer in the keyring this one accepted counts, and only under the record id its own id makes
+//   (account-records.ts). Opening it at all proves the key.
 import type { AccountOffers } from '../../account-offers.ts';
 import { offersOf, type OffersSource } from '../../remote-starts/offers.ts';
 import type { AgentModels } from '@kestrel/agent-contract/delegation';
 import { asOffersRecord, MAX_OFFERS_BODY, OFFERS_LIST, offersLabel, offersRecordOf, type HeldOffers, type RemoteStartChoices } from '@kestrel/agent-contract/computers';
 import type { Machine } from '@kestrel/agent-contract/computers';
-import { openRecord, sealRecord, tagOf } from '../account-key.ts';
+import { sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { feedScope, readAccountRecords } from './account-records.ts';
 import type { HeldApi } from './held-api.ts';
 import { SETTLE_MS } from './held.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
@@ -120,7 +121,7 @@ export class OffersSync {
     const list = tag(OFFERS_LIST);
     if (read) {
       try {
-        await this.read(api, desk, scope, list, tag);
+        await this.read(api, key, desk, scope, list, tag);
       } catch (error) {
         if (this.oldService(error)) return;
         // The other computers' records wait for the next reading; this computer's own is still written.
@@ -142,32 +143,34 @@ export class OffersSync {
     return true;
   }
 
-  private async read(api: HeldApi, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {
+  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {
     const now = this.deps.now?.() ?? Date.now();
     const machines = new Map(this.deps.machines().filter((m) => m.id !== desk.id).map((m) => [m.id, m]));
     const members = [...machines.keys()];
+    const place = feedScope(scope);
     const mark = await this.deps.store.feedMark();
     const known = new Set(Array.isArray(mark?.members) ? mark.members : []);
     const joined = members.some((id) => !known.has(id));
-    const since = mark && mark.scope === scope && now - mark.at < WHOLE_AFTER_MS && !joined ? mark.seq : 0;
+    const since = mark && mark.scope === place && now - mark.at < WHOLE_AFTER_MS && !joined ? mark.seq : 0;
     const feed = await api.changes(list, since);
     const last = new Map(feed.changes.map((c) => [c.id, c]));
     const byRecord = new Map(members.map((id) => [tag(offersLabel(id)), id]));
-    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id && byRecord.get(c.id) === c.writer);
-    const offers: HeldOffers[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
-      // Nothing this large is a record of offers: refused before it is opened.
-      if (!record.body || record.body.length > MAX_OFFERS_BODY) continue;
-      try {
-        const held = asOffersRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-        // Only a computer of the keyring, under its own record; named as this computer's keyring names it when it gave no name.
-        if (held && byRecord.get(record.id) === held.machine.id) offers.push({ ...held, machine: { id: held.machine.id, name: held.machine.name || machines.get(held.machine.id)!.name } });
-      } catch {
-        // Not something this account's key opens: left out.
-      }
-    }
+    const written = [...last.values()].filter((c) => !c.deleted && byRecord.has(c.id));
+    const { accepted, waiting } = await readAccountRecords(api, written, {
+      key, keyFor: (generation) => this.deps.keyFor(generation), members: machines,
+      // Nothing this large is a record of offers.
+      maxBody: MAX_OFFERS_BODY,
+      read: (opened) => {
+        const held = asOffersRecord(opened);
+        return held && { machine: held.machine.id, label: offersLabel(held.machine.id), value: held };
+      },
+    });
+    // Sealed under a newer key than this computer has: read again, from here, once the key is.
+    if (waiting) return;
+    // Named as this computer's keyring names it when it gave no name.
+    const offers: HeldOffers[] = accepted.map(({ machine, value }) => ({ ...value, machine: { id: machine, name: value.machine.name || machines.get(machine)!.name } }));
     const gone = [...last.values()].filter((c) => c.deleted && byRecord.has(c.id)).map((c) => byRecord.get(c.id)!);
-    await this.deps.store.apply({ offers, gone, members, whole: since === 0, mark: { seq: feed.next, at: now, scope, members } });
+    await this.deps.store.apply({ offers, gone, members, whole: since === 0, mark: { seq: feed.next, at: now, scope: place, members } });
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {

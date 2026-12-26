@@ -63,6 +63,7 @@ import { ValueRequests } from '../../setup-values/requests.ts';
 import { VaultSync } from '../../kestrel-vault/sync.ts';
 import type { DiscoveredServer } from '@kestrel/agent-contract/connect';
 import { ReplicaSync } from './replica-sync.ts';
+import { ResealRunner } from './reseal-runner.ts';
 import type { AccountReplica } from '../../account-replica.ts';
 import type { AccountProjects } from '../../account-projects.ts';
 import { ProjectSync, ProjectUploader } from './project-sync.ts';
@@ -337,6 +338,8 @@ export class KestrelConnect {
   private readonly attention: Runner<boolean>;
   /** Takes this computer's published set-up records down once configuration sync is off (`withdrawSetupRecord`). */
   private readonly withdrawal: Runner;
+  /** Held records sealed under an older account key go under the current one. */
+  private readonly resealing: ResealRunner;
   private withdrawFailures = 0;
   private attentionStarted = false;
   private attentionWriting: Promise<void> | undefined;
@@ -460,6 +463,12 @@ export class KestrelConnect {
       pass: () => this.withdrawPass(),
       onError: (error) => this.withdrawFailed(error),
     });
+    this.resealing = new ResealRunner({
+      up: () => this.link.link.state === 'connected' && this.isSetupFinished(),
+      sync: () => this.keys.sync(),
+      reseal: (goOn) => this.keys.reseal(goOn),
+      registry: this.background,
+    });
     this.kind = deps.kind ?? 'app';
     this.wordsRefusal = recoveryWordsRefusal(this.kind);
     const kind = deviceKindFor(this.kind);
@@ -476,6 +485,8 @@ export class KestrelConnect {
       saveTrust: (next) => this.save({ ...this.data, keys: next, removed: this.data.removed?.filter((id) => next.devices.some((d) => d.id === id)) }),
       changed: () => this.changed(),
       now: deps.now,
+      // Asked anew each time: the service may have changed since this app started.
+      versionsNeverReused: async () => (await deps.service.config(true)).versionsNeverReused === true,
     });
     this.held = deps.held
       ? new HeldConversations({
@@ -1272,7 +1283,7 @@ export class KestrelConnect {
     this.remote.linkBack();
     this.secretSync?.kick();
     await this.held?.deliverWaiting();
-    await this.keys.reseal().catch((error: unknown) => console.error(`[kestrel] could not re-seal held conversations under the new key: ${message(error)}`));
+    void this.resealing.run();
   }
 
   /** Puts this computer's public keys at the service when it has none (a device registered before protocol 3). */
@@ -2468,7 +2479,10 @@ export class KestrelConnect {
       this.offers?.kick();
       this.replica?.kick();
       this.projects?.kick();
-      if (this.link.link.state === 'connected') this.inflight.track(this.keys.sync().then(() => this.keys.reseal()), 'could not rotate the account key');
+      if (this.link.link.state === 'connected') {
+        // The key changes at once, whatever a re-seal under way is doing: that one goes on under the new key.
+        this.inflight.track(this.keys.sync().then(() => void this.resealing.run()), 'could not rotate the account key');
+      }
     }
     return this.view();
   }
@@ -2482,6 +2496,7 @@ export class KestrelConnect {
     this.cancelSignIn();
     await this.attention.close();
     await this.withdrawal.close();
+    await this.resealing.close();
     if (this.attentionPublished?.active && this.myDevice()) {
       await this.attentionCall()('PUT', '/attention', { needsAttention: false }).catch(() => undefined);
     }

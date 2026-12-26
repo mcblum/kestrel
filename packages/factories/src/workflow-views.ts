@@ -21,6 +21,8 @@ export interface WorkflowsView {
   computers?: AccountComputers;
   /** What arrived and no computer took in time (workflows/inputs/missed.ts), newest last, bounded. */
   missed: MissedArrival[];
+  /** The factories something arrived at that waits because Kestrel Connect has no room for it on the account; absent: none. */
+  noRoom?: string[];
 }
 
 export interface WorkflowSummary {

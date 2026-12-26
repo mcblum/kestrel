@@ -9,7 +9,8 @@ import { keyringSigned, newAccountKey, openRecord, openSealed, recoveryKey, reco
 import { publicIdentity, type Identity, type PublicIdentity } from '../keys.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { isComputerKind, type DeviceKind, type ConnectKeys } from '@kestrel/agent-contract/connect';
-import type { HeldApi, HeldRecord, KeysAnswer } from './held-api.ts';
+import type { HeldApi, KeysAnswer } from './held-api.ts';
+import { resealAll, type ResealOutcome } from './reseal.ts';
 import { ServiceRefusal } from './service.ts';
 
 export interface KeyringDevice {
@@ -53,6 +54,10 @@ export interface KeysDeps {
   saveTrust(next: KeysTrust): Promise<void>;
   changed(): void;
   now?(): number;
+  /** How a re-seal rests between two batches (a test does not wait). */
+  rest?(ms: number): Promise<void>;
+  /** Whether the service says, now, that it never uses a record's version twice; left out, nothing is re-sealed. */
+  versionsNeverReused?(): Promise<boolean>;
   /**
    * Why the recovery words may not be shown or typed on this device, or null where they may (`recoveryWordsRefusal`,
    * shared/connect.ts: a worker node). Such a device never makes the account's first key or a rotation's, since
@@ -91,6 +96,8 @@ function asKeyring(raw: unknown, generation: number): Keyring {
   return { v: 1, generation, idKey: k.idKey, recovery: { agreement: k.recovery.agreement, secret: k.recovery.secret }, devices };
 }
 
+const rested = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class AccountKeys {
@@ -98,6 +105,8 @@ export class AccountKeys {
   private current: (ReadyKey & { keyring: Keyring; keyringVersion: number; previous: KeysAnswer['previous'] }) | null = null;
   private readonly older = new Map<number, Buffer>();
   private syncing: Promise<void> | null = null;
+  /** The log says once that a re-seal waits for the service, not at each try. */
+  private unsafeSaid = false;
 
   constructor(private readonly deps: KeysDeps) {}
 
@@ -440,6 +449,8 @@ export class AccountKeys {
     const current = this.current;
     if (!current) throw new Error('The account key is not open.');
     if (generation === current.generation) return current.adk;
+    // Sealed since the key changed, and the new one is not here yet: never taken for the one that is.
+    if (generation > current.generation) throw new Error(`No key for generation ${generation} yet.`);
     const known = this.older.get(generation);
     if (known) return known;
     let key = current.adk;
@@ -457,36 +468,31 @@ export class AccountKeys {
     return key;
   }
 
-  /** Re-seals every record under an older generation with the current key, then asks the service to drop the old keys. */
-  async reseal(): Promise<number> {
-    const current = this.current;
-    if (!current || current.previous.length === 0) return 0;
+  /**
+   * Re-seals every record under an older generation with the current key (reseal.ts), then, when none is left, asks the
+   * service to drop the old keys. `goOn` is asked before each batch. Safe to run again at any time.
+   */
+  async reseal(goOn: () => boolean = () => true): Promise<ResealOutcome> {
+    const started = this.current;
+    if (!started || started.previous.length === 0) return { resealed: 0, left: 'none' };
+    // The key may change meanwhile (a device let in, another removed); another account's never seals this one's records.
+    const key = () => (this.current?.idKey.equals(started.idKey) ? this.current : null);
     const api = this.deps.api();
-    let done = 0;
-    for (;;) {
-      const batch = await api.recordsBelow(current.generation, 50);
-      if (batch.length === 0) break;
-      for (const record of batch) {
-        if (this.current !== current) return done;
-        try {
-          await resealRecord(api, record, current, (generation) => this.keyFor(generation));
-        } catch (error) {
-          if (error instanceof ServiceRefusal) throw error;
-          // A record nothing can open is no use to anyone: deleted.
-          await api.deleteRecord(record.id).catch(() => undefined);
-        }
-        done += 1;
-      }
-    }
+    const outcome = await resealAll({ api, key, keyFor: (generation) => this.keyFor(generation), goOn, rest: this.deps.rest ?? rested, versionsNeverReused: async () => (await this.deps.versionsNeverReused?.()) === true });
+    if (outcome.unsafe && !this.unsafeSaid) console.error('[kestrel] What was held before the account key changed stays under the old key for now: Kestrel Connect does not say yet that a record written anew can be told from the one it replaced. It stays readable, and is tried again later.');
+    this.unsafeSaid = outcome.unsafe === true;
+    if (outcome.left !== 'none') return outcome;
+    const generation = key()?.generation;
     try {
       await api.dropPrevious();
-      current.previous = [];
-      this.older.clear();
+      // Those opened already stay in memory: a body read before it was re-sealed may still be opened here.
+      if (this.current && key()?.generation === generation) this.current = { ...this.current, previous: [] };
     } catch (error) {
-      // A waiting message is still under an older key: tried again after the next sync.
       if (!(error instanceof ServiceRefusal && error.code === 'stale-records')) throw error;
+      // A waiting message is still under an older key, and nothing says when it is delivered: tried again later.
+      return { ...outcome, left: 'some' };
     }
-    return done;
+    return outcome;
   }
 
   /** The recovery words, from a device that holds the key. */
@@ -528,15 +534,4 @@ export class AccountKeys {
     const self = publicIdentity(me.identity);
     await this.grant({ id: me.id, name: me.name, kind: me.kind ?? 'desktop', keys: self }, true);
   }
-}
-
-/**
- * One held record sealed again under the current key, kept in the change-feed list it is in: a write that leaves the
- * list out takes the record out of it, and every other computer would read that as the record being deleted (an
- * artifact whose pieces are not there would be forgotten). Its body is opened and sealed, nothing else; an artifact's
- * pieces, which are objects and not records, are never touched by a rotation.
- */
-export async function resealRecord(api: Pick<HeldApi, 'putRecord'>, record: HeldRecord, current: { generation: number; adk: Buffer }, keyFor: (generation: number) => Buffer): Promise<void> {
-  const plain = openSealed(keyFor(record.generation), record.body ?? '', 'record', record.id, record.generation);
-  await api.putRecord(record.id, { generation: current.generation, session: record.session, project: record.project, ...(record.list ? { list: record.list } : {}), body: sealWith(current.adk, 'record', record.id, current.generation, plain) });
 }

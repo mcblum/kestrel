@@ -56,6 +56,7 @@ export class WorkflowsService {
   private cached: Promise<WorkflowsView> | null = null;
   private readonly listeners = new Set<() => void>();
   private missed: MissedArrival[] = [];
+  private noRoom: string[] = [];
   /** This computer's id on the account, or `local` before it has one. Set where Kestrel Connect starts. */
   machine: () => string = () => LOCAL_WORKFLOW_MACHINE;
   /** The account's computers as they are known now, which a definition names by id. Set where Kestrel Connect starts. */
@@ -96,12 +97,20 @@ export class WorkflowsService {
     this.changed();
   }
 
+  /** The factories something waits at because Kestrel Connect has no room for it; the view changes only when they did. */
+  setNoRoom(factories: readonly string[]): void {
+    if (factories.length === this.noRoom.length && factories.every((id, n) => id === this.noRoom[n])) return;
+    this.noRoom = [...factories];
+    this.changed();
+  }
+
   view(): Promise<WorkflowsView> {
     this.cached ??= Promise.all([this.book.book(), this.runs.list()]).then(([book, runs]) => ({
       workflows: [...workflowsOf(book).map((f) => summaryOf(f, runs, this.now())), ...BUILT_IN.map((f) => ({ ...summaryOf(f, runs, this.now()), builtIn: true as const }))],
       runs,
       inputs: inputSwitchesOf(book),
       missed: this.missed,
+      ...(this.noRoom.length > 0 ? { noRoom: this.noRoom } : {}),
       computers: this.computers(),
     }));
     return this.cached;

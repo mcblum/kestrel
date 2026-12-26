@@ -13,6 +13,9 @@
 .job-facts dd { margin: 8px 0 0; display: grid; gap: 4px; }
 .job-facts strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .job-alert { border-left: 3px solid currentColor; background: color-mix(in srgb, currentColor 5%, var(--s-bg)); padding: 12px 15px; margin-top: 18px; }
+/* The waiting notice and the failure together: only the page's own space between blocks (--space-section) is between them. */
+.kestrel .jobs-page > .computer-notice:has(+ .job-alert) { margin-bottom: 0; }
+.kestrel .jobs-page > .computer-notice + .job-alert { margin-top: 0; }
 .job-alert p { color: var(--s-ink); white-space: pre-line; margin: 0; }
 .job-alert, .job-error { color: var(--s-red, light-dark(#994941, #df9991)); }
 .job-ok { color: var(--s-green); }

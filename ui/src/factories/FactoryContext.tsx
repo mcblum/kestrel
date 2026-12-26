@@ -5,6 +5,7 @@
 // input on its own page (InputPage.tsx). Direct requests are said after the list. Then, separated by rules, the factory's
 // instructions (an excerpt, Show all and Edit), its context files and its foreman, each with its action in the header.
 // Search, selection, Show all and which editor is open are remembered per account and factory.
+import { FactoryRoomNotice } from '../components/RoomNotice.tsx';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { FactoryInputSummary, FactorySummary } from '@kestrel/factories';
 import { Files } from 'lucide-react';
@@ -197,6 +198,7 @@ export function FactoryContext({ f }: { f: FactorySummary }) {
   return <div className="context-body">
     {f.builtIn ? <Section title="Inputs"><small>The Nest takes no inputs.</small></Section>
       : <Section title="Inputs" count={f.inputs.length}>
+        <FactoryRoomNotice factory={f.id} />
         <InputsListing f={f} />
         <small className="direct">Direct requests from Overview always go to the foreman.</small>
       </Section>}

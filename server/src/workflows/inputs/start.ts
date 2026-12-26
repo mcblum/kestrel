@@ -20,6 +20,8 @@ type ConnectForInputs = Pick<KestrelConnect, 'deviceIdHere' | 'currentKeptOff' |
 export interface WorkflowInputsHere {
   intake: Intake;
   sources: InputSources;
+  /** What nobody took before a restart is listed again: waited for before a window is let in, so none is told twice. */
+  ready: Promise<void>;
   close(): Promise<void>;
 }
 
@@ -61,6 +63,7 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
     // Factories switched off (shared/factories-switch.ts): this computer takes nothing.
     takesWork: async () => runtime.agentBook.switch.on && (await opts.takesWork()),
     runsOf: async (arrival) => (await workspace.runs.list()).filter((run) => run.input.arrival === arrival).map((run) => run.id),
+    kept: workspace.settings,
     turn: (on) => runtime.loadRouting.turn(computersById(on, computers()), here()),
     computerWords: (on) => computerWords(on, computers()),
     now,
@@ -75,14 +78,18 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
       return () => offs.forEach((off) => off());
     },
   };
-  const watched = new InputSources({ reader, intake, sources, registry: workspace.background, now });
+  const watched = new InputSources({ reader, intake, sources, registry: workspace.background, now, looked: (noRoom) => {
+    runtime.workflows.setNoRoom(noRoom);
+    // One the service has no room for has no verdict to wait for: the end of its time is seen here.
+    void missed?.run();
+  } });
   // Nobody took it: looked at again whenever the verdicts were read (missed.ts).
   const verdicts = opts.verdicts;
   const accountComputers = async (): Promise<FactoryComputer[]> => {
     const offers = await workspace.accountOffers.view();
     return [{ id: here(), name: connect.jobComputerName(here()), takes: await opts.takesWork() }, ...others().map((c) => ({ ...c, takes: factoryWorkOf(offers[c.id]?.offers) }))];
   };
-  const missed = verdicts
+  const missed: Runner | null = verdicts
     ? new Runner({
         name: 'workflow arrivals nobody took', failure: 'could not look at what nobody took', registry: workspace.background,
         pass: async () => runtime.workflows.setMissed(await missedArrivals({
@@ -96,6 +103,7 @@ export function startWorkflowInputs(workspace: Workspace, runtime: SessionRuntim
   return {
     intake,
     sources: watched,
+    ready: missed?.run() ?? Promise.resolve(),
     close: async () => {
       offVerdicts();
       offComputers();

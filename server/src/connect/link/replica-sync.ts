@@ -18,6 +18,7 @@ import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { asAccountChunk, asHeadRecord, chunksToRead, conversationStamp, headLabel, HEADS_LIST, type AccountChunk, type AccountHead, type HeadRecord, type Machine } from '@kestrel/agent-contract/computers';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { feedScope, isOwnWrite, readAccountRecords } from './account-records.ts';
 import type { HeldApi } from './held-api.ts';
 import { Passes } from '../../background/passes.ts';
 import type { Background } from '../../background/registry.ts';
@@ -197,7 +198,7 @@ export class ReplicaSync {
     const now = this.deps.now?.() ?? Date.now();
     const tag = (label: string) => tagOf(key.idKey, label);
     const machines = new Map(this.deps.machines().filter((m) => m.id !== desk.id).map((m) => [m.id, m]));
-    const scope = `${desk.id}|${tag('scope')}`;
+    const scope = feedScope(`${desk.id}|${tag('scope')}`);
     const mark = await this.deps.replica.feedMark();
     // A machine let in since the last reading wrote its heads before the number kept: read them all.
     const known = new Set(Array.isArray(mark?.members) ? mark.members : []);
@@ -207,19 +208,18 @@ export class ReplicaSync {
     const feed = await api.changes(tag(HEADS_LIST), since);
     // The last word on each record: a head written and then deleted is deleted.
     const last = new Map(feed.changes.map((c) => [c.id, c]));
-    // This computer's own heads are in the feed too: never read back.
-    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id);
-    const heads: HeadRecord[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
-      if (!record.body) continue;
-      try {
-        const head = asHeadRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-        // Only a machine of the keyring may say it runs a session, and only under that session's own record.
-        if (head && machines.has(head.machine.id) && record.id === tag(headLabel(head.head.id))) heads.push(head);
-      } catch {
-        // Not something this account's key opens: left out.
-      }
-    }
+    // This computer's own heads are in the feed too: what it put there itself is not read back.
+    const written = [...last.values()].filter((c) => !c.deleted && !isOwnWrite(api, c, desk.id));
+    const { accepted, waiting } = await readAccountRecords(api, written, {
+      key, keyFor: (generation) => this.deps.keyFor(generation), members: machines,
+      read: (opened) => {
+        const head = asHeadRecord(opened);
+        return head && { machine: head.machine.id, label: headLabel(head.head.id), value: head };
+      },
+    });
+    // Sealed under a newer key than this computer has: read again, from here, once the key is.
+    if (waiting) return;
+    const heads: HeadRecord[] = accepted.map((r) => r.value);
     // A head that changed since the last reading (not on a whole read, which says nothing of when) starts its settle time.
     if (since > 0 && heads.length > 0) {
       const before = new Map((await this.deps.replica.heads()).map((h) => [h.id, conversationStamp(h)]));

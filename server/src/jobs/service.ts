@@ -1,12 +1,12 @@
 import { stampSet } from '@kestrel/agent-contract/sidebar';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import type { JobPreflightLine } from '@kestrel/factories';
-import type { JobRunRow, JobsView, JobVerdict } from '@kestrel/factories';
+import type { JobRoom, JobRunRow, JobsView, JobVerdict } from '@kestrel/factories';
 import { jobNotice } from '../shared/job-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { computerIdOf, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { Refused } from '@kestrel/agent-contract/core';
-import { workflowJobRefusal, quietOutcome, bookWithChange, bookWithCleared, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isCleared, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '@kestrel/factories';
+import { missedForRoom, workflowJobRefusal, quietOutcome, bookWithChange, bookWithCleared, bookWithNew, bookWithout, jobFieldsOf, jobOf, jobProblem, jobsOf, jobWithdrawalKey, JOB_RUNS_KEPT, isCleared, isExecutedRun, isScheduledResult, recentJobRuns, LOCAL_JOB_MACHINE, MAX_JOBS, type Job, type JobFields, type JobRun, type JobRunStatus, type JobOutcome } from '@kestrel/factories';
 import { isTestRun, startedByHand, occurrencesOf, nextOccurrence, scheduleWords, upcoming } from '@kestrel/agent-contract/workflows';
 import type { JobsBook } from './book.ts';
 
@@ -137,6 +137,8 @@ export class JobsService {
   /** The service's verdict on something that arrived for a workflow (workflows/inputs/missed.ts reads it). */
   arrivalVerdict?: (workflow: string, arrival: string) => JobVerdict | undefined;
   computerName?: (id: string) => string;
+  /** What of a job the service has no room for now (scheduler.ts `roomOf`). */
+  room?: (job: string) => JobRoom | undefined;
   private readonly listeners = new Set<() => void>();
 
   refresh(): void { for (const listener of this.listeners) listener(); }
@@ -179,7 +181,9 @@ export class JobsService {
       }));
       const localFailures = job.runs.filter((run) => run.end &&
         (run.end.outcome === 'skipped' ? false : run.end.outcome === 'ok' ? job.def.tellWhenDone && run.claim?.by === machine :
-          machine === LOCAL_JOB_MACHINE && (!run.claim || run.claim.by === machine))).map((run) => run.occurrence);
+          machine === LOCAL_JOB_MACHINE ? !run.claim || run.claim.by === machine :
+            // The service tells of every other failure; of a run it had no room for it knows nothing.
+            missedForRoom(run) && !verdicts[run.occurrence])).map((run) => run.occurrence);
       const jobEvents = Object.entries(verdicts).flatMap(([occ, row]) => {
         const run = job.runs.find((run) => run.occurrence === occ);
         const takeover = row.state === 'held' && row.previousHolder && row.holder;
@@ -214,13 +218,17 @@ export class JobsService {
       const runRows = recentJobRuns(ordered, isExecutedRun);
       const last = ordered.find(isScheduledResult);
       const failed = last && !quietOutcome(last.outcome) && !last.cleared ? last : null;
-      const failure = failed
+      const failedRun = failed && byOccurrence.get(failed.occurrence);
+      const failure = failedRun && failed.outcome === 'missed' && missedForRoom(failedRun)
+        ? `${jobNotice(job.def.name, 'unclaimed', '')}\n${failedRun.end!.summary}`
+        : failed
         ? jobEvents.find(({ key }) => key.startsWith(`${job.id}|${failed.occurrence}|`))?.body
           ?? jobNotice(job.def.name,
             failed.outcome === 'missed' ? 'unclaimed' : failed.outcome === 'timed-out' || failed.outcome === 'no-report' ? 'expired' : 'failed',
             failed.computer ? this.nameOf(failed.computer) : 'this computer', byOccurrence.get(failed.occurrence)?.end?.summary)
         : null;
-      return { ...job, effectiveComputers: staysHere ? [machine] : job.on, zone: job.schedule.zone, projectName: projects?.get(job.def.project) ?? job.def.project,
+      const room = staysHere || job.paused ? undefined : this.room?.(job.id);
+      return { ...job, ...(room ? { room } : {}), effectiveComputers: staysHere ? [machine] : job.on, zone: job.schedule.zone, projectName: projects?.get(job.def.project) ?? job.def.project,
         nextRun, scheduleText: scheduleWords(job.schedule), staysHere, runRows, failure, failedRun: failed?.occurrence ?? null, failedOn: failed?.computer ?? null, localFailures, verdicts, jobEvents };
     }));
   }

@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { Background } from '../background/registry.ts';
 import { realTimers, Runner, type PassContext, type Timers } from '../background/runner.ts';
 import type { Session } from '@kestrel/agent-contract/core';
-import { bookWithRun, clipJobSummary, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '@kestrel/factories';
+import { NO_ROOM_SUMMARY, type JobRoom, bookWithRun, clipJobSummary, jobFieldsOf, jobOf, jobsOf, jobWithdrawalKey, LOCAL_JOB_MACHINE, jobStays, type Job, type JobClaim, type JobEnd, type JobOutcome } from '@kestrel/factories';
 import type { Fields } from '@kestrel/agent-contract/sidebar';
 import { catchUpWindow, dueOccurrence, nextOccurrence, startedByHand, testOccurrence, type JobOccurrence } from '@kestrel/agent-contract/workflows';
-import { JOB_STAGGER_MS, jobStep, type ClaimAnswer } from '../shared/job-step.ts';
+import { JOB_STAGGER_MS, jobStep, type Announced, type ClaimAnswer } from '../shared/job-step.ts';
 import { isFailureNote, TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
-import type { JobAnnouncement, JobsBook } from './book.ts';
+import type { JobAnnouncement, JobsBook, JobWaiting } from './book.ts';
 
 export type JobReport = { outcome: 'ok' | 'failed'; summary: string };
 
@@ -25,11 +25,13 @@ export class JobSkipped extends Error {
 export interface PreparedRun { start: () => Promise<unknown>; session?: string; settled?: JobReport }
 
 export interface JobClaims {
-  /** The client maps already-held to done, and not-open to held. */
+  /** The client maps already-held to done, and not-open to again. */
   claim(occ: JobOccurrence, job: Job): Promise<ClaimAnswer>;
   report(occ: JobOccurrence, outcome: JobOutcome, summary: string, job: Job): Promise<void>;
-  announceNext(occ: JobOccurrence, job: Job): Promise<void | boolean>;
+  announceNext(occ: JobOccurrence, job: Job): Promise<void | Announced>;
   withdraw(occ: JobOccurrence, job: Pick<Job, 'id'>): Promise<void | boolean>;
+  /** Whether the service has room of its own for upcoming runs, so that announcing one takes none from a run that is due. */
+  splitRoom?(): boolean;
 }
 
 export const localClaims: JobClaims = {
@@ -39,6 +41,13 @@ export const localClaims: JobClaims = {
   withdraw: async () => {},
 };
 export const unavailableClaims: JobClaims = { ...localClaims, claim: async () => 'unreachable' };
+
+/** How long until an announcement the account had no room for is tried again, when nothing else asks for a pass sooner. */
+const ANNOUNCE_AGAIN_MS = 5 * 60_000;
+/** Why a run failed that no computer took in time, when the service could not be told of it ahead for lack of room. */
+const NOT_TAKEN_SUMMARY = 'No computer took it before its time had passed.';
+/** Said to whoever starts a run by hand, Run now or a test, while the account has no room for it. */
+const NO_ROOM_BY_HAND = 'Kestrel Connect has no room for another run on your account now. Try again once another run has finished.';
 
 interface SchedulerDeps {
   book: JobsBook;
@@ -70,6 +79,8 @@ interface SchedulerDeps {
 /** A newly saved schedule or resumed job starts with its first future occurrence. */
 const enabledAt = (book: Fields, job: Job): number => Math.max(job.head.at, book[`j|${job.id}|paused`]?.[0] ?? 0, book[`j|${job.id}|schedule`]?.[0] ?? 0);
 
+const withoutRetry = (job: Job): Job => ({ ...job, def: { ...job.def, retryElsewhere: false } });
+
 export class JobsScheduler {
   private readonly runner: Runner;
   private readonly timers: Timers;
@@ -82,6 +93,8 @@ export class JobsScheduler {
   private readonly reports = new Map<string, JobReport>();
   private announced = new Map<string, JobAnnouncement>();
   private announcementMachine: string | null = null;
+  /** What the service had no room for, by job and occurrence; kept across a restart, so a window that passes meanwhile is still settled. */
+  private waiting = new Map<string, JobWaiting>();
   private generation: number | null = null;
   private timer: unknown = null;
 
@@ -96,6 +109,76 @@ export class JobsScheduler {
   }
 
   kick(): void { void this.runner.run(); }
+
+  /** What of a job the service has no room for now, as this computer last heard it. */
+  roomOf(job: string): JobRoom | undefined {
+    const now = this.timers.now();
+    const mine = [...this.waiting.values()].filter((entry) => entry.job === job);
+    return mine.some((entry) => entry.occ.at <= now) ? 'due' : mine.length ? 'next' : undefined;
+  }
+
+  private async keepWaiting(machine: string, waiting: Map<string, JobWaiting>): Promise<void> {
+    this.waiting = waiting;
+    await this.deps.book.saveWaiting(machine, waiting);
+    this.deps.changed?.();
+  }
+
+  /** The service had no room for this occurrence (`refused`), or answered of it otherwise: it waits, or no longer does. */
+  private async waits(machine: string, job: Job, occ: JobOccurrence, refused: false | 'announcement' | 'claim'): Promise<void> {
+    const key = `${job.id}|${occ.id}`;
+    const known = this.waiting.get(key);
+    if (refused ? known && (known.claimed || refused === 'announcement') : !known) return;
+    const next = new Map(this.waiting);
+    if (refused) next.set(key, { job: job.id, occ, until: occ.at + catchUpWindow(job.schedule, occ.at), schedule: JSON.stringify(job.schedule), ...(refused === 'claim' ? { claimed: true } : {}) });
+    else next.delete(key);
+    await this.keepWaiting(machine, next);
+  }
+
+  /**
+   * What had no room, looked at again: let go once it ran somewhere or its job changed, and settled once its window has
+   * passed. The service is asked one last time, so nothing is written over a computer that has it. Still no room: the
+   * service never had this run and will tell nobody, so the job's history does, and every computer that saw it writes
+   * the very same end, which the account's sync makes one. Room by now: the one computer that gets the claim records it
+   * as failed, and the service tells of that. Returns when to look again.
+   */
+  private async settleWaiting(jobs: readonly Job[], machine: string, claims: JobClaims, now: number, shared: (job: Job) => boolean): Promise<number> {
+    let wake = Infinity;
+    for (const [key, entry] of this.waiting) {
+      const job = jobs.find((row) => row.id === entry.job);
+      const stands = job && !job.paused && shared(job) && JSON.stringify(job.schedule) === entry.schedule && !job.runs.some((run) => run.occurrence === entry.occ.id);
+      if (stands && now <= entry.until) {
+        wake = Math.min(wake, entry.until + 1);
+        continue;
+      }
+      // One computer's job runs there without the service when that cannot be reached, so only it knows that it did not.
+      if (stands && (job.on.length > 1 || job.on.includes(machine) || this.deps.nobody?.why(job.on))) {
+        const answer = await claims.claim(entry.occ, withoutRetry(job));
+        // `again` said nothing of who has it: this is still the last anyone may hear of it, so it is kept.
+        if (answer === 'again' || (answer === 'unreachable' && job.on.length > 1)) {
+          wake = Math.min(wake, now + JOB_STAGGER_MS);
+          continue;
+        }
+        // Only a run that was itself refused is known to have waited for room; else its computers did not take it.
+        if (answer === 'yours') await this.failHere(job, entry.occ, machine, entry.claimed ? NO_ROOM_SUMMARY : NOT_TAKEN_SUMMARY, claims, now);
+        else if (answer === 'no-room' || answer === 'unreachable') {
+          // The same on every computer, its time included: one record once merged, told once.
+          await this.record(job, entry.occ.id, { outcome: 'missed', summary: NO_ROOM_SUMMARY, at: entry.until });
+          await this.deps.nobody?.told?.(job, entry.occ, NO_ROOM_SUMMARY);
+        }
+      }
+      const next = new Map(this.waiting);
+      next.delete(key);
+      await this.keepWaiting(machine, next);
+    }
+    return wake;
+  }
+
+  /** An occurrence this computer claimed only to say that it could not run: failed with the reason, with nobody to try it again. */
+  private async failHere(job: Job, occ: JobOccurrence, machine: string, why: string, claims: JobClaims, now: number): Promise<void> {
+    await this.record(job, occ.id, { by: machine, session: randomUUID(), at: now });
+    await this.finish(withoutRetry(job), occ, { outcome: 'failed', summary: why, at: now }, claims);
+    await this.deps.nobody?.told?.(job, occ, why);
+  }
 
   async report(sessionId: string, report: JobReport): Promise<boolean> {
     const session = (await this.deps.sessions()).find((row) => row.id === sessionId);
@@ -126,12 +209,13 @@ export class JobsScheduler {
     const claims = machine.account ? this.deps.claims ?? unavailableClaims : localClaims;
     if (machine.id !== this.announcementMachine) {
       this.announced = machine.account ? await this.deps.book.announcements(machine.id) : new Map();
+      this.waiting = machine.account ? await this.deps.book.waiting(machine.id) : new Map();
       this.announcementMachine = machine.id;
       this.generation = null;
     }
     const book = await this.deps.book.book();
     const jobs = jobsOf(book);
-    if (!jobs.length && !this.announced.size && !this.active.size) return;
+    if (!jobs.length && !this.announced.size && !this.active.size && !this.waiting.size) return;
     const [sessions, keptOff] = await Promise.all([this.deps.sessions(), this.deps.keptOff()]);
     const byId = new Map(sessions.map((session) => [session.id, session]));
     for (const job of jobs) {
@@ -154,17 +238,29 @@ export class JobsScheduler {
       this.generation = generation;
     }
     let wake = await this.settleRuns(byId, now);
-    const current = new Set<string>();
-    for (const job of jobs) {
-      if (ctx.superseded) return;
+    wake = Math.min(wake, await this.settleWaiting(jobs, machine.id, claims, now, (job) => machine.account && !jobStays(job, { keptOff, me: machine.id })));
+    const mine = jobs.flatMap((job) => {
       const privateRun = jobStays(job, { keptOff, me: machine.id });
       const local = privateRun || !machine.account;
       const jobClaims = local ? localClaims : claims;
       const withdrawnBy = book[jobWithdrawalKey(job.id)]?.[1];
       const privateOwner = typeof withdrawnBy === 'string' ? withdrawnBy : job.head.by;
       if ((!machine.account && machine.id === LOCAL_JOB_MACHINE && privateOwner !== LOCAL_JOB_MACHINE) ||
-          job.paused || (privateRun && privateOwner !== machine.id && privateOwner !== LOCAL_JOB_MACHINE)) continue;
-      const place = local ? 0 : job.on.indexOf(machine.id);
+          job.paused || (privateRun && privateOwner !== machine.id && privateOwner !== LOCAL_JOB_MACHINE)) return [];
+      return [{ job, privateRun, local, jobClaims }];
+    });
+    // What is due goes first, for every job: a run later on must not take the room one waits for now.
+    for (const { job, privateRun, local, jobClaims } of mine) {
+      if (ctx.superseded) return;
+      wake = Math.min(wake, await this.takeDue(job, { book, machine: machine.id, privateRun, local, claims: jobClaims, now }));
+    }
+    // The limit is the account's: once one new announcement was refused for it, the others of this pass are not asked
+    // for; and none is made while a due run waits for the same room, here or on the computer it is for.
+    const held = !claims.splitRoom?.() && [...this.waiting.values()].some((entry) => entry.occ.at <= now && now <= entry.until);
+    let full = false;
+    const current = new Set<string>();
+    for (const { job, local, jobClaims } of mine) {
+      if (ctx.superseded) return;
       const next = nextOccurrence(job.schedule, now);
       if (!local) {
         current.add(job.id);
@@ -173,35 +269,28 @@ export class JobsScheduler {
         if (before?.generation !== generation || before?.occ.id !== next.id || before?.schedule !== schedule) {
           const replaced = before && before.occ.id !== next.id && (before.occ.at > now || before.schedule !== schedule);
           const withdrawn = !replaced || await jobClaims.withdraw(before.occ, job) !== false;
-          if (withdrawn && await jobClaims.announceNext(next, job) !== false) {
+          if (withdrawn && replaced) {
+            full = false;
+            // Gone from the service whatever becomes of the next one: a schedule changed back is then announced again.
+            this.announced.delete(job.id);
+            await this.deps.book.saveAnnouncements(machine.id, this.announced);
+          }
+          const answer = !withdrawn ? false : (held || full) && before?.occ.id !== next.id ? 'no-room' : await jobClaims.announceNext(next, job);
+          if (answer === 'no-room') {
+            full = true;
+            wake = Math.min(wake, now + ANNOUNCE_AGAIN_MS);
+            await this.waits(machine.id, job, next, 'announcement');
+          } else if (answer !== false) {
             this.announced.set(job.id, { occ: next, schedule, generation });
             await this.deps.book.saveAnnouncements(machine.id, this.announced);
+            await this.waits(machine.id, job, next, false);
+          } else {
+            // No answer, or one that says nothing of it: still owed.
+            wake = Math.min(wake, now + ANNOUNCE_AGAIN_MS);
           }
         }
       }
       wake = Math.min(wake, next.at);
-      if (place < 0) {
-        wake = Math.min(wake, await this.failWithoutComputer(job, machine.id, jobClaims, now));
-        continue;
-      }
-      const due = dueOccurrence(job.schedule, now);
-      if (!due || due.at < enabledAt(book, job)) continue;
-      const turn = local ? place : await this.deps.turn?.(job.on, machine.id) ?? place;
-      const stagger = due.at + turn * JOB_STAGGER_MS;
-      if (stagger > now) wake = Math.min(wake, stagger);
-      let step = jobStep(job, due, machine.id, now, !local, undefined, turn);
-      // Before the lock is asked for, so nothing it waits on counts against the service's time limit.
-      const hold = step === 'claim' || step === 'run' ? await this.deps.ready?.(job, due) ?? null : null;
-      if (hold) {
-        this.holding = true;
-        wake = Math.min(wake, hold.until);
-        continue;
-      }
-      if (step === 'claim') step = jobStep(job, due, machine.id, now, true, await jobClaims.claim(due, job), turn);
-      if (step === 'missed' && (local || job.on.length === 1)) {
-        await this.finish(job, due, { outcome: 'missed', summary: 'The scheduled run was missed.', at: now }, jobClaims);
-      }
-      if (step === 'run') await this.launch(job, due, machine.id, jobClaims, privateRun);
     }
     for (const [id, entry] of this.announced) {
       if (current.has(id)) continue;
@@ -215,6 +304,38 @@ export class JobsScheduler {
       this.deps.changed?.();
       this.kick();
     }, Math.min(2_147_483_647, Math.max(1, wake - this.timers.now())));
+  }
+
+  /** The occurrence of a job that is due now, claimed and started when it is this computer's to run. Returns when to look again. */
+  private async takeDue(job: Job, at: { book: Fields; machine: string; privateRun: boolean; local: boolean; claims: JobClaims; now: number }): Promise<number> {
+    const { book, machine, privateRun, local, claims, now } = at;
+    const place = local ? 0 : job.on.indexOf(machine);
+    if (place < 0) return this.failWithoutComputer(job, machine, claims, now);
+    const due = dueOccurrence(job.schedule, now);
+    if (!due || due.at < enabledAt(book, job)) return Infinity;
+    const turn = local ? place : await this.deps.turn?.(job.on, machine) ?? place;
+    const stagger = due.at + turn * JOB_STAGGER_MS;
+    let wake = stagger > now ? stagger : Infinity;
+    let step = jobStep(job, due, machine, now, !local, undefined, turn);
+    // Before the lock is asked for, so nothing it waits on counts against the service's time limit.
+    const hold = step === 'claim' || step === 'run' ? await this.deps.ready?.(job, due) ?? null : null;
+    if (hold) {
+      this.holding = true;
+      return Math.min(wake, hold.until);
+    }
+    if (step === 'claim') {
+      const answer = await claims.claim(due, job);
+      step = jobStep(job, due, machine, now, true, answer, turn);
+      if (answer !== 'unreachable' && answer !== 'again') await this.waits(machine, job, due, answer === 'no-room' && 'claim');
+      // No room, or no answer to go by: asked again until there is one, or its window ends.
+      if (answer === 'no-room' || answer === 'again' || (answer === 'unreachable' && step === 'wait')) wake = Math.min(wake, now + JOB_STAGGER_MS, due.at + catchUpWindow(job.schedule, due.at) + 1);
+    }
+    // One that still waits for its last answer is settled by that, with the reason (`settleWaiting`).
+    if (step === 'missed' && (local || job.on.length === 1) && !this.waiting.has(`${job.id}|${due.id}`)) {
+      await this.finish(job, due, { outcome: 'missed', summary: 'The scheduled run was missed.', at: now }, claims);
+    }
+    if (step === 'run') await this.launch(job, due, machine, claims, privateRun);
+    return wake;
   }
 
   /**
@@ -231,12 +352,11 @@ export class JobsScheduler {
     if (now > due.at + catchUpWindow(job.schedule, due.at)) return Infinity;
     const at = due.at + job.on.length * JOB_STAGGER_MS;
     if (now < at) return at;
-    const answer = await claims.claim(due, { ...job, def: { ...job.def, retryElsewhere: false } });
-    if (answer === 'unreachable') return now + JOB_STAGGER_MS;
+    const answer = await claims.claim(due, withoutRetry(job));
+    if (answer !== 'unreachable' && answer !== 'again') await this.waits(machine, job, due, answer === 'no-room' && 'claim');
+    if (answer === 'unreachable' || answer === 'again' || answer === 'no-room') return now + JOB_STAGGER_MS;
     if (answer !== 'yours') return Infinity;
-    await this.record(job, due.id, { by: machine, session: randomUUID(), at: now });
-    await this.finish({ ...job, def: { ...job.def, retryElsewhere: false } }, due, { outcome: 'failed', summary: why, at: now }, claims);
-    await this.deps.nobody?.told?.(job, due, why);
+    await this.failHere(job, due, machine, why, claims, now);
     return Infinity;
   }
 
@@ -295,7 +415,9 @@ export class JobsScheduler {
     if (existing) throw new Refused(existing.end?.summary || 'This run was already picked up.');
     if (job.runs.some((run) => run.claim && !run.end)) throw new Refused('A run of this job is already in progress.');
     const claims = privateRun || !machine.account ? localClaims : this.deps.claims ?? unavailableClaims;
-    if (await claims.claim(occ, job) !== 'yours') throw new Refused('This computer could not claim the run.');
+    const answer = await claims.claim(occ, job);
+    if (answer === 'no-room') throw new Refused(NO_ROOM_BY_HAND);
+    if (answer !== 'yours') throw new Refused('This computer could not claim the run.');
     const sessionId = await this.launch(job, occ, machine.id, claims, privateRun, true);
     if (!sessionId) throw new Refused('This computer could not start the run.');
     return { sessionId };

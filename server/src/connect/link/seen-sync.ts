@@ -13,20 +13,22 @@
 //   no reader takes it for an older computer. When none is left, only the records per session are written.
 // - Reading runs when the link comes up, when the service says `changed`, and when the account's devices change,
 //   as the heads' reader does, and before each read of the heads, so a session arrives already seen.
-// - Only a computer in the keyring this one accepted counts, only under the record id its own id makes, and only
-//   as the writer the service names. Opening it at all proves the key.
+// - Only a computer in the keyring this one accepted counts, and only under the record id its own id makes
+//   (account-records.ts). Whose marks they are is what the record says inside: after the account key changed the
+//   service names the computer that re-sealed it as its writer. Opening it at all proves the key.
 // - Marks of a project kept off Kestrel Connect are never sent; a run may still be shared after its lead is gone.
 import type { SessionView } from '@kestrel/agent-contract/core';
 import type { SeenStore } from '../../seen.ts';
 import { runsToShare } from '../../shared/account-runs.ts';
 import { runMarkKeys } from '@kestrel/factories';
 import type { Run } from '@kestrel/agent-contract/workflows';
-import { isRunMark, asSeenRecord, asSeenSessionRecord, marksBySession, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, seenSessionLabel, seenSessionRecordOf, type SeenMarks } from '@kestrel/agent-contract/sidebar';
+import { isRunMark, asSeenRecord, asSeenSessionRecord, marksBySession, saidAtOf, SEEN_LIST, seenLabel, seenOwner, seenRecordOf, seenSessionLabel, seenSessionRecordOf, type SeenMarks } from '@kestrel/agent-contract/sidebar';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 import type { Workspace } from '../../workspace.ts';
-import { openRecord, tagOf } from '../account-key.ts';
+import { tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
+import { feedScope, readAccountRecords } from './account-records.ts';
 import { BATCH_OUTCOME_UNKNOWN, HELD_WRITE_BATCH, type HeldApi, type HeldWrite } from './held-api.ts';
 import { NO_PROJECT } from './held.ts';
 import { sealRecord } from '../account-key.ts';
@@ -44,6 +46,9 @@ export const SEEN_SETTLE_MS = 5_000;
 const SESSIONS_PER_PASS = HELD_WRITE_BATCH;
 /** How long a refused record per session waits before it is tried again. */
 const REFUSED_RETRY_MS = 30_000;
+
+/** A record of the list as opened: a computer's whole one, or one session's. */
+type SeenRead = { saidAt: number | null } & ({ whole: NonNullable<ReturnType<typeof asSeenRecord>> } | { one: NonNullable<ReturnType<typeof asSeenSessionRecord>> });
 
 /** What of the workspace this reads, so a test can stand in for it. */
 export interface SeenSource {
@@ -159,7 +164,8 @@ export class SeenSync {
     const scope = `${desk.id}|${tag('scope')}`;
     const list = tag(SEEN_LIST);
     try {
-      await this.read(api, key, desk, scope, list, tag);
+      // Something is sealed under a newer key than this computer has: both wait for the key, which starts a pass.
+      if (!(await this.read(api, key, desk, feedScope(scope), list, tag))) return;
       await this.write(api, key, desk, scope, list, tag);
     } catch (error) {
       if (!(error instanceof ServiceRefusal && (error.status === 400 || error.status === 404))) throw error;
@@ -168,7 +174,8 @@ export class SeenSync {
     }
   }
 
-  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {
+  /** What changed on the account since the last read, taken; false when part of it waits for a newer key, and nothing was. */
+  private async read(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<boolean> {
     const now = this.now();
     const machines = new Map(this.deps.machines().filter((m) => m.id !== desk.id).map((m) => [m.id, m]));
     const members = [...machines.keys()];
@@ -188,6 +195,9 @@ export class SeenSync {
     // the whole record taken from it in this read, which says all it had then.
     const gone = new Map<string, number>();
     const wholeAt = new Map<string, number>();
+    // Of those, the ones from computers that write records per session: such a record or its deletion always counts over
+    // the whole one, whatever their numbers, which a re-seal by an older version gives anew (and a deletion's not).
+    const flagged = new Set<string>();
     for (const c of last.values()) {
       if (!c.deleted) continue;
       // An older computer's whole record deleted: it has no marks.
@@ -201,46 +211,51 @@ export class SeenSync {
       } else gone.set(c.id, c.seq);
     }
     const ownWhole = tag(seenLabel(desk.id));
-    if (since === 0) this.ownWhole = 'gone';
-    const own = last.get(ownWhole);
-    if (own?.deleted) this.ownWhole = 'gone';
-    // This computer's own whole record is read too when it changed: an older version of it may have written it.
-    const toRead: (string | (typeof feed.changes)[number])[] = [...last.values()].filter((c) => !c.deleted && c.writer !== null && (c.id === ownWhole || (c.writer !== desk.id && machines.has(c.writer))));
+    let ownState = since === 0 || last.get(ownWhole)?.deleted ? ('gone' as const) : this.ownWhole;
+    // This computer's own records per session are known by their ids, whoever sealed them last, and never read back. Its
+    // own whole record is read when it changed: an older version of it may have written it.
+    const changed = [...last.values()].filter((c) => !c.deleted);
+    const mine = changed.length > 0 ? await this.ownSessionIds(desk, tag) : new Set<string>();
+    const toRead: (string | (typeof feed.changes)[number])[] = changed.filter((c) => !mine.has(c.id));
     // Not known yet in this run (a restart reading from where it was, with no change to it): read it once.
-    const askOwn = this.ownWhole === 'unknown' && !last.has(ownWhole);
+    const askOwn = ownState === 'unknown' && !last.has(ownWhole);
     if (askOwn) toRead.push(ownWhole);
-    const written: (SessionMarks & { seq: number })[] = [];
-    for (const record of toRead.length > 0 ? await api.readRecords(toRead) : []) {
-      if (!record.body) continue;
-      if (record.id === ownWhole) {
-        try {
-          const mine = asSeenRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-          this.ownWhole = mine?.split ? 'flagged' : 'unflagged';
-        } catch {
-          this.ownWhole = 'unflagged';
+    const { accepted, refused, waiting } = await readAccountRecords<SeenRead>(api, toRead, {
+      key, keyFor: (generation) => this.deps.keyFor(generation), members: new Set([...members, desk.id]),
+      read: (opened, id) => {
+        if (id === ownWhole || wholeOf.has(id)) {
+          const whole = asSeenRecord(opened);
+          return whole && { machine: whole.machineId, label: seenLabel(whole.machineId), value: { saidAt: saidAtOf(opened), whole } };
         }
+        const one = asSeenSessionRecord(opened);
+        return one && { machine: one.machineId, label: seenSessionLabel(one.machineId, one.session), value: { saidAt: saidAtOf(opened), one } };
+      },
+    });
+    if (waiting) return false;
+    // Its own whole record, when it is not one it can read: written over as one from before.
+    if (refused.includes(ownWhole)) ownState = 'unflagged';
+    const written: (SessionMarks & { seq: number })[] = [];
+    for (const { machine: writer, seq, value } of accepted) {
+      if (writer === desk.id) {
+        if ('whole' in value) ownState = value.whole.split ? 'flagged' : 'unflagged';
         continue;
       }
-      const writer = last.get(record.id)?.writer;
-      if (!writer) continue;
-      let opened: unknown;
-      try {
-        opened = openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation);
-      } catch {
-        continue; // Not something this account's key opens: left out.
-      }
-      if (wholeOf.get(record.id) === writer) {
-        const seen = asSeenRecord(opened);
-        if (!seen || seen.machineId !== writer) continue;
+      // Sealed again since the last read, but said before it: this computer took it then, and what was said or deleted
+      // since counts over it. (A whole read has everything there is, and tells them apart by when each was said.)
+      if (since > 0 && value.saidAt !== null && value.saidAt <= since) continue;
+      // Only this computer's own whole record is asked for without a change to it.
+      const at = value.saidAt ?? seq ?? 0;
+      if ('whole' in value) {
+        const seen = value.whole;
         // A computer that writes records per session: its whole record is for computers from before. The first one seen
         // from a computer that wrote only the whole record is its whole snapshot as it switches (written in full, after its
         // first records per session), so it replaces what its old record said: a session it dropped meanwhile has no
         // record per session to say so. After that its records per session say what changes.
-        const at = last.get(record.id)!.seq;
         if (seen.split) {
           if (old.has(writer)) {
             records[writer] = seen.marks;
             wholeAt.set(writer, at);
+            flagged.add(writer);
           }
           old.delete(writer);
         } else {
@@ -250,15 +265,13 @@ export class SeenSync {
         }
         continue;
       }
-      const one = asSeenSessionRecord(opened);
-      // Only a computer of the keyring, under the id its own id and the session make.
-      if (one && one.machineId === writer && tag(seenSessionLabel(writer, one.session)) === record.id) written.push({ machine: writer, session: one.session, marks: one.marks, seq: last.get(record.id)!.seq });
+      written.push({ machine: writer, session: value.one.session, marks: value.one.marks, seq: at });
     }
     // A record per session read with a whole record from the same computer counts only when it is newer: one older is
     // already in what the whole record says (a computer that went back to writing only that, say, and marked it since).
     for (const { seq, ...one } of written) {
       const whole = wholeAt.get(one.machine);
-      if (whole === undefined || seq > whole) sessions.push(one);
+      if (whole === undefined || flagged.has(one.machine) || seq > whole) sessions.push(one);
     }
     // A record per session deleted (its session gone or kept off there): its id is a tag, so it is found among the
     // sessions each computer has marks of, here or in a whole record taken in this same read (a snapshot read together
@@ -272,13 +285,22 @@ export class SeenSync {
           const deleted = gone.get(tag(seenSessionLabel(machine, session)));
           // A deletion older than a whole record taken from the same computer in this read is already in what that
           // record says (it went back to writing only that, say, and marked the session again): the record wins.
-          if (deleted !== undefined && (whole === undefined || deleted > whole)) sessions.push({ machine, session, marks: {} });
+          if (deleted !== undefined && (whole === undefined || flagged.has(machine) || deleted > whole)) sessions.push({ machine, session, marks: {} });
         }
       }
     }
-    if (this.ownWhole === 'unknown' && askOwn) this.ownWhole = 'gone';
+    this.ownWhole = ownState === 'unknown' && askOwn ? 'gone' : ownState;
     this.old = [...old];
     await this.deps.source.store.takeAccount(records, members, sessions, { scope, seq: feed.next, at: now, members, old: [...old] });
+    return true;
+  }
+
+  /** The ids of the records per session this computer has written, or is about to. */
+  private async ownSessionIds(desk: Machine, tag: (label: string) => string): Promise<Set<string>> {
+    const { store } = this.deps.source;
+    const [sent, own] = await Promise.all([store.sent(), store.ownMarks()]);
+    const sessions = new Set([...Object.keys(sent?.marks ?? {}), ...Object.keys(own)].map(seenOwner));
+    return new Set([...sessions].map((session) => tag(seenSessionLabel(desk.id, session))));
   }
 
   private async write(api: HeldApi, key: ReadyKey, desk: Machine, scope: string, list: string, tag: (label: string) => string): Promise<void> {

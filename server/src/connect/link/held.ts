@@ -518,6 +518,7 @@ export class HeldConversations {
     await this.deps.projects?.pass({
       api,
       key,
+      keyFor: (generation) => this.deps.keyFor(generation),
       desk,
       projects: state.projects,
       keptOff: prefs.keptOff,

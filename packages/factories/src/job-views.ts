@@ -12,6 +12,8 @@ export interface JobVerdict {
   claimBy: string | null;
   generation: number;
   previousState?: 'failed' | 'expired';
+  /** When the service last wrote it: a finished one is forgotten 30 days after. Absent from a service that does not say. */
+  updatedAt?: string;
   /**
    * On a finished `ok` verdict: whether the run's own check skipped it (true) or it did its work (false), as its holder
    * reported. Unknown when the service answers null or leaves it out (a service or computer from before it): kept
@@ -21,6 +23,12 @@ export interface JobVerdict {
 }
 
 export interface JobComputer { id: string; name: string }
+
+/**
+ * What of a job Kestrel Connect has no room for now: a run that is due and waits (`due`), or only the announcement of
+ * one still to come (`next`), without which the service cannot say that it was missed.
+ */
+export type JobRoom = 'due' | 'next';
 
 export interface JobRunRow {
   occurrence: string;
@@ -35,4 +43,4 @@ export interface JobRunRow {
 }
 
 /** `failure`: what went wrong in the latest result, until it is cleared; `failedRun` and `failedOn`: the occurrence it is about and the computer that had it. */
-export type JobsView = (Job & { projectName: string; scheduleText: string; zone: string; effectiveComputers: string[]; staysHere: boolean; runRows: JobRunRow[]; failure: string | null; failedRun: string | null; failedOn: string | null; nextRun: JobOccurrence | null; localFailures: string[]; verdicts?: Record<string, JobVerdict>; jobEvents?: { key: string; sessionId: string; body: string }[] })[];
+export type JobsView = (Job & { projectName: string; scheduleText: string; zone: string; effectiveComputers: string[]; staysHere: boolean; runRows: JobRunRow[]; failure: string | null; failedRun: string | null; failedOn: string | null; nextRun: JobOccurrence | null; localFailures: string[]; verdicts?: Record<string, JobVerdict>; jobEvents?: { key: string; sessionId: string; body: string }[]; room?: JobRoom })[];

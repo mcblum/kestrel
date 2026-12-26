@@ -7,7 +7,7 @@
 // Every pass goes through the one background runner (background/runner.ts): a source's change, a change of the
 // factories or the switches, or the moment an arrival waits for (its place in `on`) asks for one.
 import type { Background } from '../../background/registry.ts';
-import { Runner } from '../../background/runner.ts';
+import { Runner, type Timers } from '../../background/runner.ts';
 import type { FactoryInput } from '@kestrel/agent-contract/factories';
 import type { Arrival, InputSwitches, SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import type { Intake, TakeAnswer } from './intake.ts';
@@ -46,14 +46,18 @@ export interface InputNote {
   words: string;
 }
 const NOTES_KEPT = 20;
+/** How long after a look that failed it is tried again: something may wait there that no change will tell of. */
+const RETRY_MS = 5 * 60_000;
 
 export class InputSources {
   private readonly runner: Runner;
   private readonly unwatch: (() => void)[];
   private readonly notes: InputNote[] = [];
+  /** The factories something waits at for room, by the kind of source it came from, as each was last read. */
+  private readonly noRoom = new Map<SwitchedInputKind, ReadonlySet<string>>();
 
-  constructor(private readonly deps: { reader: InputsReader; intake: Pick<Intake, 'take'>; sources: readonly InputSource[]; registry: Background | null; now: () => number }) {
-    this.runner = new Runner({ name: 'workflow inputs', failure: 'could not look at what arrives at the factories', pass: () => this.pass(), registry: deps.registry });
+  constructor(private readonly deps: { reader: InputsReader; intake: Pick<Intake, 'take'>; sources: readonly InputSource[]; registry: Background | null; now: () => number; /** After a pass: the factories something waits at for room at the service. */ looked?(noRoom: readonly string[]): void; timers?: Timers }) {
+    this.runner = new Runner({ name: 'workflow inputs', failure: 'could not look at what arrives at the factories', pass: () => this.pass(), registry: deps.registry, ...(deps.timers ? { timers: deps.timers } : {}) });
     this.unwatch = [deps.reader.onChange(() => this.kick()), ...deps.sources.map((s) => s.onChange(() => this.kick()))];
     this.kick();
   }
@@ -68,23 +72,49 @@ export class InputSources {
   }
 
   private async pass(): Promise<void> {
+    try {
+      await this.look();
+    } catch (error) {
+      this.runner.later(RETRY_MS, undefined, { retry: true });
+      throw error;
+    }
+  }
+
+  private async look(): Promise<void> {
     const [switches, all] = await Promise.all([this.deps.reader.switches(), this.deps.reader.inputs()]);
     let wake = Infinity;
+    const failed: unknown[] = [];
     for (const source of this.deps.sources) {
-      if (!switches[source.kind]) continue;
-      const using = all.filter((r) => r.input.on && r.input.spec.kind === source.kind);
-      if (using.length === 0) continue;
-      for (const arrival of await source.look(using)) {
-        const answer = await this.deps.intake.take(arrival);
-        if (answer.taken === 'wait') {
-          wake = Math.min(wake, answer.until);
-          continue;
-        }
-        if (answer.taken === 'refused') this.note({ factory: arrival.factory, input: arrival.input, kind: source.kind, at: this.deps.now(), words: answer.why });
-        await source.settled?.(arrival, answer);
+      const using = switches[source.kind] ? all.filter((r) => r.input.on && r.input.spec.kind === source.kind) : [];
+      if (using.length === 0) {
+        this.noRoom.delete(source.kind);
+        continue;
+      }
+      const noRoom = new Set<string>();
+      // One source that cannot be read holds up none of the others, and what waits is still looked at again.
+      try {
+        for (const arrival of await source.look(using)) wake = Math.min(wake, await this.offer(source, arrival, noRoom));
+        this.noRoom.set(source.kind, noRoom);
+      } catch (error) {
+        failed.push(error);
+        // What was not read stays as it was last known.
+        this.noRoom.set(source.kind, new Set([...this.noRoom.get(source.kind) ?? [], ...noRoom]));
       }
     }
     if (Number.isFinite(wake)) this.runner.later(Math.max(1_000, wake - this.deps.now()));
+    this.deps.looked?.([...new Set([...this.noRoom.values()].flatMap((factories) => [...factories]))].sort());
+    if (failed.length > 0) throw failed[0];
+  }
+
+  /** One arrival handed to the intake, and to its source what became of it; resolves with when to look again, if it waits. */
+  private async offer(source: InputSource, arrival: Arrival, noRoom: Set<string>): Promise<number> {
+    const answer = await this.deps.intake.take(arrival);
+    if ('room' in answer && answer.room) noRoom.add(arrival.factory);
+    if (answer.taken === 'wait') return answer.until;
+    if (answer.taken === 'elsewhere' && answer.until !== undefined) return answer.until;
+    if (answer.taken === 'refused') this.note({ factory: arrival.factory, input: arrival.input, kind: source.kind, at: this.deps.now(), words: answer.why });
+    await source.settled?.(arrival, answer);
+    return Infinity;
   }
 
   private note(n: InputNote): void {

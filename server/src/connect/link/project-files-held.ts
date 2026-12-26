@@ -5,8 +5,8 @@
 // which a session of the project may read and never write (runtime/agent-options.ts refuses an edit there).
 //
 // - Only on demand: a session starting in the project, or Open on the Files tab. Nothing is polled.
-// - A file is taken only when its bytes have the SHA-256 the project's record (read from the computer the
-//   service names as its writer, project-sync.ts) says: anything else another device wrote under the id is
+// - A file is taken only when its bytes have the SHA-256 the project's record (under its own id, about a computer of
+//   the keyring, project-sync.ts) says: anything else another device wrote under the id is
 //   dropped. Names are the record's, already checked to be plain file names (`asMaterialRecord`).
 // - What is no longer in that computer's list is deleted from the folder when it is read again.
 import { createHash } from 'node:crypto';

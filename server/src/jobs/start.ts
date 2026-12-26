@@ -27,6 +27,10 @@ async function startScheduledRun(runtime: SessionRuntime, arrival: Arrival): Pro
   throw new Refused(answer.why);
 }
 
+/** The wait before the verdicts are read again after a read that failed, doubled each time up to the most. */
+const VERDICTS_AGAIN_MS = 30_000;
+const VERDICTS_AGAIN_MAX_MS = 10 * 60_000;
+
 /** As long as a reused session's compaction is waited for before the run starts fresh instead. */
 const COMPACT_WAIT_MS = 5 * 60_000;
 /** How long before a run's catch-up window ends its hold is given up, so the run still starts inside the window. */
@@ -216,17 +220,26 @@ export function startJobs(workspace: Workspace, runtime: SessionRuntime, connect
     changed: () => service.refresh(),
   });
   runtime.jobs = scheduler;
-  const reader = new Runner({
+  service.room = (job) => scheduler.roomOf(job);
+  /** How many reads failed one after another: the first is logged, and each is tried again after a longer wait. */
+  let failedReads = 0;
+  const reader: Runner = new Runner({
     name: 'job verdicts', failure: 'could not read job verdicts', registry: workspace.background, timers,
     pass: async () => {
       try {
         await verdicts.read();
       } catch (error) {
         // Releases before expectations respond 404 on this otherwise valid account route.
-        if (!(error instanceof ServiceRefusal && error.status === 404)) throw error;
+        if (!(error instanceof ServiceRefusal && error.status === 404)) {
+          // What was read before still stands; nothing else would ask again until the next change is announced.
+          reader.later(Math.min(VERDICTS_AGAIN_MAX_MS, VERDICTS_AGAIN_MS * 2 ** failedReads), undefined, { retry: true });
+          if (failedReads++ === 0) throw error;
+          return;
+        }
         scheduler.kick();
         return;
       }
+      failedReads = 0;
       const link = claims.link();
       if (link) {
         const off = await keptJobProjects(workspace, await connect.currentKeptOff());

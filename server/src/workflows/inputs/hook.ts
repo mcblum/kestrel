@@ -101,6 +101,7 @@ export function hookInputSource(deps: HookSourceDeps): InputSource & { counts(fa
   /** Frames seen this run that are settled or left for another computer: not opened again. */
   const leftAlone = new Set<string>();
   let since = 0;
+  /** The hooks to read at the next look though nothing changed there: one with a frame waiting, or whose look was cut short. */
   const pending = new Set<string>();
   const looked = new Set<string>();
 
@@ -125,14 +126,15 @@ export function hookInputSource(deps: HookSourceDeps): InputSource & { counts(fa
       since = changed.next;
       const look = using.filter((u) => !looked.has(u.input.id) || changed.hooks.has(u.input.id) || pending.has(u.input.id));
       if (look.length === 0) return [];
+      for (const u of look) pending.add(u.input.id);
       const key = await deps.link.hookKey();
       const secrets = await deps.secrets.read();
       const out: Arrival[] = [];
-      pending.clear();
       for (const { ref, input } of look) {
         looked.add(input.id);
         const frames = await deps.link.frames(input.id);
         const kept = await deps.keptOff(ref);
+        let waiting = false;
         for (const meta of frames) {
           if (leftAlone.has(meta.id)) continue;
           if (kept) {
@@ -156,14 +158,15 @@ export function hookInputSource(deps: HookSourceDeps): InputSource & { counts(fa
           if ('held' in checked) {
             // Left for a computer that has the signing secret, and looked at again here once this one has it: the hook
             // stays among those with frames waiting, so the next look reads it without a restart.
-            pending.add(input.id);
+            waiting = true;
             continue;
           }
           const arrival = hookArrival(ref, input, frame, checked.dedupe);
           frameOf.set(arrival, { hook: input.id, frame: meta.id });
-          pending.add(input.id);
+          waiting = true;
           out.push(arrival);
         }
+        if (!waiting) pending.delete(input.id);
       }
       return out;
     },

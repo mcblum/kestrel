@@ -509,6 +509,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const app = createKestrelServer(workspace, { token, allowedOrigins: uiOrigins, port }, runtime, { kind, details: { sources: details, sample: fake }, writers: titles, sessionRoutes: sessionPage, reviewRequests, tickets: ticketsApi, crashReporting, connect, bearings, followups, jobs: jobs.service, ...(whatsNew ? { whatsNew } : {}), ...(startComputers ? { startComputers } : {}) });
   watchedNow = () => app.watched();
   checkTickets = () => void ticketSync.check();
+  await workflowInputs.ready;
   await app.listen();
   boundPort = app.port();
   // The one copy of every session's pull requests, kept current and pushed to every window.

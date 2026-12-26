@@ -53,6 +53,26 @@ describe('Kestrel Artifacts on two desks (QA)', () => {
     await a.quiesce();
   });
 
+  it('leaves the record as it is after a device is removed while the service may use a version twice, and re-seals it once the service has changed', async () => {
+    const a = await account({}, { artifacts: true });
+    a.service.held.versionsNeverReused = false;
+    await a.laptop.runtime.artifacts.save({ scope: { kind: 'account' }, name: 'waits.md', bytes: Buffer.from('# Waits\n'), by: { kind: 'user' } });
+    await sent(a.laptop, 1);
+    const before = artifactRecords(a);
+    const generation = a.service.held.generation!;
+    await a.laptop.desk.removeDevice(a.mini.id());
+    await until(() => a.service.held.generation === generation + 1, 'the account key is rotated');
+    expect((await a.laptop.desk.keys.reseal()).left).toBe('some');
+    expect(artifactRecords(a)).toEqual(before);
+    expect(a.service.held.previous).toHaveLength(1);
+
+    // This app has read the service's config long ago: it asks again.
+    a.service.held.versionsNeverReused = true;
+    expect((await a.laptop.desk.keys.reseal()).left).toBe('none');
+    expect(artifactRecords(a).every((r) => r.generation === generation + 1)).toBe(true);
+    expect(a.service.held.previous).toEqual([]);
+  });
+
   it('never sends what is kept off, and a removal reaches the other computer', async () => {
     const a = await account({}, { artifacts: true });
     await a.laptop.desk.setHeld({ keptOff: ['none'] });

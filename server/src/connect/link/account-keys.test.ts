@@ -26,6 +26,7 @@ function desk(service: FakeHeldService, id = 'mac-1') {
     trust: () => trust,
     saveTrust: async (next) => void (trust = next),
     changed: () => undefined,
+    versionsNeverReused: async () => service.versionsNeverReused,
   });
   return { id, identity, keys, trust: () => trust };
 }
@@ -215,7 +216,7 @@ describe('the account data key', () => {
     await expect(mac.keys.recover(oldWords)).rejects.toBeInstanceOf(Refused);
     // The key for generation 1 is reached through the previous key.
     expect(mac.keys.keyFor(1).equals(old.adk)).toBe(true);
-    expect(await mac.keys.reseal()).toBe(1);
+    expect(await mac.keys.reseal()).toEqual({ resealed: 1, left: 'none' });
     const resealed = service.records.get('r1')!;
     expect(resealed.generation).toBe(2);
     expect(openRecord(now.adk, resealed.body, 'record', 'r1', 2)).toEqual({ text: 'held before removal' });

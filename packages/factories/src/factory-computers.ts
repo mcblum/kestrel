@@ -61,6 +61,9 @@ export interface MissedArrival {
   why: string;
 }
 
+/** Why an arrival was not taken in its time when Kestrel Connect had no room for it on the account; it goes on waiting. */
+export const NO_ROOM_FOR_ARRIVAL = 'Kestrel Connect has no room for another run on your account. It is still waiting, and is taken when there is room.';
+
 /** At most this many are held for the workflows' pages and the notices. */
 export const MISSED_KEPT = 50;
 

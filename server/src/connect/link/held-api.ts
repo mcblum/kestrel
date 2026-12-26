@@ -4,7 +4,7 @@
 import { ServiceRefusal, type ServiceMethod } from './service.ts';
 import { deviceKindOf, type DeviceKind } from '@kestrel/agent-contract/connect';
 import type { FeedPage, FeedReader, WriteLog } from './held-feed.ts';
-import type { RecordReads, RecordWant } from './record-reads.ts';
+import { readSplitting, type RecordReads, type RecordWant } from './record-reads.ts';
 import { plaintextDigest, type RecordPlace, type WrittenPlaintext } from './written-plaintext.ts';
 import { sealRecord } from '../account-key.ts';
 
@@ -35,7 +35,7 @@ export interface HeldRecord {
   project: string | null;
   bytes: number;
   version?: number;
-  /** The account-wide number of the write that made this body (rises with every write, never reused): kept by record-reads.ts only. */
+  /** The account-wide number of the write that made this body (rises with every write, never reused): for record-reads.ts, reseal.ts and `readNow` only. */
   seq?: number;
   body?: string;
   /** The change-feed list it is in, when the service says (null: in none). A write that leaves it out takes it out of its list. */
@@ -411,8 +411,50 @@ export class HeldApi {
     return { changes, next: num(answer.next) ?? since, more: answer.more === true };
   }
 
-  async recordsBelow(generation: number, limit = 50): Promise<HeldRecord[]> {
-    return list(obj(await this.call('GET', `/held/records?below=${generation}&limit=${limit}`)).records).flatMap((r) => asRecord(r) ?? []);
+  /** The records sealed under a generation before `generation`, the oldest write first, each with its body, version and number; the service may answer fewer than there are.
+   * `next`: where the rest begins, for `after`; null when there is no more, or on a service from before it, which always answers from the front. */
+  async recordsBelow(generation: number, limit = HELD_WRITE_BATCH, after: string | null = null): Promise<{ records: HeldRecord[]; next: string | null }> {
+    const answer = obj(await this.call('GET', `/held/records?below=${generation}&limit=${limit}${after === null ? '' : `&after=${encodeURIComponent(after)}`}`));
+    return { records: list(answer.records).flatMap((r) => asRecord(r, true, true) ?? []), next: typeof answer.next === 'string' && answer.next ? answer.next : null };
+  }
+
+  /** Whether what a record holds is known to be what this computer last put there with `putValue` or `putValues`. */
+  putHere(id: string): boolean {
+    return this.written?.holds(id) ?? false;
+  }
+
+  /**
+   * Records sealed again as they were, under the current key (reseal.ts), in batches, or one by one on a service from
+   * before the batch route. How each went, in any order; throws only when the service cannot be used at all.
+   *
+   * Never noted as this computer's own writes: they say nothing new, and another computer's change of the same record,
+   * told of before the re-seal, must still be read.
+   */
+  async resealRecords(records: readonly HeldWrite[]): Promise<HeldWriteResult[]> {
+    for (const { id } of records) this.written?.drop(id);
+    const quiet = new HeldApi(this.call, undefined, undefined, this.batchWrites, this.now);
+    let results: HeldWriteResult[] | null;
+    try {
+      results = await quiet.writeBounded(records);
+    } catch (error) {
+      // One record the service cannot take at all refuses the request it is in: each is then tried alone.
+      if (!(error instanceof ServiceRefusal && error.status === 400)) throw error;
+      results = null;
+    }
+    const alone = new Set(results ? results.filter((r) => r.error?.code === BATCH_UNSUPPORTED).map((r) => r.id) : records.map((r) => r.id));
+    const out = (results ?? []).filter((r) => !alone.has(r.id));
+    for (const { id, ...body } of records) {
+      if (!alone.has(id)) continue;
+      try {
+        await quiet.putSealed(id, body);
+        out.push({ id });
+      } catch (error) {
+        // Not this record's own refusal: signed out, removed, asked too often, or the service failing.
+        if (!(error instanceof ServiceRefusal) || error.status >= 500 || [401, 403, 429].includes(error.status)) throw error;
+        out.push({ id, error });
+      }
+    }
+    return out;
   }
 
   /**
@@ -426,6 +468,11 @@ export class HeldApi {
       return records.map(({ version, seq: _seq, ...record }) => (includeVersion && version !== undefined ? { ...record, version } : record));
     }
     return this.readEach(ids.map((want) => (typeof want === 'string' ? want : want.id)), includeVersion);
+  }
+
+  /** Records by id as the service holds them now, each with its version and number, never from a body read before. */
+  readNow(ids: readonly string[]): Promise<HeldRecord[]> {
+    return readSplitting(this.call, ids);
   }
 
   /** Records as the service holds them now, with version and seq, never from what was read before. */

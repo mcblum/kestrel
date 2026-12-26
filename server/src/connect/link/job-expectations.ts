@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { JobClaims } from '../../jobs/scheduler.ts';
-import type { ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
+import type { Announced, ClaimAnswer, ClaimRefused } from '../../shared/job-step.ts';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { jobNotice, type JobNoticeCause } from '../../shared/job-notices.ts';
 import { catchUpWindow, startedByHand } from '@kestrel/agent-contract/workflows';
@@ -33,6 +33,13 @@ function unreported(name: string, error: unknown): void {
   console.error(`[kestrel] Kestrel Connect did not take the result of "${name}": ${why}`);
 }
 
+/**
+ * How far ahead of the service's clock a computer's may be and still have what it says is open now be open there. Sent as
+ * this computer's own moment, an arrival opened only once the service got there: its claim was refused until then, and
+ * it was counted among the upcoming runs, past a full allowance of active ones.
+ */
+const CLOCKS_APART_MS = 60_000;
+
 const REASON_MAX = 300;
 /** A run this long without a space is no word of a reason: a token, a key or sealed text the service repeated. */
 const OPAQUE = /[\w+/=.-]{40,}/g;
@@ -43,17 +50,40 @@ function reasonOf(refusal: ServiceRefusal): string {
   return refusal.message.replace(OPAQUE, '…').replace(/\s+/g, ' ').trim().slice(0, REASON_MAX);
 }
 
-/** What a scheduled job or an arrival reads a refusal as: held while the account has no room, else as when the service was not reached. */
+/** What a scheduled job or an arrival reads a refusal as: no room, or as when the service was not reached. */
 function settled(answer: ClaimAnswer | ClaimRefused): ClaimAnswer {
   if (typeof answer === 'string') return answer;
-  return answer.held ? 'held' : 'unreachable';
+  return answer.noRoom ? 'no-room' : 'unreachable';
 }
+
+/**
+ * The account is at the service's limit. The same code for one limit of everything open or held and for an allowance of
+ * each: what was refused is known from what was asked, so no number is read here.
+ */
+const noRoom = (error: unknown): boolean => error instanceof ServiceRefusal && error.status === 409 && error.code === 'expectations-limit';
+
+/**
+ * The service's word that it has what was announced. Any other refusal (a time limit, the sign-in, a fault) says nothing
+ * of it, and one for a `claimBy` that had passed when it got there recorded nothing: it is announced again with a new one.
+ */
+const answered = (error: unknown): boolean => error instanceof ServiceRefusal && error.status === 409 && !['key-changed', 'claim-window-ended'].includes(error.code);
 
 /** What a claim is for, as the log says it: never a name, which may be a private one. */
 type Claimed = 'a scheduled job' | 'an arrival' | 'a followup';
 
 export class JobExpectations implements JobClaims {
+  /** The last refusal for room named the full allowance: upcoming runs then take no room from those that are due. */
+  private split = false;
+
   constructor(readonly link: () => Link | null, private readonly now: () => number) {}
+
+  splitRoom(): boolean { return this.split; }
+
+  private noRoom(error: unknown): boolean {
+    if (!noRoom(error)) return false;
+    this.split = (error as ServiceRefusal).allowance !== undefined;
+    return true;
+  }
 
   private notice(link: Link, id: string, name: string, cause: JobNoticeCause, summary = '') {
     const push = noticeId(id, cause, cause === 'unclaimed' ? '' : link.device);
@@ -91,20 +121,22 @@ export class JobExpectations implements JobClaims {
   /**
    * An arrival announced on first sight, as a job's next run is (`announceNext`): open now, to be claimed by `claimBy`,
    * with the notice the service sends when nobody did. Every computer that sees it may announce it; one already announced
-   * or claimed is refused by the service and left as it is. True when the service has it.
+   * or claimed is refused by the service and left as it is. True when the service has it; `no-room` at the account's limit;
+   * `unreachable` when it said nothing of this arrival.
    */
-  async announceArrival(workflow: string, key: string, name: string, claimBy: number): Promise<boolean> {
+  async announceArrival(workflow: string, key: string, name: string, claimBy: number): Promise<Announced | 'unreachable'> {
     const link = this.link();
-    if (!link) return false;
+    if (!link) return 'unreachable';
     const id = arrivalExpectationId(link.key.idKey, workflow, key);
     try {
       await link.call('PUT', `/expectations/${id}`, {
-        opens: new Date(this.now()).toISOString(), claimBy: new Date(claimBy).toISOString(),
+        opens: new Date(this.now() - CLOCKS_APART_MS).toISOString(), claimBy: new Date(claimBy).toISOString(),
         generation: link.key.generation, notices: { unclaimed: this.notice(link, id, name, 'unclaimed') },
       });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if (this.noRoom(error)) return 'no-room';
+      return answered(error) ? false : 'unreachable';
     }
   }
 
@@ -124,10 +156,12 @@ export class JobExpectations implements JobClaims {
       return 'yours' as const;
     } catch (error) {
       if (error instanceof ServiceRefusal) {
-        if (['held', 'not-open', 'key-changed'].includes(error.code)) return 'held' as const;
+        // Said before the service looks at who has it, or of one nobody can have yet: neither is a word on its holder.
+        if (['not-open', 'key-changed'].includes(error.code)) return 'again' as const;
+        if (error.code === 'held') return 'held' as const;
         if (['done', 'already-held', 'claim-window-ended'].includes(error.code)) return 'done' as const;
         const refused = reasonOf(error);
-        if (error.code === 'expectations-limit') return { refused, held: true as const };
+        if (this.noRoom(error)) return { refused, noRoom: true as const };
         if (error.status === 409) return 'held' as const;
         console.error(`[kestrel] Kestrel Connect refused the claim of ${claimed} (${error.status} ${error.code}): ${refused}`);
         return { refused };
@@ -158,7 +192,7 @@ export class JobExpectations implements JobClaims {
     }).catch((error: unknown) => unreported(job.def.name, error));
   }
 
-  async announceNext(...[occ, job]: Parameters<JobClaims['announceNext']>) {
+  async announceNext(...[occ, job]: Parameters<JobClaims['announceNext']>): Promise<Announced> {
     const link = this.link();
     if (!link) return false;
     const id = expectationId(link.key.idKey, job.id, occ.id);
@@ -168,8 +202,8 @@ export class JobExpectations implements JobClaims {
         generation: link.key.generation, notices: { unclaimed: this.notice(link, id, job.def.name, 'unclaimed') },
       });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      return this.noRoom(error) ? 'no-room' : false;
     }
   }
 
@@ -231,7 +265,7 @@ export async function claimFollowupRun(claims: JobExpectations, followup: string
   if (answer === 'yours') await claims.reportArrival(FOLLOWUP_RUN, before.key, 'A followup', 'ok', '', true);
   // An answer that was lost may have been a win: the service says whose it is.
   if (answer !== 'yours' && holderOf(await runClaim(claims, followup)) === me) return 'yours';
-  return answer;
+  return answer === 'again' ? { refused: 'The account key changed. Try again in a moment.' } : answer;
 }
 
 /** The computer of the account that has the claim on a followup's run; null when none does, undefined when the service cannot be asked or will not say. */
@@ -240,67 +274,113 @@ export async function followupRunHolder(claims: JobExpectations, followup: strin
   return claim && 'holder' in claim ? claim.holder : undefined;
 }
 
+/** The most rows the service answers in one page of `GET /expectations`. */
+const PAGE_ROWS = 1000;
+/** The service forgets a finished expectation this long after its last write, and says nothing when it does: so must a client. */
+const FINISHED_KEPT_MS = 30 * 86_400_000;
+
+interface ExpectationsPage { expectations: JobVerdict[]; next: number; after?: string | null }
+interface ChangesPage { changes: { id: string; expectation: JobVerdict | null }[]; next: number; more: boolean }
+
+/** A finished verdict the service has forgotten by now. One without `updatedAt` (a service that does not say) is kept. */
+function forgotten(row: JobVerdict, now: number): boolean {
+  if (row.state === 'open' || row.state === 'held' || row.updatedAt === undefined) return false;
+  const at = Date.parse(row.updatedAt);
+  return Number.isFinite(at) && now - at >= FINISHED_KEPT_MS;
+}
+
+/** Puts a row the service answered into `records`, with what its predecessor there says of the holder before. */
+function takeRow(records: Map<string, JobVerdict>, row: JobVerdict): void {
+  const { id, holder, previousHolder, state, opens, claimBy, generation, updatedAt } = row;
+  const before = records.get(id);
+  const previousState = before?.holder === previousHolder && (before.state === 'failed' || before.state === 'expired')
+    ? before.state : before?.previousHolder === previousHolder ? before?.previousState : undefined;
+  // Only a real boolean on a finished ok verdict counts; null, absent or anything else is unknown.
+  const skipped = state === 'ok' && typeof (row as { skipped?: unknown }).skipped === 'boolean' ? row.skipped : undefined;
+  records.set(id, {
+    id, holder, previousHolder, state, opens, claimBy, generation, previousState,
+    ...(typeof updatedAt === 'string' ? { updatedAt } : {}), ...(skipped === undefined ? {} : { skipped }),
+  });
+}
+
+/** The account's expectations as last read whole, and followed since. A read that fails leaves what was read before. */
 export class JobVerdicts {
   private cursor: number | null = null;
   private lastRead = 0;
   private device: string | null = null;
   private key: Buffer | null = null;
-  private readonly records = new Map<string, JobVerdict>();
+  private records = new Map<string, JobVerdict>();
 
   constructor(private readonly claims: JobExpectations, private readonly now: () => number = Date.now) {}
 
-  private nowAway() { return this.now() - this.lastRead >= 30 * 86_400_000; }
+  private nowAway() { return this.now() - this.lastRead >= FINISHED_KEPT_MS; }
+
+  private standing(id: string): JobVerdict | undefined {
+    const row = this.records.get(id);
+    return row && !forgotten(row, this.now()) ? row : undefined;
+  }
 
   get(job: string, occurrence: string) {
-    return this.key ? this.records.get(expectationId(this.key, job, occurrence)) : undefined;
+    return this.key ? this.standing(expectationId(this.key, job, occurrence)) : undefined;
   }
 
   /** The service's verdict on something that arrived for a workflow (`claimArrival`), as last read. */
   getArrival(workflow: string, arrival: string) {
-    return this.key ? this.records.get(arrivalExpectationId(this.key, workflow, arrival)) : undefined;
+    return this.key ? this.standing(arrivalExpectationId(this.key, workflow, arrival)) : undefined;
   }
 
-  private take(row: JobVerdict) {
-    const { id, holder, previousHolder, state, opens, claimBy, generation } = row;
-    const before = this.records.get(id);
-    const previousState = before?.holder === previousHolder && (before.state === 'failed' || before.state === 'expired')
-      ? before.state : before?.previousHolder === previousHolder ? before?.previousState : undefined;
-    // Only a real boolean on a finished ok verdict counts; null, absent or anything else is unknown.
-    const skipped = state === 'ok' && typeof (row as { skipped?: unknown }).skipped === 'boolean' ? row.skipped : undefined;
-    this.records.set(id, { id, holder, previousHolder, state, opens, claimBy, generation, previousState, ...(skipped === undefined ? {} : { skipped }) });
+  /** Every page of what the service has, into `records`; answers the first page's place in the changes. */
+  private async readPages(link: Link, records: Map<string, JobVerdict>): Promise<number> {
+    const asked = new Set<string>();
+    let since: number | null = null;
+    for (let after: string | null = null; ;) {
+      const page = await link.call('GET', `/expectations?limit=${PAGE_ROWS}${after === null ? '' : `&after=${encodeURIComponent(after)}`}`) as ExpectationsPage;
+      for (const row of page.expectations) takeRow(records, row);
+      since ??= page.next;
+      if (page.after === undefined || page.after === null) return since;
+      after = String(page.after);
+      if (asked.has(after)) throw new Error('Kestrel Connect\'s list of runs did not advance.');
+      asked.add(after);
+    }
+  }
+
+  /** What changed after `since`, into `records` only once every page of it is here; answers the place reached. */
+  private async follow(link: Link, since: number, records: Map<string, JobVerdict>): Promise<number> {
+    const changes: ChangesPage['changes'] = [];
+    for (let cursor = since; ;) {
+      const page = await link.call('GET', `/expectations/changes?since=${cursor}`) as ChangesPage;
+      changes.push(...page.changes);
+      if (page.more && page.next <= cursor) throw new Error('Kestrel Connect\'s changes to runs did not advance.');
+      cursor = page.next;
+      if (page.more) continue;
+      for (const { id, expectation } of changes) {
+        if (expectation) takeRow(records, expectation);
+        else records.delete(id);
+      }
+      return cursor;
+    }
   }
 
   async read(): Promise<void> {
     const link = this.claims.link();
     if (!link) return;
+    const at = this.now();
     if (this.device !== link.device || !this.key?.equals(link.key.idKey)) {
-      this.records.clear();
+      this.records = new Map();
       this.cursor = null;
       this.device = link.device;
       this.key = link.key.idKey;
     }
     if (this.cursor === null || this.nowAway()) {
-      const snapshot = await link.call('GET', '/expectations') as { expectations: JobVerdict[]; next: number };
-      this.records.clear();
-      this.lastRead = this.now();
-      for (const row of snapshot.expectations) this.take(row);
-      this.cursor = snapshot.next;
-      return;
+      // Read aside and swapped in only when all of it is here: the pages, then what was written while they were read.
+      const records = new Map<string, JobVerdict>();
+      const cursor = await this.follow(link, await this.readPages(link, records), records);
+      this.records = records;
+      this.cursor = cursor;
+    } else {
+      this.cursor = await this.follow(link, this.cursor, this.records);
     }
-    for (;;) {
-      const page = await link.call('GET', `/expectations/changes?since=${this.cursor}`) as {
-        changes: { id: string; expectation: JobVerdict | null }[]; next: number; more: boolean;
-      };
-      for (const change of page.changes) {
-        if (change.expectation) this.take(change.expectation);
-        else this.records.delete(change.id);
-      }
-      if (!page.more || page.next <= this.cursor) {
-        this.cursor = page.next;
-        this.lastRead = this.now();
-        return;
-      }
-      this.cursor = page.next;
-    }
+    this.lastRead = at;
+    for (const [id, row] of this.records) if (forgotten(row, at)) this.records.delete(id);
   }
 }

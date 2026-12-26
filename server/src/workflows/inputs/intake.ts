@@ -12,13 +12,14 @@ import { collectedFields, collectedId, collectionRevision } from './collect.ts';
 // again, and the service's verdict ("done") covers the rest. Nothing in what arrived chooses where it runs: the input's
 // pin, the workflow's `on` and each computer's own "takes factory work" do.
 import { Refused } from '@kestrel/agent-contract/core';
-import { JOB_STAGGER_MS, type ClaimAnswer } from '../../shared/job-step.ts';
+import { JOB_STAGGER_MS, type Announced, type ClaimAnswer } from '../../shared/job-step.ts';
 import { factoryInputOff, pinnedRoute, type FactoryInput } from '@kestrel/agent-contract/factories';
 import type { Answers } from '@kestrel/agent-contract/workflows';
 import { arrivalId, arrivalIsMine, type ArrivalRecord, type ArrivalRoute } from '@kestrel/agent-contract/sessions';
 import { boundedArrival, type Arrival, type InputSwitches } from '@kestrel/agent-contract/workflows';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import { workflowPlace, workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows';
+import type { Persistence } from '../../persistence/types.ts';
 import type { Arrivals } from '../arrivals.ts';
 
 /** How long the computer that claimed an arrival has to take it and say so, before the next may. */
@@ -29,7 +30,7 @@ export interface ArrivalClaims {
   claimArrival(factory: string, key: string, name: string, limitSeconds: number, quiet?: boolean): Promise<ClaimAnswer>;
   reportArrival(factory: string, key: string, name: string, outcome: 'ok' | 'failed', summary: string, quiet?: boolean): Promise<void>;
   /** Announced on first sight, so the service tells when nobody claimed it by `claimBy` (job-expectations.ts). */
-  announceArrival?(factory: string, key: string, name: string, claimBy: number): Promise<boolean>;
+  announceArrival?(factory: string, key: string, name: string, claimBy: number): Promise<Announced | 'unreachable'>;
 }
 
 /**
@@ -48,9 +49,25 @@ export interface WatchedArrival {
   at: number;
   /** The computers that may take it, in order (the pinned workflow's `on`; none: any that takes factory work). */
   on: readonly string[];
+  /** Until when it may be taken: what the service is told when it is announced. */
+  until: number;
+  /** The service has had no room for it so far, so it will say nothing of it. */
+  noRoom?: true;
+  /** The service has not answered its announcement yet, so whether it has it is not known. */
+  unanswered?: true;
+  /** Its time ended with no room, and it is listed as such; it goes on waiting. */
+  late?: true;
+  /** When its source last had it, for one that waits for room: to the day, so it is not written at every look. */
+  offered?: number;
 }
-const WATCHED_MAX = 200;
+/** At most this many the service has are kept; those whose announcement is owed are kept as long as their source has them. */
+const ANNOUNCED_MAX = 200;
 const WATCHED_FOR_MS = 7 * 86_400_000;
+const OFFERED_EVERY_MS = 86_400_000;
+/** How often one that found no room in its time is asked for again: it is never given up while its source has it. */
+export const LATE_RETRY_MS = 5 * 60_000;
+/** Where what waits for room is kept on this computer, so a restart neither begins its time again nor tells of it twice. */
+const KEPT_KEY = 'arrivals.waiting';
 
 /** A factory as the intake reads it. */
 export interface IntakeFactory {
@@ -85,6 +102,8 @@ export interface IntakeDeps {
   runsOf?(arrival: string): Promise<readonly string[]>;
   /** This computer's turn among a pinned workflow's computers when load-based routing orders them; null or absent: the workflow's own order. */
   turn?(on: readonly string[]): Promise<number | null>;
+  /** This computer's own settings, where the arrivals waiting for room are kept; absent: in memory only. */
+  kept?: Pick<Persistence, 'getSetting' | 'putSetting'>;
   now(): number;
 }
 
@@ -97,10 +116,13 @@ export type TakeAnswer =
    * arrival record, so it alone may let go of what the arrival came from (a hook's frame).
    */
   | { taken: 'done'; why: string; recorded: boolean }
-  /** Not this computer's to take (not in `on`, or it does not take factory work). */
-  | { taken: 'elsewhere'; why: string }
-  /** Not yet: look again at `until` (its place in `on`, or another computer holds it). */
-  | { taken: 'wait'; until: number; why: string }
+  /**
+   * Not this computer's to take (not in `on`, or it does not take factory work). `until`: its announcement is
+   * owed and made again then; with `room`, because the service had no room for it.
+   */
+  | { taken: 'elsewhere'; why: string; room?: true; until?: number }
+  /** Not yet: look again at `until` (its place in `on`, another computer holds it, or, with `room`, the service has no room for it). */
+  | { taken: 'wait'; until: number; why: string; room?: true }
   | { taken: 'refused'; why: string };
 
 export class Intake {
@@ -109,6 +131,14 @@ export class Intake {
   /** When this computer first saw each arrival: its place in `on` counts from then. */
   private readonly seen = new Map<string, number>();
   private readonly watching = new Map<string, WatchedArrival>();
+  /** For one whose time ended with no room: when the service is asked again, however often its source is looked at. */
+  private readonly nextAsk = new Map<string, number>();
+  private loading: Promise<void> | null = null;
+  /** What waits for room is not kept yet as it is now: written once after a look, however many changed (`watched`). */
+  private unsaved = false;
+  private saving: Promise<void> = Promise.resolve();
+  /** The limit is the account's: until then no other announcement is tried after one was refused for it. */
+  private fullUntil = 0;
 
   constructor(private readonly deps: IntakeDeps) {}
 
@@ -119,6 +149,33 @@ export class Intake {
   async take(given: Arrival, opts: { claimed?: boolean } = {}): Promise<TakeAnswer> {
     const arrival = boundedArrival(given);
     const id = `${arrival.factory}|${arrival.key}`;
+    await this.read();
+    const answer = await this.taking(id, arrival, opts);
+    const watched = this.watching.get(id);
+    if (!watched || !owed(watched)) return answer;
+    // Taken, or refused for another reason: room is no longer what it lacks.
+    if (answer.taken !== 'wait' && answer.taken !== 'elsewhere') {
+      this.keep(id, announced(watched));
+      return answer;
+    }
+    // Waiting for its place, or for the service to answer at all.
+    if (answer.taken === 'wait' && !answer.room) return answer;
+    // It lacks only room, or its announcement does (another computer's to take): kept until its source lets it go, and
+    // listed once its time is over.
+    const now = this.deps.now();
+    const waits = { ...answer, ...(watched.noRoom ? { room: true as const } : {}) };
+    if (now < watched.until) return { ...waits, until: Math.min(watched.until, now + JOB_STAGGER_MS) };
+    if (watched.noRoom && !watched.late) this.keep(id, { ...watched, late: true });
+    if (!this.rests(id)) this.nextAsk.set(id, now + LATE_RETRY_MS);
+    return { ...waits, until: this.nextAsk.get(id)! };
+  }
+
+  /** Whether the service was asked lately about one whose time ended with its announcement owed. */
+  private rests(id: string): boolean {
+    return this.deps.now() < (this.nextAsk.get(id) ?? 0);
+  }
+
+  private async taking(id: string, arrival: Arrival, opts: { claimed?: boolean }): Promise<TakeAnswer> {
     const found = await this.deps.factory(arrival.factory);
     if (!found) return { taken: 'refused', why: 'There is no such factory.' };
     const { factory, inputs } = found;
@@ -170,14 +227,31 @@ export class Intake {
       this.seen.set(id, first);
       const turn = on.length > 1 ? (await this.deps.turn?.(on)) ?? place : place;
       const due = first + turn * JOB_STAGGER_MS;
+      if (this.rests(id)) {
+        // Only one the service had no room for says so; the other is just not answered yet.
+        return this.watching.get(id)?.noRoom ? noRoomYet(now) : { taken: 'wait', until: this.nextAsk.get(id)!, why: 'Kestrel Connect has not answered for it yet.' };
+      }
       if (now < due) return { taken: 'wait', until: due, why: `It is for the computers before this one in "${routeWorkflow?.def.name ?? factory.name}" first.` };
       const answer: ClaimAnswer = claims ? await claims.claimArrival(factory.id, arrival.key, name, START_LIMIT_SECONDS) : 'unreachable';
+      const watched = this.watching.get(id);
+      // Nobody has it, and it never starts without the lock: asked again for as long as its source has it (`take`).
+      if (answer === 'no-room') {
+        // An announcement still unanswered lacks room too, as is known now: it has its deadline, and is kept.
+        if (watched?.unanswered) this.keep(id, refused(watched));
+        return noRoomYet(now);
+      }
+      // No word on who has it, and none that there is room: one that lacked room still does, as far as is known, so its
+      // notice and its deadline stand. Without the lock, only what exactly one named computer takes may go on, as a job's
+      // run does, and only when the service was not reached. An empty list is every computer of the account that takes
+      // factory work, and which those are cannot be known while the service cannot be reached (a list read earlier may be
+      // out of date: a computer may have joined since), so it waits.
+      if (answer === 'again' || (answer === 'unreachable' && on.length !== 1)) {
+        if (watched?.noRoom) return noRoomYet(now);
+        return { taken: 'wait', until: now + JOB_STAGGER_MS, why: answer === 'again' ? 'Kestrel Connect could not say yet who takes it.' : 'Kestrel Connect could not be reached, and more than one computer may take it.' };
+      }
+      if (watched && owed(watched) && answer !== 'unreachable') this.keep(id, announced(watched));
       if (answer === 'done') return this.forget(id, { taken: 'done', why: 'Another computer of the account took it.', recorded: false });
       if (answer === 'held') return { taken: 'wait', until: now + JOB_STAGGER_MS, why: 'Another computer of the account is taking it.' };
-      // Without the lock, only what exactly one named computer takes may go on, as a job's run does. An empty list is
-      // every computer of the account that takes factory work, and which those are cannot be known while the service
-      // cannot be reached (a list read earlier may be out of date: a computer may have joined since), so it waits.
-      if (answer === 'unreachable' && on.length !== 1) return { taken: 'wait', until: now + JOB_STAGGER_MS, why: 'Kestrel Connect could not be reached, and more than one computer may take it.' };
     }
     this.starting.add(id);
     try {
@@ -240,6 +314,7 @@ export class Intake {
         claims = this.deps.claims();
         const result = claims ? await claims.claimArrival(factory.id, claimKey, name, START_LIMIT_SECONDS, true) : 'unreachable';
         if (result === 'done') return { taken: 'done', why: 'Another computer took this arrival.', recorded: false };
+        if (result === 'no-room') return noRoomYet(this.deps.now());
         if (result !== 'yours') return { taken: 'wait', until: this.deps.now() + JOB_STAGGER_MS, why: 'The collection claim is not available yet.' };
         ownsClaim = true;
       }
@@ -309,26 +384,129 @@ export class Intake {
     }));
   }
 
-  /** What this computer saw arrive and announced, newest last; those older than a frame is kept are let go. */
-  watched(): WatchedArrival[] {
+  /**
+   * What this computer saw arrive and announced, newest last; those older than a frame is kept are let go, counted for
+   * one that waits for room from when its source last had it. One another computer took meanwhile waits no longer: its
+   * source may have let it go, so it is not offered here again.
+   */
+  async watched(): Promise<WatchedArrival[]> {
+    await this.read();
+    for (const [id, w] of [...this.watching]) if (owed(w) && await this.deps.arrivals.get(arrivalId(w.factory, w.key))) this.keep(id, announced(w));
     const since = this.deps.now() - WATCHED_FOR_MS;
-    for (const [id, w] of this.watching) if (w.at < since) this.watching.delete(id);
+    for (const [id, w] of this.watching) if ((w.offered ?? w.at) < since) this.keep(id, null);
+    await this.save();
     return [...this.watching.values()];
   }
 
-  /** Announced once, on first sight, so the service tells when no computer took it in time. */
+  /** What waited for room when this computer stopped, read once before anything else is. */
+  private read(): Promise<void> {
+    this.loading ??= this.load().catch((error: unknown) => {
+      this.loading = null;
+      throw error;
+    });
+    return this.loading;
+  }
+
+  private async load(): Promise<void> {
+    const now = this.deps.now();
+    for (const [id, w] of waitingOf(await this.deps.kept?.getSetting(KEPT_KEY) ?? null)) {
+      // Its time ended with this computer off, so nobody was told: a little more of it, for a window to be there.
+      this.watching.set(id, w.late ? w : { ...w, until: Math.max(w.until, now + LATE_RETRY_MS) });
+    }
+  }
+
+  /** One arrival watched as it is now (null: let go). */
+  private keep(id: string, next: WatchedArrival | null): void {
+    if (this.watching.get(id)?.noRoom || next?.noRoom) this.unsaved = true;
+    if (next) this.watching.set(id, next);
+    else this.watching.delete(id);
+    if (!next || !owed(next)) this.nextAsk.delete(id);
+  }
+
+  /** What waits for room, kept for the next start when it changed; one that could not be written is written next time. */
+  private save(): Promise<void> {
+    const { kept } = this.deps;
+    if (!kept) return Promise.resolve();
+    const write = this.saving.then(async () => {
+      if (!this.unsaved) return;
+      this.unsaved = false;
+      try {
+        await kept.putSetting(KEPT_KEY, JSON.stringify([...this.watching].filter(([, w]) => w.noRoom)));
+      } catch (error) {
+        this.unsaved = true;
+        throw error;
+      }
+    });
+    this.saving = write.catch(() => undefined);
+    return write;
+  }
+
+  /** Announced once, on first sight, so the service tells when no computer took it in time; tried again until it answered that it has it. */
   private async watch(id: string, factory: IntakeFactory, on: readonly string[], arrival: Arrival): Promise<void> {
-    if (this.watching.has(id)) return;
-    const at = this.deps.now();
-    this.watching.set(id, { factory: factory.id, factoryName: factory.name, key: arrival.key, label: arrival.from.label, at, on });
-    if (this.watching.size > WATCHED_MAX) this.watching.delete(this.watching.keys().next().value!);
-    await this.deps.claims()?.announceArrival?.(factory.id, arrival.key, `${factory.name}: ${arrival.from.label}`, at + claimWindowMs(on.length));
+    const now = this.deps.now();
+    const known = this.watching.get(id);
+    if (known && !owed(known)) return;
+    if (known && now - (known.offered ?? known.at) >= OFFERED_EVERY_MS) this.keep(id, { ...known, offered: now });
+    if (known && ((known.noRoom && now < this.fullUntil) || this.rests(id))) return;
+    const watched = this.watching.get(id) ?? { factory: factory.id, factoryName: factory.name, key: arrival.key, label: arrival.from.label, at: now, on, until: now + claimWindowMs(on.length) };
+    // Watched before the service is asked, so another look meanwhile does not ask too.
+    if (!known) this.keep(id, { ...watched, unanswered: true });
+    // Past its time it is announced as if it had just arrived: the time before had no computer able to take it.
+    const until = now < watched.until ? watched.until : now + claimWindowMs(on.length);
+    if (now < this.fullUntil) return this.keep(id, refused(watched));
+    const answer = await this.announce(factory, arrival, until);
+    if (answer === 'unreachable') return;
+    if (answer === 'no-room') {
+      // Only the service's own refusal holds the others back: what arrives meanwhile must not put its next asking off.
+      this.fullUntil = now + JOB_STAGGER_MS;
+      return this.keep(id, refused(watched));
+    }
+    this.keep(id, { ...announced(watched), until });
+    this.letGoOldest();
+  }
+
+  private async announce(factory: IntakeFactory, arrival: Arrival, until: number): Promise<Announced | 'unreachable'> {
+    const claims = this.deps.claims();
+    if (!claims) return 'unreachable';
+    return await claims.announceArrival?.(factory.id, arrival.key, `${factory.name}: ${arrival.from.label}`, until) ?? true;
+  }
+
+  /** Those the service has are bounded, the oldest let go first; one whose announcement is owed never makes way for another. */
+  private letGoOldest(): void {
+    const has = [...this.watching].filter(([, w]) => !owed(w));
+    for (const [id] of has.slice(0, Math.max(0, has.length - ANNOUNCED_MAX))) this.keep(id, null);
   }
 
   private forget(id: string, answer: TakeAnswer): TakeAnswer {
     this.seen.delete(id);
     return answer;
   }
+}
+
+/** Whether the service still has to be told of it: it had no room for it, or has not answered. */
+const owed = (w: WatchedArrival): boolean => w.noRoom === true || w.unanswered === true;
+
+/** One the service had no room for. */
+const refused = ({ unanswered: _unanswered, ...watched }: WatchedArrival): WatchedArrival => ({ ...watched, noRoom: true });
+
+/** One the service has, or that needs it no more. */
+const announced = ({ noRoom: _was, unanswered: _unanswered, late: _late, offered: _offered, ...watched }: WatchedArrival): WatchedArrival => watched;
+
+const noRoomYet = (now: number): TakeAnswer => ({ taken: 'wait', until: now + JOB_STAGGER_MS, room: true, why: 'Kestrel Connect has no room for another run on your account now.' });
+
+/** What was kept of the arrivals waiting for room; nothing where it cannot be read, which only begins their time again. */
+function waitingOf(stored: string | null): [string, WatchedArrival][] {
+  try {
+    const kept: unknown = JSON.parse(stored ?? '[]');
+    return Array.isArray(kept) ? kept.filter((entry): entry is [string, WatchedArrival] => Array.isArray(entry) && typeof entry[0] === 'string' && isWaiting(entry[1])) : [];
+  } catch {
+    return [];
+  }
+}
+function isWaiting(value: unknown): value is WatchedArrival {
+  const w = value as Partial<WatchedArrival> | null;
+  return typeof w === 'object' && w !== null && w.noRoom === true && [w.factory, w.factoryName, w.key, w.label].every((s) => typeof s === 'string')
+    && typeof w.at === 'number' && typeof w.until === 'number' && Array.isArray(w.on);
 }
 
 const messageOf = (error: unknown): string => (error instanceof Refused || error instanceof Error ? error.message : String(error));

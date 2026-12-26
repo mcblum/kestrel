@@ -16,6 +16,11 @@ export interface ServiceConfig {
   /** How many incoming hooks the service keeps for one account (`hooksPerAccount`), when it says. */
   hooksPerAccount?: number;
   pagedChanges?: boolean;
+  /**
+   * The service never gives a record a version it had before, not even when it was deleted and written again
+   * (`config held.versionsNeverReused`), so `ifVersion` names one write for good. An older service does not say it.
+   */
+  versionsNeverReused?: boolean;
   /** The service keeps held objects (Kestrel Artifacts' sealed pieces): `config held.objects`. */
   objects?: { maxBytes: number; idsPerRequest: number };
   /** The service keeps public links to artifacts (`config held.links`), and the origin their pages are served from. */
@@ -35,6 +40,8 @@ export class ServiceRefusal extends Error {
     readonly status: number,
     readonly code: string,
     reason: string,
+    /** Which of the account's allowances is full, from a service that has more than one (`expectations-limit`). */
+    readonly allowance?: string,
   ) {
     super(reason);
   }
@@ -121,10 +128,10 @@ const CALL_TIMEOUT_MS = 120_000;
 const within = (ms: number, signal?: AbortSignal): AbortSignal => (signal ? AbortSignal.any([AbortSignal.timeout(ms), signal]) : AbortSignal.timeout(ms));
 
 async function refusalOf(res: Response): Promise<ServiceRefusal> {
-  const body = (await res.json().catch(() => ({}))) as { code?: unknown; reason?: unknown };
+  const body = (await res.json().catch(() => ({}))) as { code?: unknown; reason?: unknown; allowance?: unknown };
   // Busy, not refused: the caller holds off and tries again (busy.ts).
   if (isBusy(res.status, typeof body.code === 'string' ? body.code : 'http')) return new ServiceBusy(retryAfterOf(res.headers.get('retry-after'), Date.now()));
-  return new ServiceRefusal(res.status, typeof body.code === 'string' ? body.code : 'http', typeof body.reason === 'string' ? body.reason : `The service answered ${res.status}.`);
+  return new ServiceRefusal(res.status, typeof body.code === 'string' ? body.code : 'http', typeof body.reason === 'string' ? body.reason : `The service answered ${res.status}.`, typeof body.allowance === 'string' ? body.allowance : undefined);
 }
 
 export class HttpConnectService implements ConnectService {
@@ -156,7 +163,7 @@ export class HttpConnectService implements ConnectService {
   private async askConfig(): Promise<ServiceConfig> {
     const res = await this.fetcher(`${this.baseUrl}/api/v1/config`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw await refusalOf(res);
-    const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown; objects?: { maxBytes?: unknown; idsPerRequest?: unknown }; links?: { publicOrigin?: unknown } }; openPage?: unknown };
+    const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown; versionsNeverReused?: unknown; objects?: { maxBytes?: unknown; idsPerRequest?: unknown }; links?: { publicOrigin?: unknown } }; openPage?: unknown };
     if (typeof body.oidc?.issuer !== 'string' || typeof body.relay?.path !== 'string' || !body.relay.path.startsWith('/')) throw new Error('The Kestrel Connect service did not say how to sign in.');
     this.relayPath = body.relay.path;
     const hooksPath = typeof body.hooks?.path === 'string' && /^\/[A-Za-z0-9_/-]*$/.test(body.hooks.path) ? body.hooks.path : undefined;
@@ -167,7 +174,7 @@ export class HttpConnectService implements ConnectService {
     const links = body.held?.links;
     const publicOrigin = typeof links?.publicOrigin === 'string' && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(links.publicOrigin) ? links.publicOrigin : null;
     const openPage = openPageOf(body.openPage);
-    return { ...(openPage ? { openPage } : {}), ...(links && typeof links === 'object' ? { links: { publicOrigin } } : {}), issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}), ...(heldObjects ? { objects: heldObjects } : {}) };
+    return { ...(openPage ? { openPage } : {}), ...(links && typeof links === 'object' ? { links: { publicOrigin } } : {}), issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}), ...(body.held?.versionsNeverReused === true ? { versionsNeverReused: true } : {}), ...(heldObjects ? { objects: heldObjects } : {}) };
   }
 
   readAttention(token: string): Promise<boolean | null> {

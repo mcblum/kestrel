@@ -1,6 +1,7 @@
 export * from './connect.ts';
 export * from './connect-ops.ts';
 export * from './account-projects.ts';
+export * from './account-records.ts';
 export * from './vault.ts';
 export * from './sign-in.ts';
 export * from './setup.ts';

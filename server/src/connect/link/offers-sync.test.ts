@@ -369,7 +369,7 @@ describe('what is read, and when', () => {
     expect(mini.sync.writes).toBe(3);
   });
 
-  it('refuses a record too large, and one whose writer or id is not its machine’s', async () => {
+  it('refuses a record too large, and one whose id is not its machine’s', async () => {
     const { service, keys } = await account();
     const laptop = await computer(service, keys, LAPTOP);
     const key = keys.ready()!;
@@ -380,11 +380,6 @@ describe('what is read, and when', () => {
       return service.call(writer.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tag(OFFERS_LIST), body });
     };
     const offers = await laptop.live();
-    // Written by the laptop under the mini's id, saying it is the mini.
-    await put(LAPTOP, MINI, MINI, offers);
-    laptop.sync.kick();
-    await laptop.sync.settled();
-    expect(await laptop.workspace.accountOffers.view()).toEqual({});
     // Written by the mini under its own id, saying it is the laptop.
     await put(MINI, MINI, LAPTOP, offers);
     laptop.sync.kick();

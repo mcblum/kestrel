@@ -36,6 +36,11 @@ export class WrittenPlaintext {
     return this.byId.get(id) === digest;
   }
 
+  /** Whether what `id` holds is what this computer last wrote there, as far as it knows. */
+  holds(id: string): boolean {
+    return this.byId.has(id);
+  }
+
   /** A write of `id` sent at `mark` was answered: remember what it put, unless something was forgotten since. */
   wrote(id: string, digest: string, mark: number): void {
     if (mark !== this.changes) return;

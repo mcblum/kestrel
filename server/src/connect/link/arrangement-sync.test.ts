@@ -539,12 +539,14 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
     const key = keys.ready()!;
     const tag = (label: string) => tagOf(key.idKey, label);
-    const put = (writer: Machine, as: Machine) => {
-      const id = tag(arrangementLabel(as.id));
-      return service.call(writer.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tag(ARRANGEMENT_LIST), body: sealRecord(key.adk, 'record', id, key.generation, arrangementRecordOf(as, { 's|s1|title': [Date.now() + 1e6, 'Forged'] })) });
+    const put = (writer: Machine, under: Machine, says: Machine) => {
+      const id = tag(arrangementLabel(under.id));
+      return service.call(writer.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tag(ARRANGEMENT_LIST), body: sealRecord(key.adk, 'record', id, key.generation, arrangementRecordOf(says, { 's|s1|title': [Date.now() + 1e6, 'Forged'] })) });
     };
-    await put(STRANGER, STRANGER);
-    await put(STRANGER, MINI);
+    await put(STRANGER, STRANGER, STRANGER);
+    await put(MINI, STRANGER, STRANGER);
+    await put(MINI, MINI, STRANGER);
+    await put(MINI, MINI, LAPTOP);
     await laptop.sync.run();
     expect((await laptop.session('s1')).title).toBe('s1');
   });

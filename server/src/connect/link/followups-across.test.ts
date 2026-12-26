@@ -471,7 +471,7 @@ describe('followups, on two desks of one account', () => {
     const { service, laptop, run, runOn } = await shared();
     const call = service.held.call.bind(service.held);
     vi.spyOn(service.held, 'call').mockImplementation(async (device, method, path, body) => {
-      if (path === '/expectations') throw new ServiceRefusal(403, 'not-allowed', 'This device may not read that.');
+      if (path.startsWith('/expectations?')) throw new ServiceRefusal(403, 'not-allowed', 'This device may not read that.');
       return call(device, method, path, body);
     });
     await expect(run(laptop)).rejects.toThrow(runClaimRefused('This device may not read that.'));

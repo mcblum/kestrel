@@ -200,12 +200,14 @@ describe('what was seen, across the account', () => {
     const laptop = computer(service, keys, LAPTOP, { local: [], remote: [session('s1', 10)] });
     const key = keys.ready()!;
     const tag = (label: string) => tagOf(key.idKey, label);
-    const put = (writer: Machine, as: Machine) => {
-      const id = tag(seenLabel(as.id));
-      return service.call(writer.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tag(SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenRecordOf(as, { s1: [10, 99] })) });
+    const put = (writer: Machine, under: Machine, says: Machine) => {
+      const id = tag(seenLabel(under.id));
+      return service.call(writer.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tag(SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenRecordOf(says, { s1: [10, 99] })) });
     };
-    await put(STRANGER, STRANGER);
-    await put(STRANGER, MINI);
+    await put(STRANGER, STRANGER, STRANGER);
+    await put(MINI, STRANGER, STRANGER);
+    await put(MINI, MINI, STRANGER);
+    await put(MINI, MINI, LAPTOP);
     await laptop.sync.run();
     expect(await laptop.store.view()).toEqual({});
   });
@@ -348,7 +350,7 @@ describe('what was seen, one record per session', () => {
     const key = keys.ready()!;
     const id = tagOf(key.idKey, seenSessionLabel(MINI.id, 's1'));
     const { seenSessionRecordOf } = await import('@kestrel/agent-contract/sidebar');
-    await service.call(STRANGER.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenSessionRecordOf(MINI, 's1', { s1: [10, 99] })) });
+    await service.call(MINI.id, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, SEEN_LIST), body: sealRecord(key.adk, 'record', id, key.generation, seenSessionRecordOf(STRANGER, 's1', { s1: [10, 99] })) });
     await laptop.sync.run();
     expect(await laptop.store.view()).toEqual({});
   });

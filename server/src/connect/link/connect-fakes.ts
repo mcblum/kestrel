@@ -181,7 +181,7 @@ export class FakeService implements ConnectService {
   openPage: string | undefined;
 
   async config(_again?: boolean): Promise<ServiceConfig> {
-    return { ...(this.openPage ? { openPage: this.openPage } : {}), issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}), ...(this.held.holdsObjects ? { objects: { maxBytes: this.held.objectBytes, idsPerRequest: 100 } } : {}), ...(this.held.holdsLinks ? { links: { publicOrigin: 'https://share.example.test' } } : {}) };
+    return { ...(this.openPage ? { openPage: this.openPage } : {}), issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.held.versionsNeverReused ? { versionsNeverReused: true } : {}), ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}), ...(this.held.holdsObjects ? { objects: { maxBytes: this.held.objectBytes, idsPerRequest: 100 } } : {}), ...(this.held.holdsLinks ? { links: { publicOrigin: 'https://share.example.test' } } : {}) };
   }
 
   origin(): string {
@@ -312,9 +312,11 @@ export class FakeHeldService {
   recovery: { generation: number; wrapped: string } | null = null;
   previous: { generation: number; sealed: string }[] = [];
   rotationDue: { name: string; removedAt: string }[] | null = null;
-  records = new Map<string, { id: string; generation: number; session: string | null; project: string | null; body: string; bytes: number; seq: number; version: number; writer: string; list: string | null }>();
+  records = new Map<string, { id: string; generation: number; session: string | null; project: string | null; body: string; bytes: number; seq: number; version: number; writer: string | null; list: string | null }>();
   /** The account's number for the last write or delete of a record, and the listed records deleted (the change feed). */
   seq = 0;
+  /** A listing of what is under an older key says where the rest begins (`next`) and can begin there; false: a service from before it. */
+  listsBehind = true;
   /** Records a read answers as missing, as if still on their way (a test of an upload that lags its head). */
   withhold: ((record: { list: string | null }) => boolean) | null = null;
   tombstones = new Map<string, { list: string; seq: number }>();
@@ -355,6 +357,15 @@ export class FakeHeldService {
   beforeFeed = false;
   /** A service from before `POST /held/records/write`: it answers 404 and writers put records one at a time. */
   beforeBatchWrites = false;
+  /**
+   * A record that is not there starts at the version of its write's number plus one, above every version it ever had,
+   * and the config says so (`held.versionsNeverReused`). False is a service from before that: it starts at 1 again.
+   */
+  versionsNeverReused = true;
+  /** Called before a record is written, alone or in a batch: a test refuses it by throwing the service's refusal. */
+  onWrite: ((id: string) => void) | null = null;
+  /** Records whose next batch write fails unexpectedly, by whether it was stored first: `outcome-unknown`, and `not-written` for the rest. */
+  outcomeUnknown = new Map<string, boolean>();
   /** The service takes renames (`PATCH /devices/:id`); false is a service from before that route. */
   renames = true;
 
@@ -389,6 +400,8 @@ export class FakeHeldService {
     if (!device) return;
     this.devices.delete(id);
     this.copies.delete(id);
+    // As the service's foreign key does: a record it wrote stays, with no writer, and no write is numbered for it.
+    for (const [key, r] of this.records) if (r.writer === id) this.records.set(key, { ...r, writer: null });
     for (const [key, j] of this.joins) if (j.device === id) this.joins.delete(key);
     this.push.delete(id);
     for (const [key, m] of this.messages) if (m.to === id) this.messages.delete(key);
@@ -409,8 +422,22 @@ export class FakeHeldService {
     const records = b.records as Row[];
     if (!Array.isArray(records) || records.length > 100) this.refuse(413, 'write-too-big', 'At most 100 records in one write.');
     const results: unknown[] = [];
+    let stopped = false;
     for (const { id, ...body } of records) {
+      if (stopped) {
+        results.push({ id, error: { code: 'not-written', message: 'Not tried.' } });
+        continue;
+      }
       const mark = this.calls.length;
+      const stored = this.outcomeUnknown.get(id as string);
+      if (stored !== undefined) {
+        this.outcomeUnknown.delete(id as string);
+        if (stored) await this.call(deviceId, 'PUT', `/held/records/${encodeURIComponent(id as string)}`, body);
+        this.calls.splice(mark);
+        results.push({ id, error: { code: 'outcome-unknown', message: 'It may have been written.' } });
+        stopped = true;
+        continue;
+      }
       try {
         const answer = await this.call(deviceId, 'PUT', `/held/records/${encodeURIComponent(id as string)}`, body) as { record: unknown };
         results.push({ id, record: answer.record });
@@ -423,8 +450,8 @@ export class FakeHeldService {
     return { results, usage: { bytes: this.used(), limit: this.limit } };
   }
 
-  private refuse(status: number, code: string, reason: string): never {
-    throw new ServiceRefusal(status, code, reason);
+  private refuse(status: number, code: string, reason: string, allowance?: string): never {
+    throw new ServiceRefusal(status, code, reason, allowance);
   }
 
   private current(generation: unknown): void {
@@ -459,12 +486,42 @@ export class FakeHeldService {
   private readonly expectations = new Map<string, JobVerdict & { retry: boolean; until: number | null }>();
   private readonly expectationChanges: { seq: number; id: string; expectation: JobVerdict | null }[] = [];
   private readonly priorHolders = new Map<string, Set<string>>();
-  expectationNow = () => 0;
+  expectationNow: () => number = () => Date.now();
   readonly expectationPushes: string[] = [];
   /** A service from before reports carried `skipped`: its report schema is strict and refuses the field. */
   legacyReports = false;
   /** A service from before quiet claims: a claim must carry `notices.expired`, and a failed report its generation and notice. */
   legacyNotices = false;
+  /** Rows of one page when the caller asks for no `limit`, and the most it may ask for, as the service's. */
+  expectationPages = { size: 500, max: 1000 };
+  /** A service that answers every row at once and says no `after`. */
+  unpagedExpectations = false;
+  /** The account's room: one number for everything open or held (a service before the split), or an allowance for each. */
+  expectationRoom: number | { upcoming: number; active: number } = 100;
+
+  /** Refuses with the service's words when the allowance the write counts against is full: an announcement is upcoming only until it opens. */
+  private checkExpectationRoom(allowance: 'upcoming' | 'active'): void {
+    const now = this.expectationNow();
+    const standing = [...this.expectations.values()].filter(({ state }) => state === 'open' || state === 'held');
+    const upcoming = standing.filter(({ state, opens }) => state === 'open' && Date.parse(opens!) > now).length;
+    const room = this.expectationRoom;
+    const reason = 'The account has too many active expectations.';
+    if (typeof room === 'number') {
+      if (standing.length >= room) this.refuse(409, 'expectations-limit', reason);
+    } else if ((allowance === 'upcoming' ? upcoming : standing.length - upcoming) >= room[allowance]) {
+      this.refuse(409, 'expectations-limit', reason, allowance);
+    }
+  }
+
+  private expectationPage(params: URLSearchParams) {
+    const rows = [...this.expectations.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (this.unpagedExpectations) return { expectations: rows, next: this.seq };
+    const size = Math.min(Number(params.get('limit') ?? this.expectationPages.size), this.expectationPages.max);
+    const after = params.get('after');
+    const rest = after === null ? rows : rows.filter(({ id }) => id > after);
+    const page = rest.slice(0, size);
+    return { expectations: page, next: this.seq, after: rest.length > size ? page.at(-1)!.id : null };
+  }
 
   /** The service's strict schemas for what is put on an expectation: an announcement, or a claim. */
   private checkExpectationPut(body: Row): void {
@@ -499,7 +556,8 @@ export class FakeHeldService {
     if (!Number.isInteger(body.generation) || typeof body.notice !== 'string') bad('A failure carries its generation and notice.');
   }
 
-  private writeExpectation(id: string, row: (JobVerdict & { retry: boolean; until: number | null }) | null) {
+  private writeExpectation(id: string, written: (JobVerdict & { retry: boolean; until: number | null }) | null) {
+    const row = written && { ...written, updatedAt: new Date(this.expectationNow()).toISOString() };
     if (row) this.expectations.set(id, row);
     else this.expectations.delete(id);
     this.expectationChanges.push({ seq: ++this.seq, id, expectation: row });
@@ -528,7 +586,7 @@ export class FakeHeldService {
     }
     if (method === 'GET') return parts[1] === 'changes'
       ? { changes: this.expectationChanges.filter(({ seq }) => seq > Number(params.get('since'))), next: this.seq, more: false }
-      : { expectations: [...this.expectations.values()], next: this.seq };
+      : this.expectationPage(params);
     if (this.devices.get(device)?.kind === 'phone') this.refuse(403, 'not-a-desktop', 'A computer must write expectations.');
     const id = parts[1]!;
     if (method === 'POST') this.checkExpectationReport(body);
@@ -552,12 +610,11 @@ export class FakeHeldService {
     }
     if (body.generation !== this.generation) this.refuse(409, 'key-changed', 'The key changed.');
     const generation = body.generation as number;
-    const hasRoom = () => [...this.expectations.values()].filter(({ state }) => state === 'open' || state === 'held').length < 100;
     if (typeof body.opens === 'string') {
       const claimBy = body.claimBy as string;
       if (now >= Date.parse(claimBy)) this.refuse(409, 'claim-window-ended', 'The claim window ended.');
       if (old && old.state !== 'open') this.refuse(409, 'done', 'This expectation was already picked up.');
-      if (!old && !hasRoom()) this.refuse(409, 'expectations-limit', 'The account has too many active expectations.');
+      if (!old) this.checkExpectationRoom(Date.parse(body.opens) > now ? 'upcoming' : 'active');
       return this.writeExpectation(id, { id, state: 'open', opens: body.opens, claimBy, holder: null, previousHolder: null, generation, retry: false, until: null });
     }
     if (old?.state === 'held') {
@@ -568,7 +625,7 @@ export class FakeHeldService {
     if (old?.state === 'open' && now < Date.parse(old.opens!)) this.refuse(409, 'not-open', 'The claim window has not opened.');
     const holders = this.priorHolders.get(id) ?? new Set<string>();
     if (holders.has(device)) this.refuse(409, 'already-held', 'This computer already held the expectation.');
-    if (old?.state !== 'open' && !hasRoom()) this.refuse(409, 'expectations-limit', 'The account has too many active expectations.');
+    if (old?.state !== 'open') this.checkExpectationRoom('active');
     holders.add(device);
     this.priorHolders.set(id, holders);
     return this.writeExpectation(id, { id, state: 'held', opens: old?.opens ?? null, claimBy: old?.claimBy ?? null,
@@ -819,13 +876,15 @@ export class FakeHeldService {
       case 'PUT /held/records/:id': {
         this.current(b.generation);
         const id = parts[2] as string;
+        this.onWrite?.(id);
         const bytes = (b.body as string).length;
-        if (this.used() - (this.records.get(id)?.bytes ?? 0) + bytes > this.limit) this.refuse(413, 'held-full', 'Your account holds as much as it can. Delete some held conversations.');
         if (this.beforeFeed && (b.list !== undefined || b.ifVersion !== undefined)) this.refuse(400, 'bad-request', 'Unrecognized key.');
         const before = this.records.get(id);
         if (b.ifVersion !== undefined && (before?.version ?? null) !== b.ifVersion) this.refuse(409, 'record-changed', 'Another device wrote that record since this one read it. Read it again, merge, and write again.');
+        // After the version, as the service checks them.
+        if (this.used() - (this.records.get(id)?.bytes ?? 0) + bytes > this.limit) this.refuse(413, 'held-full', 'Your account holds as much as it can. Delete some held conversations.');
         const list = (b.list as string | null) ?? null;
-        const record = { id, generation: b.generation as number, session: (b.session as string | null) ?? null, project: (b.project as string | null) ?? null, body: b.body as string, bytes, seq: ++this.seq, version: (before?.version ?? 0) + 1, writer: deviceId, list };
+        const record = { id, generation: b.generation as number, session: (b.session as string | null) ?? null, project: (b.project as string | null) ?? null, body: b.body as string, bytes, seq: ++this.seq, version: before ? before.version + 1 : this.versionsNeverReused ? this.seq + 1 : 1, writer: deviceId, list };
         this.records.set(id, record);
         this.tombstones.delete(id);
         // A write that leaves its list out takes the record out of it: that list's feed shows it deleted.
@@ -863,7 +922,23 @@ export class FakeHeldService {
       }
       case 'GET /held/records': {
         const below = Number(params.get('below'));
-        return { records: [...this.records.values()].filter((r) => r.generation < below).slice(0, Number(params.get('limit') ?? 100)) };
+        const limit = Number(params.get('limit') ?? 100);
+        if (limit < 1 || limit > 100) this.refuse(400, 'bad-request', 'limit is 1 to 100.');
+        // Oldest write first, stopping at the limit or at 32 MB of bodies, always at least one.
+        const after = params.get('after');
+        const from = after === null ? null : /^(\d+)\|(.+)$/.exec(after);
+        if (after !== null && (!from || !this.listsBehind)) this.refuse(400, 'bad-request', 'after is not one the service gave.');
+        const due = [...this.records.values()].filter((r) => r.generation < below).sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1))
+          .filter((r) => !from || r.seq > Number(from[1]) || (r.seq === Number(from[1]) && r.id > from[2]!));
+        const taken: typeof due = [];
+        let total = 0;
+        for (const r of due.slice(0, limit)) {
+          if (taken.length > 0 && total + r.bytes > 32 * 1024 * 1024) break;
+          taken.push(r);
+          total += r.bytes;
+        }
+        const last = taken.at(-1);
+        return { records: taken, ...(this.listsBehind ? { next: last && taken.length < due.length ? `${last.seq}|${last.id}` : null } : {}) };
       }
       case 'POST /held/records/read': {
         const ids = b.ids as string[];

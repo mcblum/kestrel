@@ -5,10 +5,10 @@
 //
 // - Nothing is polled. The reader runs when the link comes up, when the service says `changed`, and when
 //   the account's devices change, as the heads' reader does. With no account there is no key: nothing runs.
-// - Only a computer in the keyring this one accepted may say it has a project, only under the record id
-//   its project makes, and only as the writer the service names. Opening it at all proves the key.
+// - Only a computer in the keyring this one accepted may say it has a project, and only under the record id
+//   its project makes (account-records.ts). Opening it at all proves the key.
 // - A project kept off Kestrel Connect is never written, and one switched to kept off is deleted.
-// - Records name the writer's own project id: two computers' clones of one repository are two records,
+// - Records name their computer's own project id: two computers' clones of one repository are two records,
 //   and one project in the list (account-view.ts matches them by repository key).
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -19,9 +19,10 @@ import type { Machine } from '@kestrel/agent-contract/computers';
 import { materialRecordOf, PROJECT_FILES_LIST, projectFileLabel } from '@kestrel/agent-contract/projects';
 import type { ProjectInstructions } from '@kestrel/agent-contract/projects';
 import type { ProjectFile } from '@kestrel/agent-contract/projects';
-import { openRecord, tagOf } from '../account-key.ts';
+import { tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
-import type { HeldApi } from './held-api.ts';
+import { feedScope, isOwnWrite, readAccountRecords } from './account-records.ts';
+import type { HeldApi, HeldChange } from './held-api.ts';
 import { WHOLE_AFTER_MS } from './replica-sync.ts';
 import { ServiceRefusal } from './service.ts';
 import type { Background } from '../../background/registry.ts';
@@ -30,10 +31,19 @@ import { Runner, type Timers } from '../../background/runner.ts';
 const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+type ProjectSaid = NonNullable<ReturnType<typeof asProjectRecord>>;
+
+/** A project's record as opened: whose it is, and the label it is held under. */
+function projectSays(opened: unknown): { machine: string; label: string; value: ProjectSaid } | null {
+  const project = asProjectRecord(opened);
+  return project && { machine: project.machine.id, label: projectLabel(project.id), value: project };
+}
+
 /** What one upload is given by the held pass. */
 export interface ProjectUpload {
   api: HeldApi;
   key: ReadyKey;
+  keyFor(generation: number): Buffer;
   desk: Machine;
   /** This computer's projects (not archived ones: archiving is the arrangement's, issue 51). */
   projects: readonly Project[];
@@ -63,10 +73,20 @@ export interface ProjectMaterialNow {
 /** The most one file's bytes can be to be held: the attachment limit. */
 export const HELD_PROJECT_FILE_MAX = 20 * 1024 * 1024;
 
+/** The ids of the file records the account's project records list: this computer's, and the others'. */
+interface ListedFiles {
+  own: ReadonlySet<string>;
+  others: ReadonlySet<string>;
+}
+
+/** Every computer: whose a record is is looked at, not whether it counts. */
+const ANY_COMPUTER = { has: (): boolean => true };
+
 /**
  * Writes this computer's project records: every one once a run (the first pass after starting, or after
- * the key or device changed), then only the ones whose record would differ, and deletes the ones this
- * computer wrote that it no longer has or keeps off.
+ * the key or device changed), then only the ones whose record would differ, and deletes its own that it no
+ * longer has or keeps off. Which are its own is read in the records, never taken from who wrote them last: after
+ * the account key changed that is the computer that re-sealed them, for its own records and everybody else's.
  */
 export class ProjectUploader {
   private sent = new Map<string, string>();
@@ -77,6 +97,8 @@ export class ProjectUploader {
   /** The file records this computer holds now, by record id. */
   private files = new Set<string>();
   private filesReconciled = false;
+  /** What the project records listed when this run first read them, until the files are reconciled with it. */
+  private listed: ListedFiles | null = null;
 
   constructor(private readonly home: string = homedir()) {}
 
@@ -91,6 +113,7 @@ export class ProjectUploader {
       this.reconciled = false;
       this.files = new Set();
       this.filesReconciled = false;
+      this.listed = null;
     }
     const off = new Set(keptOff);
     const want = new Map<string, { project: Project; content: ReturnType<typeof projectRecordOf> }>();
@@ -104,16 +127,12 @@ export class ProjectUploader {
     }
     const list = tag(PROJECTS_LIST);
     if (!this.reconciled) {
-      // Records this computer wrote before (a project deleted or kept off while Kestrel was closed) go.
-      let feed;
       try {
-        feed = await api.changes(list, 0);
+        this.reconciled = await this.reconcile(upload, list, new Set(want.keys()), tag);
       } catch (error) {
         if (this.oldService(error)) return;
         throw error;
       }
-      for (const c of feed.changes) if (!c.deleted && c.writer === desk.id && !want.has(c.id)) await this.remove(api, c.id);
-      this.reconciled = true;
     }
     for (const [id, { project, content }] of want) {
       const h = hash(JSON.stringify(content));
@@ -136,32 +155,73 @@ export class ProjectUploader {
   }
 
   /**
+   * This computer's records of projects it deleted or kept off while Kestrel was closed go; what every record lists of
+   * files is noted for `passFiles`. False while one is sealed under a newer key than this computer has: done again then.
+   */
+  private async reconcile({ api, key, keyFor, desk }: ProjectUpload, list: string, want: ReadonlySet<string>, tag: (label: string) => string): Promise<boolean> {
+    const feed = await api.changes(list, 0);
+    const { accepted, waiting } = await readAccountRecords(api, feed.changes.filter((c) => !c.deleted), { key, keyFor, members: ANY_COMPUTER, read: projectSays });
+    const filesOf = (records: typeof accepted): Set<string> => new Set(records.flatMap((r) => (r.value.material?.files ?? []).map((f) => tag(projectFileLabel(r.machine, r.value.id, f.id)))));
+    const own = accepted.filter((r) => r.machine === desk.id);
+    this.listed = { own: filesOf(own), others: filesOf(accepted.filter((r) => r.machine !== desk.id)) };
+    for (const { id } of own) if (!want.has(id)) await this.remove(api, id);
+    return !waiting;
+  }
+
+  /**
+   * Which of the file records there are this computer's: those its own project records listed, and, of those no record
+   * lists, the ones that say so themselves, opened one at a time since one can be 20 MB. Null while one cannot be told
+   * yet (sealed under a newer key than this computer has).
+   */
+  private async ownFiles({ api, key, keyFor, desk }: ProjectUpload, listed: ListedFiles, unwanted: readonly HeldChange[]): Promise<string[] | null> {
+    const own: string[] = [];
+    for (const change of unwanted) {
+      if (listed.own.has(change.id)) own.push(change.id);
+      else if (!listed.others.has(change.id)) {
+        const { accepted, waiting } = await readAccountRecords(api, [change], {
+          key, keyFor, members: ANY_COMPUTER,
+          // A file's record does not name its computer: it is this one's when it is under the id this one would give it.
+          read: (opened) => {
+            const { kind, projectId, id } = (opened ?? {}) as { kind?: unknown; projectId?: unknown; id?: unknown };
+            return kind === 'project-file' && typeof projectId === 'string' && typeof id === 'string' ? { machine: desk.id, label: projectFileLabel(desk.id, projectId, id), value: null } : null;
+          },
+        });
+        if (waiting) return null;
+        if (accepted.length > 0) own.push(change.id);
+      }
+    }
+    return own;
+  }
+
+  /**
    * The files' bytes, only while attachments are held: each one once (a file's bytes never change under its id),
    * none with a key shape in it, none over the attachment limit; the ones this computer holds that are no longer
    * wanted (removed, the switch turned off, the project kept off or gone) are deleted.
    */
-  private async passFiles({ api, desk, attachments, fileBytes, put, prefsNow }: ProjectUpload, materials: ReadonlyMap<string, ProjectMaterialNow>, tag: (label: string) => string): Promise<void> {
+  private async passFiles(upload: ProjectUpload, materials: ReadonlyMap<string, ProjectMaterialNow>, tag: (label: string) => string): Promise<void> {
+    const { api, desk, attachments, fileBytes, put, prefsNow } = upload;
     if (!put || !fileBytes) return;
     const list = tag(PROJECT_FILES_LIST);
     const want = new Map<string, { projectId: string; file: ProjectFile }>();
     if (attachments) {
       for (const [projectId, now] of materials) for (const file of now.files) if (!now.withheld.has(file.id) && file.size <= HELD_PROJECT_FILE_MAX) want.set(tag(projectFileLabel(desk.id, projectId, file.id)), { projectId, file });
     }
-    if (!this.filesReconciled) {
+    if (!this.filesReconciled && this.reconciled && this.listed) {
       // What this computer held before it started (or before the key changed): kept when still wanted, else deleted.
-      let feed;
+      let own: string[] | null;
       try {
-        feed = await api.changes(list, 0);
+        const there = (await api.changes(list, 0)).changes.filter((c) => !c.deleted);
+        for (const c of there) if (want.has(c.id)) this.files.add(c.id);
+        own = await this.ownFiles(upload, this.listed, there.filter((c) => !want.has(c.id)));
       } catch (error) {
         if (this.oldService(error)) return;
         throw error;
       }
-      for (const c of feed.changes) {
-        if (c.deleted || c.writer !== desk.id) continue;
-        if (want.has(c.id)) this.files.add(c.id);
-        else await this.remove(api, c.id);
+      for (const id of own ?? []) await this.remove(api, id);
+      if (own) {
+        this.filesReconciled = true;
+        this.listed = null;
       }
-      this.filesReconciled = true;
     }
     for (const [id, { projectId, file }] of want) {
       if (this.files.has(id)) continue;
@@ -240,7 +300,7 @@ export class ProjectSync {
     const tag = (label: string) => tagOf(key.idKey, label);
     const machines = new Map(this.deps.machines().filter((m) => m.id !== desk.id).map((m) => [m.id, m]));
     const members = [...machines.keys()];
-    const scope = `${desk.id}|${tag('scope')}`;
+    const scope = feedScope(`${desk.id}|${tag('scope')}`);
     const mark = await this.deps.store.feedMark();
     const known = new Set(Array.isArray(mark?.members) ? mark.members : []);
     const joined = members.some((id) => !known.has(id));
@@ -248,22 +308,11 @@ export class ProjectSync {
 
     const feed = await api.changes(tag(PROJECTS_LIST), since);
     const last = new Map(feed.changes.map((c) => [c.id, c]));
-    const written = [...last.values()].filter((c) => !c.deleted && c.writer !== desk.id);
-    const writers = new Map(written.map((c) => [c.id, c.writer]));
-    const projects: HeldProject[] = [];
-    for (const record of written.length > 0 ? await api.readRecords(written) : []) {
-      if (!record.body) continue;
-      try {
-        const project = asProjectRecord(openRecord(this.deps.keyFor(record.generation), record.body, 'record', record.id, record.generation));
-        if (!project) continue;
-        const machine = machines.get(project.machine.id);
-        // Only a computer of the keyring, as the writer the service names, under its project's own record.
-        if (!machine || writers.get(record.id) !== machine.id || record.id !== tag(projectLabel(project.id))) continue;
-        projects.push({ record: record.id, project: { ...project, machine: { id: machine.id, name: project.machine.name || machine.name } } });
-      } catch {
-        // Not something this account's key opens: left out.
-      }
-    }
+    const written = [...last.values()].filter((c) => !c.deleted && !isOwnWrite(api, c, desk.id));
+    const { accepted, waiting } = await readAccountRecords(api, written, { key, keyFor: (generation) => this.deps.keyFor(generation), members: machines, read: projectSays });
+    // Sealed under a newer key than this computer has: read again, from here, once the key is.
+    if (waiting) return;
+    const projects: HeldProject[] = accepted.map(({ id, machine, value }) => ({ record: id, project: { ...value, machine: { id: machine, name: value.machine.name || machines.get(machine)!.name } } }));
     const gone = [...last.values()].filter((c) => c.deleted).map((c) => c.id);
     await this.deps.store.apply({ projects, gone, members, whole: since === 0, mark: { seq: feed.next, at: now, scope, members } });
   }

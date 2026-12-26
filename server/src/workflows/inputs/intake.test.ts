@@ -11,7 +11,7 @@ import { MY_FACTORY_ID, type NotifyChannel } from '@kestrel/agent-contract/facto
 import { OUTSIDE_GATE, OUTSIDE_GATE_NAME, type Arrival } from '@kestrel/agent-contract/workflows';
 import { sendNotify } from '../notify-send.ts';
 import { StepActions } from '../step-actions.ts';
-import { Intake } from './intake.ts';
+import { claimWindowMs, Intake, LATE_RETRY_MS } from './intake.ts';
 import { computer, FakeExpectations, inputOf } from './test-support.ts';
 import { until } from '../../test-agent.ts';
 import { FakeService } from '../../connect/link/connect-fakes.ts';
@@ -372,6 +372,79 @@ describe('one computer takes what arrived at a factory', () => {
     const linked = await new Intake({ ...deps, runsOf: async () => ['run-made-before'] }).take(arrival('errors', 'issue-2'));
     expect(linked).toMatchObject({ taken: 'started', run: 'run-made-before' });
     expect(await solo.service.runs.list()).toHaveLength(1);
+  });
+
+  it('with no room at the service nothing starts, on one computer or several, and it is taken once when room returns', async () => {
+    const { a, b } = await two();
+    expectations.room = false;
+    const waiting = await a.intake.take(arrival('errors'));
+    expect(waiting).toMatchObject({ taken: 'wait', until: clock.t + JOB_STAGGER_MS, room: true });
+    await b.intake.take(arrival('errors'));
+    clock.t += JOB_STAGGER_MS;
+    expect(await b.intake.take(arrival('errors'))).toMatchObject({ taken: 'wait', room: true });
+    const alone = computer('dev-c', ['Studio'], expectations, clock);
+    const { id } = await alone.service.save(null, { ...triage, on: ['Studio'] });
+    await alone.service.setSwitch('hook', true);
+    alone.factory.inputs = [inputOf('only', { kind: 'hook', id: 'h2', signature: null, dedupe: null }, { workflow: id, project: null })];
+    expect(await alone.intake.take(arrival('only', 'issue-2'))).toMatchObject({ taken: 'wait', room: true });
+    for (const c of [a, b, alone]) expect(await c.arrivals.list()).toEqual([]);
+    expectations.room = true;
+    clock.t += JOB_STAGGER_MS;
+    expect(await a.intake.take(arrival('errors'))).toMatchObject({ taken: 'started' });
+    expect((await b.intake.take(arrival('errors'))).taken).toBe('done');
+    expect((await alone.intake.take(arrival('only', 'issue-2'))).taken).toBe('started');
+  });
+
+  it('an arrival with no room for its whole window goes on waiting, asked for more slowly, and is taken when room returns', async () => {
+    const { a } = await two();
+    expectations.room = false;
+    await a.intake.take(arrival('errors'));
+    clock.t += claimWindowMs(2) - 1;
+    expect((await a.intake.take(arrival('errors'))).taken).toBe('wait');
+    clock.t += 1;
+    const until = clock.t + LATE_RETRY_MS;
+    expect(await a.intake.take(arrival('errors'))).toMatchObject({ taken: 'wait', room: true, until });
+    expectations.room = true;
+    clock.t += JOB_STAGGER_MS;
+    expect(await a.intake.take(arrival('errors'))).toMatchObject({ taken: 'wait', room: true, until });
+    clock.t = until;
+    expect((await a.intake.take(arrival('errors'))).taken).toBe('started');
+    expect((await a.intake.watched()).filter((w) => w.noRoom || w.late)).toEqual([]);
+  });
+
+  it('many waiting for room: none loses its time to another, and every one is taken', async () => {
+    const { a } = await two();
+    // Pinned to no workflow: it waits and is claimed the same, and taking this many then starts no runs, which is slow.
+    a.factory.inputs = [inputOf('errors', { kind: 'hook', id: 'h1', signature: null, dedupe: null }, null, 'Errors')];
+    expectations.room = false;
+    const all = Array.from({ length: 230 }, (_, n) => arrival('errors', `issue-${n}`));
+    for (const one of all) await a.intake.take(one);
+    const first = await a.intake.watched();
+    expect(first).toHaveLength(all.length);
+    clock.t += claimWindowMs(2);
+    for (const one of all) expect((await a.intake.take(one)).taken).toBe('wait');
+    expect((await a.intake.watched()).map((w) => [w.key, w.at])).toEqual(first.map((w) => [w.key, w.at]));
+    expectations.room = true;
+    clock.t += LATE_RETRY_MS;
+    for (const one of all) expect((await a.intake.take(one)).taken).toBe('started');
+  });
+
+  it('a schedule\'s occurrence, claimed already as its job, asks the service for nothing and waits for nothing here', async () => {
+    const { a } = await two();
+    expectations.room = false;
+    expect((await a.intake.take(arrival('errors'), { claimed: true })).taken).toBe('started');
+    expect(expectations.asked).toBe(0);
+    expect(await a.intake.watched()).toEqual([]);
+  });
+
+  it('collecting waits for room too, and says so', async () => {
+    const a = computer('dev-a', ['Studio'], expectations, clock);
+    await a.service.setSwitch('hook', true);
+    a.factory.inputs = [{ ...inputOf('collecting', collecting[0]!), collect: 'inbox' }];
+    expectations.room = false;
+    expect(await a.intake.take(arrival('collecting'))).toMatchObject({ taken: 'wait', room: true });
+    expectations.room = true;
+    expect(await a.intake.take(arrival('collecting'))).toMatchObject({ taken: 'collected' });
   });
 
   it('a computer that does not take factory work leaves it to the others', async () => {

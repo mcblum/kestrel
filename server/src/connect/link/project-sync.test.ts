@@ -63,7 +63,7 @@ async function account() {
 function writer(service: FakeHeldService, keys: AccountKeys, machine: Machine) {
   const uploader = new ProjectUploader(HOME);
   return (projects: Project[], opts: { keptOff?: string[]; repos?: Record<string, string[]> } = {}) =>
-    uploader.pass({ api: new HeldApi((m, p, b) => service.call(machine.id, m, p, b)), key: keys.ready()!, desk: machine, projects, keptOff: opts.keptOff ?? [], repos: async (id) => opts.repos?.[id] ?? [] });
+    uploader.pass({ api: new HeldApi((m, p, b) => service.call(machine.id, m, p, b)), key: keys.ready()!, keyFor: (g) => keys.keyFor(g), desk: machine, projects, keptOff: opts.keptOff ?? [], repos: async (id) => opts.repos?.[id] ?? [] });
 }
 
 const project = (id: string, name: string, folders: Project['folders'] = []): Project => ({ id, name, folders, defaultFolderId: null });
@@ -174,15 +174,16 @@ describe.each([
     expect((await l.db.listAccountRecords()).filter((r) => r.key.startsWith('aproject|'))).toEqual([]);
   });
 
-  it('refuses a record from outside the keyring, under another project’s id, or naming another writer', async () => {
+  it('refuses a record from outside the keyring, under another project’s id, or about a computer outside it', async () => {
     const { service, keys } = await account();
     await writer(service, keys, { id: STRANGER, name: 'Somebody else' })([project('p-x', 'Theirs')]);
     const key = keys.ready()!;
     const put = (as: string, id: string, body: unknown) => service.call(as, 'PUT', `/held/records/${encodeURIComponent(id)}`, { generation: key.generation, session: null, project: null, list: tagOf(key.idKey, 'projects'), body: sealRecord(key.adk, 'record', id, key.generation, body) });
     const misfiled = tagOf(key.idKey, projectLabel('p-other'));
     await put(MINI, misfiled, { v: 1, kind: 'project', machine: MINI_MACHINE, project: { id: 'p-real', name: 'Misfiled', repos: [], folders: [] } });
+    // Written by a computer of the keyring, but not about one.
     const forged = tagOf(key.idKey, projectLabel('p-forged'));
-    await put(STRANGER, forged, { v: 1, kind: 'project', machine: MINI_MACHINE, project: { id: 'p-forged', name: 'Forged', repos: [], folders: [] } });
+    await put(MINI, forged, { v: 1, kind: 'project', machine: { id: STRANGER, name: 'Somebody else' }, project: { id: 'p-forged', name: 'Forged', repos: [], folders: [] } });
     const l = laptop(service, keys);
 
     await l.sync.run();
