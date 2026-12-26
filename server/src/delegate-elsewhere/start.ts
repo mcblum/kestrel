@@ -25,7 +25,11 @@ export interface StartThere {
   title: string;
   text: string;
   agent: Agent;
+  /** The user's choice for this part; that computer's own default for the agent when absent, and on a Kestrel from before it. */
+  model?: string;
   presetId?: string;
+  /** The effort and fast mode chosen with `model` (an empty model is then the agent's Default, chosen too). */
+  settings?: { effort: string; fast: boolean };
   /** The role by id: a built-in role or one the user added, which the other computer holds too. */
   role: string | null;
   mode: 'ask' | 'auto';
@@ -104,7 +108,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     title: s.title,
     ...(s.role ? { role: s.role } : {}),
     // Without a role, or for a role with no preset there, it runs on the agent named here.
-    ...(s.presetId ? { presetId: s.presetId } : { agent: s.agent }),
+    ...(s.presetId ? { presetId: s.presetId } : { agent: s.agent, ...(s.settings ? { model: s.model ?? '', modelPicked: true, ...s.settings } : s.model ? { model: s.model } : {}) }),
     ...(s.link ? { link: s.link } : {}),
     ...(s.from ? { from: s.from } : {}),
   };

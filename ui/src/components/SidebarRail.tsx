@@ -118,7 +118,7 @@ export function SidebarRail({ route, activeId, onSwitch }: { route: Route | null
       </button>
     ),
     feed: <FeedRailButton active={feed} />,
-    bearings: <button className={`rail-button${route?.view.kind === 'bearings' ? ' active' : ''}`} title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-label="Bearings" role="img" /><FollowupCount /></button>,
+    bearings: <button className={`rail-button${route?.view.kind === 'bearings' || route?.view.kind === 'followup' ? ' active' : ''}`} title="Bearings" {...opener((newTab) => openView({ kind: 'bearings' }, newTab))}><Compass aria-label="Bearings" role="img" /><FollowupCount /></button>,
     'new-session': (
       <button className="rail-button" aria-label="New session" title="New session ⌘N" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

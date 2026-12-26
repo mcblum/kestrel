@@ -35,6 +35,8 @@
 //   after a few seconds (scripted-drafting.ts), so the Drafting and Review pages can be tried;
 // - the brief of a review of a session's own work hands over three findings with `post_review`, one
 //   with a question, so the rounds review's card can be seen; a sidebar's first turn gets a short answer;
+// - the review of a followup's list proposes a plan, and a session of that plan checks its items one by one
+//   (scripted-plan.ts), so Run list can be tried from the review to the last item;
 // - one containing "/edit notes.md" writes (appends a line to) that file in the session's folder,
 //   with a Write tool line that names it, so opening a file's diff from the conversation can be tried;
 // - one containing "/file plan.md" hands over that file from the session's folder with `send_file`,
@@ -64,6 +66,7 @@ import { scriptedQuestionsCard } from './scripted-questions.ts';
 import { CODE_SAMPLE, STREAMED_CODE_CHARS_PER_TICK, STREAMED_CODE_REPLY } from './scripted-code.ts';
 import { drawingsAsked, writeDrawings } from './scripted-drawings.ts';
 import { isDraftingTurn, scriptedDraft } from './scripted-drafting.ts';
+import { scriptedBox, scriptedPlan } from './scripted-plan.ts';
 
 const DEFAULT_HOLD_S = 25;
 /** The workflow stages ("workflow|stage") whose first try "/stagefail" has failed already: the next try is done. */
@@ -171,6 +174,26 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
             .then((result) => say(result.isError ? result.text : 'I drafted the factory: its workflow, an agent and the foreman’s routing. What I left out, and why, is in the draft.'), (error: unknown) => say(String(error)))
             .then(() => finish({ type: 'done', reason: 'complete' }));
         }, 5000));
+        return;
+      }
+      // SCRIPTED: a followup's list reviewed, then a box of its plan worked through (scripted-plan.ts).
+      const plan = scriptedPlan(text);
+      if (plan) {
+        say('Reading the list and grouping it.');
+        timers.push(setTimeout(() => {
+          void tools.followupPlan({ ...plan }).then((result) => say(result.text), (error: unknown) => say(String(error))).then(() => finish({ type: 'done', reason: 'complete' }));
+        }, 4000));
+        return;
+      }
+      const box = scriptedBox(text);
+      if (box) {
+        const next = ([item, ...rest]: number[]): void => {
+          if (item === undefined) return finish({ type: 'done', reason: 'complete' });
+          timers.push(setTimeout(() => {
+            void tools.followupCheck({ followup: box.followup, item }).then((result) => say(result.text), (error: unknown) => say(String(error))).then(() => next(rest));
+          }, 4000));
+        };
+        next(box.items);
         return;
       }
       // SCRIPTED: a factory's foreman asks where what came in goes, and starts a workflow once answered (scripted-feed.ts).

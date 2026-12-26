@@ -9,7 +9,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import { remoteStartsOff } from './prefs.ts';
 import { agentModels } from './offers.ts';
-import { remoteStartRun, type AgentModels } from '@kestrel/agent-contract/delegation';
+import { remoteStartRun, type AgentModels, type RemoteStartPick } from '@kestrel/agent-contract/delegation';
 import { checkClone } from '../project-clone/checks.ts';
 import { cloneTargetOf, cloningNote } from '@kestrel/agent-contract/projects';
 import { doesNotHave } from '@kestrel/agent-contract/delegation';
@@ -33,6 +33,9 @@ export interface StartAnswer {
   agent?: Agent;
   note?: string;
 }
+
+/** The effort and fast mode a start names with its model, off and Default included; what this computer remembers otherwise. */
+const settingsOf = ({ effort, fast }: Pick<RemoteStartPick, 'effort' | 'fast'>): Pick<RemoteStartPick, 'effort' | 'fast'> => ({ ...(effort !== undefined ? { effort } : {}), ...(fast !== undefined ? { fast } : {}) });
 
 export type StartReceiverDeps = Pick<ConnectDeps, 'workspace' | 'runtime' | 'here' | 'keptOff' | 'projectKeptOff' | 'kind' | 'clones'>;
 
@@ -79,7 +82,7 @@ export class StartReceiver {
     const role = a.role ? await this.roleHere(a.role) : null;
     const where = await this.whereToStart(a.projectId ?? null, a.from?.branch);
     const filled = await this.bookAgentFor(a, role, who, where.projectId);
-    const pick: { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } = filled?.pick ?? this.delegatedPick(a, role, who);
+    const pick: RemoteStartPick = filled?.pick ?? this.delegatedPick(a, role, who);
     const agents = pick.agent !== undefined ? await agentModels(this.deps.runtime, pick.agent) : [];
     const run = remoteStartRun(pick, who.presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
@@ -126,7 +129,7 @@ export class StartReceiver {
   }
 
   /** What runs delegated work here: the role's first preset that can run (refused when it has some and none can), else the agent named. */
-  private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, role: RoleDef | null, who: WhoDoesWhat): { presetId?: string; agent?: Agent; mode?: 'ask' | 'auto' } {
+  private delegatedPick(a: Omit<ConnectOpArgs['session.start'], 'startId'>, role: RoleDef | null, who: WhoDoesWhat): RemoteStartPick {
     const mode = a.mode ? { mode: a.mode } : {};
     if (a.presetId !== undefined) return { presetId: a.presetId, ...mode };
     // A role the user added runs on the presets of its kind's built-in role; a verify role with no agent, on the agent named.
@@ -137,7 +140,7 @@ export class StartReceiver {
       if (preset) return { presetId: preset.id, ...mode };
       if (runners.length > 0) throw new Refused(noRunnerThere(partLabel(partOf(role)), runners[0]!.name, this.deps.here, runners.length > 1));
     }
-    return { ...(a.agent ? { agent: a.agent } : {}), ...mode };
+    return { ...(a.agent ? { agent: a.agent, ...(a.model || a.modelPicked ? { model: a.model ?? '' } : {}), ...(a.modelPicked ? { modelPicked: true } : {}), ...settingsOf(a) } : {}), ...mode };
   }
 
   /**
@@ -172,12 +175,12 @@ export class StartReceiver {
     return session ? { sessionId, title: session.title, agent: session.agent, note: session.note } : { sessionId };
   }
 
-  private async startOnce({ localWork, timeoutMinutes, projectId, folderId, presetId, agent, model, modelPicked, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
+  private async startOnce({ localWork, timeoutMinutes, projectId, folderId, presetId, agent, model, modelPicked, effort, fast, mode, text, draftId, attachments, base }: Omit<ConnectOpArgs['session.start'], 'startId'>, id?: string): Promise<StartAnswer> {
     await this.mayStart();
     const { presets } = await this.deps.runtime.whoDoesWhat.current();
     // The agent's list is asked for only when a model is named, and only the agent named: a start is accepted quickly.
     const agents = model !== undefined && agent !== undefined ? await agentModels(this.deps.runtime, agent) : [];
-    const pick = { ...(presetId !== undefined ? { presetId } : {}), ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(modelPicked ? { modelPicked } : {}), ...(mode !== undefined ? { mode } : {}) };
+    const pick = { ...(presetId !== undefined ? { presetId } : {}), ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(modelPicked ? { modelPicked } : {}), ...settingsOf({ effort, fast }), ...(mode !== undefined ? { mode } : {}) };
     const run = remoteStartRun(pick, presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
     await this.refuseAgentThatCannotRun(run.agent, agents);
     const where = await this.whereToStart(projectId ?? null, base);

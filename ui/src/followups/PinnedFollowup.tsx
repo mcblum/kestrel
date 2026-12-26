@@ -14,7 +14,7 @@ import { tabActions } from '../tabsStore.ts';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { openSource, pinFollowup } from './actions.ts';
-import { FollowupActions, FollowupItems, FollowupProgress, itemMenu, ProjectName, type ItemMenuOf } from './FollowupCard.tsx';
+import { FollowupActions, FollowupItems, FollowupProgress, ProjectName, type ItemMenuOf } from './FollowupCard.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
 
 const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyId: null, at: 0,
@@ -50,7 +50,7 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         menu={actionsOf}
-        trailing={(item, text) => <ItemMenu text={text} menu={itemMenu(text, actionsOf(item))} />} />
+        trailing={(text, menu) => <ItemMenu text={text} menu={menu} />} />
     </section>
     <footer className="fu-origin">
       {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
@@ -111,12 +111,15 @@ function itemActions(sessionId: string | undefined, onPick: (kind: ItemAction['k
   };
 }
 
-function ItemMenu({ text, menu }: { text: string; menu: ItemMenuOf }) {
+function ItemMenu({ text, menu }: { text: string; menu: (button: HTMLElement) => ItemMenuOf }) {
   const wasOpen = useRef(false);
   return <button type="button" className="fu-item-menu" aria-label={`Actions for ${text}`} title="Actions" aria-haspopup="menu"
     onPointerDown={(e) => { wasOpen.current = menuOpenFrom(e.currentTarget); }}
     onClick={(e) => {
-      if (!wasOpen.current || e.detail === 0) openFrom(e.currentTarget, menu.items, menu.onPick);
+      if (!wasOpen.current || e.detail === 0) {
+        const { items, onPick } = menu(e.currentTarget);
+        openFrom(e.currentTarget, items, onPick);
+      }
       wasOpen.current = false;
     }}>
     <Ellipsis size={16} aria-hidden />

@@ -287,6 +287,7 @@ export const KESTREL_TOOLS = [
   'ticket_update',
   'followup_read',
   'followup_check',
+  'followup_plan',
   'knowledge_search',
   'knowledge_read',
   'agent_list',
@@ -463,6 +464,8 @@ export interface KestrelToolHost {
   followupRead(): Promise<ToolResult>;
   /** Check (or uncheck) one item of such a followup: the item it was started from, or any item of one it offered. */
   followupCheck(args: { followup: string; item: number; checked?: boolean }): Promise<ToolResult>;
+  /** The plan a session that reviews a followup's list proposes; refused, with everything to mend, when it cannot be used. */
+  followupPlan(args: Record<string, unknown>): Promise<ToolResult>;
   /** The entries of the knowledge base in use that match a query, as index lines. Read only. */
   knowledgeSearch(args: { query: string }): Promise<ToolResult>;
   /** The account's agents and every role, one short record each (shared/agent-brief.ts `agentListText`). Read only. */

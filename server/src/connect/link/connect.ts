@@ -31,7 +31,8 @@ import { MachineStatuses, sealStatus, StatusPushThrottle } from './machine-statu
 import { LoadSampler } from '../../machine-load/sampler.ts';
 import { DEFAULT_STATUS_MS, isLive, LIVE_BEATS, type MachineLoad, type MachineStatus } from '@kestrel/agent-contract/connect';
 import { takesWorkOf } from '@kestrel/agent-contract/delegation';
-import { Refused } from '@kestrel/agent-contract/core';
+import { Refused, type ByHand } from '@kestrel/agent-contract/core';
+import { byHandField, byHandValue } from '../../shared/followup-plan-fields.ts';
 import type { SettingStore } from '../../suggestions/prefs.ts';
 import { SignInEnded, type AuthorizationRequest, type DeviceAuthorization, type IdentityProvider } from './identity.ts';
 import { pollDeviceGrant, promptOf, type DeviceSignInPrompt } from './device-sign-in.ts';
@@ -1038,9 +1039,18 @@ export class KestrelConnect {
   }
 
   runSent(followup: string, runner: FollowupRunner | null): boolean {
+    return this.followupsSent((sent) => runner !== null && sent.hasSent(runnerField(followup), runnerValue(runner)));
+  }
+
+  holdSent(followup: string, item: string, hold: ByHand): boolean {
+    return this.followupsSent((sent) => sent.hasSent(byHandField(followup, item, hold.id), byHandValue(hold)));
+  }
+
+  /** What the followups last sent hold; true while there is no other computer to tell. */
+  private followupsSent(holds: (sent: FollowupsSync) => boolean): boolean {
     const me = this.deviceIdHere();
     if (!this.enabled || !me || !this.followups || !this.keys.hasOtherComputer(me, this.removedHere)) return true;
-    return runner !== null && this.followups.hasSent(runnerField(followup), runnerValue(runner));
+    return holds(this.followups);
   }
 
   private async readRuns(me: string): Promise<readonly string[] | null> {
@@ -1058,7 +1068,7 @@ export class KestrelConnect {
     }
   }
 
-  runClaimedBy(followup: string): Promise<string | null> {
+  runClaimedBy(followup: string): Promise<string | null | undefined> {
     return followupRunHolder(this.jobExpectations(Date.now), followup);
   }
 

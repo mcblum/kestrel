@@ -11,7 +11,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import type { Arrival, SessionRuntime } from '../runtime.ts';
 import { matchProject } from '../shared/projects.ts';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
-import { childPermission } from '@kestrel/agent-contract/core';
+import { childPermission, type PermissionLevel } from '@kestrel/agent-contract/core';
 import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '@kestrel/agent-contract/delegation';
 import { modeOfRole, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '@kestrel/agent-contract/core';
@@ -67,7 +67,11 @@ export interface RemoteTask {
   projectThere: string;
   brief: string;
   agent: Agent;
+  /** The user's choice of model for it (a followup's plan). */
+  model?: string;
   presetId?: string;
+  /** With `model` and no preset: its effort and fast mode, in place of what that computer remembers for the agent. */
+  settings?: { effort: string; fast: boolean };
   /** The part's role: a built-in role, or one the user added (the account's, so the other computer holds it too); sent by id. */
   role: RolePart | null;
   plan: CallerPlan & { kind: 'base' | 'push' };
@@ -283,13 +287,13 @@ export class ElsewhereDelegation {
    * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead. `outcome` is told
    * how each went as it is known.
    */
-  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, sent: SentBranches, outcome: (task: RemoteTask, result: RemoteResult) => void, said: UserSaid | null = null, assignment?: { id: string; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, sent: SentBranches, outcome: (task: RemoteTask, result: RemoteResult) => void, said: UserSaid | null = null, assignment?: { id: string; parentPermission?: PermissionLevel; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
     const port = this.rt.elsewhere!;
     const state = await this.ws.state();
     const record = await this.ws.elsewhere();
     const root = rootOf(callerId, state.links);
     const depth = depthOf(callerId, state.links) + (record.parents.find((p) => p.childId === root)?.depth ?? 0);
-    const parentMode = await this.rt.permissionOf(callerId);
+    const parentMode = assignment?.parentPermission ?? (await this.rt.permissionOf(callerId));
     const permission = childPermission(parentMode);
     const timeoutMinutes = await this.ws.sessionTimeoutMinutes();
     const inheritsCommands = await this.rt.delegatesCommandsUnasked(callerId, parentMode);
@@ -320,7 +324,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, presetId: t.presetId, role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
+        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);

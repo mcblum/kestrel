@@ -10,8 +10,8 @@ import { parentsIn, shownOverConnect } from '../shared/connect-visibility.ts';
 import type { Workspace } from '../workspace.ts';
 import type { FollowupsService } from './service.ts';
 
-/** A followup as a phone reads it: the row the window has, less its session's title. */
-export type PhoneFollowup = Omit<FollowupRow, 'sessionTitle'>;
+/** A followup as a phone reads it: the row the window has, less its session's title and the plan of its run, which no phone draws yet. */
+export type PhoneFollowup = Omit<FollowupRow, 'sessionTitle' | 'plan'>;
 
 /** At most this many of one session's followups go with its page, and this much of them as JSON: the newest. */
 export const PHONE_FOLLOWUPS_MAX = 50;
@@ -23,7 +23,7 @@ export const FOLLOWUP_KEPT_OFF = 'That followup is kept off Kestrel Connect.';
 
 /** One session's followups as they are now, newest first. */
 export function phoneFollowupsOf(view: FollowupsView, sessionId: string): PhoneFollowup[] {
-  const newest = view.rows.filter((row) => row.sessionId === sessionId && !holdsAKey(row)).slice(0, PHONE_FOLLOWUPS_MAX).map(({ sessionTitle: _title, ...row }) => row);
+  const newest = view.rows.filter((row) => row.sessionId === sessionId && !holdsAKey(row)).slice(0, PHONE_FOLLOWUPS_MAX).map(({ sessionTitle: _title, plan: _plan, ...row }) => row);
   let bytes = 0;
   const over = newest.findIndex((row) => (bytes += Buffer.byteLength(JSON.stringify(row))) > PHONE_FOLLOWUPS_MAX_BYTES);
   return over < 0 ? newest : newest.slice(0, over);

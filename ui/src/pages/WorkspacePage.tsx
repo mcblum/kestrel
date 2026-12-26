@@ -12,6 +12,7 @@ import { ReviewRequestPage } from './ReviewRequestPage.tsx';
 import { ImportRoute } from './ImportRoute.tsx';
 import { FeedPage } from '../feed/FeedPage.tsx';
 import { BearingsPage } from './BearingsPage.tsx';
+import { PlanPage } from '../followups/plan/PlanPage.tsx';
 import { ArtifactAddPage, ArtifactRenamePage, ArtifactsPage } from '../artifacts/ArtifactsPage.tsx';
 import { ArtifactTabPage } from '../artifacts/ArtifactTabPage.tsx';
 import { CodeReviewsPage } from './CodeReviewsPage.tsx';
@@ -36,7 +37,8 @@ export function WorkspacePage({ view }: { view: View }) {
   if (view.kind === 'jobs') return <JobsPage key={`${view.id ?? ''}:${!!view.edit}`} view={view} />;
   if (view.kind === 'factories') return <FactoriesGate view={view} />;
   if (view.kind === 'feed') return <FeedPage workspace={workspace} />;
-  if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} />;
+  if (view.kind === 'bearings') return <BearingsPage threadId={view.threadId} tab={view.tab} />;
+  if (view.kind === 'followup') return <PlanPage key={view.id} id={view.id} />;
   if (view.kind === 'artifacts') return view.add ? <ArtifactAddPage key={`${view.owner?.kind ?? ''}:${view.owner?.id ?? ''}`} owner={view.owner} /> : <ArtifactsPage filter={view.filter} />;
   if (view.kind === 'artifact') return view.rename ? <ArtifactRenamePage key={view.id} id={view.id} /> : <ArtifactTabPage key={view.id} id={view.id} />;
   if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} /></OnboardingGate>;

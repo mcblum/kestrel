@@ -19,6 +19,8 @@ const every: View[] = [
   { kind: 'project', id: 'p/x', tab: 'instructions' },
   { kind: 'project', id: 'p/x', tab: 'files' },
   { kind: 'project', id: 'p/x', tab: 'artifacts' },
+  { kind: 'bearings', tab: 'followups' },
+  { kind: 'followup', id: '["s/1","turn 2"]' },
   { kind: 'artifacts' },
   { kind: 'artifacts', filter: 'removed' },
   { kind: 'artifacts', add: true },

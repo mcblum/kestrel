@@ -19,7 +19,9 @@ export type View =
   | { kind: 'updates' }
   /** Kestrel Feed: what waits on the user, then what finished, one post at a time (feed.ts). */
   | { kind: 'feed' }
-  | { kind: 'bearings'; threadId?: string }
+  | { kind: 'bearings'; threadId?: string; tab?: 'followups' }
+  /** The plan of a followup's run (`#/followup/<id>`), reached from the followup. */
+  | { kind: 'followup'; id: string }
   /**
    * The Artifacts page (kestrel-artifacts.md, section 10): All (`#/artifacts`) and Removed (`…/removed`), and Add file
    * (`…/add`, or from a project's or factory's Artifacts tab `…/add/project/<id>` and `…/add/factory/<id>`, which it
@@ -150,6 +152,8 @@ export function parseViewPath(path: string): View {
   if (a === 'project' && id) return parseProject(id, c, d, e);
   if (a === 'feed') return { kind: 'feed' };
   if (a === 'updates') return { kind: 'updates' };
+  if (a === 'bearings' && b === 'followups') return { kind: 'bearings', tab: 'followups' };
+  if (a === 'followup' && id) return { kind: 'followup', id };
   if (a === 'bearings') return id ? { kind: 'bearings', threadId: id } : { kind: 'bearings' };
   if (a === 'artifacts') {
     if (b === 'removed') return { kind: 'artifacts', filter: 'removed' };
@@ -209,6 +213,7 @@ export function viewPath(view: View): string {
     if (view.run) return `${at}/runs/${encodeURIComponent(view.run)}${view.chat ? '/chat' : ''}`;
     return view.tab ? `${at}/${view.tab}` : at;
   }
+  if (view.kind === 'bearings' && view.tab) return `#/bearings/${view.tab}`;
   if (view.kind === 'bearings' && view.threadId) return `#/bearings/${encodeURIComponent(view.threadId)}`;
   if (view.kind === 'artifacts' && view.add) return `#/artifacts/add${view.owner ? `/${view.owner.kind}/${encodeURIComponent(view.owner.id)}` : ''}`;
   if (view.kind === 'artifacts' && view.filter) return '#/artifacts/removed';
@@ -216,7 +221,7 @@ export function viewPath(view: View): string {
   if (view.kind === 'project' && view.tab === 'settings') return `#/project/${encodeURIComponent(view.id)}/settings${view.section ? `/${view.section}` : ''}`;
   if (view.kind === 'project' && view.tab === 'agents' && view.agent) return `#/project/${encodeURIComponent(view.id)}/agents/${encodeURIComponent(view.agent)}${view.agent === 'new' && view.role ? `/${encodeURIComponent(view.role)}` : ''}`;
   if (view.kind === 'project' && view.tab) return `#/project/${encodeURIComponent(view.id)}/${view.tab}`;
-  if (view.kind === 'group' || view.kind === 'project' || view.kind === 'tag' || view.kind === 'workstream' || view.kind === 'review-request' || view.kind === 'ticket') return `#/${view.kind}/${encodeURIComponent(view.id)}`;
+  if (view.kind === 'group' || view.kind === 'project' || view.kind === 'tag' || view.kind === 'workstream' || view.kind === 'review-request' || view.kind === 'ticket' || view.kind === 'followup') return `#/${view.kind}/${encodeURIComponent(view.id)}`;
   if (view.kind === 'settings') return view.section ? `#/settings/${view.section.split('/').map(encodeURIComponent).join('/')}` : '#/settings';
   if (view.kind === 'move') return `#/move/${encodeURIComponent(view.sessionId)}/${encodeURIComponent(view.projectId)}${view.groupId ? `/${encodeURIComponent(view.groupId)}` : ''}`;
   if (view.kind === 'code') return `#/code/${encodeURIComponent(view.sessionId)}/${encodeURIComponent(view.messageId)}/${view.at}`;
@@ -254,6 +259,8 @@ export const projectTabOf = (view: View): ProjectTab => (view.kind === 'project'
 /** Whether the open page `open` makes the sidebar row for `row` look selected. */
 export function selectsRow(open: View | null, row: View): boolean {
   if (!open) return false;
+  // A followup's plan belongs to the Followups tab.
+  if (row.kind === 'bearings' && open.kind === 'followup') return true;
   if (row.kind === 'jobs' && !row.id) return open.kind === 'jobs';
   const page = containerOf(open);
   if (page.kind !== row.kind) return false;

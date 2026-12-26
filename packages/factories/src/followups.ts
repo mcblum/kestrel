@@ -2,7 +2,7 @@
 // message that started its turn (runtime `updateFollowup`), and listed here for the Bearings Followups tab, the Daily
 // brief's Still open links and the pinned followup beside every page. One rule builds that list (`followupsView`) and
 // one finds the followup a Still open moment came from (`followupForMoment`). Pure; types and functions only.
-import type { Followup } from '@kestrel/agent-contract/core';
+import type { Followup, FollowupPlan } from '@kestrel/agent-contract/core';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 
 export const FOLLOWUP_DESCRIPTION_MAX = 500;
@@ -64,6 +64,8 @@ export interface FollowupRow extends Omit<FollowupEntry, 'sessionId'> {
   projectId: string | null;
   /** The source session is archived (it still opens). */
   archived: boolean;
+  /** The plan its list is worked through by (followup-plan.ts); absent before Run list, and for a run from before plans. */
+  plan?: FollowupPlan;
 }
 
 /** Pushed whole on its own channel (`{ type: 'followups', view }`) and answered by `GET /api/followups`. */
@@ -85,7 +87,7 @@ export interface FollowupSession {
 }
 
 /** Every followup whose session still exists, newest first; the pin only while its followup is listed. */
-export function followupsView(entries: readonly FollowupEntry[], live: readonly FollowupSession[], archived: readonly FollowupSession[], pinned: string | null, manual: readonly FollowupRow[] = []): FollowupsView {
+export function followupsView(entries: readonly FollowupEntry[], live: readonly FollowupSession[], archived: readonly FollowupSession[], pinned: string | null, manual: readonly FollowupRow[] = [], plans: ReadonlyMap<string, FollowupPlan> = new Map()): FollowupsView {
   const sessions = new Map<string, { session: FollowupSession; archived: boolean }>();
   for (const session of archived) sessions.set(session.id, { session, archived: true });
   for (const session of live) sessions.set(session.id, { session, archived: false });
@@ -93,7 +95,7 @@ export function followupsView(entries: readonly FollowupEntry[], live: readonly 
     const found = sessions.get(entry.sessionId);
     if (!found || !entry.items.length) return [];
     return [{ ...entry, id: followupId(entry.sessionId, entry.turn), sessionTitle: found.session.title, projectId: projectOfSession(found.session), archived: found.archived }];
-  }).concat(manual).sort((a, b) => b.at - a.at);
+  }).concat(manual).map((row) => (plans.has(row.id) ? { ...row, plan: plans.get(row.id)! } : row)).sort((a, b) => b.at - a.at);
   return { rows, pinned: pinned && rows.some((row) => row.id === pinned && !row.followupArchived) ? pinned : null };
 }
 

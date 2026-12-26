@@ -2,8 +2,8 @@
 // the reply it came from, and start a session from an item. Checks and the pin show at once (the store's copy is
 // changed first) and are put back with the reason when the server refuses. A check goes through the session's own
 // route, the one write (server session-routes.ts), so the inline card, the Followups tab and the pinned one agree.
-import type { Followup } from '@kestrel/agent-contract/core';
-import type { FollowupRow, FollowupsView } from '@kestrel/factories';
+import type { Followup, FollowupPlan } from '@kestrel/agent-contract/core';
+import type { FollowupRow, FollowupsView, PlanAsk } from '@kestrel/factories';
 import { appStore, applyFollowups, call, messageFocus, messageFor, reportRefusal } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { openSession } from '../route.ts';
@@ -16,6 +16,13 @@ function changeRow(id: string, change: (row: FollowupRow) => FollowupRow): void 
 }
 
 const endpoint = (sessionId: string | null, turn: string) => sessionId === null ? `/api/followups/${encodeURIComponent(turn)}` : `/api/sessions/${encodeURIComponent(sessionId)}/followup/${encodeURIComponent(turn)}`;
+
+/** Asks one thing of a followup's plan, and holds the plan as it is afterwards. Throws why it was refused. */
+export async function askPlan(id: string, change: PlanAsk): Promise<FollowupPlan | null> {
+  const { plan } = await call<{ plan: FollowupPlan | null }>('/api/followups/plan', { method: 'POST', body: JSON.stringify({ id, change }) });
+  if (plan) changeRow(id, (row) => ({ ...row, plan }));
+  return plan;
+}
 
 /** Check or uncheck one item; the store's copy first, back as it was when the server refuses. */
 /** True when the server took the check; a refusal is reported and the item put back. */
@@ -79,15 +86,30 @@ export function openSource(row: Pick<FollowupRow, 'sessionId' | 'replyId' | 'tur
   openSession(row.sessionId, newTab);
 }
 
-export async function registerItemLaunch(row: FollowupRow, item: number, launchKey: string): Promise<void> {
+/** Whether an item's own start is told to the run: a run from before plans has nothing that starts items by itself. */
+const tellsRun = (row: FollowupRow): boolean => row.plan !== undefined || !row.runSessionId;
+
+/**
+ * Before the user's own session of an item is made: the item is held for this `attempt` on the computer that runs the
+ * list, so its plan does not start it too, then given its launch key. Throws, with nothing to start, when either is refused.
+ */
+export async function registerItemLaunch(row: FollowupRow, item: number, launchKey: string, attempt: string): Promise<void> {
+  const entry = row.items[item];
+  if (entry?.key && tellsRun(row)) await askPlan(row.id, { do: 'hold', item: entry.key, attempt });
   await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({
-    item, launchKey, expectSession: row.items[item]?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
+    item, launchKey, expectSession: entry?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
   }) });
 }
 
-export async function linkItemLaunch(row: FollowupRow, launchKey: string, id: string, expectSession: string | null): Promise<void> {
+/** That session did not start: the run's plan may start the item again. A hold that cannot be taken back ends by itself. */
+export async function releaseItemLaunch(row: FollowupRow, item: number, attempt: string): Promise<void> {
+  const key = row.items[item]?.key;
+  if (key && tellsRun(row)) await askPlan(row.id, { do: 'release', item: key, attempt }).catch(() => undefined);
+}
+
+export async function linkItemLaunch(row: FollowupRow, launchKey: string, id: string, expectSession: string | null, attempt: string): Promise<void> {
   try {
-    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id, expectSession }) });
+    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id, expectSession, launchAttempt: attempt }) });
   } catch (error) {
     reportRefusal(`Session started, but its followup link could not be saved. ${messageFor(error)}`);
   }

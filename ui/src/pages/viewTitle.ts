@@ -13,6 +13,7 @@ export function viewTitle(page: View, ws: (Pick<WorkspaceState, 'projects' | 'gr
     case 'updates': return 'Updates';
     case 'feed': return 'Feed';
     case 'bearings': return 'Bearings';
+    case 'followup': return 'Run plan';
     case 'artifacts': return page.kind === 'artifacts' && page.add ? 'Add file' : 'Artifacts';
     case 'artifact': return view.rename ? 'Rename artifact' : 'Artifact';
     case 'factories': return page.kind === 'factories' && page.run ? 'Factory run' : 'Factories';

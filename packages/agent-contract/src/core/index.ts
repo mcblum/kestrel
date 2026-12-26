@@ -1,4 +1,5 @@
 export * from './model.ts';
+export * from './followup-plan.ts';
 export * from './refused.ts';
 export * from './tree.ts';
 export * from './transcript-action.ts';

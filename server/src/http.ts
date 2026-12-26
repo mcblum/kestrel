@@ -814,7 +814,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Bearings: moments, its status and its settings (bearings/routes.ts).
     const bearings = options.bearings ? await bearingsRoute(parts, method, () => readJson(req), url.searchParams, options.bearings) : null;
     if (bearings) return send(req, res, bearings.status, bearings.body);
-    if (parts[1] === 'followups' && parts.length === 3 && method === 'POST' && options.followups?.runs && (parts[2] === 'run' || parts[2] === 'undo-completion')) {
+    if (parts[1] === 'followups' && parts.length === 3 && method === 'POST' && options.followups?.runs && (parts[2] === 'run' || parts[2] === 'plan' || parts[2] === 'undo-completion')) {
       const runs = options.followups.runs;
       const body = await readJson(req);
       if (typeof body.id !== 'string') throw new BadRequest('Choose a followup.');
@@ -823,8 +823,15 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         await runs.undo(body.id, body.token);
         return send(req, res, 200, {});
       }
+      if (!runtime) throw new Refused('Followups are not available here.');
+      if (parts[2] === 'plan') {
+        if (typeof body.change !== 'object' || body.change === null) throw new BadRequest('Say what to change.');
+        await runtime.held.perform('followups.plan', { id: body.id, change: body.change as Record<string, unknown> });
+        // Another computer that runs the list wrote it there: its book is read before the window is told it is done.
+        if (!(await runtime.followupsHere(body.id))) await runtime.elsewhere?.syncRuns?.();
+        return send(req, res, 200, { plan: (await options.followups.view()).rows.find((row) => row.id === body.id)?.plan ?? null });
+      }
       if (parts[2] === 'run') {
-        if (!runtime) throw new Refused('Followups are not available here.');
         // Through the funnel: a list another computer is already running is asked of that computer.
         return send(req, res, 200, await runtime.held.perform('followups.run', { id: body.id, machine: body.machine as string | null | undefined }));
       }

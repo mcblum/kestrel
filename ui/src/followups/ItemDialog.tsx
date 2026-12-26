@@ -10,7 +10,7 @@ import { NewSessionComposer } from '../components/NewSessionTab.tsx';
 import { draftFiles } from '../components/attachments/draftStore.ts';
 import { openSession } from '../route.ts';
 import { useApp } from '../store.ts';
-import { linkItemLaunch, registerItemLaunch } from './actions.ts';
+import { linkItemLaunch, registerItemLaunch, releaseItemLaunch } from './actions.ts';
 
 export interface ItemAction {
   kind: 'start' | 'ask';
@@ -21,6 +21,9 @@ export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow;
   const [row] = useState(latest);
   const entry = row.items[action.item];
   const launchKey = useRef(entry?.launchKey);
+  /** Each press of Start is an attempt of its own; `holding` until its session is made. */
+  const attempt = useRef('');
+  const holding = useRef(false);
   const asking = action.kind === 'ask';
   const available = useAgentStatus(!row.sessionId)?.available;
   const source = useApp(s => row.sessionId ? s.sessionsById.get(row.sessionId) ?? s.workspace?.archived.sessions.find(session => session.id === row.sessionId) : null);
@@ -47,8 +50,18 @@ export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow;
     if (!entry) throw new Error('That item was removed.');
     if (!asking) {
       launchKey.current ??= crypto.randomUUID();
-      await registerItemLaunch(row, action.item, launchKey.current);
+      attempt.current = crypto.randomUUID();
+      // From before it is asked: an answer that got lost may have held it.
+      holding.current = true;
+      await registerItemLaunch(row, action.item, launchKey.current, attempt.current);
     }
+  }
+
+  function onBusy(next: boolean) {
+    setBusy(next);
+    if (next || !holding.current) return;
+    holding.current = false;
+    void releaseItemLaunch(row, action.item, attempt.current);
   }
 
   return <DialogShell className="fu-composer-dialog"
@@ -59,9 +72,10 @@ export function ItemDialog({ row: latest, action, onClose }: { row: FollowupRow;
       label={asking ? 'Question about this item' : undefined}
       placeholder={asking ? 'What would you like to know?' : 'Describe your task…'}
       submitLabel={asking ? 'Ask in a new session (Enter)' : undefined}
-      onBusy={setBusy} onError={setError} beforeCreate={beforeCreate}
+      onBusy={onBusy} onError={setError} beforeCreate={beforeCreate}
       onCreated={async id => {
-        if (!asking && launchKey.current) await linkItemLaunch(row, launchKey.current, id, entry?.launchedSessionId ?? null);
+        holding.current = false;
+        if (!asking && launchKey.current) await linkItemLaunch(row, launchKey.current, id, entry?.launchedSessionId ?? null, attempt.current);
         onClose();
         // Not in the pushed workspace yet: without this its tab is pruned as a missing session and Overview shows.
         tabActions.expect(id);

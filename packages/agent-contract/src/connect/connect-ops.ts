@@ -201,7 +201,7 @@ export interface ConnectOpArgs {
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
   'project.stash': { projectId: string; folderId: string; revision: string };
-  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
+  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; effort?: string; fast?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   /** What "/" offers in a New session box aimed at this computer: its agent's commands, in its project and folder (by its own ids). */
@@ -333,6 +333,11 @@ export interface ConnectOpArgs {
    * orchestrator). `phone`: asked from a phone; set by the dispatcher of the computer the phone asked, never trusted from it.
    */
   'followups.run': { id: string; machine?: string | null; phone?: boolean };
+  /**
+   * Desk only: one thing asked of the plan a followup's list is worked through by (review again, cancel the review, move,
+   * choose, settings, start, retry), on the computer that runs the list. Its meaning is checked there (server followups/plans.ts).
+   */
+  'followups.plan': { id: string; change: Record<string, unknown> };
   /** Undo on an item an agent completed: `token` is its `agentCompletion.token`. */
   'followups.undoCompletion': { id: string; token: string };
   'queue.send': { sessionId: string };
@@ -1003,12 +1008,13 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'effort', 'fast', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
       if (a.model !== undefined && a.agent === undefined) return fail('Say which agent the model is for.');
       if (a.modelPicked !== undefined && a.model === undefined) return fail('modelPicked goes with model: it says the user picked that one.');
+      if ((a.effort !== undefined || a.fast !== undefined) && a.model === undefined) return fail('effort and fast go with model: a preset has its own.');
       if (a.link !== undefined && a.startId === undefined) return fail('A start that carries a link needs startId.');
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
@@ -1031,6 +1037,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         model: optional(a, 'model', modelId),
         // The user picked this model, so an empty id is Default and never the model saved there (delegation/session-start.ts).
         modelPicked: optional(a, 'modelPicked', flag),
+        effort: optional(a, 'effort', text(40, true)),
+        fast: optional(a, 'fast', flag),
         mode: optional(a, 'mode', oneOf(['ask', 'auto'] as const)),
         timeoutMinutes: optional(a, 'timeoutMinutes', (v, k) => validTimeoutMinutes(v[k]) ? { ok: true, value: Number(v[k]) } : fail(TIMEOUT_PROBLEM)),
         startId: optional(a, 'startId', givenSessionId),
@@ -1247,6 +1255,17 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/followups/run (FollowupRuns.start; a new start from another device by that computer\'s switch, never Bypass)',
     fields: ['id', 'machine', 'phone'],
     check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), machine: a.machine === null ? { ok: true, value: null } : optional(a, 'machine', id), phone: optional(a, 'phone', flag) }),
+  },
+  'followups.plan': {
+    held: { kind: 'followup', by: 'id' },
+    mapsTo: 'POST /api/followups/plan (FollowupPlans.ask; what starts work by that computer\'s switch, never Bypass)',
+    who: 'desk',
+    fields: ['id', 'change'],
+    check: (a) => {
+      const change = record(a, 'change');
+      if (change.ok && new TextEncoder().encode(JSON.stringify(change.value)).length > FOLLOWUP_CHANGE_MAX_BYTES) return fail(`A change to a plan is at most ${FOLLOWUP_CHANGE_MAX_BYTES / 1024} KB.`);
+      return all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), change });
+    },
   },
   'followups.undoCompletion': {
     notHeld: 'account book: a followup is the account\'s own record, written where it is asked and carried to every computer by its sync (followups/book.ts)',

@@ -603,8 +603,8 @@ function shareJson<T>(prev: T | undefined, next: T): T {
   return prev !== undefined && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 }
 
-/** Same name and the same directories in the same order. */
-const sameProject = (a: Project, b: Project) => a.name === b.name && (a.defaultFolderId ?? null) === (b.defaultFolderId ?? null) && JSON.stringify(a.folders) === JSON.stringify(b.folders);
+/** Whole: which other computers have it changes while its name and folders do not. */
+const sameProject = (a: Project, b: Project) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The "Archived …" toast with Undo on screen for a session, by session: a set-back of that archive takes it away, as a

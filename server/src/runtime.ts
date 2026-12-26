@@ -170,6 +170,7 @@ import { LoadRouting } from './load-routing/service.ts';
 import { ProjectEdits } from './project-edits/prefs.ts';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
 import { followupTools } from './followups/agent-tools.ts';
+import { PLAN_NOT_ASKED } from './followups/plans.ts';
 import { Knowledge } from './knowledge/service.ts';
 import { homedir } from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
@@ -3087,16 +3088,25 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** `followup_read` and `followup_check`: the followups this session offered or was started from (followups/agent-tools.ts). */
-  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck'> {
+  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck' | 'followupPlan'> {
     const service = () => {
       if (!this.followups) throw new Refused('Followups are not available here.');
       return this.followups;
     };
-    return followupTools(sessionId, {
+    return {
+      followupPlan: async (args) => this.followupRuns?.plans.propose(sessionId, args) ?? { isError: true, text: PLAN_NOT_ASKED },
+      ...followupTools(sessionId, {
       view: () => service().view(),
       patch: (row, body) => service().patch(row, body),
       titleOf: async (id) => (await this.workspace.state()).sessions.find((s) => s.id === id)?.title ?? 'This session',
-    });
+      }),
+    };
+  }
+
+  /** Whether this computer runs a followup's list. */
+  async followupsHere(id: string): Promise<boolean> {
+    const session = (await this.followups?.view())?.rows.find((row) => row.id === id)?.runSessionId;
+    return !session || (await this.followupRuns?.isHere(id, session)) === true;
   }
 
   /**

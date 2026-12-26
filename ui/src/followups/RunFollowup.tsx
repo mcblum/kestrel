@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { ArrowUpRight, Play } from 'lucide-react';
-import { hasUnassignedWork, type FollowupRow } from '@kestrel/factories';
-import { actionClick, openSession } from '../route.ts';
+import { ArrowUpRight, ListTree, Play } from 'lucide-react';
+import { hasUnassignedWork, isRunning, planWords, type FollowupRow } from '@kestrel/factories';
+import { actionClick, openSession, openView } from '../route.ts';
 import { call, messageFor, reportRefusal, useApp } from '../store.ts';
 
 type Computer = { id: string | null; name: string };
@@ -28,7 +28,8 @@ export function RunFollowup({ row }: { row: FollowupRow }) {
       const answer = await call<Answer>('/api/followups/run', { method: 'POST', body: JSON.stringify({ id: row.id, machine }) });
       if ('sessionId' in answer) {
         dialog.current?.close();
-        if (!existing) openSession(answer.sessionId);
+        // A list run from now on has a plan, on a page of its own; one already running from before has only its orchestrator.
+        if (!existing) openView({ kind: 'followup', id: row.id });
         else if (machine === undefined) setComputerStatus('The selected computer is available.');
       } else {
         setComputers(answer.computers);
@@ -45,11 +46,14 @@ export function RunFollowup({ row }: { row: FollowupRow }) {
   }
 
   if (row.followupArchived) return null;
+  if (row.plan) return <button type="button" className="secondary-button small" title={planWords(row.plan)} {...actionClick(newTab => openView({ kind: 'followup', id: row.id }, newTab))}>
+    <ListTree aria-hidden />{row.plan.state === 'reviewing' ? 'Reviewing list…' : row.plan.state === 'ready' && isRunning(row.plan) ? 'View run' : 'Open plan'}
+  </button>;
   return <>
     {existing ? <button type="button" className="secondary-button small" {...actionClick(newTab => openSession(existing, newTab))}>
       Open orchestrator <ArrowUpRight aria-hidden />
     </button> : <button type="button" className="secondary-button small" disabled={pending || !hasUnassignedWork(row)}
-      title="Start working on this list with an agent" onClick={() => void run()}><Play aria-hidden />{pending ? 'Finding computers…' : 'Run list'}</button>}
+      title="Have an agent review this list and propose a plan. Nothing starts until you confirm it." onClick={() => void run()}><Play aria-hidden />{pending ? 'Starting the review…' : 'Run list'}</button>}
     {existing && row.projectId && hasUnassignedWork(row) &&
       <button type="button" className="secondary-button small" disabled={pending} onClick={() => void run()}>
         {pending ? 'Checking computer…' : 'Check worker computer'}

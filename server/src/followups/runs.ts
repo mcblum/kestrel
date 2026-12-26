@@ -1,21 +1,26 @@
 import { randomUUID } from 'node:crypto';
+import { nextRunner, orchestratorsOf, type ModelPreset } from '@kestrel/agent-contract';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, itemPrompt, type FollowupRow } from '@kestrel/factories';
+import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, type FollowupRow } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { FollowupsService } from './service.ts';
 import type { RunComputer } from './computers.ts';
+import { PlanEngine } from './plan-engine.ts';
+import { FollowupPlans, PLAN_STARTS_ITS_OWN } from './plans.ts';
 
 export const COMPLETE_ITEM = 'Complete my assigned followup item.';
 export const RUN_GONE = 'The session that ran this followup was deleted, and the computer that ran it no longer keeps the list. Make a new followup from it to run it again.';
-type Run = { id: string; machine: string | null; snapshot: FollowupRow; folder: string | undefined; agent?: Agent };
+type Run = { id: string; machine: string | null; /** The user named the computer when the list was run (a phone asks), so a plan keeps to it. */ chosen?: true; snapshot: FollowupRow; folder: string | undefined; agent?: Agent };
 type RunAnswer = { sessionId: string } | { computers: Computer[] };
 type Computer = RunComputer;
 
 /** What a run asks before it starts here; a run already here is only answered. Each throws the reason it may not. */
 export interface StartChecks {
+  /** Asked by a client that lets the user choose among several computers first (a phone); anywhere else the plan says where each part runs. */
+  chooses?: boolean;
   /** For a run asked from another device: whether this computer takes starts from one. */
   mayStart?: () => Promise<unknown>;
   /** Takes the start for this computer in the account (claim.ts), last, before anything is written, on a retry too: the computer to write down as the runner. */
@@ -28,7 +33,38 @@ export class FollowupRuns {
   private readonly starts = new Map<string, Promise<RunAnswer>>();
   private readonly delegating = new Set<string>();
 
-  constructor(private readonly db: Persistence, private readonly workspace: Workspace, private readonly runtime: SessionRuntime, private readonly lists: FollowupsService) {}
+  /** The plan of each run (plans.ts), and what starts its work (plan-engine.ts). A run from before plans has neither. */
+  readonly plans: FollowupPlans;
+  readonly engine: PlanEngine;
+
+  constructor(private readonly db: Persistence, private readonly workspace: Workspace, private readonly runtime: SessionRuntime, private readonly lists: FollowupsService) {
+    this.plans = new FollowupPlans(workspace, runtime, lists, this);
+    this.engine = new PlanEngine(workspace, runtime, lists, this);
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([this.plans.close(), this.engine.close()]);
+  }
+
+  isStarting(id: string): boolean {
+    return this.starts.has(id);
+  }
+
+  /** Whether this computer runs the list: only it keeps the run. */
+  async isHere(followup: string, session: string): Promise<boolean> {
+    return (await this.runById(session))?.snapshot.id === followup;
+  }
+
+  /** The computer the user chose for a run's work when it was started; null for this one, undefined when none was asked for. */
+  async chosenFor(session: string): Promise<string | null | undefined> {
+    const run = await this.runById(session);
+    return run?.chosen ? run.machine : undefined;
+  }
+
+  /** The directory of the source session, for work in the followup's own project. */
+  async folderOf(session: string): Promise<string | undefined> {
+    return (await this.runById(session))?.folder;
+  }
 
   private async runById(id: string): Promise<Run | null> {
     return JSON.parse(await this.db.getSetting('followup.run.session.' + id) ?? 'null');
@@ -50,14 +86,16 @@ export class FollowupRuns {
     return { sessionId: runner.session };
   }
 
-  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, { mayStart, claim, publish }: StartChecks): Promise<RunAnswer> {
+  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, { chooses, mayStart, claim, publish }: StartChecks): Promise<RunAnswer> {
     const row = (await this.lists.view()).rows.find(entry => entry.id === id);
     const state = await this.workspace.state();
     const sessions = [...state.sessions, ...state.archived.sessions];
     if (!row) return this.runOfLetGo(id, sessions);
     if (row.followupArchived) throw new Refused('Restore this followup before running it.');
     let run = row.runSessionId ? await this.runById(row.runSessionId) : null;
-    if (run && sessions.some(session => session.id === run!.id)) {
+    const isThere = run !== null && sessions.some(session => session.id === run!.id);
+    if (run && isThere && row.plan) return { sessionId: run.id };
+    if (run && isThere) {
       if (hasUnassignedWork(row)) {
         const computers = await discover(row);
         if (!computers.length) throw new Refused('No connected computer can take workers for this followup.');
@@ -71,44 +109,76 @@ export class FollowupRuns {
       return { sessionId: run.id };
     }
     await mayStart?.();
+    // Work the user confirmed is kept: only its session is made again.
+    if (run && row.plan && isRunning(row.plan)) {
+      await this.revive(row);
+      return { sessionId: run.id };
+    }
     const source = sessions.find(session => session.id === row!.sessionId);
-    const { available } = await this.runtime.agentAvailability();
-    const agent = available.find(candidate => candidate === source?.agent) ?? available[0];
-    if (!agent) throw new Refused('Connect a local agent to start the orchestrator.');
-    let on: Pick<Run, 'machine' | 'agent' | 'folder'> | null = run;
+    const reviewer = await this.reviewer(row);
+    await this.plans.brief(row);
+    let on: Pick<Run, 'machine' | 'chosen' | 'agent' | 'folder'> | null = run;
     if (!on) {
-      if (!hasUnassignedWork(row)) throw new Refused('There are no unchecked, unassigned items.');
       const computers = await discover(row);
       if (!computers.length) throw new Refused('No connected computer can take workers for this followup.');
-      if (choice === undefined && computers.length > 1) return { computers };
+      if (choice === undefined && chooses && computers.length > 1) return { computers };
       const computer = choice === undefined ? computers[0] : computers.find(entry => entry.id === choice);
       if (!computer) throw new Refused('That computer can no longer take workers for this followup.');
       const folder = state.projects.find(project => project.id === row!.projectId)?.folders.find(entry => entry.id === source?.folderId)?.path;
-      on = { machine: computer.id, folder, agent: computer.agent };
+      on = { machine: computer.id, ...(choice === undefined ? {} : { chosen: true as const }), folder, agent: computer.agent };
     }
     const runner = (await claim?.(row)) ?? null;
     // The claim read the account's book: the list may have changed since it was looked at.
     const latest = (await this.lists.view()).rows.find(entry => entry.id === id);
     if (!latest || latest.followupArchived) throw new Refused('Restore this followup before running it.');
-    if (!run && !hasUnassignedWork(latest)) throw new Refused('There are no unchecked, unassigned items.');
+    const context = await this.plans.brief(latest);
     const runId = latest.runSessionId ?? randomUUID();
-    const snapshot = await this.lists.patch(latest, { runSessionId: runId, ...(runner ? { runner } : {}) });
+    const snapshot = await this.lists.patch(latest, { runSessionId: runId, review: true, ...(runner ? { runner } : {}) });
     run = { id: runId, ...on, snapshot };
     await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
     await publish?.(snapshot);
-    const context = [
-      'Orchestrate this saved followup. Do not perform the checklist work yourself.',
-      'Call delegate with one task at a time. Set its brief to the item key shown below, and supply a short title. Kestrel supplies the actual brief, project and computer.',
-      'Only assign independent, actionable work whose prerequisites are done. Delegate only leaf tasks. Items with substeps are summaries: their checkboxes follow their children automatically. Use session_status and the worker reports to follow progress. Surface requests for input. Do not reassign existing workers. If asked to retry a task, use ask_session to continue the assigned worker.',
-      'End your turn when awaiting reports or user input. A worker explicitly completes its own item.',
-      JSON.stringify({ title: run.snapshot.title, description: run.snapshot.description, sourceSession: run.snapshot.sessionId, sourceTurn: run.snapshot.turn, sourceReply: run.snapshot.replyId,
-        items: run.snapshot.items.map(({ text, depth, checked, context, launchKey, launchedSessionId }) => ({ text, depth, checked, context, key: launchKey, worker: launchedSessionId })) }),
-    ].join('\n\n');
-    await this.runtime.start({
-      id: run.id, agent, projectId: null, title: row.title, context,
-      prompt: `Run the followup “${row.title}”.`,
-    });
+    await this.runtime.start({ id: run.id, ...reviewer, projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
     return { sessionId: run.id };
+  }
+
+  /**
+   * Who plans the list: the user's Orchestrate choice in Who does what, the first that can start here. With none, the
+   * agent of the session the followup came from, else the first that can, on its own default model.
+   */
+  private async reviewer(row: FollowupRow): Promise<Pick<ModelPreset, 'agent'> & Partial<Pick<ModelPreset, 'model' | 'effort' | 'fast'>>> {
+    const state = await this.workspace.state();
+    const source = [...state.sessions, ...state.archived.sessions].find(session => session.id === row.sessionId);
+    const { available } = await this.runtime.agentAvailability();
+    const chosen = nextRunner(orchestratorsOf(await this.runtime.whoDoesWhat.current()), [], available);
+    if (chosen) return { agent: chosen.agent, model: chosen.model, effort: chosen.effort, fast: chosen.fast };
+    const agent = available.find(candidate => candidate === source?.agent) ?? available[0];
+    if (!agent) throw new Refused('Connect a local agent to start the orchestrator.');
+    return { agent };
+  }
+
+  /** The run's session, there to be asked: restored when it was archived; false when it is gone. */
+  private async restored(session: string): Promise<boolean> {
+    const state = await this.workspace.state();
+    if (state.sessions.some(entry => entry.id === session)) return true;
+    if (!state.archived.sessions.some(entry => entry.id === session)) return false;
+    await this.workspace.setArchived('session', session, false);
+    return true;
+  }
+
+  /** Another review of the list, in the run's own session. */
+  async reviewIn(row: FollowupRow, context: string): Promise<void> {
+    const id = row.runSessionId!;
+    if (await this.restored(id)) await this.runtime.reply(id, context, {}, { composed: true });
+    else await this.runtime.start({ id, ...(await this.reviewer(row)), projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
+  }
+
+  /** Makes sure the session the plan's work is started from is there: every session of the plan is its child. */
+  async revive(row: FollowupRow): Promise<void> {
+    if (await this.restored(row.runSessionId!)) return;
+    await this.runtime.start({
+      id: row.runSessionId!, ...(await this.reviewer(row)), projectId: null, title: row.title, context: PLAN_STARTS_ITS_OWN,
+      prompt: `Take up the run of the followup “${row.title}”: its reports come to you. Say that you are ready and end your turn.`,
+    });
   }
 
   async itemsFor(id: string) {
@@ -130,6 +200,7 @@ export class FollowupRuns {
     try {
       const row = (await this.lists.view()).rows.find(entry => entry.id === run.snapshot.id);
       if (!row || row.followupArchived) throw new Refused('That followup is unavailable.');
+      if (row.plan) throw new Refused(PLAN_STARTS_ITS_OWN);
       const index = row.items.findIndex(item => item.launchKey === key && key);
       const item = row.items[index];
       if (!item?.launchKey || item.checked) throw new Refused('Choose an unchecked item by its saved key.');

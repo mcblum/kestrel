@@ -62,8 +62,11 @@ export interface RemoteStartDeps extends Pick<RemoteActionDeps, 'drafts'> {
  */
 const startIdOf = (body: Body): string => (typeof body.startId === 'string' && checkRequest({ op: 'session.start', args: { text: 'x', startId: body.startId } }).ok ? body.startId : randomUUID());
 
-/** Fields a computer on an older Kestrel does not take and starts rightly without: to it an empty model is always Default. */
-const NOT_IN_OLDER = ['timeoutMinutes', 'modelPicked'] as const;
+/**
+ * Fields a computer on an older Kestrel does not take and starts without: to it an empty model is always Default, and the
+ * effort and fast mode are the ones it remembers for the agent.
+ */
+const NOT_IN_OLDER = ['timeoutMinutes', 'modelPicked', 'effort', 'fast'] as const;
 
 /**
  * `session.start` asked of `machine`, waited for as long as a start takes, and asked again with the same id when no

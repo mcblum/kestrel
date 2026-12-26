@@ -31,7 +31,7 @@ import { ProjectElsewhereAdd, ProjectElsewhereLine } from './ProjectElsewhere.ts
 import { notHere } from '../awayProjects.ts';
 import '../styles/away-projects.css';
 
-export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'feed' } | { kind: 'updates' } | { kind: 'artifacts' } | { kind: 'artifact' } | { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
+export function ListPage({ view, workspace }: { view: Exclude<View, { kind: 'feed' } | { kind: 'updates' } | { kind: 'artifacts' } | { kind: 'artifact' } | { kind: 'jobs' } | { kind: 'factories' } | { kind: 'bearings' } | { kind: 'followup' } | { kind: 'overview' } | { kind: 'attention' } | { kind: 'pull-requests' } | { kind: 'settings' } | { kind: 'move' } | { kind: 'new-project' } | { kind: 'code' } | { kind: 'workstream' } | { kind: 'review-request' } | { kind: 'code-reviews' } | { kind: 'import' } | { kind: 'tickets' } | { kind: 'ticket' } | { kind: 'whats-new' }>; workspace: WorkspaceState }) {
   const inScope = useMemo(() => workspace.sessions.filter((s) => inView(s, view)), [workspace.sessions, view]);
 
   const title = viewTitle(view, workspace);

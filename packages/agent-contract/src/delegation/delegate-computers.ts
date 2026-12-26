@@ -50,6 +50,17 @@ export interface RowLoad {
   load1: number | null;
 }
 
+/** From here on a computer counts as full: more work goes there only when every other one is full too. */
+export const FULL_AT = 0.9;
+
+/** How busy a computer is by a recent status beat, 0..1: its processor or its load, or full when its memory nearly is. Null when it is not known. */
+export function busyOf(status: MachineStatus | null | undefined): number | null {
+  if (!status?.live) return null;
+  const { cpu, load1, cores, memAvailable, memTotal } = status.load;
+  const busy = Math.max(cpu, load1 === null ? 0 : load1 / cores, 1 - memAvailable / memTotal >= FULL_AT ? 1 : 0);
+  return Math.min(1, busy);
+}
+
 /** The fields a `list_projects` row gains from a computer's last status; none when it has none. */
 export function statusFields(status: MachineStatus | null | undefined, now: number): Pick<ComputerRow, 'live' | 'load' | 'seenSecondsAgo'> {
   if (!status) return {};

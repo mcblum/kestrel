@@ -53,6 +53,12 @@ export interface SessionSent {
   told?: boolean;
   /** The generation of the outcome kept or told (`requestGen`); absent is 0. A later generation is a new outcome. */
   gen?: number;
+  /** What it was sent for, when Kestrel sent it for the session (a box of a followup's plan, by its try): found again by it, and its outcome wakes no turn. */
+  ref?: string;
+  /** How it ended, beside the words. */
+  result?: RequestResult;
+  /** It waits on the user, and why; gone once it is routed or over. */
+  asked?: string;
 }
 
 /** A session's record, checked: anything malformed is left out. Bounded by REQUESTS_PER_SESSION. */
@@ -66,7 +72,8 @@ export function sessionSentOf(raw: unknown): SessionSent[] {
     const str = (k: string, max: number) => (typeof r[k] === 'string' ? { [k]: (r[k] as string).slice(0, max) } : {});
     out.push({
       arrival: r.arrival, factory: r.factory, factoryName: String(r.factoryName ?? '').slice(0, 80), waits: r.waits === true, machine: r.machine, at: typeof r.at === 'number' ? r.at : 0,
-      ...str('key', 200), ...str('words', REQUEST_TEXT_MAX), ...str('project', 200), ...str('outcome', REQUEST_SUMMARY_MAX + 200),
+      ...str('key', 200), ...str('words', REQUEST_TEXT_MAX), ...str('project', 200), ...str('outcome', REQUEST_SUMMARY_MAX + 200), ...str('ref', 200), ...str('asked', 600),
+      ...(REQUEST_RESULTS.includes(r.result as RequestResult) ? { result: r.result } : {}),
       ...(r.uncertain === true ? { uncertain: true } : {}), ...(r.told === true ? { told: true } : {}), ...genOf(r.gen),
     } as SessionSent);
   }

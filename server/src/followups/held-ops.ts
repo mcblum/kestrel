@@ -2,8 +2,9 @@
 // session orchestrates it. One with a run is asked of that computer; one without starts on the computer asked, once the
 // account has it down as that computer's (claim.ts), so a phone or another desktop never starts a second orchestrator.
 import { Refused } from '@kestrel/agent-contract/core';
-import type { FindHolder, HeldFunnel } from '@kestrel/held';
-import { claimRun, publishRun, type RunClaimDeps } from './claim.ts';
+import { asPlanAsk } from '@kestrel/factories';
+import type { FindHolder, HeldFunnel, Holder } from '@kestrel/held';
+import { claimRun, publishRun, settleHandHold, type RunClaimDeps } from './claim.ts';
 import { checkFollowupShown, followupStays, type FollowupsOverConnectDeps } from './over-connect.ts';
 import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 import { runComputers, type RunComputersDeps } from './computers.ts';
@@ -25,7 +26,7 @@ export interface FollowupOpsDeps extends Omit<RunComputersDeps, 'held'>, Pick<Fo
 }
 
 export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): void {
-  held.holdersOf('followup', async (id) => {
+  const holderOf = async (id: string): Promise<Holder> => {
     const written = (await deps.followups()?.runnerOf(id)) ?? null;
     // A checklist from before the run may be all that is here: who runs it is written down beside it.
     const run = (await deps.followups()?.view())?.rows.find((row) => row.id === id)?.runSessionId ?? written?.session;
@@ -41,7 +42,8 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
     if (isOther(runner)) return { here: false, machine: runner };
     const claimed = await elsewhere.runClaimedBy?.(id);
     return isOther(claimed) ? { here: false, machine: claimed } : { here: true };
-  });
+  };
+  held.holdersOf('followup', holderOf);
   held.handle('followups.run', async ({ id, machine, phone }, from) => {
     const [followups, runs] = [deps.followups(), deps.runs()];
     if (!followups || !runs) throw new Refused('Followups are not available here.');
@@ -56,10 +58,34 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
       sessionHolder: deps.sessionHolder,
     };
     return runs.start(id, machine, (row) => runComputers({ ...deps, held }, row, here), {
+      ...(phone ? { chooses: true } : {}),
       ...(remote ? { mayStart: deps.mayStart } : {}),
       // A followup that stays on this computer is on no other, so nothing of it is claimed.
       claim: async (row) => ((await followupStays(over, row)) ? null : claimRun(claims, id)),
       publish: async (row) => { if (!(await followupStays(over, row))) await publishRun(claims, id); },
     });
+  });
+  // The plan is changed where the list runs, so a change and a start never cross.
+  held.handle('followups.plan', async ({ id, change }, from) => {
+    const [followups, runs] = [deps.followups(), deps.runs()];
+    if (!followups || !runs) throw new Refused('Followups are not available here.');
+    if (from !== null) await checkFollowupShown({ workspace: deps.workspace, followups, keptOff: deps.projectKeptOff() }, id, false);
+    await runs.plans.ask(id, change, from !== null ? deps.mayStart : undefined);
+    const asked = asPlanAsk(change);
+    if (from !== null || asked.do !== 'hold') return {};
+    const row = (await followups.view()).rows.find((r) => r.id === id);
+    const isRunHere = row?.runSessionId !== undefined && (await runs.isHere(id, row.runSessionId));
+    if (!row || isRunHere || (await followupStays({ workspace: deps.workspace, followups, keptOff: deps.projectKeptOff() }, row))) return {};
+    // No run of this list is known to be here, which may only be news that has not arrived: the account settles it.
+    try {
+      const settled = await settleHandHold({
+        elsewhere: deps.elsewhere(), isRunElsewhere: async () => !(await holderOf(id)).here, holds: () => followups.heldByHand(id, asked.item),
+      }, id, asked.item, asked.attempt);
+      if (settled === 'elsewhere') await held.perform('followups.plan', { id, change });
+    } catch (error) {
+      await runs.plans.ask(id, { do: 'release', item: asked.item, attempt: asked.attempt });
+      throw error;
+    }
+    return {};
   });
 }

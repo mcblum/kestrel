@@ -1,0 +1,133 @@
+/* The plan of a followup's run (#/followup/<id>). A box is a Listing whose rows, checkboxes and grips are the shared
+   ones: only what is inside a row's own cells, and what stands between the boxes, is laid out here. */
+.kestrel .plan-page { --col-wide: 1480px; --plan-number: 28px; }
+/* The same rhythm whether the selection bar is there or not. */
+.kestrel .page.column.plan-page { row-gap: 16px; }
+.kestrel .plan-top { display: grid; justify-items: start; gap: 8px; }
+.kestrel .plan-top > .page-head { width: 100%; }
+.kestrel .plan-back { display: inline-flex; align-items: center; gap: 6px; }
+.kestrel .plan-back svg { width: 13px; height: 13px; }
+.kestrel .plan-hint { margin: 0; color: var(--s-muted); font-size: 12px; font-weight: 400; }
+
+.kestrel .plan-panel { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 12px var(--listing-inset); border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-paper); font-size: 13px; }
+.kestrel .plan-panel > svg { width: 16px; height: 16px; margin-top: 2px; }
+.kestrel .plan-panel p { margin: 0; overflow-wrap: anywhere; }
+.kestrel .plan-panel p + p { color: var(--s-muted); }
+.kestrel .plan-panel p > strong { font-weight: 600; margin-inline-end: 12px; }
+.kestrel .plan-panel small { font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-uses { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.kestrel .plan-uses > span { display: inline-flex; align-items: center; min-width: 0; }
+.kestrel .plan-uses .picker-button { font-size: 12px; }
+.kestrel .plan-uses .ctl { --ctl-caret: 9px; }
+.kestrel .plan-uses .ctl:has(.picker-button)::after { font-size: 13px; }
+.kestrel .plan-settings .ctl-field .ctl-button { height: 30px; }
+.kestrel .plan-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .kestrel .plan-spin { animation: plan-spin 1.4s linear infinite; }
+  @keyframes plan-spin { to { rotate: 360deg; } }
+}
+
+.kestrel .plan-conflicts { display: grid; gap: 10px; padding: 12px var(--listing-inset); border: 1px solid color-mix(in srgb, var(--s-amber) 45%, var(--s-line)); border-radius: 10px; background: var(--s-paper); font-size: 13px; }
+.kestrel .plan-conflicts > strong { font-weight: 600; }
+.kestrel .plan-conflicts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kestrel .plan-conflicts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.kestrel .plan-conflicts li > span:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .plan-conflicts small { display: block; font-size: 12px; color: var(--s-muted); }
+
+/* Tracks past what fits start a new row. */
+.kestrel .plan-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 24px 16px; }
+.kestrel .plan-track { display: grid; min-width: 0; }
+/* One pixel more than the row's inset: the boxes below have a border. */
+.kestrel .plan-track-head { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr) auto; align-items: center; gap: var(--inbox-row-gap); min-height: 32px; padding-inline: calc(var(--listing-inset) + 1px); font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-track-head h2 { margin: 0; padding-inline-start: var(--inbox-open-padding); font-size: 13px; font-weight: 600; color: var(--s-ink); }
+
+.kestrel .plan-box { --card-radius: 10px; position: relative; border: 1px solid var(--s-line); border-radius: var(--card-radius); background: var(--s-paper); }
+.kestrel .plan-box[data-stand=needs] { --working-trace-color: var(--s-amber); border-color: color-mix(in srgb, var(--s-amber) 45%, var(--s-line)); }
+.kestrel .plan-box[data-stand=stopped] { border-color: color-mix(in srgb, light-dark(#b33832, #ed8b84) 45%, var(--s-line)); }
+/* The rows' hover background follows the box's corners. The trace is drawn over them. */
+.kestrel .plan-box > .inbox-list > li:first-child { border-start-start-radius: calc(var(--card-radius) - 1px); border-start-end-radius: calc(var(--card-radius) - 1px); }
+.kestrel .plan-box > .inbox-list > li:last-child { border-end-start-radius: calc(var(--card-radius) - 1px); border-end-end-radius: calc(var(--card-radius) - 1px); border-bottom: 0; }
+.kestrel .plan-box > .working-trace { z-index: 1; }
+
+/* The stroke that sets a box's name apart from its items: darker than the lines between them. */
+.kestrel .plan-box .plan-head { border-bottom: 1px solid color-mix(in srgb, var(--s-ink) 45%, var(--s-line)); }
+.kestrel .plan-head h3 { margin: 0; padding: var(--inbox-open-padding); min-width: 0; font-size: 13px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
+.kestrel .plan-head .inbox-status { flex-direction: row; align-items: center; max-width: none; gap: 4px; }
+/* Without a grip a row's last cells are the status's or the item's. */
+.kestrel .plan-head > .inbox-status:last-child { grid-column: 3 / -1; }
+.kestrel .plan-item > .inbox-open { grid-column: 2 / 4; }
+.kestrel .plan-item > .inbox-open:last-child { grid-column: 2 / -1; }
+.kestrel .plan-doer { display: grid; place-items: center; width: 24px; height: 28px; color: var(--s-muted); }
+.kestrel .plan-doer svg { width: 15px; height: 15px; }
+.kestrel .plan-grip { cursor: grab; }
+.kestrel .plan-grip:disabled { cursor: default; opacity: .35; }
+.kestrel .plan-grip:focus-visible { outline: 2px solid var(--s-ink); outline-offset: -2px; border-radius: 6px; }
+
+.kestrel .plan-item > .inbox-open { display: grid; grid-template-columns: var(--plan-number) minmax(0, 1fr) 16px; align-items: center; gap: 2px 4px; }
+/* A todo takes two lines at most; an opened one is there whole. */
+.kestrel .plan-item .inbox-title { white-space: normal; overflow-wrap: anywhere; line-height: 18px; }
+.kestrel :is(.plan-item [aria-expanded=false] .inbox-title, .plan-todo) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.kestrel .plan-item .inbox-open:hover .inbox-title { text-decoration: none; }
+.kestrel .plan-item[data-done] .inbox-title, .kestrel .plan-item[data-done] .inbox-open:hover .inbox-title { text-decoration: line-through; color: var(--s-muted); }
+.kestrel .plan-item[data-later] .inbox-title { color: var(--s-muted); }
+.kestrel .plan-item .inbox-meta { grid-column: 2; gap: 5px; }
+.kestrel .plan-item .inbox-meta svg { width: 12px; height: 12px; }
+.kestrel .plan-number { color: var(--s-muted); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.kestrel .plan-chevron { width: 14px; height: 18px; color: var(--s-muted); }
+.kestrel .inbox-open[aria-expanded=true] .plan-chevron { rotate: 90deg; }
+
+/* What a row opens to: under the row's own text, or the full width of the box for its settings. */
+.kestrel .plan-detail { display: grid; gap: 6px; padding: 8px var(--listing-inset) 12px; padding-inline-start: calc(var(--listing-inset) + var(--inbox-title-inset) + var(--plan-number) + 4px); border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); font-size: 12px; }
+.kestrel .plan-detail:has(> .plan-settings) { padding-inline-start: var(--listing-inset); }
+.kestrel .plan-detail.plan-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 6px; padding-inline-start: calc(var(--listing-inset) + var(--inbox-title-inset)); }
+.kestrel .plan-detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kestrel .plan-detail small { min-width: 0; font-size: 12px; color: var(--s-muted); overflow-wrap: anywhere; }
+.kestrel .plan-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kestrel :is(.plan-detail, .plan-empty) .form-control { width: 100%; min-width: 0; height: 30px; font-size: 12px; }
+.kestrel .plan-detail-actions > .form-control { flex: 1 1 140px; width: auto; }
+
+.kestrel .plan-settings, .kestrel .plan-settings fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.kestrel .plan-field { display: grid; gap: 4px; min-width: 0; font-size: 12px; font-weight: 500; }
+.kestrel .plan-waits { display: grid; gap: 4px; }
+.kestrel .plan-waits > span { font-weight: 500; }
+.kestrel .plan-waits ul { list-style: none; margin: 0; padding: 0; }
+.kestrel .plan-waits li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kestrel .plan-waits li > span { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .plan-waits small { display: block; }
+.kestrel .plan-settings footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--s-muted); }
+
+/* The visualizer's status chip, at a row's height. */
+.kestrel .plan-chip { --tone: var(--s-muted); height: 24px; border: 0; font-family: inherit; font-size: 11px; color: var(--tone); gap: 4px; }
+.kestrel .plan-chip[data-stand=needs] { --tone: var(--s-amber); }
+.kestrel .plan-chip[data-stand=stopped] { --tone: light-dark(#b33832, #ed8b84); }
+.kestrel button.plan-chip:hover { background: color-mix(in srgb, var(--tone) 18%, transparent); }
+.kestrel .plan-chip svg { flex: none; }
+
+/* Between two boxes: why the lower one waits. Its arrow stands under the checkboxes. */
+.kestrel .plan-bridges { position: relative; display: grid; gap: 4px; padding-block: 8px; padding-inline: calc(var(--listing-inset) + 1px); font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-step:first-of-type > .plan-bridges:empty { padding-block: 0; }
+.kestrel .plan-bridges p { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr); align-items: start; gap: var(--inbox-row-gap); margin: 0; overflow-wrap: anywhere; }
+.kestrel .plan-bridges svg { width: 14px; height: 18px; justify-self: center; }
+.kestrel .plan-track-end { position: relative; min-height: 20px; }
+
+.kestrel .plan-empty { display: grid; gap: 8px; padding: 16px var(--listing-inset); border: 1px dashed var(--s-line); border-radius: 10px; color: var(--s-muted); font-size: 12px; }
+.kestrel .plan-empty p { margin: 0; }
+
+/* Where a dragged box or item lands. */
+.kestrel .plan-item { position: relative; }
+.kestrel :is(.plan-item, .plan-box, .plan-bridges, .plan-track-end):is([data-target=before], [data-target=after])::after { content: ''; position: absolute; z-index: 2; top: -1px; inset-inline: 0; border-top: 2px solid var(--s-ink); pointer-events: none; }
+.kestrel :is(.plan-item, .plan-box)[data-target=after]::after { top: auto; bottom: -1px; }
+.kestrel .plan-box:is([data-target=before]):not(:has(> .working-trace))::after { top: -5px; }
+.kestrel .plan-box[data-target=after]::after { bottom: -5px; }
+.kestrel :is(.plan-box, .plan-empty)[data-target=in] { border-color: var(--s-ink); border-style: solid; }
+
+.kestrel .plan-outside { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 14px var(--listing-inset) 0; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-outside > strong { font-weight: 600; }
+.kestrel .plan-outside .plan-number { margin-inline-end: 12px; }
+
+@container (max-width: 620px) {
+  .kestrel .plan-panel { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
+  .kestrel .plan-panel > .plan-panel-actions { grid-column: 2; }
+  /* The grips say it themselves. */
+  .kestrel .plan-page .listing-bar > .plan-hint { display: none; }
+}

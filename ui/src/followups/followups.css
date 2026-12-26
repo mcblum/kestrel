@@ -21,6 +21,8 @@
 /* The checkbox sits in a slot one line tall, so it is centred on the item's first line however many lines it wraps to. */
 .kestrel .fu-items .fu-check { display: inline-flex; align-items: center; flex: none; height: 1lh; }
 .kestrel .fu-items .fu-check input { margin-block: 0; }
+/* In the side column and on the Followups page a todo takes two lines at most; its menu shows it whole. */
+.kestrel :is(.fu-pinned, .fu-wall-card) .fu-item-text:not([data-whole]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .kestrel .fu-items .fu-check:has(input:checked) + span { text-decoration: line-through; color: var(--s-muted); }
 .kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }

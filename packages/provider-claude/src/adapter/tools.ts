@@ -483,6 +483,29 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
         (args) => guarded(() => host.followupCheck(args)),
       ),
       tool(
+        'followup_plan',
+        'Only for a session Kestrel started to review a followup’s list: hand in the plan for working through it. Tracks run side by side; the steps of a track run in order. Every open item goes in exactly one step, by its key. The user changes and confirms the plan, and Kestrel then starts the work. Refused with everything to mend when the plan cannot be used.',
+        {
+          tracks: z.array(z.object({
+            steps: z.array(z.object({
+              name: z.string().describe('What the work is, in a few words, such as "Fix receipt emails".'),
+              by: z.enum(['session', 'factory', 'you']).describe('session: an agent Kestrel starts. factory: a request to one of the account’s factories. you: only the user can do it.'),
+              items: z.array(z.string()).describe('The keys of the items, in the order to do them.'),
+              project: z.string().optional().describe('The project the work is in, when it is not the followup’s own.'),
+              computer: z.string().optional().describe('The computer a session must run on. Leave out unless the item needs a certain one.'),
+              factory: z.string().optional().describe('For by: factory, which one.'),
+            })),
+          })),
+          waits: z.array(z.object({
+            item: z.string().describe('The key of the item that waits.'),
+            after: z.string().describe('The key of the item that must be done first.'),
+            why: z.string().describe('Why, in a few words.'),
+          })).optional().describe('Every item that truly needs another first, within a track or across tracks.'),
+          dates: z.array(z.object({ item: z.string(), not_before: z.string().describe('YYYY-MM-DD') })).optional().describe('Items that may only start on a day.'),
+        },
+        (args) => guarded(() => host.followupPlan(args)),
+      ),
+      tool(
         'ticket_update',
         "Propose a change to the ticket this session works on or a listed ticket named by key: move it to In progress or In review, or add a comment. It never waits: the user is shown a card and may allow, deny or answer once for all; a change they already allowed always is made at once. The result says which. Never move a ticket to done, reassign it or edit it, and never change it in the tracker any other way. Refused when the session has no ticket, its tracker is not connected, or tickets are off.",
         {

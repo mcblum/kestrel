@@ -7,10 +7,11 @@ import { randomUUID } from 'node:crypto';
 import { changeChecklist, readChecklist } from './edit.ts';
 import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
-import { stampSet } from '@kestrel/agent-contract/sidebar';
+import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import { type FollowupRunner, type LetGo, letGoOf, bookWithChange, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
-import { sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
-import type { Followup } from '@kestrel/agent-contract/core';
+import { bookWithByHand, bookWithPlan, byHandsOf, planOf, plansOf } from '../shared/followup-plan-fields.ts';
+import { byHandStands, heldBy, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
+import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan } from '@kestrel/agent-contract/core';
 import type { FollowupRuns } from './runs.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 
@@ -30,6 +31,40 @@ export interface FollowupsDeps {
 
 const mint = (): string => randomUUID();
 
+export const PLAN_HAS_ITEM = 'The run plan has started this item already. Open the plan to follow it.';
+
+export const HELD_BY_HAND = 'A session is being started for this item already. Wait for it to open.';
+
+export const HAS_SESSION = 'This item already has a session. Archive that session to start another.';
+
+type Availability = ReturnType<typeof sessionAvailability>;
+
+/** Throws while the plan has an item: a try of it is starting, a factory is asked for it, or its session is not known to be archived. */
+function checkPlanLetsGo(book: Fields, id: string, item: Followup['items'][number], availability: Availability, session?: unknown): void {
+  const held = item.checked ? [] : Object.values(planOf(book, id)?.work ?? {}).flatMap((work) => heldBy(work, item.key!) ?? []);
+  if (held.some((w) => w.id !== session && (w.state === 'starting' || (w.state === 'started' && (w.kind === 'request' || availability(w.id) !== 'archived'))))) throw new Refused(PLAN_HAS_ITEM);
+}
+
+const stands = (hold: ByHand, availability: Availability, now: number): boolean =>
+  byHandStands(hold, hold.session ? availability(hold.session) : 'missing', now);
+
+/**
+ * The book once a session the user started is named on its item (`launchAttempt`, the attempt that held it). While the
+ * followup has a plan the hold stays, with that session: the computer that runs the list may not have heard of either.
+ */
+function bookLinkedByHand(book: Fields, id: string, items: Followup['items'], body: Record<string, unknown>, availability: Availability, now: number): Fields {
+  if (body.launchKey === undefined) return book;
+  const entry = typeof body.item === 'number' ? items[body.item] : items.find((i) => i.launchKey === body.launchKey);
+  if (!entry?.key) return book;
+  checkPlanLetsGo(book, id, entry, availability, body.launchedSessionId);
+  if (typeof body.launchAttempt !== 'string' || typeof body.launchedSessionId !== 'string') return book;
+  const attempt = body.launchAttempt;
+  const standing = byHandsOf(book, id, entry.key).filter((hold) => stands(hold, availability, now));
+  // An attempt that still has its hold was let through; another's beside it is on its way to be refused.
+  if (standing.length && !standing.some((hold) => hold.id === attempt)) throw new Refused('That item now belongs to another session.');
+  return bookWithByHand(book, id, entry.key, attempt, planOf(book, id) ? { id: attempt, at: now, session: body.launchedSessionId } : null, now);
+}
+
 /** The book's followups as every view draws them. Pure. */
 export function viewOfBook(book: Parameters<typeof followupsOf>[0], state: Pick<WorkspaceState, 'sessions' | 'archived'>): FollowupsView {
   const entries: FollowupEntry[] = [];
@@ -41,7 +76,7 @@ export function viewOfBook(book: Parameters<typeof followupsOf>[0], state: Pick<
     }
     manual.push({ ...followup, id, turn: head.turn, at: head.at, sessionId: null, sessionTitle: '', projectId: head.project, archived: false, replyId: null });
   }
-  return followupsView(entries, state.sessions, state.archived.sessions, pinnedOf(book), manual);
+  return followupsView(entries, state.sessions, state.archived.sessions, pinnedOf(book), manual, plansOf(book));
 }
 
 export class FollowupsService {
@@ -95,7 +130,8 @@ export class FollowupsService {
       await this.deps.book.change((book, now) => {
         const current = followupOf(book, id);
         if (!current || current.head.session !== null) throw new Refused('That followup is no longer listed.');
-        return { book: bookWithChange(book, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, availability), mint), now), answer: undefined };
+        const linked = bookLinkedByHand(book, id, current.followup.items, body, availability, now);
+        return { book: bookWithChange(linked, id, current.followup, withKeys(changeChecklist(current.followup, body, internal, availability), mint), now), answer: undefined };
       });
       return this.view();
     }
@@ -123,13 +159,68 @@ export class FollowupsService {
       const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
       const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
-      const saved = bookWithChange(book, row.id, current.followup, next, now);
-      return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(saved, row.id, { session: next.runSessionId, machine: body.runner }, now) : saved, answer: next };
+      const saved = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
+      // A run begins with the review of its list, in the very write that names its session: never a run with no plan.
+      const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now }, now) : saved;
+      return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(begun, row.id, { session: next.runSessionId, machine: body.runner }, now) : begun, answer: next };
     });
     const latest = (await this.view()).rows.find((entry) => entry.id === row.id);
     if (latest) return latest;
     // Its session is gone from the view since: what was saved, on the row as it was.
     return { ...(row as FollowupRow), ...changed };
+  }
+
+  /**
+   * Holds an item for a session the user is about to start of it (`attempt`), in the book of the computer that runs the
+   * list, where the plan's own starts are decided: so of the two only one goes on. Refused when the plan, a
+   * session or another attempt has the item.
+   */
+  async holdByHand(id: string, item: string, attempt: string): Promise<void> {
+    await this.taken();
+    const availability = sessionAvailability(await this.deps.workspace.view());
+    await this.deps.book.change((book, now) => {
+      const current = followupOf(book, id)?.followup;
+      if (!current || current.followupArchived) throw new Refused('Restore this followup before starting its items.');
+      const entry = current.items.find((i) => i.key === item);
+      if (!entry) throw new Refused('That item was removed.');
+      checkPlanLetsGo(book, id, entry, availability);
+      // The computer that asks may not have heard of this session, so its own check of the item is not enough.
+      if (entry.launchedSessionId && availability(entry.launchedSessionId) !== 'archived') throw new Refused(HAS_SESSION);
+      const others = byHandsOf(book, id, item).filter((hold) => hold.id !== attempt);
+      if (others.some((hold) => stands(hold, availability, now))) throw new Refused(HELD_BY_HAND);
+      const cleared = others.reduce((next, hold) => bookWithByHand(next, id, item, hold.id, null, now), book);
+      return { book: bookWithByHand(cleared, id, item, attempt, { id: attempt, at: now }, now), answer: undefined };
+    });
+  }
+
+  /** The user's own starts that hold an item now, as this computer's book says. */
+  async heldByHand(id: string, item: string): Promise<ByHand[]> {
+    const [book, view] = await Promise.all([this.deps.book.book(), this.deps.workspace.view()]);
+    const availability = sessionAvailability(view);
+    return byHandsOf(book, id, item).filter((hold) => stands(hold, availability, Date.now()));
+  }
+
+  /** The session an attempt held an item for did not start. A hold of any other attempt stays, and one that made its session. */
+  async releaseByHand(id: string, item: string, attempt: string): Promise<void> {
+    await this.deps.book.change((book, now) => {
+      const hold = byHandsOf(book, id, item).find((h) => h.id === attempt);
+      return { book: hold && !hold.session ? bookWithByHand(book, id, item, attempt, null, now) : book, answer: undefined };
+    });
+  }
+
+  /**
+   * The one write of a followup's plan. `change` is given the plan and the checklist as the book has them in this very
+   * step, so nothing decided on an older look is written; the same plan back writes nothing, null takes it away.
+   */
+  async plan(id: string, change: (plan: FollowupPlan | null, followup: Followup) => FollowupPlan | null): Promise<FollowupPlan | null> {
+    await this.taken();
+    return this.deps.book.change((book, now) => {
+      const current = followupOf(book, id);
+      if (!current || current.followup.followupArchived) throw new Refused('Restore this followup before running it.');
+      const before = planOf(book, id);
+      const after = change(before, current.followup);
+      return { book: bookWithPlan(book, id, before, after, now), answer: after };
+    });
   }
 
   /** A followup this computer let go of past its limit: where it came from; null when it is still here or never was. */
@@ -173,6 +264,7 @@ export class FollowupsService {
 
   close(): void {
     for (const stop of this.unsubscribe) stop();
+    void this.runs?.close();
     this.listeners.clear();
   }
 }

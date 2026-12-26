@@ -234,8 +234,11 @@ export async function claimFollowupRun(claims: JobExpectations, followup: string
   return answer;
 }
 
-/** The computer of the account that has the claim on a followup's run; null when none does, or the service cannot be asked. */
-export const followupRunHolder = async (claims: JobExpectations, followup: string): Promise<string | null> => holderOf(await runClaim(claims, followup));
+/** The computer of the account that has the claim on a followup's run; null when none does, undefined when the service cannot be asked or will not say. */
+export async function followupRunHolder(claims: JobExpectations, followup: string): Promise<string | null | undefined> {
+  const claim = await runClaim(claims, followup);
+  return claim && 'holder' in claim ? claim.holder : undefined;
+}
 
 export class JobVerdicts {
   private cursor: number | null = null;

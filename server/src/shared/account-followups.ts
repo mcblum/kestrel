@@ -15,6 +15,7 @@
 //   f|<id>|i|<key>|lk             the item's launch key (a run's or Start session's)
 //   f|<id>|i|<key>|ls             the session started from it
 //   f|<id>|i|<key>|done           an agent's completion of it ({ token, title, undone? })
+//   f|<id>|plan, f|<id>|p:…       the plan of its run, a field for each part (shared/followup-plan-fields.ts)
 //   fr|<id>                       who runs it ({ session, machine }): the account's one record of it, so it goes whenever the
 //                                 followup may travel, even when its checklist is too large or trimmed from the record
 //                                 or let go of here; no window, phone or agent is sent it
@@ -35,6 +36,7 @@ import type { Followup, FollowupItemSource, FollowupSource } from '@kestrel/agen
 import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/sidebar';
 import { followupId, type FollowupEntry } from '@kestrel/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
+import { planProjects, planProjectsRenamed } from './followup-plan-fields.ts';
 
 /** The list every computer's record is in, before tagging. */
 export const FOLLOWUPS_LIST = 'followups';
@@ -331,7 +333,8 @@ export function bookKept(book: Fields, known: ReadonlySet<string> | null, names:
   if (!names) return out;
   const private_ = staying(out, names, false);
   // One let go of here that the account still knows by its run or its withdrawal: withdrawn, or kept so, all the same.
-  for (const id of followupIdsLetGo(out)) if ((runnerOf(out, id) || typeof out[withdrawnField(id)]?.[1] === 'string') && staysPrivate(out, id, names)) private_.add(id);
+  const planned = planProjects(out);
+  for (const id of followupIdsLetGo(out)) if ((runnerOf(out, id) || typeof out[withdrawnField(id)]?.[1] === 'string') && staysPrivate(out, id, names, planned)) private_.add(id);
   const me = names.me;
   if (me === undefined) return out;
   const marks: Record<string, FieldValue> = {};
@@ -409,10 +412,12 @@ function letGoMarks(book: Fields, ids: ReadonlySet<string>): Record<string, Fiel
 }
 
 /**
- * Whether one followup stays on this computer for privacy: a session that stays here, a project kept off, a key shape.
+ * Whether one followup stays on this computer for privacy: a session that stays here, a project kept off (its plan's too), a key shape.
  * One let go of is judged by what its mark kept; one this computer cannot tell about stays.
  */
-function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
+function staysPrivate(book: Fields, id: string, names: FollowupNames, planned: ReadonlyMap<string, ReadonlySet<string>> = planProjects(book)): boolean {
+  // Its plan does work in a project that is kept off: the plan names it, so the followup stays with it.
+  if ([...(planned.get(id) ?? [])].some((project) => names.project(project) === null)) return true;
   const found = followupOf(book, id);
   const from = found ? { ...found.head, key: holdsAKey(found.followup) } : letGoOf(book, id);
   if (!from) return true;
@@ -426,7 +431,8 @@ function staysPrivate(book: Fields, id: string, names: FollowupNames): boolean {
  * (`fieldFits`), which go whole rather than arrive elsewhere with a part missing.
  */
 function staying(book: Fields, names: FollowupNames, size: boolean): Set<string> {
-  const out = new Set(followupIds(book).filter((id) => followupOf(book, id) !== null && staysPrivate(book, id, names)));
+  const planned = planProjects(book);
+  const out = new Set(followupIds(book).filter((id) => followupOf(book, id) !== null && staysPrivate(book, id, names, planned)));
   if (!size) return out;
   for (const [key, stamped] of Object.entries(book)) {
     if (fieldFits(key, stamped)) continue;
@@ -439,7 +445,8 @@ function staying(book: Fields, names: FollowupNames, size: boolean): Set<string>
 /** What of the book travels: every followup that may leave, its project renamed to the account's name, within a record's limits. Pure. */
 export function travelling(book: Fields, names: FollowupNames): Fields {
   const stays = staying(book, names, true);
-  const renamed: Record<string, FieldValue> = {};
+  const planned = planProjects(book);
+  const renamed: Record<string, FieldValue> = planProjectsRenamed(book, names.project);
   for (const id of followupIds(book)) {
     if (stays.has(id)) continue;
     const head = asHead(book[headField(id)]![1]);
@@ -452,7 +459,7 @@ export function travelling(book: Fields, names: FollowupNames): Fields {
     if (key.startsWith(LET_GO)) continue;
     // Who runs it goes with a checklist too large to go, or let go of here: another computer may have it from before. It
     // stays with a private one, and where this computer never had the followup and so cannot tell: its runner sends it.
-    if (key.startsWith(RUNNER) && staysPrivate(book, key.slice(RUNNER.length), names)) continue;
+    if (key.startsWith(RUNNER) && staysPrivate(book, key.slice(RUNNER.length), names, planned)) continue;
     const id = followupOfField(key);
     if (id !== null && stays.has(id)) continue;
     if (!fieldFits(key, stamped)) continue;
@@ -522,6 +529,10 @@ export function arriving(fields: Fields, names: Pick<FollowupNames, 'projectIn'>
     if (local === head.project) continue;
     out ??= { ...fields };
     out[key] = [stamped[0], headValue({ ...head, project: local })];
+  }
+  for (const [key, value] of Object.entries(planProjectsRenamed(fields, names.projectIn))) {
+    out ??= { ...fields };
+    out[key] = [fields[key]![0], value];
   }
   return out ?? fields;
 }

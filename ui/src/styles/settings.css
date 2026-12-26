@@ -91,10 +91,10 @@
 .kestrel .preset-mobile-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .kestrel .preset-agent-field, .kestrel .preset-model-field { display: grid; gap: 6px; min-width: 0; }
 .kestrel .preset-list .ctl { display: block; min-width: 0; }
-.kestrel .preset-list .ctl-button { display: flex; align-items: center; width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px; font-size: 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-bg); }
-.kestrel .preset-list .ctl-button::after { content: ''; flex: none; width: 5px; height: 5px; margin-left: auto; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-2px) rotate(45deg); }
-.kestrel .preset-list .ctl-button:hover { background: var(--s-soft); }
-.kestrel .preset-list .ctl-button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
+.kestrel :is(.preset-list, .ctl-field) .ctl-button { display: flex; align-items: center; width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px; font-size: 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-bg); }
+.kestrel :is(.preset-list, .ctl-field) .ctl-button::after { content: ''; flex: none; width: 5px; height: 5px; margin-left: auto; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.kestrel :is(.preset-list, .ctl-field) .ctl-button:hover { background: var(--s-soft); }
+.kestrel :is(.preset-list, .ctl-field) .ctl-button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
 .kestrel .preset-list .ctl-model-name { min-width: 0; white-space: nowrap; }
 .kestrel .preset-list .saved-action-remove { height: 34px; }
 /* A preset whose model its agent does not list now: an error, so the error colour. */

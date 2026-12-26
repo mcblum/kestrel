@@ -318,6 +318,8 @@ for (const theme of ['light', 'dark']) {
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
       ['project-sessions', '.stable .trow', true],
+      // The plan of a followup's run: a box's own header row, then an item of it.
+      ['plan', '.plan-head', true], ['plan', '.plan-item', true],
     ];
     test(`artifacts tiles keep their checkbox, name and menu inside the tile, hovered or not (${theme}, ${size})`, { skip }, async () => {
       const { tab, errors, close } = await open('artifacts&view=grid', theme, width);

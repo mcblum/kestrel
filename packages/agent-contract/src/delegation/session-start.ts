@@ -24,6 +24,9 @@ export interface RemoteStartPick {
   model?: string;
   /** The user picked `model`, so an empty id is Default. Absent: `''` may be the preselected row of a client from before `saved`. */
   modelPicked?: boolean;
+  /** The effort and fast mode picked with `model`. Absent: what this computer remembers for the agent. */
+  effort?: string;
+  fast?: boolean;
   /** Absent: the mode this computer's New session box would start in, never Bypass. */
   mode?: RemoteStartMode;
 }
@@ -143,7 +146,7 @@ export function remoteStartRun(pick: RemoteStartPick, presets: readonly ModelPre
     const model = startId(known.models, picked) ?? (!known.fromSdk && picked === saved ? picked : undefined);
     if (model === undefined) throw new Refused(notAModel(pick.agent, here));
     const c = choicesFor(r, pick.agent);
-    const fitted = fitToModel(known.models, { model, effort: c.effort, fast: c.fast });
+    const fitted = fitToModel(known.models, { model, effort: pick.effort ?? c.effort, fast: pick.fast ?? c.fast });
     return { agent: pick.agent, ...filled(model, fitted.effort ?? '', fitted.fast === true), permission: permissionOf(c.permission), modelChosen: true };
   }
   if (pick.agent !== undefined) {

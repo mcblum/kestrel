@@ -98,6 +98,8 @@ export interface SessionAsk {
   factory: string;
   project?: string | null;
   waits: boolean;
+  /** What Kestrel itself sends it for (`SessionSent.ref`): one request for each, whatever happened in between. */
+  ref?: string;
 }
 
 /** An ordinary session as a request reads it. */
@@ -206,6 +208,13 @@ export class FactoryRequests {
     void this.runner.run();
   }
 
+  /** Told whenever what a session here sent changed: taken, waiting on the user, over. */
+  onSent(listener: () => void): () => void {
+    this.sentListeners.add(listener);
+    return () => this.sentListeners.delete(listener);
+  }
+  private readonly sentListeners = new Set<() => void>();
+
   async close(): Promise<void> {
     this.offs.forEach((off) => off());
     await this.runner.close();
@@ -293,7 +302,7 @@ export class FactoryRequests {
     return this.withSessionRecord(ask.session, async (sent, save) => {
       // The same words to the same factory, sent before with no answer in time: resent under the same key, so the taking
       // computer records it once whether or not it took it the first time.
-      const again = sent.find((s) => s.uncertain && !s.told && s.factory === f.id && s.words === words && (s.project ?? null) === project && s.key);
+      const again = sent.find((s) => s.uncertain && !s.told && s.factory === f.id && s.words === words && (s.project ?? null) === project && s.key && (s.ref ?? null) === (ask.ref ?? null));
       // Resent only within the window the taking computer keeps receipts for; after it, never (it may have been done).
       if (again && this.deps.now() - again.at >= RESEND_WINDOW_MS) throw new Refused(resendExpiredRefusal(f.name));
       if (!again) {
@@ -325,7 +334,7 @@ export class FactoryRequests {
       // Kept before it is taken: an outcome can come back before this call returns, and a record that names it is how
       // that outcome is accepted. Taken away again only when it was surely not taken: a refusal the other computer gave,
       // with no earlier try whose outcome is unknown.
-      const record: SessionSent = { arrival, factory: f.id, factoryName: f.name, waits, machine: taker === 'here' ? this.deps.machine() : taker.machine.id, at: again?.at ?? this.deps.now(), key, words, ...(project ? { project } : {}) };
+      const record: SessionSent = { arrival, factory: f.id, factoryName: f.name, waits, machine: taker === 'here' ? this.deps.machine() : taker.machine.id, at: again?.at ?? this.deps.now(), key, words, ...(project ? { project } : {}), ...(ask.ref ? { ref: ask.ref } : {}) };
       const others = sent.filter((s) => s.arrival !== arrival);
       // In flight is uncertain until an answer says otherwise: a stop before that answer leaves a record a resend
       // finds (same key, same computer), never one it passes over to start a second request.
@@ -413,7 +422,10 @@ export class FactoryRequests {
       } catch {
         sent = [];
       }
-      return fn(sent, (next) => this.deps.settings.put(key, JSON.stringify(next)));
+      return fn(sent, async (next) => {
+        await this.deps.settings.put(key, JSON.stringify(next));
+        for (const listener of this.sentListeners) listener();
+      });
     });
     const held = work.catch(() => undefined);
     this.sessionLocks.set(sessionId, held);
@@ -620,7 +632,7 @@ export class FactoryRequests {
       // report retried after a stop between the two repairs it.
       await this.pending(asker, true);
       if (mine.outcome && gen === kept) return;
-      await save(sent.map((s) => (s.arrival === c.arrival ? { ...s, uncertain: undefined, told: undefined, outcome: requestOutcomeText(c.factoryName, c.outcome!), ...(gen >= 1 ? { gen } : {}) } : s)));
+      await save(sent.map((s) => (s.arrival === c.arrival ? { ...s, uncertain: undefined, told: undefined, asked: undefined, result: c.outcome!.result, outcome: requestOutcomeText(c.factoryName, c.outcome!), ...(gen >= 1 ? { gen } : {}) } : s)));
     });
   }
 
@@ -635,10 +647,11 @@ export class FactoryRequests {
       await this.deliverPending(sessionId);
       return;
     }
-    if (!c.asked) return;
-    await this.withSessionRecord(sessionId, async (sent) => {
+    await this.withSessionRecord(sessionId, async (sent, save) => {
       const mine = sent.find((s) => s.arrival === c.arrival);
       if (!mine || mine.told || !mine.waits) return;
+      if (mine.asked !== c.asked) await save(sent.map((s) => (s === mine ? { ...s, asked: c.asked } : s)));
+      if (!c.asked) return;
       await this.deps.deliverKept(sessionId, requestAskedLine(c.factoryName, c.asked!), false);
     });
   }
@@ -653,7 +666,8 @@ export class FactoryRequests {
       let next = sent;
       for (const s of sent) {
         if (!s.outcome || s.told) continue;
-        await this.deps.deliverKept(sessionId, s.outcome, true);
+        // One Kestrel sent for a plan is Kestrel's to act on: the session is told, with no turn started for it.
+        await this.deps.deliverKept(sessionId, s.outcome, !s.ref);
         next = next.map((x) => (x.arrival === s.arrival ? { ...x, told: true } : x));
         await save(next);
       }

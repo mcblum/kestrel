@@ -340,8 +340,8 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .menu-item.disabled { color: var(--s-muted); cursor: default; }
 /* A disabled item's hint is the reason, which can be a sentence: it goes under the label and wraps. */
 .kestrel .context-menu { max-width: 380px; }
-.kestrel .menu-item.disabled:has(small) { flex-wrap: wrap; row-gap: 2px; }
-.kestrel .menu-item.disabled small { flex-basis: 100%; line-height: 1.4; }
+.kestrel .menu-item.disabled:has(small):not(:has(.menu-switch)) { flex-wrap: wrap; row-gap: 2px; }
+.kestrel .menu-item.disabled:not(:has(.menu-switch)) small { flex-basis: 100%; line-height: 1.4; }
 /* A menu of one width (menuState `width`): its text wraps, a long unbroken name too, and it grows taller,
    up to the window (usePopupPlacement caps its height, and the rest scrolls). */
 .kestrel .context-menu-fixed { min-width: 0; max-width: none; box-sizing: border-box; overflow-y: auto; }

@@ -6,8 +6,9 @@
 // test here, so its fake agent's turns are that session's.
 import { Refused } from '@kestrel/agent-contract/core';
 import { bookWithRole } from '@kestrel/agent-contract/factories';
-import { FollowupsService } from '../followups/service.ts';
+import { FollowupsService, PLAN_HAS_ITEM } from '../followups/service.ts';
 import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
+import { ask, reviewed, rowOf, runFromBeforePlans, saved, type PlanDesk } from '../followups/plan-test-support.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -136,7 +137,7 @@ it.each([0, 1, 'startup failure'] as const)('reports a remote workflow outcome %
   expect(w.laptop.runtime.recordOf(parent.id)!.messages.filter(m => m.delegationReport?.markdown.includes(run.id))).toHaveLength(1);
 });
 
-it('chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
+it('in a run from before plans, chooses a remote followup worker and accepts explicit completion before that worker finishes', async () => {
   const w = await world();
   const lists = w.laptop.runtime.followups = new FollowupsService({ book: w.laptop.workspace.followups, workspace: w.laptop.workspace, runtime: w.laptop.runtime });
   lists.runs = w.laptop.runtime.followupRuns = new FollowupRuns(w.laptop.persistence, w.laptop.workspace, w.laptop.runtime, lists);
@@ -148,8 +149,6 @@ it('chooses a remote followup worker and accepts explicit completion before that
     title: 'Verify the release', items: [{ text: 'Check installer', checked: false, context: 'Use the signed build.' }, { text: 'Publish notes', checked: false }],
   }));
   const id = (await lists.view()).rows[0]!.id;
-  const choose = await window.post('/api/followups/run', { id });
-  expect(choose).toMatchObject({ status: 200, body: { computers: [{ id: null }, { id: w.mini.id() }] } });
   // Asked from another device, the computer that would run the orchestrator goes by its name, not "This computer".
   const phone = new ConnectDispatcher({ workspace: w.laptop.workspace, runtime: w.laptop.runtime, deviceId: w.laptop.id(), here: 'MacBook Pro', send: () => undefined, keptOff: () => [], desk: { kindOf: () => 'phone' } });
   expect(await phone.answer('iphone', { op: 'followups.run', args: { id } })).toMatchObject({ ok: true, result: { computers: [{ id: null, name: 'MacBook Pro' }, { id: w.mini.id(), name: 'Mac mini' }] } });
@@ -159,9 +158,7 @@ it('chooses a remote followup worker and accepts explicit completion before that
     status: 409, body: { error: 'That computer can no longer take workers for this followup.' },
   });
   await w.mini.runtime.remoteStarts.setAllowed(true);
-  const start = await window.post('/api/followups/run', { id, machine: w.mini.id() });
-  expect(start.status).toBe(200);
-  const orchestrator = start.body!.sessionId as string;
+  const orchestrator = await runFromBeforePlans(w.laptop.persistence, w.laptop.runtime, lists, id, w.mini.id());
   expect(await window.post('/api/followups/run', { id, machine: null })).toMatchObject({ body: { sessionId: orchestrator } });
   const key = (await lists.view()).rows[0]!.items[0]!.launchKey;
   w.mini.fake.hold = true;
@@ -189,6 +186,128 @@ it('chooses a remote followup worker and accepts explicit completion before that
   expect((await lists.view()).rows[0]!.items[0]!.checked).toBe(false);
   w.mini.fake.turns.at(-1)?.done();
   lists.close();
+});
+
+it('runs a box of a followup’s plan on the computer chosen for it, whose session checks its items there, and starts what waits here', async () => {
+  const w = await world();
+  const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
+    const lists = (desk.runtime.followups = new FollowupsService({ book: desk.workspace.followups, workspace: desk.workspace, runtime: desk.runtime }));
+    lists.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, lists);
+    return { ...desk, service: lists, runs: lists.runs };
+  }) as [PlanDesk & Desk, PlanDesk & Desk];
+  const id = await saved(laptop, ['Check installer', 'Publish notes'], w.shopHere.id);
+  w.mini.runtime.knownModels = async () => ({ models: [{ id: '', label: 'Default' }, { id: 'model-b', label: 'Model B' }], fromSdk: true });
+  const run = await reviewed(laptop, id, { tracks: [{ steps: [{ name: 'Installer', by: 'session', items: ['Check installer'] }, { name: 'Notes', by: 'session', items: ['Publish notes'] }] }] });
+  const work = async (name: string) => {
+    const { plan } = await rowOf(laptop, id);
+    return plan!.work[Object.values(plan!.boxes).find((b) => b.name === name)!.id] ?? [];
+  };
+  const installer = Object.values((await rowOf(laptop, id)).plan!.boxes).find((b) => b.name === 'Installer')!.id;
+  // Until the user chooses, the plan may use both computers.
+  expect((await rowOf(laptop, id)).plan!.computers).toEqual([w.laptop.id(), w.mini.id()]);
+  await ask(laptop, id, { do: 'box', box: installer, set: { machines: [w.mini.id()], agent: 'codex', model: 'model-b' } });
+  // The Mac mini does not answer in time the first time, though it started the session.
+  const attempt = w.laptop.runtime.held.attempt.bind(w.laptop.runtime.held);
+  let late = 2;
+  vi.spyOn(w.laptop.runtime.held, 'attempt').mockImplementation(async (op, args, to) => {
+    const answer = await attempt(op, args, to);
+    return op === 'session.start' && late-- > 0 ? { ok: false, reason: 'late', reached: false, late: true } as never : answer;
+  });
+  w.mini.fake.hold = true;
+  const { plan } = await rowOf(laptop, id);
+  await ask(laptop, id, { do: 'start', items: Object.keys(plan!.picks) });
+  await until(async () => (await work('Installer'))[0]?.why === 'Mac mini has not answered yet.', 'the start nobody answered is kept');
+  const [first] = await work('Installer');
+  expect(first).toMatchObject({ state: 'starting', machine: w.mini.id() });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+  await laptop.runs.engine.run();
+  clock.mockRestore();
+  expect(await work('Installer')).toMatchObject([{ id: first!.id, state: 'started' }]);
+  await until(() => w.mini.fake.starts.length > 0, 'its session is at work there');
+  expect(w.mini.fake.starts).toHaveLength(1);
+  expect(w.mini.fake.starts[0]!.options.model).toBe('model-b');
+  expect(await childThere(w.mini, first!.id)).toMatchObject({ agent: 'codex' });
+  expect((await w.laptop.workspace.elsewhere()).children).toMatchObject([{ childId: first!.id, parentId: run }]);
+  expect(await work('Notes')).toEqual([]);
+
+  // The session there checks its item off; the laptop hears of it and starts what waited.
+  for (const desk of [w.laptop, w.mini]) await desk.desk.followups!.run();
+  const answer = await w.mini.fake.starts[0]!.options.tools.followupCheck({ followup: id, item: 0 });
+  expect(answer.isError, answer.text).toBeFalsy();
+  for (const desk of [w.mini, w.laptop]) await desk.desk.followups!.run();
+  await until(async () => (await work('Notes'))[0]?.state === 'started', 'what waited is started');
+  expect((await rowOf(laptop, id)).items[0]).toMatchObject({ checked: true, agentCompletion: { title: 'Installer' } });
+  w.mini.fake.turns.at(-1)?.done();
+  for (const desk of [laptop, mini]) desk.service.close();
+});
+
+it('holds an item started by hand from another computer on the one that runs the list, before any book is synced, and refuses it when that one is away', async () => {
+  const w = await world();
+  const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
+    const lists = (desk.runtime.followups = new FollowupsService({ book: desk.workspace.followups, workspace: desk.workspace, runtime: desk.runtime }));
+    lists.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, lists);
+    return { ...desk, service: lists, runs: lists.runs };
+  }) as [PlanDesk & Desk, PlanDesk & Desk];
+  const id = await saved(laptop, ['Schema', 'Screen', 'Notes'], w.shopHere.id);
+  const run = await reviewed(laptop, id, { tracks: [{ steps: ['Schema', 'Screen', 'Notes'].map((name) => ({ name, by: 'session', items: [name] })) }] });
+  await ask(laptop, id, { do: 'computers', computers: [w.laptop.id()] });
+  for (const desk of [w.laptop, w.mini]) await desk.desk.followups!.run();
+  await until(async () => (await rowOf(mini, id))?.plan?.state === 'ready', 'the Mac mini has the plan');
+  // Nothing written from here on reaches the other book.
+  for (const desk of [w.laptop, w.mini]) await desk.desk.followups!.close();
+  const items = (await rowOf(laptop, id)).items;
+  const key = (text: string) => items.find((i) => i.text === text)!.key!;
+  const children = async () => (await w.laptop.workspace.state()).links.filter((l) => l.parentId === run).length;
+  const check = async (item: number) => {
+    await laptop.service.saveManual(id, { item, checked: true });
+    await laptop.runs.engine.run();
+    await w.laptop.settle();
+  };
+
+  await ask(mini, id, { do: 'hold', item: key('Screen'), attempt: 'mine' });
+  expect((await rowOf(mini, id)).plan!.byHand).toBeUndefined();
+  await ask(laptop, id, { do: 'start', items: items.map((i) => i.key!) }).catch(() => ask(laptop, id, { do: 'start', items: [key('Schema'), key('Notes')] }));
+  await laptop.runs.engine.run();
+  await w.laptop.settle();
+  expect(await children()).toBe(1);
+  await check(0);
+  // Screen is the Mac mini's now, and Notes waits for it.
+  expect(await children()).toBe(1);
+  await check(1);
+  expect(await children()).toBe(2);
+  // Notes has its session here now. The Mac mini has not heard of it, and is told so when it asks.
+  const notes = (await rowOf(laptop, id)).items[2]!.launchedSessionId!;
+  expect(notes).toBeTruthy();
+  expect((await rowOf(mini, id)).items[2]!.launchedSessionId).toBeUndefined();
+  await expect(ask(mini, id, { do: 'hold', item: key('Notes'), attempt: 'second' })).rejects.toThrow(PLAN_HAS_ITEM);
+  expect((await rowOf(laptop, id)).plan!.byHand).not.toHaveProperty(key('Notes'));
+
+  const port = w.mini.runtime.elsewhere!;
+  w.mini.runtime.useElsewhere({ ...port, ask: async () => ({ ok: false, reached: false, reason: 'MacBook Pro did not answer.' }) });
+  await expect(ask(mini, id, { do: 'hold', item: key('Notes'), attempt: 'later' })).rejects.toThrow(Refused);
+  for (const desk of [laptop, mini]) desk.service.close();
+});
+
+it.each([false, true])('runs a step there with the effort and speed chosen here, whatever that computer remembers (an older one: %s)', async (older) => {
+  const w = await world();
+  w.mini.runtime.knownModels = async () => ({ models: [{ id: '', label: 'Default' }, { id: 'model-b', label: 'Model B', efforts: ['low', 'high'], fast: true }], fromSdk: true });
+  await w.mini.workspace.setUiState(JSON.stringify({ remembered: { agent: 'claude', byAgent: { claude: { model: '', effort: 'low', fast: true, permission: 'ask' } } } }));
+  if (older) {
+    const attempt = w.laptop.runtime.held.attempt.bind(w.laptop.runtime.held);
+    vi.spyOn(w.laptop.runtime.held, 'attempt').mockImplementation(async (op, args, to) => {
+      const field = op === 'session.start' ? ['effort', 'fast', 'modelPicked'].find((f) => f in args) : undefined;
+      return field ? { ok: false, reached: true, reason: `session.start takes no ${field}.` } as never : attempt(op, args, to);
+    });
+  }
+  const parent = await caller(w, async () => undefined);
+  const start = vi.spyOn(w.mini.runtime, 'start');
+  await w.laptop.runtime.delegation.startPlanned(parent.id, {
+    id: '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8b', title: 'Installer', brief: 'Check it.', project: w.shopHere, machine: { id: w.mini.id(), name: 'Mac mini' },
+    agent: 'claude', picked: { model: 'model-b', effort: 'high', fast: false }, linked: async () => undefined, validate: async () => undefined,
+  });
+  const run = start.mock.calls[0]![0];
+  expect(run).toMatchObject({ agent: 'claude', model: 'model-b', effort: older ? 'low' : 'high' });
+  expect(run.fast === true).toBe(older);
 });
 
 describe('delegate naming another computer', () => {

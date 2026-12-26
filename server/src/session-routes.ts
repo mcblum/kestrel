@@ -253,7 +253,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
       const followups = runtime?.followups;
       const row = followups && (await followups.view()).rows.find((candidate) => candidate.id === followupId(id, turn));
       if (!followups || !row) return { status: 404, body: { error: 'Followup not found.' } };
-      const { sessionTitle: _t, ...followup } = await followups.patch(row, await read(), false);
+      const { sessionTitle: _t, plan: _p, ...followup } = await followups.patch(row, await read(), false);
       return { status: 200, body: { followup } };
     }
     const state = await workspace.state();
@@ -268,7 +268,7 @@ export function sessionRoutes(deps: SessionRouteDeps): SessionRoutes {
       // The account's copy, with every check made since on any device (followups/service.ts); the turn's own until listed.
       const row = (await runtime.followups?.view())?.rows.find((candidate) => candidate.id === followupId(id, turn));
       if (!row) return { status: 200, body: { followup: footer.followup } };
-      const { sessionTitle: _t, ...followup } = row;
+      const { sessionTitle: _t, plan: _p, ...followup } = row;
       return { status: 200, body: { followup } };
     }
     const key = JSON.stringify([id, turn]);

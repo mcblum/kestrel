@@ -24,11 +24,11 @@ const Sample = import.meta.env.DEV && new URLSearchParams(location.search).has('
   ? lazy(() => import('../bearings/SamplePage.tsx').then((m) => ({ default: m.SamplePage })))
   : null;
 
-export function BearingsPage({ threadId }: { threadId?: string }) {
+export function BearingsPage({ threadId, tab }: { threadId?: string; tab?: 'followups' }) {
   if (Sample) {
     return <Suspense fallback={<p className="br-muted">Loading preview…</p>}><Sample threadId={threadId} /></Suspense>;
   }
-  return <LivePage />;
+  return <LivePage open={tab} />;
 }
 
 type BearingsTab = 'brief' | 'activity' | 'followups';
@@ -51,11 +51,12 @@ function BearingsTabs({ panelId, tab, go }: { panelId: string; tab: BearingsTab;
   </div>;
 }
 
-function LivePage() {
+function LivePage({ open }: { open?: 'followups' }) {
   const panelId = useId();
   const shortcut = formatBinding(bindingFor(useShortcuts(), 'new-followup'), isMac());
   const view = useBearings();
-  const [tab, setTab] = useState<BearingsTab>('brief');
+  const [tab, setTab] = useState<BearingsTab>(open ?? 'brief');
+  useEffect(() => { if (open) setTab(open); }, [open]);
   // A Still open card's link to its followup: the Followups tab, with that card in view and focused.
   const [focus, setFocus] = useState<string | null>(null);
   const showFollowup = useCallback((id: string) => { setFocus(id); setTab('followups'); }, []);

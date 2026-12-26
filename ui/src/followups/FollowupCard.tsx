@@ -54,7 +54,7 @@ export interface ItemMenuOf {
 const COPY_TEXT: MenuItem = { id: 'copy-text', label: 'Copy text' };
 
 /** The one menu an item has, from its ··· and a right-click alike: the caller's items, then Copy text. */
-export function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
+function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
   return {
     items: [...(own?.items ?? []), COPY_TEXT],
     onPick: (picked) => picked.id === COPY_TEXT.id ? void navigator.clipboard.writeText(text).catch(() => undefined) : own?.onPick(picked),
@@ -68,8 +68,8 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
   /** What an item's menu offers besides Copy text (right-click, and the ··· that `trailing` draws). */
   menu?: (item: number, text: string) => ItemMenuOf;
   where: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'> | null;
-  /** Drawn after an item's label (the pinned followup's ··· menu). */
-  trailing?: (item: number, text: string) => ReactNode;
+  /** Drawn after an item's label (the pinned followup's ··· menu, asked for when it opens). */
+  trailing?: (text: string, menu: (button: HTMLElement) => ItemMenuOf) => ReactNode;
   editing?: {
     text: (index: number) => ReactNode;
     check: (index: number, checked: boolean) => void;
@@ -77,18 +77,31 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
   className?: string;
 }) {
   const Label = editing ? 'div' : 'label';
+  // Items shown whole where a long one is cut to two lines (followups.css), by their key.
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  const keyOf = (item: number) => followup.items[item]?.key ?? String(item);
+  function menuOf(item: number, text: string, within: HTMLElement): ItemMenuOf {
+    const own = itemMenu(text, menu?.(item, text));
+    const key = keyOf(item);
+    const words = within.closest('.fu-item-row')?.querySelector('.fu-item-text');
+    if (!whole.has(key) && !(words && words.scrollHeight > words.clientHeight + 1)) return own;
+    return {
+      items: [...own.items, { id: 'whole', label: whole.has(key) ? 'Show less' : 'Show full text' }],
+      onPick: (picked) => picked.id === 'whole' ? setWhole((now) => now.has(key) ? new Set([...now].filter((k) => k !== key)) : new Set([...now, key])) : own.onPick(picked),
+    };
+  }
   return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
       <div className="fu-item-row" onContextMenu={editing ? undefined : (event) => {
         event.preventDefault();
-        const { items, onPick } = itemMenu(entry.text, menu?.(item, entry.text));
+        const { items, onPick } = menuOf(item, entry.text, event.currentTarget);
         contextMenu.open(event.clientX, event.clientY, items, { onPick });
       }}>
         <Label className="fu-item-label">
           <span className="fu-check"><input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
             onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} /></span>
-          {editing ? editing.text(item) : <span>{entry.text}</span>}
+          {editing ? editing.text(item) : <span className="fu-item-text" data-whole={whole.has(keyOf(item)) || undefined}>{entry.text}</span>}
         </Label>
-        {trailing?.(item, entry.text)}
+        {trailing?.(entry.text, (button) => menuOf(item, entry.text, button))}
       </div>
       {!editing && itemNote(entry) && <small className="fu-count fu-item-note">{itemNote(entry)}</small>}
       {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}

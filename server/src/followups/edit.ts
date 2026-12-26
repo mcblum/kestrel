@@ -78,9 +78,22 @@ function checkLaunch(holder: string | undefined, expected: unknown, availability
   if (holder && availability(holder) !== 'archived') throw new Refused('That item already has an assigned session.');
 }
 
-function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
+function updateChecklist(current: Followup, { item, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion, planLaunch, planDone }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
   if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
     items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
+  // A box of the run's plan was given to a session: all its items are that session's now, over an earlier try's (`tries`),
+  // never over a session the user gave one of them to meanwhile.
+  if (internal && planLaunch) {
+    const { keys, session, tries } = planLaunch as { keys: readonly string[]; session: string; tries: readonly string[] };
+    const others = current.items.some(({ key, checked: done, launchedSessionId: holder }) => key && keys.includes(key) && !done && holder && holder !== session && !tries.includes(holder) && availability(holder) === 'live');
+    if (others) throw new Refused('That item now belongs to another session.');
+    return { ...current, items: current.items.map((entry) => (entry.key && keys.includes(entry.key) && !entry.checked ? { ...entry, launchKey: entry.launchKey ?? randomUUID(), launchedSessionId: session } : entry)) };
+  }
+  // A factory's request came back done: it says so of all it was asked, with Undo as for a session's.
+  if (internal && planDone) {
+    const { keys, title } = planDone as { keys: readonly string[]; title: string };
+    return { ...current, items: current.items.map((entry) => (entry.key && keys.includes(entry.key) && !entry.checked ? { ...entry, checked: true, agentCompletion: { token: randomUUID(), title } } : entry)) };
+  }
   if (internal && (completion || undoCompletion)) {
     if (current.followupArchived && completion) throw new Refused('Restore the followup before completing its items.');
     const report = completion as { key: string; worker: string; title: string } | undefined;

@@ -9,8 +9,9 @@ import { Workspace } from '../workspace.ts';
 import { FollowupsService } from './service.ts';
 import { changeChecklist } from './edit.ts';
 import { COMPLETE_ITEM, FollowupRuns } from './runs.ts';
+import { runFromBeforePlans } from './plan-test-support.ts';
 
-it('reopens a standalone run, gates its child on approval, and explicitly completes and undoes the assigned item', async () => {
+it('reopens a run from before plans, gates its child on approval, and explicitly completes and undoes the assigned item', async () => {
   const settings = memoryPersistence();
   const workspace = new Workspace(settings);
   const fake = new FakeAgents();
@@ -23,9 +24,7 @@ it('reopens a standalone run, gates its child on approval, and explicitly comple
   const id = saved.rows[0]!.id;
   await expect(runs.start(id, undefined, async () => [])).rejects.toThrow('No connected computer');
   const discover = async () => [{ id: null, name: 'This computer' }];
-  const starts = await Promise.all([runs.start(id, undefined, discover), runs.start(id, undefined, discover)]);
-  expect(starts[0]).toEqual(starts[1]);
-  const { sessionId } = starts[0] as { sessionId: string };
+  const sessionId = await runFromBeforePlans(settings, runtime, service, id);
   expect(fake.starts).toHaveLength(1);
   expect(await runs.start(id, undefined, discover)).toEqual({ sessionId });
   const read = async () => (await service.view()).rows[0]!;

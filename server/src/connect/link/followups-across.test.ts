@@ -5,11 +5,12 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
-import { MAX_VALUE } from '@kestrel/agent-contract/sidebar';
+import { MAX_FIELDS, MAX_VALUE, mergeFields } from '@kestrel/agent-contract/sidebar';
 import { bookWithNew, keptFollowupId, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
-import { RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
+import { HOLD_NOT_RECORDED, RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
 import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
-import { FollowupsService } from '../../followups/service.ts';
+import { FollowupsService, HELD_BY_HAND, PLAN_HAS_ITEM } from '../../followups/service.ts';
+import { byHandsOf } from '../../shared/followup-plan-fields.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { createProject } from '../../project-store.ts';
 import { followupId } from '@kestrel/factories';
@@ -206,6 +207,184 @@ describe('followups, on two desks of one account', () => {
     expect(await runOn(loser)).toBe((value as { sessionId: string }).sessionId);
     expect(await run(loser)).toEqual(value);
     expect(laptop.fake.starts.length + mini.fake.starts.length).toBe(1);
+  });
+
+  it('a plan is changed and confirmed from either computer, two changes at once both stand, and only the one that runs the list starts its work', async () => {
+    const { laptop, mini, id, runOn } = await shared();
+    const row = async (desk: Desk) => (await desk.runtime.followups!.view()).rows.find((r) => r.id === id)!;
+    await laptop.runtime.followups!.saveManual(id, { original: { title: 'Release', items: (await row(laptop)).items }, edit: { title: 'Release', items: [{ text: 'Merge the schema', checked: false }, { text: 'Write the notes', checked: false }] }, itemOrigins: [0, null] });
+    const keys = (await row(laptop)).items.map((i) => i.key!);
+    laptop.fake.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.followupPlan({ tracks: keys.map((key, i) => ({ steps: [{ name: ['Merge it', 'Write it up'][i], by: 'session', items: [key] }] })) });
+    };
+    await laptop.runtime.held.perform('followups.run', { id });
+    await laptop.settle();
+    laptop.fake.script = () => undefined;
+    await exchange(laptop, mini);
+    await laptop.desk.held!.run();
+    await mini.desk.replica!.run();
+    expect((await row(mini)).plan).toEqual((await row(laptop)).plan);
+    const boxOf = async (name: string) => Object.values((await row(laptop)).plan!.boxes).find((b) => b.name === name)!;
+    // The laptop leaves one item out while the Mac mini, which has not heard, names the other's box.
+    deaf(laptop, mini);
+    const second = await boxOf('Write it up');
+    await laptop.runtime.held.perform('followups.plan', { id, change: { do: 'pick', items: [keys[0]!], on: false } });
+    await mini.runtime.held.perform('followups.plan', { id, change: { do: 'box', box: second.id, set: { name: 'Notes' } } });
+    await exchange(laptop, mini);
+    for (const desk of [laptop, mini]) expect((await row(desk)).plan).toMatchObject({ picks: { [keys[0]!]: 'off', [keys[1]!]: 'on' }, boxes: { [second.id]: { name: 'Notes' } } });
+    // Confirmed on the Mac mini: the laptop, which runs the list, starts it, and only what was chosen.
+    await mini.runtime.held.perform('followups.plan', { id, change: { do: 'start', items: [keys[1]!] } });
+    await exchange(mini, laptop);
+    await laptop.settle();
+    await laptop.runtime.followupRuns!.engine.run();
+    await mini.runtime.followupRuns!.engine.run();
+    expect((await row(laptop)).plan!.work).toMatchObject({ [second.id]: [{ state: 'started', items: [keys[1]] }] });
+    expect((await laptop.workspace.state()).links).toMatchObject([{ parentId: await runOn(laptop), kind: 'delegate' }]);
+    expect(mini.fake.starts).toHaveLength(0);
+  });
+
+  /** An item started by hand on a desk, as its window asks for it first; and who holds the item in that desk's book. */
+  const byHand = async (desk: Desk, id: string, attempt = 'mine') => {
+    const item = (await desk.runtime.followups!.view()).rows.find((r) => r.id === id)!.items[0]!.key!;
+    return desk.runtime.held.perform('followups.plan', { id, change: { do: 'hold', item, attempt } });
+  };
+  const holdOn = async (desk: Desk, id: string) => {
+    const item = (await desk.runtime.followups!.view()).rows.find((r) => r.id === id)!.items[0]!.key!;
+    return byHandsOf(await desk.workspace.followups.book(), id, item)[0] ?? null;
+  };
+  /** The laptop reviews the one-item list, and starts its item when told to. */
+  const planned = async (laptop: Desk, id: string, start: boolean) => {
+    const key = (await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!.items[0]!.key!;
+    laptop.fake.script = async (turn) => {
+      if (turn.n === 1) await turn.options.tools.followupPlan({ tracks: [{ steps: [{ name: 'Merge it', by: 'session', items: [key] }] }] });
+    };
+    await laptop.runtime.held.perform('followups.run', { id });
+    await laptop.settle();
+    laptop.fake.script = () => undefined;
+    if (start) await laptop.runtime.held.perform('followups.plan', { id, change: { do: 'start', items: [key] } });
+    await laptop.runtime.followupRuns!.engine.run();
+    await laptop.settle();
+    return Object.values((await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!.plan!.work).flat();
+  };
+
+  it.each(['claimed', 'forgotten'] as const)('an item the run has started is not started by hand on a computer that never heard of the run (its claim %s)', async (claim) => {
+    const { service, laptop, mini, id, runOn } = await shared();
+    deaf(mini);
+    expect(await planned(laptop, id, true)).toMatchObject([{ state: 'started' }]);
+    if (claim === 'forgotten') service.held.forgetEndedExpectations();
+    expect(await runOn(mini)).toBeUndefined();
+    await expect(byHand(mini, id)).rejects.toThrow(PLAN_HAS_ITEM);
+    expect(await holdOn(mini, id)).toBeNull();
+    // It knows whom to ask from then on.
+    expect(await runOn(mini)).toBe(await runOn(laptop));
+  });
+
+  it('an item the run has not started is held where the list runs, for a computer that had not heard of the run', async () => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    expect(await planned(laptop, id, false)).toEqual([]);
+    await byHand(mini, id);
+    expect(await holdOn(laptop, id)).toMatchObject({ id: 'mine' });
+  });
+
+  it('an item held by hand before the list is run elsewhere is left out of what that run starts', async () => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    await byHand(mini, id);
+    expect(await holdOn(laptop, id)).toBeNull();
+    const work = await planned(laptop, id, true).catch((error: Error) => error);
+    expect(await holdOn(laptop, id)).toMatchObject({ id: 'mine' });
+    expect(work instanceof Error ? [] : work).toEqual([]);
+    expect((await laptop.workspace.state()).links).toEqual([]);
+  });
+
+  it('an item held by hand on one computer and not linked yet is refused on one with an older copy, which leaves that hold as it is', async () => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    await byHand(laptop, id, 'first');
+    const held = await holdOn(laptop, id);
+    expect(await holdOn(mini, id)).toBeNull();
+    await expect(byHand(mini, id, 'second')).rejects.toThrow(HELD_BY_HAND);
+    await exchange(mini, laptop, mini);
+    for (const desk of [laptop, mini]) expect(await holdOn(desk, id)).toEqual(held);
+    // Its window goes on: the refused one is in its way no more than before.
+    const { items } = (await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!;
+    await laptop.runtime.followups!.saveManual(id, { item: 0, launchKey: 'k', expectSession: null, outline: items.map((i) => [i.text, i.depth ?? 0]) });
+    await laptop.runtime.followups!.saveManual(id, { launchKey: 'k', launchedSessionId: 's1', expectSession: null, launchAttempt: 'first' });
+  });
+
+  it('of two computers that hold one item by hand at the same moment, at most one goes on', async () => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    const asked = await Promise.allSettled([byHand(laptop, id, 'first'), byHand(mini, id, 'second')]);
+    const refused = asked.flatMap((a) => (a.status === 'rejected' ? [(a.reason as Error).message] : []));
+    expect(refused.length).toBeGreaterThan(0);
+    expect(new Set(refused)).toEqual(new Set([HELD_BY_HAND]));
+    // Whoever was refused holds nothing, so it can be started again once the other is through.
+    await exchange(laptop, mini);
+    const left = (await holdOn(laptop, id))?.id ?? null;
+    expect(left).toBe(asked[0]!.status === 'fulfilled' ? 'first' : asked[1]!.status === 'fulfilled' ? 'second' : null);
+  });
+
+  /** Filling a record is some 20,000 fields, slow on a busy computer. */
+  const FULL_RECORD_MS = 30_000;
+  /** Newer followups on this desk that leave an older one no room in what it sends. */
+  const fillRecord = async (desk: Desk) => {
+    // Each checked item is a field of its own, so these fill the record to its last field.
+    const newer = (checked: number) => withKeys({ title: 'Newer', items: Array.from({ length: Math.max(1, checked) }, (_, n) => ({ text: `Item ${n}`, checked: n < checked })) }, placeKey);
+    const lists = [...Array.from({ length: Math.floor(MAX_FIELDS / 402) }, () => newer(400)), ...Array.from({ length: 201 }, () => newer(0))];
+    await desk.workspace.followups.change((book, now) => ({
+      book: mergeFields([book, ...lists.map((list, n) => bookWithNew({}, `n${n}`, { session: null, turn: `n${n}`, project: null, replyId: null, at: now + 1_000 - n }, list, now))]), answer: undefined,
+    }));
+  };
+
+  it.each(['too large itself', 'with no room beside newer ones'] as const)('holds nothing by hand when the followup is left out of what this computer sends (%s), though the other has it from before', async (why) => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    if (why === 'too large itself') await laptop.workspace.followups.set({ [`f|${id}|description`]: 'x'.repeat(MAX_VALUE + 10) });
+    else await fillRecord(laptop);
+    await expect(byHand(laptop, id)).rejects.toThrow(HOLD_NOT_RECORDED);
+    expect(await holdOn(laptop, id)).toBeNull();
+    await exchange(laptop, mini);
+    expect((await mini.runtime.followups!.view()).rows.map((r) => r.id)).toContain(id);
+  }, FULL_RECORD_MS);
+
+  it('holds nothing by hand when the hold was sent and newer followups then took its room, before the start is let through', async () => {
+    const { laptop, mini, id } = await shared();
+    deaf(laptop, mini);
+    const sync = laptop.desk.syncRuns.bind(laptop.desk);
+    const sent: (boolean | undefined)[] = [];
+    const syncs = vi.spyOn(laptop.desk, 'syncRuns').mockImplementation(async () => {
+      const devices = await sync();
+      const { items } = (await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!;
+      const held = await holdOn(laptop, id);
+      sent.push(held ? laptop.desk.holdSent(id, items[0]!.key!, held) : undefined);
+      if (sent.length === 1) await fillRecord(laptop);
+      return devices;
+    });
+    await expect(byHand(laptop, id)).rejects.toThrow(HOLD_NOT_RECORDED);
+    syncs.mockRestore();
+    expect(sent).toEqual([true, false]);
+    expect(await holdOn(laptop, id)).toBeNull();
+    await exchange(laptop, mini);
+    expect(await holdOn(mini, id)).toBeNull();
+  }, FULL_RECORD_MS);
+
+  it('holds nothing by hand while another computer has claimed the run, or while the account cannot say', async () => {
+    const { service, laptop, mini, id } = await shared();
+    service.held.down = true;
+    await expect(byHand(mini, id)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    expect(await holdOn(mini, id)).toBeNull();
+    service.held.down = false;
+    // The books can be read, and the claims cannot.
+    const claims = vi.spyOn(mini.desk, 'runClaimedBy').mockResolvedValueOnce(undefined);
+    await expect(byHand(mini, id)).rejects.toThrow(RUN_CLAIM_UNREACHABLE);
+    claims.mockRestore();
+    await failsAfterClaim(laptop, id);
+    await expect(byHand(mini, id)).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(await holdOn(mini, id)).toBeNull();
+    await byHand(laptop, id);
+    expect(await holdOn(laptop, id)).toMatchObject({ id: 'mine' });
   });
 
   it('a computer whose start failed right after the claim starts it on a retry, after a restart too, and no other does', async () => {

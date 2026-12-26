@@ -5,9 +5,10 @@
 // - An atomic claim on Kestrel Connect, for the moment before the book says so: the one a scheduled job's run takes
 //   (connect/link/job-expectations.ts). The service forgets a claim 30 days after it ended, so winning one proves only
 //   that nobody else is starting the list now; the winner then reads the book and the sessions fresh.
-import { Refused } from '@kestrel/agent-contract/core';
+import { Refused, type ByHand } from '@kestrel/agent-contract/core';
 import type { FindHolder } from '@kestrel/held';
 import type { FollowupRunner } from '../shared/account-followups.ts';
+import { HELD_BY_HAND } from './service.ts';
 import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 
 export const RUN_CLAIMED_ELSEWHERE = 'Another computer of the account is starting this list. Try again in a moment.';
@@ -17,6 +18,8 @@ export const RUN_CLAIM_UNREACHABLE = 'Kestrel Connect could not be reached, so a
 export const runClaimRefused = (reason: string): string => `Kestrel Connect refused this computer's claim on this list, so nothing was started. Its reason: ${reason}`;
 
 export const RUN_NOT_RECORDED = 'Kestrel Connect did not record that this computer runs this list, so another computer could start it too. Nothing was started. Try again.';
+
+export const HOLD_NOT_RECORDED = 'This followup is too large or too old for Kestrel Connect to carry, so another computer could start this item too. Nothing was started. Copy the item into a new followup and start it there.';
 
 export interface RunClaimDeps {
   elsewhere: ElsewherePort | null;
@@ -37,6 +40,51 @@ async function checkNobodyElse({ elsewhere, run, sessionHolder }: RunClaimDeps, 
     const holder = id ? await sessionHolder(id) : null;
     if (holder && !holder.here) throw new Refused(RUN_CLAIMED_ELSEWHERE);
   }
+}
+
+export interface HandHoldDeps {
+  elsewhere: ElsewherePort | null;
+  /** Whether this computer's book now names another computer that runs the list. */
+  isRunElsewhere(): Promise<boolean>;
+  /** Every start by hand that holds the item now, as this computer's book says, this attempt's own included. */
+  holds(): Promise<ByHand[]>;
+}
+
+/**
+ * Settles a hold just written here for a list no computer is known to run: 'elsewhere' when the account names one that
+ * does, which is to be asked instead; 'here' when the item is this attempt's. Throws when another computer has the item
+ * or has claimed the run, or when the account cannot say or did not take the hold.
+ *
+ * A sync reads before it sends, so the account is read once more after the hold is known to be there. Every other start
+ * by hand does the same, and a run is claimed before its book is read: of two at once, one always sees the other. Two
+ * starts by hand may both see each other, and then neither goes on.
+ */
+export async function settleHandHold(deps: HandHoldDeps, id: string, item: string, attempt: string): Promise<'here' | 'elsewhere'> {
+  const { elsewhere } = deps;
+  if (!elsewhere?.syncRuns) return 'here';
+  const me = elsewhere.here()?.id ?? null;
+  const read = async (): Promise<readonly string[]> => {
+    const devices = await elsewhere.syncRuns!();
+    if (!devices) throw new Refused(RUN_CLAIM_UNREACHABLE);
+    return devices;
+  };
+  const isShared = (await read()).some((device) => device !== me);
+  if (await deps.isRunElsewhere()) return 'elsewhere';
+  if (!isShared) return 'here';
+  const checkRecorded = async (): Promise<void> => {
+    const mine = (await deps.holds()).find((hold) => hold.id === attempt);
+    if (!mine || elsewhere.holdSent?.(id, item, mine) === false) throw new Refused(HOLD_NOT_RECORDED);
+  };
+  await checkRecorded();
+  await read();
+  if (await deps.isRunElsewhere()) return 'elsewhere';
+  if ((await deps.holds()).some((hold) => hold.id !== attempt)) throw new Refused(HELD_BY_HAND);
+  const claimed = elsewhere.runClaimedBy ? await elsewhere.runClaimedBy(id) : null;
+  if (claimed === undefined) throw new Refused(RUN_CLAIM_UNREACHABLE);
+  if (claimed !== null && claimed !== me) throw new Refused(RUN_CLAIMED_ELSEWHERE);
+  // Every sync sends the record anew, and lists that arrived meanwhile may have left this one no room in it.
+  await checkRecorded();
+  return 'here';
 }
 
 /**
