@@ -21,7 +21,7 @@
 import { randomUUID } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/core';
 import {
-  asServerDef, computerChanges, definitionOf, destinationOf, goneChange, groupsOf, isOwnValue, MCP_HERE, newRecord, newRecordId, NO_PROJECT, offChanges, projectChanges, recordField,
+  asServerDef, computerChanges, ownSlots, definitionOf, destinationOf, goneChange, groupsOf, isOwnValue, MCP_HERE, newRecord, newRecordId, NO_PROJECT, offChanges, projectChanges, recordField,
   recordsOf, runningOn, runsOn, sharedTemplate, staysHere, successorOf, templateSlotOf, valueSlots, withoutGone, isAwayProjectId,
   type McpChange, type McpRecord, type McpServerDef, type McpSecrets, type McpSecretValues,
 } from '@kestrel/agent-contract/connect';
@@ -262,7 +262,10 @@ export class McpAccountBook extends FieldBook {
         if (sameFields(next, latest)) return false;
         await tx.putSetting(MCP_BOOK_KEY, JSON.stringify(next));
         const before = await this.unchanged(tx);
-        if (before) await this.follow(tx, next, context, before, await this.typedStill(tx, next, before));
+        if (before) {
+          const typed = await this.typedStill(tx, next, before);
+          await this.follow(tx, next, context, before, typed, await this.keepText(next, context, before));
+        }
         return true;
       });
       if (saved) this.told(false);
@@ -285,6 +288,30 @@ export class McpAccountBook extends FieldBook {
     };
     const names = new Set([...Object.keys(typed), ...list.map((d) => d.name)]);
     return { ...typed, ...Object.fromEntries([...names].filter(gone).map((name) => [name, NOT_FIT])) };
+  }
+
+  /**
+   * Shared text that became each computer's own in a change from another computer. An older Kestrel saves that with
+   * nothing for any computer but its own: this one goes on with the text it had, as its own, until it is given another
+   * or it is cleared. Only for the program or address the text was for, and only where nothing is kept for the server:
+   * what is kept is for the server with that text in it.
+   */
+  private async keepText(next: Fields, context: BookContext, before: readonly McpServerDef[]): Promise<Pick<Edit<unknown>, 'typedFor' | 'typedBy'>> {
+    const texts = mirrorOf(next, context.names, before).flatMap((def) => {
+      const was = before.find((d) => d.name === def.name && d.recordId !== undefined && successorOf(next, d.recordId) === def.recordId);
+      if (!was || launchOf(was) !== launchOf(def)) return [];
+      const values = Object.fromEntries(ownSlots(def).flatMap(({ slot, stored }) => {
+        const text = valueSlots(was).find((s) => s.slot === slot && !s.value.secret)?.value.value;
+        return text ? [[stored, text] as const] : [];
+      }));
+      return Object.keys(values).length ? [{ def, values }] : [];
+    });
+    if (!texts.length) return {};
+    const all = await this.ports.secrets.read();
+    const mine = texts.filter(({ def }) => !Object.keys(all[def.name] ?? {}).length);
+    if (!mine.length) return {};
+    await this.ports.secrets.write({ ...all, ...Object.fromEntries(mine.map(({ def, values }) => [def.name, values])) });
+    return { typedFor: Object.fromEntries(mine.map(({ def }) => [def.name, destinationOf(def)])), typedBy: Object.fromEntries(mine.map(({ def }) => [def.name, def.recordId!])) };
   }
 
   /** The list, when it is as this Kestrel wrote it and reads whole; null otherwise (the next change takes it in). */
@@ -495,6 +522,9 @@ export class McpAccountBook extends FieldBook {
     return new Set([...strict(list).map((d) => d.name), ...recordsOf(strictBook(book)).map((r) => r.def.name).filter((name) => typedFor[name] !== undefined), ...Object.keys(typedFor).filter(isAside)]);
   }
 }
+
+/** What a server runs or reaches, without its values. */
+const launchOf = (def: McpServerDef): string => JSON.stringify([def.kind, def.command ?? null, def.args ?? [], def.url ?? null]);
 
 /** The servers for every project, by name. */
 const forEvery = (list: readonly McpServerDef[]): string[] => list.filter((d) => d.projectId === null).map((d) => d.name);

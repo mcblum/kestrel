@@ -2,7 +2,7 @@
 // each computer, both held in the store (`resources`). A computer or project choice shows at once and is saved behind it.
 import { useCallback, useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { McpAccountList, McpAccountServer, McpFoundThere, McpStatus, McpValuesThere } from '@kestrel/agent-contract/connect';
+import type { McpAccountList, McpAccountServer, McpComputer, McpFoundThere, McpStatusThere, McpValuesThere, ComputerHome } from '@kestrel/agent-contract/connect';
 import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import { askHeldAgain, fetchResource, useResource } from '../data/resources.ts';
 import { useVaultInventory } from '../data/vault.ts';
@@ -16,7 +16,7 @@ const statusPath = (computer: string): string => STATUS_PATH + encodeURIComponen
 export const serverPath = (id: string): string => `${MCP_SERVERS_PATH}/${encodeURIComponent(id)}`;
 
 const asList = (raw: unknown): Sourced<McpAccountList> => ready(raw as McpAccountList);
-const asStatuses = (raw: unknown): Sourced<Record<string, McpStatus>> => ready((raw as { servers: Record<string, McpStatus> }).servers);
+const asStatuses = (raw: unknown): Sourced<McpStatusThere> => ready(raw as McpStatusThere);
 
 /** While a check, a setup step or the account's change is under way somewhere, how often it is asked about. */
 const ASK_AGAIN_MS = 2000;
@@ -32,14 +32,14 @@ export function useMcpAccount(): Sourced<McpAccountList> {
 export function useMcpStatuses(ids: readonly string[]): StatusesByComputer {
   const revision = useMcpRevision();
   const vault = useApp((s) => s.connect?.vaultRevision ?? 0);
-  const held = useApp(useShallow((s) => ids.map((id) => s.resources.get(statusPath(id)) as Sourced<Record<string, McpStatus>> | undefined)));
+  const held = useApp(useShallow((s) => ids.map((id) => s.resources.get(statusPath(id)) as Sourced<McpStatusThere> | undefined)));
   const key = ids.join('\n');
   useEffect(() => {
     for (const id of key.split('\n').filter(Boolean)) void fetchResource(statusPath(id), asStatuses);
   }, [key, revision, vault]);
   const moving = ids.filter((_, i) => {
     const answer = held[i];
-    return answer?.state === 'ready' && Object.values(answer.value).some(isMoving);
+    return answer?.state === 'ready' && Object.values(answer.value.servers).some(isMoving);
   }).join('\n');
   useEffect(() => {
     if (!moving) return;
@@ -48,9 +48,21 @@ export function useMcpStatuses(ids: readonly string[]): StatusesByComputer {
   }, [moving]);
   return useMemo(() => new Map(ids.flatMap((id, i) => {
     const answer = held[i];
-    return answer?.state === 'ready' ? [[id, answer.value] as const] : [];
+    return answer?.state === 'ready' ? [[id, answer.value.servers] as const] : [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [key, held]);
+}
+
+/** Each computer's user folder, for the warning that a command's path is another's; null while it is not known. */
+export function useMcpHomes(computers: readonly McpComputer[]): ComputerHome[] {
+  const ids = computers.map((c) => c.id);
+  const homes = useApp(useShallow((s) => ids.map((id) => { const held = s.resources.get(statusPath(id)) as Sourced<McpStatusThere> | undefined; return held?.state === 'ready' ? held.value.home ?? null : null; })));
+  const revision = useMcpRevision();
+  const key = ids.join('\n');
+  useEffect(() => {
+    for (const id of key.split('\n').filter(Boolean)) void fetchResource(statusPath(id), asStatuses);
+  }, [key, revision]);
+  return ids.map((id, i) => ({ id, home: homes[i]! }));
 }
 
 const valuesPath = (server: string, computer: string): string => `${serverPath(server)}/values/${encodeURIComponent(computer)}`;

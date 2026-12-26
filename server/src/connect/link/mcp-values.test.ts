@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpAccountList, McpSaved, McpValuesThere } from '@kestrel/agent-contract/connect';
 import { Refused } from '@kestrel/agent-contract/core';
+import { NotAnswered } from '@kestrel/held';
 import { mcpServersRoute, type McpServersApi } from '../../mcp-servers/api.ts';
 import { memorySecrets } from '../../mcp-servers/secrets.ts';
 import { MCP_SERVERS_KEY, McpServerStore } from '../../mcp-servers/store.ts';
@@ -23,15 +24,17 @@ async function sync(...desks: Desk[]): Promise<void> {
 const start = () => account({}, { mcpServers: true, accountVault: true });
 
 /** The routes of one desk, as its window calls them. */
-function windowOf(d: Desk) {
+function windowOf(d: Desk, extra: Partial<McpServersApi> = {}) {
   const api: McpServersApi = {
     store: d.mcp, vault: () => d.runtime.vault, found: d.runtime.mcpFound, statuses: d.runtime.mcpStatuses,
     perform: (op, args, at, timeoutMs) => d.runtime.held.perform(op, args as never, { at, ...(timeoutMs ? { timeoutMs } : {}) }),
+    ...extra,
   };
   const call = async (method: string, path: string, body: object = {}) => (await mcpServersRoute(['api', 'mcp-servers', ...path.split('/').filter(Boolean)], method, async () => body as Record<string, unknown>, api))!.body;
   return {
     save: (ref: string | null, body: object) => call(ref ? 'PUT' : 'POST', ref ?? '', body) as Promise<McpSaved>,
     list: () => call('GET', 'account') as Promise<McpAccountList>,
+    share: (ref: string, computer: string, name: string, as?: string) => call('POST', `${ref}/values/${computer}/share`, { name, ...(as ? { as } : {}) }) as Promise<{ vaultId: string; name: string }>,
     values: (ref: string, computer: string) => call('GET', `${ref}/values/${computer}`) as Promise<McpValuesThere>,
   };
 }
@@ -61,7 +64,11 @@ describe('each computer’s own value', () => {
     const { laptop, mini } = await start();
     const { save, values } = windowOf(laptop);
     const { id } = await save(null, { ...files, computers: 'all', projects: 'all', env: [{ key: 'API_TOKEN', secret: true, value: HERE, others: { [mini.id()]: THERE } }] });
-    await save(id, { ...files, env: [{ key: 'API_TOKEN', secret: true, plain: true, value: 'words' }] });
+    const plain = { key: 'API_TOKEN', secret: true, plain: true, value: 'words' };
+    // Left out, the other computer would lose its value for nothing: refused, and it still has it.
+    await expect(save(id, { ...files, env: [plain] })).rejects.toThrow('leave API_TOKEN with no value on Mac mini');
+    expect((await started(mini)).env).toEqual({ API_TOKEN: THERE });
+    await save(id, { ...files, env: [{ ...plain, others: { [mini.id()]: null } }] });
     await sync(laptop, mini);
     expect(await values(id, mini.id())).toEqual({ state: 'ready', values: { API_TOKEN: { set: false } } });
     expect((await started(mini)).env).toBeUndefined();
@@ -135,6 +142,15 @@ describe('each computer’s own value', () => {
 });
 
 describe('one value for all computers', () => {
+  it('made blank shared text is refused while another computer has its own, and that computer keeps it', async () => {
+    const { laptop, mini } = await start();
+    const { save } = windowOf(laptop);
+    const { id } = await save(null, { ...files, computers: 'all', projects: 'all', env: [{ key: 'API_TOKEN', secret: true, others: { [mini.id()]: THERE } }] });
+    await expect(save(id, { ...files, env: [{ key: 'API_TOKEN', secret: false, value: '' }] })).rejects.toThrow('leave API_TOKEN with no value on Mac mini');
+    await sync(laptop, mini);
+    expect((await started(mini)).env).toEqual({ API_TOKEN: THERE });
+  });
+
   it('makes the Vault secret, shares it and saves the server in one step', async () => {
     const { relay, laptop, mini, quiesce } = await start();
     const saved = await windowOf(laptop).save(null, { name: 'search', kind: 'http', url: 'https://search.example.com/mcp', computers: 'all', projects: 'all', headers: [{ key: 'Authorization', secret: true, scheme: 'Bearer', create: { name: 'search-key', value: SHARED } }] });
@@ -237,9 +253,172 @@ describe('one value for all computers', () => {
     await save(id, { ...files, env: [{ key: 'API_TOKEN', secret: true, create: { name: 'shared', value: SHARED } }] });
     await sync(laptop, mini);
     for (const d of [laptop, mini]) expect(JSON.stringify(await d.mcpSecrets.read())).not.toMatch(new RegExp(`${HERE}|${THERE}`));
-    await save(id, { ...files, env: [{ key: 'API_TOKEN', secret: true }] });
+    await expect(save(id, { ...files, env: [{ key: 'API_TOKEN', secret: true }] })).rejects.toThrow('leave API_TOKEN with no value on MacBook Pro and Mac mini');
+    await save(id, { ...files, env: [{ key: 'API_TOKEN', secret: true, clear: true, others: { [mini.id()]: null } }] });
     await sync(laptop, mini);
     for (const d of [laptop, mini]) expect((await started(d)).env).toBeUndefined();
+  });
+});
+
+describe('one computer’s secret made the one for all', () => {
+  const row = { key: 'API_TOKEN', secret: true };
+  const body = { ...files, computers: 'all', projects: 'all' };
+
+  it('goes from that computer to Vault itself: nobody who asked is told it, and every computer has it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { relay, laptop, mini, quiesce } = await start();
+    const { save, share, list } = windowOf(laptop);
+    const { id } = await save(null, { ...body, env: [{ ...row, value: HERE, others: { [mini.id()]: THERE } }, { key: 'CACHE_DIR', secret: true, value: 'fixture-other-04' }] });
+    const answer = await share(id, mini.id(), 'API_TOKEN', 'files-token');
+    expect(answer).toEqual({ vaultId: expect.any(String), name: 'files-token' });
+    await sync(mini, laptop);
+    laptop.desk.secretSync!.kick();
+    await quiesce();
+    expect((await list()).servers[0]!.versions[0]!.server.env).toMatchObject([{ key: 'API_TOKEN', secret: true, vaultId: answer.vaultId, set: true }, { key: 'CACHE_DIR', secret: true, set: true }]);
+    expect((await laptop.desk.secretSync!.view()).items).toMatchObject([{ name: 'files-token', source: mini.id(), agentAccess: 'never', projects: [] }]);
+    expect((await started(laptop)).env).toEqual({ API_TOKEN: THERE, CACHE_DIR: 'fixture-other-04' });
+    expect((await started(mini)).env).toEqual({ API_TOKEN: THERE });
+    // What each had of its own is gone, and the value is in no answer, list, record or log.
+    expect(JSON.stringify([await laptop.mcpSecrets.read(), await mini.mcpSecrets.read()])).not.toMatch(new RegExp(`${HERE}|${THERE}`));
+    expect([JSON.stringify(answer), await kept(laptop), await kept(mini), JSON.stringify(relay.carried), JSON.stringify(logged.mock.calls)].join()).not.toMatch(new RegExp(`${HERE}|${THERE}`));
+  });
+
+  it('works for this computer’s own too', async () => {
+    const { laptop, mini } = await start();
+    const { save, share } = windowOf(laptop);
+    const { id } = await save(null, { ...body, env: [{ ...row, value: HERE, others: { [mini.id()]: THERE } }] });
+    expect((await share(id, laptop.id(), 'API_TOKEN')).name).toBe('API_TOKEN');
+    expect((await started(laptop)).env).toEqual({ API_TOKEN: HERE });
+  });
+
+  it('is refused, with the server and Vault as they were, when it cannot be done', async () => {
+    const { laptop, mini } = await start();
+    const { save, share } = windowOf(laptop);
+    const { id } = await save(null, { ...body, env: [{ ...row, others: { [mini.id()]: THERE } }, { key: 'DIR', secret: true, plain: true, others: { [mini.id()]: '/srv' } }] });
+    await expect(share(id, laptop.id(), 'API_TOKEN')).rejects.toThrow('MacBook Pro has no value of its own for API_TOKEN.');
+    await expect(share(id, mini.id(), 'DIR')).rejects.toThrow('DIR is plain text');
+    await expect(share(id, mini.id(), 'OTHER')).rejects.toThrow('OTHER is not one of');
+    const vault = mini.desk.secretSync!;
+    const held = await vault.create({ name: 'API_TOKEN', projects: [], format: 'Text', value: 'held-before' });
+    await expect(share(id, mini.id(), 'API_TOKEN')).rejects.toThrow('Vault already has a secret named API_TOKEN. Choose that secret, or give the new one another name.');
+    // The definition cannot be saved after the secret was made: the secret goes again.
+    vi.spyOn(mini.mcp.book, 'edit').mockRejectedValue(new Refused('Try again.'));
+    await expect(share(id, mini.id(), 'API_TOKEN', 'files-token')).rejects.toThrow('Try again.');
+    vi.restoreAllMocks();
+    expect((await vault.view()).items.map((i) => i.id)).toEqual([held.id]);
+    expect((await started(mini)).env).toEqual({ API_TOKEN: THERE, DIR: '/srv' });
+  });
+
+  it('says so when that computer is offline, does not know how, or is too slow to say', async () => {
+    const { laptop, mini } = await start();
+    const { save, share } = windowOf(laptop);
+    const { id } = await save(null, { ...body, env: [{ ...row, others: { [mini.id()]: THERE } }] });
+    const perform = vi.spyOn(laptop.runtime.held, 'perform');
+    perform.mockRejectedValueOnce(new Refused('A phone cannot ask for "mcp.value.share": it is not something Kestrel Connect does.'));
+    await expect(share(id, mini.id(), 'API_TOKEN')).rejects.toThrow(/runs an older Kestrel\. Update Kestrel there/);
+    perform.mockRejectedValueOnce(new NotAnswered('late', true));
+    await expect(share(id, mini.id(), 'API_TOKEN')).rejects.toThrow(/did not answer in time\. It may have moved/);
+    perform.mockRestore();
+    await mini.desk.close();
+    await expect(share(id, mini.id(), 'API_TOKEN')).rejects.toThrow(/Mac mini is offline|did not answer in time/);
+  });
+
+  it('is refused for a server of a project off Kestrel Connect, asked there or here', async () => {
+    const { laptop, mini } = await start();
+    const project = await createProject(mini.workspace, { name: 'Secretive' });
+    const saved = await windowOf(mini).save(null, { ...files, computers: [mini.id()], projects: [project.id], env: [{ ...row, value: THERE }] });
+    await sync(mini, laptop);
+    const asked = (await mini.mcp.askable(mini.id()))[0]!;
+    await mini.desk.setHeld({ keptOff: [project.id] });
+    const now = (await mini.mcp.account()).servers[0]!.id;
+    await expect(windowOf(mini).share(now, mini.id(), 'API_TOKEN')).rejects.toThrow('off Kestrel Connect');
+    await expect(laptop.runtime.held.perform('mcp.value.share', { id: asked.id, key: asked.key, name: 'API_TOKEN', as: 'API_TOKEN' }, { at: mini.id() })).rejects.toThrow('Kestrel Connect');
+    expect((await mini.desk.secretSync!.view()).items).toEqual([]);
+    expect(saved.left).toEqual([]);
+  });
+});
+
+describe('one computer’s secret taken for all by Save', () => {
+  const row = { key: 'API_TOKEN', secret: true };
+  const body = { ...files, computers: 'all', projects: 'all' };
+  const take = (computer: string, name = 'files-token', key = 'API_TOKEN') => ({ ...row, create: { name, from: { computer, key } } });
+  async function two(opts: Partial<McpServersApi> = {}) {
+    const desks = await start();
+    const { laptop, mini } = desks;
+    const { id } = await windowOf(laptop).save(null, { ...body, env: [{ ...row, value: HERE, others: { [mini.id()]: THERE } }, { key: 'MODE', secret: false, value: 'one' }] });
+    await sync(laptop, mini);
+    const version = async () => (await windowOf(laptop).list()).servers[0]!.versions[0]!;
+    const save = async (env: object[], extra: object = {}, revision?: string) => windowOf(laptop, opts).save(id, { ...files, env, revision: revision ?? (await version()).revision, ...extra });
+    return { ...desks, id, version, save };
+  }
+
+  it('puts it in Vault there and saves the rest, all in one step', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { relay, laptop, mini, version, save, quiesce } = await two();
+    const saved = await save([take(mini.id()), { key: 'MODE', secret: false, value: 'two' }], { args: ['other.mjs'] });
+    expect(saved.left).toEqual([]);
+    expect((await version()).server).toMatchObject({ args: ['other.mjs'], env: [{ key: 'API_TOKEN', vaultId: expect.any(String) }, { key: 'MODE', value: 'two' }] });
+    await sync(laptop, mini);
+    laptop.desk.secretSync!.kick();
+    await quiesce();
+    expect((await started(laptop)).env).toEqual({ API_TOKEN: THERE, MODE: 'two' });
+    expect((await started(mini)).env).toEqual({ API_TOKEN: THERE, MODE: 'two' });
+    expect([JSON.stringify(saved), await kept(laptop), await kept(mini), JSON.stringify(relay.carried), JSON.stringify(logged.mock.calls)].join()).not.toMatch(new RegExp(`${HERE}|${THERE}`));
+  });
+
+  it('takes this computer’s own, and under another variable name', async () => {
+    const { laptop, version, save } = await two();
+    await save([{ ...take(laptop.id()), key: 'NEW_TOKEN' }, { key: 'MODE', secret: false, value: 'one' }]);
+    expect((await version()).server.env).toMatchObject([{ key: 'NEW_TOKEN', vaultId: expect.any(String) }, { key: 'MODE' }]);
+    expect((await started(laptop)).env).toEqual({ NEW_TOKEN: HERE, MODE: 'one' });
+  });
+
+  it('puts nothing in Vault for a save that would be refused anyway', async () => {
+    const { mini, version, save } = await two();
+    const before = await version();
+    await expect(save([take(mini.id()), { key: 'not usable', secret: false, value: 'x' }])).rejects.toThrow('not a usable');
+    await expect(save([take(mini.id())], {}, 'an-older-one')).rejects.toThrow('changed while you were editing it');
+    await expect(save([{ ...row, create: { name: 'x', from: { computer: mini.id() } } }])).rejects.toThrow('Choose which computer');
+    await expect(save([take('nobody')])).rejects.toThrow('not in your Kestrel account');
+    expect(await version()).toEqual(before);
+    expect((await mini.desk.secretSync!.view()).items).toEqual([]);
+  });
+
+  it('says exactly what was saved when the rest cannot be, and the server keeps a value everywhere', async () => {
+    const { laptop, mini, version, save, quiesce } = await two();
+    vi.spyOn(laptop.mcp, 'commit').mockRejectedValueOnce(new Refused('No room.'));
+    await expect(save([take(mini.id()), { key: 'MODE', secret: false, value: 'two' }])).rejects.toThrow('No room. API_TOKEN from Mac mini is now in Vault as files-token, and every computer that runs files uses it. The rest was not saved.');
+    expect((await version()).server.env).toMatchObject([{ key: 'API_TOKEN', vaultId: expect.any(String) }, { key: 'MODE', value: 'one' }]);
+    laptop.desk.secretSync!.kick();
+    await quiesce();
+    expect((await started(laptop)).env).toEqual({ API_TOKEN: THERE, MODE: 'one' });
+  });
+
+  it('reads again before it says anything of an answer that never came', async () => {
+    const { laptop, mini, version, save } = await two({ readWithinMs: 5000 });
+    const real = laptop.runtime.held.perform.bind(laptop.runtime.held);
+    // Done there, and the answer lost: the save goes on.
+    const perform = vi.spyOn(laptop.runtime.held, 'perform').mockImplementationOnce(async (op, args, at) => { await real(op, args as never, at); throw new NotAnswered('late', true); });
+    expect((await save([take(mini.id()), { key: 'MODE', secret: false, value: 'two' }])).left).toEqual([]);
+    expect((await version()).server.env).toMatchObject([{ key: 'API_TOKEN', vaultId: expect.any(String) }, { key: 'MODE', value: 'two' }]);
+    perform.mockRestore();
+  });
+
+  it('says that it is not known when nothing shows either way, and that nothing else was saved', async () => {
+    const { laptop, mini, version, save } = await two({ readWithinMs: 200 });
+    const before = await version();
+    const perform = vi.spyOn(laptop.runtime.held, 'perform').mockRejectedValueOnce(new NotAnswered('late', true));
+    await expect(save([take(mini.id()), { key: 'MODE', secret: false, value: 'two' }])).rejects.toThrow(/did not answer in time, so it is not known whether API_TOKEN is in Vault/);
+    expect(await version()).toEqual(before);
+    perform.mockRejectedValueOnce(new NotAnswered('off', false));
+    await expect(save([take(mini.id())])).rejects.toThrow('Mac mini is offline');
+    expect(await version()).toEqual(before);
+    perform.mockRestore();
+  });
+
+  it('is not for a server that is not there yet', async () => {
+    const { laptop } = await start();
+    await expect(windowOf(laptop).save(null, { ...body, env: [take(laptop.id())] })).rejects.toThrow('has no value yet');
   });
 });
 

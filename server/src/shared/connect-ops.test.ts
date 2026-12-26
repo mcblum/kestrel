@@ -187,9 +187,11 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'mcp.status': { servers: [{ id: '0my1qoruc-6b0f', key: 'a'.repeat(32) }] },
   'mcp.values': { id: '0my1qoruc-6b0f', key: 'a'.repeat(32) },
   'mcp.value.set': { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'API_TOKEN', value: null },
+  'mcp.value.share': { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'API_TOKEN', as: 'files-token' },
   'mcp.setup': { id: '0my1qoruc-6b0f' },
   'mcp.found': {},
   'mcp.bring': { key: '["user",null,"Home Assistant"]' },
+  'mcp.cover': { id: '0my1qoruc-6b0f', pin: 'a1'.repeat(16), copies: [{ key: '["user",null,"docs"]', seen: '11111111-1111-4111-8111-111111111111' }], run: true },
   'mcp.use': { name: 'Home Assistant', on: true },
   'project.change': { projectId: 'account|example.test/acme/shop', change: 'scripts', value: { setup: '', archive: '' } },
   'project.read': { projectId: 'account|example.test/acme/shop', what: 'setup' },
@@ -209,7 +211,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.status', 'mcp.values', 'mcp.value.set', 'mcp.setup', 'mcp.found', 'mcp.bring', 'mcp.use', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
+const DESK_ONLY = ['project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.status', 'mcp.values', 'mcp.value.set', 'mcp.value.share', 'mcp.setup', 'mcp.found', 'mcp.bring', 'mcp.cover', 'mcp.use', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -629,6 +631,13 @@ describe('session.start: a new session from a blank page (A8, Matt 2026-11-24)',
     ['mcp.remove', { name: 'a b' }, /MCP server's name/],
     ['mcp.status', { servers: [{ id: '../x', key: 'a'.repeat(32) }] }, /by id/],
     ['mcp.status', { servers: [{ id: '0my1qoruc-6b0f', key: 'a'.repeat(32), projects: 'Shop' }] }, /by id/],
+    ['mcp.value.share', { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'TOKEN', as: 'x'.repeat(101) }, /at most 100/],
+    ['mcp.value.share', { id: '0my1qoruc-6b0f', key: 'a'.repeat(32), name: 'TOKEN', as: 'x', value: 'typed' }, /value/],
+    ['mcp.bring', { key: 'k', seen: 'made-up' }, /by its entry and the word/],
+    ['mcp.bring', { key: 'k', covers: [] }, /by its entry and the word/],
+    ['mcp.cover', { id: '0my1qoruc-6b0f', copies: [{ key: 'k', seen: '11111111-1111-4111-8111-111111111111' }] }, /as it was shown/],
+    ['mcp.cover', { id: '0my1qoruc-6b0f', pin: 'a1'.repeat(16), copies: [] }, /at most 40 copies/],
+    ['mcp.cover', { id: '0my1qoruc-6b0f', pin: 'a1'.repeat(16), copies: [{ key: 'k', seen: '11111111-1111-4111-8111-111111111111' }], run: 'yes' }, /run must be true/],
     ['mcp.setup', { id: 'tool:node; rm' }, /MCP server's id/],
     ['mcp.values', { id: '0my1qoruc-6b0f', key: 'other' }, /by its id and definition/],
     ['mcp.value.set', { id: '../x', key: 'a'.repeat(32), name: 'TOKEN', value: 'x' }, /by its id and definition/],

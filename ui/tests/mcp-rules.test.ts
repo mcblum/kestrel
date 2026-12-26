@@ -11,7 +11,7 @@ const computers = [laptop, worker, spare];
 const nameOf = (id: string) => ({ web: 'Web', infra: 'Infra' })[id] ?? id;
 const vault = (id: string) => (id === 'v' ? { name: 'Deploy key', access: ['l'] } : undefined);
 const version = (id: string, over: Partial<McpVersionView> = {}, server: Partial<McpVersionView['server']> = {}): McpVersionView => ({
-  id, everyProject: true, projects: [], everyComputer: true, computers: [], runsOn: ['l', 'w', 's'], revision: id, ...over,
+  id, everyProject: true, projects: [], everyComputer: true, computers: [], runsOn: ['l', 'w', 's'], revision: id, pin: 'p', ...over,
   server: { name: 'docs', kind: 'http', url: 'https://a.example.com/mcp', env: [], headers: [], projectId: null, where: 'a.example.com', ...server },
 });
 const server = (over: Partial<McpAccountServer> = {}): McpAccountServer => ({ id: 'r1', name: 'docs', stays: null, versions: [version('r1')], differs: [], ...over });

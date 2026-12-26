@@ -13,6 +13,7 @@ import { ANSWER_MAX, FINDING_ACTIONS, FINDING_IDS_MAX, findingTargetsProblem, va
 import { REVIEW_END_ACTIONS, type ReviewEndAction } from '../reviews/round-findings.ts';
 import { isPicks, isToggles } from '../core/suggestions.ts';
 import { VALUE_NAME, VALUE_NAMES_MAX } from './setup-values.ts';
+import type { McpFoundRef } from './setup.ts';
 import { vaultPoll, type VaultPoll } from './vault.ts';
 import type { PageAsk } from '../sessions/transcript-page.ts';
 import { SELECTABLE_AGENTS, type Agent, type PinKind } from '../core/model.ts';
@@ -384,12 +385,27 @@ export interface ConnectOpArgs {
    * The one operation that carries a value typed for the computer it is sent to; neither end logs or keeps it otherwise.
    */
   'mcp.value.set': { id: string; key: string; name: string; value: string | null };
+  /**
+   * Makes that computer's own secret for `name` the one every computer uses: it puts it in the account's Vault itself, as
+   * `as`, and points the server at it. The answer names the Vault secret and never carries the value. Desk only.
+   */
+  'mcp.value.share': { id: string; key: string; name: string; as: string };
   /** Runs there the set-up step that installs what a server's command needs (mcp-servers/status.ts). Desk only. */
   'mcp.setup': { id: string };
   /** The servers set up in other apps on that computer, without a value (mcp-servers/found.ts). Desk only. */
   'mcp.found': Record<string, never>;
-  /** Brings one of them into Kestrel there, by the entry it is; its values stay there. Desk only. */
-  'mcp.bring': { key: string };
+  /**
+   * Brings one of them into Kestrel there, by the entry it is; its values stay there. With `seen` (`McpFoundServer.seen`)
+   * it is the copy chosen of several as it was shown, for the projects it was for, and stands for those of `covers`. An
+   * older Kestrel says no entry's `seen`, so it is never sent one. Desk only.
+   */
+  'mcp.bring': { key: string; seen?: string; covers?: McpFoundRef[] };
+  /**
+   * Has a server of the account's list stand for copies of it that computer has, as they were shown: they are not offered
+   * or started again while it is there. `pin` (`McpVersionView.pin`) is the server as it was shown: another definition or
+   * other projects are never settled for. `run`: that computer runs the server too, in its own projects. Desk only.
+   */
+  'mcp.cover': { id: string; pin: string; copies: McpFoundRef[]; run?: true };
   /** Whether that computer's sessions get one as it is in the other app's file. Desk only. */
   'mcp.use': { name: string; on: boolean };
   /** Projects and computer settings: a project's settings changed from any computer, carried out where it is held. Desk only. */
@@ -603,11 +619,27 @@ const isRecordId = (value: unknown): value is string => typeof value === 'string
 /** An entry of another app's file: its app, its folder and its name there, which that app does not bound. */
 const MCP_SOURCE_KEY_MAX = 6000;
 const MCP_FOUND_NAME_MAX = 1000;
+export const MCP_COPIES_MAX = 40;
+/** The word an entry was shown with (mcp-servers/found-same.ts `Reviews`). */
+const MCP_SEEN = /^[0-9a-f-]{36}$/;
+const MCP_VALUE_NAME_MAX = 128;
+/** The most a Vault secret's name may be (`vaultCreate`). */
+const VAULT_NAME_MAX = 100;
 /** Which definition, or which projects, are meant (mcp-servers/definition-key.ts). */
 const MCP_KEY = /^[0-9a-f]{32}$/;
 /** A server by its record, and which definition of it is meant. */
 const mcpMeant = (a: Args): Checked<{ id: string; key: string }> => (isRecordId(a.id) && MCP_KEY.test(String(a.key)) ? { ok: true, value: { id: a.id, key: String(a.key) } } : fail('Name the MCP server by its id and definition.'));
 const mcpName = (a: Args, field: string): Checked<string> => (isServerName(a[field]) ? { ok: true, value: a[field] } : fail(`${field} must be an MCP server's name.`));
+const FOUND_REFS = `Name at most ${MCP_COPIES_MAX} copies, each by its entry and the word it was shown with.`;
+/** Copies of a server as they were shown, rebuilt from their known fields; null when they are not that. */
+function foundRefs(raw: unknown): McpFoundRef[] | null {
+  if (!Array.isArray(raw) || raw.length > MCP_COPIES_MAX) return null;
+  const refs = raw.flatMap((c: unknown): McpFoundRef[] => {
+    const { key, seen } = (typeof c === 'object' && c !== null ? c : {}) as Args;
+    return typeof key === 'string' && key && key.length <= MCP_SOURCE_KEY_MAX && typeof seen === 'string' && MCP_SEEN.test(seen) ? [{ key, seen }] : [];
+  });
+  return refs.length === raw.length ? refs : null;
+}
 const optional = <T>(a: Args, field: string, check: (a: Args, f: string) => Checked<T>): Checked<T | undefined> => (a[field] === undefined ? { ok: true, value: undefined } : check(a, field));
 const text = (max: number, allowEmpty = false) => (a: Args, field: string): Checked<string> =>
   typeof a[field] === 'string' && (a[field] as string).length <= max && (allowEmpty || (a[field] as string).trim() !== '') ? { ok: true, value: a[field] as string } : fail(`${field} must be ${allowEmpty ? '' : 'non-empty '}text of at most ${max} characters.`);
@@ -1308,9 +1340,37 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       return { ok: true, value: { ...meant.value, name: a.name, value: a.value as string | null } };
     },
   },
+  'mcp.value.share': {
+    mapsTo: 'POST /api/mcp-servers/:id/values/:computer/share (mcp-servers/share-value.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id', 'key', 'name', 'as'],
+    check: (a) => {
+      const meant = mcpMeant(a);
+      if (!meant.ok) return meant;
+      const names = all({ name: text(MCP_VALUE_NAME_MAX)(a, 'name'), as: text(VAULT_NAME_MAX)(a, 'as') });
+      return names.ok ? { ok: true, value: { ...meant.value, ...names.value } } : names;
+    },
+  },
   'mcp.setup': { mapsTo: 'POST /api/mcp-servers/:id/setup for the picked computer (mcp-servers/held-ops.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id'], check: (a) => (isRecordId(a.id) ? { ok: true, value: { id: a.id } } : fail('id must be an MCP server\'s id.')) },
   'mcp.found': { mapsTo: 'GET /api/mcp-servers/found for the picked computer (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: [], check: () => ({ ok: true, value: {} }) },
-  'mcp.bring': { mapsTo: 'POST /api/mcp-servers/found/:computer/bring (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['key'], check: (a) => all({ key: text(MCP_SOURCE_KEY_MAX)(a, 'key') }) },
+  'mcp.bring': {
+    mapsTo: 'POST /api/mcp-servers/found/:computer/bring (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['key', 'seen', 'covers'],
+    check: (a) => {
+      const key = all({ key: text(MCP_SOURCE_KEY_MAX)(a, 'key') });
+      if (!key.ok || (a.seen === undefined && a.covers === undefined)) return key;
+      const chosen = foundRefs([a]), covers = foundRefs(a.covers ?? []);
+      return chosen && covers ? { ok: true, value: { ...chosen[0]!, covers } } : fail(FOUND_REFS);
+    },
+  },
+  'mcp.cover': {
+    mapsTo: 'POST /api/mcp-servers/:id/cover (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['id', 'pin', 'copies', 'run'],
+    check: (a) => {
+      const copies = foundRefs(a.copies);
+      if (!isRecordId(a.id)) return fail('id must be an MCP server\'s id.');
+      if (typeof a.pin !== 'string' || !/^[0-9a-f]{32}$/.test(a.pin)) return fail('pin must name the server as it was shown.');
+      if (!copies?.length) return fail(FOUND_REFS);
+      if (a.run !== undefined && a.run !== true) return fail('run must be true or left out.');
+      return { ok: true, value: { id: a.id, pin: a.pin, copies, ...(a.run ? { run: true as const } : {}) } };
+    },
+  },
   'mcp.use': {
     mapsTo: 'POST /api/mcp-servers/found/:computer/use (mcp-servers/found.ts)', who: 'desk', never: 'settings', held: COMPUTER, fields: ['name', 'on'],
     check: (a) => (typeof a.on === 'boolean' ? all({ name: text(MCP_FOUND_NAME_MAX)(a, 'name'), on: { ok: true as const, value: a.on } }) : fail('on must be true or false.')),

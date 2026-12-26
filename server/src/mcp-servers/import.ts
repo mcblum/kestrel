@@ -10,6 +10,9 @@ export function importChoice({ server, folder }: Entry): McpImportChoice {
   return { ...publicInfo(server), folder, nameInKestrel: listNameOf(server.name) };
 }
 
+/** `${NAME}`, `{env:NAME}`, `{file:path}`. */
+const SUBSTITUTION = /\$\{|\{(?:env|file):/;
+
 /** Provider-only settings must not silently disappear when a user moves a definition. */
 export function importInput({ server, raw }: Entry, name: unknown) {
   const { config, scope, kind } = server;
@@ -24,7 +27,10 @@ export function importInput({ server, raw }: Entry, name: unknown) {
       : ['type', ...(local ? ['command', 'args', 'env'] : ['url', 'headers'])];
   const extra = Object.keys(raw).filter(key => !fields.includes(key));
   if (extra.length) throw new Refused(`Kestrel cannot import these settings for ${server.name}: ${extra.join(', ')}.`);
-  if (/\$\{|\{(?:env|file):/.test(JSON.stringify(raw))) throw new Refused('This definition uses provider-specific substitutions. Add the server in Kestrel with its resolved settings.');
+  if (SUBSTITUTION.test(JSON.stringify(raw))) {
+    const names = [raw.env, raw.environment, raw.headers, raw.http_headers].flatMap((list) => Object.entries(typeof list === 'object' && list !== null ? list : {})).filter(([, value]) => SUBSTITUTION.test(JSON.stringify(value))).map(([name]) => name);
+    throw new Refused(`${names.length ? names.join(', ') : 'Its command, arguments or address'} ${names.length === 1 ? 'uses' : 'use'} a substitution only the other app can fill in. Add the server in Kestrel with its resolved settings.`);
+  }
   const sourceArgs = scope === 'opencode' && Array.isArray(raw.command) ? raw.command.slice(1) : raw.args;
   if (sourceArgs !== undefined && (!Array.isArray(sourceArgs) || !sourceArgs.every(arg => typeof arg === 'string' && arg.length > 0))) {
     throw new Refused('Kestrel needs each command argument to be nonempty text.');

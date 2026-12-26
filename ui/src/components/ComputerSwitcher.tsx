@@ -11,14 +11,15 @@ export function ComputerIcon({ computer }: { computer: Pick<SettingsComputer, 'k
   return computer.kind === 'node' ? <Server aria-hidden /> : <Laptop aria-hidden />;
 }
 
-export function ComputerSwitcher({ computers }: { computers: SettingsComputers }) {
+/** `onPick`: in place of picking at once, for a page whose typed changes another computer would drop. */
+export function ComputerSwitcher({ computers, onPick = pickSettingsComputer }: { computers: SettingsComputers; onPick?: (id: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const { list, picked } = computers;
   if (!picked) return null;
   const open = () => {
     if (!button.current || menuOpenFrom(button.current)) return;
     const items: MenuItem[] = list.map((c) => ({ id: c.id, label: c.name, hint: computerDetail(c), checked: c.id === picked.id }));
-    openFrom(button.current, items, (item) => pickSettingsComputer(item.id));
+    openFrom(button.current, items, (item) => { if (item.id !== picked.id) onPick(item.id); });
   };
   return (
     <button ref={button} type="button" className="computer-switcher" aria-haspopup="menu" aria-label={`Settings for ${picked.name}. Choose a computer`} onClick={open}>

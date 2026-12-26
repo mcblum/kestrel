@@ -5,11 +5,13 @@ import { SessionTimeoutSetting } from '../components/SessionTimeoutSetting.tsx';
 // only: a project's own settings are on its page's Settings tab. Nothing opens in a panel from the side.
 import { PlanUsageOverview } from '../components/controls/PlanUsage.tsx';
 import type { SettingsSection } from '@kestrel/navigation';
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { SETTINGS_WIDTH } from '@kestrel/agent-contract/sidebar';
+import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { guardLeave } from '../unsaved.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { TicketsSettings } from '../components/TicketsSetting.tsx';
 import { BearingsSettings } from '../bearings/BearingsSettings.tsx';
+import { ResizeEdge } from '../components/ResizeEdge.tsx';
 import { SaveBar } from '../components/SaveBar.tsx';
 import { thisComputer } from '../platform.ts';
 import { SettingHeading, SettingSection } from '../components/SettingHelp.tsx';
@@ -248,6 +250,7 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
   const section = other?.kind === 'node' && WINDOW_SECTIONS.has(askedSection) ? 'general' : askedSection;
   const setupLeftCount = useSetupLeft();
   const factoriesOn = useFactoriesOn();
+  const width = useTabs((v) => v.sidebar.settingsWidth);
   const item = (id: SettingsSection) => other?.kind === 'node' && WINDOW_SECTIONS.has(id) ? null : (
     <button key={id} className={`side-link${section.split('/')[0] === id ? ' active' : ''}`} aria-current={section.split('/')[0] === id ? 'page' : undefined} {...opener((newTab) => {
       if (id === 'vault' && section === 'vault' && !newTab) {
@@ -257,15 +260,16 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
       }
     }, () => openView({ kind: 'settings', section: id }))}>
       {SECTION_NAV[id].icon}
-      <span className="link-label">{SECTION_NAV[id].label}</span>
+      <span className="link-label" title={SECTION_NAV[id].label}>{SECTION_NAV[id].label}</span>
       {computers.picked && ACCOUNT_SECTIONS.has(id) && <span className="nav-scope" title={ALL_COMPUTERS} aria-label={ALL_COMPUTERS}><Globe aria-hidden /></span>}
     </button>
   );
   return (
-    <div className="settings">
+    <div className="settings" style={width === undefined ? undefined : { '--settings-width': `${width}px` } as CSSProperties}>
+      <div className="settings-side">
       <nav className="settings-nav" aria-label="Settings sections">
         <div className="settings-nav-title">Settings</div>
-        <ComputerSwitcher computers={computers} />
+        <ComputerSwitcher computers={computers} onPick={(id) => { if (COMPUTER_SECTIONS.has(section)) guardLeave(() => pickSettingsComputer(id), side); else pickSettingsComputer(id); }} />
         {setupLeftCount > 0 && (
           <button className={`side-link${section === 'connections/setup' ? ' active' : ''}`} aria-current={section === 'connections/setup' ? 'page' : undefined} {...opener((newTab) => openView({ kind: 'settings', section: 'connections/setup' }, newTab))}>
             <ListChecks aria-hidden />
@@ -298,6 +302,8 @@ export function SettingsPage({ section: asked = 'general' }: { section?: string 
         {item('experimental')}
         {item('archived')}
       </nav>
+      <ResizeEdge side="right" width={width ?? SETTINGS_WIDTH.initial} limits={SETTINGS_WIDTH} onResize={tabActions.setSettingsWidth} label="Resize the settings list" />
+      </div>
       <div className="settings-main">
       <div className={`settings-body settings-${section.replaceAll('/', '-')}`} key={section}>
         {other && COMPUTER_SECTIONS.has(section) ? (

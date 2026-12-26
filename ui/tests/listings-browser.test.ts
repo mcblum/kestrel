@@ -1,69 +1,14 @@
 // The listing standard (docs/designs/listings.md) on the production pages, in light and dark, wide and narrow: every row,
 // header and selection bar keeps its content the listing inset from its background's edges. It opens the listings
-// harness (design/listings/, the production pages with offline data), which it starts itself; the public copy of the
-// source has none and skips. A new listing is covered by adding its page to the harness and its row to the list below.
-//
-// The browser is Playwright's pinned headless Chromium (install it with
-// `node server/node_modules/playwright-core/cli.js install --only-shell chromium`) or the one KESTREL_TEST_CHROMIUM
-// names. With none it is skipped and says why, except where KESTREL_REQUIRE_BROWSER_TESTS is set (CI), where it fails.
+// harness (design/listings/, through listings-harness.ts); the public copy of the source has none and skips. A new
+// listing is covered by adding its page to the harness and its row to the list below.
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
-import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { browser, skip, url } from './listings-harness.ts';
 
-const require = createRequire(new URL('../../server/package.json', import.meta.url));
-const required = !!process.env.KESTREL_REQUIRE_BROWSER_TESTS;
-const HARNESS = fileURLToPath(new URL('../../design/listings/vite.config.mjs', import.meta.url));
 const INSET = 12;
 const WIDE = 1100;
 const NARROW = 430;
-const WARM_UP_MS = 120_000;
-
-type Browser = { close(): Promise<void>; newPage(options: object): Promise<any> };
-
-/** The browser, or why there is none. Playwright finds its own pinned headless Chromium when none is named. */
-async function launch(): Promise<{ browser: Browser } | { missing: string }> {
-  if (!existsSync(HARNESS)) return { missing: 'The listings harness (design/listings/) is not in this copy of the source.' };
-  const named = process.env.KESTREL_TEST_CHROMIUM;
-  if (named && !existsSync(named)) return { missing: `KESTREL_TEST_CHROMIUM names ${named}, which is not there.` };
-  try {
-    return { browser: await require('playwright-core').chromium.launch(named ? { executablePath: named } : {}) };
-  } catch (error) {
-    return { missing: `No headless Chromium could be started for the listing tests (${(error as Error).message.split('\n')[0]}). Install it with: node server/node_modules/playwright-core/cli.js install --only-shell chromium (or set KESTREL_TEST_CHROMIUM).` };
-  }
-}
-
-const found = await launch();
-const browser = 'browser' in found ? found.browser : undefined;
-const skip = 'missing' in found && !required ? found.missing : false;
-let vite: { close(): Promise<void>; httpServer: { address(): AddressInfo | string | null } | null } | undefined;
-let url = '';
-
-before(async () => {
-  if (skip) return;
-  if ('missing' in found) throw new Error(found.missing);
-  const { createServer } = await import('vite');
-  const server = await createServer({ configFile: HARNESS, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
-  await server.listen();
-  vite = server;
-  url = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/design/listings/`;
-  // The first load waits for Vite to prepare the harness's dependencies, which takes longer than a test's own timeout on
-  // a cold CI runner. Load it once here so every test opens a page that is ready.
-  const tab = await browser!.newPage();
-  try {
-    await tab.goto(`${url}?page=sessions`, { timeout: WARM_UP_MS });
-    await tab.locator('.review-queue-selection').first().waitFor({ timeout: WARM_UP_MS });
-  } finally {
-    await tab.close();
-  }
-});
-
-after(async () => {
-  await browser?.close();
-  await vite?.close();
-});
 
 type Box = { x: number; y: number; width: number; height: number };
 const right = (b: Box) => b.x + b.width;
@@ -369,7 +314,7 @@ for (const theme of ['light', 'dark']) {
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
-      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr'], ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
       ['project-sessions', '.stable .trow', true],

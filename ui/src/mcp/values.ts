@@ -32,7 +32,7 @@ export function secretOf(row: ValueRow, items: readonly VaultItem[]): VaultItem 
 function has(row: ValueRow, computer: McpComputer, there: ValuesByComputer, items: readonly VaultItem[] | null): boolean | null {
   if (!row.shared) return hasOwn(row, computer, there);
   if (!row.secret) return row.text !== '';
-  if (makesSecret(row)) return row.fresh !== '';
+  if (makesSecret(row)) return row.fresh !== '' || row.take !== '';
   if (!items) return null;
   const item = secretOf(row, items);
   // One chosen now is shared with every computer that runs the server when it is saved.
@@ -69,7 +69,8 @@ export function valueKind(row: ValueRow, solo: boolean, items: readonly VaultIte
 /** What saving replaces, for a row whose value moves, changes kind or is renamed; null when nothing is lost. */
 export function replacesText(row: ValueRow, hosts: readonly McpComputer[], there: ValuesByComputer, solo: boolean): string | null {
   const { saved } = row;
-  if (!saved || !rowChanged(row)) return null;
+  // A value taken from one of the computers is said of beside the choice (sources.ts).
+  if (!saved || row.take || !rowChanged(row)) return null;
   const wasOwn = saved.secret && !saved.vaultId && !saved.vaultRef;
   if (!wasOwn) {
     if (row.shared && row.secret === saved.secret) return null;

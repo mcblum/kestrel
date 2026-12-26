@@ -20,10 +20,16 @@ export interface ValueRow {
   /** The secret to make in Vault, and its name there ('' for the variable's own). */
   fresh: string;
   freshName: string;
+  /** The computer whose own secret becomes the one for all, by its id: it is put in Vault under that name on Save. '' for none. */
+  take: string;
+  /** Said to be entered now, where a computer's own could be used instead (sources.ts). */
+  typing: boolean;
   /** Typed this time for one computer, by its id; null clears what it has. */
   own: Readonly<Record<string, string | null>>;
   /** A template this computer keeps whole, because it is more than one Vault reference. */
   template: boolean;
+  /** Shared text that is blank on purpose: no computer had a value to lose (blank.ts). */
+  emptied?: true;
   /** As it is saved; absent for a new one. */
   saved?: McpValueView;
 }
@@ -38,7 +44,7 @@ export interface Draft {
   values: ValueRow[];
 }
 
-const blank = { text: '', vaultId: '', ref: null, scheme: null, fresh: '', freshName: '', own: {}, template: false };
+const blank = { text: '', vaultId: '', ref: null, scheme: null, fresh: '', freshName: '', take: '', typing: false, own: {}, template: false };
 
 let made = 0;
 export const newRow = (shared: boolean): ValueRow => ({ ...blank, id: `new-${made++}`, key: '', secret: true, shared });
@@ -77,10 +83,10 @@ export const makesSecret = (row: ValueRow): boolean => row.shared && row.secret 
 function rowBody(row: ValueRow, header: boolean, me: string): Record<string, unknown> {
   const key = row.key.trim();
   const scheme = header && row.scheme ? { scheme: row.scheme } : {};
-  if (row.shared && !row.secret) return { key, secret: false, value: row.text };
+  if (row.shared && !row.secret) return { key, secret: false, value: row.text, ...(row.emptied && !row.text ? { clear: true } : {}) };
   if (row.shared) {
     if (row.ref) return { key, secret: true, vaultTemplate: true };
-    return { key, secret: true, ...scheme, ...(row.vaultId ? { vaultId: row.vaultId } : { create: { name: vaultNameOf(row), value: row.fresh } }) };
+    return { key, secret: true, ...scheme, ...(row.vaultId ? { vaultId: row.vaultId } : { create: { name: vaultNameOf(row), ...(row.take ? { from: { computer: row.take, key: row.saved!.key } } : { value: row.fresh }) } }) };
   }
   const { [me]: mine, ...others } = row.own;
   return {
@@ -126,7 +132,7 @@ function rowProblem(row: ValueRow, noun: string, { me, nameTaken }: DraftContext
     const name = vaultNameOf(row);
     if (nameTaken(name)) return `Vault already has a secret named ${name}. Use it, or choose another name for the new one.`;
     if (name.length > VAULT_NAME_MAX) return `A name in Vault is at most ${VAULT_NAME_MAX} characters. Give the secret for ${key} a shorter one.`;
-    if (!row.fresh) return `Enter the secret for ${key}, or choose one from Vault.`;
+    if (!row.fresh && !row.take) return `Enter the secret for ${key}, or choose one from Vault.`;
   }
   if (!row.shared && Object.entries(row.own).some(([computer, value]) => computer !== me && value && hasVaultReference(value))) return `To use a Vault secret for ${key}, choose Same on all computers.`;
   return null;
@@ -189,6 +195,21 @@ export function savesOver(edit: Edit | null, now: McpVersionView): { id: string;
  */
 export function leftOver(saved: McpSaved, draft: Draft, now: McpVersionView): Edit {
   return { id: saved.id, draft, over: now.id === saved.id && now.revision === saved.revision ? JSON.stringify(now.server) : '', revision: saved.revision, left: saved };
+}
+
+/**
+ * After a Save that was refused: a computer's own secret it was to take may be in Vault by now, and the server uses it
+ * (mcp-servers/save.ts). Such a row is as saved from here on, and when that is all that changed the edit goes on over the
+ * server as it is now, so the next Save does the rest. `before`: the server the refused Save was over.
+ */
+export function afterRefusal(edit: Edit, before: McpVersionView, now: McpVersionView): Edit {
+  if (now.id !== edit.id || now.revision === before.revision) return edit;
+  const boundNow = (row: ValueRow): McpValueView | undefined => (row.take && row.saved ? [...now.server.env, ...now.server.headers].find((v) => v.key === row.saved!.key && v.vaultId) : undefined);
+  const taken = edit.draft.values.filter(boundNow).map((row) => row.saved!.key);
+  const rest = ({ server, everyProject, projects }: McpVersionView) => JSON.stringify([{ ...server, env: server.env.filter((v) => !taken.includes(v.key)), headers: server.headers.filter((v) => !taken.includes(v.key)) }, everyProject, projects]);
+  if (!taken.length || rest(before) !== rest(now)) return edit;
+  const values = edit.draft.values.map((row): ValueRow => { const saved = boundNow(row); return saved ? { ...row, ...savedRow(saved), scheme: row.scheme } : row; });
+  return { ...edit, draft: { ...edit.draft, values }, over: JSON.stringify(now.server), revision: now.revision };
 }
 
 /** Said while a server is saved and some of its values are not on their computer yet. They stay typed for the next Save. */

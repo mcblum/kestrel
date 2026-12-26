@@ -13,7 +13,8 @@ import { opener, openView } from '../route.ts';
 import { act, call, useApp } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { useDraft } from '../unsaved.ts';
-import { bodyOf, draftOf, emptyDraft, forHosts, leftOver, leftText, problemOf, savesOver, shapeOf, withLeft, type Draft, type DraftContext, type Edit } from './draft.ts';
+import { blankProblem, withKnownBlank } from './blank.ts';
+import { bodyOf, draftOf, emptyDraft, forHosts, leftOver, leftText, afterRefusal, problemOf, savesOver, shapeOf, withLeft, type Draft, type DraftContext, type Edit } from './draft.ts';
 import { notReadyText, serverSection } from './McpServers.tsx';
 import { McpVersions } from './McpVersions.tsx';
 import { removeServer } from './remove.ts';
@@ -22,9 +23,10 @@ import { AppliesTo } from './AppliesTo.tsx';
 import { ServerColumns } from './ServerColumns.tsx';
 import { ServerComputers, type Chosen } from './ServerComputers.tsx';
 import { ServerFields } from './ServerFields.tsx';
+import { sourceProblem } from './sources.ts';
 import type { ValueFocus, ValuesProps } from './ServerValues.tsx';
 import { movesText, secretNamed, type ValuesByComputer } from './values.ts';
-import { heldAccount, MCP_SERVERS_PATH, placeServer, refreshMcp, serverPath, useMcpAccount, useMcpStatuses, useMcpValues, useProjectNames, useVaultSecrets } from './useMcp.ts';
+import { heldAccount, MCP_SERVERS_PATH, placeServer, refreshMcp, serverPath, useMcpAccount, useMcpHomes, useMcpStatuses, useMcpValues, useProjectNames, useVaultSecrets } from './useMcp.ts';
 
 const toList = () => openView({ kind: 'settings', section: 'agent-setup' }, false);
 const NONE: readonly string[] = [];
@@ -33,17 +35,17 @@ const NOTHING_THERE: ReadonlyMap<string, McpValuesThere> = new Map();
 /** What was typed for computers a new server could not reach, for the page it then has: by the server's id. */
 const carried = new Map<string, { draft: Draft; saved: McpSaved }>();
 
-interface ValuesFor { list: McpAccountList; hosts: readonly McpComputer[]; there: ValuesByComputer; inventory: ValuesProps['inventory']; projects: 'all' | readonly string[]; local: boolean }
+interface ValuesFor { server: string; list: McpAccountList; hosts: readonly McpComputer[]; there: ValuesByComputer; inventory: ValuesProps['inventory']; projects: 'all' | readonly string[]; local: boolean }
 
 /** What the variables are drawn from, and which one is open. */
-function useValues({ list, hosts, there, inventory, projects, local }: ValuesFor) {
+function useValues({ server, list, hosts, there, inventory, projects, local }: ValuesFor) {
   const [open, setOpen] = useState<string | null>(null);
   const [focus, setFocus] = useState<ValueFocus | null>(null);
   const onFocused = useCallback(() => setFocus(null), []);
   const me = list.computers.find((c) => c.here)!;
   const vault = inventory.state === 'ready' ? inventory.value : null;
   const context: DraftContext = { me: me.id, nameTaken: (name) => secretNamed(vault, name, projects) !== undefined };
-  const props = { hosts, there, inventory, projects, solo: !list.shared, several: list.computers.length > 1, canCreate: list.shared && !local, open, onOpen: setOpen, focus, onFocused };
+  const props = { server, hosts, there, inventory, projects, solo: !list.shared, several: list.computers.length > 1, canCreate: list.shared && !local, open, onOpen: setOpen, focus, onFocused };
   return { props, context, setOpen, setFocus };
 }
 
@@ -81,7 +83,8 @@ function NewServer({ list, projectId }: { list: McpAccountList; projectId: strin
   const local = projects !== 'all' && projects.some((id) => keptOff.has(id));
   const computers: Chosen = local ? [me.id] : chosen ?? (draft.kind === 'stdio' ? [me.id] : 'all');
   const hosts = list.computers.filter((c) => computers === 'all' || computers.includes(c.id));
-  const values = useValues({ list, hosts, there: NOTHING_THERE, inventory, projects, local });
+  const values = useValues({ server: draft.name.trim() || 'this server', list, hosts, there: NOTHING_THERE, inventory, projects, local });
+  const homes = useMcpHomes(list.computers);
   const taken = list.servers.some((s) => s.name === draft.name.trim());
   const changed = added === null && (shapeOf(draft) !== shapeOf(emptyDraft()) || chosen !== null);
   const problem = changed ? problemOf(draft, values.context) ?? (taken ? `There is already a server named ${draft.name.trim()}.` : null) : null;
@@ -109,7 +112,7 @@ function NewServer({ list, projectId }: { list: McpAccountList; projectId: strin
             stays={local ? staysText({ stays: 'project', versions: [{ projects }] as McpAccountServer['versions'] }, keptOff, me.name, nameOf) : null} />
         </>}
         connection={<>
-          <ServerFields draft={draft} onChange={setDraft} fresh list={list} values={values.props} />
+          <ServerFields draft={draft} onChange={setDraft} fresh list={list} values={values.props} homes={homes} />
           {list.storage === 'file' && <p className="settings-help">{NO_KEYSTORE_NOTE}</p>}
           <span ref={anchor} className="draft-anchor" />
         </>} />
@@ -134,10 +137,11 @@ function SavedServer({ list, server, address }: { list: McpAccountList; server: 
   const moved = classOf(draft.kind) !== classOf(version.server.kind);
   const hosts = list.computers.filter((c) => (moved ? c.here : version.runsOn.includes(c.id)));
   const there = useMcpValues(server.id, ids);
-  const values = useValues({ list, hosts, there, inventory, projects: version.everyProject ? 'all' : version.projects, local: server.stays === 'project' });
+  const homes = useMcpHomes(list.computers);
+  const values = useValues({ server: server.name, list, hosts, there, inventory, projects: version.everyProject ? 'all' : version.projects, local: server.stays === 'project' });
   const keptOff = new Set(list.keptOff);
   const changed = edit !== null && shapeOf(edit.draft) !== shapeOf(stored);
-  const problem = changed ? problemOf(draft, values.context) : null;
+  const problem = changed ? sourceProblem(draft, hosts, there) ?? problemOf(draft, values.context) ?? blankProblem(version.server, draft, hosts, there) : null;
   const moves = changed ? movesText(version.server, draft, hosts, there) : null;
   const typed = (next: Draft) => setEdit(edit ? { ...edit, draft: next } : { id: version.id, draft: next, over: JSON.stringify(version.server), revision: version.revision });
   const left = changed && edit ? leftText(edit, version, list.computers) : null;
@@ -145,8 +149,17 @@ function SavedServer({ list, server, address }: { list: McpAccountList; server: 
   const save = async (): Promise<boolean> => {
     // One changed, or replaced by another of its name, since this was typed is refused by the server.
     const { id, revision } = savesOver(edit, version);
-    const saved = await act(() => call<McpSaved>(serverPath(id), { method: 'PUT', body: JSON.stringify({ ...bodyOf(forHosts(draft, hosts.map((h) => h.id)), me.id), revision }) }));
-    if (!saved) return false;
+    const saved = await act(() => call<McpSaved>(serverPath(id), { method: 'PUT', body: JSON.stringify({ ...bodyOf(forHosts(withKnownBlank(version.server, draft, hosts, there), hosts.map((h) => h.id)), me.id), revision }) }));
+    if (!saved) {
+      // A computer's secret this was to share may be shared by now: read what there is before the next Save (its refusal says so too).
+      if (edit && draft.values.some((row) => row.take)) {
+        await refreshMcp();
+        const list = heldAccount();
+        const now = list && findServer(list, id)?.versions[0];
+        if (now) setEdit((was) => was && afterRefusal(was, version, now));
+      }
+      return false;
+    }
     await refreshMcp();
     if (saved.left.length) {
       // Saved, and only what is left is a change now: over the server as it is, so the next Save is not refused for this one.
@@ -196,7 +209,7 @@ function SavedServer({ list, server, address }: { list: McpAccountList; server: 
             }} />
         </>}
         connection={<>
-          <ServerFields draft={draft} onChange={typed} list={list} values={values.props} storedKind={version.server.kind} />
+          <ServerFields draft={draft} onChange={typed} list={list} values={values.props} homes={homes} storedKind={version.server.kind} />
           {left && <small className="mcp-warning" role="alert"><TriangleAlert aria-hidden /><span>{left}</span></small>}
           {moves && <small className="mcp-warning"><TriangleAlert aria-hidden /><span>{moves}</span></small>}
           <span ref={anchor} className="draft-anchor" />

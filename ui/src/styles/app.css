@@ -648,6 +648,7 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .pane-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background .12s; }
 .kestrel .pane-resize:hover::after, .kestrel .pane-resize:active::after, .kestrel .pane-resize:focus-visible::after { background: var(--s-muted); }
 .kestrel .pane-resize:focus-visible { outline: 0; }
+.kestrel .pane-resize.at-end { left: auto; right: -3px; }
 
 /* Copy buttons sit beside the text they copy. */
 .kestrel .copy-button { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; padding: 0; background: transparent; border: 0; border-radius: 4px; color: var(--s-muted); cursor: pointer; }
@@ -852,8 +853,10 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .folder-block.drop-over { border-color: var(--s-muted); }
 
 /* ---- settings: sections on the left, the chosen one beside them, all in the main canvas --- */
-.kestrel .settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); flex: 1; min-height: 0; height: 100%; }
-.kestrel .settings-nav { display: flex; flex-direction: column; gap: 1px; padding: 20px 10px; border-right: 1px solid var(--s-line); overflow-y: auto; }
+.kestrel .settings { display: grid; flex: 1; min-height: 0; height: 100%; }
+/* The list's width is the user's (ResizeEdge), and never more than its share of a narrow window. */
+.kestrel .settings-side { position: relative; display: grid; min-width: 0; min-height: 0; }
+.kestrel .settings-nav { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 1px; padding: 20px 10px; border-right: 1px solid var(--s-line); overflow-y: auto; }
 .kestrel .settings-nav-title { padding: 0 8px 12px; font-size: 13px; font-weight: 600; color: var(--s-ink); }
 .kestrel .settings-nav .side-link { color: var(--s-label); }
 .kestrel .settings-nav .side-link.active { color: var(--s-ink); font-weight: 500; }
@@ -866,7 +869,6 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .setup { border: 1px solid var(--s-line); border-radius: 8px; padding: 2px 14px 10px; background: var(--s-paper); }
 .kestrel .setup .setup-row:last-child { border-bottom: 0; }
 .kestrel .setup .settings-help { margin-bottom: 4px; }
-@media (max-width: 900px) { .kestrel .settings { grid-template-columns: 170px minmax(0, 1fr); } }
 
 /* ---- move to project, as a page ----------------------------------------------------------- */
 .kestrel .move-page .move-summary { box-sizing: border-box; width: 100%; min-height: 220px; margin: 0; padding: 12px; background: var(--s-bg); border: 1px solid var(--s-line); border-radius: 10px; color: var(--s-ink); font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }

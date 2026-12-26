@@ -121,9 +121,7 @@ import { registerSetupValueOps, type SetupValueOpsDeps } from './setup-values/he
 import { registerHookOps } from './workflows/inputs/held-ops.ts';
 import { registerProjectOps } from './projects/held-ops.ts';
 import { projectPath } from '@kestrel/agent-contract/projects';
-import { userMcpServers } from './claude-config.ts';
-import { publicInfo } from '@kestrel/agent-contract/connect';
-import { switchableServers } from '@kestrel/agent-contract/connect';
+import { switchableHere } from './mcp-servers/switchable.ts';
 import { RunLeads } from './workflows/run-lead.ts';
 import { registerFactoryOps } from './factories/held-ops.ts';
 import { registerJobOps } from './jobs/held-ops.ts';
@@ -3489,7 +3487,7 @@ export class SessionRuntime implements McpSessions {
   async projectSetupView(projectId: string): Promise<unknown> {
     const project = (await this.workspace.state()).projects.find((p) => p.id === projectId);
     if (!project) throw new Refused('No such project');
-    return { ...(await this.workspace.projectSetup(project.id)), servers: switchableServers(userMcpServers(projectPath(project)).map(publicInfo), (await this.mcpServers?.defs()) ?? [], projectPath(project)) };
+    return { ...(await this.workspace.projectSetup(project.id)), servers: await switchableHere(this.mcpServers ?? null, projectPath(project), project.id) };
   }
 
   /** What this computer's New session box offers another device (`session.startChoices`): set by its Connect dispatcher. */

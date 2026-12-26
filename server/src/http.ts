@@ -107,10 +107,8 @@ import { hostKind, hostPlatform } from '@kestrel/agent-host/host';
 import { CliUpdates } from './cli-updates.ts';
 import { openersFor, type Openers } from './openers.ts';
 import { isSimMessage, simSocket } from './sim-socket.ts';
-import { userMcpServers } from './claude-config.ts';
 import { isArchiveKind } from './shared/archive.ts';
-import { publicInfo } from '@kestrel/agent-contract/connect';
-import { switchableServers } from '@kestrel/agent-contract/connect';
+import { switchableHere } from './mcp-servers/switchable.ts';
 import { isMenuItem, sanitizeSidebar } from '@kestrel/agent-contract/sidebar';
 import { checkPage } from '@kestrel/agent-contract/connect';
 import { pageRefusal, transcriptPage, type PageAsk } from '@kestrel/agent-contract/sessions';
@@ -1247,13 +1245,13 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const body = await readJson(req);
         await workspace.setProjectSetup(project.id, body.inherits === true ? null : body);
       }
-      if (method === 'GET' || method === 'PUT') return send(req, res, 200, { ...(await workspace.projectSetup(project.id)), servers: switchableServers(userMcpServers(projectPath(project)).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? [], projectPath(project)) });
+      if (method === 'GET' || method === 'PUT') return send(req, res, 200, { ...(await workspace.projectSetup(project.id)), servers: await switchableHere(runtime?.mcpServers ?? null, projectPath(project), project.id) });
     }
     // The defaults every project starts from.
     if (parts[1] === 'setup' && parts.length === 2) {
       if (method === 'PUT') await workspace.setDefaultSetup(await readJson(req));
       if (method === 'PATCH') await workspace.patchDefaultSetup(await readJson(req));
-      if (method === 'GET' || method === 'PUT' || method === 'PATCH') return send(req, res, 200, { setup: await workspace.defaultSetup(), inherits: false, servers: switchableServers(userMcpServers(null).map(publicInfo), (await runtime?.mcpServers?.defs()) ?? []) });
+      if (method === 'GET' || method === 'PUT' || method === 'PATCH') return send(req, res, 200, { setup: await workspace.defaultSetup(), inherits: false, servers: await switchableHere(runtime?.mcpServers ?? null, null, null) });
     }
     if (parts[1] === 'projects' && method === 'PATCH' && parts.length === 3) {
       await workspace.renameProject(parts[2]!, str((await readJson(req)).name, 'name', 80));

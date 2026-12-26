@@ -27,6 +27,17 @@
 .kestrel .computer-notice.urgent { --s-red: light-dark(#b3403a, #e07b74); border-color: color-mix(in srgb, var(--s-red) 45%, var(--s-line)); background: color-mix(in srgb, var(--s-red) 8%, var(--s-paper)); }
 .kestrel .computer-notice.urgent :is(svg, strong, p) { color: var(--s-red); }
 
+/* Another computer's settings: whose they are stays in view while they scroll, and leaves with the last of them. It
+   sticks inside the page's padding, so that is taken off for it to reach the top. */
+.kestrel .computer-region { display: grid; grid-template-columns: minmax(0, 1fr); }
+.kestrel .computer-region > .settings-section:first-of-type { margin-top: 0; }
+.kestrel .computer-notice.editing { position: sticky; top: calc(-1 * var(--settings-top, 0px)); z-index: 2; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; background: var(--s-soft); }
+.kestrel .computer-notice.editing > div { flex: 1 1 0; min-width: 120px; overflow-wrap: anywhere; }
+.kestrel .computer-notice.editing > svg { margin-top: 0; }
+.kestrel .computer-notice.editing > .link-button { margin-inline-start: auto; text-align: start; overflow-wrap: anywhere; font-size: 12px; }
+.kestrel .settings-body .account-section { margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--s-line); }
+.kestrel :is(.setting-heading-action, .page-head-line) .scope-mark { max-width: none; }
+
 /* Storage: the disk and the worktrees. */
 .kestrel .disk-usage-figures { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 8px; }
 .kestrel .disk-usage-figures strong { font-size: 20px; font-weight: 700; }

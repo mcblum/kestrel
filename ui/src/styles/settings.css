@@ -1,10 +1,10 @@
 /* Shared settings rhythm. Keep controls compact and aligned, with whitespace instead of rules. */
-.kestrel .settings { grid-template-columns: 210px minmax(0, 1fr); }
+.kestrel .settings { grid-template-columns: min(var(--settings-width, 210px), 40%) minmax(0, 1fr); }
 .kestrel .settings-nav { padding: 24px 12px; gap: 3px; }
 .kestrel .settings-nav-title { padding: 0 10px 6px; }
 .kestrel .settings-nav-group { margin: 18px 10px 5px; color: var(--s-muted); font-size: 10px; font-weight: 500; letter-spacing: .04em; }
 .kestrel .settings-nav .side-link { min-height: 32px; padding: 7px 10px; font-size: 12px; }
-.kestrel .settings-body { padding: 32px 36px 64px; container-type: inline-size; }
+.kestrel .settings-body { --settings-top: 32px; padding: var(--settings-top) 36px 64px; container-type: inline-size; }
 .kestrel .settings-body > * { max-width: 680px; }
 /* Tight enough that a section reads as one screen: a heading, then its settings close under it (Matt, 2026-11-21). */
 .kestrel .settings-body > h1, .kestrel .settings-body > .setting-heading { margin-bottom: 18px; }
@@ -61,8 +61,8 @@
   .kestrel .shortcut-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
 @media (max-width: 1000px) {
-  .kestrel .settings { grid-template-columns: 180px minmax(0, 1fr); }
-  .kestrel .settings-body { padding: 24px 20px 48px; }
+  .kestrel .settings { grid-template-columns: min(var(--settings-width, 180px), 40%) minmax(0, 1fr); }
+  .kestrel .settings-body { --settings-top: 24px; padding: var(--settings-top) 20px 48px; }
 }
 
 .kestrel .who-role-name { display: contents; }

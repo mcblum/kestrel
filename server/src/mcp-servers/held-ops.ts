@@ -2,13 +2,16 @@
 // the funnel (@kestrel/held, asked of it by name). What a server is, and where it runs, is one record of the account that
 // every computer changes in its own book (account-book.ts), so no operation carries a definition between new Kestrels:
 //
-//   mcp.status   how servers stand there, from real checks (status.ts)
+//   mcp.status   how servers stand there, from real checks (status.ts), and its user folder, for the warning that a
+//                command's path is in another computer's. Answered to the asking window alone, and kept nowhere
 //   mcp.values   which of a server's own values it has there, and the text of those that are not secret; mcp.value.set
 //                puts one there, into its sealed store. The one operation that carries a value, to the computer it is for
+//   mcp.value.share  makes that computer's own secret the one for every computer: it goes into Vault from there, and
+//                only which Vault secret it is comes back (share-value.ts)
 //   mcp.test     Settings' Test, there
 //   mcp.setup    runs there the set-up step that installs what a server's command needs
 //   mcp.found    the servers set up in other apps there (found.ts); mcp.bring brings one into Kestrel, mcp.use lets that
-//                computer's sessions use one as it is
+//                computer's sessions use one as it is; mcp.cover has a server of the list stand for copies of it there
 //
 // `mcp.list`, `mcp.save` and `mcp.remove` are what a Kestrel from before the account's list asks for: "this computer's
 // servers". They change what runs on this computer alone (`saveHere`, `removeHere`), never the account's definition, so
@@ -19,6 +22,7 @@
 // backend) while any such value is stored, clearing in the same save included (clear first, then change), and a Test
 // answers only how many tools it has, or that it failed. Save, Remove and Test act only on the definition that was
 // checked: a change in between is refused.
+import { homedir } from 'node:os';
 import { Refused } from '@kestrel/agent-contract/core';
 import { destinationOf, type McpComputerList, type McpServerDef } from '@kestrel/agent-contract/connect';
 import type { HeldFunnel } from '@kestrel/held';
@@ -37,8 +41,8 @@ export interface McpServerOpsDeps {
   projects(): Promise<readonly { id: string; name: string }[]>;
   /** The projects kept off Kestrel Connect here. */
   keptOff(): readonly string[];
-  /** This computer's Vault, which says why an item would not resolve here; null while Vault is not in use. */
-  vault(): Pick<VaultSync, 'bindingProblem'> | null;
+  /** This computer's Vault, which says why an item would not resolve here and keeps a value shared from here; null while Vault is not in use. */
+  vault(): Pick<VaultSync, 'bindingProblem' | 'create' | 'remove'> | null;
   /** How its servers stand here (status.ts). */
   statuses(): McpStatuses;
   /** The servers set up in other apps here (found.ts). */
@@ -130,7 +134,7 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
       return from === null ? result : remoteProbeResult(result, before, deps.here());
     })
     // `projects`: these answers take into account which projects each server is for. A Kestrel from before it does not say so.
-    .handle('mcp.status', async ({ servers }) => ({ servers: await deps.statuses().of(servers), projects: true }))
+    .handle('mcp.status', async ({ servers }) => ({ servers: await deps.statuses().of(servers), projects: true, home: homedir() }))
     .handle('mcp.values', async ({ id, key }, from) => {
       const def = await store().running(id);
       if (def) await reachable(def.name, from);
@@ -141,6 +145,11 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
       if (def) await reachable(def.name, from);
       return store().setOwnValue(id, key, name, value);
     })
+    .handle('mcp.value.share', async ({ id, key, name, as }, from) => {
+      const def = await store().running(id);
+      if (def) await reachable(def.name, from);
+      return store().shareOwnValue(id, key, name, as, deps.vault());
+    })
     .handle('mcp.setup', async ({ id }, from) => {
       const def = await store().running(id);
       if (def) await reachable(def.name, from);
@@ -148,7 +157,8 @@ export function registerMcpServerOps(held: HeldFunnel, deps: McpServerOpsDeps): 
       return { started: true };
     })
     .handle('mcp.found', (_args, from) => deps.found().list(from))
-    .handle('mcp.bring', ({ key }, from) => deps.found().bring(key, from))
+    .handle('mcp.bring', (args, from) => deps.found().bring(args, from))
+    .handle('mcp.cover', (args, from) => deps.found().cover(args, from))
     .handle('mcp.use', async ({ name, on }, from) => {
       await deps.found().use(name, on, from);
       return { name, on };

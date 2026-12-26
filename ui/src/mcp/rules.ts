@@ -230,6 +230,14 @@ export function matchesSearch(server: McpAccountServer, query: string, computers
   return words.join(' ').toLowerCase().includes(query.trim().toLowerCase());
 }
 
+/** What a Test of one server came to on each computer that runs it; `error` null: it started. */
+export function testedText(name: string, results: readonly { computer: McpComputer; error: string | null }[]): string {
+  if (!results.length) return `${name} is off, so there was nothing to test.`;
+  const failed = results.filter((r) => r.error !== null);
+  if (!failed.length) return `${name} works on ${joined(results.map((r) => r.computer.name))}.`;
+  return `${name}: ${failed.map((r) => `${r.computer.name}: ${r.error}`).join(' ')}${failed.length < results.length ? ` It works on ${joined(results.filter((r) => r.error === null).map((r) => r.computer.name))}.` : ''}`;
+}
+
 // ---- versions that differ -------------------------------------------------------------------------
 
 const DIFFERENCE_LABEL: Record<McpDifference, string> = { kind: 'Kind', address: 'Address', command: 'Command', arguments: 'Arguments', variables: 'Variables', headers: 'Headers', projects: 'Projects' };

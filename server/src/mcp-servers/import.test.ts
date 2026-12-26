@@ -37,10 +37,10 @@ test('imports the selected folder definition independently of its source, with c
     expect([(await entry('ha', 'user')).used, (await entry('ha', 'local')).used, (await entry('remote', 'codex')).used]).toEqual([true, null, false]);
     const { key } = await entry('ha', 'local');
     // A folder's own, used by that project's sessions: it is that project's.
-    expect(await found.bring(key, null)).toEqual({ name: 'ha-2' });
+    expect(await found.bring({ key }, null)).toEqual({ name: 'ha-2' });
     expect(await store.defs()).toMatchObject([{ name: 'ha-2', projectId: owner.id }]);
     expect(await list()).toHaveLength(2);
-    await expect(found.bring(key, null)).rejects.toThrow('already been imported');
+    await expect(found.bring({ key }, null)).rejects.toThrow('already been imported');
     await store.save('ha-2', { name: 'ha-2', kind: 'stdio', command: 'ha-mcp', env: [{ key: 'HA_TOKEN' }], projectId: owner.id });
     expect(await list()).toHaveLength(2);
     const discovered = importableConfigs([], home).filter(e => e.folder === '/old/project').map(e => e.server);
@@ -51,7 +51,7 @@ test('imports the selected folder definition independently of its source, with c
     expect(threadConfig({ setup: { loadSettings: true, ...given, inProject: true }, configuredServers: [], kestrelUrl: null })['mcp_servers.ha-2']).toEqual({ command: 'ha-mcp', args: [], env: { HA_TOKEN: secret } });
     expect(JSON.stringify(await store.list())).not.toContain(secret);
     expect(readFileSync(file, 'utf8')).toBe(source);
-    await expect(found.bring((await entry('remote', 'codex')).key, null)).rejects.toThrow('bearer_token_env_var');
+    await expect(found.bring({ key: (await entry('remote', 'codex')).key }, null)).rejects.toThrow('bearer_token_env_var');
 
     // One sessions use as it is, switched off and on again without touching the rest.
     await found.use('remote', true, null);
@@ -61,12 +61,12 @@ test('imports the selected folder definition independently of its source, with c
     await expect(found.use('nothing', true, null)).rejects.toThrow('no longer available');
 
     rmSync(file);
-    await expect(found.bring(key, null)).rejects.toThrow('no longer available');
+    await expect(found.bring({ key }, null)).rejects.toThrow('no longer available');
     writeFileSync(file, source);
     await store.remove('ha-2');
     expect(await list()).toHaveLength(3);
     // The one for every project, on by default: on in every project it was on in.
-    expect(await found.bring((await entry('ha', 'user')).key, null)).toEqual({ name: 'ha-2' });
+    expect(await found.bring({ key: (await entry('ha', 'user')).key }, null)).toEqual({ name: 'ha-2' });
     expect((await ws.projectSetup(owner.id)).setup.mcpServers).not.toContain('ha-2');
     expect((await ws.projectSetup(unrelated.id)).setup.mcpServers).toContain('ha-2');
     expect((await ws.defaultSetup()).mcpServers).toContain('ha-2');
@@ -85,7 +85,7 @@ test('one no session used until now is on where it is brought in: everywhere, or
   const entry = (name: string, scope: 'user' | 'project', folder: string | null) => ({ server: { name, scope, kind: 'stdio' as const, where: name, config: { command: name } }, raw: { command: name }, folder });
   const entries = [entry('docs', 'user', null), entry('build', 'project', '/work/custom')];
   const found = new FoundServers({ store: () => store, projects: async () => (await ws.state()).projects, keptOff: () => [], setup: ws, discover: () => entries });
-  for (const { key } of (await found.list(null)).servers) await found.bring(key, null);
+  for (const { key } of (await found.list(null)).servers) await found.bring({ key }, null);
   expect(await store.defs()).toMatchObject([{ name: 'docs', projectId: null }, { name: 'build', projectId: custom.id }]);
   expect((await ws.projectSetup(owner.id)).setup.mcpServers).toEqual(['docs']);
 });

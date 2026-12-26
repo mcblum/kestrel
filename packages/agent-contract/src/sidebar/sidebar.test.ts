@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { workflowHeightIn, WORKFLOW_HEIGHT, EMPTY_SIDEBAR, FOLLOWUP_WIDTH, clampFollowupWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
+import { workflowHeightIn, WORKFLOW_HEIGHT, EMPTY_SIDEBAR, FOLLOWUP_WIDTH, SETTINGS_WIDTH, clampFollowupWidth, clampSettingsWidth, MENU_ITEMS, PANE_WIDTH, SIDEBAR_WIDTH, arrange, clampPaneWidth, clampWidth, menuOrder, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, pathStep } from './sidebar.ts';
 
 const id = (x: string) => x;
 
@@ -211,4 +211,15 @@ it('migrates old destination folds without overriding explicit account visibilit
   expect(sidebar.collapsed).toEqual(['projects']);
   expect(sidebar.menuHidden).toEqual({ updates: false, jobs: true });
   expect(sanitizeSidebar(sidebar)).toEqual(sidebar);
+});
+
+describe("the width of Settings' list", () => {
+  it('is kept through a save and a read, inside its limits, apart from the other widths', () => {
+    const kept = sanitizeSidebar(JSON.parse(JSON.stringify({ order: [], collapsed: [], width: 300, followupWidth: 333, settingsWidth: 280.4 })));
+    expect(kept).toMatchObject({ width: 300, followupWidth: 333, settingsWidth: 280 });
+    expect(sanitizeSidebar({ order: [], collapsed: [], settingsWidth: 10 }).settingsWidth).toBe(SETTINGS_WIDTH.min);
+    expect(sanitizeSidebar({ order: [], collapsed: [], settingsWidth: 9999 }).settingsWidth).toBe(SETTINGS_WIDTH.max);
+    expect(sanitizeSidebar({ order: [], collapsed: [], settingsWidth: 'wide' }).settingsWidth).toBeUndefined();
+    expect(clampSettingsWidth(SETTINGS_WIDTH.initial)).toBe(SETTINGS_WIDTH.initial);
+  });
 });

@@ -282,14 +282,17 @@ export interface McpServerInput {
   typed: McpSecretValues;
   /** Secret slots the user cleared. */
   cleared: string[];
+  /** Shared text the user left blank on purpose, by slot (mcp-blank.ts). */
+  emptied: string[];
 }
 
-function values(raw: unknown, place: McpValuePlace): { defs: McpValueDef[]; typed: McpSecretValues; cleared: string[] } {
-  if (raw === undefined) return { defs: [], typed: {}, cleared: [] };
+function values(raw: unknown, place: McpValuePlace): Omit<McpServerInput, 'def'> & { defs: McpValueDef[] } {
+  if (raw === undefined) return { defs: [], typed: {}, cleared: [], emptied: [] };
   if (!Array.isArray(raw)) throw new Refused(`${place === 'env' ? 'Environment variables' : 'Headers'} must be a list.`);
   const defs: McpValueDef[] = [];
   const typed: McpSecretValues = {};
   const cleared: string[] = [];
+  const emptied: string[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
     if (!isObj(item)) throw new Refused('Each variable or header needs a name.');
@@ -323,9 +326,10 @@ function values(raw: unknown, place: McpValuePlace): { defs: McpValueDef[]; type
       typed[slotOf(place, key)] = template;
     } else {
       defs.push({ key, secret: false, value: typeof value === 'string' ? value : '' });
+      if (item.clear === true && !value) emptied.push(slotOf(place, key));
     }
   }
-  return { defs, typed, cleared };
+  return { defs, typed, cleared, emptied };
 }
 
 /**
@@ -352,7 +356,7 @@ export function parseServerInput(raw: unknown, projectIds: readonly string[]): M
     const args = ((raw.args as string[] | undefined) ?? []).filter((a) => a !== '');
     if (args.length > MAX_ARGS) throw new Refused('Too many arguments.');
     if (headers.defs.length) throw new Refused('A local command takes environment variables, not headers.');
-    return { def: { ...base, command, args, env: env.defs, headers: [] }, typed: env.typed, cleared: env.cleared };
+    return { def: { ...base, command, args, env: env.defs, headers: [] }, typed: env.typed, cleared: env.cleared, emptied: env.emptied };
   }
   const url = str(raw.url).trim();
   let parsed: URL;
@@ -364,7 +368,7 @@ export function parseServerInput(raw: unknown, projectIds: readonly string[]): M
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Refused('The address must start with https:// or http://.');
   if (parsed.username || parsed.password) throw new Refused('Put credentials in a secret header, not in the address.');
   if (env.defs.length) throw new Refused('An address takes headers, not environment variables.');
-  return { def: { ...base, url, env: [], headers: headers.defs }, typed: headers.typed, cleared: headers.cleared };
+  return { def: { ...base, url, env: [], headers: headers.defs }, typed: headers.typed, cleared: headers.cleared, emptied: headers.emptied };
 }
 
 /** The secret slots a definition has. */

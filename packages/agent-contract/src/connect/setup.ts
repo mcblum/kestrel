@@ -45,7 +45,55 @@ export interface McpFoundServer extends McpImportChoice {
   key: string;
   /** Whether sessions there get it as it is; null when that is not chosen here (a folder's own, or a name another entry has). */
   used: boolean | null;
+  /** This entry as it is shown now, for `mcp.bring` and `mcp.cover`: a word that says nothing of it. Absent from an older Kestrel, with all below. */
+  seen?: string;
+  /** How it compares with the others of the answer (mcp-found.ts). */
+  same?: McpFoundSame;
+  /** Why it cannot be brought in, by the names of its variables and never a value. A server can still cover it. */
+  blocked?: string;
+  /** The server of Kestrel's list it is a copy of. */
+  kestrel?: McpFoundKestrel;
 }
+
+/** What a found server and another may differ in. */
+export type McpFoundField = 'name' | 'kind' | 'command' | 'arguments' | 'address' | 'variables' | 'headers' | 'values';
+
+/**
+ * How a found server compares with others, from the computer that has it. Letters are counted within the answer and mean
+ * nothing outside it. `target` and `args`: `x:` a digest any computer's can be compared with, of what holds nothing that
+ * could be a secret; `l:` a letter, to compare within the answer only.
+ */
+export interface McpFoundSame {
+  target: string;
+  args: string;
+  /** Its variables or headers. */
+  names: string[];
+  /** Equal for entries that are equal in everything but the name and the launcher's folder. */
+  variant: string;
+  /** By name: equal letters are equal values. */
+  values: Record<string, string>;
+}
+
+export interface McpFoundKestrel {
+  id: string;
+  /** The server it was compared with, as that computer had it (`McpVersionView.pin`). */
+  pin: string;
+  name: string;
+  differs: McpFoundField[];
+  /**
+   * `same`: both have the same variables or headers, and every value is equal. `differ`: one both have is not. `unknown`:
+   * neither can be said, because one has a name the other has not (in `differs`), or a value cannot be compared there (in
+   * Vault, or the server does not run there).
+   */
+  values: 'same' | 'differ' | 'unknown';
+}
+
+/** One copy as it was looked at. */
+export interface McpFoundRef { key: string; seen: string }
+/** Copies a computer would not cover, and why. */
+export interface McpNotCovered { key: string; reason: string }
+/** `missing`: values of the server that computer still has none of. */
+export type McpCoverAnswer = { state: 'syncing' } | { state: 'covered'; covered: string[]; refused: McpNotCovered[]; missing: string[] };
 
 /** What one computer answers about them (`mcp.found`). `withheld`: some are in projects kept off Kestrel Connect there. */
 export interface McpFoundServers {

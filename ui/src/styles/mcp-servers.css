@@ -24,20 +24,46 @@
 .kestrel .mcp-table-footer small { margin-inline-end: auto; color: var(--s-muted); }
 
 /* The account's list (design/account-mcp): Projects drops under the name when the pane is narrow. */
-.kestrel :is(.mcp-account-table, .mcp-found-table) tbody tr:hover { background: color-mix(in srgb, var(--s-ink) 4%, transparent); }
+.kestrel :is(.mcp-account-table, .mcp-found-table) tbody tr:not(.selected):hover { background: color-mix(in srgb, var(--s-ink) 4%, transparent); }
 .kestrel :is(.mcp-account-table, .mcp-found-table) { table-layout: fixed; }
 .kestrel :is(.mcp-account-table, .mcp-found-table) thead th:first-child:has(> .visually-hidden:only-child) { width: calc(2 * var(--listing-inset) + var(--listing-check)); }
 .kestrel :is(.mcp-account-table, .mcp-found-table) td { font-size: 12px; }
-.kestrel .mcp-account-table th:nth-child(2) { width: 34%; }
-.kestrel .mcp-account-table th:nth-child(3) { width: 24%; }
+.kestrel .mcp-account-table th:nth-child(2) { width: 38%; }
+.kestrel .mcp-account-table th:nth-child(3) { width: 28%; }
 .kestrel :is(.mcp-account-table, .mcp-found-table) :is(td, th) { overflow-wrap: anywhere; }
 .kestrel :is(.mcp-account-table, .mcp-found-table) :is(td, th):last-child { white-space: normal; }
 .kestrel .mcp-account-table .mcp-edit-server { white-space: normal; overflow-wrap: anywhere; }
 .kestrel .mcp-found-table th:nth-child(2) { width: 38%; }
 .kestrel .mcp-found-table th:nth-child(3) { width: 28%; }
-.kestrel .mcp-found-name { font-weight: 500; }
-.kestrel .mcp-compact-scope { display: none; }
+.kestrel .mcp-found-name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.kestrel :is(.mcp-compact-scope, .mcp-compact-status) { display: none; }
+.kestrel .mcp-found-warning { margin: 0; font-size: 12px; color: var(--s-amber); }
+
+/* A server found in other apps opens to its copies. The panel's line is under the middle of the row checkboxes, and its
+   text starts where the rows' own does. */
+.kestrel .mcp-copies-toggle { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.kestrel .mcp-copies-toggle > svg { flex: none; }
+.kestrel .mcp-copies-toggle[aria-expanded='true'] > .mcp-value-caret { transform: rotate(90deg); }
+.kestrel .mcp-copies-under { margin-inline-start: 22px; }
+.kestrel .mcp-found-table tbody tr.mcp-copies, .kestrel .mcp-found-table tbody tr.mcp-copies:hover { background: none; }
+.kestrel .mcp-found-table tr.mcp-copies > td:first-child { padding: 0; width: auto; }
+.kestrel .mcp-copies-panel { margin-inline-start: calc(var(--listing-inset) + var(--listing-check) / 2); padding-inline-start: calc(var(--listing-check) / 2 + 5px); border-inline-start: 1px solid var(--s-line); }
+.kestrel .mcp-copies-panel :is(.mcp-copies-head, .mcp-copies-body) { padding: 14px var(--listing-inset); }
+.kestrel .mcp-copies-panel .mcp-copies-head + .mcp-copies-body { padding-top: 0; }
+.kestrel .mcp-copies-head { display: grid; gap: 4px; }
+.kestrel .mcp-copies-head > strong { font-size: 12px; font-weight: 600; }
+.kestrel .mcp-copies-body > .settings-help { margin-inline-start: 24px; }
+.kestrel .mcp-copy-list { display: grid; gap: 14px; min-width: 0; }
+.kestrel .mcp-copy { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .mcp-import-table .mcp-copy small { margin: 0; font-size: 11px; }
+.kestrel .mcp-copy small.mcp-warning { display: flex; }
+.kestrel .mcp-copies-body.settings-choices { gap: 14px; }
+.kestrel .mcp-copy-choice { align-items: flex-start; }
+.kestrel .mcp-copy-choice > input { margin: 2px 0 0; flex: none; accent-color: var(--s-ink); }
+.kestrel .mcp-value .mcp-copies-body { padding-inline-start: calc(var(--listing-inset) + 24px); }
+.kestrel .mcp-home-notice { margin: 8px 0 0; }
 .kestrel .mcp-warning { display: inline-flex; align-items: flex-start; gap: 7px; }
+.kestrel :is(.mcp-warning, .mcp-machine-status.warn, .mcp-import-table td small.mcp-warning) { color: var(--s-amber); }
 .kestrel :is(.mcp-warning, .mcp-machine-status.warn) > svg { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--s-amber); }
 .kestrel .mcp-note { font-size: 11px; font-weight: 400; color: var(--s-muted); }
 .kestrel .mcp-kind { min-height: 34px; }
@@ -113,8 +139,17 @@
 
 @container (max-width: 630px) {
   .kestrel .mcp-account-table .mcp-col-projects { display: none; }
-  .kestrel .mcp-account-table th:nth-child(2) { width: 45%; }
+  .kestrel .mcp-account-table th:nth-child(2) { width: 52%; }
+  .kestrel .mcp-account-table th:nth-child(3) { width: auto; }
   .kestrel .mcp-compact-scope { display: inline; }
+}
+@container (max-width: 560px) {
+  /* The column stays, with nothing in it: a panel's cell spans all four. */
+  .kestrel .mcp-found-table .mcp-col-status { width: 0; padding: 0; font-size: 0; }
+  .kestrel .mcp-found-table .mcp-col-status > * { display: none; }
+  .kestrel .mcp-found-table th:nth-child(2) { width: 50%; }
+  .kestrel .mcp-found-table th:nth-child(3) { width: auto; }
+  .kestrel .mcp-compact-status { display: block; margin-top: 4px; font-size: 11px; color: var(--s-muted); }
 }
 @container (max-width: 970px) {
   .kestrel .settings-body > .mcp-server-page { max-width: 680px; }

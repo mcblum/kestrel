@@ -3,17 +3,22 @@
 //
 //   1. a secret typed for all computers is made in Vault, never over one of that name
 //   2. a Vault secret chosen now is shared with the computers that run the server (its own computer may refuse)
-//   3. the definition is saved, with the values typed for this computer. When 2 or 3 fails, what 1 made is deleted again
-//   4. each value typed for another computer goes to it alone, once it has read the definition. One that cannot be put
+//   3. a computer's own secret chosen for all computers is put in Vault by that computer, which points the server at it
+//      (take-value.ts). Nothing before this changes what a server uses, so it is done last, and only for a save that has
+//      been checked. It is not undone: when the rest then fails, the refusal says what was saved
+//   4. the definition is saved, with the values typed for this computer. When 2, 3 or this fails, what 1 made is deleted again
+//   5. each value typed for another computer goes to it alone, once it has read the definition. One that cannot be put
 //      there is answered in `left`, with why: the server is saved, and the window keeps what was typed for the next Save.
 //      So is one this computer could not keep. A value goes only to the definition of this save, never to a newer one
 //
 // No value is in an answer, a refusal or a log.
-import { classOf, type ConnectOp, type McpKind, type McpSaved, type McpServerView, type McpValueLeft, type VaultItem } from '@kestrel/agent-contract/connect';
+import { classOf, type ConnectOp, type McpKind, type McpSaved, type McpServerView, type McpValueLeft, type McpVersionView, type VaultItem } from '@kestrel/agent-contract/connect';
 import { Refused } from '@kestrel/agent-contract/core';
 import { NotAnswered } from '@kestrel/held';
 import type { VaultSync } from '../kestrel-vault/sync.ts';
-import type { Committed, McpServerStore } from './store.ts';
+import { newVaultSecret } from './share-value.ts';
+import { changedWhileEdited, type Committed, type McpServerStore } from './store.ts';
+import { takeForSave, type Take } from './take-value.ts';
 
 export interface SaveDeps {
   store: McpServerStore;
@@ -31,6 +36,7 @@ const ANSWER_WITHIN_MS = 10_000;
 
 type Row = Record<string, unknown>;
 interface NewSecret { row: Row; name: string; value: string }
+interface TakenSecret extends Take { row: Row }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -38,6 +44,7 @@ const isRow = (value: unknown): value is Row => typeof value === 'object' && val
 /** What the window sent, taken apart: the server as the store takes it, and what goes elsewhere. */
 function takeApart(body: Row) {
   const secrets: NewSecret[] = [];
+  const takes: TakenSecret[] = [];
   /** By computer: name and value (null clears). */
   const others = new Map<string, [string, string | null][]>();
   const rows = (list: unknown): unknown => (!Array.isArray(list) ? list : list.map((item) => {
@@ -45,6 +52,13 @@ function takeApart(body: Row) {
     const { create, others: there, ...row } = item;
     const key = text(row.key).trim();
     if (create !== undefined) {
+      const from = isRow(create) ? create.from : undefined;
+      if (isRow(create) && from !== undefined) {
+        const [computer, own] = isRow(from) ? [text(from.computer), text(from.key)] : ['', ''];
+        if (!computer || !own || !text(create.name).trim() || create.value !== undefined) throw new Refused(`Choose which computer's value ${key || 'the variable'} is to have, and its name in Vault.`);
+        takes.push({ row, as: text(create.name).trim(), computer, key: own });
+        return row;
+      }
       if (!isRow(create) || !text(create.name).trim() || !text(create.value)) throw new Refused(`Enter the secret for ${key || 'the new value'}.`);
       secrets.push({ row, name: text(create.name).trim(), value: text(create.value) });
     }
@@ -58,12 +72,12 @@ function takeApart(body: Row) {
     return row;
   }));
   const server = { ...body, ...(body.env === undefined ? {} : { env: rows(body.env) }), ...(body.headers === undefined ? {} : { headers: rows(body.headers) }) } as Row;
-  return { server, secrets, others };
+  return { server, secrets, takes, others };
 }
 
 export async function saveServer(deps: SaveDeps, ref: string | null, body: Row): Promise<McpSaved> {
   const { store } = deps;
-  const { server, secrets, others } = takeApart(body);
+  const { server, secrets, takes, others } = takeApart(body);
   const list = await store.account();
   const before = ref === null ? null : list.servers.find((s) => s.id === ref || s.versions.some((v) => v.id === ref)) ?? list.servers.find((s) => s.name === ref) ?? null;
   const version = before?.versions[0] ?? null;
@@ -78,19 +92,24 @@ export async function saveServer(deps: SaveDeps, ref: string | null, body: Row):
     : Array.isArray(server.computers) ? server.computers as string[] : server.computers === 'all' || server.kind !== 'stdio' ? every : [store.me()];
   const projects = version ? (version.everyProject ? [] : version.projects) : Array.isArray(server.projects) ? server.projects as string[] : [];
 
+  if (takes.length) await checkTakes(deps, server, takes, version, every);
+
   const made: VaultItem[] = [];
   const shared: string[] = [];
+  const taken: string[] = [];
   let saved: Committed;
   try {
     if (secrets.length && projects.some((id) => list.keptOff.includes(id))) throw new Refused('A project it is for is off Kestrel Connect, so nothing new goes to Vault for this server. Enter the secret for this computer, or choose one Vault has.');
     for (const secret of secrets) made.push(await makeSecret(deps, secret, projects, hosts));
     await shareChosen(deps, server, version?.server ?? null, new Set(made.map((item) => item.id)), hosts, nameOf, shared);
-    saved = await store.commit(ref, server);
+    if (version) await takeAll(deps, server, takes, version, nameOf, taken);
+    saved = await store.commit(ref, server, (key, computer) => others.get(computer)?.some(([name]) => name === key) ?? false);
   } catch (error) {
     const left = await takeBack(deps, made);
-    if (!(error instanceof Refused)) throw error;
-    const also = [...shared, ...left.map((item) => `${item.name} is already in Vault: choose it, or delete it in Settings → Vault`)];
-    throw also.length ? new Refused(`${error.message} ${also.join('. ')}.`) : error;
+    if (!(error instanceof Refused) && !taken.length) throw error;
+    const also = [...taken, ...(taken.length ? ['The rest was not saved'] : []), ...shared, ...left.map((item) => `${item.name} is already in Vault: choose it, or delete it in Settings → Vault`)];
+    const why = error instanceof Refused ? error.message : 'The rest of the change could not be written.';
+    throw also.length ? new Refused(`${why} ${also.join('. ')}.`) : error;
   }
   // Saved: from here on nothing throws or takes a secret back, since the definition uses it. What is not done is `left`.
   const here = saved.unkept.map((key) => ({ key, computer: store.me(), reason: `${nameOf(store.me())} could not keep it.` }));
@@ -99,21 +118,42 @@ export async function saveServer(deps: SaveDeps, ref: string | null, body: Row):
   return { id: saved.id, server: saved.view, revision: saved.revision, left: [...here, ...there] };
 }
 
-/** Vault's words when a name is taken in the scope (kestrel-vault/sync.ts `checkName`). */
-const NAME_TAKEN = 'Choose a different name in this scope.';
+/** Refuses, before anything is put in Vault, a save that takes a computer's value and could not be saved as it is. */
+async function checkTakes({ store }: SaveDeps, server: Row, takes: readonly TakenSecret[], version: McpVersionView | null, every: readonly string[]): Promise<void> {
+  if (!version) throw new Refused('A server you are adding has no value yet on any computer. Enter the secret.');
+  if (takes.some((take) => !every.includes(take.computer))) throw new Refused('The computer whose value you chose is not in your Kestrel account any more. Reload and try again.');
+  if (server.revision !== undefined && server.revision !== version.revision) throw new Refused(changedWhileEdited(version.server.name));
+  const bound = new Set<unknown>(takes.map((take) => take.row));
+  const checked = (list: unknown) => (Array.isArray(list) ? list.map((row) => (bound.has(row) ? { key: (row as Row).key, secret: true, vaultId: 'to-be-made' } : row)) : list);
+  await store.check({ ...server, ...(server.env === undefined ? {} : { env: checked(server.env) }), ...(server.headers === undefined ? {} : { headers: checked(server.headers) }) });
+}
+
+/** Has each computer put its own value in Vault, and makes this save one over the server as it then is. `said`: what was done, in words. */
+async function takeAll(deps: SaveDeps, server: Row, takes: readonly TakenSecret[], before: McpVersionView, nameOf: (id: string) => string, said: string[]): Promise<void> {
+  let now = before;
+  for (const { row, ...take } of takes) {
+    const taken = await takeForSave(deps, before.id, take, nameOf(take.computer), deps.readWithinMs ?? READ_WITHIN_MS);
+    said.push(`${take.key} from ${nameOf(take.computer)} is now in Vault as ${taken.name}, and every computer that runs ${before.server.name} uses it`);
+    if (withoutValue(taken.version, take.key) !== withoutValue(now, take.key)) throw new Refused(changedWhileEdited(before.server.name));
+    Object.assign(row, { secret: true, vaultId: taken.vaultId });
+    now = taken.version;
+  }
+  if (takes.length && server.revision !== undefined) server.revision = now.revision;
+}
+
+/** What a server is, but for one of its values: whether a take was all that changed. */
+const withoutValue = ({ server, everyProject, projects }: McpVersionView, key: string): string => {
+  const rest = (list: McpServerView['env']) => list.filter((v) => v.key !== key).map(({ key, secret, plain, value, vaultId, scheme }) => [key, secret, plain, value, vaultId, scheme]);
+  return JSON.stringify([server.kind, server.command, server.args, server.url, rest(server.env), rest(server.headers), everyProject, projects]);
+};
 
 /** Makes one secret in Vault for these computers and names it in its row. */
 async function makeSecret({ vault: get, store }: SaveDeps, { row, name, value }: NewSecret, projects: readonly string[], hosts: readonly string[]): Promise<VaultItem> {
   const vault = get();
   if (!vault || !(await store.account()).shared) throw new Refused('Join your Kestrel account to keep a secret in Vault, or enter it for this computer only.');
-  try {
-    const item = await vault.create({ name, value, format: 'Text', projects: [...projects], access: hosts });
-    Object.assign(row, { secret: true, vaultId: item.id });
-    return item;
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    throw new Refused(error.message === NAME_TAKEN ? `Vault already has a secret named ${name}. Choose that secret, or give the new one another name.` : `${name} could not be saved in Vault: ${error.message}`);
-  }
+  const item = await newVaultSecret(vault, { name, value, projects: [...projects], access: [...hosts] });
+  Object.assign(row, { secret: true, vaultId: item.id });
+  return item;
 }
 
 /** Shares each Vault secret chosen in this save with the computers that run the server. `said`: what was shared, in words. */

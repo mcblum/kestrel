@@ -17,7 +17,7 @@ import type { Machine } from '@kestrel/agent-contract/computers';
 import { stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import { enabledServers, type DiscoveredServer, type ProjectSetup, type McpConfig } from '@kestrel/agent-contract/connect';
 import { hasVaultReference, type McpValuesThere } from '@kestrel/agent-contract/connect';
-import { unimportedServers, asServerDefs, isServerName, kestrelServersFor, MCP_VALUE_MAX, mergeServers, missingValues, nextSecrets, NO_PROJECT, ownSlots, parseServerInput, plainSlotOf, projectsOfDef, RESERVED_NAME, serverConfig, serverView, sharedTemplate, storageSlotOf, templateSlotOf, valueSlots, vaultTemplateParts, type HandedServer, type McpSecrets, type McpSecretValues, type McpServerDef, type McpServerView } from '@kestrel/agent-contract/connect';
+import { mcpSourceKey, unimportedServers, asServerDefs, isServerName, kestrelServersFor, MCP_VALUE_MAX, mergeServers, missingValues, nextSecrets, NO_PROJECT, ownSlots, parseServerInput, plainSlotOf, projectsOfDef, RESERVED_NAME, serverConfig, serverView, sharedTemplate, slotOf, storageSlotOf, templateSlotOf, valueSlots, vaultTemplateParts, blankedText, blankedValues, type HandedServer, type McpSecrets, type McpSecretValues, type McpServerDef, type McpServerView } from '@kestrel/agent-contract/connect';
 import {
   awayIdOfFolder, classOf, computerChanges, definitionOf, destinationOf, definedIn, differencesOf, goneChange, groupsOf, isAwayProjectId, liveGroups, MCP_HERE, newRecord, newRecordId, projectChanges, recordField, recordsOf,
   runningOn, runsOn, sameServerKey, staysHere, successorOf, withoutGone, type McpAccountList, type McpChange, type McpGroup, type McpRecord, type McpStatus, type McpVersion,
@@ -25,8 +25,11 @@ import {
 import type { ProjectNames } from '../shared/account-settings.ts';
 import { migrateImportedSwitches } from '../workspace-settings.ts';
 import { areAnothers, asideFor, isAside, keepHere, keptIn, keptFromOlder, McpAccountBook, MCP_SERVERS_KEY, mirrorOf, fitExcept, fitting, forNothing, NOT_FIT, notHere, offHere, ownCopy, projectsHere, shareAgain, type BookContext, type Edit, type TypedFor } from './account-book.ts';
-import { definitionKey, projectsKey } from './definition-key.ts';
+import { definitionKey, pinOf, projectsKey } from './definition-key.ts';
 import type { McpSecretStore } from './secrets.ts';
+import { COVERED_KEY, coveredBy, parseCovered, withCovered } from './covered.ts';
+import type { Listed } from './found-same.ts';
+import { newVaultSecret, type SharedValue, type VaultMaker } from './share-value.ts';
 
 export { MCP_SERVERS_KEY };
 
@@ -53,12 +56,22 @@ export interface McpServerList {
  */
 export type SaveGuard = (before: McpServerDef | undefined, next: McpServerDef, storedHere: readonly string[]) => void | Promise<void>;
 
+/** A server by its definition and its records. */
+type Named = Pick<McpRecord, 'def'> & { ids: readonly string[] };
+
+/** Whether one save gives another computer a value of its own, or clears it there. */
+type GivenThere = (key: string, computer: string) => boolean;
+
 /** A server brought in from an agent's own file (api.ts): which entry, and what its switches become. */
 export interface ImportSource {
   key: string;
   name: string;
   appliesTo: (folder: string | null) => boolean;
   keepOriginal: boolean;
+  /** Brought in for the projects it names, which are on by being named: no switch of any other project changes. */
+  inProjects?: true;
+  /** The copy chosen of several, for a server the account did not have when it was shown: never one it has by now. */
+  isNew?: true;
 }
 
 /** The account around this computer's list; without one (a test, no Kestrel Connect) the list is this computer's. */
@@ -130,6 +143,8 @@ export interface Committed {
   ids: readonly string[];
   key: string;
   revision: string;
+  /** Its definition and projects as saved (`McpVersionView.pin`). */
+  pin: string;
   /** Values that could not be kept or cleared on this computer though the server is saved, by name. */
   unkept: string[];
   /** Why not; never shown or logged with a value. */
@@ -153,6 +168,12 @@ interface Pending {
   not: readonly string[];
 }
 
+/** Said of a server that is not the one a window's change was made over. */
+export const changedWhileEdited = (name: string): string => `${name} changed while you were editing it. Reload to see it, then make your change again.`;
+
+/** Said of a server that is not the one its copies were compared with. */
+export const changedSinceShown = (name: string): string => `${name} changed since it was shown. Rescan, look at it again, then choose it.`;
+
 const revisionOf = (version: McpVersion): string => JSON.stringify([version.id, version.at, sameServerKey(version)]);
 
 /**
@@ -169,6 +190,22 @@ function groupNamed(groups: readonly McpGroup[], ref: string, book: Fields): { g
   for (const group of groups) for (const version of group.versions) if (id !== null && version.ids.includes(id)) return { group, version };
   const group = groups.find((g) => g.name === ref && !g.local) ?? groups.find((g) => g.name === ref);
   return group ? { group, version: group.versions.length === 1 ? group.versions[0]! : null } : null;
+}
+
+/** Every place a computer may keep one value of its own, whatever kind it is. */
+const everySlotOf = (slot: string): string[] => [slot, plainSlotOf(slot), templateSlotOf(slot)];
+
+/**
+ * The places of the values a definition still keeps on this computer. An older Kestrel can save a value as another kind
+ * with nothing in it, over what computers it did not ask have: until there is a value again, what this one had stays
+ * where it is, used by nothing, and works again when that is changed back.
+ */
+function keptSlots(def: Pick<McpServerDef, 'env' | 'headers'>, stored: McpSecretValues): string[] {
+  return valueSlots(def).flatMap(({ value, slot }) => {
+    const now = storageSlotOf(value, slot);
+    const isBlank = value.secret ? now !== null && !stored[now] && !value.template : !value.value;
+    return isBlank ? everySlotOf(slot) : now ?? [];
+  });
 }
 
 const defOf = (record: McpRecord): McpServerDef => ({ ...record.def, projectId: record.everyProject ? null : NO_PROJECT });
@@ -278,6 +315,7 @@ export class McpServerStore {
         computers: v.computers.map((m) => (m === MCP_HERE ? me.id : m)),
         runsOn: computers.filter((c) => v.ids.some((id) => running.get(c.id)!.has(id))).map((c) => c.id),
         revision: revisionOf(v),
+        pin: pinOf(v, me.id),
       })),
       differs: differencesOf(group.versions),
     }));
@@ -347,6 +385,12 @@ export class McpServerStore {
     return { me, computers: [me, ...others], known: new Set([MCP_HERE, ...others.map((c) => c.id)]) };
   }
 
+  /** This computer's projects as the book names them. */
+  async scopesHere(ids: readonly string[]): Promise<string[]> {
+    const names = await this.names();
+    return ids.flatMap((id) => names.scopeOf(id) ?? []);
+  }
+
   /** Projects as a window names them, as the book does; one that is nobody's is refused. */
   private scopesOf(ids: readonly string[], names: ProjectNames, held: readonly string[]): string[] {
     const mine = this.ports?.here() ? awayIdOfFolder(this.ports.here()!.id, '') : null;
@@ -377,11 +421,19 @@ export class McpServerStore {
   }
 
   /**
-   * `save`, answering exactly what was saved. It throws only when nothing was: once the definition is saved, a value this
+   * `save`, answering exactly what was saved. `givenThere`: the values the same save gives other computers, or clears
+   * there, once this is done. It throws only when nothing was: once the definition is saved, a value this
    * computer could not keep is in `unkept`.
    */
-  commit(ref: string | null, raw: unknown): Promise<Committed> {
-    return this.put(ref, raw, {});
+  commit(ref: string | null, raw: unknown, givenThere: GivenThere = () => false): Promise<Committed> {
+    return this.put(ref, raw, { givenThere });
+  }
+
+  /** A server brought in from another app's file, with its record. */
+  async bringIn(raw: unknown, source: ImportSource): Promise<{ view: McpServerView; id: string; pin: string }> {
+    const saving = this.put(null, raw, { source, bring: true });
+    const view = await whole(saving), { id, pin } = await saving;
+    return { view, id, pin };
   }
 
   /**
@@ -413,9 +465,9 @@ export class McpServerStore {
     }
   }
 
-  private async put(ref: string | null, raw: unknown, { source, bring = false, guard }: { source?: ImportSource; bring?: boolean; guard?: SaveGuard }): Promise<Committed> {
+  private async put(ref: string | null, raw: unknown, { source, bring = false, guard, givenThere = () => false }: { source?: ImportSource; bring?: boolean; guard?: SaveGuard; givenThere?: GivenThere }): Promise<Committed> {
     const { input, placement, projectGiven } = await this.read(raw);
-    return this.write(input, async (book, now, context, list, stored) => {
+    return this.write(input, async (book, now, context, list, stored, usable) => {
       const groups = liveGroups(groupsOf(recordsOf(book)), this.around().known);
       const importedFrom = source?.key;
       if (importedFrom && list.some((d) => d.importedFrom === importedFrom)) throw new Refused('This MCP configuration has already been imported.');
@@ -426,13 +478,38 @@ export class McpServerStore {
       if (found && found.group.name !== input.def.name) throw new Refused("A server's name cannot be changed. Remove it and add it again under the new name.");
       if (found && !found.version) throw new Refused(`${found.group.name} has ${found.group.versions.length} versions. Choose which to use before changing it.`);
       const taken = found ? null : groupNamed(groups, input.def.name, book);
+      if (found) this.keepsValues(book, found.version!, input, input.def, placement, usable(found.version!), givenThere);
       if (found) return { id: found.version!.id, changes: this.changed(book, found.version!, input.def, placement, projectGiven, now, context) };
+      if (taken && source?.isNew) throw new Refused(`${input.def.name} is already in Kestrel. Rescan, then choose what its copies become.`);
       if (taken) return this.runToo(book, taken, input.def, placement, bring, context);
       return { changes: this.added(input.def, bring ? { computers: [this.me()], ...placement } : placement, now, context) };
     }, source);
   }
 
+  /** Refuses a save that puts nothing in the place of a value that works (agent-contract's mcp-blank.ts). `stored`: what this computer has for the server. */
+  private keepsValues(book: Fields, was: Named, input: ReturnType<typeof parseServerInput>, def: McpServerDef, placement: Placement, stored: McpSecretValues, givenThere: GivenThere, only?: string): void {
+    const { me, computers } = this.around();
+    const records = recordsOf(book);
+    const running = computers.filter((c) => (only === undefined || c.id === only) && runningOn(records, c.here ? MCP_HERE : c.id).some((r) => was.ids.includes(r.id)))
+      .map((c) => c.id).filter((id) => !Array.isArray(placement.computers) || placement.computers.includes(id));
+    const place = def.kind === 'stdio' ? 'env' : 'header';
+    const slotFor = (key: string) => slotOf(place, key);
+    const inUse = (key: string): boolean => valueSlots(was.def).some(({ value, slot }) => value.key === key && Boolean(stored[storageSlotOf(value, slot) ?? '']));
+    const [blanked] = blankedValues(place === 'env' ? was.def.env : was.def.headers, place === 'env' ? def.env : def.headers, {
+      me: me.id, computers: running, header: place === 'header',
+      has: (key, computer) => (computer === me.id ? inUse(key) : true),
+      given: (key, computer) => (computer === me.id ? input.typed[slotFor(key)] !== undefined || input.cleared.includes(slotFor(key)) : givenThere(key, computer)),
+      emptied: (key) => input.emptied.includes(slotFor(key)),
+    });
+    if (blanked) throw new Refused(blankedText(blanked, (id) => computers.find((c) => c.id === id)?.name ?? 'a computer'));
+  }
+
   /** What a window or a step sent, checked: the server, and where it goes. */
+  /** Refuses what a save of this would, as far as it can be told from what was typed alone. Nothing is changed. */
+  async check(raw: unknown): Promise<void> {
+    await this.read(raw);
+  }
+
   private async read(raw: unknown) {
     const body = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
     const placement = placementOf(body);
@@ -486,7 +563,7 @@ export class McpServerStore {
 
   /** The fields that make one version of a server what a window saved. */
   private changed(book: Fields, version: McpVersion, typed: McpServerDef, placement: Placement, projectGiven: boolean, now: number, context: BookContext): McpChange {
-    if (placement.revision !== undefined && placement.revision !== revisionOf(version)) throw new Refused(`${version.def.name} changed while you were editing it. Reload to see it, then make your change again.`);
+    if (placement.revision !== undefined && placement.revision !== revisionOf(version)) throw new Refused(changedWhileEdited(version.def.name));
     const def = definitionOf(withKept(typed, version.def));
     const everyProject = placement.projects === undefined ? (projectGiven ? typed.projectId === null : version.everyProject) : placement.projects === 'all';
     const projects = everyProject ? [] : placement.projects === undefined ? (projectGiven ? this.scopesOf([typed.projectId!], context.names, version.projects) : version.projects) : this.scopesOf(placement.projects as readonly string[], context.names, version.projects);
@@ -546,7 +623,7 @@ export class McpServerStore {
       if (!version || group.local) throw new Refused(`${name} has ${group.versions.length} versions. Choose which to use before changing it.`);
       const own = recordsOf(book).filter((r) => version.ids.includes(r.id));
       const changes = on
-        ? { ...onHere(version), ...(version.everyComputer ? {} : { [recordField(version.id, `c|${MCP_HERE}`)]: classOf(version.def.kind) }) }
+        ? this.chosenHere(version)
         : Object.assign({}, ...own.filter((r) => runsOn(r, MCP_HERE)).map((r) => notHere(book, r)));
       return { changes, answer: undefined };
     }));
@@ -609,7 +686,7 @@ export class McpServerStore {
   async saveHere(name: string | null, raw: unknown, guard?: SaveGuard): Promise<McpServerView> {
     const { input } = await this.read(raw);
     if (name !== null && input.def.name !== name) throw new Refused("A server's name cannot be changed. Remove it and add it again under the new name.");
-    return whole(this.write(input, async (book, now, context, list, stored) => {
+    return whole(this.write(input, async (book, now, context, list, stored, usable) => {
       const before = list.find((d) => d.name === input.def.name);
       if (name === null && before) throw new Refused(`There is already an MCP server named ${input.def.name}.`);
       if (name !== null && !before) throw new Refused(`No MCP server named ${name}.`);
@@ -617,6 +694,9 @@ export class McpServerStore {
       const record = recordsOf(book).find((r) => r.id === before?.recordId);
       // An older Kestrel knows one project of several, and not every mark of a value: left as it was, they all stay.
       const def = keptFromOlder(withKept(before && before.projectId === input.def.projectId && before.projectIds ? { ...input.def, projectIds: before.projectIds } : input.def, before), before);
+      // The Kestrel that asks edits this computer's list: only what this computer loses counts.
+      const was = record && { def: record.def, ids: [record.id] };
+      if (was) this.keepsValues(book, was, input, def, {}, usable(was), () => false, this.me());
       return { changes: ownCopy(book, record, def, now, context), def, ...(record ? { id: record.id } : {}) };
     }));
   }
@@ -628,7 +708,7 @@ export class McpServerStore {
    * definition with the values that were there before, which is why a guard refuses a redirect while any value is stored
    * (held-ops.ts).
    */
-  private async write(input: ReturnType<typeof parseServerInput>, work: (book: Fields, now: number, context: BookContext, list: readonly McpServerDef[], stored: McpSecretValues) => Saved | Promise<Saved>, source?: ImportSource): Promise<Committed> {
+  private async write(input: ReturnType<typeof parseServerInput>, work: (book: Fields, now: number, context: BookContext, list: readonly McpServerDef[], stored: McpSecretValues, usable: (of: Named) => McpSecretValues) => Saved | Promise<Saved>, source?: ImportSource): Promise<Committed> {
     const { name } = input.def;
     return this.exclusive(async (): Promise<Committed> => {
       // A new server starts with fresh secret storage: values left under its name by a removal whose cleanup failed go
@@ -640,14 +720,14 @@ export class McpServerStore {
         const stored = allStored[name] ?? {};
         const typed = await this.book.typedFor(tx);
         const mark = typed[name];
-        const { changes, def = input.def, id } = await work(book, now, context, list, stored);
+        const by = await this.book.typedBy(tx);
+        const { changes, def = input.def, id } = await work(book, now, context, list, stored, ({ def, ids }) => valuesOf(def, ids, allStored, { book, typed, by }));
         const version = savedVersion(book, changes, now, definedIn(changes) ?? id);
         const runs = mirrorOf(withoutGone(stampSet(book, changes, now)), context.names, list, source ? { [name]: source.key } : {});
         const own = runs.find((d) => d.recordId !== undefined && version.ids.includes(d.recordId));
-        const extra = source ? { switches: { name, run: (t: Persistence, before: ReadonlySet<string>) => migrateImportedSwitches(t, source, name, before.has(source.name)) }, imported: { [name]: source.key } } : {};
+        const extra = source?.inProjects ? { imported: { [name]: source.key } } : source ? { switches: { name, run: (t: Persistence, before: ReadonlySet<string>) => migrateImportedSwitches(t, source, name, before.has(source.name)) }, imported: { [name]: source.key } } : {};
         const answer = { at: name, version, def: own ?? defOf(version), destination: destinationOf(def) };
         const prior = id === undefined ? undefined : groupsOf(recordsOf(book)).flatMap((g) => g.versions).find((v) => v.ids.includes(id));
-        const by = await this.book.typedBy(tx);
         // Values are kept by name, and may be another server's of this name: one that runs here (one this computer keeps
         // to itself, say), or one switched off here that has its values still. This save neither changes them nor says
         // they are its own.
@@ -679,7 +759,7 @@ export class McpServerStore {
         return { changes, answer: { ...answer, next, kept, not }, typedFor: { [name]: fitExcept(answer.destination, not) }, typedBy: { [name]: version.id }, ...extra };
       });
       const { version, next } = result;
-      const saved = { id: version.id, ids: version.ids, key: definitionKey(version.def), revision: revisionOf(version) };
+      const saved = { id: version.id, ids: version.ids, key: definitionKey(version.def), revision: revisionOf(version), pin: pinOf(version, this.me()) };
       // The answer is of what was just committed, never of whatever has the name by now.
       const view = (values: McpSecretValues) => serverView(result.def, values);
       if (next === null) return { ...saved, view: view(result.kept), unkept: [] };
@@ -757,7 +837,7 @@ export class McpServerStore {
     const [book, by, defs] = await Promise.all([this.book.book(), this.book.typedBy(), readDefs(this.db)]);
     const slots = new Map(Object.keys(stored).flatMap((place) => {
       const def = keptIn(book, by, place)?.def ?? defs.find((d) => d.name === place);
-      return def ? [[place, new Set(valueSlots(def).flatMap(({ value, slot }) => storageSlotOf(value, slot) ?? []))] as const] : [];
+      return def ? [[place, new Set(keptSlots(def, stored[place]!))] as const] : [];
     }));
     // Values whose server was removed, though another has its name now, or that a stopped save left for no server.
     const typed = await this.book.typedFor();
@@ -837,9 +917,55 @@ export class McpServerStore {
       const own = ownSlots(def).find((slot) => slot.value.key === name);
       if (!own) throw new Refused(`${name} is not one of ${def.name}'s own values on each computer.`);
       const all = await this.secrets.read();
-      const { [own.stored]: _was, ...rest } = usableValues(def, all[def.name], await this.book.typedFor());
+      const usable = usableValues(def, all[def.name], await this.book.typedFor());
+      // One of another kind kept for the day it changes back (`keptSlots`) is replaced, or cleared, with this.
+      const { [own.stored]: _was, ...rest } = Object.fromEntries(Object.entries(usable).filter(([slot]) => !everySlotOf(own.slot).includes(slot)));
       await this.putValues(def, all, value === null ? rest : { ...rest, [own.stored]: value }, [own.stored]);
       return { state: 'saved' };
+    });
+  }
+
+  /**
+   * Makes this computer's own secret for one variable or header the one value for every computer: into Vault from here,
+   * and the definition pointed at it (share-value.ts). `as`: its name in Vault.
+   */
+  async shareOwnValue(id: string, key: string, name: string, as: string, vault: VaultMaker | null): Promise<SharedValue | { state: 'syncing' }> {
+    const meant = await this.meant(id, key);
+    if (!meant) return { state: 'syncing' };
+    return this.exclusive(async () => {
+      await this.sweepHere().catch(() => undefined);
+      const [book, context] = await Promise.all([this.book.book(), this.book.context()]);
+      const version = groupsOf(recordsOf(book)).flatMap((g) => g.versions).find((v) => v.ids.includes(meant.recordId ?? ''));
+      const def = (await readDefs(this.db)).find((d) => d.recordId === meant.recordId);
+      if (!version || !def || definitionKey(def) !== key) return { state: 'syncing' };
+      const { me, computers, known } = this.around();
+      const own = ownSlots(def).find((slot) => slot.value.key === name);
+      if (!own) throw new Refused(`${name} is not one of ${def.name}'s own values on each computer.`);
+      if (own.value.plain) throw new Refused(`${name} is plain text, so it does not go to Vault. Enter the text as the value for all computers.`);
+      if (version.local || version.projects.some((scope) => context.keptOff.has(scope))) throw new Refused(`${def.name} is kept to ${me.name}: it is for a project off Kestrel Connect, or has a key in its settings, so its values do not go to Vault.`);
+      if (!vault || !known.size || !this.ports?.here()) throw new Refused('Join your Kestrel account to keep a secret in Vault, or enter it for this computer only.');
+      const value = (await this.usable([def]))[def.name]?.[own.stored];
+      if (!value) throw new Refused(`${me.name} has no value of its own for ${name}.`);
+      const records = recordsOf(book);
+      const access = computers.filter((c) => c.here || runningOn(records, c.id).some((r) => version.ids.includes(r.id))).map((c) => c.id);
+      const item = await newVaultSecret(vault, { name: as, value, projects: version.projects.map((scope) => context.names.idsOf(scope)[0] ?? scope), access });
+      try {
+        await this.book.edit((now, at, live) => {
+          const current = groupsOf(recordsOf(now)).flatMap((g) => g.versions).find((v) => v.ids.includes(version.id));
+          if (!current || definitionKey(current.def) !== key) throw new Refused(`${def.name} changed while its value was being put in Vault. Reload it and try again.`);
+          const bound = (list: McpServerDef['env']) => list.map((v) => (v.key === name ? { key: name, secret: true, vaultId: item.id } : v));
+          const next = { ...defOf(current), env: bound(current.def.env), headers: bound(current.def.headers) };
+          return { changes: this.changed(now, current, next, {}, false, at, live), answer: undefined };
+        });
+      } catch (error) {
+        // Saved after all, the server uses the secret: then it stays.
+        const isUsed = await this.book.book().then((now) => recordsOf(now).some((r) => valueSlots(r.def).some((s) => s.value.vaultId === item.id)), () => true);
+        if (!isUsed) await vault.remove(item.id, item.revision).catch(() => undefined);
+        throw error;
+      }
+      // Its own copy is replaced; one that cannot be deleted yet goes with the next sweep.
+      await this.sweepHere().catch(() => undefined);
+      return { state: 'shared', vaultId: item.id, name: item.name };
     });
   }
 
@@ -850,29 +976,128 @@ export class McpServerStore {
   }
 
   /**
+   * The found servers less the copies one of these servers stands for (covered.ts). `standing`: those a session gets with
+   * every value they need. Where it gets none, off this computer, for another project or without a value, the copy goes on.
+   */
+  private async withoutCovered<T extends DiscoveredServer>(found: readonly T[], folder: string | null, standing: readonly McpServerDef[]): Promise<T[]> {
+    const covered = parseCovered(await this.db.getSetting(COVERED_KEY));
+    if (!Object.keys(covered).length) return [...found];
+    const book = await this.book.book();
+    // Records that say the same are one server, whichever of them the copy was covered by.
+    const live = new Set(groupsOf(recordsOf(book)).flatMap((g) => g.versions).filter((v) => standing.some((d) => d.recordId !== undefined && v.ids.includes(d.recordId))).flatMap((v) => v.ids));
+    return found.filter((server) => coveredBy(covered, book, live, mcpSourceKey(server, folder), server) === null);
+  }
+
+  /** The found servers a project's switches still offer (`switchableServers`), or, with no project, the defaults'. */
+  async unreplaced(found: readonly DiscoveredServer[], folder: string | null, projectId: string | null): Promise<DiscoveredServer[]> {
+    const all = await this.defs();
+    const defs = kestrelServersFor(all, all.map((d) => d.name), projectId);
+    const usable = await this.usable(defs);
+    return this.withoutCovered(found, folder, defs.filter((def) => { const view = serverView(def, usable[def.name]); return [...view.env, ...view.headers].every((v) => !v.secret || v.set); }));
+  }
+
+  /** Which of these entries a server of the account's list stands for here, running or not, by source key. */
+  async coveredKeys(entries: readonly { key: string; server: DiscoveredServer }[]): Promise<ReadonlySet<string>> {
+    const [covered, book] = [parseCovered(await this.db.getSetting(COVERED_KEY)), await this.book.book()];
+    const live = new Set(recordsOf(book).map((r) => r.id));
+    return new Set(entries.filter(({ key, server }) => coveredBy(covered, book, live, key, server) !== null).map((e) => e.key));
+  }
+
+  /** From now on the server of this record, still as `pin` says, stands for these entries here. Nothing about the server changes. */
+  cover(id: string, entries: readonly { key: string; server: DiscoveredServer }[], pin: string): Promise<void> {
+    return this.exclusive(async () => {
+      const book = await this.book.book();
+      const live = new Set(recordsOf(book).map((r) => r.id));
+      const now = successorOf(book, id);
+      const version = groupsOf(recordsOf(book)).flatMap((g) => g.versions).find((v) => now !== null && v.ids.includes(now));
+      if (now === null || !version) throw new Refused('That server was removed or replaced. Reload to see what is there now.');
+      if (pinOf(version, this.me()) !== pin) throw new Refused(changedSinceShown(version.def.name));
+      await this.db.transaction(async (tx) => tx.putSetting(COVERED_KEY, JSON.stringify(withCovered(parseCovered(await tx.getSetting(COVERED_KEY)), book, live, now, entries))));
+    });
+  }
+
+  /** One server of the account's list by its record, wherever it runs; null while this computer has not read of it. */
+  async listed(id: string): Promise<(Listed & { local: boolean; projects: string[]; everyProject: boolean; pin: string }) | null> {
+    const [all, now] = [await this.allListed(), successorOf(await this.book.book(), id)];
+    return all.find((s) => now !== null && s.ids.includes(now)) ?? null;
+  }
+
+  /** The record a window means by a server's name or id; refused when it has several versions. */
+  async idOf(ref: string): Promise<string> {
+    const { group, version } = this.found(await this.book.book(), ref);
+    if (!version) throw new Refused(`${group.name} has ${group.versions.length} versions. Choose which to use first.`);
+    return version.id;
+  }
+
+  /** Every server of the list, with what this computer has of its own values where it runs here. */
+  async allListed(): Promise<(Listed & { ids: string[]; local: boolean; projects: string[]; everyProject: boolean; pin: string })[]> {
+    const defs = await this.defs();
+    const [book, usable] = await Promise.all([this.book.book(), this.usable(defs)]);
+    const { known } = this.around();
+    return liveGroups(groupsOf(recordsOf(book)), known).flatMap((g) => g.versions).map((v) => {
+      const here = defs.find((d) => d.recordId !== undefined && v.ids.includes(d.recordId));
+      return { id: v.id, ids: v.ids, def: defOf(v), stored: here ? usable[here.name] ?? {} : null, local: v.local, projects: v.projects, everyProject: v.everyProject, pin: pinOf(v, this.me()) };
+    });
+  }
+
+  /** This computer runs the server of this record too, in the projects it is for, if it is still as `pin` says; nothing else about it changes. */
+  runHere(id: string, pin: string): Promise<void> {
+    return this.exclusive(() => this.book.edit((book, _now, _context, list) => {
+      const now = successorOf(book, id);
+      const version = groupsOf(recordsOf(book)).flatMap((g) => g.versions).find((v) => now !== null && v.ids.includes(now));
+      if (!version) throw new Refused('That server was removed or replaced. Reload to see what is there now.');
+      if (pinOf(version, this.me()) !== pin) throw new Refused(changedSinceShown(version.def.name));
+      if (recordsOf(book).some((r) => version.ids.includes(r.id) && runsOn(r, MCP_HERE))) return { changes: {}, answer: undefined };
+      if (list.some((d) => d.name === version.def.name)) throw new Refused(`This computer runs another server named ${version.def.name}. Remove one of them, or give it another name, first.`);
+      return { changes: this.chosenHere(version), answer: undefined };
+    }));
+  }
+
+  private chosenHere(version: McpVersion): McpChange {
+    return { ...onHere(version), ...(version.everyComputer ? {} : { [recordField(version.id, `c|${MCP_HERE}`)]: classOf(version.def.kind) }) };
+  }
+
+  /**
    * The servers a session starts with: the found ones switched on (`found`), and Kestrel's own by the
    * rule in shared/mcp-servers.ts, with their values. Built once per start; the answer goes only into
    * the configuration the agent is handed.
    */
   async forSession(setup: ProjectSetup, projectId: string | null, discovered: DiscoveredServer[], folder: string | null, credentialProjectId = projectId): Promise<{ mcpServers: Record<string, McpConfig>; handed: HandedServer[] }> {
     const all = await this.defs();
-    const found = enabledServers(setup, unimportedServers(discovered, all, folder));
     const defs = kestrelServersFor(all, setup.mcpServers, projectId);
-    return mergeServers(found, defs, await this.resolveSecrets(defs, credentialProjectId));
+    const secrets = await this.resolveSecrets(defs, credentialProjectId);
+    const whole = defs.filter((def) => valueSlots(def).every(({ value, slot }) => !value.secret || secrets[def.name]?.[slot]));
+    const offered = unimportedServers(discovered, all, folder);
+    const found = enabledServers(setup, await this.withoutCovered(offered, folder, whole));
+    // A copy that goes on for a server without its values goes on under that server's own name too: no two can have it.
+    const handed: McpServerDef[] = [];
+    for (const def of defs) {
+      const copies = whole.includes(def) || !(def.name in found) ? [] : offered.filter((s) => s.name === def.name);
+      const isGoingOn = copies.length > 0 && !(await this.withoutCovered(copies, folder, [def])).length;
+      if (!isGoingOn) handed.push(def);
+    }
+    return mergeServers(found, handed, secrets);
   }
 
   /**
    * Values copied from another computer (onboarding.md section 19) into a server's secret slots that have
    * no value here, by name: its environment variable of that name, else its header. Never over a value set
-   * here. Answers the names written, never a value, and their Undo.
+   * here, nor into a value kept as plain text, which other computers are told (`ownValues`). `pin`: only into the server
+   * as it was shown. Answers the names written, never a value, and their Undo.
    */
-  async fillValues(name: string, values: Readonly<Record<string, string>>): Promise<FilledValues> {
-    const def = (await this.defs()).find((d) => d.name === name);
-    if (!def) throw new Refused(`No MCP server named ${name}.`);
-    const slots = ownSlots(def);
-    const slotFor = (before: Readonly<Record<string, string>>, key: string) => slots.find(({ value, stored }) => value.key === key && !before[stored])?.stored;
+  async fillValues(name: string, values: Readonly<Record<string, string>>, pin?: string): Promise<FilledValues> {
+    await this.defs();
     return this.exclusive(async () => {
       await this.sweepHere().catch(() => undefined);
+      // Read among the store's writers: the values are for the definition as it stands now.
+      const def = (await readDefs(this.db)).find((d) => d.name === name);
+      if (!def) throw new Refused(`No MCP server named ${name}.`);
+      if (pin !== undefined) {
+        const record = recordsOf(await this.book.book()).find((r) => r.id === def.recordId);
+        if (!record || definitionKey(def) !== definitionKey(record.def) || pinOf(record, this.me()) !== pin) throw new Refused(changedSinceShown(name));
+      }
+      const slots = ownSlots(def).filter(({ value }) => value.secret && !value.plain);
+      const slotFor = (before: Readonly<Record<string, string>>, key: string) => slots.find(({ value, stored }) => value.key === key && !before[stored])?.stored;
       const all = await this.secrets.read();
       if (await this.anothers(def, all)) throw new Refused(keptForAnother(name));
       const before = usableValues(def, all[name], await this.book.typedFor());

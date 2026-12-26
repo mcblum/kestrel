@@ -411,6 +411,9 @@ describe('moving separate lists over', () => {
       const { mini, id, hidden, aside, set } = await collided();
       await mini.mcp.save(id, body(how === 'deleted' ? [U] : [{ key: 'T', secret: false, value: 'words' }, U]));
       expect(await aside()).toEqual({ 'header:U': 'other-value' });
+      // Shared text has no computer to go to here, so it is cleared before it is each computer's own.
+      if (how !== 'deleted') await expect(mini.mcp.save(id, body([T, U]))).rejects.toThrow('leave T with no value');
+      if (how !== 'deleted') await mini.mcp.save(id, body([{ key: 'T', secret: false, value: '' }, U]));
       await mini.mcp.save(id, body([T, U]));
       expect((await set())[0]).toEqual(['T', false]);
       await mini.mcp.remove(hidden);

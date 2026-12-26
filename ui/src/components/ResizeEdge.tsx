@@ -1,13 +1,16 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { steppedWidth } from './resize-step.ts';
 
-/** A column's left edge: drag to resize, double-click for the usual width, arrow keys when focused. */
-export function ResizeEdge({ width, limits, onResize, label }: { width: number; limits: { min: number; max: number; initial: number }; onResize: (px: number) => void; label: string }) {
+const STEP = 24;
+
+/** A column's edge, its left one unless `side` says otherwise: drag to resize, double-click for the usual width, arrow keys when focused. */
+export function ResizeEdge({ width, limits, onResize, label, side = 'left' }: { side?: 'left' | 'right'; width: number; limits: { min: number; max: number; initial: number }; onResize: (px: number) => void; label: string }) {
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const handle = event.currentTarget;
-    const right = handle.parentElement!.getBoundingClientRect().right;
+    const { left, right } = handle.parentElement!.getBoundingClientRect();
     handle.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => onResize(right - e.clientX);
+    const move = (e: PointerEvent) => onResize(side === 'left' ? right - e.clientX : e.clientX - left);
     const stop = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', stop);
@@ -19,7 +22,7 @@ export function ResizeEdge({ width, limits, onResize, label }: { width: number; 
   };
   return (
     <div
-      className="pane-resize"
+      className={`pane-resize${side === 'right' ? ' at-end' : ''}`}
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
@@ -30,8 +33,9 @@ export function ResizeEdge({ width, limits, onResize, label }: { width: number; 
       onPointerDown={onPointerDown}
       onDoubleClick={() => onResize(limits.initial)}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') onResize(width + 24);
-        if (e.key === 'ArrowRight') onResize(width - 24);
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const wider = (e.key === 'ArrowLeft') === (side === 'left');
+        onResize(steppedWidth(width, e.currentTarget.parentElement!.getBoundingClientRect().width, wider ? STEP : -STEP));
       }}
     />
   );

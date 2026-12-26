@@ -8,7 +8,7 @@ import { joinWorkspace, showDraftInPane, paneTabs, sideOf, splitWorkspace, type 
 import { presetToOpenFor, rememberPick, rememberPreset, rememberSmart, rememberSent, rememberStartedPin, rememberStartedPreset, startControls, startFromOf, storedRemembered, withFixed, withPresetsHidden, withStartFrom, type Remembered, type StartFrom, type StickyPick } from '@kestrel/agent-contract';
 import { clampChangesListHeight } from '@kestrel/agent-contract/sessions';
 import { tagKey } from '@kestrel/session-tags';
-import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/agent-contract/sidebar';
+import { clampContextWidth, clampFollowupWidth, clampWorkflowHeight, clampPaneWidth, clampSettingsWidth, clampSimWidth, clampWidth, place, placeMenuItem, placeProject, placeTag, placeWorkstream, sanitizeSidebar, toggleCollapsed, toggleHidden, toggleShowCompleted, unfoldPath, type SidebarPrefs, type MenuItem } from '@kestrel/agent-contract/sidebar';
 import { parseSessionOrder, type SessionOrder } from '@kestrel/agent-contract/sidebar';
 import type { StackWeights } from '@kestrel/agent-contract/sidebar';
 import type { ScopeKind } from '@kestrel/agent-contract/core';
@@ -472,6 +472,8 @@ export const tabActions = {
     if (old !== next) update({ sidebar: next === undefined ? rest : { ...rest, workflowHeight: next } });
   },
   setFollowupWidth: (px: number) => tabsView().sidebar.followupWidth !== clampFollowupWidth(px) && update({ sidebar: { ...tabsView().sidebar, followupWidth: clampFollowupWidth(px) } }),
+  /** Settings' list of sections was dragged to a new width. */
+  setSettingsWidth: (px: number) => tabsView().sidebar.settingsWidth !== clampSettingsWidth(px) && update({ sidebar: { ...tabsView().sidebar, settingsWidth: clampSettingsWidth(px) } }),
   setSimWidth: (px: number) => tabsView().sidebar.simWidth !== clampSimWidth(px) && update({ sidebar: { ...tabsView().sidebar, simWidth: clampSimWidth(px) } }),
   /** A divider between stacked panes was dragged (or reset, with no weights), for one kind of page. */
   setStack(kind: ScopeKind, weights: StackWeights): void {

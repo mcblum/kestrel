@@ -386,6 +386,8 @@ export interface McpVersionView {
   runsOn: string[];
   /** What it was when it was read: a save against another is refused. */
   revision: string;
+  /** Its definition and projects, the same word on every computer that has read them: what covering copies is done for (`mcp.cover`). */
+  pin: string;
 }
 
 export interface McpAccountServer {

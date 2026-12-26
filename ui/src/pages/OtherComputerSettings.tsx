@@ -3,8 +3,8 @@
 // change a request it carries out or refuses (`computer.settings.set`). An offline computer shows what it last
 // published, read-only, with when that was. Every row of the closed list is changed from here; a secret is shown only
 // as set, and a new value for it goes sealed to that computer alone.
-import { useId, useState, type ReactNode } from 'react';
-import { CloudOff } from 'lucide-react';
+import { useContext, useId, useState, type ReactNode } from 'react';
+import { CloudOff, Monitor } from 'lucide-react';
 import { ENV_VALUE_MAX, SANDBOX_INHERIT_LABEL, type ComputerPublished, type ComputerSettingKey, type EnvRow, type SandboxAllowChange } from '@kestrel/agent-contract/computers';
 import { ACCESS_WORDS, type FolderAccess } from '@kestrel/agent-contract';
 import { START_FROM, START_FROM_LABEL, type StartFrom } from '@kestrel/agent-contract';
@@ -12,15 +12,15 @@ import { SANDBOX_OFF_LABEL } from '@kestrel/settings';
 import { connectActions, useConnect } from '../connectStore.ts';
 import { useComputerOffers } from '../startComputers.ts';
 import { act, useApp } from '../store.ts';
-import { useDraft } from '../unsaved.ts';
+import { guardLeave, useDraft } from '../unsaved.ts';
+import { WorkspaceSideContext } from '../workspaceSide.ts';
 import { SettingHeading } from '../components/SettingHelp.tsx';
 import { SettingRow } from '../components/SettingRow.tsx';
-import { ScopeHeading } from '../components/ScopeMark.tsx';
 import { StorageView } from '../components/StoragePage.tsx';
 import { SessionOrderSetting } from '../components/SessionOrderSetting.tsx';
 import { WorkerNodeSettingsContainer } from './WorkerNodeSettings.tsx';
 import { AgentSettingsSwitch } from '../components/AgentSettings.tsx';
-import type { SettingsComputer } from '../settingsComputer.ts';
+import { pickSettingsComputer, useSettingsComputers, type SettingsComputer } from '../settingsComputer.ts';
 import '../styles/computer-settings.css';
 
 export interface OtherComputer {
@@ -56,16 +56,26 @@ export function useOtherComputer(computer: SettingsComputer): OtherComputer {
   return { computer, published, made, readOnly, change };
 }
 
-/** Above every page of an offline computer: read only, and since when. */
-export function OfflineNotice({ other }: { other: OtherComputer }) {
-  if (other.computer.connected) return null;
+/**
+ * The settings of another computer, under a line that says whose they are and switches back. The line stays in view while
+ * they scroll, and ends with them: what is the account's comes after this.
+ */
+function ComputerRegion({ other, children }: { other: OtherComputer; children: ReactNode }) {
+  const { computer, made } = other;
+  const side = useContext(WorkspaceSideContext);
+  const here = useSettingsComputers().list.find((c) => c.here);
+  const Icon = computer.connected ? Monitor : CloudOff;
   return (
-    <div className="computer-notice" role="status">
-      <CloudOff aria-hidden />
-      <div>
-        <strong>{other.computer.name} is offline</strong>
-        <p>Computer settings are read only.{other.made !== null ? ` Last seen ${dateTime(other.made)}.` : ' It has not been seen yet.'}</p>
+    <div className="computer-region">
+      <div className="computer-notice editing" role="status">
+        <Icon aria-hidden />
+        <div>
+          <strong>Editing {computer.name}</strong>
+          {!computer.connected && <p>It is offline, so its settings are read only.{made !== null ? ` Last seen ${dateTime(made)}.` : ' It has not been seen yet.'}</p>}
+        </div>
+        {here && <button type="button" className="link-button" onClick={() => guardLeave(() => pickSettingsComputer(here.id), side)}>Switch to {here.name} (here)</button>}
       </div>
+      {children}
     </div>
   );
 }
@@ -113,36 +123,37 @@ export function OtherGeneral({ other }: { other: OtherComputer }) {
   return (
     <>
       <h1>General</h1>
-      <OfflineNotice other={other} />
-      {computer.kind === 'node' ? (
-        <WorkerNodeSettingsContainer nodeId={computer.id} embedded />
-      ) : (
-        <section className="settings-section">
-          <ScopeHeading title="This computer" computer={computer} />
-          <Note other={other} />
-          {!s ? <Unpublished other={other} /> : (
-            <>
-              {s.startFrom && (
-                <SettingRow label="New sessions start with" htmlFor="other-start-from">
-                  <select id="other-start-from" className="form-control" value={s.startFrom} disabled={off} onChange={(event) => void other.change('startFrom', event.target.value as StartFrom)}>
-                    {START_FROM.map((choice) => <option key={choice} value={choice}>{START_FROM_LABEL[choice]}</option>)}
-                  </select>
-                </SettingRow>
-              )}
-              {s.remoteStarts !== undefined && <Switch label="Other devices may start sessions on this computer" checked={s.remoteStarts} disabled={off} onChange={(on) => void other.change('remoteStarts', on)} />}
-              {s.keepAwake !== undefined && <Switch label="Keep this computer awake during a session" checked={s.keepAwake} disabled={off} onChange={(on) => void other.change('keepAwake', on)} />}
-              {s.followDesktopVersion !== undefined && <Switch label="Install updates when its sessions are quiet" checked={s.followDesktopVersion} disabled={off} onChange={(on) => void other.change('followDesktopVersion', on)} />}
-            </>
-          )}
-        </section>
-      )}
-      {s?.crashReports !== undefined && (
-        <section className="settings-section">
-          <ScopeHeading title="Crash reports" computer={computer} />
-          <Switch label="Send crash reports" help="Kestrel's own failures only, never anything from a conversation, a project or a file." checked={s.crashReports} disabled={off} onChange={(on) => void other.change('crashReports', on)} />
-        </section>
-      )}
-      <SessionOrderSetting />
+      <ComputerRegion other={other}>
+        {computer.kind === 'node' ? (
+          <WorkerNodeSettingsContainer nodeId={computer.id} embedded />
+        ) : (
+          <section className="settings-section">
+            <h2>Sessions</h2>
+            <Note other={other} />
+            {!s ? <Unpublished other={other} /> : (
+              <>
+                {s.startFrom && (
+                  <SettingRow label="New sessions start with" htmlFor="other-start-from">
+                    <select id="other-start-from" className="form-control" value={s.startFrom} disabled={off} onChange={(event) => void other.change('startFrom', event.target.value as StartFrom)}>
+                      {START_FROM.map((choice) => <option key={choice} value={choice}>{START_FROM_LABEL[choice]}</option>)}
+                    </select>
+                  </SettingRow>
+                )}
+                {s.remoteStarts !== undefined && <Switch label={`Allow other devices to start sessions on ${computer.name}`} checked={s.remoteStarts} disabled={off} onChange={(on) => void other.change('remoteStarts', on)} />}
+                {s.keepAwake !== undefined && <Switch label={`Keep ${computer.name} awake during a session`} checked={s.keepAwake} disabled={off} onChange={(on) => void other.change('keepAwake', on)} />}
+                {s.followDesktopVersion !== undefined && <Switch label="Install updates when sessions are quiet" checked={s.followDesktopVersion} disabled={off} onChange={(on) => void other.change('followDesktopVersion', on)} />}
+              </>
+            )}
+          </section>
+        )}
+        {s?.crashReports !== undefined && (
+          <section className="settings-section">
+            <h2>Crash reports</h2>
+            <Switch label={`Send crash reports from ${computer.name}`} help="Kestrel's own failures only, never anything from a conversation, a project or a file." checked={s.crashReports} disabled={off} onChange={(on) => void other.change('crashReports', on)} />
+          </section>
+        )}
+      </ComputerRegion>
+      <SessionOrderSetting everywhere />
     </>
   );
 }
@@ -211,19 +222,20 @@ export function OtherEnvironment({ other }: { other: OtherComputer }) {
   return (
     <>
       <SettingHeading level={1} title="Environment" help={<p className="settings-help">The variables every session on {other.computer.name} gets. A value that looks like a secret shows only as set: a new one goes sealed to {other.computer.name} alone and is never shown again. A project's own variables are on its Settings tab.</p>} />
-      <OfflineNotice other={other} />
-      <section className="settings-section">
-        <ScopeHeading title="Variables" computer={other.computer} />
-        <Note other={other} />
-        {!env ? <Unpublished other={other} /> : (
-          <>
-            {env.length === 0 && <p className="settings-help">No variables are set on {other.computer.name}.</p>}
-            {env.map((row) => <EnvValue key={row.name} row={row} disabled={off} onSave={(value) => set(row.name, value)} />)}
-            <NewEnvVar disabled={off} onSave={(name, value) => set(name, value)} />
-          </>
-        )}
-      </section>
-      {other.published?.settings.loadSettings !== undefined && <AgentSettingsSwitch loaded={other.published.settings.loadSettings} disabled={off} onChange={(on) => void other.change('loadSettings', on)} />}
+      <ComputerRegion other={other}>
+        <section className="settings-section">
+          <h2>Variables</h2>
+          <Note other={other} />
+          {!env ? <Unpublished other={other} /> : (
+            <>
+              {env.length === 0 && <p className="settings-help">No variables are set on {other.computer.name}.</p>}
+              {env.map((row) => <EnvValue key={row.name} row={row} disabled={off} onSave={(value) => set(row.name, value)} />)}
+              <NewEnvVar disabled={off} onSave={(name, value) => set(name, value)} />
+            </>
+          )}
+        </section>
+        {other.published?.settings.loadSettings !== undefined && <AgentSettingsSwitch loaded={other.published.settings.loadSettings} disabled={off} onChange={(on) => void other.change('loadSettings', on)} />}
+      </ComputerRegion>
     </>
   );
 }
@@ -262,34 +274,35 @@ export function OtherPermissions({ other }: { other: OtherComputer }) {
   return (
     <>
       <h1>Permissions</h1>
-      <OfflineNotice other={other} />
-      <section className="settings-section">
-        <ScopeHeading title="Sandbox and signing" computer={computer} />
-        <Note other={other} />
-        <FixedRow title="Bypass" value="Never from another computer" why={`A security rule: Bypass is chosen only on ${computer.name} itself, never from another device.`} />
-        {!s ? <Unpublished other={other} /> : s.sandboxAllow === undefined ? (
-          <>
-            <FixedRow title="Always allowed outside the sandbox" value={fixed?.sandboxAllowed === 1 ? '1 entry' : `${fixed?.sandboxAllowed ?? 0} entries`} why={older} />
-            <FixedRow title={SANDBOX_INHERIT_LABEL} value={fixed?.sandboxInherit ? 'On' : 'Off'} why={older} />
-            <FixedRow title={SANDBOX_OFF_LABEL} value={fixed?.sandboxOff ? 'On' : 'Off'} why={older} />
-            <FixedRow title="Commit signing" value={fixed?.commitSigning ? 'On' : 'Off'} why={older} />
-          </>
-        ) : (
-          <>
-            <SettingHeading title="Always allowed outside the sandbox" help={<p className="settings-help">Commands and folders sessions on {computer.name} may use outside the sandbox without asking.</p>} />
-            {s.sandboxAllow.length === 0 && <p className="settings-help">Nothing is always allowed on {computer.name}.</p>}
-            {s.sandboxAllow.map((entry) => (
-              <SettingRow key={entry.id} label={entry.label}>
-                <button type="button" className="secondary-button small" disabled={off} onClick={() => void other.change('sandboxAllow', { remove: entry.id })}>Remove</button>
-              </SettingRow>
-            ))}
-            <NewSandboxEntry disabled={off} onAdd={(change) => other.change('sandboxAllow', change)} />
-            {s.sandboxInherit !== undefined && <Switch label={SANDBOX_INHERIT_LABEL} checked={s.sandboxInherit} disabled={off} onChange={(on) => void other.change('sandboxInherit', on)} />}
-            {s.sandboxOff !== undefined && <Switch label={SANDBOX_OFF_LABEL} checked={s.sandboxOff} disabled={off} onChange={(on) => void other.change('sandboxOff', on)} />}
-            {s.commitSigning !== undefined && <Switch label="Commit signing" help="A confined session may reach the signing agent to sign its commits." checked={s.commitSigning} disabled={off} onChange={(on) => void other.change('commitSigning', on)} />}
-          </>
-        )}
-      </section>
+      <ComputerRegion other={other}>
+        <section className="settings-section">
+          <h2>Sandbox and signing</h2>
+          <Note other={other} />
+          <FixedRow title="Bypass" value="Never from another computer" why={`A security rule: Bypass is chosen only on ${computer.name} itself, never from another device.`} />
+          {!s ? <Unpublished other={other} /> : s.sandboxAllow === undefined ? (
+            <>
+              <FixedRow title="Always allowed outside the sandbox" value={fixed?.sandboxAllowed === 1 ? '1 entry' : `${fixed?.sandboxAllowed ?? 0} entries`} why={older} />
+              <FixedRow title={SANDBOX_INHERIT_LABEL} value={fixed?.sandboxInherit ? 'On' : 'Off'} why={older} />
+              <FixedRow title={SANDBOX_OFF_LABEL} value={fixed?.sandboxOff ? 'On' : 'Off'} why={older} />
+              <FixedRow title="Commit signing" value={fixed?.commitSigning ? 'On' : 'Off'} why={older} />
+            </>
+          ) : (
+            <>
+              <SettingHeading title="Always allowed outside the sandbox" help={<p className="settings-help">Commands and folders sessions on {computer.name} may use outside the sandbox without asking.</p>} />
+              {s.sandboxAllow.length === 0 && <p className="settings-help">Nothing is always allowed on {computer.name}.</p>}
+              {s.sandboxAllow.map((entry) => (
+                <SettingRow key={entry.id} label={entry.label}>
+                  <button type="button" className="secondary-button small" disabled={off} onClick={() => void other.change('sandboxAllow', { remove: entry.id })}>Remove</button>
+                </SettingRow>
+              ))}
+              <NewSandboxEntry disabled={off} onAdd={(change) => other.change('sandboxAllow', change)} />
+              {s.sandboxInherit !== undefined && <Switch label={SANDBOX_INHERIT_LABEL} checked={s.sandboxInherit} disabled={off} onChange={(on) => void other.change('sandboxInherit', on)} />}
+              {s.sandboxOff !== undefined && <Switch label={SANDBOX_OFF_LABEL} checked={s.sandboxOff} disabled={off} onChange={(on) => void other.change('sandboxOff', on)} />}
+              {s.commitSigning !== undefined && <Switch label="Commit signing" help="A confined session may reach the signing agent to sign its commits." checked={s.commitSigning} disabled={off} onChange={(on) => void other.change('commitSigning', on)} />}
+            </>
+          )}
+        </section>
+      </ComputerRegion>
     </>
   );
 }
@@ -298,8 +311,7 @@ export function OtherPermissions({ other }: { other: OtherComputer }) {
 export function OtherStorage({ other }: { other: OtherComputer }) {
   const p = other.published;
   return (
-    <>
-      <OfflineNotice other={other} />
+    <ComputerRegion other={other}>
       <StorageView
         computer={other.computer}
         rows={p ? p.worktrees : null}
@@ -310,7 +322,7 @@ export function OtherStorage({ other }: { other: OtherComputer }) {
         onRemove={(ids) => connectActions.removeComputerWorktrees(other.computer.id, ids)}
         there={{ artifacts: p?.artifacts, reminder: p?.settings.storageReminder ?? null, setReminder: (next) => other.change('storageReminder', next) }}
       />
-    </>
+    </ComputerRegion>
   );
 }
 

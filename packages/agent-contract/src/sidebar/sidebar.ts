@@ -37,6 +37,8 @@ export interface SidebarPrefs {
   simWidth?: number;
   /** Width of the pinned followup's column, when dragged (design/bearings-followups/). */
   followupWidth?: number;
+  /** Settings' list of sections. */
+  settingsWidth?: number;
   /** Height of the pull request workflows under the followup in the same column, when dragged (WorkflowSplit.tsx). */
   workflowHeight?: number;
   /** Heights of the panes stacked in the tools column, per page kind, when dragged. */
@@ -72,6 +74,9 @@ export const clampSimWidth = (px: number): number => clampColumnWidth('simulator
 /** The pinned followup's column: its limits and its width inside them. */
 export const FOLLOWUP_WIDTH = { min: 228, max: 520, initial: 300 } as const;
 export const clampFollowupWidth = (px: number): number => Math.round(Math.min(FOLLOWUP_WIDTH.max, Math.max(FOLLOWUP_WIDTH.min, px)));
+/** Settings' list of sections: its limits and its width inside them. */
+export const SETTINGS_WIDTH = { min: 170, max: 400, initial: 210 } as const;
+export const clampSettingsWidth = (px: number): number => Math.round(Math.min(SETTINGS_WIDTH.max, Math.max(SETTINGS_WIDTH.min, px)));
 /** The workflows' share of the right column under a followup: never less than a header and a row, nor less than this above. */
 export const WORKFLOW_HEIGHT = { min: 120, max: 4000, above: 160 } as const;
 export const clampWorkflowHeight = (px: number): number => Math.round(Math.min(WORKFLOW_HEIGHT.max, Math.max(WORKFLOW_HEIGHT.min, px)));
@@ -94,6 +99,7 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const changesListHeight = typeof v.changesListHeight === 'number' && Number.isFinite(v.changesListHeight) ? { changesListHeight: clampChangesListHeight(v.changesListHeight) } : {};
   const simWidth = typeof v.simWidth === 'number' && Number.isFinite(v.simWidth) ? { simWidth: clampSimWidth(v.simWidth) } : {};
   const followupWidth = typeof v.followupWidth === 'number' && Number.isFinite(v.followupWidth) ? { followupWidth: clampFollowupWidth(v.followupWidth) } : {};
+  const settingsWidth: Pick<SidebarPrefs, 'settingsWidth'> = typeof v.settingsWidth === 'number' && Number.isFinite(v.settingsWidth) ? { settingsWidth: clampSettingsWidth(v.settingsWidth) } : {};
   const workflowHeight = typeof v.workflowHeight === 'number' && Number.isFinite(v.workflowHeight) ? { workflowHeight: clampWorkflowHeight(v.workflowHeight) } : {};
   const stackSizes = sanitizeStackSizes(v.stack);
   const stack = stackSizes ? { stack: stackSizes } : {};
@@ -114,7 +120,7 @@ export function sanitizeSidebar(value: unknown): SidebarPrefs {
   const showCompleted = v.showCompleted === true ? { showCompleted: true } : {};
   // Checked here rather than with session-order.ts's list, which imports this file.
   const sessionOrder = v.sessionOrder === 'recent' || v.sessionOrder === 'custom' ? { sessionOrder: v.sessionOrder as SessionOrder } : {};
-  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, ...(Object.keys(menuHidden).length ? { menuHidden } : {}), collapsed: collapsed.filter((key) => !key.startsWith(oldPrefix)), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...followupWidth, ...workflowHeight, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
+  return { order: strings(v.order), ...projectOrder, ...tagOrder, ...workstreamOrder, ...menuOrder, ...(Object.keys(menuHidden).length ? { menuHidden } : {}), collapsed: collapsed.filter((key) => !key.startsWith(oldPrefix)), ...width, ...paneWidth, ...changesWidth, ...contextWidth, ...changesListHeight, ...simWidth, ...followupWidth, ...settingsWidth, ...workflowHeight, ...stack, ...hidden, ...showCompleted, ...(v.showCompletedSessions === true ? { showCompletedSessions: true } : {}), ...sessionOrder };
 }
 
 /** Items in the user's order. Items the order does not know are new: they come first, as given. */

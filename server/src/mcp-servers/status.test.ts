@@ -1,5 +1,6 @@
 // How servers stand on a computer (status.ts), and the account routes over it (api.ts): two computers joined by their
 // funnels, every frame through JSON, each check either the real client against a small command or a stand-in.
+import { homedir } from 'node:os';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -283,6 +284,24 @@ describe('from another computer', () => {
     expect(await laptop.status('node-2')).toEqual({ search: { state: 'offline' } });
     laptop.answerWith('A phone cannot ask for "mcp.status": it is not something Kestrel Connect does.');
     expect(await laptop.status('node-2')).toEqual({ search: { state: 'older' } });
+  });
+
+  it('come with that computer’s user folder, even while none runs there, and it is kept nowhere', async () => {
+    const { laptop, node } = pair();
+    const there = async (at: string) => (await laptop.call('GET', `status/${at}`))!.body;
+    expect([await there('laptop-1'), await there('node-2')]).toEqual([{ servers: {}, home: homedir() }, { servers: {}, home: homedir() }]);
+    await laptop.store.save(null, { name: 'search', kind: 'http', url: 'https://search.example.com' });
+    await there('node-2');
+    expect(JSON.stringify([await laptop.store.book.book(), await node.store.book.book(), await laptop.store.account()])).not.toContain(homedir());
+    // One from before it, one that says something else, and one that does not answer: not known.
+    for (const home of [undefined, 7, 'relative/folder', '/a\nb']) {
+      const other = new HeldFunnel({ port: () => null });
+      other.handle('mcp.status', async () => ({ servers: {}, projects: true, ...(home === undefined ? {} : { home }) }));
+      laptop.join(other);
+      expect(await there('node-2')).toMatchObject({ home: null });
+    }
+    laptop.answerWith('Worker is offline.');
+    expect(await there('node-2')).toMatchObject({ home: null });
   });
 
   it('of other apps are listed, used and brought in on the computer they are on, from any of them', async () => {
