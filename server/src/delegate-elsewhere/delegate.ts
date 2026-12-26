@@ -16,7 +16,7 @@ import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '@kes
 import { modeOfRole, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '@kestrel/agent-contract/core';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '@kestrel/agent-contract/delegation';
-import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withAsk, withExpect, withListener, withoutAsks, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ListenerElsewhere, type ReportAs, type AcrossTool } from '@kestrel/agent-contract/delegation';
+import { branchLine, childLinks, matchComputer, notAGuest, notReached, olderThere, reportVerdict, shortSha, withAsk, withExpect, withListener, withoutAsks, withoutExpect, withoutListener, type CallerPlan, type ElsewhereFrom, type ElsewhereLink, type ExpectElsewhere, type ListenerElsewhere, type ReportAs, type AcrossTool } from '@kestrel/agent-contract/delegation';
 import { unknownThere } from '@kestrel/agent-contract/connect';
 import { DEFAULT_REVIEW_ROUNDS } from '@kestrel/factories';
 // Starting a review launches its reviewer there, as a start does: it gets a start's wait, not a call's.
@@ -540,13 +540,21 @@ export class ElsewhereDelegation {
   }
 
   /** `wait_for` on a session on another computer: recorded here (shown on the workstream page), and there, so it tells this one. */
-  async wait(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string, workstreamId: string): Promise<void> {
-    const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'waiter' as const, reason, workstreamId, at: Date.now() };
+  async wait(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string, workstreamId: string, removalsSeen: number): Promise<void> {
+    const expect = { whoId: caller.id, targetId: target.id, targetTitle: target.title, machine: target.machine, as: 'waiter' as const, reason, workstreamId, ...(removalsSeen > 0 ? { removalsSeen } : {}), waitId: randomUUID(), at: Date.now() };
+    const isThis = (e: ExpectElsewhere) => e.as === 'waiter' && e.whoId === expect.whoId && e.targetId === expect.targetId && e.at === expect.at && (!e.waitId || e.waitId === expect.waitId);
+    const args = { fromId: caller.id, fromTitle: caller.title, toId: target.id, reason };
     await this.ws.updateElsewhere((r) => withExpect(r, expect));
     try {
-      await this.askThere('wait_for', target, 'session.wait', { fromId: caller.id, fromTitle: caller.title, toId: target.id, reason });
+      await this.askThere('wait_for', target, 'session.wait', { ...args, waitId: expect.waitId }).catch(async (error: unknown) => {
+        if (!(error instanceof Refused) || !error.message.includes('session.wait takes no waitId.')) throw error;
+        // An older Kestrel there: a wait known by its two sessions alone, on both computers. One ended meanwhile is not sent.
+        const { waitId: _none, ...plain } = expect;
+        if (await this.ws.updateElsewhere((r) => (r.expects.some(isThis) ? withExpect(r, plain) : null))) await this.askThere('wait_for', target, 'session.wait', args);
+      });
     } catch (error) {
-      await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
+      // Only this wait: one declared since between the two stands.
+      await this.ws.updateElsewhere((r) => ({ ...r, expects: r.expects.filter((e) => !isThis(e)) }));
       throw error;
     }
   }
@@ -560,8 +568,16 @@ export class ElsewhereDelegation {
     const expect = record.expects.find((e) => e.whoId === callerId && e.targetId === targetId && e.as === 'waiter');
     if (!expect) return false;
     await this.ws.updateElsewhere((r) => withoutExpect(r, expect));
-    await this.rt.held.attempt('session.wait', { fromId: callerId, fromTitle: 'Session', toId: targetId, clear: true }).catch(() => undefined);
+    await this.waitEnded(expect);
     return true;
+  }
+
+  /**
+   * The other computer told that a wait already taken off the record here ended; when it cannot be, its report is refused
+   * here. It may arrive after a new wait between the same two was declared, so it names the one that ended.
+   */
+  async waitEnded(wait: Pick<ExpectElsewhere, 'whoId' | 'targetId' | 'waitId'>): Promise<void> {
+    await this.rt.held.attempt('session.wait', { fromId: wait.whoId, fromTitle: 'Session', toId: wait.targetId, clear: true, ...(wait.waitId ? { waitId: wait.waitId } : {}) }).catch(() => undefined);
   }
 
   /**
@@ -612,21 +628,21 @@ export class ElsewhereDelegation {
     await this.ws.updateElsewhere((r) => withListener(r, { ...listener, at: Date.now() }));
   }
 
-  /** A wait from a session on another computer cleared: false when there was none. */
-  async unlisten(l: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as'>): Promise<boolean> {
-    return (await this.ws.updateElsewhere((r) => (r.listeners.some((x) => x.targetId === l.targetId && x.whoId === l.whoId && x.as === l.as) ? withoutListener(r, l) : null))) !== null;
+  /** A session on another computer no longer told: false when there was none, or when `waitId` is not the wait it has now. */
+  async unlisten(l: Pick<ListenerElsewhere, 'targetId' | 'whoId' | 'as' | 'waitId'>): Promise<boolean> {
+    return (await this.ws.updateElsewhere((r) => (r.listeners.some((x) => x.targetId === l.targetId && x.whoId === l.whoId && x.as === l.as && x.waitId === l.waitId) ? withoutListener(r, l) : null))) !== null;
   }
 
   /**
    * A session's turn ended: the sessions on other computers that wait on it, when it finished (each told once, so their
-   * relation goes now), with what each waits for. Askers are taken by the runtime's own list (`takeAskers`).
+   * relation goes now, so each is answered with where to tell it), with what each waits for. Askers are taken by the runtime's own list (`takeAskers`).
    */
-  async takeWaiters(targetId: string, finished: boolean): Promise<{ waiterId: string; reason: string }[]> {
+  async takeWaiters(targetId: string, finished: boolean): Promise<{ waiterId: string; reason: string; to: ReportTo }[]> {
     if (!finished) return [];
     const waiters = (await this.ws.elsewhere()).listeners.filter((l) => l.targetId === targetId && l.as === 'waiter');
     if (waiters.length === 0) return [];
     await this.ws.updateElsewhere((r) => waiters.reduce((next, l) => withoutListener(next, l), r));
-    return waiters.map((w) => ({ waiterId: w.whoId, reason: w.reason ?? '' }));
+    return waiters.map((w) => ({ waiterId: w.whoId, reason: w.reason ?? '', to: { sessionId: w.whoId, title: w.whoTitle, machine: w.machine, as: 'waiter', ...(w.waitId ? { waitId: w.waitId } : {}) } }));
   }
 
   /**
@@ -656,7 +672,7 @@ export class ElsewhereDelegation {
    * local one is (`deliver`), once per report id. Refused unless this computer made that relation with that computer:
    * a child it started there, or a session there one of its sessions asked or waits on (`reportVerdict`).
    */
-  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: import('@kestrel/agent-contract/delegation').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>, arrival?: (prepared: P) => Arrival | null): Promise<{ delivered: boolean; retry?: true }> {
+  async receive<P = undefined>(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; waitId?: string; branch?: import('@kestrel/agent-contract/delegation').ReportedBranch }, deliver: (toId: string, text: string, fromId: string, prepared?: P) => Promise<void>, prepare?: () => Promise<P>, arrival?: (prepared: P) => Arrival | null): Promise<{ delivered: boolean; retry?: true }> {
     let refusal: string | null = null;
     let already = false;
     // What must be kept before the report counts as delivered (a design's cards): done first, behind a check that would

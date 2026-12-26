@@ -19,7 +19,6 @@ import { inboxText } from '@kestrel/agent-contract/delegation';
 import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/core';
 import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '@kestrel/agent-contract/sessions';
 import { anyRunning } from '@kestrel/agent-contract';
-import { RESTORED_NOTICE } from '@kestrel/agent-contract/delegation';
 import { Refused } from '../workspace.ts';
 import { ALREADY_TAKING, type WaitingStep } from '@kestrel/settings';
 import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
@@ -190,7 +189,7 @@ async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<Return
   if (typedByUser && !sameSettings({ ...rec.settings, ...definedChange({ model: change.model, effort: change.effort, fast: change.fast }) }, rec.settings)) rec.modelChosen = true;
   // Continuing the conversation resumes the effort: a message the user typed brings an archived
   // workstream back to the sidebar, and makes a complete one active (shared/workstreams.ts).
-  if (isUserReply(opts) && (await host.workspace.resumeWorkstreamOf(sessionId))) host.apply(sessionId, rec, { type: 'notice', id: `notice-${randomUUID()}`, text: RESTORED_NOTICE, level: 'info' });
+  if (isUserReply(opts)) await host.delegation.resumeWorkstreamOf(sessionId, (text, level) => host.notice(sessionId, text, level));
   if (opts.reviewTarget) {
     if (isWorking(rec) || rec.queue.items.length || session.state !== 'done' || session.review?.watch?.id !== opts.reviewTarget.watchId) throw new Refused('The review session is busy or its watch ended.');
     const target = opts.reviewTarget;

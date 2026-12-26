@@ -5,6 +5,7 @@ import { withLearnText } from '@kestrel/agent-host/shared/agent-brief';
 import type { ApprovedDesign } from './design-reviews.ts';
 import { OWN_LOCATION, partElsewhereReportLine, type ReportedBranch, ownStartLine, ownWorktreeRefusal, WORKTREE_CHOICES, worktreeValueRefusal, type OwnWorktree, type WorktreeChoice } from '@kestrel/agent-contract/delegation';
 import { MERGE_TOOL, OwnWorktreeParts } from './own-worktree/parts.ts';
+import { Inflight } from './background/inflight.ts';
 import { ownStart } from './delegate-elsewhere/carry.ts';
 import { noWorktreeTail } from '@kestrel/code-review';
 import { reviewComment, sameAgentNote, clipSummary, findingsText, handOverAgainText, guestFor, guestIntro, guestWrites, handBackText, nextRoundText, reviewBrief, reviewEndNotice, verdictOf, writerRefusal, reviewOutcome, reviewPhase, reviewReport, sanitizeReview, type Guest, type Review, type ReviewPhase } from '@kestrel/factories';
@@ -55,7 +56,7 @@ import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFi
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
 import { boundFeedback, defaultComputer, findingsFeedbackText, type ElsewhereFrom } from '@kestrel/agent-contract/delegation';
-import { ALREADY_COMPLETE, completeRefusal, isComplete, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
+import { type ExpectElsewhere, ALREADY_COMPLETE, completeRefusal, isComplete, lastRemoval, RESTORED_NOTICE, stillCompleteNotice, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/sessions';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { carriedOf as requestCarriedOf } from '@kestrel/agent-contract/factories';
@@ -250,6 +251,16 @@ export class Delegation {
     private readonly dataDir: string,
   ) {}
 
+  /** Workstreams held on other computers being made active again after a message here. */
+  private reopeningCache: Inflight | null = null;
+  private get reopening(): Inflight {
+    return (this.reopeningCache ??= new Inflight('workstreams reopening elsewhere', this.ws.background));
+  }
+  /** Other computers being told that waits on their sessions ended. */
+  private endingWaitsCache: Inflight | null = null;
+  private get endingWaits(): Inflight {
+    return (this.endingWaitsCache ??= new Inflight('waits ending elsewhere', this.ws.background));
+  }
   private awayCache: ElsewhereDelegation | null = null;
   /** Work on the account's other computers (delegate-elsewhere/): the tasks that name a `machine`, and reports across. */
   private get away(): ElsewhereDelegation {
@@ -1536,15 +1547,15 @@ export class Delegation {
     return { outcome: await this.rt.note(target.id, noteText(a.fromTitle, a.fromId, body), { sessionId: a.fromId, title: a.fromTitle, body, kind: 'note' }) };
   }
 
-  /** `session.wait` from the computer of a session there: told when this session finishes; `clear` ends it. */
-  async waitFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean }): Promise<{ waiting: boolean }> {
+  /** `session.wait` from the computer of a session there: told when this session finishes; `clear` ends that wait (`waitId`), never a newer one. */
+  async waitFrom(device: string, a: { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean; waitId?: string }): Promise<{ waiting: boolean }> {
     const target = await this.session(a.toId);
     if (a.clear) {
-      await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'waiter' });
+      await this.away.unlisten({ targetId: target.id, whoId: a.fromId, as: 'waiter', ...(a.waitId ? { waitId: a.waitId } : {}) });
       return { waiting: false };
     }
     if (!isOpenWork(target)) throw new Refused(`“${target.title}” (${target.id}) has already finished, so there is nothing to wait for. Its last message: ${(await this.lastReport(target.id)) || '(none)'}`);
-    await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine: this.away.machineOf(device), as: 'waiter', ...(a.reason ? { reason: a.reason } : {}) });
+    await this.away.listen({ targetId: target.id, whoId: a.fromId, whoTitle: a.fromTitle, machine: this.away.machineOf(device), as: 'waiter', ...(a.reason ? { reason: a.reason } : {}), ...(a.waitId ? { waitId: a.waitId } : {}) });
     return { waiting: true };
   }
 
@@ -1848,15 +1859,51 @@ export class Delegation {
   /** `wait_for` on a session on another computer: the same check, over the view (its workstreams and heads), then recorded on both. */
   private async waitThere(callerId: string, target: { id: string; title: string; machine: Machine }, reason: string): Promise<ToolResult> {
     const [caller, view, record] = await Promise.all([this.session(callerId), this.ws.view(), this.ws.elsewhere()]);
-    const check = checkWait({ waiterId: callerId, targetId: target.id, reason, workstreams: [...view.workstreams, ...view.archivedWorkstreams], sessions: view.sessions, waits: [...(await this.ws.listWaits()), ...waitsElsewhere(record)] });
+    const workstreams = [...view.workstreams, ...view.archivedWorkstreams];
+    const check = checkWait({ waiterId: callerId, targetId: target.id, reason, workstreams, sessions: view.sessions, waits: [...(await this.ws.listWaits()), ...waitsElsewhere(record)] });
     if (!check.ok) throw new Refused(check.reason);
-    await this.away.wait(caller, target, check.reason, check.workstreamId);
+    await this.away.wait(caller, target, check.reason, check.workstreamId, lastRemoval(workstreams.find((w) => w.id === check.workstreamId)));
     return { text: `Recorded: you are waiting on “${target.title}” (${target.id}) on ${target.machine.name} for ${check.reason}. The user sees it on the workstream page. You will be told when it finishes, with its last message. Do not poll: end your turn now, or carry on with what you can do without it.` };
   }
 
-  private async workstreamOf(sessionId: string) {
-    const state = await this.ws.state();
-    return workstreamOf([...state.workstreams, ...state.archivedWorkstreams], sessionId);
+  /**
+   * A session taken out of a workstream held here (`Workspace.removeFromWorkstream`), and the computers its waits listen on
+   * told, in the background: one that is away must not hold up the removal.
+   */
+  async removeFromWorkstream(id: string, sessionId: string): Promise<{ index: number }> {
+    const { index, ended } = await this.ws.removeFromWorkstream(id, sessionId);
+    this.tellEnded(ended);
+    return { index };
+  }
+
+  /** Another computer's records were read: the waits declared here that a removal there ended (`Workspace.endWaitsTakenOut`). */
+  async endWaitsTakenOut(): Promise<void> {
+    this.tellEnded(await this.ws.endWaitsTakenOut());
+  }
+
+  private tellEnded(ended: readonly ExpectElsewhere[]): void {
+    for (const wait of ended) this.endingWaits.track(this.away.waitEnded(wait), 'could not end a wait on another computer');
+  }
+
+  /**
+   * The user sent a new message in a session (`Workspace.resumeWorkstreamOf`). A complete workstream held on another
+   * computer is made active there, in the background: a computer that is away must not hold up the message. `say` puts a
+   * line in the session, once what it says is so.
+   */
+  async resumeWorkstreamOf(sessionId: string, say: (text: string, level: 'info' | 'warning') => void): Promise<void> {
+    const view = await this.ws.view();
+    const drawn = workstreamOf([...view.workstreams, ...view.archivedWorkstreams], sessionId);
+    const restored = await this.ws.resumeWorkstreamOf(sessionId);
+    if (!drawn?.heldOn || !isComplete(drawn)) {
+      if (restored) say(RESTORED_NOTICE, 'info');
+      return;
+    }
+    const reopen = async () => {
+      const answer = await this.rt.held.attempt('workstream.setStatus', { workstreamId: drawn.id, status: 'active' });
+      if (!answer.ok) say(stillCompleteNotice(drawn.name, restored, answer.reason), 'warning');
+      else if (restored) say(RESTORED_NOTICE, 'info');
+    };
+    this.reopening.track(reopen(), 'could not make a workstream on another computer active again');
   }
 
   /**
@@ -1865,9 +1912,11 @@ export class Delegation {
    * moved or stopped.
    */
   private async completeWorkstream(callerId: string): Promise<ToolResult> {
-    const workstream = await this.workstreamOf(callerId);
-    // Every member as the account draws it: a part on another computer still working holds it open too (Matt, 2026-12-20).
-    const refusal = completeRefusal(workstream, callerId, (await this.ws.view()).sessions);
+    // The workstream and its sessions both as the account draws them: a part on another computer still working, or what
+    // that part started there, holds it open too (Matt, 2026-12-20).
+    const view = await this.ws.view();
+    const workstream = workstreamOf([...view.workstreams, ...view.archivedWorkstreams], callerId);
+    const refusal = completeRefusal(workstream, callerId, view.sessions);
     if (refusal !== null || !workstream) throw new Refused(refusal ?? 'This session is not in a workstream.');
     if (isComplete(workstream)) return { text: ALREADY_COMPLETE(workstream.name) };
     const result = await this.rt.suggestions.act(callerId, { kind: 'complete-workstream', id: workstream.id, name: workstream.name });
@@ -2110,7 +2159,8 @@ export class Delegation {
     if (turn && rec) rec.asks = [];
     const settledFor = (who: string): string[] => done.filter((x) => x.who === who).map((x) => x.id);
     // Waits from sessions on other computers end as this computer's own do: when it finished.
-    const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...(await this.away.takeWaiters(childId, !isOpenWork(child)))] : [];
+    const waitsAway = waitsEnd({ inReview }) ? await this.away.takeWaiters(childId, !isOpenWork(child)) : [];
+    const waits = waitsEnd({ inReview }) ? [...(await this.endWaits(child)), ...waitsAway] : [];
     const parent = over ? this.reviewParent(childId, state0) : this.parentToTell(childId, state, state0, inReview);
     const reasons = new Map(waits.map((w) => [w.waiterId, w.reason]));
     const answer = this.rt.lastAgentText(childId);
@@ -2138,7 +2188,10 @@ export class Delegation {
       // or a session there that asked this one for work or waits on it.
       // A review asked for from another computer (issue 141): its asker hears there, as `review`, by the same held reports.
       const askedFrom = r.to === askedBy ? (this.rt.recordOf(childId)?.review?.askedFrom ?? null) : null;
-      const away = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : await this.away.recipient(childId, r.to, r.as, own);
+      const waited = waitsAway.find((x) => x.waiterId === r.to)?.to;
+      const recipient = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : r.as === 'waiter' && waited ? waited : await this.away.recipient(childId, r.to, r.as, own);
+      // Told once, in one role: its wait ends with that report whichever role it is.
+      const away = recipient && waited?.waitId ? { ...recipient, waitId: waited.waitId } : recipient;
       // Told as its parent: to look at a design it drew, or that one below it is not signed off yet.
       // A parent on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
       const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : verified ? verifyLookText(verified.round, verified.home) : await this.rt.designs.unsignedFor(childId)) : '';
@@ -3602,7 +3655,7 @@ export class Delegation {
    * `session.report` from the computer a child of a session here runs on (connect/dispatcher.ts): delivered as a child's
    * report on this computer is, once per report id; refused unless this computer started that child there.
    */
-  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[]; branch?: ReportedBranch }): Promise<{ delivered: boolean; retry?: true }> {
+  reportFromElsewhere(device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; design?: unknown[]; draftId?: string; completion?: CompletionMode; reportBody?: ReportBody; asks?: string[]; waitId?: string; branch?: ReportedBranch }): Promise<{ delivered: boolean; retry?: true }> {
     if (a.as === 'feedback') return this.feedbackFromElsewhere(device, a);
     // What a Design part drew rides with it (design-reviews.ts): its cards are raised, or it goes on up, before the report
     // counts as delivered, so a card that could not be kept is asked for again, never lost with the report marked done.

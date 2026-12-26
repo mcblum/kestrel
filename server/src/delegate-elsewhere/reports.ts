@@ -40,6 +40,8 @@ export interface ReportTo {
   title: string;
   machine: Machine;
   as: ReportAs;
+  /** Its wait that ends with this report, when it had one. */
+  waitId?: string;
 }
 
 export class ElsewhereReports {
@@ -58,7 +60,7 @@ export class ElsewhereReports {
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
   async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = [], branch?: ReportedBranch): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), ...(to.waitId ? { waitId: to.waitId } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
     await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
     await this.flush();
   }
@@ -136,11 +138,11 @@ export class ElsewhereReports {
         continue;
       }
       const args = { reportId: report.id, fromId: report.fromId, toId: report.toId, as: report.as, text: report.text, ...(report.completion ? { completion: report.completion } : {}), ...(carried ? carried : {}) };
-      const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}), ...(report.branch ? { branch: report.branch } : {}) };
+      const extras: Record<string, unknown> = { ...(report.reportBody ? { reportBody: report.reportBody } : {}), ...(report.asks?.length ? { asks: report.asks } : {}), ...(report.waitId ? { waitId: report.waitId } : {}), ...(report.branch ? { branch: report.branch } : {}) };
       const ask = (body: Record<string, unknown>) => held.attempt('session.report', body as never, { at: report.machine.id });
       let answer = await ask({ ...args, ...extras });
       // Older computers reject unknown request fields before delivering anything: sent again without each they name.
-      for (let tries = 0; tries < 3 && !answer.ok; tries += 1) {
+      for (let tries = Object.keys(extras).length; tries > 0 && !answer.ok; tries -= 1) {
         const unknown = Object.keys(extras).find((field) => !answer.ok && answer.reason === `session.report takes no ${field}.`);
         if (!unknown) break;
         delete extras[unknown];

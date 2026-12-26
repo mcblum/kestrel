@@ -12,7 +12,7 @@ import { Runner } from '../background/runner.ts';
 type Connect = Omit<Parameters<typeof connectPort>[0], 'view'> & { view(): { link: ConnectLink; computerName: string }; onChange(listener: (view: { link: ConnectLink }) => void): () => void };
 
 /** Wires it; the function returned unwires it. */
-export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'elsewhereReports' | 'runLeads' | 'notice' | 'snapshot' | 'held'>, workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'background' | 'elsewhere' | 'updateElsewhere'>, connect: Connect): () => void {
+export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'delegation' | 'elsewhereReports' | 'runLeads' | 'notice' | 'snapshot' | 'held'>, workspace: Pick<Workspace, 'account' | 'sessionTimeoutMinutes' | 'background' | 'elsewhere' | 'updateElsewhere'>, connect: Connect): () => void {
   const port = connectPort(connect);
   runtime.useElsewhere(port);
   // A run's events for its lead on another computer (workflows/run-lead.ts) are sent again at the same moments.
@@ -43,12 +43,26 @@ export function wireElsewhere(runtime: Pick<SessionRuntime, 'useElsewhere' | 'el
     onError: (error) => console.error('[kestrel] could not read held reports', error),
     registry: workspace.background,
   });
-  const offHeads = workspace.account.onHeads((heads) => void wake.run(new Set(heads.map((h) => h.runsOn))));
+  // The heads also say who was taken out of a workstream there, which ends the waits its sessions declared here.
+  const waits = new Runner({
+    name: 'elsewhere-waits',
+    failure: 'could not end waits taken out elsewhere',
+    pass: () => runtime.delegation.endWaitsTakenOut(),
+    onError: (error) => console.error('[kestrel] could not end waits taken out elsewhere', error),
+    registry: workspace.background,
+  });
+  const offHeads = workspace.account.onHeads((heads) => {
+    void wake.run(new Set(heads.map((h) => h.runsOn)));
+    void waits.run();
+  });
   flush();
+  // Read before a restart, and not acted on yet.
+  void waits.run();
   return () => {
     watch.close();
     offLink();
     offHeads();
     void wake.close();
+    void waits.close();
   };
 }

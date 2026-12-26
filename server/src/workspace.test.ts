@@ -633,7 +633,7 @@ describe.each([
         expect((await ws.state()).workstreams[0]).toMatchObject({ name: 'Invoices', objective: 'Export invoices.' });
         await expect(ws.renameWorkstream(id, '  ')).rejects.toThrow(/needs a name/);
         await expect(ws.renameWorkstream('missing', 'x')).rejects.toThrow(Refused);
-        expect(await ws.removeFromWorkstream(id, children[0]!.id)).toEqual({ index: 1 });
+        expect(await ws.removeFromWorkstream(id, children[0]!.id)).toEqual({ index: 1, ended: [] });
         expect((await ws.state()).workstreams[0]!.sessionIds).toEqual(['o']);
         await expect(ws.removeFromWorkstream(id, children[0]!.id)).rejects.toThrow(/not in/);
         // The lead stays: the workstream is deleted instead. The sessions and the link stay either way.

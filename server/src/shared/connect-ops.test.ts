@@ -478,6 +478,7 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
 
   it('refuses a report longer than its limit, or one missing an id', () => {
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, text: 'x'.repeat(REPORT_TEXT_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'waiter', waitId: 'w1' } }, true)).toMatchObject({ ok: true, value: { args: { waitId: 'w1' } } });
     expect(checkRequestFrom({ op: 'session.report', args: { childId: 'c1', parentId: 'p1', text: 'x' } }, true)).toMatchObject({ ok: false });
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'boss' } }, true)).toMatchObject({ ok: false });
   });
@@ -513,7 +514,7 @@ describe('one session asking another across computers (Matt, 2026-11-29)', () =>
 
   it('holds a note to NOTE_MAX, and a wait may be cleared without a reason', () => {
     expect(checkRequestFrom({ op: 'session.note', args: { ...GOOD['session.note']!, note: 'x'.repeat(NOTE_MAX + 1) } }, true)).toMatchObject({ ok: false });
-    expect(checkRequestFrom({ op: 'session.wait', args: { fromId: 'p1', fromTitle: 'Release', toId: 'c1', clear: true } }, true)).toMatchObject({ ok: true });
+    expect(checkRequestFrom({ op: 'session.wait', args: { fromId: 'p1', fromTitle: 'Release', toId: 'c1', clear: true, waitId: 'x1' } }, true)).toMatchObject({ ok: true });
   });
 
   it('a stop from another computer\'s session names who and why; a phone\'s Stop names neither', () => {

@@ -175,4 +175,25 @@ describe('a workstream on another computer of the account', () => {
     expect(view.links.some((l) => l.childId === hidden.id || l.parentId === hidden.id)).toBe(false);
     expect(view.sessions.some((s) => s.id === hidden.id)).toBe(false);
   });
+
+  it('a session of a project kept off is not named as taken out either, and one taken out before is no longer named once its project is', async () => {
+    const { laptop, mini, workstream, children, secret } = await delegated();
+    const hidden = children.find((c) => c.title === 'Secret part')!;
+    const shown = children.find((c) => c.title === 'Billing endpoint')!;
+    const said = async () => {
+      await mini.desk.held!.run();
+      await laptop.desk.replica!.run();
+      return JSON.stringify((await laptop.workspace.view()).workstreams.find((w) => w.id === workstream.id));
+    };
+    await mini.runtime.delegation.removeFromWorkstream(workstream.id, hidden.id);
+    await mini.runtime.delegation.removeFromWorkstream(workstream.id, shown.id);
+    expect(await said()).toContain(hidden.id);
+    await mini.desk.setHeld({ keptOff: [secret.id] });
+    expect(await said()).not.toContain(hidden.id);
+    expect(await said()).toContain(shown.id);
+    await mini.workspace.addBackToWorkstream(workstream.id, hidden.id, 1);
+    expect(await said()).not.toContain(hidden.id);
+    await mini.runtime.delegation.removeFromWorkstream(workstream.id, hidden.id);
+    expect(await said()).not.toContain(hidden.id);
+  });
 });

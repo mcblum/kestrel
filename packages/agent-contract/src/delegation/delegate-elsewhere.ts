@@ -274,6 +274,8 @@ export interface ListenerElsewhere {
   as: 'asker' | 'waiter';
   /** What the waiter waits for. */
   reason?: string;
+  /** Which wait this is (`ExpectElsewhere.waitId`): only its own cancellation ends it. Absent from an older Kestrel. */
+  waitId?: string;
   at: number;
 }
 
@@ -287,6 +289,10 @@ export interface ExpectElsewhere {
   reason?: string;
   /** For a wait: the workstream it is shown in. */
   workstreamId?: string;
+  /** For a wait: the last removal of that workstream known when it was declared (`Workstream.removals`); a later one of either session ended it. */
+  removalsSeen?: number;
+  /** For a wait: its own id, kept on both computers, so a cancellation that arrives late never ends a newer wait between the same two. Absent where the other computer's Kestrel knows none. */
+  waitId?: string;
   /** For an asker: the ids of its requests to that session still to be reported on (`withAsk`); absent where the request carried none. */
   asks?: string[];
   at: number;
@@ -314,6 +320,8 @@ export interface HeldReport {
   text: string;
   /** To an asker: the ids of its requests this report settles (done in the turn it reports, or removed from the queue). */
   asks?: string[];
+  /** The wait of that session's that ended with this report, whichever way it is told (`ExpectElsewhere.waitId`). */
+  waitId?: string;
   at: number;
   /** What Design parts drew, riding up with it (design-reviews.ts); their screenshots are files on this computer, sent ahead. */
   design?: DesignResult[];
@@ -334,9 +342,26 @@ export function holdFoldRelease(record: ElsewhereRecord, release: FoldRelease): 
   return { ...record, releases: [...(record.releases ?? []).filter((r) => r.foldId !== release.foldId), release] };
 }
 
+/** A session taken out of a workstream by hand. */
+export interface LeftWorkstream {
+  workstreamId: string;
+  sessionId: string;
+  /** It runs on another computer, whose heads say it; without this it is this computer's own, named only while published. */
+  away?: true;
+}
+
+/** A session's last removal from a workstream held here, kept past Undo (`Workstream.removals`). */
+export interface RemovedFromWorkstream extends LeftWorkstream {
+  n: number;
+}
+
 export interface ElsewhereRecord {
   releases?: FoldRelease[];
   children: ChildElsewhere[];
+  /** Sessions taken out of a workstream held here that its tables do not hold (`Workspace.removeFromWorkstream`). Newest last, bounded. */
+  left?: LeftWorkstream[];
+  /** The last removal of each session, whether or not it was put back. Newest last, bounded. */
+  removals?: RemovedFromWorkstream[];
   parents: ParentElsewhere[];
   listeners: ListenerElsewhere[];
   expects: ExpectElsewhere[];
@@ -411,7 +436,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const machine = machineOf(o.machine);
     const as = relation(o.as);
     if (!targetId || !whoId || !machine || !as) return [];
-    return [{ targetId, whoId, whoTitle: str(o.whoTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), at: num(o.at) }];
+    return [{ targetId, whoId, whoTitle: str(o.whoTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('waitId', o.waitId, 200), at: num(o.at) }];
   });
   const expects = list(r.expects).flatMap((o): ExpectElsewhere[] => {
     const whoId = str(o.whoId, 200);
@@ -420,7 +445,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const as = expected(o.as);
     if (!whoId || !targetId || !machine || !as) return [];
     if (as === 'fold' && num(o.at) < Date.now() - 5 * 60_000) return [];
-    return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), ...(as === 'asker' && idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at) }];
+    return [{ whoId, targetId, targetTitle: str(o.targetTitle) ?? 'Session', machine, as, ...optional('reason', o.reason), ...optional('workstreamId', o.workstreamId, 200), ...(num(o.removalsSeen) > 0 ? { removalsSeen: num(o.removalsSeen) } : {}), ...optional('waitId', o.waitId, 200), ...(as === 'asker' && idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at) }];
   });
   const outbox = list(r.outbox).flatMap((o): HeldReport[] => {
     const id = str(o.id, 200);
@@ -435,7 +460,7 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     const body = readReportBody(o.reportBody, o.text);
     const reportBody = body && o.text.length > text.length ? { ...body, truncated: true } : body;
     const branch = sanitizeReportedBranch(o.branch);
-    return [{ id, fromId, toId, machine, as, text, ...(noticeIn ? { noticeIn } : {}), ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), at: num(o.at), ...(design.length ? { design } : {}) }];
+    return [{ id, fromId, toId, machine, as, text, ...(noticeIn ? { noticeIn } : {}), ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(o.completion === 'record' ? { completion: 'record' as const } : {}), ...(idsOf(o.asks).length ? { asks: idsOf(o.asks) } : {}), ...optional('waitId', o.waitId, 200), at: num(o.at), ...(design.length ? { design } : {}) }];
   });
   const delivered = (Array.isArray(r.delivered) ? r.delivered : []).filter((d): d is string => typeof d === 'string').slice(-DELIVERED_MAX);
   const releases = list(r.releases).flatMap((v): FoldRelease[] => {
@@ -449,7 +474,15 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
     typeof o.targetId === 'string' && typeof o.whoId === 'string' && typeof o.machineId === 'string' && o.targetId.length <= 200 && o.whoId.length <= 200 && o.machineId.length <= 200
       ? [{ targetId: o.targetId, whoId: o.whoId, machineId: o.machineId }] : []).slice(-ANSWERED_FACTORY_MAX);
   const leadDelivered = (Array.isArray(r.leadDelivered) ? r.leadDelivered : []).filter((d): d is string => typeof d === 'string' && d.length <= 200).slice(-DELIVERED_MAX);
-  return { ...(releases.length ? { releases } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: boundOutbox(outbox), delivered };
+  const left = list(r.left).flatMap((o): LeftWorkstream[] => {
+    const workstreamId = str(o.workstreamId, 200), sessionId = str(o.sessionId, 200);
+    return workstreamId && sessionId ? [{ workstreamId, sessionId, ...(o.away === true ? { away: true as const } : {}) }] : [];
+  }).slice(-ELSEWHERE_MAX);
+  const removals = list(r.removals).flatMap((o): RemovedFromWorkstream[] => {
+    const workstreamId = str(o.workstreamId, 200), sessionId = str(o.sessionId, 200), n = num(o.n);
+    return workstreamId && sessionId && n > 0 ? [{ workstreamId, sessionId, ...(o.away === true ? { away: true as const } : {}), n }] : [];
+  }).slice(-ELSEWHERE_MAX);
+  return { ...(releases.length ? { releases } : {}), ...(left.length ? { left } : {}), ...(removals.length ? { removals } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: boundOutbox(outbox), delivered };
 }
 
 /** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
@@ -537,11 +570,14 @@ export const NOBODY_TO_TELL = 'No session here started, asked or waits on that s
  * Whether a report from `device` about `fromId` for `toId` is one this computer asked for: a child it started there
  * (`parent`), a session there one of its sessions asked for work (`asker`), waits on (`waiter`) or asked a review of
  * (`review`). Each report id is
- * delivered once; an ask or a wait is answered once, so its expectation goes with it. The record after, when it goes.
+ * delivered once; an ask or a wait is answered once, so its expectation goes with it. A report that was held may arrive
+ * after its wait was cleared and a new one declared between the two: it answers only the wait it names (`waitId`), and a
+ * report told in another role (its parent, an asker) settles the wait it names too. The record after, when it goes.
  */
-export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; branch?: ReportedBranch }): ReportVerdict {
+export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; waitId?: string; branch?: ReportedBranch }): ReportVerdict {
   if (record.delivered.includes(a.reportId)) return { deliver: false, already: true };
-  const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
+  const waitNamed = (e: ExpectElsewhere) => a.waitId !== undefined && e.as === 'waiter' && e.waitId === a.waitId && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device;
+  const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, ...(next.expects.some(waitNamed) ? { expects: next.expects.filter((e) => !waitNamed(e)) } : {}), delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
   if (a.as === 'parent') {
     const child = record.children.find((c) => c.childId === a.fromId && c.parentId === a.toId && c.machine.id === device);
     if (!child) {
@@ -555,7 +591,7 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
   // Whether that session started the other is checked before this (Delegation.feedbackFromElsewhere): it may be a link here.
   if (a.as === 'feedback') return done(record);
   const as = a.as === 'factory-note' ? 'factory' : a.as;
-  const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
+  const expect = record.expects.find((e) => e.as === as && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device && (as !== 'waiter' || e.waitId === a.waitId));
   if (!expect) {
     // A request answered before, from the computer that took it: a later outcome of it (Retry stage) is still accepted.
     const answered = as === 'factory' && (record.answeredFactory ?? []).some((x) => x.targetId === a.fromId && x.whoId === a.toId && x.machineId === device);
@@ -588,12 +624,63 @@ export function childLinks(record: ElsewhereRecord): Link[] {
   return record.children.map((c): Link => ({ id: `${ELSEWHERE_LINK}child|${c.childId}`, parentId: c.parentId, childId: c.childId, kind: 'delegate' }));
 }
 
-/** Each workstream with the children on other computers that joined it, after its own sessions. */
+/** A session taken out of a workstream, and whether it runs on another computer. */
+export interface Leaving {
+  sessionId: string;
+  away: boolean;
+}
+
+/**
+ * `leaving` taken out of the workstream: the first by hand, the others with it, as they are drawn in it only through it.
+ * The waits across computers that name one of them end: those declared here come off the record and are answered
+ * (`ended`), and a session of the workstream elsewhere that waits on one here is no longer told. A wait declared on
+ * another computer is that one's to end, by the removal's number.
+ */
+export function withRemoval(record: ElsewhereRecord, workstream: { id: string; sessionIds: readonly string[] }, leaving: readonly [Leaving, ...Leaving[]]): { record: ElsewhereRecord; ended: ExpectElsewhere[] } {
+  const workstreamId = workstream.id;
+  const out = new Set(leaving.map((l) => l.sessionId));
+  const members = new Set([...workstream.sessionIds, ...out]);
+  const entry = (l: Leaving): LeftWorkstream => ({ workstreamId, sessionId: l.sessionId, ...(l.away ? { away: true } : {}) });
+  const others = <T extends LeftWorkstream>(entries: readonly T[] | undefined, gone: (id: string) => boolean): T[] => (entries ?? []).filter((x) => !(x.workstreamId === workstreamId && gone(x.sessionId)));
+  const n = Math.max(0, ...(record.removals ?? []).filter((x) => x.workstreamId === workstreamId).map((x) => x.n)) + 1;
+  const ended = record.expects.filter((e) => e.as === 'waiter' && e.workstreamId === workstreamId && (out.has(e.whoId) || out.has(e.targetId)));
+  return {
+    ended,
+    record: {
+      ...record,
+      left: [...others(record.left, (id) => id === leaving[0].sessionId), entry(leaving[0])].slice(-ELSEWHERE_MAX),
+      removals: [...others(record.removals, (id) => out.has(id)), ...leaving.map((l) => ({ ...entry(l), n }))].slice(-ELSEWHERE_MAX),
+      expects: record.expects.filter((e) => !ended.includes(e)),
+      listeners: record.listeners.filter((l) => !(l.as === 'waiter' && members.has(l.whoId) && members.has(l.targetId) && (out.has(l.whoId) || out.has(l.targetId)))),
+    },
+  };
+}
+
+/** `sessionId` put back in the workstream. That it was taken out once stays said (`removals`): the waits ended then do not return. */
+export function withPutBack(record: ElsewhereRecord, workstreamId: string, sessionId: string): ElsewhereRecord {
+  return { ...record, left: (record.left ?? []).filter((x) => !(x.workstreamId === workstreamId && x.sessionId === sessionId)) };
+}
+
+/** Nothing said of a workstream that is gone. */
+export function withoutWorkstream(record: ElsewhereRecord, workstreamId: string): ElsewhereRecord {
+  const others = <T extends LeftWorkstream>(entries: readonly T[] | undefined): T[] => (entries ?? []).filter((x) => x.workstreamId !== workstreamId);
+  return { ...record, left: others(record.left), removals: others(record.removals) };
+}
+
+/** The sessions of other computers this computer's heads may name in a workstream: its parts there, and those taken out of one. */
+export function namedElsewhere(record: ElsewhereRecord): Set<string> {
+  return new Set([...record.children.map((c) => c.childId), ...[...(record.left ?? []), ...(record.removals ?? [])].flatMap((x) => (x.away ? [x.sessionId] : []))]);
+}
+
+/** Each workstream with the children on other computers that joined it, after its own sessions, and those taken out of it. */
 export function withChildrenElsewhere<W extends { id: string; sessionIds: string[] }>(workstreams: readonly W[], record: ElsewhereRecord): W[] {
-  if (!record.children.some((c) => c.workstreamId)) return [...workstreams];
+  if (!record.children.some((c) => c.workstreamId) && !record.left?.length && !record.removals?.length) return [...workstreams];
   return workstreams.map((w) => {
-    const added = record.children.filter((c) => c.workstreamId === w.id && !w.sessionIds.includes(c.childId)).map((c) => c.childId);
-    return added.length > 0 ? { ...w, sessionIds: [...w.sessionIds, ...added] } : w;
+    const left = (record.left ?? []).filter((x) => x.workstreamId === w.id).map((x) => x.sessionId);
+    const added = record.children.filter((c) => c.workstreamId === w.id && !w.sessionIds.includes(c.childId) && !left.includes(c.childId)).map((c) => c.childId);
+    const removals = (record.removals ?? []).filter((x) => x.workstreamId === w.id).map(({ sessionId, n }) => ({ sessionId, n }));
+    if (added.length === 0 && left.length === 0 && removals.length === 0) return w;
+    return { ...w, sessionIds: [...w.sessionIds, ...added], ...(left.length > 0 ? { left } : {}), ...(removals.length > 0 ? { removals } : {}) };
   });
 }
 

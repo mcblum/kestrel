@@ -5,18 +5,19 @@
 // sidebar, the workstream's page, and the session map.
 //
 // - A head says only what may leave the computer: the link only when its parent's head is published too, and of the
-//   workstream only the sessions whose heads are published. A project kept off Kestrel Connect has no heads, so none
+//   workstream only the sessions whose heads are published, and its parts on other computers (each of those computers
+//   publishes its own part, or keeps it off, and a part with no head is drawn nowhere). A project kept off Kestrel Connect has no heads, so none
 //   of its sessions is referenced. The workstream's name and objective are user text: they travel sealed inside the
 //   head, as a session's title does.
 // - A workstream is known by its own id. Every head of one of its sessions carries a copy; the copies are merged
 //   here and nowhere else (`remoteWorkstreams`): the copy its lead's head carries wins, else the copy carried by the
 //   most recently updated head. A workstream this computer holds itself is its own, whatever another computer says.
 // - What another computer sends is read through `asHeadLink` and `asHeadWorkstream` and nowhere else.
-import type { Link, LinkKind, Workstream, WorkstreamStatus } from '../core/model.ts';
+import type { Link, LinkKind, Workstream, WorkstreamRemoval, WorkstreamStatus } from '../core/model.ts';
 import type { AccountHead, Machine } from '../computers/machines.ts';
-import { shownWorkstreams, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './workstreams.ts';
-import { foldIdOf, isWorkflowLink, workflowLinkId } from '../core/tree.ts';
-import { isElsewhereLink } from './delegate-elsewhere.ts';
+import { leadOf, shownWorkstreams, WORKSTREAM_NAME_MAX, WORKSTREAM_OBJECTIVE_MAX } from './workstreams.ts';
+import { foldIdOf, isChildLink, isWorkflowLink, workflowLinkId } from '../core/tree.ts';
+import { isElsewhereLink, type ExpectElsewhere } from './delegate-elsewhere.ts';
 
 /** How a session was started, as its head says it: the session that started it and how. */
 export interface HeadLink {
@@ -32,10 +33,14 @@ export interface HeadWorkstream {
   name: string;
   objective: string;
   createdAt: number;
-  /** Its sessions whose heads are published, in the order they joined (the lead first). */
+  /** Its sessions whose heads are published, in the order they joined (the lead first), then its parts on other computers. */
   sessionIds: string[];
   status: WorkstreamStatus;
   archivedAt: number | null;
+  /** The sessions taken out of it by hand (`Workstream.left`); absent when none is. */
+  left?: string[];
+  /** Each session's last removal (`Workstream.removals`); absent when there was none. */
+  removals?: WorkstreamRemoval[];
 }
 
 const LINK_KINDS: readonly LinkKind[] = ['handoff', 'delegate', 'fork'];
@@ -56,11 +61,18 @@ export function headLinkOf(sessionId: string, links: readonly (Pick<Link, 'paren
   return link && (published.has(link.parentId) || (link.id !== undefined && isElsewhereLink({ id: link.id }))) ? { parentId: link.parentId, kind: link.kind, ...(foldId ? { foldId } : isWorkflowLink(link) ? { workflow: true } : {}) } : null;
 }
 
-/** The workstream `sessionId` is in, as its head says it: only its sessions whose heads are published. None when it is in none. */
-export function headWorkstreamOf(sessionId: string, workstreams: readonly Workstream[], published: ReadonlySet<string>): HeadWorkstream | null {
+/**
+ * The workstream `sessionId` is in, as its head says it: of this computer's sessions only those whose heads are
+ * published, and those of other computers (`elsewhere`), whose heads those computers publish; so too of the sessions
+ * taken out of it. None when it is in none.
+ */
+export function headWorkstreamOf(sessionId: string, workstreams: readonly Workstream[], published: ReadonlySet<string>, elsewhere: ReadonlySet<string> = new Set()): HeadWorkstream | null {
   const w = workstreams.find((x) => x.sessionIds.includes(sessionId));
   if (!w) return null;
-  return { id: w.id, name: w.name, objective: w.objective, createdAt: w.createdAt, sessionIds: w.sessionIds.filter((s) => published.has(s)), status: w.status ?? 'active', archivedAt: w.archivedAt ?? null };
+  const named = (s: string) => published.has(s) || elsewhere.has(s);
+  const left = (w.left ?? []).filter(named);
+  const removals = (w.removals ?? []).filter((r) => named(r.sessionId));
+  return { id: w.id, name: w.name, objective: w.objective, createdAt: w.createdAt, sessionIds: w.sessionIds.filter(named), status: w.status ?? 'active', archivedAt: w.archivedAt ?? null, ...(left.length ? { left } : {}), ...(removals.length ? { removals } : {}) };
 }
 
 /** A head's link as opened, or null when it is not one. */
@@ -81,7 +93,15 @@ export function asHeadWorkstream(raw: unknown): HeadWorkstream | null {
   const r = obj(raw);
   const wid = r && id(r.id);
   if (!r || !wid || typeof r.name !== 'string' || !Array.isArray(r.sessionIds)) return null;
-  const sessionIds = [...new Set(r.sessionIds.flatMap((s) => id(s) ?? []))].slice(0, MAX_SESSIONS);
+  const idsOf = (raw: readonly unknown[]): string[] => [...new Set(raw.flatMap((s) => id(s) ?? []))].slice(0, MAX_SESSIONS);
+  const sessionIds = idsOf(r.sessionIds);
+  const left = Array.isArray(r.left) ? idsOf(r.left) : [];
+  const removals = (Array.isArray(r.removals) ? r.removals : []).slice(-MAX_SESSIONS).flatMap((raw): WorkstreamRemoval[] => {
+    const x = obj(raw);
+    const sessionId = x && id(x.sessionId);
+    const n = x && time(x.n);
+    return sessionId && n ? [{ sessionId, n }] : [];
+  });
   return {
     id: wid,
     name: r.name.slice(0, WORKSTREAM_NAME_MAX) || 'Workstream',
@@ -90,6 +110,8 @@ export function asHeadWorkstream(raw: unknown): HeadWorkstream | null {
     sessionIds,
     status: r.status === 'complete' ? 'complete' : 'active',
     archivedAt: time(r.archivedAt),
+    ...(left.length > 0 ? { left } : {}),
+    ...(removals.length > 0 ? { removals } : {}),
   };
 }
 
@@ -139,4 +161,120 @@ export function remoteWorkstreams(heads: readonly Pick<AccountHead, 'id' | 'runs
       return { ...view, heldOn: { id: runsOn, name: machine?.name ?? 'another computer' } };
     });
   return shownWorkstreams(all, shown);
+}
+
+/**
+ * Each workstream with the sessions its parts on other computers started, a reviewer say, wherever those run. A
+ * session started by a member joins the workstream (`delegateWorkstream`), but a part's computer does not hold the
+ * workstream its starter is in, so it cannot say so: the account's view does. What the holder's own sessions started is
+ * the holder's to say, one taken out by hand (`left`) stays out, and a session in another workstream stays in that one. `runsOn` is the
+ * computer a session in sight runs on, null for this one, and undefined for a session not in sight. A workstream that
+ * gains nothing keeps its identity.
+ */
+export function withPartsBelow(workstreams: readonly Workstream[], links: readonly Link[], runsOn: (id: string) => string | null | undefined): Workstream[] {
+  const started = new Map<string, string[]>();
+  for (const l of links) if (isChildLink(l)) started.set(l.parentId, [...(started.get(l.parentId) ?? []), l.childId]);
+  const taken = new Set(workstreams.flatMap((w) => w.sessionIds));
+  return workstreams.map((w) => {
+    const holder = w.heldOn?.id ?? null;
+    const members = [...w.sessionIds];
+    // Grows as it is walked: what a session that joined here started joins too.
+    for (const member of members) {
+      const on = runsOn(member);
+      if (on === undefined || on === holder) continue;
+      for (const child of started.get(member) ?? []) {
+        if (taken.has(child) || w.left?.includes(child) || runsOn(child) === undefined) continue;
+        taken.add(child);
+        members.push(child);
+      }
+    }
+    return members.length > w.sessionIds.length ? { ...w, sessionIds: members } : w;
+  });
+}
+
+/**
+ * One workstream for each session, whichever computer draws it. A part on another computer that splits its own work
+ * across projects makes a workstream there, since that computer may not know yet of the one the part is in; so two
+ * computers can each hold a workstream naming the part. The one the part was given its work in stands, and the part's
+ * own is drawn as the piece of it that it is: left out, with its sessions in the one that stands (`into` says which).
+ * Nothing stored changes, so once the part is taken out it leads its own again. Of two that both name a session under
+ * their leads, the older keeps it. Every rule reads the workstreams alone, never which computer asks, so all agree.
+ * Workstreams of one computer are never reconciled with each other: its tables hold a session once.
+ */
+export function oneWorkstreamEach(workstreams: readonly Workstream[]): { workstreams: Workstream[]; into: ReadonlyMap<string, string> } {
+  const into = new Map<string, string>();
+  if (!workstreams.some((w) => w.heldOn)) return { workstreams: [...workstreams], into };
+  const holder = (w: Workstream) => w.heldOn?.id ?? null;
+  const oldestFirst = [...workstreams].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const under = new Map<string, Workstream[]>();
+  for (const w of oldestFirst) for (const id of w.sessionIds.slice(1)) under.set(id, [...(under.get(id) ?? []), w]);
+  /** The workstream another computer holds that names this one's lead as a part. */
+  const outer = (w: Workstream) => under.get(leadOf(w) ?? '')?.find((x) => x.id !== w.id && holder(x) !== holder(w));
+  for (const w of oldestFirst) {
+    const seen = new Set([w.id]);
+    let at = w;
+    for (let up = outer(at); up; up = outer(at)) {
+      // Each names the other's lead: the oldest of them stands.
+      if (seen.has(up.id)) {
+        at = oldestFirst.find((x) => seen.has(x.id))!;
+        break;
+      }
+      seen.add(up.id);
+      at = up;
+    }
+    if (at.id !== w.id) into.set(w.id, at.id);
+  }
+  const standing = oldestFirst.filter((w) => !into.has(w.id));
+  const keeps = new Map<string, Workstream>();
+  for (const w of standing) keeps.set(leadOf(w) ?? '', w);
+  for (const w of standing) for (const id of w.sessionIds) if (!keeps.has(id)) keeps.set(id, w);
+  const joined = new Map<string, string[]>();
+  for (const w of oldestFirst) {
+    const root = into.get(w.id);
+    if (root) for (const id of w.sessionIds) {
+      const home = standing.find((x) => x.id === root)!;
+      if (keeps.has(id) || home.left?.includes(id)) continue;
+      keeps.set(id, home);
+      joined.set(root, [...(joined.get(root) ?? []), id]);
+    }
+  }
+  return {
+    workstreams: workstreams.flatMap((w) => {
+      if (into.has(w.id)) return [];
+      const own = w.sessionIds.filter((id) => { const k = keeps.get(id)!; return k.id === w.id || holder(k) === holder(w); });
+      const more = joined.get(w.id) ?? [];
+      return [own.length === w.sessionIds.length && more.length === 0 ? w : { ...w, sessionIds: [...own, ...more] }];
+    }),
+    into,
+  };
+}
+
+/** The number of a workstream's last removal, 0 before any: what a wait declared now has seen (`ExpectElsewhere.removalsSeen`). */
+export const lastRemoval = (w: Pick<Workstream, 'removals'> | undefined): number => Math.max(0, ...(w?.removals ?? []).map((r) => r.n));
+
+/**
+ * Of the waits this computer's sessions declared on sessions elsewhere (`expects`), those that ended because one of the
+ * two was taken out of the workstream by hand, or left with one that was. Only the computer a wait was declared on can end
+ * it, and the workstream may be held on another, whose heads say who was taken out: by a removal numbered after the wait
+ * was declared, also when Undo put the session back before this computer read of either, or still out now (`left`), with
+ * what it started that the holder did not know of. One whose sessions are merely out of sight here, or not read yet, stands.
+ */
+export function waitsTakenOut(expects: readonly ExpectElsewhere[], workstreams: readonly Workstream[], links: readonly Link[]): ExpectElsewhere[] {
+  const waits = expects.filter((e) => e.as === 'waiter' && e.workstreamId);
+  if (waits.length === 0) return [];
+  const parentOf = new Map(links.filter(isChildLink).map((l) => [l.childId, l.parentId]));
+  const isOut = (w: Workstream, id: string): boolean => {
+    const seen = new Set<string>();
+    for (let at: string | undefined = id; at && !seen.has(at) && !w.sessionIds.includes(at); at = parentOf.get(at)) {
+      if (w.left?.includes(at)) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  return waits.filter((e) => {
+    const declaredIn = workstreams.find((x) => x.id === e.workstreamId);
+    if (declaredIn?.removals?.some((r) => r.n > (e.removalsSeen ?? 0) && (r.sessionId === e.whoId || r.sessionId === e.targetId))) return true;
+    if (workstreams.some((w) => w.sessionIds.includes(e.whoId) && w.sessionIds.includes(e.targetId))) return false;
+    return declaredIn !== undefined && (isOut(declaredIn, e.whoId) || isOut(declaredIn, e.targetId));
+  });
 }

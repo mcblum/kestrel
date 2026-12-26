@@ -29,7 +29,7 @@ import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
 import { lacksCardKinds, namesOthers, openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
 import { asOpenCards, HEAD_MARKS_MAX, headKindOf, heldImportOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
-import { headLinkOf, headWorkstreamOf } from '@kestrel/agent-contract/delegation';
+import { headLinkOf, headWorkstreamOf, namedElsewhere } from '@kestrel/agent-contract/delegation';
 import type { Workspace } from '../../workspace.ts';
 import { withoutKeyedFollowups } from '../../shared/account-followups.ts';
 import { openRecord, tagOf } from '../account-key.ts';
@@ -101,6 +101,8 @@ export interface HeldSource {
   lists: ConnectLists;
   /** Who took each archived session along: session id -> the top session whose archive took it (shared/archive.ts); none when left out. */
   archivedWith?(): Promise<ReadonlyMap<string, string>>;
+  /** The sessions of other computers a workstream's heads name too (`namedElsewhere`); none when left out. */
+  childrenElsewhere?(): Promise<ReadonlySet<string>>;
   /** The repository keys of a project (repo-keys.ts), for its sessions' heads; none when left out. */
   repos?(projectId: string): Promise<string[]>;
   /** Each git folder's `origin` key by path (repo-keys.ts), for the project's record; none when left out. */
@@ -116,6 +118,7 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
     lists,
     state: () => workspace.state(),
     archivedWith: () => workspace.archivedWith(),
+    childrenElsewhere: async () => namedElsewhere(await workspace.elsewhere()),
     async messages(sessionId) {
       const overlay = runtime.overlay(sessionId);
       if (overlay) return overlay.messages;
@@ -560,14 +563,16 @@ export class HeldConversations {
     const archivedNow = archived.filter((s) => !nowOff.has(projectOfSession(s) ?? NO_PROJECT));
     // A head names another session (the one that started it, its workstream's) only when that session's head is published too.
     const published = new Set([...wantNow, ...archivedNow].map((s) => s.id));
-    const entries = await this.entries(state, wantNow, published);
+    // A workstream's parts on other computers are published by those computers, so they are named as well.
+    const elsewhere = (await this.deps.source.childrenElsewhere?.()) ?? new Set<string>();
+    const entries = await this.entries(state, wantNow, published, elsewhere);
     // One archived along with another says which, when that one is published too, so a Restore of it from another device draws them back together.
     const withTop = (await this.deps.source.archivedWith?.()) ?? new Map<string, string>();
     // Out of sight with an archived group or project, whether or not it is archived itself too (workspace-derive.ts).
     const groupsOff = new Set((state.archived.groups ?? []).map((g) => g.id));
     const projectsOff = new Set((state.archived.projects ?? []).map((p) => p.id));
     const inContainer = new Set(archivedNow.filter((s) => (s.groupId != null && groupsOff.has(s.groupId)) || projectsOff.has(s.filing?.projectId ?? s.startedIn ?? '')).map((s) => s.id));
-    const archivedHeads = (await this.entries(state, archivedNow, published)).sessions.map(({ contextNote: _note, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...head }) => {
+    const archivedHeads = (await this.entries(state, archivedNow, published, elsewhere)).sessions.map(({ contextNote: _note, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...head }) => {
       const top = withTop.get(head.id);
       // Out of sight with its archived project or group only: said, so a field of the session never draws it back elsewhere.
       const withContainer = inContainer.has(head.id);
@@ -802,7 +807,7 @@ export class HeldConversations {
   }
 
   /** What is said of each held session, to the index and to its head alike, and the measurements carried. */
-  private async entries(state: WorkspaceState, want: readonly SessionView[], published: ReadonlySet<string>): Promise<HeldEntries> {
+  private async entries(state: WorkspaceState, want: readonly SessionView[], published: ReadonlySet<string>, elsewhere: ReadonlySet<string>): Promise<HeldEntries> {
     const workstreams = [...state.workstreams, ...state.archivedWorkstreams];
     const projects = new Map(state.projects.map((p) => [p.id, p.name]));
     const contexts: Record<string, ContextUsage> = {};
@@ -818,15 +823,15 @@ export class HeldConversations {
         ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),
         ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),
-        ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published), ...this.contextOf(s, contexts) };
+        ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published, elsewhere), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
   }
 
   /** How a session was started and the workstream it is in, for its head only (issue 83): what another computer draws its tree and workstream from. */
-  private treeOf(sessionId: string, state: WorkspaceState, workstreams: WorkspaceState['workstreams'], published: ReadonlySet<string>): { link?: object; workstream?: object } {
+  private treeOf(sessionId: string, state: WorkspaceState, workstreams: WorkspaceState['workstreams'], published: ReadonlySet<string>, elsewhere: ReadonlySet<string>): { link?: object; workstream?: object } {
     const link = headLinkOf(sessionId, state.links, published);
-    const workstream = headWorkstreamOf(sessionId, workstreams, published);
+    const workstream = headWorkstreamOf(sessionId, workstreams, published, elsewhere);
     return { ...(link ? { link } : {}), ...(workstream ? { workstream } : {}) };
   }
 

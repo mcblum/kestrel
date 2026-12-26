@@ -35,7 +35,7 @@ import type { ProjectSetup } from '@kestrel/agent-contract/connect';
 import { randomUUID } from 'node:crypto';
 import { reconcileGuide } from './onboarding/sessions.ts';
 import { Onboarding } from './onboarding/setup.ts';
-import { arrangedElsewhere, sessionField } from './shared/account-arrangement.ts';
+import { arrangedElsewhere, sessionField, workstreamField } from './shared/account-arrangement.ts';
 import { addTag, parseTag, removeTag } from '@kestrel/session-tags';
 import { isPermutation, isPinned, placePin, pinKey, storedPinOrder, visiblePins, type PinRef } from '@kestrel/agent-contract/sidebar';
 import { asPinsState, samePins, type PinsState } from './shared/account-pins.ts';
@@ -59,7 +59,7 @@ import { remoteLinks } from '@kestrel/agent-contract/delegation';
 import { archivedOnAccountOf, takenOnAccount, withRemote } from './account-view.ts';
 import { archiveScope, MORE_UNDER_IT } from '@kestrel/navigation';
 import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
-import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, withChild, withChildrenElsewhere, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
+import { lostWorkerNote, childLinks, holdFoldRelease, limitsOver, parentLinks, withParent, withoutParent, waitsElsewhere, waitsTakenOut, withChild, withChildrenElsewhere, withPutBack, withRemoval, withoutWorkstream, withPartsElsewhere, withoutChild, type ParentElsewhere, type ChildElsewhere, type ExpectElsewhere, type ElsewhereRecord } from '@kestrel/agent-contract/delegation';
 import { AccountProjects, heldProjects, PROJECT } from './account-projects.ts';
 import { AccountOffers } from './account-offers.ts';
 import { ArrangementStore } from './arrangement-store.ts';
@@ -385,7 +385,7 @@ export class Workspace {
     if (this.viewCache) return Promise.resolve(this.viewCache);
     if (this.viewLoading) return this.viewLoading;
     const version = this.version;
-    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(MACHINE), this.db.listAccountRecords(PROJECT), this.arrangement.book(), this.elsewhere(), this.runs.list()]).then(async ([state, heads, machines, projectRecords, arranged, elsewhere, runs]) => {
+    const load = Promise.all([this.state(), this.db.listAccountSessions(), this.db.listAccountRecords(MACHINE), this.db.listAccountRecords(PROJECT), this.arrangement.book(), this.elsewhere(), this.runs.list(), this.db.listWaits()]).then(async ([state, heads, machines, projectRecords, arranged, elsewhere, runs, waits]) => {
       const projects = heldProjects(projectRecords).map((h) => h.project);
       const keys = heads.length > 0 || projects.length > 0 ? new Map(await Promise.all(state.projects.map(async (p) => [p.id, await this.repos.ofProject(p)] as const))) : new Map<string, string[]>();
       // An archive the account asked for and a session's computer set back carries why, on every device (issue 123).
@@ -403,7 +403,7 @@ export class Workspace {
         if (head.link?.foldId && ownIds.has(head.link.parentId)) return { ...head, link: undefined };
         return head;
       });
-      const remoteView = withRemote(state, currentHeads, machineCards(machines), keys, projects, arranged);
+      const remoteView = withRemote(state, currentHeads, machineCards(machines), keys, projects, arranged, [...waits, ...waitsElsewhere(elsewhere)]);
       // A part on another computer is drawn with where it stands, from this computer's record of it (shared/own-worktree.ts).
       const partsShown = withPartsElsewhere(remoteView.sessions, elsewhere);
       const withParts = partsShown === remoteView.sessions ? remoteView : { ...remoteView, sessions: [...partsShown] };
@@ -1811,6 +1811,18 @@ export class Workspace {
     return settings.readElsewhere(this.db);
   }
 
+  /** Takes off the record the waits declared here that a removal on another computer ended (`waitsTakenOut`); answers them. */
+  async endWaitsTakenOut(): Promise<ExpectElsewhere[]> {
+    if (!(await this.elsewhere()).expects.some((e) => e.as === 'waiter')) return [];
+    const view = await this.view();
+    let ended: ExpectElsewhere[] = [];
+    await this.updateElsewhere((record) => {
+      ended = waitsTakenOut(record.expects, [...view.workstreams, ...view.archivedWorkstreams], view.links);
+      return ended.length > 0 ? { ...record, expects: record.expects.filter((e) => !ended.includes(e)) } : null;
+    });
+    return ended;
+  }
+
   /** Changes the record in one write; `change` returns null to leave it as it is. Parents here change links, so the state is recomputed. */
   // `session`: a session's record written in the same step when there is a change, read when that step runs.
   async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null, session?: { id: string; detail: (stored: StoredDetail) => Partial<StoredDetail> } | null): Promise<ElsewhereRecord | null> {
@@ -1864,6 +1876,8 @@ export class Workspace {
         record = { ...record, children: record.children.map((c) => (c.parentId === orchestratorId && !c.workstreamId ? { ...c, workstreamId: ws.id } : c)) };
       } else if (plan !== 'none') workstream = current!;
       for (const { projectId: _projectId, ...c } of children) record = withChild(record, { ...c, parentId: orchestratorId, ...(workstream ? { workstreamId: workstream.id } : {}) });
+      // One taken out by hand and then folded in again is in it again.
+      if (workstream && record.left) for (const childId of added) record = withPutBack(record, workstream.id, childId);
       await settings.saveElsewhere(tx, record);
       if (!workstream) return { workstream: null, created: false };
       return { workstream: { ...workstream, sessionIds: [...workstream.sessionIds, ...added.filter((id) => !workstream.sessionIds.includes(id))] }, created: plan === 'create' };
@@ -2140,7 +2154,8 @@ export class Workspace {
    */
   async archiveWorkstream(id: string): Promise<boolean> {
     // The sessions in sight, as the sidebar has them: one archived by itself (or with its project or group) is put away.
-    const { sessions, workstreams, archivedWorkstreams } = await this.state();
+    // Over the account: a part on another computer, or its reviewer, still working holds it back too.
+    const { sessions, workstreams, archivedWorkstreams } = await this.view();
     const workstream = [...workstreams, ...archivedWorkstreams].find((w) => w.id === id);
     const refusal = workstream ? archiveRefusal(workstream, sessions) : null;
     if (refusal) throw new Refused(refusal);
@@ -2178,31 +2193,68 @@ export class Workspace {
       const workstream = workstreamOf(await tx.listWorkstreams(), sessionId);
       const change = workstream ? afterUserMessage(workstream) : null;
       if (!workstream || !change) return { updated: false, restored: false };
-      return { updated: await tx.updateWorkstream(workstream.id, change.patch), restored: change.restored };
+      const updated = await tx.updateWorkstream(workstream.id, change.patch);
+      return { updated, restored: updated && change.restored };
     });
-    if (!result.updated) return false;
+    if (result.updated) this.changed();
+    // The workstream the account draws it in may be another: one held on another computer, or one a part elsewhere brought it into.
+    const view = await this.view();
+    const drawn = workstreamOf([...view.workstreams, ...view.archivedWorkstreams], sessionId);
+    const change = drawn ? afterUserMessage(drawn) : null;
+    if (!drawn || !change) return result.restored;
+    if (drawn.heldOn) {
+      // Its status is its holder's to change (`Delegation.resumeWorkstreamOf`).
+      if (change.restored) await this.arrangement.setElsewhere({ [workstreamField(drawn.id, 'archived')]: null });
+      return result.restored || change.restored;
+    }
+    // Deleted meanwhile: the message goes on, and nothing was restored.
+    if (!(await this.db.transaction((tx) => tx.updateWorkstream(drawn.id, change.patch)))) return result.restored;
     this.changed();
-    return result.restored;
+    return result.restored || change.restored;
   }
 
   /**
    * Take a session out of a workstream. Only the reference goes: the session and its links stay, its
    * waits go. The lead stays (`removeRefusal`). Answers the place it had, for `addBackToWorkstream`.
+   * A part on another computer, or what such a part started, is in no table here: that it was taken out is kept in this
+   * computer's record of work elsewhere, which its heads carry to the others. The waits in it across computers that name
+   * it, or a session that leaves with it (what a part elsewhere started), end in the same write and are answered as
+   * `ended`, for the computers that listen for them to be told (`Delegation.removeFromWorkstream`).
    */
-  async removeFromWorkstream(id: string, sessionId: string): Promise<{ index: number }> {
+  async removeFromWorkstream(id: string, sessionId: string): Promise<{ index: number; ended: ExpectElsewhere[] }> {
+    const view = await this.view();
+    const drawn = [...view.workstreams, ...view.archivedWorkstreams].find((w) => w.id === id);
+    let ended: ExpectElsewhere[] = [];
     const index = await this.db.transaction(async (tx) => {
       const workstream = (await tx.listWorkstreams()).find((w) => w.id === id);
       if (!workstream) throw new Refused('No such workstream.');
+      const removed = async () => {
+        const record = await settings.readElsewhere(tx);
+        const stays = new Set(withChildrenElsewhere([workstream], record)[0]!.sessionIds);
+        const own = new Set((await tx.listSessions()).map((s) => s.id));
+        const leaves = (each: string) => ({ sessionId: each, away: !own.has(each) });
+        const withIt = subtreeIds(sessionId, view.links).filter((each) => each !== sessionId && !stays.has(each) && drawn?.sessionIds.includes(each));
+        const after = withRemoval(record, { id, sessionIds: [...stays, ...(drawn?.sessionIds ?? [])] }, [leaves(sessionId), ...withIt.map(leaves)]);
+        await settings.saveElsewhere(tx, after.record);
+        ended = after.ended;
+      };
       const at = workstream.sessionIds.indexOf(sessionId);
+      const elsewhereAt = at < 0 ? (drawn?.sessionIds.indexOf(sessionId) ?? -1) : -1;
+      if (elsewhereAt >= 0) {
+        await removed();
+        return elsewhereAt;
+      }
       if (at < 0) throw new Refused(`That session is not in “${workstream.name}”.`);
       const refusal = removeRefusal(workstream, sessionId);
       if (refusal) throw new Refused(`${refusal}.`);
       await tx.deleteWaitsOf(sessionId);
       await tx.setWorkstreamSessions(id, workstream.sessionIds.filter((s) => s !== sessionId));
+      // Said to the other computers too: a session there may wait on it (`waitsTakenOut`).
+      await removed();
       return at;
     });
     this.changed();
-    return { index };
+    return { index, ended };
   }
 
   /**
@@ -2238,7 +2290,13 @@ export class Workspace {
       const workstreams = await tx.listWorkstreams();
       const workstream = workstreams.find((w) => w.id === id);
       if (!workstream) throw new Refused('No such workstream.');
-      if (!(await tx.getSession(sessionId))) throw new Refused('That session no longer exists.');
+      const record = await settings.readElsewhere(tx);
+      const wasOut = record.left?.some((x) => x.workstreamId === id && x.sessionId === sessionId) === true;
+      if (wasOut) await settings.saveElsewhere(tx, withPutBack(record, id, sessionId));
+      const here = await tx.getSession(sessionId);
+      // One of another computer is in no table here: no longer taken out, it is drawn in it again.
+      if (wasOut && !here) return;
+      if (!here) throw new Refused('That session no longer exists.');
       const other = workstreamOf(workstreams, sessionId);
       if (other) throw new Refused(other.id === id ? `That session is already in “${workstream.name}”.` : `That session is in “${other.name}” now.`);
       const at = Math.min(Math.max(1, Math.trunc(index)), workstream.sessionIds.length);
@@ -2270,6 +2328,8 @@ export class Workspace {
     await this.db.transaction(async (tx) => {
       if (!(await tx.listWorkstreams()).some((w) => w.id === id)) throw new Refused('No such workstream.');
       await tx.deleteWorkstream(id);
+      const record = await settings.readElsewhere(tx);
+      if ([...(record.left ?? []), ...(record.removals ?? [])].some((x) => x.workstreamId === id)) await settings.saveElsewhere(tx, withoutWorkstream(record, id));
     });
     this.changed();
   }

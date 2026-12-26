@@ -438,7 +438,7 @@ export interface ConnectOpArgs {
    * `design`: what Design parts drew, riding up with the report (design-reviews.ts), each read again by
    * `sanitizeDesignResult` there; their screenshots went ahead into the draft `draftId` by `session.attach`.
    */
-  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('../agents/turn-reports.ts').CompletionMode; asks?: string[]; branch?: import('../delegation/own-worktree.ts').ReportedBranch };
+  'session.report': { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; reportBody?: ReportBody; design?: unknown[]; draftId?: string; completion?: import('../agents/turn-reports.ts').CompletionMode; asks?: string[]; waitId?: string; branch?: import('../delegation/own-worktree.ts').ReportedBranch };
   /**
    * Desk only (`ask_session` across computers): work for a session that runs on the computer asked, as a turn from the
    * session `fromId` on the asking computer, which is told when that turn ends (a `session.report` as `asker`).
@@ -457,7 +457,7 @@ export interface ConnectOpArgs {
    * Desk only (`wait_for` across computers): the session `fromId` on the asking computer waits on `toId` here and is told
    * when it finishes (a `session.report` as `waiter`); `clear` ends the wait.
    */
-  'session.wait': { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean };
+  'session.wait': { fromId: string; fromTitle: string; toId: string; reason?: string; clear?: boolean; waitId?: string };
   /**
    * Desk only (`session_commands` across computers): the Commands pane's list, Stop and Retry, or the background strip's
    * Stop for all, done by the session `by` on the asking computer to one of its own sessions here.
@@ -1448,7 +1448,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what a local child\'s turn end does for its delegate parent (Delegation.deliver), from the computer the child runs on',
     who: 'desk',
     never: 'delegate',
-    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody', 'asks', 'branch'],
+    fields: ['reportId', 'fromId', 'toId', 'as', 'text', 'design', 'draftId', 'completion', 'reportBody', 'asks', 'waitId', 'branch'],
     check: (a) =>
       all({
         reportId: id(a, 'reportId'),
@@ -1462,6 +1462,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
           const body = readReportBody(b[field], typeof b.text === 'string' ? b.text : '');
           return body ? { ok: true as const, value: body } : fail('Invalid session report body.');
         }),
+        waitId: optional(a, 'waitId', id),
         design: optional(a, 'design', designResults),
         draftId: optional(a, 'draftId', id),
         // A part's branch and head when its turn ended (shared/own-worktree.ts), for `merge_part` on the parent's computer.
@@ -1537,8 +1538,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'what wait_for records for a session here (Delegation.waitFrom), from a session on the asking computer',
     who: 'desk',
     never: 'between-sessions',
-    fields: ['fromId', 'fromTitle', 'toId', 'reason', 'clear'],
-    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), reason: optional(a, 'reason', text(WAIT_REASON_MAX)), clear: optional(a, 'clear', flag) }),
+    fields: ['fromId', 'fromTitle', 'toId', 'reason', 'clear', 'waitId'],
+    check: (a) => all({ fromId: id(a, 'fromId'), fromTitle: text(200)(a, 'fromTitle'), toId: id(a, 'toId'), reason: optional(a, 'reason', text(WAIT_REASON_MAX)), clear: optional(a, 'clear', flag), waitId: optional(a, 'waitId', id) }),
   },
   // Matt, 2026-11-29: "The orchestrator is the boss and should be able to rename things / compact / tweak".
   'session.commands': { held: { kind: 'session', by: 'sessionId' },

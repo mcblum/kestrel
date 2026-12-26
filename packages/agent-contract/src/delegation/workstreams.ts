@@ -228,6 +228,9 @@ export function afterUserMessage(w: Pick<Workstream, 'status' | 'archivedAt'>): 
 /** Said in the session whose new message brought its workstream back. */
 export const RESTORED_NOTICE = 'Workstream restored to active work.';
 
+/** Said there when the computer that holds the workstream did not make it active again. */
+export const stillCompleteNotice = (name: string, restored: boolean, reason: string): string => `“${name}” is ${restored ? 'back in the sidebar but ' : ''}still marked complete. ${reason}`;
+
 /** "a, b and c". */
 function andList(items: readonly string[]): string {
   return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;

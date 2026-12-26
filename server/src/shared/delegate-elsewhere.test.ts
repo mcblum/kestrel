@@ -187,6 +187,21 @@ describe('the records each computer keeps', () => {
     expect(reportVerdict(record, NODE.id, report)).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
   });
 
+  it('takes a report for the wait it names only, and settles that wait whichever role it is told in', () => {
+    const now: ExpectElsewhere = { ...EXPECT, waitId: 'new' };
+    const record = withExpect(withChild(NO_ELSEWHERE, { ...CHILD, childId: 't1', parentId: 'w1' }), now);
+    const report = { reportId: 'r4', fromId: 't1', toId: 'w1', as: 'waiter' as const, text: 'done' };
+    for (const waitId of ['old', undefined]) expect(reportVerdict(record, MINI.id, { ...report, ...(waitId ? { waitId } : {}) })).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
+    const expects = (v: ReturnType<typeof reportVerdict>) => (v as { record: typeof record }).record.expects;
+    expect(expects(reportVerdict(record, MINI.id, { ...report, waitId: 'new' }))).toEqual([]);
+    expect(expects(reportVerdict(record, MINI.id, { ...report, as: 'parent', waitId: 'new' }))).toEqual([]);
+    expect(expects(reportVerdict(record, MINI.id, { ...report, as: 'parent', waitId: 'old' }))).toEqual([now]);
+    // From a computer that knows no wait ids, for a wait kept without one.
+    expect(expects(reportVerdict(withExpect(NO_ELSEWHERE, EXPECT), MINI.id, report))).toEqual([]);
+    const held = withHeld(NO_ELSEWHERE, { ...HELD, waitId: 'new' });
+    expect(asElsewhereRecord(JSON.parse(JSON.stringify(held))).outbox).toEqual(held.outbox);
+  });
+
   it('accepts the one report of how a review it asked for there ended, read back from storage, and only as that (issue 141)', () => {
     const asked: ExpectElsewhere = { ...EXPECT, as: 'review' };
     const record = asElsewhereRecord(JSON.parse(JSON.stringify(withExpect(NO_ELSEWHERE, asked))));

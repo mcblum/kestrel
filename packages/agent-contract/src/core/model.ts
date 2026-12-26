@@ -115,6 +115,22 @@ export interface Workstream {
    * objective and archive as the account's arrangement (Matt, 2026-12-20). Never stored.
    */
   heldOn?: Machine;
+  /**
+   * The sessions taken out of it by hand that would otherwise be drawn in it, because a part on another computer started
+   * them or is one (`withPartsBelow`, `withChildrenElsewhere`). Kept by the computer that holds the workstream.
+   */
+  left?: string[];
+  /**
+   * Each session's last removal by hand, itself or with one it was started by, numbered in order over the workstream and
+   * kept when it is put back: a wait declared before one ended with it (`waitsTakenOut`), whether or not a computer
+   * read the heads in between.
+   */
+  removals?: WorkstreamRemoval[];
+}
+
+export interface WorkstreamRemoval {
+  sessionId: string;
+  n: number;
 }
 
 /** Did the work finish. Says nothing about whether the workstream is still in the sidebar: that is archiving. */

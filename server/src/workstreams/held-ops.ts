@@ -6,9 +6,11 @@ import type { Workspace } from '../workspace.ts';
 import type { FindHolder, HeldFunnel } from '@kestrel/held';
 
 export interface WorkstreamOpsDeps {
-  workspace: Pick<Workspace, 'state' | 'view' | 'setWorkstreamStatus' | 'deleteWorkstream' | 'removeFromWorkstream' | 'addBackToWorkstream'>;
+  workspace: Pick<Workspace, 'state' | 'view' | 'setWorkstreamStatus' | 'deleteWorkstream' | 'addBackToWorkstream'>;
   /** Stops every session of the workstream and what they started, here and on other computers; answers how many were reached. */
   stop(workstreamId: string): Promise<number>;
+  /** Takes a session out of the workstream, with the waits it ends on other computers; answers the place it had. */
+  removeSession(workstreamId: string, sessionId: string): Promise<{ index: number }>;
 }
 
 /** Where a workstream is held: here when this computer's tables hold it, else the computer the account draws it from. */
@@ -32,7 +34,7 @@ export function registerWorkstreamOps(held: HeldFunnel, deps: WorkstreamOpsDeps)
       await deps.workspace.deleteWorkstream(args.workstreamId);
       return {};
     })
-    .handle('workstream.removeSession', (args) => deps.workspace.removeFromWorkstream(args.workstreamId, args.sessionId))
+    .handle('workstream.removeSession', (args) => deps.removeSession(args.workstreamId, args.sessionId))
     .handle('workstream.addSession', async (args) => {
       await deps.workspace.addBackToWorkstream(args.workstreamId, args.sessionId, args.index);
       return {};

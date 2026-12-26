@@ -1139,7 +1139,7 @@ export class SessionRuntime implements McpSessions {
         await this.startReceiver.mayStart();
       },
     });
-    registerWorkstreamOps(this.held, { workspace, stop: (id) => this.delegation.stopWorkstream(id) });
+    registerWorkstreamOps(this.held, { workspace, stop: (id) => this.delegation.stopWorkstream(id), removeSession: (id, sessionId) => this.delegation.removeFromWorkstream(id, sessionId) });
     registerTerminalOps(this.held, () => this.terminalsAcross);
     registerRunOps(this.held, { workspace, machine: () => this.workflows.machine(), runner: this.workflowRunner, takeNote: (request) => this.takeRunNote(request), leads: this.runLeads });
     // Agent tools across computers (delegate-elsewhere/held-ops.ts, remote-starts/held-ops.ts): what reaches a session held here.

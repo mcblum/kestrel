@@ -12,7 +12,9 @@
 // - A remote session's tree and workstream are as its machine says them in its head (issue 83,
 //   shared/account-workstreams.ts): its start link joins `links`, so the sidebar, a workstream's page and the
 //   session map draw its tree, and the workstreams other computers hold are listed beside this computer's own,
-//   each marked with the computer that holds it.
+//   each marked with the computer that holds it. What a workstream's part on another computer started, its reviewer
+//   say, is in the workstream too (`withPartsBelow`), and a session two computers' workstreams name is in one, the same on
+//   every computer (`oneWorkstreamEach`).
 // - A remote session is arranged as the account arranges it (shared/account-arrangement.ts): its group, its tags and
 //   the title set for it come from the account's fields this computer holds (`arranged`), changed from any device.
 // - Whether a remote session is archived is the account's (shared/account-archive.ts, `accountArchive`): its archive
@@ -20,14 +22,15 @@
 // - Objects this computer already had keep their identity, so a row that did not change is not redrawn.
 import type { Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { awayIdOfFolder, awayIdOfRepo, type AccountProject } from '@kestrel/agent-contract/connect';
-import { remoteLinks, remoteWorkstreams } from '@kestrel/agent-contract/delegation';
+import { isArchived, visibleWorkstreams, oneWorkstreamEach, remoteLinks, remoteWorkstreams, withPartsBelow } from '@kestrel/agent-contract/delegation';
 import { arrangedElsewhere, arrangedProject, arrangedWorkstream } from './shared/account-arrangement.ts';
 import { accountArchive, type ArchiveFact } from '@kestrel/agent-contract/sidebar';
 import { ACCOUNT_ARCHIVE_LISTED_MAX, refusalsOf, type AccountArchiveView } from '@kestrel/agent-contract/sidebar';
 import { archivedField, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
 import { listedNowhere } from './filing.ts';
-import { buildTree } from '@kestrel/agent-contract/core';
+import { buildTree, type SessionWait } from '@kestrel/agent-contract/core';
+import { visibleWaits } from '@kestrel/agent-contract/sessions';
 
 const NO_TAGS: readonly string[] = [];
 
@@ -150,12 +153,12 @@ class AwayProjects {
 /**
  * `state` with the sessions of `heads` added, and every project another computer has that this one does
  * not (`projects`, from their records), with its sessions if any and with none if none. `keys` are this
- * computer's projects' repository keys. With no head and no project it is `state` itself.
+ * computer's projects' repository keys. `waits` are all this computer keeps, shown by the members drawn here. With no head and no project it is `state` itself.
  *
  * A computer that has not updated sends no project records: a project of its is still listed from its
  * sessions' heads, as before.
  */
-export function withRemote(state: WorkspaceState, heads: readonly AccountHead[], machines: readonly Machine[], keys: ReadonlyMap<string, readonly string[]>, projects: readonly AccountProject[] = [], arranged: Fields | null = null): WorkspaceState {
+export function withRemote(state: WorkspaceState, heads: readonly AccountHead[], machines: readonly Machine[], keys: ReadonlyMap<string, readonly string[]>, projects: readonly AccountProject[] = [], arranged: Fields | null = null, waits: readonly SessionWait[] = state.waits ?? []): WorkspaceState {
   if (heads.length === 0 && projects.length === 0) return state;
   const own = new Set([...state.sessions, ...state.archived.sessions].map((s) => s.id));
   const byKey = new Map<string, string>();
@@ -228,14 +231,22 @@ export function withRemote(state: WorkspaceState, heads: readonly AccountHead[],
   const links = extraLinks.length > 0 ? [...state.links, ...extraLinks] : state.links;
   const ownWorkstreams = new Set([...state.workstreams, ...state.archivedWorkstreams].map((w) => w.id));
   const elsewhere = remoteWorkstreams(shownHeads, machines, ownWorkstreams, new Set(sessions.map((s) => s.id)), arranged ? (id) => arrangedWorkstream(arranged, id) : undefined);
+  // Archived ones with the rest: which workstream a session is in does not change when that one is put away.
+  const one = oneWorkstreamEach([...state.workstreams, ...elsewhere.active, ...state.archivedWorkstreams, ...elsewhere.archived]);
+  const computerOf = new Map(sessions.map((s) => [s.id, s.runsOn ?? null]));
+  const workstreams = withPartsBelow(one.workstreams, links, (id) => computerOf.get(id));
+  // A wait declared in a workstream drawn as a piece of another is shown there.
+  const declared = waits.map((w) => (one.into.has(w.workstreamId) ? { ...w, workstreamId: one.into.get(w.workstreamId)! } : w));
   return {
     ...state,
     projects: awayShown.length > 0 ? [...ownProjects, ...awayShown] : ownProjects,
     sessions,
     links,
     trees: remote.length > 0 ? { ...state.trees, ungrouped: buildTree(inGroup(null), links), ...Object.fromEntries(regrouped.map((g) => [g, buildTree(inGroup(g), links)])) } : state.trees,
-    ...(elsewhere.active.length > 0 ? { workstreams: [...state.workstreams, ...elsewhere.active] } : {}),
-    ...(elsewhere.archived.length > 0 ? { archivedWorkstreams: [...state.archivedWorkstreams, ...elsewhere.archived] } : {}),
+    // An active one lists the sessions in sight only, also those that joined it from another (`shownWorkstreams`).
+    workstreams: visibleWorkstreams(workstreams.filter((w) => !isArchived(w)), new Set(computerOf.keys())),
+    archivedWorkstreams: workstreams.filter(isArchived),
+    waits: visibleWaits(declared, workstreams),
     ...(remoteArchived.length > 0 || awayArchived.length > 0 ? { archived: { ...state.archived, sessions: remoteArchived.length > 0 ? [...state.archived.sessions, ...remoteArchived] : state.archived.sessions, projects: awayArchived.length > 0 ? [...state.archived.projects, ...awayArchived] : state.archived.projects } } : {}),
     machines: machines.filter((m) => remote.some((s) => s.runsOn === m.id) || remoteArchived.some((s) => s.runsOn === m.id)),
   };

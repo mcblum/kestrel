@@ -1481,7 +1481,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (runtime && method === 'POST' && parts.length === 4 && parts[3] === 'stop') return send(req, res, 200, await live('workstream.stop', { workstreamId: id }, async () => undefined));
       if (method === 'DELETE' && parts.length === 5 && parts[3] === 'sessions') {
         const sessionId = decodeURIComponent(parts[4]!);
-        return send(req, res, 200, await live('workstream.removeSession', { workstreamId: id, sessionId }, () => workspace.removeFromWorkstream(id, sessionId)));
+        return send(req, res, 200, await live('workstream.removeSession', { workstreamId: id, sessionId }, async () => ({ index: (await workspace.removeFromWorkstream(id, sessionId)).index })));
       }
       // Undo of the above: the session back at the place it had.
       if (method === 'POST' && parts.length === 4 && parts[3] === 'sessions') {
