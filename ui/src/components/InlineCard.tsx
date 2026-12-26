@@ -20,6 +20,8 @@ interface Host {
   bare?: boolean;
   /** Bare: where the card drawn here leaves its cancel, null while it has none. */
   end?: { current: CardEnd | null };
+  /** Bare: the surface's own command, in the row of the card's commands after its cancel. */
+  beside?: ReactNode;
   /** Where in which conversation the card is drawn (`<session>:<message or row>`): its fold is remembered by it. */
   scope?: string;
 }
@@ -30,8 +32,8 @@ export const CardHost = createContext<Host>(windowHost);
 const pageHost: Host = { inline: false, page: true };
 const bareHost: Host = { inline: false, page: true, bare: true };
 
-export function PageCards({ bare = false, end, children }: { bare?: boolean; end?: Host['end']; children: ReactNode }) {
-  const host = useMemo<Host>(() => (!bare ? pageHost : end ? { ...bareHost, end } : bareHost), [bare, end]);
+export function PageCards({ bare = false, end, beside, children }: { bare?: boolean; end?: Host['end']; beside?: Host['beside']; children: ReactNode }) {
+  const host = useMemo<Host>(() => (!bare ? pageHost : end || beside ? { ...bareHost, end, beside } : bareHost), [bare, end, beside]);
   return <CardHost.Provider value={host}>{children}</CardHost.Provider>;
 }
 

@@ -172,7 +172,7 @@ function PageInteraction({
   title, heading, headingId, headerAction, className, context, children, footerLead, footer,
   onExit, exitButton, exitLabel, busy, acknowledge, status, cancel: cancelling,
 }: InteractionCardProps) {
-  const { bare, end } = useContext(CardHost);
+  const { bare, end, beside } = useContext(CardHost);
   const [dismissed, setDismissed] = useState(false);
   // Left for the page while it is drawn, so its menu ends the card by this same handler (postMenu.tsx).
   useEffect(() => {
@@ -189,9 +189,9 @@ function PageInteraction({
   const body = <>
     {context}
     {children}
-    {link && <>{footerLead}<CardCancelRow cancel={link}>{footer}</CardCancelRow></>}
-    {!link && (footerLead || footer || cancel || acknowledge) && <div className="interaction-card-actions">
-      {footerLead}{cancel}{footer}
+    {link && <>{footerLead}<CardCancelRow cancel={<>{link}{beside}</>}>{footer}</CardCancelRow></>}
+    {!link && (footerLead || footer || cancel || acknowledge || beside) && <div className="interaction-card-actions">
+      {beside}{footerLead}{cancel}{footer}
       {acknowledge && <button type="button" className="secondary-button" onClick={() => {
         setDismissed(true);
         if (typeof acknowledge === 'function') acknowledge();

@@ -1,30 +1,35 @@
-// The Feed row of the sidebar's top menu, and its button on the folded rail: how many posts wait on the user, in the
-// filled amber bubble the other rows of the menu use for what is asked of them (PullRequestsLink.tsx).
+// The Feed row of the sidebar's top menu, and its button on the folded rail: how many posts it holds, in the filled
+// bubbles the other rows of the menu use (SidebarReviews.tsx): amber for what waits on the user, green for new results.
 import { Rows3 } from 'lucide-react';
+import { feedCounts } from '@kestrel/navigation';
 import { openView, opener } from '../route.ts';
-import { useFeedCount } from './useFeed.ts';
+import { useFeedCounts } from './useFeed.ts';
 
 const open = opener((newTab) => openView({ kind: 'feed' }, newTab));
 
+function Bubble({ tone, count, text }: { tone: 'amber' | 'green'; count: number; text: string }) {
+  return <span className={`pr-count pr-tone-${tone}`} aria-label={text} title={text}><span aria-hidden>{count}</span></span>;
+}
+
 export function FeedLink({ active }: { active: boolean }) {
-  const count = useFeedCount();
-  const text = `${count} waiting for you`;
+  const { waiting, results } = useFeedCounts();
   return (
     <button type="button" className={`side-link${active ? ' active' : ''}`} {...open}>
       <Rows3 aria-hidden />
       <span className="link-label">Feed</span>
-      {count > 0 && <span className="pr-count pr-tone-amber" aria-label={text} title={text}><span aria-hidden>{count}</span></span>}
+      {waiting > 0 && <Bubble tone="amber" count={waiting} text={feedCounts({ waiting, results: 0, running: 0 }).join()} />}
+      {results > 0 && <Bubble tone="green" count={results} text={feedCounts({ waiting: 0, results, running: 0 }).join()} />}
     </button>
   );
 }
 
 export function FeedRailButton({ active }: { active: boolean }) {
-  const count = useFeedCount();
-  const label = count > 0 ? `Feed, ${count} waiting for you` : 'Feed';
+  const { waiting, results } = useFeedCounts();
+  const text = feedCounts({ waiting, results, running: 0 }).join(', ');
   return (
-    <button type="button" className={`rail-button${active ? ' active' : ''}`} aria-label={label} title={count > 0 ? `Feed · ${count} waiting for you` : 'Feed'} aria-current={active ? 'page' : undefined} {...open}>
+    <button type="button" className={`rail-button${active ? ' active' : ''}`} aria-label={text ? `Feed, ${text}` : 'Feed'} title={text ? `Feed · ${text}` : 'Feed'} aria-current={active ? 'page' : undefined} {...open}>
       <Rows3 aria-hidden />
-      {count > 0 && <span className="status-dot rail-dot amber" aria-hidden />}
+      {waiting + results > 0 && <span className={`status-dot rail-dot ${waiting > 0 ? 'amber' : 'green'}`} aria-hidden />}
     </button>
   );
 }

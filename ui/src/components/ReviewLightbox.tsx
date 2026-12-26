@@ -23,7 +23,7 @@ function submittedText({ fixes, comments, answers }: ReviewSent): string {
 }
 
 /** `onSettled`: the findings were answered or the review cancelled here, for a page that shows what became of it. */
-export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock, onSettled }: { onSettled?: (text: string) => void; canDock?: boolean; round?: RoundFindings; reply?: ReviewReply; sessionId: string; cardId: string; close: () => void }) {
+export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock, onSettled }: { onSettled?: (text: string, cancelled?: boolean) => void; canDock?: boolean; round?: RoundFindings; reply?: ReviewReply; sessionId: string; cardId: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const models = useModelsByAgent();
   const aside = useAsideHost();
@@ -47,7 +47,7 @@ export function ReviewLightbox({ round, reply, sessionId, cardId, close, canDock
           minimize={() => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, true); close(); }}
           resize={!canDock ? undefined : () => { bringBackCard(dockKey + '.exited'); saveCardMinimized(dockKey, false); close(); }} />}
         {round && <FinalRound round={round} sessionId={sessionId} cardId={cardId} readOnly={!round.final} expanded onSubmitted={(sent) => { findingsSubmitted(sessionId, cardId); onSettled?.(submittedText(sent)); close(); }}
-          exit={() => { void cancelRoundFindings(sessionId, cardId).then(done => { if (done) { onSettled?.('Review cancelled'); close(); } }); }}
+          exit={() => { void cancelRoundFindings(sessionId, cardId).then(done => { if (done) { onSettled?.('Review cancelled', true); close(); } }); }}
           putAway={() => { saveCardMinimized(roundMinimizedKey(sessionId, cardId), true); close(); }} />}
       </AsideContext.Provider></WindowCards>
     </dialog>, document.body,

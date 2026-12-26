@@ -12,7 +12,7 @@ import { DESIGN_KIND, VERIFY_KIND } from '@kestrel/agent-contract/reviews';
 import { isDecisionKind, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { sessionDot, statusOf, type Link, type Seen, type SessionView, type Workstream } from '@kestrel/agent-contract/core';
-import { activityRev, isHidden, type HiddenPosts } from './feed-hidden.ts';
+import { activityRev, isHidden, isKept, type HiddenPosts } from './feed-hidden.ts';
 import { overviewSections } from './overview.ts';
 
 export type FeedSession = Pick<SessionView, 'id' | 'title' | 'state' | 'note' | 'updatedAt'> &
@@ -67,9 +67,7 @@ export interface FeedInput<T extends FeedSession> {
   workstreams: readonly Pick<Workstream, 'id' | 'sessionIds'>[];
   /** Sessions listed on no page that hold a card for the user (a factory's foreman): their cards are posts, they are not. */
   unlisted?: readonly T[];
-  /** Next steps opened from the feed and not answered (`nextStepRev`): reading a question is not answering it. */
-  kept?: ReadonlySet<string>;
-  /** The posts the user hid (feed-hidden.ts). */
+  /** The posts the user hid, and the next steps kept though their session was read (feed-hidden.ts). */
   hidden?: HiddenPosts;
 }
 
@@ -81,9 +79,6 @@ export interface Feed {
   /** How many sessions are at work: the Overview's Working count. */
   running: number;
 }
-
-/** One occurrence of a next step, for `FeedInput.kept`. */
-export const nextStepRev = (sessionId: string, messageId: string): string => `${sessionId}:${messageId}`;
 
 const waitedLongest = (a: FeedPost, b: FeedPost): number => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
@@ -116,11 +111,11 @@ function decisionSources(s: FeedSession): { slot: string; rev: string; source: F
   return [...latest.values()];
 }
 
-/** The open next step of a session at rest, until the session is read (as the Overview's Unread) or it is answered. */
-function nextSource(s: FeedSession, seen: Seen | null, kept: ReadonlySet<string> | undefined): { slot: string; rev: string; source: FeedSource }[] {
+/** The open next step of a session at rest, until it is answered, or the session is read other than in the feed (as the Overview's Unread). */
+function nextSource(s: FeedSession, seen: Seen | null, marks: HiddenPosts = {}): { slot: string; rev: string; source: FeedSource }[] {
   const messageId = s.openCards?.next;
   if (!messageId || s.state === 'running' || s.state === 'attention') return [];
-  if (sessionDot(s, seen) !== 'unread' && !kept?.has(nextStepRev(s.id, messageId))) return [];
+  if (sessionDot(s, seen) !== 'unread' && !isKept(s.id, messageId, marks)) return [];
   return [{ slot: 'next', rev: messageId, source: { type: 'next', messageId } }];
 }
 
@@ -208,7 +203,7 @@ export function feedOf<T extends FeedSession>(input: FeedInput<T>): Feed {
   const posts = (s: T, sources: ReturnType<typeof decisionSources>): WaitingPost[] => sources
     .map(({ slot, rev, source }) => ({ type: 'waiting', key: `s:${s.id}:${slot}`, rev, sessionId: s.id, at: s.updatedAt, source }));
   const own = [
-    ...input.sessions.flatMap((s) => posts(s, [...stateSources(s), ...decisionSources(s), ...nextSource(s, input.seen, input.kept)])),
+    ...input.sessions.flatMap((s) => posts(s, [...stateSources(s), ...decisionSources(s), ...nextSource(s, input.seen, input.hidden)])),
     ...(input.unlisted ?? []).flatMap((s) => posts(s, decisionSources(s))),
   ];
   const waiting = [...own, ...requestPosts(rows['needs-you'], input.attention)].sort(waitedLongest);

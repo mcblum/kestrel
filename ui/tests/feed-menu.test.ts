@@ -7,7 +7,7 @@ import { act } from 'react';
 import { DESIGN_ANSWER } from '@kestrel/agent-contract/reviews';
 import { SEEN_BATCH } from '@kestrel/conversation';
 import type { MenuItem, SessionView } from '@kestrel/agent-contract/core';
-import { feedOf, hideMarks, type FeedPost } from '@kestrel/navigation';
+import { feedOf, hideMarks, keepMark, type FeedPost } from '@kestrel/navigation';
 import { design, ENDED, ending, gate, holder, holds, reviewed, round, TITLE } from './feed-cards.ts';
 import { asked, FakeSocket, MIN, now, permission, said, session, settle, thin, waiting, withFeed, type Asked, type Feed } from './feed-dom.ts';
 
@@ -26,7 +26,7 @@ async function openMenu(feed: Feed, title: string, how: 'button' | 'right-click'
   assert.ok(post, `a post "${title}"`);
   await act(async () => {
     if (how === 'right-click') return void post.querySelector('.feed-card')!.dispatchEvent(Object.assign(new window.Event('contextmenu', { bubbles: true, cancelable: true }), { clientX: 5, clientY: 5 }));
-    const button = post.querySelector<HTMLElement>('.feed-menu button')!;
+    const button = post.querySelector<HTMLElement>('.feed-tools [aria-haspopup]')!;
     button.focus();
     button.click();
   });
@@ -44,7 +44,13 @@ async function openMenu(feed: Feed, title: string, how: 'button' | 'right-click'
     },
   };
 }
-const pick = async (feed: Feed, title: string, label: string) => (await openMenu(feed, title)).pick(label);
+const pressHide = async (feed: Feed, title: string) => {
+  // As a browser does: a press takes the focus first.
+  feed.post(title)!.querySelector<HTMLElement>('[data-feed-command="hide"]')!.focus();
+  await feed.press(title, 'Hide');
+};
+/** Hide and Show are the button's own half; everything else is in its menu. */
+const pick = async (feed: Feed, title: string, label: string) => (label === 'Hide' ? pressHide(feed, title) : (await openMenu(feed, title)).pick(label));
 /** The server as it is: it takes marks and says what is hidden. */
 const taking = ({ path, body }: Asked) => (path === '/api/feed/hidden' ? { body: { hidden: Object.fromEntries(body.marks.map((m: { id: string; rev: string }) => [m.id, m.rev])) } } : { body: { ok: true } });
 const press = async (label: string) => {
@@ -58,7 +64,7 @@ const marksOf = (s: SessionView) => {
   const f = feedOf({ sessions: [s], seen: {}, attention: new Map(), links: [], workstreams: [] });
   return Object.fromEntries([...f.waiting, ...f.results].flatMap((p: FeedPost) => hideMarks(p)).map((m) => [m.id, m.rev]));
 };
-const live = (): number => [...document.querySelectorAll('.feed-card:not(.feed-handled)')].length;
+const live = (): number => [...document.querySelectorAll('.feed-post:not([hidden]) > .feed-card:not(.feed-handled)')].length;
 
 const undo = async (feed: Feed) => {
   const { toasts } = await feed.load('/src/toasts.ts');
@@ -70,16 +76,20 @@ const ASK = 'Clear the staging table?';
 const RESULT = 'Tidy the folder';
 
 test('every kind of post has the same items in the same order; Dismiss only where its card has a cancel, in its words', async () => {
-  const base = ['Open session', 'Mark as read', 'Hide'];
+  const base = ['Mark as read', 'Open session'];
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], fail: [asked, failedSaid], thin: [asked, thinSaid], words: [asked, said('w', { text: 'Which name?' })] });
     const check = async (title: string, labels: string[]) => {
+      assert.deepEqual([...feed.post(title)!.querySelectorAll('.feed-tools button')].map((b) => b.textContent || b.getAttribute('aria-haspopup')), ['Hide', 'menu'], title);
+      const end = labels[base.length];
+      const footer = [...feed.post(title)!.querySelectorAll('.interaction-card-body button, .interaction-card-footer button')].map((b) => b.textContent!);
+      assert.deepEqual(footer.filter((text) => /^(Cancel|Dismiss)/.test(text)), end ? [end] : [], `${title}: its cancel once in the footer too`);
       assert.deepEqual((await openMenu(feed, title)).labels, labels, title);
       assert.deepEqual((await openMenu(feed, title, 'right-click')).labels, labels, `${title}, right-click`);
     };
     await feed.push([waiting('c1'), next, failed, thin, words]);
     await check(ASK, [...base, 'Cancel request']);
-    await check('Release tonight?', [...base, 'Dismiss']);
+    await check('Release tonight?', [...base, 'Dismiss next step']);
     for (const title of ['No export found', 'Rename it', RESULT]) await check(title, base);
     feed.conversations.lead = holds(design('d1'));
     await feed.push([holder(design('d1')), thin]);
@@ -105,6 +115,7 @@ test('hiding asks for nothing but the hiding, shows at the press, and Undo shows
     feed.server.answer = (a) => new Promise((resolve) => { release = () => resolve(taking(a)); });
     await pick(feed, ASK, 'Hide');
     assert.ok(!has(feed, ASK), 'gone before the server answered');
+    assert.deepEqual(feed.toasts(), ['Clean up hidden. Still waiting. [Undo]']);
     assert.equal(document.querySelector('.feed-counts')!.textContent, '1 new result');
     await act(async () => release());
     await settle();
@@ -131,6 +142,7 @@ test('a hide that was refused brings the post back, says why and leaves no Undo'
     assert.equal(appStore.get().error, 'Too many posts are hidden.');
     const { toasts } = await feed.load('/src/toasts.ts');
     assert.equal(toasts.undoLatest(), false);
+    assert.equal(feed.post(ASK)!.querySelector('[role=alert]')!.textContent, 'Too many posts are hidden.');
   });
 });
 
@@ -150,7 +162,7 @@ test('hidden on another computer it leaves here too, and it is back for somethin
   });
 });
 
-test('caught up, the page says what is hidden, shows it in place, and Show in feed brings it back', async () => {
+test('caught up, the page says what is hidden, shows it in place, and Show brings it back', async () => {
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], thin: [asked, thinSaid] });
     await feed.push([waiting('c1'), next, thin]);
@@ -165,15 +177,15 @@ test('caught up, the page says what is hidden, shows it in place, and Show in fe
     await press('Show hidden posts');
     assert.equal(live(), 3);
     // Shown in place it is still hidden, and can be answered there.
-    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Open session', 'Mark as read', 'Show in feed', 'Cancel request']);
-    await feed.press(ASK, 'Show in feed');
+    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as read', 'Open session', 'Cancel request']);
+    await feed.press(ASK, 'Show');
     assert.equal(document.querySelector('.feed-counts')!.textContent, '1 waiting for you');
     assert.ok(has(feed, ASK));
     assert.ok(feed.asked.every((a) => a.path === '/api/feed/hidden'));
   });
 });
 
-test('Mark as read takes the new mark off a waiting post and leaves it; a next step ends with it, and comes back unread', async () => {
+test('Mark as read takes the new mark off a post that waits and leaves it there; refused, the mark is as it was', async () => {
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], thin: [asked, thinSaid] });
     await feed.push([waiting('c1'), next, thin]);
@@ -188,30 +200,32 @@ test('Mark as read takes the new mark off a waiting post and leaves it; a next s
     await settle();
     assert.equal(dot(ASK), null);
     assert.ok(feed.post(ASK)!.textContent!.includes('Allow once'), 'still there to answer');
-    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Open session', 'Mark as unread', 'Hide', 'Cancel request']);
+    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as unread', 'Open session', 'Cancel request']);
     feed.server.answer = () => ({ status: 500, body: { error: 'Not now.' } });
     await pick(feed, ASK, 'Mark as unread');
     assert.equal(dot(ASK), null, 'refused: as it was');
     feed.server.answer = taking;
     await pick(feed, 'Release tonight?', 'Mark as read');
     await feed.seen(['ask', 'next']);
-    assert.match(feed.post('Release tonight?')!.textContent!, /Handled.*Read/);
-    assert.deepEqual((await openMenu(feed, 'Release tonight?')).labels, ['Open session', 'Mark as unread']);
+    assert.equal(dot('Release tonight?'), null);
+    assert.ok(feed.post('Release tonight?')!.textContent!.includes('Wait'), 'a next step too');
     await pick(feed, 'Release tonight?', 'Mark as unread');
     await feed.seen(['ask']);
-    assert.ok(feed.post('Release tonight?')!.textContent!.includes('Wait'), 'there to answer again');
-    assert.deepEqual(feed.asked.map((a) => a.body), [{ sessionIds: ['ask'] }, { sessionIds: ['ask'], unread: true }, { sessionIds: ['next'] }, { sessionIds: ['next'], unread: true }]);
+    assert.ok(dot('Release tonight?'));
+    assert.deepEqual(feed.toasts(), [], 'the menu takes it back');
+    assert.deepEqual(feed.asked.map((a) => a.body), [{ sessionIds: ['ask'] }, { sessionIds: ['ask'], unread: true }, { marks: [keepMark('next', 'n1')], hidden: true }, { sessionIds: ['next'] }, { sessionIds: ['next'], unread: true }]);
   });
 });
 
-test('Mark as read on a result is its Done; Mark all as read takes every shown result, and Undo gives exactly those back', async () => {
+test('the end marks every shown result as read, and Undo gives exactly those back', async () => {
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], thin: [asked, thinSaid], second: [asked, said('s', { text: 'Sorted.' })], third: [asked, said('q', { text: 'Third.' })] });
     const third = session('third', 'Third job', { updatedAt: now - 8 * MIN });
     await feed.push([waiting('c1'), thin, second, third]);
     feed.server.answer = taking;
     await pick(feed, 'Third job', 'Hide');
-    await press('Mark all as read');
+    await press('Mark 2 results as read');
+    assert.deepEqual(feed.toasts().at(-1), '2 results marked as read [Undo]');
     assert.deepEqual(new Set(feed.asked.at(-1)!.body.sessionIds), new Set(['thin', 'second']), 'not the hidden one, nor what waits');
     assert.equal(live(), 1, 'only the permission is left');
     await feed.seen(['thin', 'second']);
@@ -220,27 +234,27 @@ test('Mark as read on a result is its Done; Mark all as read takes every shown r
     await feed.seen([]);
     assert.equal(live(), 3);
     feed.server.answer = () => ({ status: 500, body: { error: 'Not now.' } });
-    await press('Mark all as read');
+    await press('Mark 2 results as read');
     assert.equal(live(), 3, 'refused: all back');
-    feed.server.answer = taking;
-    await pick(feed, RESULT, 'Mark as read');
-    assert.match(feed.post(RESULT)!.textContent!, /Handled.*Read/);
+    assert.ok(!feed.toasts().some((t) => t.includes('marked as read')), 'and nothing says they were read');
   });
 });
 
-test('Mark all as read refused part of the way keeps what was read, brings the rest back, and Undo gives back what was read', async () => {
+test('results refused part of the way keeps what was read, brings the rest back, and Undo gives back what was read', async () => {
   await withFeed(async (feed) => {
     // One more than a request takes, oldest first, so the last one is alone in the second request.
     const many = Array.from({ length: SEEN_BATCH + 1 }, (_, i) => session(`r${i}`, `Job ${i}.`, { updatedAt: now - (SEEN_BATCH + 1 - i) * 1000 }));
     await feed.push(many);
     let calls = 0;
     feed.server.answer = (call) => (++calls === 2 ? { status: 500, body: { error: 'Not now.' } } : taking(call));
-    await press('Mark all as read');
+    await press(`Mark ${many.length} results as read`);
+    assert.equal(document.querySelectorAll('.feed-post').length <= 11, true, 'those of pages not drawn as well');
     const read = feed.asked[0]!.body.sessionIds as string[];
     assert.deepEqual(feed.asked.map((a) => a.body.sessionIds.length), [SEEN_BATCH, 1]);
     await feed.seen(read);
     assert.equal(live(), 1, 'only the one that was not read is back');
     assert.match(document.querySelector('.feed-counts')!.textContent!, /1 new result/);
+    assert.deepEqual(feed.toasts(), [`${read.length} sessions marked as read [Undo]`]);
     await undo(feed);
     assert.deepEqual(feed.asked.at(-1)!.body, { sessionIds: read, unread: true }, 'exactly those that were read');
     await feed.seen([]);
@@ -256,7 +270,9 @@ test('Dismiss in the menu is the card’s own cancel, for each card that has one
       await feed.push([held.row, thin]);
       feed.server.answer = ({ path }) => (path.includes('/suggestions/') ? { body: { suggestion: { id: 'x', state: 'dismissed' } } } : path === '/api/seen' ? { body: { ok: true } } : { body: {} });
       await pick(feed, title, label);
-      assert.match(feed.post(title)!.textContent!, /Handled/, title);
+      assert.ok(!has(feed, title), title);
+      assert.ok(!/handled/i.test(feed.text()), `${title}: a cancel handles nothing`);
+      assert.ok(feed.toasts().length === 1 && !feed.toasts()[0]!.includes('Undo'), `${title}: said once, without Undo`);
       sent = [...feed.asked];
     });
     assert.ok(sent.every((a) => a.path !== '/api/feed/hidden'), 'never a hide');
@@ -265,7 +281,7 @@ test('Dismiss in the menu is the card’s own cancel, for each card that has one
   const lead = (messages: ReturnType<typeof holds>, row: SessionView) => ({ id: 'lead', messages, row });
   const request = await cancel({ id: 'ask', messages: [asked, permission('c1')], row: waiting('c1') }, ASK, 'Cancel request');
   assert.deepEqual([request[0]!.path, request[0]!.body.requestId, request[0]!.body.cancelled], ['/api/sessions/ask/answer', 'c1', true]);
-  const step = await cancel({ id: 'next', messages: [asked, nextSaid], row: next }, 'Release tonight?', 'Dismiss');
+  const step = await cancel({ id: 'next', messages: [asked, nextSaid], row: next }, 'Release tonight?', 'Dismiss next step');
   assert.deepEqual(step.map((a) => a.path), ['/api/sessions/next/answer', '/api/seen']);
   const drawn = await cancel(lead(holds(design('d1')), holder(design('d1'))), TITLE, 'Cancel design review');
   assert.deepEqual([drawn[0]!.path, drawn[0]!.body.button], ['/api/sessions/lead/suggestions/d1/answer', DESIGN_ANSWER.cancel]);
@@ -306,5 +322,50 @@ test('the focus goes to the next post when one leaves, to the one before from th
     await feed.push([waiting('c1'), next]);
     assert.ok(!has(feed, RESULT));
     assert.equal(document.activeElement, outside);
+  });
+});
+
+test('Hide and Mark as read can be pressed again on the next post, never a decision, and Undo gives the focus to the post it brings back', async () => {
+  await withFeed(async (feed) => {
+    withFocus();
+    Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], thin: [asked, thinSaid], second: [asked, said('s', { text: 'Sorted.' })] });
+    await feed.push([waiting('c1'), next, thin, second]);
+    feed.server.answer = taking;
+    const command = (title: string, name: string) => feed.post(title)!.querySelector<HTMLElement>(`[data-feed-command="${name}"]`)!;
+    const press = async (title: string, name: string) => {
+      await act(async () => { command(title, name).focus(); command(title, name).click(); });
+      await settle();
+    };
+    await press(ASK, 'hide');
+    assert.equal(document.activeElement, command('Release tonight?', 'hide'));
+    await undo(feed);
+    assert.equal(document.activeElement, feed.post(ASK)!.querySelector('.feed-card'), 'the card, wherever the focus was');
+    await press(RESULT, 'read');
+    assert.equal(document.activeElement, command('Sort the shelves', 'read'));
+    await press(ASK, 'read');
+    assert.equal(document.activeElement, feed.post(ASK)!.querySelector('.feed-card'), 'it stays: its card keeps the focus');
+    await act(async () => { const cancel = [...feed.post(ASK)!.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === 'Cancel request')!; cancel.focus(); cancel.click(); });
+    await settle();
+    assert.equal(document.activeElement, feed.post('Release tonight?')!.querySelector('.feed-card'));
+  });
+});
+
+test('the focus goes to the end when the results are marked as read there, and to the first one an Undo brings back, though the server says so before it answers', async () => {
+  await withFeed(async (feed) => {
+    withFocus();
+    Object.assign(feed.conversations, { ask: [asked, permission('c1')], thin: [asked, thinSaid], second: [asked, said('s', { text: 'Sorted.' })] });
+    await feed.push([waiting('c1'), thin, second]);
+    feed.server.answer = taking;
+    const first = [...document.querySelectorAll('.feed-post:not([hidden])')][1]!.getAttribute('data-post');
+    const button = [...document.querySelectorAll<HTMLElement>('.feed-end button')].find((b) => b.textContent === 'Mark 2 results as read')!;
+    await act(async () => { button.focus(); button.click(); });
+    await settle();
+    await feed.seen(['thin', 'second']);
+    assert.equal(document.activeElement!.className, 'feed-end');
+    feed.server.answer = async (call) => { await feed.seen([]); return taking(call); };
+    await undo(feed);
+    assert.equal(live(), 3);
+    assert.equal(document.activeElement!.className.includes('feed-card'), true, document.activeElement!.className);
+    assert.equal(document.activeElement!.closest('[data-post]')!.getAttribute('data-post'), first);
   });
 });

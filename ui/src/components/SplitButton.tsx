@@ -1,6 +1,6 @@
 // A button with a menu attached: the main part does the usual thing at once, the attached part opens a menu of what
 // else can be done there. The listings' action button (ListingActionButton) and Add file's New folder
-// (artifacts/ArtifactsLibrary.tsx) are this one control.
+// (artifacts/ArtifactsLibrary.tsx) and a feed post's Hide (feed/postMenu.tsx) are this one control.
 import { useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { MenuItem } from '@kestrel/agent-contract/core';
@@ -12,10 +12,13 @@ interface SplitButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
   variant?: 'primary' | 'secondary';
   menu: {
-    /** What the attached part is called: it shows only a chevron. */
+    /** What the attached part is called: it shows only an icon. */
     label: string;
     disabled?: boolean;
-    items: MenuItem[];
+    /** A chevron, unless the menu is one the app shows by another mark (… for what else an item can do). */
+    icon?: ReactNode;
+    /** Or read as the menu opens, where what applies can change without the button being drawn again. */
+    items: MenuItem[] | (() => MenuItem[]);
     onPick: (item: MenuItem) => void;
   };
 }
@@ -36,11 +39,11 @@ export function SplitButton({ children, variant = 'secondary', menu, className, 
         disabled={menu.disabled}
         onPointerDown={(event) => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
         onClick={(event) => {
-          if (!wasOpen.current) openFrom(event.currentTarget, menu.items, menu.onPick);
+          if (!wasOpen.current) openFrom(event.currentTarget, typeof menu.items === 'function' ? menu.items() : menu.items, menu.onPick);
           wasOpen.current = false;
         }}
       >
-        <ChevronDown aria-hidden />
+        {menu.icon ?? <ChevronDown aria-hidden />}
       </button>
     </div>
   );

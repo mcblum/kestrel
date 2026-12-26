@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accountNames, arrangedElsewhere, arrangedProject, arrangedWorkstream, arrangementPlan, projectField, SET_ELSEWHERE, emptyPlan, fieldsOfLocal, ownsField, placeShared, sendable, setAtOf, withoutGone, type LocalArrangement } from './account-arrangement.ts';
-import { BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
+import { asFields, BEFORE_THE_ACCOUNT, mergeFields, stampChanges, stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import { keepSetBacks, setBackValue } from '@kestrel/agent-contract/sidebar';
 import { DEFAULT_COLOURS } from '@kestrel/navigation';
 
@@ -72,6 +72,14 @@ describe('posts hidden from Kestrel Feed', () => {
     expect(emptyPlan(plan)).toBe(false);
     expect(arrangementPlan({ 'f|s1|result': [5, rev('a')] }, here, names).feedHidden).toBeNull();
     expect(arrangementPlan({ 'f|s1|result': [5, rev('e')] }, here, names).feedHidden).toEqual({ put: [{ id: 's1|result', rev: rev('e') }], drop: [] });
+  });
+
+  it('a kind of field this version does not know is held and passed on, never cleared or taken', () => {
+    const fields = asFields({ 'zz|s1|later': [5, 'x'] });
+    expect(fields).toEqual({ 'zz|s1|later': [5, 'x'] });
+    expect(stampChanges(fields, fieldsOfLocal(here, names), (k) => ownsField(k, here, names), 9)['zz|s1|later']).toEqual([5, 'x']);
+    expect(sendable('zz|s1|later', fields['zz|s1|later']!, names)).toBe(true);
+    expect(emptyPlan(arrangementPlan(fields, local(), names))).toBe(true);
   });
 
   it('go with a session that is nowhere', () => {

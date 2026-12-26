@@ -4,15 +4,19 @@
 // A mark is `<session>|<slot>` with the occurrence it was made for, so a renewed card, a new failure or a new result is
 // another occurrence and shows. The occurrence is a digest: a rev may hold a note's own words, which are not a mark's to
 // carry. The session comes first in the id so a mark follows its session (kept off Kestrel Connect, deleted).
+//
+// The same record keeps a next step in the feed once its session was read or opened there (`keepMark`): the slot `kept`,
+// which no post has. It hides nothing, ends with the step, and a version that does not know it holds, passes on and
+// ends it as any other mark.
 import { sessionDot, sha256Hex, statusOf, type Seen } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import type { FeedPost, FeedSession } from './feed.ts';
 
-/** The marks: the occurrence hidden, by `<session>|<slot>`. */
+/** The marks: the occurrence hidden, or the next step kept, by `<session>|<slot>`. */
 export type HiddenPosts = Readonly<Record<string, string>>;
 export interface HideMark { id: string; rev: string }
 
-/** The most marks kept. Past it a hide is refused: dropping an old one would bring its post back. */
+/** The most marks of each kind held. Past it one more is refused: dropping an old one would undo what the user did. */
 export const HIDDEN_MAX = 1000;
 /** The most marks one request takes: within a request's size at the longest ids. */
 export const HIDE_BATCH = 150;
@@ -26,6 +30,7 @@ const mark = (sessionId: string, slot: string, rev: string): HideMark => ({ id: 
 const RESULT = 'result';
 const REQUEST = 'request:';
 const INPUT = 'input:';
+const KEPT = 'kept';
 
 /** The session a mark is about. */
 export const hiddenSession = (id: string): string => id.slice(0, Math.max(0, id.indexOf('|')));
@@ -44,6 +49,14 @@ export function hideMarks(post: FeedPost): HideMark[] {
   if (source.type === 'request') return (source.linked ?? [sessionId]).map((id) => mark(id, `${REQUEST}${digest(post.key)}`, rev));
   if (source.type === 'waiting') return [mark(sessionId, 'waiting', rev)];
   return [mark(sessionId, post.key.slice(`s:${sessionId}:`.length), rev)];
+}
+
+/** The mark of a next step read or opened in the feed and not answered: reading a question is not answering it. */
+export const keepMark = (sessionId: string, messageId: string): HideMark => mark(sessionId, KEPT, messageId);
+export const isKeepMark = (id: string): boolean => id.slice(hiddenSession(id).length + 1) === KEPT;
+export function isKept(sessionId: string, messageId: string, marks: HiddenPosts): boolean {
+  const { id, rev } = keepMark(sessionId, messageId);
+  return marks[id] === rev;
 }
 
 /** Whether a post is hidden: a result once every session in it is, a request once it is for any session it is linked to. */

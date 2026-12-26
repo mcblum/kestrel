@@ -30,7 +30,7 @@ test('a design opens its own review over the feed, from the button or a picture,
     assert.equal(feed.post(TITLE), post, 'the page under it is the same one, not drawn again');
     await feed.pressOver('Close');
     assert.equal(feed.over(), null);
-    assert.ok(!post.textContent!.includes('Handled'));
+    assert.ok(post.isConnected && !post.hasAttribute('hidden'));
     const pictures = [...post.querySelectorAll<HTMLElement>('.feed-pictures button')];
     assert.equal(pictures.length, 2, 'light and dark');
     await act(async () => { pictures[1]!.click(); });
@@ -63,7 +63,7 @@ test('a comment begun in the feed is there in the session, and is kept when the 
   });
 });
 
-test('approving closes the review and leaves the receipt; the answer is the card’s own', async () => {
+test('approving closes the review and leaves a handled post; the answer is the card’s own', async () => {
   await withFeed(async (feed) => {
     const card = design('d1');
     await show(feed, card);
@@ -72,7 +72,8 @@ test('approving closes the review and leaves the receipt; the answer is the card
     await feed.pressOver('Looks right');
     await settle();
     assert.equal(feed.over(), null);
-    assert.match(feed.post(TITLE)!.textContent!, /Handled.*Looks right/);
+    assert.equal(feed.post(TITLE), undefined);
+    assert.match(await feed.handled(TITLE), /Handled.*Looks right/);
     assert.deepEqual(feed.asked.map((a) => [a.path, a.body.button]), [['/api/sessions/lead/suggestions/d1/answer', 'approve']]);
   });
 });
@@ -88,7 +89,7 @@ test('each screen is approved on its own, and the review stays open for the next
     assert.ok(feed.over(), 'one screen decided does not end the review');
     assert.equal(feed.asked[0]!.body.button, 'screen');
     assert.equal(JSON.parse(feed.asked[0]!.body.text).approve, (card.payload.drawings as { key: string }[])[0]!.key);
-    assert.ok(!feed.post(TITLE)!.textContent!.includes('Handled'));
+    assert.ok(feed.post(TITLE), 'still there');
   });
 });
 
@@ -107,13 +108,13 @@ test('sending back says what goes back; refused, the review is open again with t
     assert.ok(feed.over(), 'open again');
     assert.match(feed.over()!.textContent!, /The designer cannot take a message now\./);
     assert.match(feed.over()!.textContent!, /Larger total/);
-    assert.ok(!feed.post(TITLE)!.textContent!.includes('Handled'));
+    assert.ok(feed.post(TITLE), 'still there');
     refuse = false;
     await feed.pressOver(/^Send back/);
     await settle();
     assert.equal(feed.over(), null);
     assert.match(feed.asked.at(-1)!.body.text, /Larger total/);
-    assert.match(feed.post(TITLE)!.textContent!, /Handled.*Sent back for revision/);
+    assert.match(await feed.handled(TITLE), /Handled.*Sent back for revision/);
   });
 });
 
@@ -147,7 +148,7 @@ test('a design held on another computer is reviewed here like any other', async 
     await feed.pressOver('Looks right');
     await settle();
     assert.equal(feed.asked[0]!.path, '/api/sessions/lead/suggestions/d1/answer');
-    assert.match(feed.post(TITLE)!.textContent!, /Handled/);
+    assert.match(await feed.handled(TITLE), /Handled/);
   });
 });
 
@@ -168,12 +169,12 @@ test('findings open their own review over the feed; what is submitted there sett
     await settle();
     assert.ok(feed.over(), 'refused, it stays open');
     assert.match(feed.over()!.textContent!, /Those findings were already answered\./);
-    assert.ok(!feed.post(ENDED)!.textContent!.includes('Handled'));
+    assert.ok(feed.post(ENDED), 'still there');
     refuse = false;
     await feed.pressOver('Submit review');
     await settle();
     assert.equal(feed.over(), null);
-    assert.match(feed.post(ENDED)!.textContent!, /Handled.*Review submitted · 1 fix requested/);
+    assert.match(await feed.handled(ENDED), /Handled.*Review submitted · 1 fix requested/);
   });
 });
 
@@ -186,22 +187,26 @@ test('a card answered in its post leaves the card’s own line as the receipt', 
     };
     await feed.press('Publish the notice?', 'Publish');
     await feed.push([session('lead', 'Checkout', { updatedAt: now + MIN }), thin]);
-    assert.match(feed.post('Publish the notice?')!.textContent!, /Handled.*Chose: Publish/);
+    assert.equal(feed.post('Publish the notice?'), undefined);
+    assert.match(await feed.handled('Publish the notice?'), /Handled.*Chose: Publish/);
   });
 });
 
-test('a card put away leaves a receipt too; refused, it is still there to answer', async () => {
+test('a card put away leaves without a receipt; refused, it is the same card, still there to answer, with the reason', async () => {
   await withFeed(async (feed) => {
     await show(feed, gate);
     feed.server.answer = () => ({ status: 409, body: { error: 'The run is on another step.' } });
+    const drawn = feed.post('Publish the notice?')!.querySelector('.card-bare');
     const cancel = () => [...feed.post('Publish the notice?')!.querySelectorAll('button')].find((b) => /^Cancel/.test(b.textContent!))!;
     await act(async () => { cancel().click(); });
     await settle();
-    assert.ok(!feed.post('Publish the notice?')!.textContent!.includes('Handled'), 'refused');
+    assert.equal(feed.post('Publish the notice?')!.querySelector('.card-bare'), drawn, 'never drawn anew, so what was typed in it is there');
+    assert.equal(feed.post('Publish the notice?')!.querySelector('[role=alert]')!.textContent, 'The run is on another step.');
     feed.server.answer = () => ({ body: {} });
     await act(async () => { cancel().click(); });
     await settle();
-    assert.match(feed.post('Publish the notice?')!.textContent!, /Handled.*Cancelled/);
+    assert.equal(feed.post('Publish the notice?'), undefined);
+    assert.deepEqual([feed.toasts(), /handled/i.test(feed.text())], [['Checkout · Cancelled'], false]);
   });
 });
 
@@ -228,7 +233,7 @@ test('a session that asked in words, on no card, is answered in the post', async
     await feed.press('Which export?', 'Send reply');
     await settle();
     assert.deepEqual([feed.asked[0]!.path, feed.asked[0]!.body.text], ['/api/sessions/lead/reply', 'The nightly one']);
-    assert.match(feed.post('Which export?')!.textContent!, /Handled/);
+    assert.match(await feed.handled('Which export?'), /You replied · The nightly one/);
   });
 });
 

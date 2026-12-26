@@ -1,7 +1,7 @@
 // The reviews a post opens over the feed: the design review (components/DesignReview.tsx) and the findings a review of
 // the session's work ended with (components/ReviewLightbox.tsx), each the one the conversation has, full screen, with
-// its own state, drafts and commands. The feed adds only what becomes of the post: its receipt once the review is
-// answered, and the review again, with the reason, when an answer was refused.
+// its own state, drafts and commands. The feed adds only what becomes of the post: it leaves once the review is answered,
+// with a receipt under the handled posts, and the review again, with the reason, when an answer was refused.
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import { variantShown } from '@kestrel/agent-contract/reviews';
@@ -10,7 +10,7 @@ import { useCompletionPrefs } from '../completionPrefs.ts';
 import { DesignReview, pickDesignScreen, type DesignOverlay } from '../components/DesignReview.tsx';
 import { ReviewLightbox } from '../components/ReviewLightbox.tsx';
 import { designCardView, type DesignCardView } from '../designCard.ts';
-import { handle, settled, type Told } from './feedActions.ts';
+import { answered, ended, settled, type Told } from './feedActions.ts';
 import { feedPlace, usePostError } from './feedMemory.ts';
 import { PostPictures } from './PostParts.tsx';
 
@@ -65,13 +65,13 @@ export function PostReview({ post, told, content, design, close }: ReviewProps) 
   if (design) {
     const overlay: DesignOverlay = {
       close, refusal,
-      settle: (text, work) => void handle(post, told, text, work),
+      settle: (text, work, cancelled) => void (cancelled ? ended(post, text, work) : answered(post, told, text, work)),
       leave: () => { feedPlace.opened = post.key; close(); },
     };
     return <DesignReview sessionId={design.sessionId} suggestion={design} overlay={overlay} />;
   }
   if (content.round && content.at) {
-    return <ReviewLightbox round={content.round} sessionId={post.sessionId} cardId={content.at} close={close} onSettled={(text) => settled(post, told, text)} />;
+    return <ReviewLightbox round={content.round} sessionId={post.sessionId} cardId={content.at} close={close} onSettled={(text, cancelled) => settled(post, told, text, cancelled)} />;
   }
   return null;
 }
@@ -87,17 +87,21 @@ export function useReviewOpen(key: string): readonly [boolean, (open: boolean) =
 }
 
 /**
- * Keeps the focus with a post whose control is gone: its receipt after an answer, and the post again when a review
- * that opened by itself is closed. Focus the user has already taken elsewhere is left alone.
+ * Gives the focus to a post that is there again: when its review closes without an answer, unless the user has taken the
+ * focus elsewhere, and when an Undo brings the post back, wherever the focus went meanwhile.
  */
-export function usePostFocus(root: RefObject<HTMLElement | null>, key: string, reviewing: boolean): void {
+export function usePostFocus(root: RefObject<HTMLElement | null>, key: string, reviewing: boolean, away: boolean): void {
   const was = useRef(reviewing);
   useEffect(() => {
     const closed = was.current && !reviewing;
     was.current = reviewing;
-    if (reviewing || (!closed && feedPlace.answered !== key)) return;
-    feedPlace.answered = null;
+    if (reviewing || away) return;
+    const card = root.current?.querySelector<HTMLElement>('.feed-card');
+    if (feedPlace.restored === key) {
+      feedPlace.restored = null;
+      return card?.focus();
+    }
     const { activeElement } = document;
-    if (!activeElement || activeElement === document.body) root.current?.querySelector<HTMLElement>('.feed-card')?.focus({ preventScroll: true });
-  }, [root, key, reviewing]);
+    if (closed && (!activeElement || activeElement === document.body)) card?.focus({ preventScroll: true });
+  }, [root, key, reviewing, away]);
 }

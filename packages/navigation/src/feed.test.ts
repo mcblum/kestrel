@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestAttention } from '@kestrel/agent-contract/sessions';
-import { feedCounts, feedOf, nextStepRev, occurrenceOf, type FeedInput, type FeedSession } from './feed.ts';
+import { keepMark, withMarks } from './feed-hidden.ts';
+import { feedCounts, feedOf, occurrenceOf, type FeedInput, type FeedSession } from './feed.ts';
 import { overviewSections } from './overview.ts';
 import type { SessionView } from '@kestrel/agent-contract/core';
 
@@ -96,10 +97,11 @@ describe('a next step', () => {
     expect(out.waiting).toMatchObject([{ source: { type: 'next', messageId: 'm1' } }]);
     expect(out.results).toEqual([]);
   });
-  it('goes when its session is read elsewhere, and stays when it was only opened from the feed', () => {
+  it('goes when its session is read elsewhere, and stays when it was read or opened in the feed', () => {
+    const hidden = withMarks({}, [keepMark('a', 'm1')], true);
     expect(feed([s()], { seen: { a: 10 } }).waiting).toEqual([]);
-    expect(feed([s()], { seen: { a: 10 }, kept: new Set([nextStepRev('a', 'm1')]) }).waiting).toHaveLength(1);
-    expect(feed([s({ openCards: { next: 'm2' } })], { seen: { a: 10 }, kept: new Set([nextStepRev('a', 'm1')]) }).waiting).toEqual([]);
+    expect(feed([s()], { seen: { a: 10 }, hidden }).waiting).toHaveLength(1);
+    expect(feed([s({ openCards: { next: 'm2' } })], { seen: { a: 10 }, hidden }).waiting).toEqual([]);
   });
   it('is not asked while the session works or waits on a card', () => {
     expect(feed([s({ state: 'running' })]).waiting).toEqual([]);

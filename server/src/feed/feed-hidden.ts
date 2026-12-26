@@ -1,9 +1,10 @@
-// The posts hidden from Kestrel Feed (navigation feed-hidden.ts has what a mark is and when it ends). A part of the
+// The posts hidden from Kestrel Feed, and the next steps kept there though read (navigation feed-hidden.ts has what a
+// mark is and when it ends). A part of the
 // account's arrangement, as dismissed review requests are (arrangement-store.ts): hidden on one computer, hidden on all.
 //
 // Kept small: a mark whose occurrence is over is dropped when the marks are read for the account or changed here, and
 // only by the computer its session runs on, which alone knows. Nothing is polled for it.
-import { HIDDEN_MAX, hiddenSession, sanitizeHidden, stillThere, withMarks, type FeedSession, type HiddenPosts, type HideMark } from '@kestrel/navigation';
+import { HIDDEN_MAX, hiddenSession, isKeepMark, sanitizeHidden, stillThere, withMarks, type FeedSession, type HiddenPosts, type HideMark } from '@kestrel/navigation';
 import { Refused, type Seen } from '@kestrel/agent-contract/core';
 
 export const FEED_HIDDEN_KEY = 'feed-hidden';
@@ -28,6 +29,14 @@ const parse = (raw: string | null): HiddenPosts => {
   }
 };
 
+/** Each kind has its own bound, so many hidden posts never keep a next step from being read, nor the other way round. */
+function refusePast(wanted: HiddenPosts, marks: readonly HideMark[]): void {
+  const ids = Object.keys(wanted);
+  const kept = ids.filter(isKeepMark).length;
+  if (kept > HIDDEN_MAX && marks.some((m) => isKeepMark(m.id))) throw new Refused(`${HIDDEN_MAX} next steps that were read are still open in Feed. Answer or dismiss some of them first.`);
+  if (ids.length - kept > HIDDEN_MAX && marks.some((m) => !isKeepMark(m.id))) throw new Refused(`${HIDDEN_MAX} posts are hidden from Feed already. Show some of them in Feed first.`);
+}
+
 export class FeedHidden {
   private held: HiddenPosts | null = null;
   /** One at a time, so two changes at once cannot lose either. */
@@ -41,16 +50,22 @@ export class FeedHidden {
     return this.serial(() => this.load());
   }
 
-  /** Hide or show posts here. */
+  /** Hide or show posts here, or keep next steps and let them go. */
   async set(marks: readonly HideMark[], on: boolean): Promise<HiddenPosts> {
     const { before, next } = await this.serial(async () => {
       const held = await this.load();
       const wanted = withMarks(await this.live(held), marks, on);
-      if (on && Object.keys(wanted).length > HIDDEN_MAX) throw new Refused(`${HIDDEN_MAX} posts are hidden from Feed already. Show some of them in Feed first.`);
+      if (on) refusePast(wanted, marks);
       return { before: held, next: await this.save(wanted) };
     });
     if (next !== before) for (const listener of this.own) listener();
     return next;
+  }
+
+  /** These sessions were deleted here: nothing else would end their marks where there is no account. */
+  async forget(sessionIds: readonly string[]): Promise<void> {
+    const gone = new Set(sessionIds);
+    await this.serial(async () => this.save(Object.fromEntries(Object.entries(await this.load()).filter(([id]) => !gone.has(hiddenSession(id))))));
   }
 
   /** The marks as the account is told them: those over are dropped first. */

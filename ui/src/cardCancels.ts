@@ -36,6 +36,12 @@ export const FINDINGS_CANCEL: CardCancelProps = {
   effect: 'Ends this review without sending your responses or requesting fixes. Existing findings stay in the conversation.',
 };
 
+/** An agent's next step, dismissed from its post in the feed: there it reads the session too, so it does not come back as a result. */
+export const DISMISS_NEXT_STEP: CardCancelProps = {
+  label: 'Dismiss next step',
+  effect: 'Ends the next step and marks the session read, without sending a reply.',
+};
+
 /** What a suggestion card's Cancel ends, by its kind (the server's suggestion kinds); any other kind is a suggestion. */
 const SUGGESTION_CANCELS: Readonly<Record<string, CardCancelProps>> = {
   review: { label: 'Cancel review', effect: 'Declines this offer without starting a review or changing future review preferences.' },

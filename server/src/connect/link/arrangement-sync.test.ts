@@ -6,7 +6,7 @@ import { projectField, SET_ELSEWHERE } from '../../shared/account-arrangement.ts
 // nothing asked of it; what is kept off stays where it is and nothing of it is sent; a change made offline is sent when
 // the link comes back; a burst is one write; a record from outside the keyring is refused; with no account nothing is
 // read, stamped or written.
-import { feedOf, hideMarks } from '@kestrel/navigation';
+import { feedOf, hideMarks, keepMark } from '@kestrel/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../../persistence/memory.ts';
 import { ARRANGEMENT_LIST, arrangementLabel, arrangementRecordOf, asArrangementRecord, type Fields } from '@kestrel/agent-contract/sidebar';
@@ -435,6 +435,23 @@ describe('the arrangement, across the account (Matt, 2026-11-29: "one account, o
     await both(laptop, mini);
     expect(Object.keys(await mini.ws.feedHidden.view())).toHaveLength(2);
     await mini.ws.setState('mine', 'running');
+    await both(mini, laptop);
+    expect(await laptop.ws.feedHidden.view()).toEqual({});
+  });
+
+  it('a next step read in Feed on the computer that does not run it is kept on both, but for a project kept off, until its session is gone', async () => {
+    const { service, keys } = await account();
+    const mini = await computer(service, keys, MINI, 'shop-mini', { own: 'mine' });
+    const laptop = await computer(service, keys, LAPTOP, 'shop-laptop');
+    await both(mini, laptop);
+    const mark = keepMark('mine', 'n1');
+    await laptop.ws.feedHidden.set([mark], true);
+    await mini.ws.feedHidden.set([keepMark('hidden', 'n1')], true);
+    await both(laptop, mini);
+    expect(await mini.ws.feedHidden.view()).toEqual({ [mark.id]: mark.rev, 'hidden|kept': keepMark('hidden', 'n1').rev });
+    expect(await laptop.ws.feedHidden.view()).toEqual({ [mark.id]: mark.rev });
+    await mini.ws.deleteSession('mine');
+    expect(Object.keys(await mini.ws.feedHidden.view())).toEqual(['hidden|kept']);
     await both(mini, laptop);
     expect(await laptop.ws.feedHidden.view()).toEqual({});
   });

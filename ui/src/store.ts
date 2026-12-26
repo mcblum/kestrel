@@ -416,6 +416,9 @@ type CardKind = 'input' | 'suggestion' | 'next';
 type CardSubmission = { optionId: string | undefined; sent: boolean };
 const cardKey = (sessionId: string, kind: CardKind, id: string) => JSON.stringify([sessionId, kind, id]);
 
+/** The same, read once, for work that follows a press past the view it was made in. */
+export const cardSubmission = (sessionId: string, kind: CardKind, id: string): CardSubmission | undefined => current().cardSubmissions.get(cardKey(sessionId, kind, id));
+
 export function useCardSubmission(sessionId: string, kind: CardKind, id: string): CardSubmission | undefined {
   return useApp((s) => s.cardSubmissions.get(cardKey(sessionId, kind, id)));
 }

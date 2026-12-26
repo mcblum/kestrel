@@ -1,7 +1,7 @@
 // The feed drawn from the real store against a server that is a function here, for its tests (feed.test.ts,
 // feed-reviews.test.ts). `type('', text)` writes in the dialog that is open.
 import assert from 'node:assert/strict';
-import { act, createElement as h } from 'react';
+import { act, createElement as h, Fragment } from 'react';
 import type { ChatMessage, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { withDesktopDOM } from './desktop-dom.ts';
 
@@ -51,7 +51,12 @@ export interface Feed {
   /** What each session's conversation holds now, and what the server answers to a write. */
   conversations: Record<string, ChatMessage[]>;
   server: { answer: (asked: Asked) => Reply | Promise<Reply> };
+  /** A post on the page, not one that is on its way out of it. */
   post: (words: string) => Element | undefined;
+  /** What Review handled posts shows for these words. */
+  handled: (words: string) => Promise<string>;
+  /** The toasts there are, newest last. */
+  toasts: () => string[];
   press: (words: string, label: string) => Promise<void>;
   type: (words: string, text: string) => Promise<void>;
   load: (path: string) => Promise<any>;
@@ -90,14 +95,15 @@ export async function withFeed(work: (feed: Feed) => Promise<void>): Promise<voi
     let pictures = 0;
     URL.createObjectURL = () => `blob:picture-${++pictures}`;
     URL.revokeObjectURL = () => {};
+    const { ToastHost } = await vite.ssrLoadModule('/src/components/ToastHost.tsx');
     const { FeedPage } = await vite.ssrLoadModule('/src/feed/FeedPage.tsx');
     const { useApp } = await vite.ssrLoadModule('/src/store.ts');
     const Page = () => {
       const workspace = useApp((s: { workspace: WorkspaceState | null }) => s.workspace);
-      return workspace ? h(FeedPage, { workspace }) : null;
+      return h(Fragment, null, workspace && h(FeedPage, { workspace }), h(ToastHost));
     };
     const send = (message: unknown) => act(() => FakeSocket.last!.onmessage!({ data: JSON.stringify(message) }));
-    const post = (words: string) => [...document.querySelectorAll('.feed-post')].find((el) => el.textContent!.includes(words));
+    const post = (words: string) => [...document.querySelectorAll('.feed-post:not([hidden])')].find((el) => el.textContent!.includes(words));
     window.HTMLElement.prototype.close = function () { this.removeAttribute('open'); };
     Object.assign(globalThis, { innerWidth: 1280, innerHeight: 900 });
     const over = () => document.querySelector('dialog[open]');
@@ -111,6 +117,15 @@ export async function withFeed(work: (feed: Feed) => Promise<void>): Promise<voi
         await settle();
       },
       asked, conversations, server, post,
+      toasts: () => [...document.querySelectorAll('.toast.note')].map((el) => el.querySelector('.toast-text')!.textContent! + (el.querySelector('.toast-undo') ? ' [Undo]' : '')),
+      handled: async (words) => {
+        const button = (label: string) => [...document.querySelectorAll<HTMLElement>('.feed-page button')].find((b) => b.textContent === label);
+        await act(async () => { button('Review handled posts')?.click(); });
+        await settle();
+        const found = [...document.querySelectorAll('.feed-post:has(.feed-handled)')].find((el) => el.textContent!.includes(words))?.textContent ?? '';
+        await act(async () => { button('Close handled posts')?.click(); });
+        return found;
+      },
       push: async (sessions, patch) => { await send({ type: 'state', state: state(sessions, patch) }); await settle(); },
       seen: async (ids) => { await send({ type: 'seen', seen: Object.fromEntries(ids.map((id) => [id, now + MIN])) }); await settle(); },
       press: async (words, label) => {

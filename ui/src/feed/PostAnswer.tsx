@@ -102,13 +102,13 @@ function NextAnswer({ post, told, messageId, next }: { post: FeedPost; told: Tol
 export function PostAnswer(props: AnswerProps): ReactNode {
   const { post, told, content, session, onReview } = props;
   const { input, next, suggestion, round, ending } = content;
-  if (post.type === 'result') return <button type="button" className="primary-button" onClick={() => void feedActions.read(post, told)}>Done</button>;
+  if (post.type === 'result') return null;
   const { source } = post;
-  if (source.type === 'failed') return <button type="button" className="secondary-button" onClick={() => void feedActions.acknowledge(post, told)}>Acknowledge</button>;
+  if (source.type === 'failed') return <button type="button" className="secondary-button" onClick={() => void feedActions.acknowledge(post)}>Acknowledge</button>;
   if (source.type === 'request') return <RequestAnswer post={post} told={told} attention={source.attention} />;
   if (source.type === 'review' && round) return <button type="button" className="primary-button" onClick={onReview}>Review findings</button>;
-  // It ended without its findings: as on its card, there is only closing it.
-  if (source.type === 'review' && ending) return <button type="button" className="secondary-button" onClick={() => void feedActions.cancelReview(post, told, ending.id, ending.end)}>Cancel review</button>;
+  // It ended without its findings: as on its card, there is only closing it, which is the post's cancel.
+  if (source.type === 'review' && ending) return null;
   if (source.type === 'next' && next) return <NextAnswer post={post} told={told} messageId={source.messageId} next={next} />;
   if (input) return isDelegationRequest(input) ? null : <InputAnswer {...props} card={input} />;
   if (content.kind === 'design' && suggestion) return <button type="button" className="primary-button" onClick={onReview}>Review design</button>;

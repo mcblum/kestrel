@@ -41,8 +41,8 @@ export const cancelDesign = (sessionId: string, id: string) => suggestionActions
 /** The review drawn alone, full screen over a page that is not the conversation (feed/PostReview.tsx). */
 export interface DesignOverlay {
   close: () => void;
-  /** An answer that ends the review: what it was, in words, and the work, which gives nothing back when refused. */
-  settle: (text: string, work: () => Promise<unknown>) => void;
+  /** An answer that ends the review, or its cancel: what it was, in words, and the work, which gives nothing back when refused. */
+  settle: (text: string, work: () => Promise<unknown>, cancelled?: boolean) => void;
   /** The designer's session is about to open in place of the page. */
   leave: () => void;
   refusal?: string | null;
@@ -125,7 +125,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion, 
       onAnswer={answer}
       {...(drawings.length ? { drawings, onScreen: (id: string, decision: 'approve' | 'reopen', comments?: readonly string[]) => suggestionActions.answer(sessionId, suggestion.id, DESIGN_ANSWER.screen, undefined, undefined, screenDecision(view.drawings.find((d) => d.id === id)?.key ?? id, decision, comments)).then((r) => r !== undefined) } : {})}
       onClose={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
-      onCancel={() => settle(DESIGN_CANCELLED, () => cancelDesign(sessionId, suggestion.id))}
+      onCancel={() => settle(DESIGN_CANCELLED, () => cancelDesign(sessionId, suggestion.id), true)}
       // The card is drawn in the designer's own session too (MirroredCards.tsx): there opening it changes nothing, so the
       // cursor goes to its message box, which is where talking to the designer happens.
       // On a review of several designs, the designer of the screen on show.

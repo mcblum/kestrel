@@ -1,6 +1,6 @@
 // The posts hidden from Kestrel Feed, as this computer keeps them.
 import { describe, expect, it } from 'vitest';
-import { feedOf, HIDDEN_MAX, hideMarks, type FeedSession, type HideMark } from '@kestrel/navigation';
+import { feedOf, HIDDEN_MAX, hideMarks, keepMark, type FeedSession, type HideMark } from '@kestrel/navigation';
 import { FEED_HIDDEN_KEY, FeedHidden } from './feed-hidden.ts';
 
 const row = (id: string, over: Partial<FeedSession> = {}): FeedSession => ({ id, title: id, state: 'done', note: '', request: null, updatedAt: 10, ...over });
@@ -68,5 +68,30 @@ describe('posts hidden from Feed', () => {
     s.settings.putSetting = putSetting;
     await s.hidden.set(marksOf(row('a')), true);
     expect(Object.keys(await s.hidden.view())).toEqual(['a|result']);
+  });
+
+  it('next steps kept there though read outlast a restart and a read, and end with the step', async () => {
+    const step = row('a', { openCards: { next: 'n1' } });
+    const s = store([step]);
+    s.at.seen = { a: 10 };
+    await s.hidden.set([keepMark('a', 'n1'), keepMark('away', 'n9')], true);
+    expect(Object.keys(await s.make().current())).toEqual(['a|kept', 'away|kept']);
+    s.at.sessions = [row('a', { openCards: { next: 'n2' } })];
+    expect(Object.keys(await s.hidden.current())).toEqual(['away|kept']);
+  });
+
+  it('those kept have their own bound: neither kind keeps the other out', async () => {
+    const s = store([]);
+    await s.hidden.set(Array.from({ length: HIDDEN_MAX }, (_, i) => marksOf(row(`s${i}`))[0]!), true);
+    await s.hidden.set(Array.from({ length: HIDDEN_MAX }, (_, i) => keepMark(`k${i}`, 'n')), true);
+    await expect(s.hidden.set([keepMark('one-more', 'n')], true)).rejects.toThrow('next steps');
+    await expect(s.hidden.set(marksOf(row('one-more')), true)).rejects.toThrow('hidden from Feed already');
+  });
+
+  it('go with a session that is deleted, and only its own', async () => {
+    const s = store([row('a')]);
+    await s.hidden.set([...marksOf(row('a')), keepMark('a', 'n1'), keepMark('ab', 'n1')], true);
+    await s.hidden.forget(['a']);
+    expect(Object.keys(await s.hidden.view())).toEqual(['ab|kept']);
   });
 });

@@ -12,12 +12,12 @@
 .kestrel .feed-post .feed-card > .interaction-card-content > .interaction-card-footer { align-items: center; padding: 14px 20px 16px; border-top: 0; background: transparent; }
 
 .kestrel .feed-source { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--s-ink); }
-.kestrel .feed-project { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
-.kestrel .feed-project > svg.feed-folder { width: 14px; height: 14px; color: var(--tint, var(--s-muted)); }
+.kestrel .feed-project { display: inline-flex; align-items: center; gap: 8px; flex: none; max-width: 45%; font-weight: 600; }
+.kestrel .feed-project > svg.feed-folder { flex: none; width: 14px; height: 14px; color: var(--tint, var(--s-muted)); }
 .kestrel .feed-slash { color: var(--s-muted); }
-.kestrel .feed-session { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; text-align: start; }
+.kestrel .link-button.feed-session { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; text-align: start; }
 .kestrel .feed-session > svg { width: 13px; height: 13px; flex: none; }
-.kestrel .feed-session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel :is(.feed-session-name, .feed-project-name) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .feed-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--s-muted); white-space: nowrap; }
 .kestrel .feed-meta > .status-dot { margin: 0; }
 .kestrel .feed-meta > svg { width: 14px; height: 14px; }
@@ -29,8 +29,7 @@
 /* A long plan shows its start, clearly cut: Show plan has the rest. */
 .kestrel .feed-plan.folded { max-height: 130px; overflow: hidden; mask-image: linear-gradient(to bottom, #000 45%, transparent); }
 .kestrel .feed-quiet { margin: 0; font-size: 12px; color: var(--s-muted); }
-.kestrel .feed-outcome { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-.kestrel .feed-outcome > svg { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+.kestrel .feed-outcome { margin: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 
 .kestrel .feed-pictures { --picture-max: 100%; display: grid; gap: 10px; }
 .kestrel .feed-pictures[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -45,9 +44,10 @@
 .kestrel .feed-part-says { min-width: 0; font-size: 13px; line-height: 20px; }
 
 .kestrel .feed-lead { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-inline-end: auto; }
-.kestrel .feed-link { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
+.kestrel .link-button.feed-link { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
 .kestrel .feed-link > svg { width: 13px; height: 13px; flex: none; }
 .kestrel .feed-post .feed-context + .question-block { margin-top: 0; padding-top: 0; }
+.kestrel .feed-post .card-cancel-row > .feed-link { flex: none; min-height: 30px; }
 .kestrel .feed-reply { display: grid; gap: 12px; }
 .kestrel .feed-reply > textarea { width: 100%; box-sizing: border-box; min-height: 84px; padding: 10px 12px; font-size: 13.5px; line-height: 21px; resize: vertical; }
 .kestrel .feed-reply > .interaction-card-actions { justify-content: flex-start; }
@@ -61,18 +61,57 @@
 .kestrel .feed-post .next-about-link { font-weight: 500; text-decoration: none; }
 .kestrel .feed-post .card-bare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
-.kestrel .feed-results { display: grid; gap: 16px; margin-top: 8px; }
-.kestrel .feed-results > .page-section-header > h2 { font-size: 15px; }
 .kestrel .feed-end, .kestrel .feed-caught-up { display: grid; justify-items: center; gap: 10px; padding: 28px 20px; text-align: center; font-size: 12px; color: var(--s-muted); }
-/* A post's menu, at the edge of its header; the row keeps the height it had without it. */
-.kestrel .feed-menu { display: inline-flex; align-self: center; position: relative; top: 2px; margin: -6px -8px -6px 4px; }
-.kestrel .feed-end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.kestrel .feed-end-actions { color: var(--s-ink); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .kestrel :is(.feed-end, .feed-caught-up):focus { outline: none; }
 .kestrel :is(.feed-end, .feed-caught-up) p { margin: 0; }
 .kestrel .feed-caught-up { padding-top: 48px; }
 .kestrel .feed-caught-up > svg { width: 34px; height: 34px; color: var(--s-ink); }
 .kestrel .feed-caught-up > h2 { margin: 4px 0 0; font-family: inherit; font-size: 17px; font-weight: 600; color: var(--s-ink); }
 .kestrel .feed-caught-up > .feed-end-actions { margin-top: 6px; }
+
+/* A live post's header: where it is from, when and what it is, and Hide with its menu, always in the top corner. Too
+   narrow for one line, the middle goes under the two. */
+.kestrel .feed-post .feed-card:not(.feed-handled) > .interaction-card-header { container-type: inline-size; padding-top: 14px; }
+.kestrel .feed-post .feed-card:not(.feed-handled) > .interaction-card-header > .interaction-card-title { margin-top: 7px; }
+.kestrel .feed-card:not(.feed-handled) .card-caption { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 14px; }
+.kestrel .feed-card:not(.feed-handled) .card-caption-action { display: contents; }
+.kestrel .feed-state { display: inline-flex; align-items: center; gap: 4px 14px; min-width: 0; color: var(--s-muted); }
+.kestrel .feed-tools { display: inline-flex; color: var(--s-ink); }
+/* The small size of a page's own buttons: a card's footer has the larger ones. */
+.kestrel .feed-tools .secondary-button { padding: 6px 11px; font-size: 11px; }
+.kestrel .feed-tools .secondary-button > svg { width: 16px; height: 16px; margin-inline: -2px; }
+@container (width < 600px) {
+  .kestrel .feed-card:not(.feed-handled) .card-caption { grid-template-columns: minmax(0, 1fr) auto; }
+  .kestrel .feed-state { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; }
+}
+
+/* Read or not: the words, the weight of the headline and the paper. The mark of an unread post keeps the room of its
+   command, which takes its place without moving anything. */
+.kestrel .feed-read-mark, .kestrel .feed-unread-mark > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.kestrel .feed-read-mark svg { flex: none; width: 13px; height: 13px; }
+.kestrel .feed-unread-mark { display: inline-grid; justify-items: end; }
+.kestrel .feed-unread-mark > * { grid-area: 1 / 1; transition: opacity .15s ease; }
+.kestrel .feed-unread-mark > .feed-read { opacity: var(--feed-reading, 0); }
+.kestrel .feed-unread-mark > span { opacity: calc(1 - var(--feed-reading, 0)); }
+.kestrel .feed-was-read .feed-card { background: color-mix(in srgb, var(--s-paper) 25%, var(--s-bg)); }
+.kestrel .feed-was-read .feed-card > .interaction-card-header > .interaction-card-title { font-weight: 500; }
+.kestrel .feed-unread .feed-card { cursor: pointer; transition: background-color .16s ease, border-color .16s ease; }
+.kestrel .feed-unread .feed-card :is(pre, code, textarea) { cursor: text; }
+/* Over the card's own surface, not over a control in it, and while its command has the keyboard. */
+.kestrel .feed-unread .feed-card:is(:hover:not(:has(:is(button:not(.feed-read), a, input, textarea, select, label, summary, img):hover)), :has(.feed-read:focus-visible)) {
+  border-color: color-mix(in srgb, var(--s-muted) 55%, var(--s-line));
+  background: color-mix(in srgb, var(--s-ink) 3%, var(--s-paper));
+  --feed-reading: 1;
+}
+@media (hover: none) { .kestrel .feed-unread { --feed-reading: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .kestrel .feed-unread .feed-card, .kestrel .feed-unread-mark > * { transition: none; }
+}
+
+/* The next post's command, focused as one leaves, and the end of the feed stand clear of the toasts. */
+.kestrel .feed-post [data-feed-command], .kestrel .feed-post .feed-card { scroll-margin-block: 16px 180px; }
+.kestrel:has(.toast-stack) .feed-page { padding-block-end: 180px; }
 
 @media (max-width: 560px) {
   .kestrel .feed-post .feed-card > .interaction-card-header,

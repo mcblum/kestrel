@@ -1,10 +1,14 @@
 // The posts hidden from the feed, as this window draws them: the server's record (store `feedHidden`, pushed whole) with
 // what was pressed here laid over it until the server has taken it, so a post leaves at the click and is back, with the
-// reason said, when it was refused. Hiding answers, reads and ends nothing (navigation feed-hidden.ts).
+// reason said, when it was refused. The next steps kept there though read are marks of
+// the same record. Hiding answers, reads and ends nothing (navigation feed-hidden.ts).
 import { useMemo, useSyncExternalStore } from 'react';
-import { HIDE_BATCH, hideMarks, withMarks, type FeedPost, type HiddenPosts, type HideMark } from '@kestrel/navigation';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
+import { HIDE_BATCH, hideMarks, isKept, keepMark, withMarks, type FeedPost, type HiddenPosts, type HideMark } from '@kestrel/navigation';
 import { act, applyFeedHidden, appStore, call, useApp } from '../store.ts';
 import { toasts } from '../toasts.ts';
+import { feedPlace, setPostError } from './feedMemory.ts';
+import { postName } from './postName.ts';
 
 interface Pressed { marks: readonly HideMark[]; on: boolean }
 
@@ -49,10 +53,39 @@ async function change(marks: readonly HideMark[], on: boolean): Promise<boolean>
   return done;
 }
 
-export async function hidePost(post: FeedPost): Promise<void> {
-  const marks = hideMarks(post);
-  const said = toasts.show('Hidden from Feed', () => void change(marks, false));
-  if (!(await change(marks, true))) toasts.dismiss(said);
+/**
+ * Keeps a next step's post while its session is read: for every computer, so it is asked for before the read is. `letGo`
+ * takes back only a mark made here: null when it was kept already.
+ */
+export async function keepNextStep(post: FeedPost): Promise<{ taken: boolean; letGo: (() => Promise<boolean>) | null }> {
+  if (post.type !== 'waiting' || post.source.type !== 'next' || isKept(post.sessionId, post.source.messageId, appStore.get().feedHidden)) return { taken: true, letGo: null };
+  const marks = [keepMark(post.sessionId, post.source.messageId)];
+  return { taken: await change(marks, true), letGo: () => change(marks, false) };
 }
 
-export const showPost = (post: FeedPost): Promise<boolean> => change(hideMarks(post), false);
+/** The toast that offers to show a post again, until it is shown some other way. */
+const offered = new Map<string, number>();
+
+/** What hiding leaves as it was, in a word: nothing about the post itself changes. */
+export const stillSo = (post: FeedPost): string => (post.type === 'result' ? 'Still unread.'
+  : post.source.type === 'review' || (post.source.type === 'suggestion' && post.source.kind === DESIGN_KIND) ? 'Review still open.' : 'Still waiting.');
+
+export async function hidePost(post: FeedPost): Promise<void> {
+  setPostError(post.key, null);
+  const said = toasts.show(`${postName(post, appStore.get())} hidden. ${stillSo(post)}`, () => showPost(post));
+  offered.set(post.key, said);
+  if (await change(hideMarks(post), true)) return;
+  toasts.dismiss(said);
+  setPostError(post.key, appStore.get().error);
+}
+
+export async function showPost(post: FeedPost): Promise<void> {
+  const said = offered.get(post.key);
+  if (said !== undefined) toasts.dismiss(said);
+  offered.delete(post.key);
+  setPostError(post.key, null);
+  feedPlace.restored = post.key;
+  if (await change(hideMarks(post), false)) return;
+  feedPlace.restored = null;
+  setPostError(post.key, appStore.get().error);
+}

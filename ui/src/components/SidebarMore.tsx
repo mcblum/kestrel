@@ -8,7 +8,7 @@ import { useCliUpdates, updateCount } from '../cliUpdates.ts';
 import { useUpdateState } from './UpdateNotice.tsx';
 import { useFollowupCount } from '../followups/FollowupCount.tsx';
 import { useOpenRequestTones } from '../pages/useWorkspaceRequests.ts';
-import { useFeedCount } from '../feed/useFeed.ts';
+import { useFeedCounts } from '../feed/useFeed.ts';
 import './sidebar-more.css';
 
 const labels: Record<MenuItem, string> = {
@@ -43,12 +43,12 @@ export function SidebarMore({ menu, hidden, rows, count, rail = false }: {
   const flyout = useRef<HTMLDivElement>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const followups = useFollowupCount();
-  const feed = useFeedCount();
+  const feed = useFeedCounts();
   const requests = useOpenRequestTones();
   const reviews = useApp((s) => s.reviewRequests.requests.length);
   const tickets = useApp((s) => s.tickets.tickets.length);
   const counts: Partial<Record<MenuItem, number>> = {
-    feed,
+    feed: feed.waiting + feed.results,
     bearings: followups,
     'pull-requests': requests.reduce((total, request) => total + request.count, 0),
     'code-reviews': reviews,

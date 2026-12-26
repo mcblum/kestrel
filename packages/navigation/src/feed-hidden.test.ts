@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestAttention } from '@kestrel/agent-contract/sessions';
 import { feedOf, type FeedInput, type FeedPost, type FeedSession } from './feed.ts';
-import { asHideMarks, hiddenSession, hideMarks, sanitizeHidden, stillThere, withMarks, type HiddenPosts } from './feed-hidden.ts';
+import { asHideMarks, hiddenSession, hideMarks, isKept, keepMark, sanitizeHidden, stillThere, withMarks, type HiddenPosts } from './feed-hidden.ts';
 
 const row = (id: string, over: Partial<FeedSession> = {}): FeedSession => ({ id, title: id, state: 'done', note: '', request: null, updatedAt: 10, ...over });
 const feed = (sessions: FeedSession[], over: Partial<FeedInput<FeedSession>> = {}) => feedOf({ sessions, seen: {}, attention: new Map(), links: [], workstreams: [], ...over });
@@ -94,5 +94,35 @@ describe('hiding a post', () => {
     expect(asHideMarks(JSON.parse(JSON.stringify(marks)))).toEqual(marks);
     for (const bad of [null, [], [{ id: 'a|x', rev: 'nope' }], [{ id: 'nosession', rev: marks[0]!.rev }], [{ id: `a|${'x'.repeat(400)}`, rev: marks[0]!.rev }]]) expect(asHideMarks(bad)).toBeNull();
     expect(sanitizeHidden({ 'a|result': marks[0]!.rev, 'a|x': 4, bad: marks[0]!.rev })).toEqual({ 'a|result': marks[0]!.rev });
+  });
+});
+
+describe('a next step kept in the feed though its session was read', () => {
+  const step = row('a', { openCards: { next: 'n1' } });
+  const kept = withMarks({}, [keepMark('a', 'n1')], true);
+
+  it('hides nothing, and hidden wins over it, in either order', () => {
+    expect(feed([step], { hidden: kept })).toMatchObject({ waiting: [{ rev: 'n1' }], hidden: [] });
+    const both = hide(all([step]), kept);
+    expect(Object.keys(both)).toHaveLength(2);
+    expect(feed([step], { hidden: both, seen: { a: 10 } })).toMatchObject({ waiting: [], results: [], hidden: [{ rev: 'n1' }] });
+    const shown = withMarks(both, all([step]).flatMap(hideMarks), false);
+    expect(shown).toEqual(kept);
+    expect(feed([step], { hidden: shown, seen: { a: 10 } }).waiting).toHaveLength(1);
+  });
+
+  it('is a mark as any other on the way in, and holds no id of the message', () => {
+    expect(asHideMarks([keepMark('a', 'n1')])).toEqual([keepMark('a', 'n1')]);
+    expect(sanitizeHidden(kept)).toEqual(kept);
+    expect(JSON.stringify(kept)).not.toContain('n1');
+    expect([isKept('a', 'n1', kept), isKept('a', 'n2', kept), isKept('b', 'n1', kept)]).toEqual([true, false, false]);
+  });
+
+  it('is over once answered, dismissed or replaced, not by a read, nor before the cards are known', () => {
+    const { id, rev } = keepMark('a', 'n1');
+    expect(stillThere(id, rev, step, { a: 10 }, true)).toBe(true);
+    expect(stillThere(id, rev, row('a'), {}, true)).toBe(false);
+    expect(stillThere(id, rev, row('a', { openCards: { next: 'n2' } }), {}, true)).toBe(false);
+    expect(stillThere(id, rev, row('a'), {}, false)).toBe(true);
   });
 });

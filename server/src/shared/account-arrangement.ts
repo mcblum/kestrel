@@ -10,7 +10,7 @@
 //   menu|<destination>|hidden                                      each top destination independently
 //   c|p|<project>, c|t|<tag>, c|w|<workstream>, c|ws                    Settings → Colours
 //   d|<request key>          true while a review request is dismissed
-//   f|<session>|<slot>       the occurrence of a post hidden from Kestrel Feed (navigation feed-hidden.ts)
+//   f|<session>|<slot>       the occurrence of a post hidden from Kestrel Feed, or of a next step kept there (`kept`; navigation feed-hidden.ts)
 //   p|<kind>:<id>, o|pins    the pins (shared/account-pins.ts)
 //   pj|<project>|name|<computer>, pj|<project>|archived|<computer>      a project's name and archive, one per computer
 //                            that holds it, and `account` for one set from a computer that does not; the latest

@@ -13,7 +13,8 @@ import type { PictureRef } from '../components/useBlobUrl.ts';
 import { projectName } from '../labels.ts';
 import { opener } from '../route.ts';
 import { drafts, useApp } from '../store.ts';
-import { feedDraftId, openPost, type Told } from './feedActions.ts';
+import { feedDraftId, openPost } from './feedActions.ts';
+import { postName } from './postName.ts';
 
 const NO_PROJECTS: readonly never[] = [];
 const DAY_MS = 24 * 60 * 60_000;
@@ -28,17 +29,16 @@ export function postTime(at: number, now = Date.now()): string {
 }
 
 /** The project, tinted as everywhere, and the session, opening at what the post is about. */
-export function PostSource({ post, told, session, at }: { post: FeedPost; told: Told; session: SessionView; at?: string }) {
+export function PostSource({ post, session, at }: { post: FeedPost; session: SessionView; at?: string }) {
   const project = useApp((s) => projectName(session, s.workspace?.projects ?? NO_PROJECTS));
-  const workstream = useApp((s) => (post.type === 'result' && post.workstreamId
-    ? [...(s.workspace?.workstreams ?? []), ...(s.workspace?.archivedWorkstreams ?? [])].find((w) => w.id === post.workstreamId)?.name : undefined));
+  const name = useApp((s) => postName(post, s));
   const tint = useSessionTint(session);
   return (
     <span className="feed-source">
-      <span className="feed-project"><Folder aria-hidden className={`feed-folder${tint.className}`} style={tint.style} />{project}</span>
+      <span className="feed-project"><Folder aria-hidden className={`feed-folder${tint.className}`} style={tint.style} /><span className="feed-project-name">{project}</span></span>
       <span aria-hidden className="feed-slash">/</span>
-      <button type="button" className="link-button feed-session" aria-label={`Open session: ${session.title}`} {...opener((newTab) => openPost(post, told, session.id, at, newTab))}>
-        <span className="feed-session-name">{workstream ?? session.title}</span><ArrowUpRight aria-hidden />
+      <button type="button" className="link-button feed-session" aria-label={`Open session: ${session.title}`} {...opener((newTab) => openPost(post, session.id, at, newTab))}>
+        <span className="feed-session-name">{name}</span><ArrowUpRight aria-hidden />
       </button>
     </span>
   );
@@ -82,13 +82,13 @@ export function PostPictures({ pictures, onOpen }: { pictures: readonly PictureR
 export const filePictures = (sessionId: string, files: readonly FileCard[]): PictureRef[] => files.map((f) => ({ sessionId, kind: 'raw', name: f.path, alt: f.caption ?? f.name }));
 
 /** One part of a piece of work several sessions finished: its session, and what it came to. */
-function PartRow({ post, told, session, reading }: { post: FeedPost; told: Told; session: SessionView; reading: boolean }) {
+function PartRow({ post, session, reading }: { post: FeedPost; session: SessionView; reading: boolean }) {
   const messages = useSessionMessages(session, reading);
   const content = messages && resultContent(messages, session, markdownToText);
   const says = content && content.headline !== session.title ? content.headline : undefined;
   return (
     <li>
-      <button type="button" className="link-button feed-session" aria-label={`Open session: ${session.title}`} {...opener((newTab) => openPost(post, told, session.id, content?.at, newTab))}>
+      <button type="button" className="link-button feed-session" aria-label={`Open session: ${session.title}`} {...opener((newTab) => openPost(post, session.id, content?.at, newTab))}>
         <span className="feed-session-name">{session.title}</span><ArrowUpRight aria-hidden />
       </button>
       {says && <span className="feed-part-says">{says}</span>}
@@ -96,12 +96,12 @@ function PartRow({ post, told, session, reading }: { post: FeedPost; told: Told;
   );
 }
 
-export function PostPieces({ post, told, reading }: { post: Extract<FeedPost, { type: 'result' }>; told: Told; reading: boolean }) {
+export function PostPieces({ post, reading }: { post: Extract<FeedPost, { type: 'result' }>; reading: boolean }) {
   const byId = useApp((s) => s.sessionsById);
   // Named by its workstream, the post lists every part; under its lead's own name, the others.
   const parts = (post.workstreamId ? post.sessionIds : post.sessionIds.slice(1)).flatMap((id) => byId.get(id) ?? []);
   if (parts.length === 0) return null;
-  return <ul className="feed-parts" aria-label="Parts">{parts.map((s) => <PartRow key={s.id} post={post} told={told} session={s} reading={reading} />)}</ul>;
+  return <ul className="feed-parts" aria-label="Parts">{parts.map((s) => <PartRow key={s.id} post={post} session={s} reading={reading} />)}</ul>;
 }
 
 /** What is typed in a post, kept as every draft is: by what the post is about. */

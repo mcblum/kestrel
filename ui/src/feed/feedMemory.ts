@@ -1,9 +1,10 @@
-// What this window remembers of the feed: the posts handled here, as receipts, and the next steps opened and not yet
-// answered. Kept for the account in this browser, so a reload or Back finds the feed as it was left. A receipt never
+// What this window remembers of the feed: the posts answered here, as receipts. Kept for the account in this
+// browser, so a reload or Back finds the feed as it was left. A receipt never
 // decides that something is done: the server's row does (navigation feed.ts), and a receipt whose post still waits after
 // `RECEIPT_TRUST_MS` gives way to it. Errors and what is open are the page's own and are not stored.
 import { useMemo, useSyncExternalStore } from 'react';
 import { occurrenceOf, type FeedKind, type FeedPost } from '@kestrel/navigation';
+import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import type { Draft } from '../components/cardAnswers.ts';
 import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimized.ts';
 
@@ -16,15 +17,13 @@ export interface Receipt {
   handledAt: number;
   /** The card it was answered on, until its own line, which says what became of it, is `text`. */
   card?: { sessionId: string; id: string };
-  /** Out of the feed itself since it was caught up: found under Review handled posts. */
-  past?: true;
+  /** An answer or a decision, so it is a handled post. A receipt an earlier version stored does not say (`isAnswer`). */
+  answered?: true;
 }
 
 const RECEIPTS = 'feed.receipts';
-const KEPT = 'feed.kept-next-steps';
 const RECEIPTS_MAX = 40;
-const KEPT_MAX = 100;
-const RECEIPT_AGE_MS = 24 * 60 * 60_000;
+export const RECEIPT_AGE_MS = 24 * 60 * 60_000;
 /** How long a receipt is taken at its word while the row still says the post waits: the answer is on its way. */
 export const RECEIPT_TRUST_MS = 60_000;
 
@@ -51,44 +50,27 @@ const saveReceipts = (list: readonly Receipt[]): void => saveCardSetting(RECEIPT
 export function addReceipts(receipts: readonly Receipt[]): void {
   const ids = new Set(receipts.map((r) => occurrenceOf(r.post)));
   const now = Date.now();
-  saveReceipts([...receiptsNow().filter((r) => !ids.has(occurrenceOf(r.post)) && now - r.handledAt < RECEIPT_AGE_MS), ...receipts]);
+  saveReceipts([...receiptsNow().filter((r) => isAnswer(r) && !ids.has(occurrenceOf(r.post)) && now - r.handledAt < RECEIPT_AGE_MS), ...receipts]);
 }
 export const addReceipt = (receipt: Receipt): void => addReceipts([receipt]);
 
-export function removeReceipts(posts: readonly Pick<FeedPost, 'key' | 'rev'>[]): void {
-  const ids = new Set(posts.map(occurrenceOf));
-  saveReceipts(receiptsNow().filter((r) => !ids.has(occurrenceOf(r.post))));
-}
-export const removeReceipt = (post: Pick<FeedPost, 'key' | 'rev'>): void => removeReceipts([post]);
+/** The words an earlier version's receipt had for what is no answer: a read, a dismissal, a cancel. */
+const NO_ANSWER: ReadonlySet<string> = new Set(['Read', 'Dismissed', 'Cancelled', 'Declined', 'Acknowledged', 'Request cancelled', 'Review cancelled', 'Design review cancelled']);
+/** What such a receipt says, in the feed's own words, only of an answer. */
+const SAID = /^(You replied|Asked the agent to) /;
 
-/** The feed is caught up: what was handled leaves it for Review handled posts. */
-export function retireReceipts(): void {
-  const list = receiptsNow();
-  if (list.some((r) => !r.past)) saveReceipts(list.map((r) => ({ ...r, past: true as const })));
+/** Whether a receipt is of an answer or a decision. One that does not say is believed only where its words can mean nothing else. */
+export function isAnswer({ post, text, answered }: Receipt): boolean {
+  if (answered) return true;
+  if (SAID.test(text)) return true;
+  if (NO_ANSWER.has(text) || post.type === 'result') return false;
+  // A card that ended by its own handler left its own line, which may be of a cancel as well.
+  return post.source.type === 'input' || post.source.type === 'next' || post.source.type === 'review' || (post.source.type === 'suggestion' && post.source.kind === DESIGN_KIND);
 }
 
 export function useReceipts(): readonly Receipt[] {
   const raw = useCardSetting(RECEIPTS, '[]');
   return useMemo(() => parseList(raw, isReceipt), [raw]);
-}
-
-const isText = (v: unknown): v is string => typeof v === 'string';
-
-/** A next step was opened from the feed: reading it is not answering it, so its post stays. */
-export function keepNextStep(rev: string): void {
-  const list = parseList(readCardSetting(KEPT, '[]'), isText);
-  if (!list.includes(rev)) saveCardSetting(KEPT, JSON.stringify([...list, rev].slice(-KEPT_MAX)));
-}
-
-/** It was marked read: the question goes with its session's unread mark, as one never opened does. */
-export function releaseNextStep(rev: string): void {
-  const list = parseList(readCardSetting(KEPT, '[]'), isText);
-  if (list.includes(rev)) saveCardSetting(KEPT, JSON.stringify(list.filter((r) => r !== rev)));
-}
-
-export function useKeptNextSteps(): ReadonlySet<string> {
-  const raw = useCardSetting(KEPT, '[]');
-  return useMemo(() => new Set(parseList(raw, isText)), [raw]);
 }
 
 // ---- why an answer was not taken, by post ------------------------------------------------------------------------------
@@ -139,13 +121,14 @@ export const feedPlace = {
   replying: new Set<string>(),
   /** Posts whose review is open over the feed. */
   reviewing: new Set<string>(),
-  /** The post answered just now, for the focus: its receipt takes it. */
-  answered: null as string | null,
+  /** The post an Undo is bringing back, for the focus. */
+  restored: null as string | null,
   /** Posts that have been near the screen: their conversations are held already, so they are drawn whole at once. */
   near: new Set<string>(),
   /** What is picked in a post's questions, by post: a refusal or a tab left and come back to finds it. */
   picks: new Map<string, readonly Draft[]>(),
-  pages: { waiting: 1, results: 1 },
-  /** The hidden posts are shown at the end of the feed. */
-  showingHidden: false,
+  /** How many pages of results are drawn. */
+  pages: 1,
+  /** Which posts are shown after the end of the feed. */
+  showing: null as 'handled' | 'hidden' | null,
 };

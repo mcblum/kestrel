@@ -779,7 +779,13 @@ export class Workspace {
       await settings.unarchive(tx, 'session', id);
       return this.takePinsOff(tx, [{ kind: 'session', id }]);
     });
+    await this.forgetFeedMarks([id]);
     this.wrote(unpinned);
+  }
+
+  /** The sessions are gone already: a mark that could not be dropped is only left over, and is said. */
+  private async forgetFeedMarks(sessionIds: readonly string[]): Promise<void> {
+    await this.feedHidden.forget(sessionIds).catch((error: unknown) => console.error('[kestrel] could not drop the Feed marks of a deleted session', error));
   }
 
   // ---- imported sessions (docs/designs/import.md, sections 5 and 9a) ---------------------------
@@ -819,7 +825,10 @@ export class Workspace {
       const unpinned = await this.takePinsOff(tx, removed.map((id) => ({ kind: 'session' as const, id })));
       return { removed, kept: ofImport.filter(wasContinued).map((s) => s.id), unpinned };
     });
-    if (result.removed.length > 0) this.wrote(result.unpinned);
+    if (result.removed.length > 0) {
+      await this.forgetFeedMarks(result.removed);
+      this.wrote(result.unpinned);
+    }
     return { removed: result.removed, kept: result.kept };
   }
 

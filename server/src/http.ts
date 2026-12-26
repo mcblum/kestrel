@@ -1346,7 +1346,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       }
     }
 
-    // Posts hidden from Kestrel Feed, or shown again (feed/feed-hidden.ts): nothing they wait for is answered or read.
+    // Posts hidden from Kestrel Feed, or shown again, and next steps kept there though read (feed/feed-hidden.ts): nothing they wait for is answered or read.
     if (parts[1] === 'feed' && parts[2] === 'hidden' && parts.length === 3 && method === 'PUT') {
       const body = await readJson(req);
       const marks = asHideMarks(body.marks);
