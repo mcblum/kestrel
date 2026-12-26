@@ -3,6 +3,8 @@ import { containerOf, parseViewPath, PROJECT_TABS, projectTab, projectTabOf, sel
 
 const every: View[] = [
   { kind: 'overview' },
+  { kind: 'overview', section: 'needs-you' },
+  { kind: 'overview', section: 'done' },
   { kind: 'feed' },
   { kind: 'attention' },
   { kind: 'all' },
@@ -121,6 +123,7 @@ describe('page routes', () => {
   it('reads anything unknown as the Overview', () => {
     expect(parseViewPath('#/nowhere')).toEqual({ kind: 'overview' });
     expect(parseViewPath('#/project/')).toEqual({ kind: 'overview' });
+    expect(parseViewPath('#/overview/nowhere')).toEqual({ kind: 'overview' });
   });
 });
 
@@ -159,6 +162,8 @@ describe('the sidebar row an open page selects', () => {
     expect(selectsRow({ kind: 'tag', id: 'x' }, { kind: 'tag', id: 'x' })).toBe(true);
     expect(selectsRow({ kind: 'overview' }, { kind: 'overview' })).toBe(true);
     expect(selectsRow(null, { kind: 'overview' })).toBe(false);
+    expect(selectsRow({ kind: 'overview', section: 'unread' }, { kind: 'overview' })).toBe(true);
+    expect(containerOf({ kind: 'overview', section: 'unread' })).toEqual({ kind: 'overview' });
   });
 
   it('keeps a project selected on its Settings tab', () => {

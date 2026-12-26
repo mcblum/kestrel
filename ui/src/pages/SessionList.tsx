@@ -12,6 +12,10 @@ import { SessionTable } from './SessionTable.tsx';
 
 export const sessionCount = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
+/** What a session list's search looks through. */
+export const searchText = (s: SessionView, workspace: WorkspaceState): string =>
+  `${s.title} ${projectName(s, workspace.projects)} ${workspace.groups.find((g) => g.id === s.groupId)?.name ?? ''} ${AGENT_LABEL[s.agent]} ${s.note} ${s.tags.join(' ')}`;
+
 interface Props {
   view: { kind: ViewKind; id?: string; filter?: Filters['status'] };
   workspace: WorkspaceState;
@@ -28,8 +32,7 @@ export function SessionList({ view, workspace, sessions, title, elsewhere, onNew
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const counts = useMemo(() => countByFilter(sessions), [sessions]);
   const rows = useMemo(() => {
-    const haystack = (s: SessionView) => `${s.title} ${projectName(s, workspace.projects)} ${workspace.groups.find((g) => g.id === s.groupId)?.name ?? ''} ${AGENT_LABEL[s.agent]} ${s.note} ${s.tags.join(' ')}`;
-    return sortSessions(applyFilters(sessions, filters, haystack), sort, (s) => projectName(s, workspace.projects));
+    return sortSessions(applyFilters(sessions, filters, (s) => searchText(s, workspace)), sort, (s) => projectName(s, workspace.projects));
   }, [sessions, filters, sort, workspace]);
   const empty = emptyState({ view: view.kind, shown: rows.length, unfiltered: sessions.length, projects: workspace.projects.length, sessions: workspace.sessions.length });
   const clear = () => setFilters(NO_FILTERS);

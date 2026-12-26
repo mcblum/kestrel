@@ -233,3 +233,31 @@ test('reads ahead that finish out of order still keep eight', async () => {
     assert.deepEqual(kept(), [...ids.slice(2, 9), 's0']);
   });
 });
+
+for (const [name, ask, quietly] of [
+  ['a page', (store: any) => store.actions.loadDetail('a', true, true), false],
+  ['a preview', (store: any) => store.actions.readPreview('a', true), true],
+] as const) {
+  test(`${name} that asks the computer afresh while an ordinary read is on its way gets its fresh read after it, once`, async () => {
+    await withStore(async ({ store, push }) => {
+      const asked: string[] = [];
+      let land = () => {};
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (!/\/api\/sessions\/a(\?|$)/.test(url)) return Response.json({ error: 'Not found' }, { status: 404 });
+        const fresh = url.endsWith('?again=1');
+        asked.push(fresh ? 'fresh' : 'held');
+        if (!fresh) await new Promise<void>((resolve) => { land = resolve; });
+        return detail(row('a', 1), fresh ? 'fresh' : 'held')();
+      }) as typeof fetch;
+      await push(workspace([row('a', 1)]));
+      await act(async () => (quietly ? store.actions.readPreview('a') : store.actions.loadDetail('a')));
+      await act(async () => { ask(store); ask(store); });
+      assert.deepEqual(asked, ['held']);
+      land();
+      await settle();
+      assert.deepEqual(asked, ['held', 'fresh']);
+      assert.equal(store.appStore.get().details.get('a').messages[0].text, 'fresh');
+    });
+  });
+}

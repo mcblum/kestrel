@@ -48,13 +48,6 @@ test('a family stands where its lead does, siblings keep the order given, and a 
   assert.equal(new Set(ids(last.rows)).size, 50, 'every session once');
 });
 
-test('a short list takes pages of its own size', () => {
-  const page = sessionPage(flatFamilies(list(12)), 1, none, 5);
-
-  assert.deepEqual(ids(page.rows), ['s0', 's1', 's2', 's3', 's4']);
-  assert.deepEqual([page.shown, page.total, page.next], [5, 12, 5]);
-});
-
 test('a large family shows its first few, then its own Show more, which pushes no other row away', () => {
   const sessions = list(100);
   const children = Array.from({ length: 60 }, (_, n) => `s${n + 1}`);

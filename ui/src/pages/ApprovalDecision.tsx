@@ -15,7 +15,7 @@ const FOLD_LINES = 6;
 const FOLD_CHARS = 480;
 
 /** A command in full, or its first lines clearly faded with a control to show all of it. */
-export function CommandDetail({ text, more = 'qrow-more' }: { text: string; /** The control's class, where a text link is the shared one. */ more?: string }) {
+export function CommandDetail({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.split('\n').length > FOLD_LINES || text.length > FOLD_CHARS;
   if (!text.trim()) return null;
@@ -23,7 +23,7 @@ export function CommandDetail({ text, more = 'qrow-more' }: { text: string; /** 
     <div className="qrow-command-wrap">
       <pre className={`qrow-command${long && !open ? ' folded' : ''}`}>{text}</pre>
       {long && (
-        <button type="button" className={more} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show all'}
         </button>
       )}
@@ -31,7 +31,10 @@ export function CommandDetail({ text, more = 'qrow-more' }: { text: string; /** 
   );
 }
 
-export function ApprovalDecision({ sessionId, card }: { sessionId: string; card: InputCard }) {
+/** How an answer given here goes: sent, then taken or refused. */
+export type AnswerStep = 'sent' | 'taken' | 'refused';
+
+export function ApprovalDecision({ sessionId, card, onStep }: { sessionId: string; card: InputCard; onStep?: (step: AnswerStep) => void }) {
   const submission = useCardSubmission(sessionId, 'input', card.id);
   const [error, setError] = useState<string | null>(null);
   // Another card (or the same one answered elsewhere): start clean.
@@ -41,7 +44,9 @@ export function ApprovalDecision({ sessionId, card }: { sessionId: string; card:
 
   const pick = async (answer: CardAnswer) => {
     setError(null);
+    onStep?.('sent');
     const refused = await actions.answerHere(sessionId, card.id, answer);
+    onStep?.(refused ? 'refused' : 'taken');
     // The row leaves the list when the session runs again; with another card still waiting it
     // stays, so fetch the conversation again to show that one.
     actions.loadDetail(sessionId, true);

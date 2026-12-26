@@ -44,7 +44,7 @@ export function PostBody({ post, content, session, near, quiet = false, onReview
   return <>
     {content.context && !quiet && <div className="feed-context prose"><Markdown text={content.context} sessionId={session.id} /></div>}
     {design ? <DesignPictures suggestion={design} {...(onReview ? { onOpen: onReview } : {})} /> : <PostPictures pictures={pictures} />}
-    {command && command.trim() !== content.headline && command !== content.context && <CommandDetail text={command} more="link-button" />}
+    {command && command.trim() !== content.headline && command !== content.context && <CommandDetail text={command} />}
     {input?.sandboxOffer && <SandboxOfferNote />}
     {post.type === 'result' && <PostPieces post={post} reading={near} />}
     {children}

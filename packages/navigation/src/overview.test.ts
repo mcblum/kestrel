@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '@kestrel/agent-contract/core';
-import { activityGarden, RECENT_DONE, overviewSection, overviewSections, showsStatus } from './overview.ts';
+import { activityGarden, overviewSection, overviewSections } from './overview.ts';
 
 type Row = Pick<SessionView, 'id' | 'state' | 'note' | 'landedIn' | 'request' | 'updatedAt'> & { lastActivityAt?: number };
 const row = (id: string, over: Partial<Row> = {}): Row => ({ id, state: 'done', note: '', landedIn: null, request: null, updatedAt: 10, ...over });
@@ -54,33 +54,20 @@ describe('the Overview sections', () => {
     expect(rows.working.map((s) => s.id)).toEqual(['w-new', 'w-old']);
   });
 
-  it('shows the newest few done and counts them all', () => {
-    const done = Array.from({ length: RECENT_DONE + 2 }, (_, i) => row(`d${i}`, { updatedAt: i }));
-    const seen = Object.fromEntries(done.map((s) => [s.id, s.updatedAt]));
-    const { rows, counts } = overviewSections(done, seen);
-    expect(rows.done).toHaveLength(RECENT_DONE);
-    expect(rows.done[0]!.id).toBe(`d${RECENT_DONE + 1}`);
-    expect(counts.done).toBe(RECENT_DONE + 2);
-  });
-});
-
-describe('the Status column of a section', () => {
-  it('is left out when every row would say the same', () => {
-    expect(showsStatus([row('a'), row('b')])).toBe(false);
-    expect(showsStatus([row('a', { state: 'running' }), row('b', { state: 'running' })])).toBe(false);
-    expect(showsStatus([])).toBe(false);
-  });
-
-  it('is kept when rows differ', () => {
-    expect(showsStatus([row('a'), row('b', { request: 'open' })])).toBe(true);
-    expect(showsStatus([row('a'), row('b', { landedIn: 'p' })])).toBe(false);
+  it('lists every finished session, newest first', () => {
+    const done = Array.from({ length: 40 }, (_, i) => row(`d${i}`, { updatedAt: i }));
+    const { rows, counts } = overviewSections(done, Object.fromEntries(done.map((s) => [s.id, s.updatedAt])));
+    expect(rows.done).toHaveLength(40);
+    expect(rows.done[0]!.id).toBe('d39');
+    expect(counts.done).toBe(40);
   });
 });
 
 describe('activity garden', () => {
   it('keeps exactly thirty local days ending today, including empty days', () => {
     const now = new Date(2026, 10, 18, 12);
-    const { days } = activityGarden([], now);
+    const { days, peak } = activityGarden([], now);
+    expect(peak).toBe(0);
     expect(days).toHaveLength(30);
     expect(days[0]!.key).toBe('2026-10-20');
     expect(days[29]!.key).toBe('2026-11-18');
@@ -90,8 +77,9 @@ describe('activity garden', () => {
   it('counts a completed session once, excludes missing and future timestamps, and separates local days', () => {
     const now = new Date(2026, 10, 18, 12);
     const a = { id: 'a', completedAt: new Date(2026, 10, 18, 0, 1).getTime() };
-    const { days, total } = activityGarden([a, a, { id: 'b', completedAt: new Date(2026, 10, 17, 23, 59).getTime() }, { id: 'running' }, { id: 'future', completedAt: now.getTime() + 1 }, { id: 'old', completedAt: new Date(2026, 9, 19).getTime() }], now);
+    const { days, total, peak } = activityGarden([a, a, { id: 'b', completedAt: new Date(2026, 10, 17, 23, 59).getTime() }, { id: 'running' }, { id: 'future', completedAt: now.getTime() + 1 }, { id: 'old', completedAt: new Date(2026, 9, 19).getTime() }], now);
     expect(total).toBe(2);
+    expect(peak).toBe(1);
     expect(days.find(d => d.key === '2026-11-18')?.sessions.map(s => s.id)).toEqual(['a']);
     expect(days.find(d => d.key === '2026-11-17')?.sessions.map(s => s.id)).toEqual(['b']);
     expect(days.find(d => d.key === '2026-10-19')).toBeUndefined();

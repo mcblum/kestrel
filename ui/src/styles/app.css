@@ -377,9 +377,6 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .stable { --request-column-max: 140px; display: block; container: session-list / inline-size; }
 .kestrel .thead, .kestrel .trow { display: grid; grid-template-columns: minmax(0, 1fr) 130px minmax(110px, var(--request-column-max)) 64px; align-items: center; gap: 12px; }
 .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 130px 130px minmax(110px, var(--request-column-max)) 64px; }
-/* No Status column (an Overview section whose heading says it): the other columns keep their widths. */
-.kestrel .stable.no-status .thead, .kestrel .stable.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(110px, var(--request-column-max)) 64px; }
-.kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) 130px minmax(110px, var(--request-column-max)) 64px; }
 .kestrel .thead { border-bottom: 1px solid var(--s-line); padding: 0 var(--session-row-inset); height: 28px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
 .kestrel .thead-cell { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; display: inline-flex; align-items: center; gap: 3px; }
 .kestrel button.thead-cell { cursor: pointer; }
@@ -388,7 +385,6 @@ body { background: light-dark(#fafbf9, #171a19); }
 .kestrel .tcell-age { text-align: right; justify-content: flex-end; color: var(--s-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .kestrel .trow { width: 100%; padding: 9px var(--session-row-inset); background: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); color: var(--s-ink); font: inherit; text-align: left; cursor: pointer; }
 .kestrel .trow:hover { background: color-mix(in srgb, var(--s-ink) 4%, transparent); }
-.kestrel .trow-inline-project::before { content: '·'; margin-right: 8px; }
 
 .kestrel .tcell-main { display: grid; gap: 2px; min-width: 0; }
 .kestrel .tcell-main:has(> .listing-check) { grid-template-columns: var(--listing-check) minmax(0, 1fr); column-gap: var(--listing-inset); }

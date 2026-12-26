@@ -41,7 +41,7 @@ export function WorkspacePage({ view }: { view: View }) {
   if (view.kind === 'followup') return <PlanPage key={view.id} id={view.id} />;
   if (view.kind === 'artifacts') return view.add ? <ArtifactAddPage key={`${view.owner?.kind ?? ''}:${view.owner?.id ?? ''}`} owner={view.owner} /> : <ArtifactsPage filter={view.filter} />;
   if (view.kind === 'artifact') return view.rename ? <ArtifactRenamePage key={view.id} id={view.id} /> : <ArtifactTabPage key={view.id} id={view.id} />;
-  if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} /></OnboardingGate>;
+  if (view.kind === 'overview') return <OnboardingGate><OverviewPage workspace={workspace} section={view.section} /></OnboardingGate>;
   if (view.kind === 'attention') return <NeedsYouPage workspace={workspace} />;
   if (view.kind === 'pull-requests') return <PullRequestsPage workspace={workspace} filter={view.filter ?? DEFAULT_REQUEST_FILTER} />;
   if (view.kind === 'settings') return <SettingsPage section={view.section} />;

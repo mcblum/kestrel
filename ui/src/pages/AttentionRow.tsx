@@ -16,7 +16,7 @@ import { FilingTag } from '../components/FilingTag.tsx';
 import { opener, openSession } from '../route.ts';
 import { actions, focusRequests, useApp } from '../store.ts';
 import { ApprovalDecision } from './ApprovalDecision.tsx';
-import { askText, openCard } from '../waitingAsk.ts';
+import { askText, cardIsMissing, failureText, isDecidable, openCard } from '../waitingAsk.ts';
 
 const firstLine = (text: string, max = 160) => {
   const line = (text.split('\n').find((l) => l.trim()) ?? '').trim();
@@ -28,24 +28,36 @@ interface Props {
   workspace: WorkspaceState;
   /** What its pull request needs of the user; null when nothing. */
   attention?: RequestAttention | null;
+  /** One of a page of previews: a conversation that cannot be read is no error, and the row does with what it knows. */
+  quiet?: boolean;
 }
 
-export const AttentionRow = memo(function AttentionRow({ session, workspace, attention = null }: Props) {
+export const AttentionRow = memo(function AttentionRow({ session, workspace, attention = null, quiet = false }: Props) {
   const status = statusOf(session);
   // Listed for its pull request alone: the session itself waits on nothing.
   const forRequest = attention !== null && status !== 'needs-you' && status !== 'failed';
   const detail = useApp((s) => s.details.get(session.id));
   const liveMessages = useApp((s) => s.live.get(session.id)?.messages);
-  useEffect(() => void (forRequest ? undefined : actions.loadDetail(session.id)), [session, forRequest]);
+  // The row can say a card waits before the conversation held here has it: read once more, past the cache.
+  // Ahead of the ordinary read, which would only bring the same copy.
+  const missing = !forRequest && cardIsMissing(session, detail?.messages);
+  const asks = session.pendingInputIds?.join();
+  useEffect(() => {
+    if (missing && !quiet) actions.loadDetail(session.id, true, true);
+  }, [missing, quiet, session.id, asks]);
+  useEffect(() => {
+    if (forRequest) return;
+    if (quiet) actions.readPreview(session.id);
+    else actions.loadDetail(session.id);
+  }, [session, forRequest, quiet, detail]);
   // After a change the held copy stays until it is read again, so an approval being answered here keeps its state.
   // The conversation may already have the resolution while this row still shows cached detail.
   const card = openCard(detail?.messages, liveMessages);
   const asked = detail?.messages.findLast((m) => m.question)?.question;
   const failed = status === 'failed';
-  // A plain approval (a command, an edit) is decided on the row; a plan with long markdown is reviewed in the chat.
-  const approval = !failed && card?.kind === 'approval' && !card.markdown ? card : null;
+  const approval = !failed && isDecidable(card) ? card : null;
 
-  const reason = failed ? session.note.replace(/^Failed\s*·\s*/, '') : askText(card, detail?.messages, session.note);
+  const reason = failed ? failureText(session.note) : askText(card, detail?.messages, session.note);
   // A plan's first line hints at it; the whole plan is read in the chat.
   const planLine = !failed && card?.kind === 'approval' && card.markdown ? firstLine(card.detail) : '';
   const action = approval ? 'View in chat' : failed ? 'See why' : card?.kind === 'question' || asked ? 'Answer' : card ? 'Review' : 'Open';
@@ -80,7 +92,7 @@ export const AttentionRow = memo(function AttentionRow({ session, workspace, att
     </span>
   );
   return (
-    <div className={`qrow${approval ? ' qrow-approval' : ''}`}>
+    <div className={`qrow${approval ? ' qrow-approval' : ''}`} data-session={session.id}>
       {approval ? (
         // Buttons cannot sit inside the row's own button, so here the title is the link to the session.
         <div className="qrow-main">

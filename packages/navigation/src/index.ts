@@ -16,6 +16,7 @@ export * from './links.ts';
 export * from './local-tabs.ts';
 export * from './nav-history.ts';
 export * from './overview.ts';
+export * from './overview-preview.ts';
 export * from './pinned-homes.ts';
 export * from './pinned-order.ts';
 export * from './popup-place.ts';

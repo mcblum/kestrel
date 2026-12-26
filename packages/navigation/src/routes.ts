@@ -1,5 +1,6 @@
 // Page routes, as stored in a page tab's path (`#/project/x`). Pure and browser-safe: the UI's
 // route.ts builds on these, and the sidebar asks `selectsRow` which row the open page belongs to.
+import { OVERVIEW_SECTIONS, type OverviewSection } from './overview.ts';
 import { DEFAULT_REQUEST_FILTER, isRequestFilter, type RequestFilter } from './pull-request-list.ts';
 
 /** A project page's local tabs, in the order of its top bar. Sessions is the default and has no path of its own. */
@@ -43,7 +44,8 @@ export type View =
    * which now carries that list of factories.
    */
   | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; chat?: true; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; way?: NewFactoryWay; draft?: string; review?: true }
-  | { kind: 'overview' }
+  /** The Overview, and one of its sections listed whole (`#/overview/<section>`), which its heading opens. */
+  | { kind: 'overview'; section?: OverviewSection }
   | { kind: 'attention' }
   /** The workspace's Pull requests page; `filter` is the chip chosen, kept in the path (none for the default, Open). */
   | { kind: 'pull-requests'; filter?: RequestFilter }
@@ -85,6 +87,8 @@ export type ProjectView = Extract<View, { kind: 'project' }>;
 export type ArtifactOwner = { kind: 'project' | 'factory'; id: string };
 
 export const OVERVIEW_VIEW: View = { kind: 'overview' };
+
+const isOverviewSection = (s: string | undefined): s is OverviewSection => (OVERVIEW_SECTIONS as readonly (string | undefined)[]).includes(s);
 
 /** The Pull requests page with a filter chosen; the default filter is no filter in the path. */
 export const pullRequestsView = (filter?: RequestFilter): View => (filter && filter !== DEFAULT_REQUEST_FILTER ? { kind: 'pull-requests', filter } : { kind: 'pull-requests' });
@@ -150,6 +154,7 @@ export function parseViewPath(path: string): View {
   const [, a, b, c, d, e, f] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d, e);
+  if (a === 'overview' && isOverviewSection(b)) return { kind: 'overview', section: b };
   if (a === 'feed') return { kind: 'feed' };
   if (a === 'updates') return { kind: 'updates' };
   if (a === 'bearings' && b === 'followups') return { kind: 'bearings', tab: 'followups' };
@@ -231,7 +236,8 @@ export function viewPath(view: View): string {
   if (view.kind === 'pull-requests') return view.filter ? `#/pull-requests/${view.filter}` : '#/pull-requests';
   if (view.kind === 'whats-new' && view.release) return `#/whats-new/${view.release}`;
   if (view.kind === 'new-project' && view.from) return `#/new-project/${view.from}`;
-  return view.kind === 'overview' ? '#/' : `#/${view.kind}`;
+  if (view.kind === 'overview') return view.section ? `#/overview/${view.section}` : '#/';
+  return `#/${view.kind}`;
 }
 
 /**
@@ -240,6 +246,7 @@ export function viewPath(view: View): string {
  * Pull requests and Code reviews pages under every filter.
  */
 export function containerOf(view: View): View {
+  if (view.kind === 'overview') return OVERVIEW_VIEW;
   if (view.kind === 'bearings') return { kind: 'bearings' };
   if (view.kind === 'artifacts') return { kind: 'artifacts' };
   if (view.kind === 'factories') return { kind: 'factories' };

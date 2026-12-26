@@ -52,28 +52,27 @@
 @container (max-width: 640px) {
   .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, var(--request-column-max)) 56px; }
   .kestrel .stable.with-project .tcell-project { display: none; }
-  .kestrel .stable.with-project.no-status .thead, .kestrel .stable.with-project.no-status .trow { grid-template-columns: minmax(0, 1fr) minmax(90px, var(--request-column-max)) 56px; }
   /* The Group column goes too. */
   .kestrel .stable.with-group .thead, .kestrel .stable.with-group .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, var(--request-column-max)) 56px; }
   .kestrel .stable.with-group .tcell-group, .kestrel .stable.with-group .tcell-project { display: none; }
 }
 /* A narrow session list: Session, Status, Updated. Titles wrap, and a pull request goes under the row's text. After the
-   column rules above, which it replaces. Overview's compact rows (overview.css) lay
-   themselves out. */
+   column rules above, which it replaces. */
 @container session-list (max-width: 640px) {
-  .kestrel .stable[role='table']:not(.compact) :is(.thead, .trow) { grid-template-columns: minmax(0, 1fr) 106px 52px; gap: 4px 8px; }
-  .kestrel .stable:not(.compact) :is(.thead .tcell-pr, .tcell-pr:empty) { display: none; }
-  .kestrel .stable:not(.compact) .tcell-age { grid-column: 3; grid-row: 1; }
-  .kestrel .stable:not(.compact) .trow > .tcell-pr { grid-column: 1 / -1; }
-  .kestrel .stable:not(.compact) .trow:has(.listing-check) > .tcell-pr { padding-inline-start: calc(var(--listing-check) + var(--listing-inset)); }
-  .kestrel .stable:not(.compact) .trow-title { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
-  .kestrel .stable:not(.compact) :is(.trow-title-text, span.trow-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  /* Named with both columns too: the wide rule for those (app.css) would otherwise outweigh this one. */
+  .kestrel .stable[role='table'] :is(.thead, .trow), .kestrel .stable.with-group.with-project :is(.thead, .trow) { grid-template-columns: minmax(0, 1fr) 106px 52px; gap: 4px 8px; }
+  .kestrel .stable :is(.thead .tcell-pr, .tcell-pr:empty) { display: none; }
+  .kestrel .stable .tcell-age { grid-column: 3; grid-row: 1; }
+  .kestrel .stable .trow > .tcell-pr { grid-column: 1 / -1; }
+  .kestrel .stable .trow:has(.listing-check) > .tcell-pr { padding-inline-start: calc(var(--listing-check) + var(--listing-inset)); }
+  .kestrel .stable .trow-title { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .kestrel .stable :is(.trow-title-text, span.trow-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* A title with a dot runs on instead of being cut, so the dot is always drawn, after its last word. */
-  .kestrel .stable:not(.compact) .trow-title-button:has(> .status-dot) { display: block; }
-  .kestrel .stable:not(.compact) .trow-title-button:has(> .status-dot) > .trow-title-text { display: inline; }
+  .kestrel .stable .trow-title-button:has(> .status-dot) { display: block; }
+  .kestrel .stable .trow-title-button:has(> .status-dot) > .trow-title-text { display: inline; }
   /* The dot's room is the text's own padding, which never leaves its last word; the dot sits in it and adds no width, so it cannot wrap alone. */
-  .kestrel .stable:not(.compact) .trow-title-text:has(+ .status-dot) { padding-inline-end: 13px; }
-  .kestrel .stable:not(.compact) .trow-title-text + .status-dot { margin-inline-start: -6px; vertical-align: middle; }
+  .kestrel .stable .trow-title-text:has(+ .status-dot) { padding-inline-end: 13px; }
+  .kestrel .stable .trow-title-text + .status-dot { margin-inline-start: -6px; vertical-align: middle; }
 }
 .kestrel .scope-bar .bar-path { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kestrel .scope-bar .link-button { font-size: 11px; }

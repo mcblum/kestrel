@@ -4,7 +4,7 @@ import { aboutLine } from '@kestrel/agent-contract/core';
 import { CARD_WIRE_VERSION } from '@kestrel/agent-contract/factories';
 import type { RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { FeedPost, FeedSource } from './feed.ts';
-import { closingOf, headlineOf, leadOf, postContent } from './feed-content.ts';
+import { closingOf, headlineOf, leadOf, postContent, resultExcerpt } from './feed-content.ts';
 
 /** Enough of Markdown to text for these texts; the window gives the real one. */
 const plain = (text: string) => text.replace(/^#+\s*/gm, '').replace(/[*`]/g, '').trim();
@@ -120,5 +120,23 @@ describe('what a result says', () => {
   it('shows the pictures sent in the turn, not files of another kind', () => {
     const files = [{ path: '/a/x.png', name: 'x.png' }, { path: '/a/y.csv', name: 'y.csv' }];
     expect(postContent(result, [you, ...files.map((file, i) => msg(`f${i}`, { file })), msg('a', { text: 'Done.' })], session, plain).pictures).toEqual([files[0]]);
+  });
+});
+
+describe('the excerpt of a result under its title', () => {
+  const said = (text: string) => resultExcerpt([you, msg('a', { text })], session, plain);
+  it('is the opening words as one line', () => {
+    expect(said('All **18** tests pass.\n\nThe map keeps\nits pins.')).toBe('All 18 tests pass. The map keeps its pins.');
+    expect(said('Done')).toBe('Done.');
+    expect(said('Is it right?')).toBe('Is it right?');
+  });
+  it('is the brief when the agent wrote one', () => {
+    const next = { recap: 'Nothing else changed.', headline: 'Pins stay visible', replies: [] };
+    expect(resultExcerpt([you, msg('a', { text: 'Words.' }), msg('b', { next })], session, plain)).toBe('Pins stay visible. Nothing else changed.');
+  });
+  it('is empty when the agent said nothing, and never repeats the title', () => {
+    expect(resultExcerpt([], session, plain)).toBe('');
+    expect(resultExcerpt([you], session, plain)).toBe('');
+    expect(said('Cleanup')).toBe('');
   });
 });

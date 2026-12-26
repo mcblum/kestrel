@@ -11,7 +11,7 @@ import { destinationOf } from '../splitNavigation.ts';
 import { importedMark } from '@kestrel/imported-sessions';
 import { contextMenu } from '../menuState.ts';
 // The one table every session list uses: Session, Status, Updated (Project on lists that span
-// projects; Group when any session in the list is in a group, `showGroup`; Status left out where a section's heading already says it, `showStatus`). Rows are memoized; a push that changes one session re-renders one row.
+// projects; Group when any session in the list is in a group, `showGroup`). Rows are memoized; a push that changes one session re-renders one row.
 import { useMachineName } from '../machines.ts';
 import { memo, useMemo, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
@@ -76,7 +76,7 @@ function RowTags({ tags }: { tags: readonly string[] }) {
   </span>;
 }
 
-const Row = memo(function Row({ selectable, checked, toggle, session, projects, origin, showProject, showStatus, compact, openConversation, group, depth = 0, last, rails }: RowSelection & { selectable: boolean; /** How far the row is indented in a tree (a workstream's page); 0 in a flat list. */ depth?: number; /** Its connectors, for a nested row (`tableBranches`). */ last?: boolean; rails?: string; session: SessionView; projects: readonly Project[]; origin: string | null; showProject: boolean; showStatus: boolean; compact: boolean; openConversation?: boolean; /** Its group's name, '' for none; undefined when there is no Group column. */ group?: string }) {
+const Row = memo(function Row({ selectable, checked, toggle, session, projects, origin, showProject, openConversation, group, depth = 0, last, rails }: RowSelection & { selectable: boolean; /** How far the row is indented in a tree (a workstream's page); 0 in a flat list. */ depth?: number; /** Its connectors, for a nested row (`tableBranches`). */ last?: boolean; rails?: string; session: SessionView; projects: readonly Project[]; origin: string | null; showProject: boolean; openConversation?: boolean; /** Its group's name, '' for none; undefined when there is no Group column. */ group?: string }) {
   const open = (newTab: boolean) => {
     if (openConversation) selectSessionDocument(session.id, CONVERSATION_ID);
     openSession(session.id, newTab);
@@ -88,8 +88,8 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
   const dot = useRowDot(session);
   const machine = useMachineName(session.runsOn);
   // The dot after the title is for work and waiting; anything else it would say (new output) is on the title for a
-  // pointer or a screen reader. A section whose heading says the status draws no dot either.
-  const dotted = showStatus && dotClass(session) !== 'idle';
+  // pointer or a screen reader.
+  const dotted = dotClass(session) !== 'idle';
   const quiet = dotted ? '' : dot.label;
   const onDragStart = (event: DragEvent) => {
     event.dataTransfer.setData(SESSION_MIME, session.id);
@@ -97,7 +97,7 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
   };
   const imported = importedMark(session);
   return (
-    <div className={`trow${checked ? ' checked' : ''}${compact ? ' inbox-row' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY, open: destinationOf(event) }); }} {...opener(open)}>
+    <div className={`trow${checked ? ' checked' : ''}${depth > 0 ? ' nested' : ''}`} role="row" aria-level={depth > 0 ? depth + 1 : undefined} draggable onDragStart={onDragStart} onContextMenu={(event) => { if (isTypedText(event.target)) return; event.preventDefault(); openRowMenu('session', session.id, { x: event.clientX, y: event.clientY, open: destinationOf(event) }); }} {...opener(open)}>
       {rails !== undefined && <span className="table-guides" aria-hidden>
         {rails.split(' ').filter(Boolean).map(level => <span className="table-rail" key={level} style={{ '--depth': level } as CSSProperties} />)}
         <span className={`table-branch${last ? ' last' : ''}`} style={{ '--depth': depth } as CSSProperties} />
@@ -105,7 +105,7 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
       <span className="tcell tcell-main" style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined}>
         {selectable && <ListingCheckbox id={session.id} label={session.title} checked={checked} toggle={toggle} />}
         <span className="trow-title-line">
-          <button type="button" className={`trow-title trow-title-button${compact ? ' inbox-title' : ''}${waitsClass(dot.waits)}`} title={quiet ? `${session.title} · ${quiet}` : session.title} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>
+          <button type="button" className={`trow-title trow-title-button${waitsClass(dot.waits)}`} title={quiet ? `${session.title} · ${quiet}` : session.title} onClick={e => { e.stopPropagation(); opener(open).onClick(e); }}>
             <span className="trow-title-text">{session.title}</span>
             {dotted && <TitleDot session={session} label={dot.label} />}
           </button>
@@ -117,19 +117,14 @@ const Row = memo(function Row({ selectable, checked, toggle, session, projects, 
           <span>{AGENT_LABEL[session.agent]}</span>
           {/* Imported and not carried on yet: marked here as in its hover card in the sidebar. */}
           {imported && <span title={imported}>Imported</span>}
-          {compact && showProject && <span className="trow-inline-project">{project}<FilingTag mark={mark} /></span>}
           {update && <span className="trow-update">{update}</span>}
           {/* In a tree the indent already says who started it. */}
           {origin && depth === 0 && <span>{origin}</span>}
           {!showProject && <FilingTag mark={mark} />}
         </span>
       </span>
-      {showStatus && (
-        <span className="tcell tcell-status">
-          {statusText(session)}
-        </span>
-      )}
-      {showProject && !compact && (
+      <span className="tcell tcell-status">{statusText(session)}</span>
+      {showProject && (
         <span className="tcell tcell-project">
           {project}
           <FilingTag mark={mark} />
@@ -153,18 +148,12 @@ interface Props {
   /** When given, the column titles sort. */
   sort?: Sort;
   onSort?: (key: SortKey) => void;
-  /** No column titles: for the compact sections on Overview. */
-  bare?: boolean;
-  /** The Status column; off where the section's heading already says every row's status. */
-  showStatus?: boolean;
   /** The Group column: on where some session in the list is in a group (not on a group's own page). */
   showGroup?: boolean;
   /** Draw the list as a tree: how far each session is indented, by id (a workstream's page). Sessions are drawn in the order given. */
   depths?: ReadonlyMap<string, number>;
   /** Draw the list a page at a time, with Show more under it. It names the filters, search and sort in force: changing them starts again at the first page. */
   pageKey?: string;
-  /** How many rows a page holds, where that is fewer than a listing's usual (an Overview section). */
-  pageSize?: number;
   /** Draw children under their lead (a project's page). For a paged list; `depths` is for one whose order is already a tree's. */
   nested?: boolean;
   /** Search, held in the selection bar (needs `selectable`); it stays when nothing matches. */
@@ -174,17 +163,17 @@ interface Props {
 }
 
 /** The rows to draw: every session given, or with `pageKey` the pages asked for so far. */
-function useTableRows({ matching, links, depths, pageKey, pageSize, nested }: { matching: readonly SessionView[]; links: WorkspaceState['links']; nested: boolean } & Pick<Props, 'depths' | 'pageKey' | 'pageSize'>) {
+function useTableRows({ matching, links, depths, pageKey, nested }: { matching: readonly SessionView[]; links: WorkspaceState['links']; nested: boolean } & Pick<Props, 'depths' | 'pageKey'>) {
   const { pages, more, showMore } = useListingPages(pageKey);
   const page = useMemo(() => pageKey === undefined ? null
-    : sessionPage(nested ? families(matching, links) : flatFamilies(matching), pages, id => more[id] ?? 0, pageSize), [matching, links, nested, pageKey, pageSize, pages, more]);
+    : sessionPage(nested ? families(matching, links) : flatFamilies(matching), pages, id => more[id] ?? 0), [matching, links, nested, pageKey, pages, more]);
   const rows = useMemo<readonly TableRow[]>(() => page?.rows ?? matching.map(session => ({ kind: 'session', session, depth: depths?.get(session.id) ?? 0 })), [page, matching, depths]);
   const sessions = useMemo(() => rows.flatMap(row => row.kind === 'session' ? [row.session] : []), [rows]);
   return { rows, sessions, page, showMore };
 }
 
-export function SessionTable({ selectable = false, action = 'archive', sessions: matching, workspace, showProject, sort, onSort, bare, openConversation, showStatus = true, showGroup = false, depths, pageKey, pageSize, nested = false, search, empty }: Props) {
-  const { rows, sessions, page, showMore } = useTableRows({ matching, links: workspace.links, depths, pageKey, pageSize, nested });
+export function SessionTable({ selectable = false, action = 'archive', sessions: matching, workspace, showProject, sort, onSort, openConversation, showGroup = false, depths, pageKey, nested = false, search, empty }: Props) {
+  const { rows, sessions, page, showMore } = useTableRows({ matching, links: workspace.links, depths, pageKey, nested });
   const selection = useListingSelection(useMemo(() => sessions.map(s => s.id), [sessions]));
   const selectedSessions = sessions.filter(session => selection.picked.has(session.id));
   const groups = workspace.groups.filter(group => selectedSessions.every(session => fitsGroup(group, session)) && selectedSessions.some(session => session.groupId !== group.id));
@@ -207,7 +196,6 @@ export function SessionTable({ selectable = false, action = 'archive', sessions:
     else void moveSelected(id === 'no-group' ? null : id.slice('group:'.length));
   }
   const branches = useMemo(() => tableBranches(rows), [rows]);
-  const withGroup = showGroup && !bare;
   const groupName = (s: SessionView) => workspace.groups.find((g) => g.id === s.groupId)?.name ?? '';
   const head = (key: SortKey, label: string, className: string) => {
     const active = sort?.key === key;
@@ -235,21 +223,19 @@ export function SessionTable({ selectable = false, action = 'archive', sessions:
         onPick: item => act(item.id),
       }} />
     </ListingControls>}
-    {sessions.length === 0 && empty ? empty : <Listing layout="grid" className={`${showProject ? ' with-project' : ''}${withGroup ? ' with-group' : ''}${showStatus ? '' : ' no-status'}${bare ? ' compact' : ''}`.trim()}>
-      {!bare && (
-        <div className="thead" role="row">
-          {head('session', 'Session', 'tcell-main')}
-          {showStatus && head('status', 'Status', 'tcell-status')}
-          {showProject && head('project', 'Project', 'tcell-project')}
-          {withGroup && <span className="thead-cell tcell-group">Group</span>}
-          <span className="thead-cell tcell-pr">PR / MR</span>
-          {head('updated', 'Updated', 'tcell-age')}
-        </div>
-      )}
+    {sessions.length === 0 && empty ? empty : <Listing layout="grid" className={`${showProject ? ' with-project' : ''}${showGroup ? ' with-group' : ''}`.trim()}>
+      <div className="thead" role="row">
+        {head('session', 'Session', 'tcell-main')}
+        {head('status', 'Status', 'tcell-status')}
+        {showProject && head('project', 'Project', 'tcell-project')}
+        {showGroup && <span className="thead-cell tcell-group">Group</span>}
+        <span className="thead-cell tcell-pr">PR / MR</span>
+        {head('updated', 'Updated', 'tcell-age')}
+      </div>
       {rows.map(row => {
         if (row.kind === 'more') return <NestedListingMore key={rowKey(row)} shown={row.shown} total={row.total} next={Math.min(LISTING_PAGE, row.total - row.shown)} of={`under ${row.lead.title}`} onMore={() => showMore(row.lead.id)} />;
         const s = row.session;
-        return <Row selectable={selectable} checked={selection.picked.has(s.id)} toggle={selection.toggle} key={s.id} session={s} openConversation={openConversation} projects={workspace.projects} origin={originOf(s, workspace)} showProject={showProject} showStatus={showStatus} compact={!!bare} depth={row.depth} {...branches.get(s.id)} {...(withGroup ? { group: groupName(s) } : {})} />;
+        return <Row selectable={selectable} checked={selection.picked.has(s.id)} toggle={selection.toggle} key={s.id} session={s} openConversation={openConversation} projects={workspace.projects} origin={originOf(s, workspace)} showProject={showProject} depth={row.depth} {...branches.get(s.id)} {...(showGroup ? { group: groupName(s) } : {})} />;
       })}
     </Listing>}
     {page && sessions.length > 0 && <ListingMore shown={page.shown} total={page.total} next={page.next} onMore={() => showMore()} />}

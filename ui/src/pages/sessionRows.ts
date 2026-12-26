@@ -44,14 +44,13 @@ export interface SessionPage {
 }
 
 /**
- * The first `pages` pages. A page is whole families until it holds `size` rows (LISTING_PAGE unless the list is a short
- * one, an Overview section), so none is split by its end. Pages are measured with every family cut short, whatever was
- * opened: opening one never pushes another off the page.
+ * The first `pages` pages. A page is whole families until it holds LISTING_PAGE rows, so none is split by its end. Pages
+ * are measured with every family cut short, whatever was opened: opening one never pushes another off the page.
  */
-export function sessionPage(all: readonly Family[], pages: number, openedOf: (leadId: string) => number, size = LISTING_PAGE): SessionPage {
+export function sessionPage(all: readonly Family[], pages: number, openedOf: (leadId: string) => number): SessionPage {
   const pageEnd = (from: number): number => {
     let end = from;
-    for (let rows = 0; end < all.length && rows < size; end++) rows += drawnOf(all[end]!, 0);
+    for (let rows = 0; end < all.length && rows < LISTING_PAGE; end++) rows += drawnOf(all[end]!, 0);
     return end;
   };
   let end = 0;

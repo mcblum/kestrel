@@ -293,6 +293,16 @@ export function resultContent(messages: readonly Message[], session: Pick<Sessio
   return { kind, headline: told.headline ?? session.title, context: told.context, details: told.details, at: turn.findLast((m) => m.next)?.id ?? words?.id, pictures: picturesIn(turn) };
 }
 
+/**
+ * What a finished session said, as one plain line for a preview that has its title already: the words its post in the
+ * feed opens with. Empty when the agent said nothing.
+ */
+export function resultExcerpt(messages: readonly Message[], session: Pick<SessionView, 'title' | 'note' | 'state'> & Partial<Pick<SessionView, 'stopped'>>, plain: Plain): string {
+  const { headline, context, at } = resultContent(messages, session, plain);
+  const said = at && headline !== session.title ? headline.replace(/(?<![.!?…:])$/, '.') : '';
+  return [said, oneLine(plain(context ?? ''))].filter(Boolean).join(' ');
+}
+
 /** What a post says, from its session's conversation (`undefined` while it is still being read). */
 export function postContent(post: FeedPost, messages: readonly Message[] | undefined, session: Pick<SessionView, 'title' | 'note' | 'state'> & Partial<Pick<SessionView, 'stopped'>>, plain: Plain): PostContent {
   return post.type === 'result' ? resultContent(messages ?? [], session, plain) : waitingContent(post, messages ?? [], session, plain);

@@ -10,17 +10,15 @@
 //   Ready to review finished with its newest request open (status.ts), already looked at
 //   Interrupted     the server restarted under it, already looked at
 //   Recently done   finished with nothing waiting on review (no request, or it is merged, closed
-//                   or a draft) and looked at, stopped ones included; the newest few, the heading counts them all
+//                   or a draft) and looked at, stopped ones included
+// What the dashboard shows of each, and when a row may move, is overview-preview.ts.
 import type { SessionView } from '@kestrel/agent-contract/core';
-import { statusOf, type StatusKey, type Statused } from '@kestrel/agent-contract/core';
+import { statusOf, type Statused } from '@kestrel/agent-contract/core';
 import { sessionDot, type Seen } from '@kestrel/agent-contract/core';
 import { keyOf, newestFirst } from '@kestrel/agent-contract/sidebar';
 
 export type OverviewSection = 'needs-you' | 'unread' | 'working' | 'review' | 'interrupted' | 'done';
 export const OVERVIEW_SECTIONS: readonly OverviewSection[] = ['needs-you', 'unread', 'working', 'review', 'interrupted', 'done'];
-
-/** How many finished sessions "Recently done" shows. */
-export const RECENT_DONE = 5;
 
 type Listed = Pick<SessionView, 'id' | 'updatedAt' | 'lastActivityAt'> & Statused;
 
@@ -39,7 +37,6 @@ export function overviewSection(session: Listed, seen: Seen | null, requestNeeds
 
 export interface OverviewSections<T> {
   rows: Record<OverviewSection, T[]>;
-  /** Every session in each section (Recently done shows only the newest few of its count). */
   counts: Record<OverviewSection, number>;
 }
 
@@ -54,23 +51,13 @@ export function overviewSections<T extends Listed>(sessions: readonly T[], seen:
   for (const s of sessions) rows[overviewSection(s, seen, attention.has(s.id))].push(s);
   const counts = Object.fromEntries(OVERVIEW_SECTIONS.map((k) => [k, rows[k].length])) as Record<OverviewSection, number>;
   for (const k of OVERVIEW_SECTIONS) rows[k].sort(k === 'needs-you' ? waitedLongest : newest);
-  rows.done = rows.done.slice(0, RECENT_DONE);
   return { rows, counts };
-}
-
-/**
- * Does a section's table need its Status column? Only when its rows can say different things:
- * where every row would read the same word, the heading already says it.
- */
-export function showsStatus(rows: readonly Statused[]): boolean {
-  const seen = new Set<StatusKey>(rows.map(statusOf));
-  return seen.size > 1;
 }
 
 /** Local calendar dates: adding days (rather than milliseconds) also works across DST. */
 export const activityDayKey = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
-/** Thirty local calendar days ending today. Count a session once, including archived sessions. */
+/** Thirty local calendar days ending today, and the busiest one's count. Count a session once, including archived sessions. */
 export function activityGarden<T extends Pick<SessionView, 'id' | 'completedAt'>>(sessions: readonly T[], now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const start = new Date(today);
@@ -80,14 +67,16 @@ export function activityGarden<T extends Pick<SessionView, 'id' | 'completedAt'>
   const byDay = new Map<string, T[]>();
   for (const s of completed) {
     const key = activityDayKey(new Date(s.completedAt!));
-    byDay.set(key, [...(byDay.get(key) ?? []), s]);
+    const day = byDay.get(key);
+    if (day) day.push(s);
+    else byDay.set(key, [s]);
   }
   const days = Array.from({ length: 30 }, (_, i) => {
     const date = new Date(start);
     date.setDate(start.getDate() + i);
     const key = activityDayKey(date);
     const rows = (byDay.get(key) ?? []).sort((a, b) => b.completedAt! - a.completedAt!);
-    return { key, date, sessions: rows, level: Math.min(rows.length, 4) };
+    return { key, date, sessions: rows };
   });
-  return { days, total: days.reduce((sum, day) => sum + day.sessions.length, 0) };
+  return { days, total: days.reduce((sum, day) => sum + day.sessions.length, 0), peak: Math.max(...days.map((day) => day.sessions.length)) };
 }

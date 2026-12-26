@@ -1175,6 +1175,9 @@ const opened = new Set<string>();
 const KEPT_AHEAD = 8;
 /** Sessions asked for again after their row changed under the read on its way: read once more when it lands. */
 const readAgain = new Set<string>();
+/** Reads on their way that ask the computer running the session afresh, and the sessions to ask so once the read on its way lands. */
+const askingAfresh = new Set<string>();
+const thenAfresh = new Set<string>();
 let reads = 0;
 /** Which read each held detail came from, so a page can tell one begun after it opened (`readSince`). */
 const readOf = new Map<string, number>();
@@ -1200,12 +1203,18 @@ function tidyReads(): void {
   for (const id of opened) if (!details.has(id) && !inFlight.has(id)) opened.delete(id);
 }
 
+/** A read is on its way that will not do for one past the copy held here: ask again when it lands, once. */
+function askAfreshNext(id: string): void {
+  if (!askingAfresh.has(id) || inFlight.get(id) !== heldRow(current(), id)) thenAfresh.add(id);
+}
+
 /** Ask the server for a session's detail and hold it, marked with the row it was asked for: one that changed meanwhile leaves it stale. */
 function readDetail(id: string, tryAgain = false): void {
   if (current().detailFailures.has(id)) set({ detailFailures: withoutKey(current().detailFailures, id) });
   const row = heldRow(current(), id);
   const read = ++reads;
   inFlight.set(id, row);
+  if (tryAgain) askingAfresh.add(id);
   // `tryAgain`: the person pressed Try again on a session another computer runs, so that computer is asked afresh.
   void call<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}${tryAgain ? '?again=1' : ''}`)
     .then((detail) => {
@@ -1228,8 +1237,13 @@ function readDetail(id: string, tryAgain = false): void {
     .finally(() => {
       inFlight.delete(id);
       readingAhead.delete(id);
+      askingAfresh.delete(id);
       tidyReads();
-      if (readAgain.delete(id) && heldRow(current(), id)) actions.loadDetail(id);
+      const again = readAgain.delete(id);
+      const afresh = thenAfresh.delete(id);
+      if (!heldRow(current(), id)) return;
+      if (again) actions.loadDetail(id, afresh, afresh);
+      else if (afresh) actions.readPreview(id, true);
     });
 }
 /**
@@ -1349,7 +1363,8 @@ export const actions = {
     readingAhead.delete(id);
     opened.add(id);
     if (inFlight.has(id)) {
-      if (inFlight.get(id) !== heldRow(current(), id)) readAgain.add(id);
+      if (tryAgain) askAfreshNext(id);
+      if (thenAfresh.has(id) || inFlight.get(id) !== heldRow(current(), id)) readAgain.add(id);
       return;
     }
     if (detailIsCurrent(current(), id) && !again) return;
@@ -1361,6 +1376,20 @@ export const actions = {
     if (inFlight.has(id) || readingAhead.size >= READS_AHEAD || !current().sessionsById.has(id) || detailIsCurrent(current(), id)) return;
     readingAhead.add(id);
     readDetail(id);
+  },
+
+  /**
+   * Read a session's detail for a preview of it, unless it is held or on its way. A failure is quiet: the preview does
+   * without. `again` as for `loadDetail`, asking the computer that runs the session afresh.
+   */
+  readPreview(id: string, again = false): void {
+    if (inFlight.has(id)) {
+      if (again) askAfreshNext(id);
+      return;
+    }
+    if (!current().sessionsById.has(id) || (detailIsCurrent(current(), id) && !again)) return;
+    readingAhead.add(id);
+    readDetail(id, again);
   },
 
   /** Start receiving a session's streaming output; the server answers with a snapshot. */

@@ -317,7 +317,7 @@ for (const theme of ['light', 'dark']) {
       ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
-      ['project-sessions', '.stable .trow', true],
+      ['project-sessions', '.stable .trow', true], ['overview-section', '.stable .trow', true],
       // The plan of a followup's run: a box's own header row, then an item of it.
       ['plan', '.plan-head', true], ['plan', '.plan-item', true],
     ];
